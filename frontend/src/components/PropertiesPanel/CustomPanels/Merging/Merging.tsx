@@ -92,12 +92,14 @@ function CellContent({ content, showWarning = false }: { content: string; showWa
 // Table row with per-cell class names and optional warning indexes
 function TableRowWithCells({
   rowData,
+  headers,
   rowKey,
   rowClassName = '',
   cellClassNames = [],
   showWarningForIndexes = [],
 }: {
   rowData: string[];
+  headers: string[];
   rowKey: string;
   rowClassName?: string;
   cellClassNames?: string[];
@@ -106,7 +108,7 @@ function TableRowWithCells({
   return (
     <TableRow className={rowClassName}>
       {rowData.map((cell, ci) => (
-        <TableCell key={`${rowKey}-cell-${cell}`} className={cellClassNames[ci] ?? ''}>
+        <TableCell key={`${rowKey}-cell-${headers[ci] ?? ''}`} className={cellClassNames[ci] ?? ''}>
           <CellContent content={cell} showWarning={showWarningForIndexes.includes(ci)} />
         </TableCell>
       ))}
@@ -145,6 +147,7 @@ function PreviewTable({
               <TableRowWithCells
                 key={`${title}-${row[0] ?? ''}`}
                 rowData={row}
+                headers={headers}
                 rowKey={`${title}-${row[0] ?? ''}`}
                 rowClassName={rowClass}
               />
@@ -179,20 +182,21 @@ function MergedTablePreview({ previewType }: { previewType: PreviewType }): Reac
   // CSS module classes typed as string|undefined — use '' as fallback
   const b2 = styles.branch2Row ?? '';
 
-  type MergedRow = { data: string[]; cellClassNames: string[]; showWarningForIndexes?: number[] };
+  type MergedRow = { id: string; data: string[]; cellClassNames: string[]; showWarningForIndexes?: number[] };
   let rows: MergedRow[] = [];
 
   if (previewType === PREVIEW_TYPE.INNER_JOIN) {
     rows = [
-      { data: [D.row1, D.doc1, D.alice, D.english, D.doc1, D.q1], cellClassNames: ['','','','',b2,b2] },
-      { data: [D.row2, D.doc2, D.bob,   D.german,  D.doc2, D.q2], cellClassNames: ['','','','',b2,b2] },
+      { id: 'inner-1', data: [D.row1, D.doc1, D.alice, D.english, D.doc1, D.q1], cellClassNames: ['','','','',b2,b2] },
+      { id: 'inner-2', data: [D.row2, D.doc2, D.bob,   D.german,  D.doc2, D.q2], cellClassNames: ['','','','',b2,b2] },
     ];
   } else if (previewType === PREVIEW_TYPE.MERGE_ROWS) {
     rows = [
-      { data: [D.row1, D.doc1, D.alice,   D.english, D.Null], cellClassNames: ['','','','',''] },
-      { data: [D.row2, D.doc2, D.bob,     D.german,  D.Null], cellClassNames: ['','','','',''] },
-      { data: [D.row4, D.doc4, D.charlie, D.french,  D.Null], cellClassNames: ['','','','',''] },
+      { id: 'rows-1', data: [D.row1, D.doc1, D.alice,   D.english, D.Null], cellClassNames: ['','','','',''] },
+      { id: 'rows-2', data: [D.row2, D.doc2, D.bob,     D.german,  D.Null], cellClassNames: ['','','','',''] },
+      { id: 'rows-3', data: [D.row4, D.doc4, D.charlie, D.french,  D.Null], cellClassNames: ['','','','',''] },
       {
+        id: 'rows-4',
         data: [D.row5, D.doc9, D.Null, D.english, D.q4],
         cellClassNames: [b2, b2, b2, b2, b2],
         showWarningForIndexes: [2],
@@ -201,10 +205,10 @@ function MergedTablePreview({ previewType }: { previewType: PreviewType }): Reac
   } else {
     // FULL_OUTER
     rows = [
-      { data: [D.row1, D.doc1, D.alice,   D.english, D.doc1, D.q1],   cellClassNames: ['','','','',b2,b2] },
-      { data: [D.row2, D.doc2, D.bob,     D.german,  D.doc2, D.q2],   cellClassNames: ['','','','',b2,b2] },
-      { data: [D.row4, D.doc4, D.charlie, D.french,  D.Null, D.Null], cellClassNames: ['','','','',b2,b2], showWarningForIndexes: [4,5] },
-      { data: [D.row3, D.Null, D.Null,    D.Null,    D.doc4, D.q3],   cellClassNames: ['','','','',b2,b2], showWarningForIndexes: [1,2,3] },
+      { id: 'outer-1', data: [D.row1, D.doc1, D.alice,   D.english, D.doc1, D.q1],   cellClassNames: ['','','','',b2,b2] },
+      { id: 'outer-2', data: [D.row2, D.doc2, D.bob,     D.german,  D.doc2, D.q2],   cellClassNames: ['','','','',b2,b2] },
+      { id: 'outer-3', data: [D.row4, D.doc4, D.charlie, D.french,  D.Null, D.Null], cellClassNames: ['','','','',b2,b2], showWarningForIndexes: [4,5] },
+      { id: 'outer-4', data: [D.row3, D.Null, D.Null,    D.Null,    D.doc4, D.q3],   cellClassNames: ['','','','',b2,b2], showWarningForIndexes: [1,2,3] },
     ];
   }
 
@@ -221,9 +225,10 @@ function MergedTablePreview({ previewType }: { previewType: PreviewType }): Reac
           <TableBody>
             {rows.map((row) => (
               <TableRowWithCells
-                key={`merged-${row.data[0] ?? ''}`}
+                key={`merged-${row.id}`}
                 rowData={row.data}
-                rowKey={`merged-${row.data[0] ?? ''}`}
+                headers={headers}
+                rowKey={`merged-${row.id}`}
                 rowClassName={styles.branch1Row}
                 cellClassNames={row.cellClassNames}
                 showWarningForIndexes={row.showWarningForIndexes ?? []}

@@ -1,5 +1,4 @@
-import React from 'react';
-import type { ErrorInfo } from 'react';
+import React, { type ErrorInfo } from 'react';
 import { ErrorEmptyState } from '@carbon/ibm-products';
 import { Renew } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';

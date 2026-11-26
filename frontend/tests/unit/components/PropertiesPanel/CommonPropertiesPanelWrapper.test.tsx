@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import CommonPropertiesPanelWrapper from '@/components/PropertiesPanel/CommonPropertiesPanelWrapper';
+import type { ElyraController } from '@/types';
 
 describe('CommonPropertiesPanelWrapper', () => {
   it('static id() returns the expected panel id', () => {
@@ -16,9 +17,13 @@ describe('CommonPropertiesPanelWrapper', () => {
 
   it('constructor stores parameters, controller, data', () => {
     const params = { a: 1 };
-    // Minimal stub — only verifying construction, not method calls
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test-only stub, not calling any methods
-    const controller = {} as any;
+    const controller: ElyraController = {
+      getAppData: vi.fn(() => ({})),
+      getPropertyValue: vi.fn(),
+      getPropertyValues: vi.fn(() => ({})),
+      updatePropertyValue: vi.fn(),
+      setSaveButtonDisable: vi.fn(),
+    };
     const data = { b: 2 };
     const wrapper = new CommonPropertiesPanelWrapper(params, controller, data);
     // Access via renderPanel – just ensure no throw during construction
