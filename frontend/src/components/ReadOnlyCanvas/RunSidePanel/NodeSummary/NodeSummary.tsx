@@ -384,7 +384,7 @@ export function NodeSummary({
           value: formatCellValue(key, value),
         };
       });
-  }, [nodeMetadata.node_metadata, skippedDocs, failedDocs]);
+  }, [nodeMetadata.node_metadata, skippedDocs, failedDocs, intl]);
 
   return (
     <div className={styles.nodeSummaryContainer}>
