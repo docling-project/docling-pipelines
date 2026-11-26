@@ -106,7 +106,8 @@ export function CommonPropertiesWrapper({
 
   return (
     <CommonProperties
-      propertiesInfo={propertiesInfo as any}
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Elyra type not exported
+      propertiesInfo={propertiesInfo as any} // eslint-disable-line @typescript-eslint/no-unsafe-assignment
       propertiesConfig={{ containerType: 'Custom', rightFlyout: true, applyPropertiesWithoutEdit: true }}
       customPanels={[CommonPropertiesPanelWrapper]}
       callbacks={{

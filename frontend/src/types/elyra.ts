@@ -42,4 +42,16 @@ export interface ElyraController {
    * @param disabled - `true` to disable, `false` to enable.
    */
   setSaveButtonDisable(disabled: boolean): void;
+  /**
+   * Returns all current property values as a plain object.
+   * Used to validate required params and control the Save button state.
+   *
+   * @param options - Optional filter flags (filterHiddenDisabled, filterHiddenControls, applyProperties).
+   * @returns A flat object of property name → value pairs.
+   */
+  getPropertyValues?(options?: {
+    filterHiddenDisabled?: boolean;
+    filterHiddenControls?: boolean;
+    applyProperties?: boolean;
+  }): unknown;
 }

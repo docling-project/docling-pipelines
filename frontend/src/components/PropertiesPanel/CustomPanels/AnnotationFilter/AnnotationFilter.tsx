@@ -127,9 +127,15 @@ export function AnnotationFilterPanelBody({
   const currentNodeId: string = appData.nodeId ?? '';
   const nodeFeatureMap = appData.nodeFeatureMap ?? {};
 
-  /** Input features flowing into this node from upstream operators. */
-  const inputFeatures: Record<string, FeatureAttributes> =
-    nodeFeatureMap[currentNodeId]?.input_features ?? {};
+  /** Input features flowing into this node from upstream operators.
+   *  Memoized so the object reference is stable between renders — avoids
+   *  downstream useMemo/useCallback hooks re-running on every paint. */
+  const inputFeatures: Record<string, FeatureAttributes> = useMemo(
+    () => nodeFeatureMap[currentNodeId]?.input_features ?? {},
+    // nodeFeatureMap is re-created each render; use its JSON as a stable key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nodeFeatureMap identity changes each render; JSON comparison avoids spurious re-runs
+    [JSON.stringify(nodeFeatureMap[currentNodeId]?.input_features)]
+  );
 
   // ── Read operator attribute metadata ─────────────────────────────────
   const nodeAttributes: Record<string, OperatorFeature> =
@@ -140,8 +146,13 @@ export function AnnotationFilterPanelBody({
   const elyraCriteriaJson =
     (controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_JSON }) as CriteriaJson | null | undefined) ?? null;
 
-  const elyraCriteriaList =
-    (controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }) as string[] | null | undefined) ?? [];
+  /** Memoized so the array reference is stable — avoids useMemo/useCallback
+   *  hooks re-running when getPropertyValue returns a new array identity. */
+  const elyraCriteriaList: string[] = useMemo(
+    () => (controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }) as string[] | null | undefined) ?? [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- serialize to compare value not identity
+    [JSON.stringify(controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }))]
+  );
 
   /** Feature name strings — used for the available features table. */
   const featureNames = Object.keys(inputFeatures);
@@ -180,7 +191,7 @@ export function AnnotationFilterPanelBody({
         isAdvanced: false,
       };
     });
-  }, [elyraCriteriaJson, elyraCriteriaList]);
+  }, [elyraCriteriaJson, elyraCriteriaList, inputFeatures]);
 
   // ── Initial state for the builder tearsheet ──────────────────────────
   /**
@@ -199,7 +210,7 @@ export function AnnotationFilterPanelBody({
       }
       return c;
     });
-  }, [elyraCriteriaJson, elyraCriteriaList]);
+  }, [elyraCriteriaJson, elyraCriteriaList, inputFeatures]);
 
   /**
    * Advanced-mode expression to pre-populate when the builder opens.

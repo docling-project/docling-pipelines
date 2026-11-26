@@ -10,7 +10,7 @@ import { useIntl } from 'react-intl';
 import { messages } from './DocQuality.messages';
 
 interface DocQualityPanelBodyProps {
-  controller: any;
+  controller: unknown;
 }
 
 export function DocQualityPanelBody({ controller: _controller }: DocQualityPanelBodyProps): React.JSX.Element {

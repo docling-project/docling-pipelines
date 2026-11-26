@@ -40,6 +40,7 @@ function makeController(overrides: Record<string, unknown> = {}) {
     getAppData: vi.fn(() => ({ operatorMetadata: FILESYSTEM_METADATA })),
     getPropertyValue: vi.fn(() => undefined),
     updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     ...overrides,
   };
 }
@@ -177,6 +178,7 @@ describe('IngestSourcePanelBody', () => {
           getAppData: vi.fn(() => ({ operatorMetadata: {} })),
           getPropertyValue: vi.fn(() => undefined),
           updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
         }}
       />
     );
@@ -266,6 +268,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
       updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     };
     const { container } = renderWithProviders(<IngestSourcePanelBody controller={controllerWithSchema} />);
     expect(container).toBeInTheDocument();
@@ -303,6 +306,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
       updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     };
     renderWithProviders(<IngestSourcePanelBody controller={controller} />);
     expect(controller.updatePropertyValue).toBeDefined();
@@ -352,6 +356,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'sharepoint' : undefined
       ),
       updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     };
     const { container } = renderWithProviders(<IngestSourcePanelBody controller={controllerNoSchema} />);
     expect(container).toBeInTheDocument();
@@ -501,6 +506,7 @@ describe('IngestSourcePanelBody', () => {
             prop.name === 'provider' ? 's3' : undefined
           ),
           updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
         }}
       />
     );
@@ -559,6 +565,7 @@ describe('IngestSourcePanelBody', () => {
             prop.name === 'provider' ? 'sharepoint' : undefined
           ),
           updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
         }}
       />
     );
@@ -628,6 +635,7 @@ describe('IngestSourcePanelBody', () => {
       getAppData: vi.fn(() => ({ operatorMetadata: metadataWithRequired })),
       getPropertyValue: vi.fn(() => undefined),
       updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     };
     renderWithProviders(<IngestSourcePanelBody controller={controller} />);
     // Provider dropdown should show invalid state when required but empty
@@ -740,6 +748,7 @@ describe('IngestSourcePanelBody', () => {
             prop.name === 'provider' ? 'web' : undefined
           ),
           updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
         }}
       />
     );
@@ -782,6 +791,7 @@ describe('IngestSourcePanelBody', () => {
             prop.name === 'provider' ? 'sharepoint' : undefined
           ),
           updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
         }}
       />
     );

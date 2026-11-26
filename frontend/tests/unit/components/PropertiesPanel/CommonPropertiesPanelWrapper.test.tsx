@@ -16,7 +16,9 @@ describe('CommonPropertiesPanelWrapper', () => {
 
   it('constructor stores parameters, controller, data', () => {
     const params = { a: 1 };
-    const controller = {};
+    // Minimal stub — only verifying construction, not method calls
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test-only stub, not calling any methods
+    const controller = {} as any;
     const data = { b: 2 };
     const wrapper = new CommonPropertiesPanelWrapper(params, controller, data);
     // Access via renderPanel – just ensure no throw during construction

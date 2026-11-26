@@ -12,8 +12,6 @@
  * @module Merging
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useIntl } from 'react-intl';
 import {
@@ -108,7 +106,7 @@ function TableRowWithCells({
   return (
     <TableRow className={rowClassName}>
       {rowData.map((cell, ci) => (
-        <TableCell key={`${rowKey}-${ci}`} className={cellClassNames[ci] ?? ''}>
+        <TableCell key={`${rowKey}-cell-${cell}`} className={cellClassNames[ci] ?? ''}>
           <CellContent content={cell} showWarning={showWarningForIndexes.includes(ci)} />
         </TableCell>
       ))}
@@ -143,11 +141,11 @@ function PreviewTable({
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.map((row, ri) => (
+            {rows.map((row) => (
               <TableRowWithCells
-                key={`${title}-${ri}`}
+                key={`${title}-${row[0] ?? ''}`}
                 rowData={row}
-                rowKey={`${title}-${ri}`}
+                rowKey={`${title}-${row[0] ?? ''}`}
                 rowClassName={rowClass}
               />
             ))}
@@ -221,11 +219,11 @@ function MergedTablePreview({ previewType }: { previewType: PreviewType }): Reac
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.map((row, ri) => (
+            {rows.map((row) => (
               <TableRowWithCells
-                key={`merged-${ri}`}
+                key={`merged-${row.data[0] ?? ''}`}
                 rowData={row.data}
-                rowKey={`merged-${ri}`}
+                rowKey={`merged-${row.data[0] ?? ''}`}
                 rowClassName={styles.branch1Row}
                 cellClassNames={row.cellClassNames}
                 showWarningForIndexes={row.showWarningForIndexes ?? []}
@@ -364,9 +362,10 @@ interface MergingPanelBodyProps {
 
 export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  type PipelineNode = { id?: string; parameters?: Record<string, unknown> };
   const appData = controller.getAppData() as {
     nodeId?: string;
-    pipelineFlow?: { pipelines?: Array<{ nodes?: any[] }> };
+    pipelineFlow?: { pipelines?: Array<{ nodes?: PipelineNode[] }> };
   };
 
   const nodeId      = appData.nodeId ?? '';
@@ -418,11 +417,9 @@ export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.J
         const flowToEnrich = structuredClone(pipelineFlow);
         for (const pipeline of flowToEnrich.pipelines ?? []) {
           for (const node of pipeline.nodes ?? []) {
-            if (node['id'] === nodeId) {
-              const params = (node['parameters'] ?? {}) as Record<string, unknown>;
-              params['merge_type']    = mergeType;
-              params['column_option'] = mergeType === MERGE_TYPE.ROWS ? '' : columnOption;
-              node['parameters']      = params;
+            if (node.id === nodeId) {
+              const params = { ...(node.parameters ?? {}), merge_type: mergeType, column_option: mergeType === MERGE_TYPE.ROWS ? '' : columnOption };
+              node.parameters = params;
             }
           }
         }

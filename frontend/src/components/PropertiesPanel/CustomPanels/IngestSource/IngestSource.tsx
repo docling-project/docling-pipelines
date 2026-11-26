@@ -4,9 +4,9 @@
  * Renders the configuration UI for the `ingest_source` operator node.
  *
  * **Data flow**:
- * - `controller.getAppData().operatorMetadata` — backend attribute metadata (descriptions, defaults)
- * - `controller.getPropertyValue({ name })` — reads saved node parameter
- * - `controller.updatePropertyValue({ name }, value)` — writes node parameter on change
+ * - `controller?.getAppData?.().operatorMetadata` — backend attribute metadata (descriptions, defaults)
+ * - `controller?.getPropertyValue?.({ name })` — reads saved node parameter
+ * - `controller?.updatePropertyValue?.({ name }, value)` — writes node parameter on change
  */
 
 import React, { useMemo, useState } from 'react';
@@ -19,7 +19,7 @@ import {
   Toggle,
 } from '@carbon/react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   CUSTOM_PROVIDER,
@@ -56,7 +56,7 @@ const PROVIDER_DESCRIPTION_MESSAGES: Record<string, MessageDescriptor> = {
 };
 
 interface IngestSourcePanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 /**
@@ -75,14 +75,13 @@ function normalizeFilterExtensions(raw: unknown): string[] {
   return [];
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 export function IngestSourcePanelBody({
   controller,
 }: IngestSourcePanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
   // ── Read operator attribute metadata ──
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller?.getAppData?.().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.INGEST_SOURCE]?.attributes ?? {};
 
   // ── Provider dropdown: items come from operator metadata ──

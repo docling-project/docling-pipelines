@@ -12,7 +12,7 @@ import { useIntl } from 'react-intl';
 import { messages } from './Ededup.messages';
 
 interface EdedupPanelBodyProps {
-  controller: any;
+  controller: unknown;
 }
 
 // controller is required by the OPERATOR_PANEL_MAP signature but unused here

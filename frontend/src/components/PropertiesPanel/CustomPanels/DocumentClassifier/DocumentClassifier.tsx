@@ -11,8 +11,8 @@
  * **Data flow**:
  * 1. `Canvas.tsx` fetches operator metadata on mount and stores it in Redux
  * 2. On node edit, `operatorMetadata` is passed into `propertiesInfo.appData`
- * 3. This component reads it via `controller.getAppData().operatorMetadata`
- * 4. Field values are read from `controller.getPropertyValue()` (saved node params),
+ * 3. This component reads it via `controller?.getAppData?.().operatorMetadata`
+ * 4. Field values are read from `controller?.getPropertyValue?.()` (saved node params),
  *    falling back to `nodeAttributes[key].default` from metadata
  *
  * **Document types** are loaded from `GET /api/v1/document_classes` on panel mount.
@@ -40,7 +40,7 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { OperatorFeature, OperatorMetadata, DocumentClassItem } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata, DocumentClassItem } from '@/types';
 import { getDocumentClasses } from '@/services/api';
 import { NodeOperator } from '@/constants/operators';
 import { DOCUMENT_CLASSIFIER_ATTRIBUTE as ATTR } from './constants';
@@ -56,15 +56,14 @@ import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
  * not export a public TypeScript interface for it.
  *
  * Relevant methods used in this panel:
- * - `controller.getAppData()` — returns `{ operatorMetadata, nodeId, … }`
- * - `controller.getPropertyValue({ name })` — reads a saved node parameter
- * - `controller.updatePropertyValue({ name }, value)` — writes a node parameter
+ * - `controller?.getAppData?.()` — returns `{ operatorMetadata, nodeId, … }`
+ * - `controller?.getPropertyValue?.({ name })` — reads a saved node parameter
+ * - `controller?.updatePropertyValue?.({ name }, value)` — writes a node parameter
  */
 interface DocumentClassifierPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 export function DocumentClassifierPanelBody({
   controller,
 }: DocumentClassifierPanelBodyProps): React.JSX.Element {
@@ -103,7 +102,7 @@ export function DocumentClassifierPanelBody({
   }, []);
 
   // ── Read operator attribute metadata from Redux (passed in via Canvas.tsx) ──
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller?.getAppData?.().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.DOCUMENT_CLASSIFIER]?.attributes ?? {};
 
   // ── Provider dropdown: items and default come entirely from operator metadata ──
@@ -137,17 +136,22 @@ export function DocumentClassifierPanelBody({
     ?? nodeAttributes[ATTR.DOCUMENT_TYPES]?.default
     ?? [];
 
+  // Stable key to avoid re-memoizing on every render when documentTypesRaw is an array
+  const documentTypesKey = Array.isArray(documentTypesRaw)
+    ? (documentTypesRaw as unknown[]).map(String).join(',')
+    : (typeof documentTypesRaw === 'string' ? documentTypesRaw : '');
   const selectedDocumentTypes: string[] = useMemo(
     () => {
       if (Array.isArray(documentTypesRaw)) {
-        return documentTypesRaw.map(String);
+        return (documentTypesRaw as unknown[]).map(String);
       }
       if (typeof documentTypesRaw === 'string' && documentTypesRaw.trim()) {
         return documentTypesRaw.split(',').map((s) => s.trim()).filter(Boolean);
       }
       return [];
     },
-    [documentTypesRaw]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable key avoids array identity churn
+    [documentTypesKey]
   );
 
   const initialSelectedItems = useMemo(
