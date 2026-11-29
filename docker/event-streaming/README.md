@@ -59,7 +59,18 @@ curl --fail-with-body -sS http://localhost:8080/api/v1/event_mappings/invoices-c
 
 ---
 
-## 5. Publish Event & Trigger Processing
+## 5. Optional: Listen for Events with Kafka Consumer
+
+In a separate terminal, start the consumer helper to observe messages as they arrive:
+```bash
+KAFKA_GROUP_ID=docpipe-sample-consumer uv run --with "confluent-kafka[schemaregistry]==2.16.2" \
+  --env-file docker/event-streaming/.env \
+  python docker/event-streaming/helpers/kafka_consumer.py
+```
+
+---
+
+## 6. Publish Event & Trigger Processing
 
 Publish a sample document creation event using the producer helper:
 ```bash
@@ -73,35 +84,18 @@ uv run --with "confluent-kafka[schemaregistry]==2.16.2" --env-file docker/event-
 
 ---
 
-## 6. Verify Job & Indexed Document
+## 7. Verify Execution & Indexed Documents
 
-Check API logs to identify the submitted job run:
+### Check API Logs
+Confirm successful event processing:
 ```bash
 docker compose --env-file docker/event-streaming/.env -f docker/event-streaming/docker-compose.yml \
-  logs --tail=100 docpipe | grep "Event job run submitted"
+  logs --tail=100 docpipe | grep "Event processing completed"
 ```
 
-Set the `JOB_RUN_ID` from the log and check status (repeat until status is `Completed`):
+### Verify OpenSearch Documents
 ```bash
-JOB_RUN_ID="<job_run_id from log>"
-curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" | python3 -m json.tool
-```
-
-Verify the indexed document in OpenSearch:
-```bash
-curl --fail-with-body -sS -u admin:MyStrongPass@123 -X POST http://localhost:9200/docker-e2e-documents/_refresh
 curl --fail-with-body -sS -u admin:MyStrongPass@123 http://localhost:9200/docker-e2e-documents/_count
-```
-
----
-
-## 7. Optional: Listen for Events with Kafka Consumer
-
-In a separate terminal, run the consumer helper to print events as they arrive:
-```bash
-KAFKA_GROUP_ID=docpipe-sample-consumer uv run --with "confluent-kafka[schemaregistry]==2.16.2" \
-  --env-file docker/event-streaming/.env \
-  python docker/event-streaming/helpers/kafka_consumer.py
 ```
 
 ---
