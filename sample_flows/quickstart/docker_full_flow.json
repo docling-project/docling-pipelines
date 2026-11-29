@@ -29,7 +29,10 @@
       "name": "extract_with_docling",
       "config": {
         "text_extraction": {
-          "provider": "docling_library",
+          "provider": "docling_serve",
+          "provider_config": {
+            "base_url": "http://docling-serve:5001"
+          },
           "doc_column": "content"
         },
         "entity_extraction": {

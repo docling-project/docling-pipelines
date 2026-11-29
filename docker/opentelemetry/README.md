@@ -1,6 +1,6 @@
 # OpenTelemetry Setup for Docling Pipelines
 
-Single OTLP pipeline for traces, metrics, and Grafana visualization using Docpipe Slim backend.
+Single OTLP pipeline for traces, metrics, and Grafana visualization using Docling Pipelines backend.
 
 Run all commands from repository root.
 
@@ -32,14 +32,14 @@ docker compose --env-file docker/opentelemetry/.env -f docker/opentelemetry/dock
 
 ## 3. Create & Run Flow
 
-Uses the same flow as event streaming (`sample_flows/quickstart/docker_e2e_ollama_opensearch.json`):
+Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow.json`):
 `ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`.
 
 ### Upload Flow Definition
 ```bash
 FLOW_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/flows \
   -H 'Content-Type: application/json' \
-  --data-binary @sample_flows/quickstart/docker_e2e_ollama_opensearch.json \
+  --data-binary @sample_flows/quickstart/docker_full_flow.json \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["flow_id"])')
 echo "FLOW_ID=$FLOW_ID"
 ```
