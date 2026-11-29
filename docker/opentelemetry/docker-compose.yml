@@ -88,7 +88,7 @@ services:
       retries: 10
 
   jaeger:
-    image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.20.0
     ports:
       - "127.0.0.1:16686:16686"
     volumes:
@@ -128,6 +128,10 @@ services:
     image: grafana/grafana:13.3.2
     ports:
       - "127.0.0.1:3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
     volumes:
       - ./config/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
     depends_on:

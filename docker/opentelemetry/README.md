@@ -78,10 +78,11 @@ curl --fail-with-body -sS -u admin:MyStrongPass@123 http://localhost:9200/docker
 ## 5. View Metrics in Prometheus UI
 
 1. Open `http://localhost:9090` in browser.
-2. In expression bar, enter any metric name:
-   - `http_server_request_count_total`
-   - `operator_execution_count_total`
-   - `operator_execution_duration_milliseconds_count`
+2. In expression bar, enter:
+   ```promql
+   operator_execution_duration_milliseconds_count
+   ```
+   *(or `http_server_request_count_total`)*
 3. Click **Execute**, then switch to **Graph** view.
 
 > [!NOTE]
@@ -91,14 +92,19 @@ curl --fail-with-body -sS -u admin:MyStrongPass@123 http://localhost:9200/docker
 
 ## 6. View in Grafana
 
+> [!IMPORTANT]
+> **Do not upgrade Jaeger beyond `2.20.0` until Grafana supports `/api/v3`.**  
+> Jaeger `2.21+` removed legacy `/api/services` endpoints in favor of `/api/v3/*`. Grafana's Jaeger data source plugin still calls `/api/services`, returning 404 and breaking service dropdowns. Keep Jaeger pinned to `2.20.0` for Grafana integration.
+
 1. Open `http://localhost:3000` (anonymous access enabled).
 2. Click **Explore** in left navigation bar.
 3. **Traces**:
    - Select datasource **Jaeger**.
-   - Select service `docling-pipelines` and click **Find Traces**.
+   - Under **Query type**, click **Search**.
+   - Select service `docling-pipelines` and click **Run query**.
 4. **Metrics**:
    - Select datasource **Prometheus**.
-   - Enter `http_server_request_count_total` or `rate(http_server_request_count_total[1m])`.
+   - In **Builder** mode: click **Select metric** → pick `operator_execution_duration_milliseconds_count`.
    - Click **Run query**.
 
 ---
