@@ -89,6 +89,8 @@ services:
 
   jaeger:
     image: cr.jaegertracing.io/jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
     volumes:
       - ./config/jaeger.yaml:/jaeger/config.yaml:ro
     command: ["--config=/jaeger/config.yaml"]
@@ -106,6 +108,8 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.16.0
+    ports:
+      - "127.0.0.1:9090:9090"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
