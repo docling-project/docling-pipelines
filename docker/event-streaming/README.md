@@ -95,7 +95,8 @@ docker compose --env-file docker/event-streaming/.env -f docker/event-streaming/
 
 ### Verify OpenSearch Documents
 ```bash
-curl --fail-with-body -sS -u admin:MyStrongPass@123 http://localhost:9200/docker-e2e-documents/_count
+source docker/event-streaming/.env
+curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-e2e-documents/_count
 ```
 
 ---

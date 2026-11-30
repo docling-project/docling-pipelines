@@ -13,11 +13,11 @@ The deployment SHALL provide an Apache Kafka broker in KRaft mode, automatic inp
 - **THEN** `kafka` starts in KRaft mode, `kafka-init` creates the input topic, `schema-registry` boots after Kafka is healthy, and `register-schema` registers the JSON event schema before `docpipe` starts consuming.
 
 ### Requirement: Explicit Dependency Ordering and Verified Health Checks
-All services in the stack SHALL define health checks with start periods and retry intervals, and `docpipe` SHALL explicitly depend on every upstream service being healthy or completed.
+The deployment SHALL check readiness for Docling Serve, Ollama, OpenSearch, Kafka, and Schema Registry. Docpipe SHALL wait for those services to be healthy and for schema registration to complete successfully.
 
 #### Scenario: Service startup order
-- **WHEN** `docker compose up -d` is executed
-- **THEN** `docpipe` waits for `docling-serve`, `ollama`, `opensearch`, `kafka`, and `schema-registry` to be healthy, and `register-schema` to complete successfully before starting the API and event listener.
+- **WHEN** the event-streaming Compose stack starts
+- **THEN** `docpipe` waits for `docling-serve`, `ollama`, `opensearch`, `kafka`, and `schema-registry` to be healthy and for `register-schema` to complete successfully before starting the API and event listener.
 
 ### Requirement: Slim Backend Deployment & Support Services
 The stack SHALL build the Docpipe API using the slim profile (`--extra event-streaming`) and provide containerized services (`docling-serve`, `ollama`, `opensearch`) sufficient to execute complete streaming pipelines without local Python ML or docling module dependencies.
@@ -27,8 +27,8 @@ The stack SHALL build the Docpipe API using the slim profile (`--extra event-str
 - **THEN** Docpipe dispatches the event, calls `docling-serve` for extraction, generates embeddings via Ollama, and indexes the resulting chunks into OpenSearch.
 
 ### Requirement: Out-of-the-Box Local Execution
-The deployment SHALL disable authentication by default (`DOCPIPE_AUTH_ENABLED: "false"`), enable event streaming (`DOCPIPE_EVENT_STREAMING_ENABLED: "true"`), and bind exposed ports to `127.0.0.1`.
+The sample deployment SHALL disable Docpipe authentication, enable event streaming, and bind exposed ports to `127.0.0.1`. OpenSearch SHALL require the admin password set by `OPENSEARCH_PASSWORD`.
 
 #### Scenario: Zero-configuration local testing
-- **WHEN** a user starts the stack using the provided `.env.example`
-- **THEN** all HTTP and Kafka endpoints accept requests locally without authentication or credential setup.
+- **WHEN** a user starts the stack with the settings from `.env.example`
+- **THEN** the Docpipe API and Kafka broker accept local requests without credentials, and requests to OpenSearch require the configured admin credentials.

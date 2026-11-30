@@ -6,6 +6,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     environment:
+      # Auth is on by default. This sample disables it for local event-streaming testing.
       DOCPIPE_AUTH_ENABLED: "false"
       DOCPIPE_DATA_PATH: /data
       FLOW_REPOSITORY_BASE_DIR: /data/flows
