@@ -29,11 +29,12 @@ Current behavior:
 
 ### Decision 2: Flat and nested PostgreSQL settings in `connection.py`
 - **Choice**: Add one public helper in `connection.py`, `get_postgres_settings(config=...)`, used by the connection functions and by the callers that need `schema` or the resolved values. It builds the effective settings as follows, treating a missing, `null` or empty-string value as not set for every key:
-  1. If `config["postgres"]` is a mapping, its keys take precedence.
-  2. Any connection key that the nested mapping does not define is taken from the root of `config`.
-  3. Any key defined in neither place falls back to the existing environment variable, then to the existing default.
+  1. The environment variable for the key (`DOCPIPE_POSTGRES_*`), when set to a non-empty value.
+  2. If `config["postgres"]` is a mapping, its keys.
+  3. Any connection key that the nested mapping does not define is taken from the root of `config`.
+  4. Any key defined in none of these falls back to the existing default.
 - **Rationale**: Nested config keeps working unchanged. A partially nested config, such as `password` nested and `host` at the root, behaves predictably. Keeping the logic in one helper prevents the three functions from drifting.
-- **Mixed-config scenario**: `config: {host: db-a, postgres: {password: secret}}` gives host `db-a` and the nested password. `config: {host: db-a, postgres: {host: db-b}}` gives host `db-b`, because nested wins for the key it defines.
+- **Mixed-config scenario**: `config: {host: db-a, postgres: {password: secret}}` gives host `db-a` and the nested password. `config: {host: db-a, postgres: {host: db-b}}` gives host `db-b`, because nested wins over root for the key it defines. With `DOCPIPE_POSTGRES_HOST=env-db` set, both give host `env-db`.
 - **Alternatives considered**: Raising an error for mixed configs (rejected: adds a failure mode the current code does not have). Normalizing in each factory (rejected: drift).
 
 ### Decision 2a: Callers pass the whole storage config

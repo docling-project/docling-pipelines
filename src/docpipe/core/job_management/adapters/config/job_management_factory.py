@@ -196,7 +196,7 @@ class JobManagementFactory:
                 EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD: DocpipeConfigKeys.PASSWORD,  # pragma: allowlist secret
             }
 
-            # Forward the values this process resolved (YAML first, then env, then defaults), so a worker
+            # Forward the values this process resolved (env first, then YAML, then defaults), so a worker
             # connects to the same database as the submitter.
             settings = get_postgres_settings(config=self.config)
             for env_key, config_key in postgres_config_mapping.items():

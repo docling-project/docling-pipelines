@@ -18,11 +18,11 @@ Schema management:
 Connection configuration (consistent with the PostgreSQL job stats store):
     config:
       postgres:
-        host: localhost          # falls back to DOCPIPE_POSTGRES_HOST
-        port: 5432               # falls back to DOCPIPE_POSTGRES_PORT
-        database: docpipe        # falls back to DOCPIPE_POSTGRES_DB
-        user: docpipe_user       # falls back to DOCPIPE_POSTGRES_USER
-        password: secret         # falls back to DOCPIPE_POSTGRES_PASSWORD (required)
+        host: localhost          # overridden by DOCPIPE_POSTGRES_HOST when set
+        port: 5432               # overridden by DOCPIPE_POSTGRES_PORT when set
+        database: docpipe        # overridden by DOCPIPE_POSTGRES_DB when set
+        user: docpipe_user       # overridden by DOCPIPE_POSTGRES_USER when set
+        password: secret         # overridden by DOCPIPE_POSTGRES_PASSWORD when set (required)
         pool_size: 5
         max_overflow: 10
         pool_timeout: 30

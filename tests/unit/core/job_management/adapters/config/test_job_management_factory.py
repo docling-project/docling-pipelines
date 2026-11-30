@@ -446,16 +446,17 @@ class TestJobManagementFactory:
         assert env.get("DOCPIPE_POSTGRES_HOST") == "pg-host"
         assert env.get("DOCPIPE_POSTGRES_DB") == "mydb"
 
-    def test_resolve_worker_env_postgresql_config_beats_env_and_env_fills_gaps(self):
-        """Workers get the values the submitter resolved: config first, env only for keys config does not set."""
-        config = {"postgres": {"host": "config-host"}}
+    def test_resolve_worker_env_postgresql_env_overrides_config(self):
+        """Env var beats config value for postgres keys, and env supplies keys the config leaves out."""
+        config = {"postgres": {"host": "config-host", "database": "config-db"}}
         factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRESQL, config=config)
         with patch.dict(
             os.environ, {"DOCPIPE_POSTGRES_HOST": "env-host", "DOCPIPE_POSTGRES_USER": "env-user"}, clear=True
         ):
             env = factory.resolve_worker_env()
-        assert env.get("DOCPIPE_POSTGRES_HOST") == "config-host"
+        assert env.get("DOCPIPE_POSTGRES_HOST") == "env-host"
         assert env.get("DOCPIPE_POSTGRES_USER") == "env-user"
+        assert env.get("DOCPIPE_POSTGRES_DB") == "config-db"
 
     @patch("docpipe.core.job_management.adapters.config.job_management_factory.run_migrations")
     @patch("docpipe.core.job_management.adapters.config.job_management_factory.get_postgres_connection_string")
@@ -484,18 +485,18 @@ class TestJobManagementFactory:
         assert env.get("DOCPIPE_POSTGRES_HOST") == "company-db"
         assert env.get("DOCPIPE_POSTGRES_PASSWORD") == "example-password"
 
-    def test_resolve_worker_env_forwards_resolved_values_not_env(self):
-        """Config host and env host differ: the submitter connects to the config host, so workers get it too."""
+    def test_resolve_worker_env_matches_submitter_connection_when_yaml_and_env_conflict(self):
+        """YAML host and env host differ: env wins for the submitter and is what workers receive."""
         config = {"host": "yaml-db", "password": "pw"}  # pragma: allowlist secret
         factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRES, config=config)
         with patch.dict(os.environ, {"DOCPIPE_POSTGRES_HOST": "env-db"}, clear=True):
             env = factory.resolve_worker_env()
             connection_string = _factory_mod.get_postgres_connection_string(config=config)
-        assert env["DOCPIPE_POSTGRES_HOST"] == "yaml-db"
-        assert "yaml-db" in connection_string
+        assert env["DOCPIPE_POSTGRES_HOST"] == "env-db"
+        assert "@env-db:" in connection_string
 
     def test_resolve_worker_env_empty_yaml_password_uses_env(self):
-        """An empty YAML password is forwarded as the environment password, not dropped."""
+        """An empty YAML password does not hide the environment password; it is forwarded to workers."""
         factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRES, config={"password": ""})
         env_vars = {"DOCPIPE_POSTGRES_PASSWORD": "env-password"}  # pragma: allowlist secret
         with patch.dict(os.environ, env_vars, clear=True):

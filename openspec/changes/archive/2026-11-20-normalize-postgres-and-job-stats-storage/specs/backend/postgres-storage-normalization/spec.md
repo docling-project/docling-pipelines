@@ -34,7 +34,7 @@ Every storage factory and operator that supports PostgreSQL SHALL accept `"postg
 - **THEN** both the operator and `StorageFactory.create_table_storage` accept the name and the PostgreSQL table storage is created
 
 ### Requirement: Flat PostgreSQL connection settings
-When PostgreSQL is the selected backend, connection settings (`host`, `port`, `database`, `user`, `password`, `pool_size`, `max_overflow`, `pool_timeout`) SHALL be accepted at the root of the storage `config` without a nested `postgres` key. Every setting SHALL treat a missing, `null` or empty-string value as not set, so an empty `password` falls back to `DOCPIPE_POSTGRES_PASSWORD`.
+When PostgreSQL is the selected backend, connection settings (`host`, `port`, `database`, `user`, `password`, `pool_size`, `max_overflow`, `pool_timeout`) SHALL be accepted at the root of the storage `config` without a nested `postgres` key. Every setting SHALL treat a missing, `null` or empty-string value as not set.
 
 #### Scenario: Flat settings only
 - **WHEN** `config` sets `host`, `user` and `password` at its root and has no `postgres` key
@@ -59,7 +59,7 @@ The storage `config` SHALL continue to accept connection settings under a nested
 - **THEN** the connection string and engine use the nested values as before
 
 ### Requirement: Mixed flat and nested precedence
-When both a nested `postgres` mapping and root-level connection settings are present, a key defined in the nested mapping SHALL take precedence over the same key at the root. A key defined only at the root SHALL be used. A key defined in neither SHALL fall back to its environment variable and then its default.
+When both a nested `postgres` mapping and root-level connection settings are present, a key defined in the nested mapping SHALL take precedence over the same key at the root. A key defined only at the root SHALL be used. A key that has a `DOCPIPE_POSTGRES_*` environment variable set to a non-empty value SHALL use that value over both the nested and the root key. A key defined in none of these SHALL use its default.
 
 #### Scenario: Nested key overrides root key
 - **WHEN** `config` sets `host: db-a` at its root and `postgres.host: db-b`
@@ -69,9 +69,13 @@ When both a nested `postgres` mapping and root-level connection settings are pre
 - **WHEN** `config` sets `host: db-a` at its root and `postgres.password: secret`
 - **THEN** the connection uses host `db-a` and password `secret`
 
-#### Scenario: Environment fallback for undefined keys
+#### Scenario: Environment value for keys the config leaves out
 - **WHEN** neither the root nor the nested mapping sets `port` and `DOCPIPE_POSTGRES_PORT` is set
 - **THEN** the connection uses the environment value
+
+#### Scenario: Environment wins over the config
+- **WHEN** `config` sets `host: yaml-db` and `DOCPIPE_POSTGRES_HOST=env-db` is set
+- **THEN** the connection and the worker environment both use host `env-db`
 
 ### Requirement: Mixed settings reach every PostgreSQL caller
 Every component that builds a PostgreSQL connection from a storage `config` SHALL apply the mixed flat and nested precedence, including the incremental metadata store, the ededup store, asset repositories, the shared engine, and the worker environment propagated by job management. No caller SHALL drop root-level connection settings because a nested `postgres` mapping is present.

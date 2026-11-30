@@ -606,6 +606,31 @@ class TestPostgresConnectionSettings:
         url = connection.get_postgres_connection_string(config={})
         assert url == "postgresql+psycopg2://env-user:env-password@env-host:5435/env-db"  # pragma: allowlist secret
 
+    def test_env_wins_over_nested_and_root_config(self, monkeypatch):
+        """A set DOCPIPE_POSTGRES_* variable beats both the nested and the root value for its key."""
+        monkeypatch.setenv("DOCPIPE_POSTGRES_HOST", "env-host")
+        monkeypatch.setenv("DOCPIPE_POSTGRES_PASSWORD", "env-password")  # pragma: allowlist secret
+        nested = {"host": "nested-host", "password": "nested-password"}  # pragma: allowlist secret
+        config = {"host": "root-host", "postgres": nested}
+        settings = connection.get_postgres_settings(config=config)
+        assert settings["host"] == "env-host"
+        assert settings["password"] == "env-password"  # pragma: allowlist secret
+
+    def test_config_used_when_env_unset(self, monkeypatch):
+        monkeypatch.delenv("DOCPIPE_POSTGRES_HOST", raising=False)
+        settings = connection.get_postgres_settings(config={"host": "root-host", "postgres": {"host": "nested-host"}})
+        assert settings["host"] == "nested-host"
+
+    def test_empty_env_value_is_ignored(self, monkeypatch):
+        """An empty environment variable counts as not set, so the config value is used."""
+        monkeypatch.setenv("DOCPIPE_POSTGRES_HOST", "")
+        settings = connection.get_postgres_settings(config={"host": "root-host"})
+        assert settings["host"] == "root-host"
+
+    def test_pool_settings_have_no_env_override(self, monkeypatch):
+        settings = connection.get_postgres_settings(config={"postgres": {"pool_size": 7}})
+        assert settings["pool_size"] == 7
+
     @pytest.mark.parametrize("password", ["", None])
     def test_empty_password_falls_back_to_env(self, monkeypatch, password):
         """An empty or null YAML password still uses DOCPIPE_POSTGRES_PASSWORD."""
@@ -616,11 +641,13 @@ class TestPostgresConnectionSettings:
 
     def test_empty_values_fall_through_for_every_key(self, monkeypatch):
         """The empty-string rule is the same for host and database as for password."""
-        monkeypatch.setenv("DOCPIPE_POSTGRES_HOST", "env-host")
-        monkeypatch.setenv("DOCPIPE_POSTGRES_DB", "env-db")
-        settings = connection.get_postgres_settings(config={"host": "", "postgres": {"database": ""}})
-        assert settings["host"] == "env-host"
-        assert settings["database"] == "env-db"
+        monkeypatch.delenv("DOCPIPE_POSTGRES_HOST", raising=False)
+        monkeypatch.delenv("DOCPIPE_POSTGRES_DB", raising=False)
+        settings = connection.get_postgres_settings(
+            config={"host": "", "database": "root-db", "postgres": {"database": ""}}
+        )
+        assert settings["host"] == "localhost"
+        assert settings["database"] == "root-db"
 
     def test_nested_empty_value_falls_to_root(self, monkeypatch):
         monkeypatch.delenv("DOCPIPE_POSTGRES_HOST", raising=False)

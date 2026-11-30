@@ -32,15 +32,14 @@ _shared_engines_lock = threading.Lock()
 
 
 def get_postgres_settings(*, config: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Resolve PostgreSQL settings using nested-over-root precedence.
+    """Resolve PostgreSQL settings: environment first, then nested over root config, then defaults.
 
     Every setting follows the same rule. A value that is ``None`` or an empty string counts as
-    not set and falls through to the next source, so an empty ``password`` in YAML still uses
-    ``DOCPIPE_POSTGRES_PASSWORD``. Sources, highest priority first:
+    not set and falls through to the next source. Sources, highest priority first:
 
-    1. Key in the nested ``config['postgres']`` mapping
-    2. Key at the root of ``config``
-    3. Environment variable (``DOCPIPE_POSTGRES_*``)
+    1. Environment variable (``DOCPIPE_POSTGRES_*``), when it is set
+    2. Key in the nested ``config['postgres']`` mapping
+    3. Key at the root of ``config``
     4. Built-in default
 
     ``schema`` has no environment variable here: components that honor a YAML ``schema`` read it from
@@ -59,15 +58,15 @@ def get_postgres_settings(*, config: dict[str, Any] | None = None) -> dict[str, 
     nested: dict[str, Any] = nested_value if isinstance(nested_value, dict) else {}
 
     def _resolve(*, keys: tuple[str, ...], env_var: str | None = None, default: Any = None) -> Any:
+        if env_var:
+            env_val = os.getenv(env_var)
+            if env_val is not None and env_val != "":
+                return env_val
         for source in (nested, config):
             for key in keys:
                 value = source.get(key)
                 if value is not None and value != "":
                     return value
-        if env_var:
-            env_val = os.getenv(env_var)
-            if env_val is not None and env_val != "":
-                return env_val
         return default
 
     # Database name can be specified as 'database' or 'db'
@@ -111,16 +110,16 @@ def get_postgres_settings(*, config: dict[str, Any] | None = None) -> dict[str, 
 def get_postgres_connection_string(*, config: dict[str, Any] | None = None) -> str | None:
     """Build PostgreSQL connection string from config or environment variables.
 
-    Configuration precedence:
-    1. Nested config: config['postgres']['host'], etc.
-    2. Root config: config['host'], etc.
-    3. Environment variables: DOCPIPE_POSTGRES_HOST, etc.
+    Configuration precedence (see ``get_postgres_settings``):
+    1. Environment variables: DOCPIPE_POSTGRES_HOST, etc.
+    2. Nested config: config['postgres']['host'], etc.
+    3. Root config: config['host'], etc.
     4. Built-in defaults
 
     Args:
         config: Optional configuration dict from YAML (flat, nested, or mixed)
 
-    Environment Variables (fallback):
+    Environment Variables (take precedence over config):
         DOCPIPE_POSTGRES_HOST: Database host (default: localhost)
         DOCPIPE_POSTGRES_PORT: Database port (default: 5432)
         DOCPIPE_POSTGRES_DB: Database name (default: docpipe)

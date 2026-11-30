@@ -209,7 +209,7 @@ assets_management:
 
 Configuration rules:
 
-- Connection keys use the same names as the PostgreSQL job stats store. Any key that is not set falls back to `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER` and `DOCPIPE_POSTGRES_PASSWORD`, so one set of environment variables can serve job stats and asset metadata.
+- Connection keys use the same names as the PostgreSQL job stats store. `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER` and `DOCPIPE_POSTGRES_PASSWORD` take precedence over the YAML values when set, and supply any key the YAML leaves out, so one set of environment variables can serve job stats and asset metadata.
 - A password is required (YAML or `DOCPIPE_POSTGRES_PASSWORD`). Without one, startup fails with a `RepositoryConfigurationException` that names the missing setting.
 - The backend type can be overridden per asset type with `DOCUMENTSET_REPOSITORY_TYPE=postgres` and `DOCUMENTLIBRARY_REPOSITORY_TYPE=postgres`.
 - `schema` is optional (default `docpipe_assets`) and must be a lowercase PostgreSQL identifier.
@@ -511,7 +511,11 @@ Connection settings can still come from `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGR
 
 ## Breaking Changes from Storage Normalization
 
-`postgres` is now the canonical PostgreSQL backend name, and `postgresql` is accepted as an alias in every storage factory. PostgreSQL connection settings can be flat or nested under `postgres`; the nested value wins when both define a key. These two changes are backward compatible. The job stats directory layout is not.
+`postgres` is now the canonical PostgreSQL backend name, and `postgresql` is accepted as an alias in every storage factory. PostgreSQL connection settings can be flat or nested under `postgres`; the nested value wins when both define a key. The backend name and the flat or nested forms are backward compatible. The two changes below are not.
+
+### PostgreSQL environment variables win over YAML
+
+A non-empty `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER` or `DOCPIPE_POSTGRES_PASSWORD` now takes precedence over the YAML value for the same key, in every PostgreSQL consumer and in the environment forwarded to workers. Several consumers (the ededup store, the incremental metadata store and the asset repositories) used to let a YAML value win and use the variable only when YAML left the key out. If a deployment sets one of these variables and also sets a different value in YAML, the variable now decides. Remove the variable or make the two values match to keep the previous connection. Empty values count as not set. `schema` and the pool settings have no environment variable here and keep the nested, root, default order.
 
 ### Job stats directory layout
 

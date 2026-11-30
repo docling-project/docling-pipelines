@@ -718,7 +718,7 @@ def test_ededup_modules_do_not_import_incremental_metadata():
                 assert all("incremental_metadata" not in alias.name for alias in node.names), path
 
 
-def test_postgres_common_environment_and_ededup_override(monkeypatch):
+def test_postgres_common_environment_overrides_ededup_config(monkeypatch):
     from docpipe.core.operators.quality.ededup_storage.adapters import postgres_store
 
     for key, value in {
@@ -737,7 +737,7 @@ def test_postgres_common_environment_and_ededup_override(monkeypatch):
             with pytest.raises(RuntimeError, match="stop before DDL"):
                 postgres_store.PostgresEdedupStore(config={"postgres": {"host": "deduphost"}})
     assert create.call_args.kwargs["connection_string"] == (
-        "postgresql+psycopg2://envuser:testpass@deduphost:5544/envdb"  # pragma: allowlist secret - dummy test URL
+        "postgresql+psycopg2://envuser:testpass@envhost:5544/envdb"  # pragma: allowlist secret - dummy test URL
     )
     engine.dispose.assert_called_once()
 

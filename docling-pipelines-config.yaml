@@ -19,9 +19,9 @@ assets_management:
 
   # To keep document set / document library metadata in PostgreSQL (needed when
   # running more than one API replica or worker against the same assets),
-  # replace the two blocks above with the following. Any connection key left out
-  # falls back to DOCPIPE_POSTGRES_HOST/PORT/DB/USER/PASSWORD; the password is
-  # required (YAML or DOCPIPE_POSTGRES_PASSWORD). Tables are created on first use
+  # replace the two blocks above with the following. DOCPIPE_POSTGRES_HOST/PORT/DB/USER/PASSWORD
+  # take precedence over the values below when set, and supply any key left out; the
+  # password is required (YAML or DOCPIPE_POSTGRES_PASSWORD). Tables are created on first use
   # in the given schema. The document set data tables themselves still live in
   # DuckDB at database_path (operator option data_backend).
   # Env overrides: DOCUMENTSET_REPOSITORY_TYPE=postgres, DOCUMENTLIBRARY_REPOSITORY_TYPE=postgres
@@ -83,7 +83,7 @@ job_management:
     #   database: docpipe
     #   user: docpipe_user
     #   # Values are read literally, so "${...}" is not expanded. Leave password out (or empty) to use
-    #   # the DOCPIPE_POSTGRES_PASSWORD environment variable.
+    #   # the DOCPIPE_POSTGRES_PASSWORD environment variable, which wins over this value when set.
     #   password: ""
 
 
