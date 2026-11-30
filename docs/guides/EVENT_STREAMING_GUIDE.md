@@ -202,7 +202,7 @@ running the sample flow, publishing events, and verifying the results.
 ### Example: an invoice is created
 
 Assume the `invoices` mapping above points to a saved copy of the
-[`docker_full_flow` sample flow](../../sample_flows/quickstart/docker_full_flow.json), with the example
+[`docker-e2e-documents` sample flow](../../sample_flows/quickstart/docker_full_flow.json), with the example
 `flow_id` of `550e8400-e29b-41d4-a716-446655440000`.
 
 When a new invoice becomes available, an upstream producer publishes this event to Kafka:
@@ -231,7 +231,7 @@ All five fields are required, and additional fields are rejected. The listener v
 ### What the event triggers
 
 The listener resolves `invoices` to `550e8400-e29b-41d4-a716-446655440000` and submits that saved flow through the
-job-run API. The resulting asynchronous job runs `docker_full_flow` for the referenced invoice.
+job-run API. The resulting asynchronous job runs the `docker-e2e-documents` flow for the referenced invoice:
 
 | Operator | Result |
 | --- | --- |
