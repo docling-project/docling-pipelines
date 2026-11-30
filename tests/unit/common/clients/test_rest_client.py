@@ -726,6 +726,22 @@ class TestUrlCredentialsAreNotLeaked:
 
     @patch("requests.Session.request")
     @patch("docpipe.integrations.rest_client.logger")
+    def test_request_log_masks_encoded_share_token(self, mock_logger, mock_request):
+        """The request log does not carry the base64url copy of the original sharing URL."""
+        token = "aHR0cHM6Ly9leGFtcGxlLmNvbS9mP3RlbXBhdXRoPVNFQ1JFVA"  # pragma: allowlist secret
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.headers = {}
+        mock_request.return_value = mock_response
+        client = RestClient(RestClientConfig())
+
+        client.call_rest(method=RestMethod.GET, url=f"https://graph.microsoft.com/v1.0/shares/u!{token}/driveItem")
+
+        assert token not in self._logged_text(mock_logger)
+        assert token in mock_request.call_args.kwargs["url"]
+
+    @patch("requests.Session.request")
+    @patch("docpipe.integrations.rest_client.logger")
     def test_http_error_masks_tempauth(self, mock_logger, mock_request):
         """An HTTPError that echoes the URL is masked in the log, the raised error and its cause."""
         error_response = Mock()
@@ -812,6 +828,29 @@ class TestUrlCredentialsAreNotLeaked:
 
         assert exc_info.value.status_code == 403
         assert FAKE_TEMPAUTH not in "".join(traceback.format_exception(exc_info.value))
+
+    @patch("requests.Session.request")
+    @patch("docpipe.integrations.rest_client.logger")
+    def test_http_error_with_parentheses_in_path_masks_tempauth(self, mock_logger, mock_request):
+        """An HTTPError whose URL contains parentheses is still masked in the log and the raised error."""
+        url = "https://example.com/report(final).pdf?tempauth=SECRETVALUE"
+        error_response = Mock()
+        error_response.status_code = 403
+        error_response.headers = {}
+        error_response.url = url
+        error_response.raise_for_status.side_effect = HTTPError(
+            f"403 Client Error: Forbidden for url: {url}", response=error_response
+        )
+        mock_request.return_value = error_response
+        client = RestClient(RestClientConfig(retry_max_attempts=1))
+
+        with pytest.raises(ExternalServiceError) as exc_info:
+            client.call_rest(method=RestMethod.GET, url=url)
+
+        assert exc_info.value.status_code == 403
+        assert "SECRETVALUE" not in str(exc_info.value)
+        assert "SECRETVALUE" not in self._logged_text(mock_logger)
+        assert "report(final).pdf?tempauth=***REDACTED***" in str(exc_info.value)
 
     @patch("requests.Session.request")
     def test_third_party_exception_is_not_mutated(self, mock_request):

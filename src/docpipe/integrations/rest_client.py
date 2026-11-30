@@ -390,20 +390,30 @@ class RestClient:
             return response
 
         except requests.exceptions.RequestException as e:
-            safe_error = sanitize_urls_in_text(str(e))
-            logger.error("Request failed: %s", safe_error)
             if isinstance(e, requests.exceptions.HTTPError):
-                error_kwargs: dict[str, Any] = {
-                    "error_code": ErrorCode.HTTP_ERROR,
-                    "status_code": e.response.status_code if e.response is not None else None,
-                }
+                # str(e) embeds the full URL; build the message from the status and a sanitized URL instead of
+                # relying on pattern matching against free text
+                status_code = e.response.status_code if e.response is not None else None
+                safe_url = sanitize_url(self._failing_url(error=e, fallback_url=built_url))
+                safe_error = f"HTTP {status_code} error for url: {safe_url}"
+                error_kwargs: dict[str, Any] = {"error_code": ErrorCode.HTTP_ERROR, "status_code": status_code}
             else:
+                safe_error = sanitize_urls_in_text(str(e))
                 error_kwargs = {"error_code": ErrorCode.CONNECTION_ERROR}
+            logger.error("Request failed: %s", safe_error)
 
         # Raised outside the except block on purpose: the requests exception, and the urllib3 error chained to it,
         # echo the request URL including its credentials. Raising here leaves neither in __cause__ or __context__,
         # so no traceback or exception-chain walker can reach them, and the caller's exception is not modified.
         raise ExternalServiceError(message=f"REST request failed: {safe_error}", **error_kwargs)
+
+    @staticmethod
+    def _failing_url(*, error: requests.exceptions.RequestException, fallback_url: str) -> str:
+        """Return the response or request URL of a failed call, falling back to the URL that was requested."""
+        for candidate in (getattr(error.response, "url", None), getattr(error.request, "url", None)):
+            if isinstance(candidate, str) and candidate:
+                return candidate
+        return fallback_url
 
     def _call_rest_method_impl(
         self,

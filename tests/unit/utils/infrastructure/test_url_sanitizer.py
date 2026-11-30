@@ -45,6 +45,21 @@ class TestSanitizeUrl:
         )
 
     @pytest.mark.parametrize(
+        "url",
+        [
+            "https://graph.microsoft.com/v1.0/shares/u!{token}/driveItem",
+            "/shares/u!{token}/driveItem",
+        ],
+    )
+    def test_encoded_share_segment_is_redacted(self, url):
+        """The Graph sharing token is a reversible copy of the original URL, so it is masked."""
+        token = "aHR0cHM6Ly9leGFtcGxlLmNvbS9mP3RlbXBhdXRoPVNFQ1JFVA"  # pragma: allowlist secret
+        result = sanitize_url(url.format(token=token))
+
+        assert token not in result
+        assert result.endswith("/shares/***REDACTED***/driveItem")
+
+    @pytest.mark.parametrize(
         "param",
         [
             "tempauth",
@@ -191,6 +206,19 @@ class TestSanitizeUrlsInText:
 
         assert "SECRETVALUE" not in result
         assert result.endswith(f"tempauth=***REDACTED***{closer}")
+
+    def test_parentheses_in_url_path_are_kept_in_the_url(self):
+        """A balanced '(...)' in the path does not cut the URL before the credential-bearing query."""
+        result = sanitize_urls_in_text("403 for url: https://example.com/report(final).pdf?tempauth=SECRET&a=1")
+
+        assert "SECRET" not in result
+        assert result.endswith("/report(final).pdf?tempauth=***REDACTED***&a=1")
+
+    def test_closing_parenthesis_around_url_is_not_swallowed(self):
+        """A URL wrapped in parentheses keeps the closing parenthesis outside the URL."""
+        result = sanitize_urls_in_text("(see https://example.com/f?tempauth=SECRET)")
+
+        assert result == "(see https://example.com/f?tempauth=***REDACTED***)"
 
     def test_text_without_urls_is_unchanged(self):
         """Text that holds no URL is returned unchanged."""
