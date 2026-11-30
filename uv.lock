@@ -1650,7 +1650,7 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = "==0.54.0" },
     { name = "weaviate-client", specifier = "==4.24.1" },
 ]
-provides-extras = ["benchmark", "dev", "easyocr", "event-streaming", "lineage", "notebooks", "ocrmac", "presidio", "rapidocr", "telemetry", "tesserocr", "vlm-asr"]
+provides-extras = ["benchmark", "dev", "easyocr", "event-streaming", "huggingface", "lineage", "notebooks", "ocrmac", "presidio", "rapidocr", "telemetry", "tesserocr", "vlm-asr"]
 
 [package.metadata.requires-dev]
 dev = [
