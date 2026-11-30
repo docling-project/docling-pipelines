@@ -35,7 +35,7 @@ export interface WeaviateFieldsProps {
 }
 
 const CONNECTION_TYPE_LABELS: Record<WeaviateConnectionType, MessageDescriptor> = {
-  [WEAVIATE_CONNECTION_TYPES.ON_PREM]: messages.weaviateConnectionOnPrem,
+  [WEAVIATE_CONNECTION_TYPES.CUSTOM]: messages.weaviateConnectionCustom,
   [WEAVIATE_CONNECTION_TYPES.CLOUD]: messages.weaviateConnectionCloud,
 };
 
@@ -97,9 +97,12 @@ export function WeaviateConnectionFields({
     <div className={common.accordionContent}>
       <div className={common.formField}>
         <Dropdown
-          id="weaviate-connection-type"
+          id={WEAVIATE_FIELD_IDS.connection_type}
           label={intl.formatMessage(messages.weaviateSelectConnectionType)}
           titleText={intl.formatMessage(messages.weaviateConnectionType)}
+          helperText={intl.formatMessage(messages.weaviateConnectionTypeHelper)}
+          invalid={errors.connection_type !== undefined}
+          invalidText={errorText('connection_type')}
           items={Object.values(WEAVIATE_CONNECTION_TYPES)}
           itemToString={(item: WeaviateConnectionType | null) =>
             item ? intl.formatMessage(CONNECTION_TYPE_LABELS[item]) : ''
@@ -129,7 +132,7 @@ export function WeaviateConnectionFields({
         </div>
       )}
 
-      {connectionType === WEAVIATE_CONNECTION_TYPES.ON_PREM && (
+      {connectionType === WEAVIATE_CONNECTION_TYPES.CUSTOM && (
         <>
           <div className={common.formField}>
             <TextInput

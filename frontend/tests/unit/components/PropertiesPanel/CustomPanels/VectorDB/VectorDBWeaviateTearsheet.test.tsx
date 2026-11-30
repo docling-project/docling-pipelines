@@ -350,8 +350,138 @@ describe('VectorDBFeatureMappingTearsheet - BM25 option', () => {
 
     await waitFor(() => { expect(screen.getByRole('checkbox', { name: /bm25/i })).toBeChecked(); });
     expect(mockEnrich).toHaveBeenLastCalledWith(
-      expect.anything(), 'node-1', 'weaviate', expect.anything(), 'collection_name', undefined, true
+      expect.anything(), 'node-1', 'weaviate', expect.anything(), 'collection_name', undefined, true, undefined
     );
+  });
+
+  describe('BM25 text source for the same collection', () => {
+    const textMapping = { feature_name: 'name', mapped_column_name: 'text' };
+
+    beforeEach(() => {
+      mockEnrich.mockImplementation(async (...args) => {
+        const [, , , , , , sparse, mappings] = args;
+        const nameIsMandatory = Boolean(sparse && mappings?.some(
+          (mapping) => mapping.feature_name === 'name' && mapping.mapped_column_name === 'text'
+        ));
+        return result({
+          feature_mappings: [...(mappings ?? [])],
+          available_features: { name: feature('name', nameIsMandatory) },
+        });
+      });
+    });
+
+    it('locks the saved alternative text source on reopen when the backend marks it mandatory', async () => {
+      renderWithProviders(
+        <VectorDBFeatureMappingTearsheet
+          {...baseProps}
+          savedResourceName="Docs"
+          currentFeatureMappings={[textMapping]}
+          addSparseVector
+        />
+      );
+      await waitForControls();
+
+      expect(screen.getByRole('checkbox', { name: 'Select feature name' })).toBeDisabled();
+      expect(document.getElementById('col-input-name')).toHaveValue('text');
+      expect(mockEnrich.mock.lastCall?.[7]).toEqual([textMapping]);
+    });
+
+    it('enriches the edited text mapping on a BM25 toggle and follows the returned lock state', async () => {
+      renderWithProviders(
+        <VectorDBFeatureMappingTearsheet
+          {...baseProps}
+          savedResourceName="Docs"
+          currentFeatureMappings={[{ ...textMapping, mapped_column_name: 'document_name' }]}
+        />
+      );
+      await waitForControls();
+
+      const nameRow = (): HTMLElement => screen.getByRole('checkbox', { name: 'Select feature name' });
+      const bm25 = (): HTMLElement => screen.getByRole('checkbox', { name: /bm25/i });
+      expect(nameRow()).toBeEnabled();
+      fireEvent.change(document.getElementById('col-input-name') as HTMLElement, { target: { value: 'text' } });
+      fireEvent.click(bm25());
+
+      await waitFor(() => { expect(nameRow()).toBeDisabled(); });
+      expect(document.getElementById('col-input-name')).toHaveValue('text');
+      expect(mockEnrich.mock.lastCall?.[7]).toEqual([expect.objectContaining(textMapping)]);
+
+      fireEvent.click(bm25());
+      await waitFor(() => { expect(nameRow()).toBeEnabled(); });
+      expect(document.getElementById('col-input-name')).toHaveValue('text');
+    });
+  });
+
+  describe('repairable mappings for an existing Weaviate collection', () => {
+    const mapping = (column: string) => ({ feature_name: 'content', mapped_column_name: column });
+    const incompatible = result({
+      feature_mappings: [mapping('body')],
+      is_docpipe_supported_resource: {
+        supported: false,
+        mapping_error: true,
+        sparse_eligible: false,
+        reason: "content property 'body' must be searchable and word-tokenized",
+      },
+    });
+    const saveButton = (): HTMLElement => screen.getByRole('button', { name: /^save$/i });
+    const contentColumn = (): HTMLElement | null => document.getElementById('col-input-content');
+
+    it('keeps the editor open on a BM25 mapping error and only saves a validated repair', async () => {
+      mockEnrich.mockResolvedValueOnce(result()).mockResolvedValueOnce(incompatible)
+        .mockResolvedValueOnce(incompatible).mockResolvedValueOnce(result());
+      renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} savedResourceName="Docs"
+        currentFeatureMappings={[mapping('text')]} />);
+      await waitForControls();
+
+      fireEvent.change(contentColumn() as HTMLElement, { target: { value: 'body' } });
+      fireEvent.click(screen.getByRole('checkbox', { name: /bm25/i }));
+      expect(await screen.findByText(/correct the feature mappings before saving.*'body'/i)).toBeInTheDocument();
+      expect(contentColumn()).toHaveValue('body');
+      expect(screen.getByRole('checkbox', { name: /bm25/i })).toBeChecked();
+
+      fireEvent.click(saveButton());
+      await waitFor(() => { expect(contentColumn()).toHaveValue('body'); });
+      expect(baseProps.onSave).not.toHaveBeenCalled();
+
+      fireEvent.change(contentColumn() as HTMLElement, { target: { value: 'text' } });
+      fireEvent.click(saveButton());
+      await waitFor(() => { expect(baseProps.onSave).toHaveBeenCalledWith(expect.objectContaining({
+        resourceName: 'Docs', featureMappings: [expect.objectContaining(mapping('text'))], addSparseVector: true,
+      })); });
+      expect(mockEnrich.mock.lastCall?.[7]).toEqual([expect.objectContaining(mapping('text'))]);
+    });
+
+    it('does not save the repaired mapping if the user cancels before validation returns', async () => {
+      let finish: (value: VectorDBEnrichmentResult) => void = () => {};
+      const pending = new Promise<VectorDBEnrichmentResult>((resolve) => { finish = resolve; });
+      mockEnrich.mockResolvedValueOnce(incompatible).mockReturnValueOnce(pending);
+      renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} savedResourceName="Docs"
+        currentFeatureMappings={[mapping('body')]} addSparseVector />);
+      await waitForControls();
+
+      fireEvent.change(contentColumn() as HTMLElement, { target: { value: 'text' } });
+      fireEvent.click(saveButton());
+      fireEvent.click(screen.getByRole('button', { name: /^cancel$/i }));
+      await act(async () => { finish(result()); });
+
+      expect(baseProps.onClose).toHaveBeenCalledOnce();
+      expect(baseProps.onSave).not.toHaveBeenCalled();
+    });
+
+    it('displays completed BM25 mappings returned for a reopened collection', async () => {
+      const title = { feature_name: 'name', mapped_column_name: 'title' };
+      mockEnrich.mockResolvedValueOnce(result({
+        feature_mappings: [title, mapping('text')],
+        available_features: { name: feature('name'), content: feature('content', true) },
+      }));
+      renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} savedResourceName="Docs"
+        currentFeatureMappings={[title]} addSparseVector />);
+      await waitForControls();
+
+      expect(document.getElementById('col-input-name')).toHaveValue('title');
+      expect(contentColumn()).toHaveValue('text');
+      expect(screen.getByRole('checkbox', { name: 'Select feature content' })).toBeDisabled();
+    });
   });
 
   it('re-requests enrichment with the new flag when toggled', async () => {
@@ -709,6 +839,8 @@ describe('VectorDBFeatureMappingTearsheet - overlapping Weaviate refreshes', () 
     });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
+    expect(mockEnrich.mock.calls[1]?.[7]).toBeUndefined();
+    expect(mockEnrich.mock.calls[2]?.[7]).toBeUndefined();
     expect(baseProps.onSave.mock.calls[0]?.[0]).toMatchObject({
       resourceName: 'Other',
       similarityMetric: 'dot',
@@ -732,6 +864,7 @@ describe('VectorDBFeatureMappingTearsheet - overlapping Weaviate refreshes', () 
     });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
+    expect(mockEnrich.mock.lastCall?.[7]).toBeUndefined();
     expect(baseProps.onSave.mock.calls[0]?.[0]).toMatchObject({
       resourceName: 'NewDocs',
       similarityMetric: 'dot',
@@ -776,6 +909,7 @@ describe('VectorDBFeatureMappingTearsheet - OpenSearch and Milvus refresh behavi
     mockEnrich.mockResolvedValueOnce(loaded).mockRejectedValueOnce(new Error('boom'));
     renderWithProviders(<VectorDBFeatureMappingTearsheet {...opensearchProps} />);
     await waitForControls();
+    expect(mockEnrich.mock.lastCall?.[7]).toBeUndefined();
 
     fireEvent.click(collectionInput());
     fireEvent.click(screen.getByRole('option', { name: 'Other' }));
@@ -829,6 +963,8 @@ describe('VectorDBFeatureMappingTearsheet - OpenSearch and Milvus refresh behavi
     });
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
+    expect(mockEnrich.mock.calls[0]?.[7]).toBeUndefined();
+    expect(mockEnrich.mock.calls[1]?.[7]).toBeUndefined();
     expect(baseProps.onSave.mock.calls[0]?.[0]).toMatchObject({ similarityMetric: 'IP', addSparseVector: true });
   });
 });

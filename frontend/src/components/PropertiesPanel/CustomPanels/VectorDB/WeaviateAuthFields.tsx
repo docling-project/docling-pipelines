@@ -14,65 +14,49 @@ import { VaultInput } from '@/components/common';
 import { messages, weaviateErrorMessages } from './VectorDB.messages';
 import {
   WEAVIATE_AUTH_TYPES,
+  WEAVIATE_AUTH_TYPE_FIELD_ID,
   WEAVIATE_FIELD_IDS,
   getAuthType,
   switchAuthType,
 } from './vectordb-weaviate';
-import type { WeaviateAuthType, WeaviateField } from './vectordb-weaviate';
+import type { WeaviateAuthType } from './vectordb-weaviate';
 import type { WeaviateFieldsProps } from './WeaviateConnectionFields';
 import common from '../../CommonPropertiesPanel.module.scss';
 
-const AUTH_TYPE_LABELS: Record<WeaviateAuthType, MessageDescriptor> = {
+type SelectableAuthType = Exclude<WeaviateAuthType, typeof WEAVIATE_AUTH_TYPES.CLIENT_PASSWORD>;
+
+const AUTH_TYPE_LABELS: Record<SelectableAuthType, MessageDescriptor> = {
   [WEAVIATE_AUTH_TYPES.NONE]: messages.authNone,
   [WEAVIATE_AUTH_TYPES.API_KEY]: messages.weaviateAuthApiKey,
   [WEAVIATE_AUTH_TYPES.BEARER_TOKEN]: messages.weaviateAuthBearerToken,
-  [WEAVIATE_AUTH_TYPES.CLIENT_PASSWORD]: messages.weaviateAuthClientPassword,
 };
+const AUTH_TYPES = Object.keys(AUTH_TYPE_LABELS) as SelectableAuthType[];
 
 export function WeaviateAuthFields({ config, errors, onChange }: WeaviateFieldsProps): React.JSX.Element {
   const intl = useIntl();
   const authType = getAuthType(config);
-
-  const errorText = (field: WeaviateField): string | undefined => {
-    const code = errors[field];
-    return code ? intl.formatMessage(weaviateErrorMessages[code]) : undefined;
-  };
-
-  const textValue = (key: string): string => (typeof config[key] === 'string' ? config[key] : '');
-
-  const renderSecretInput = (
-    field: 'api_key' | 'bearer_token' | 'username' | 'password',
-    label: MessageDescriptor,
-    masked = true
-  ): React.JSX.Element => (
-    <div className={common.formField}>
-      <VaultInput
-        id={WEAVIATE_FIELD_IDS[field]}
-        labelText={intl.formatMessage(label)}
-        value={textValue(field)}
-        masked={masked}
-        onChange={(value: string) => {
-          onChange({ ...config, [field]: value });
-        }}
-        invalid={errors[field] !== undefined}
-        invalidText={errorText(field)}
-      />
-    </div>
-  );
+  // Keep unsupported stored methods unselected without silently changing the configuration.
+  const selectedAuthType = authType === WEAVIATE_AUTH_TYPES.CLIENT_PASSWORD ? null : authType;
+  const storedCredentialsInvalid = errors.username !== undefined || errors.password !== undefined;
+  const field = selectedAuthType === WEAVIATE_AUTH_TYPES.NONE ? null : selectedAuthType;
+  const credential = field ? config[field] : undefined;
+  const credentialError = field ? errors[field] : undefined;
 
   return (
     <div className={common.accordionContent}>
       <div className={common.formField}>
         <Dropdown
-          id="weaviate-auth-type"
+          id={WEAVIATE_AUTH_TYPE_FIELD_ID}
           label={intl.formatMessage(messages.selectMethod)}
           titleText={intl.formatMessage(messages.authMethod)}
-          items={Object.values(WEAVIATE_AUTH_TYPES)}
-          itemToString={(item: WeaviateAuthType | null) =>
+          invalid={storedCredentialsInvalid}
+          invalidText={intl.formatMessage(messages.weaviateErrorStoredCredentials)}
+          items={AUTH_TYPES}
+          itemToString={(item: SelectableAuthType | null) =>
             item ? intl.formatMessage(AUTH_TYPE_LABELS[item]) : ''
           }
-          selectedItem={authType}
-          onChange={({ selectedItem }: { selectedItem?: WeaviateAuthType | null }) => {
+          selectedItem={selectedAuthType}
+          onChange={({ selectedItem }: { selectedItem?: SelectableAuthType | null }) => {
             if (selectedItem) {
               onChange(switchAuthType(config, selectedItem));
             }
@@ -80,17 +64,18 @@ export function WeaviateAuthFields({ config, errors, onChange }: WeaviateFieldsP
         />
       </div>
 
-      {authType === WEAVIATE_AUTH_TYPES.API_KEY &&
-        renderSecretInput('api_key', messages.weaviateAuthApiKey)}
-
-      {authType === WEAVIATE_AUTH_TYPES.BEARER_TOKEN &&
-        renderSecretInput('bearer_token', messages.weaviateAuthBearerToken)}
-
-      {authType === WEAVIATE_AUTH_TYPES.CLIENT_PASSWORD && (
-        <>
-          {renderSecretInput('username', messages.username, false)}
-          {renderSecretInput('password', messages.password)}
-        </>
+      {field && (
+        <div className={common.formField}>
+          <VaultInput
+            key={field}
+            id={WEAVIATE_FIELD_IDS[field]}
+            labelText={intl.formatMessage(AUTH_TYPE_LABELS[field])}
+            value={typeof credential === 'string' ? credential : ''}
+            onChange={(value: string) => { onChange({ ...config, [field]: value }); }}
+            invalid={credentialError !== undefined}
+            invalidText={credentialError ? intl.formatMessage(weaviateErrorMessages[credentialError]) : undefined}
+          />
+        </div>
       )}
     </div>
   );

@@ -130,7 +130,7 @@ describe('VectorDBPanelBody Weaviate configuration writes', () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
-  it('switching to Weaviate Cloud writes the connection type and drops on-prem keys in one write', () => {
+  it('switching to Weaviate Cloud writes the connection type and drops custom endpoint keys in one write', () => {
     const controller = makeController({
       providerConfig: { host: 'db', port: 8080, grpc_port: 50051, collection_name: 'Docs' },
     });
@@ -147,10 +147,10 @@ describe('VectorDBPanelBody Weaviate configuration writes', () => {
     });
     renderWithProviders(<VectorDBPanelBody controller={controller} />);
 
-    selectOption(/authentication method/i, 'Username and password');
+    selectOption(/authentication method/i, 'Bearer token');
 
     expect(configWrites(controller)).toEqual([
-      { host: 'db', secure: true, auth_type: 'client_password' },
+      { host: 'db', secure: true, auth_type: 'bearer_token' },
     ]);
   });
 
@@ -187,6 +187,43 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
     clickAddFeatureMappings();
 
     expect(screen.getByTestId('tearsheet')).toBeInTheDocument();
+  });
+
+  it('blocks an unsupported connection type and focuses the selector', async () => {
+    const controller = makeController({ providerConfig: { connection_type: 'self-hosted' } });
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    clickAddFeatureMappings();
+    const selector = screen.getByRole('combobox', { name: /connection type/i });
+    expect(screen.queryByTestId('tearsheet')).toBeNull();
+    expect(document.getElementById('weaviate-host')).toBeNull();
+    expect(document.getElementById('weaviate-connection-type')).toHaveAttribute('data-invalid', 'true');
+    expect(screen.getByText('Select Custom endpoint or Weaviate Cloud')).toBeInTheDocument();
+    expect(selector).toHaveAccessibleDescription('Select Custom endpoint or Weaviate Cloud');
+    await waitFor(() => { expect(selector).toHaveFocus(); });
+  });
+
+  it.each([undefined, 'vault://provider/'])('focuses the auth selector when a saved client password is invalid (%s)', async (password) => {
+    const controller = makeController({ providerConfig: { auth_type: 'client_password', secure: true, username: 'alice', password } });
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+
+    clickAddFeatureMappings();
+
+    const selector = screen.getByRole('combobox', { name: /authentication method/i });
+    expect(screen.queryByTestId('tearsheet')).toBeNull();
+    expect(selector).toHaveAccessibleDescription(/saved username or password is missing or invalid/i);
+    await waitFor(() => { expect(selector).toHaveFocus(); });
+    expect(configWrites(controller)).toEqual([]);
+  });
+
+  it('allows a valid backend-only auth configuration without rewriting it', () => {
+    const providerConfig = { auth_type: 'client_password', secure: true, username: '$WEAVIATE_USER', password: '$WEAVIATE_PASSWORD' };
+    const controller = makeController({ providerConfig });
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+
+    clickAddFeatureMappings();
+
+    expect(JSON.parse(screen.getByTestId('tearsheet').textContent ?? '{}')).toMatchObject(providerConfig);
+    expect(configWrites(controller)).toEqual([]);
   });
 
   it('blocks the open for a missing cluster URL, shows the error, and focuses the field', async () => {
@@ -399,7 +436,7 @@ describe('VectorDBPanelBody Weaviate Advanced JSON and enrichment payload', () =
     clickAddFeatureMappings();
 
     const sent = JSON.parse(screen.getByTestId('tearsheet').textContent ?? '{}') as Record<string, unknown>;
-    expect(sent).toMatchObject({ connection_type: 'on-prem', host: 'db', port: 8080, secure: false });
+    expect(sent).toMatchObject({ connection_type: 'custom', host: 'db', port: 8080, secure: false });
     expect(sent).not.toHaveProperty('index_type');
     expect(sent).not.toHaveProperty('index_parameters');
     expect(sent).not.toHaveProperty('grpc_host');

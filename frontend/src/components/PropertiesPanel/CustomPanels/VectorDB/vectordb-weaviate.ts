@@ -17,7 +17,7 @@ import { VECTORDB_PROVIDERS, getProviderConfig } from './constants';
 type ProviderConfigRecord = Record<string, unknown>;
 
 export const WEAVIATE_CONNECTION_TYPES = {
-  ON_PREM: 'on-prem',
+  CUSTOM: 'custom',
   CLOUD: 'cloud',
 } as const;
 
@@ -43,8 +43,8 @@ export const WEAVIATE_DEFAULTS = {
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
 
-/** Keys that only apply to an on-prem connection. */
-const ON_PREM_KEYS = ['host', 'port', 'secure', 'grpc_host', 'grpc_port', 'grpc_secure'] as const;
+/** Keys that only apply to a custom endpoint. */
+const CUSTOM_ENDPOINT_KEYS = ['host', 'port', 'secure', 'grpc_host', 'grpc_port', 'grpc_secure'] as const;
 /** Keys that only apply to a Weaviate Cloud connection. */
 const CLOUD_KEYS = ['cluster_url'] as const;
 /** Credential keys of every authentication method. */
@@ -60,6 +60,7 @@ const REQUIRED_CREDENTIALS: Record<WeaviateAuthType, readonly string[]> = {
 
 /** Fields that can carry a validation error, in visual order. */
 const WEAVIATE_FIELD_ORDER = [
+  'connection_type',
   'host',
   'port',
   'secure',
@@ -74,8 +75,11 @@ const WEAVIATE_FIELD_ORDER = [
 
 export type WeaviateField = (typeof WEAVIATE_FIELD_ORDER)[number];
 
+export const WEAVIATE_AUTH_TYPE_FIELD_ID = 'weaviate-auth-type';
+
 /** DOM id of the control behind each field, so a blocked open can move focus to it. */
 export const WEAVIATE_FIELD_IDS: Record<WeaviateField, string> = {
+  connection_type: 'weaviate-connection-type',
   host: 'weaviate-host',
   port: 'weaviate-port',
   secure: 'weaviate-secure',
@@ -84,11 +88,13 @@ export const WEAVIATE_FIELD_IDS: Record<WeaviateField, string> = {
   cluster_url: 'weaviate-cluster-url',
   api_key: 'weaviate-api-key',
   bearer_token: 'weaviate-bearer-token',
-  username: 'weaviate-username',
-  password: 'weaviate-password',
+  // Backend-only credentials have no inputs in the UI; direct users to the selector.
+  username: WEAVIATE_AUTH_TYPE_FIELD_ID,
+  password: WEAVIATE_AUTH_TYPE_FIELD_ID,
 };
 
 export type WeaviateFieldError =
+  | 'unsupported_connection_type'
   | 'required'
   | 'port_range'
   | 'vault_reference_incomplete'
@@ -99,10 +105,12 @@ export type WeaviateErrors = Partial<Record<WeaviateField, WeaviateFieldError>>;
 const isBlank = (value: unknown): boolean =>
   value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
 
-export function getConnectionType(config: ProviderConfigRecord): WeaviateConnectionType {
-  return config['connection_type'] === WEAVIATE_CONNECTION_TYPES.CLOUD
-    ? WEAVIATE_CONNECTION_TYPES.CLOUD
-    : WEAVIATE_CONNECTION_TYPES.ON_PREM;
+export function getConnectionType(config: ProviderConfigRecord): WeaviateConnectionType | null {
+  const value = config['connection_type'];
+  if (value === undefined || value === WEAVIATE_CONNECTION_TYPES.CUSTOM) {
+    return WEAVIATE_CONNECTION_TYPES.CUSTOM;
+  }
+  return value === WEAVIATE_CONNECTION_TYPES.CLOUD ? value : null;
 }
 
 export function getAuthType(config: ProviderConfigRecord): WeaviateAuthType {
@@ -169,7 +177,9 @@ export function validateWeaviateConfig(config: ProviderConfigRecord): WeaviateEr
   const errors: WeaviateErrors = {};
   const connectionType = getConnectionType(config);
 
-  if (connectionType === WEAVIATE_CONNECTION_TYPES.ON_PREM) {
+  if (connectionType === null) {
+    errors.connection_type = 'unsupported_connection_type';
+  } else if (connectionType === WEAVIATE_CONNECTION_TYPES.CUSTOM) {
     if (config['host'] !== undefined && isBlank(config['host'])) { errors.host = 'required'; }
     const portError = validatePort(config, 'port');
     if (portError) { errors.port = portError; }
@@ -186,7 +196,7 @@ export function validateWeaviateConfig(config: ProviderConfigRecord): WeaviateEr
   }
 
   // Cloud connections are always TLS.
-  if (connectionType === WEAVIATE_CONNECTION_TYPES.ON_PREM && authType !== WEAVIATE_AUTH_TYPES.NONE) {
+  if (connectionType === WEAVIATE_CONNECTION_TYPES.CUSTOM && authType !== WEAVIATE_AUTH_TYPES.NONE) {
     if (!getHttpSecure(config)) { errors.secure = 'tls_required'; }
     if (!getEffectiveGrpcSecure(config)) { errors.grpc_secure = 'tls_required'; }
   }
@@ -248,7 +258,7 @@ export function switchConnectionType(
   config: ProviderConfigRecord,
   type: WeaviateConnectionType
 ): ProviderConfigRecord {
-  const inactive = type === WEAVIATE_CONNECTION_TYPES.CLOUD ? ON_PREM_KEYS : CLOUD_KEYS;
+  const inactive = type === WEAVIATE_CONNECTION_TYPES.CLOUD ? CUSTOM_ENDPOINT_KEYS : CLOUD_KEYS;
   return { ...omitKeys(config, inactive), connection_type: type };
 }
 
@@ -283,7 +293,7 @@ export function applyGrpcOverride(
 export function buildEnrichmentConfig(saved: ProviderConfigRecord): ProviderConfigRecord {
   const connectionType = getConnectionType(saved);
   const defaults: ProviderConfigRecord =
-    connectionType === WEAVIATE_CONNECTION_TYPES.ON_PREM
+    connectionType === WEAVIATE_CONNECTION_TYPES.CUSTOM
       ? {
           connection_type: connectionType,
           host: WEAVIATE_DEFAULTS.HOST,

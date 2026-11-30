@@ -173,13 +173,18 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateConnectionType',
     defaultMessage: 'Connection type',
   },
+  weaviateConnectionTypeHelper: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateConnectionTypeHelper',
+    defaultMessage:
+      'Choose Custom endpoint to enter the host and HTTP/gRPC ports for a local or remote Weaviate instance. Choose Weaviate Cloud to enter the cluster URL from the Weaviate Cloud console.',
+  },
   weaviateSelectConnectionType: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateSelectConnectionType',
     defaultMessage: 'Select connection type',
   },
-  weaviateConnectionOnPrem: {
-    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateConnectionOnPrem',
-    defaultMessage: 'On-premises',
+  weaviateConnectionCustom: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateConnectionCustom',
+    defaultMessage: 'Custom endpoint',
   },
   weaviateConnectionCloud: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateConnectionCloud',
@@ -238,9 +243,13 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateAuthBearerToken',
     defaultMessage: 'Bearer token',
   },
-  weaviateAuthClientPassword: {
-    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateAuthClientPassword',
-    defaultMessage: 'Username and password',
+  weaviateErrorConnectionType: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateErrorConnectionType',
+    defaultMessage: 'Select Custom endpoint or Weaviate Cloud',
+  },
+  weaviateErrorStoredCredentials: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateErrorStoredCredentials',
+    defaultMessage: 'The saved username or password is missing or invalid. Select another authentication method here, or correct the credentials in the flow configuration.',
   },
   weaviateErrorRequired: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateErrorRequired',
@@ -262,6 +271,7 @@ export const messages = defineMessages({
 
 /** Localized message for each Weaviate field validation code. */
 export const weaviateErrorMessages: Record<WeaviateFieldError, MessageDescriptor> = {
+  unsupported_connection_type: messages.weaviateErrorConnectionType,
   required: messages.weaviateErrorRequired,
   port_range: messages.weaviateErrorPortRange,
   vault_reference_incomplete: messages.weaviateErrorVaultIncomplete,

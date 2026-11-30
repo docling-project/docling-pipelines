@@ -19,13 +19,31 @@ describe('WeaviateConnectionFields', () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
-  it('shows the on-prem controls and no cluster URL by default', () => {
+  it('defaults to Custom endpoint and explains the address required by each mode', () => {
     renderWithProviders(<WeaviateConnectionFields config={{}} errors={{}} onChange={onChange} />);
 
     expect(document.getElementById('weaviate-host')).toBeInTheDocument();
     expect(document.getElementById('weaviate-port')).toBeInTheDocument();
     expect(document.getElementById('weaviate-grpc-port')).toBeInTheDocument();
     expect(document.getElementById('weaviate-cluster-url')).toBeNull();
+    const selector = screen.getByRole('combobox', { name: /connection type/i });
+    expect(selector).toHaveTextContent('Custom endpoint');
+    expect(selector).toHaveAccessibleDescription(/custom endpoint.*host and HTTP\/gRPC ports.*Weaviate Cloud.*cluster URL/i);
+    openDropdown(/connection type/i);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Custom endpoint', 'Weaviate Cloud']);
+  });
+
+  it('writes custom and removes the cluster URL when selecting Custom endpoint', () => {
+    renderWithProviders(
+      <WeaviateConnectionFields
+        config={{ connection_type: 'cloud', cluster_url: 'https://x', collection_name: 'Docs' }}
+        errors={{}}
+        onChange={onChange}
+      />
+    );
+    openDropdown(/connection type/i);
+    fireEvent.click(screen.getByRole('option', { name: 'Custom endpoint' }));
+    expect(onChange).toHaveBeenCalledWith({ connection_type: 'custom', collection_name: 'Docs' });
   });
 
   it('shows only the cluster URL for a cloud connection', () => {
@@ -41,7 +59,7 @@ describe('WeaviateConnectionFields', () => {
   it('reports a connection type switch as one complete configuration without the other mode keys', () => {
     renderWithProviders(
       <WeaviateConnectionFields
-        config={{ connection_type: 'on-prem', host: 'db', port: 8080, grpc_port: 50051, collection_name: 'Docs' }}
+        config={{ connection_type: 'custom', host: 'db', port: 8080, grpc_port: 50051, collection_name: 'Docs' }}
         errors={{}}
         onChange={onChange}
       />
@@ -140,6 +158,30 @@ describe('WeaviateAuthFields', () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
+  it('preserves stored username/password credentials until a supported method is selected', () => {
+    renderWithProviders(
+      <WeaviateAuthFields
+        config={{ auth_type: 'client_password', username: 'alice', password: 'pw', host: 'db' }}
+        errors={{}}
+        onChange={onChange}
+      />
+    );
+    expect(document.getElementById('weaviate-username')).toBeNull();
+    expect(document.getElementById('weaviate-password')).toBeNull();
+    expect(screen.getByRole('combobox', { name: /authentication method/i }))
+      .not.toHaveTextContent(/username.*password/i);
+    expect(onChange).not.toHaveBeenCalled();
+
+    openDropdown(/authentication method/i);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'None', 'API key', 'Bearer token',
+    ]);
+    fireEvent.click(screen.getByRole('option', { name: 'API key' }));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith({ auth_type: 'api_key', host: 'db' });
+  });
+
   it('shows no credential input when authentication is off', () => {
     renderWithProviders(<WeaviateAuthFields config={{}} errors={{}} onChange={onChange} />);
 
@@ -149,46 +191,28 @@ describe('WeaviateAuthFields', () => {
     expect(document.getElementById('weaviate-password')).toBeNull();
   });
 
-  it('shows only the API key input for the API key method', () => {
-    renderWithProviders(
-      <WeaviateAuthFields config={{ auth_type: 'api_key' }} errors={{}} onChange={onChange} />
-    );
-
-    expect(document.getElementById('weaviate-api-key')).toBeInTheDocument();
-    expect(document.getElementById('weaviate-bearer-token')).toBeNull();
-  });
-
-  it('shows username and password for the username and password method', () => {
-    renderWithProviders(
-      <WeaviateAuthFields config={{ auth_type: 'client_password' }} errors={{}} onChange={onChange} />
-    );
-
-    expect(document.getElementById('weaviate-username')).toBeInTheDocument();
-    expect(document.getElementById('weaviate-password')).toBeInTheDocument();
-  });
-
-  it('shows the username unmasked with a Vault toggle and keeps the password masked', () => {
-    renderWithProviders(
-      <WeaviateAuthFields
-        config={{ auth_type: 'client_password', username: 'alice', password: 'pw' }}
-        errors={{}}
-        onChange={onChange}
-      />
-    );
-
-    expect(document.getElementById('weaviate-username')).toHaveAttribute('type', 'text');
-    expect(document.getElementById('weaviate-username')).toHaveValue('alice');
-    expect(document.getElementById('weaviate-password')).toHaveAttribute('type', 'password');
-    expect(document.getElementById('weaviate-username-vault-toggle')).toBeInTheDocument();
-    expect(document.getElementById('weaviate-password-vault-toggle')).toBeInTheDocument();
-  });
-
-  it('masks a directly typed credential', () => {
+  it('shows only a masked API key input for the API key method', () => {
     renderWithProviders(
       <WeaviateAuthFields config={{ auth_type: 'api_key', api_key: 'secret' }} errors={{}} onChange={onChange} />
     );
 
     expect(document.getElementById('weaviate-api-key')).toHaveAttribute('type', 'password');
+    expect(document.getElementById('weaviate-bearer-token')).toBeNull();
+  });
+
+  it('shows a masked Bearer token with a Vault toggle and no other credential inputs', () => {
+    renderWithProviders(
+      <WeaviateAuthFields
+        config={{ auth_type: 'bearer_token', bearer_token: 'token' }} errors={{}} onChange={onChange}
+      />
+    );
+
+    expect(document.getElementById('weaviate-bearer-token')).toHaveAttribute('type', 'password');
+    expect(document.getElementById('weaviate-bearer-token')).toHaveValue('token');
+    expect(document.getElementById('weaviate-bearer-token-vault-toggle')).toBeInTheDocument();
+    expect(document.getElementById('weaviate-api-key')).toBeNull();
+    expect(document.getElementById('weaviate-username')).toBeNull();
+    expect(document.getElementById('weaviate-password')).toBeNull();
   });
 
   it('reports a method switch as one complete configuration without the previous credentials', () => {
@@ -217,15 +241,15 @@ describe('WeaviateAuthFields', () => {
     expect(onChange).toHaveBeenCalledWith({ auth_type: 'api_key', host: 'db', api_key: 'k' });
   });
 
-  it('shows the field error on a missing credential', () => {
+  it.each([
+    { authType: 'api_key', field: 'api_key', id: 'weaviate-api-key' },
+    { authType: 'bearer_token', field: 'bearer_token', id: 'weaviate-bearer-token' },
+  ] as const)('shows the field error on a missing $authType credential', ({ authType, field, id }) => {
     renderWithProviders(
-      <WeaviateAuthFields
-        config={{ auth_type: 'client_password' }}
-        errors={{ username: 'required', password: 'required' }}
-        onChange={onChange}
-      />
+      <WeaviateAuthFields config={{ auth_type: authType }} errors={{ [field]: 'required' }} onChange={onChange} />
     );
 
-    expect(screen.getAllByText('This field is required')).toHaveLength(2);
+    expect(screen.getByText('This field is required')).toBeInTheDocument();
+    expect(document.getElementById(id)).toHaveAttribute('aria-invalid', 'true');
   });
 });

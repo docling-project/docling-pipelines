@@ -13,7 +13,7 @@
  * - New resource name validation: must start with a letter or underscore;
  *   only letters, numbers, and underscores are allowed.
  * - Unsupported resource: the Save button is disabled and the mappings table
- *   is replaced with an error empty state.
+ *   is replaced with an error empty state, unless the mapping itself can be repaired.
  */
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
@@ -147,6 +147,15 @@ function buildTableRows(
   return [];
 }
 
+function serializeFeatureMappings(rows: FeatureMappingItem[]): FeatureMappingRow[] {
+  return rows.flatMap(({ feature, column, isMandatory }) => {
+    const mappedColumn = column.trim();
+    return mappedColumn
+      ? [{ feature_name: feature, mapped_column_name: mappedColumn, is_mandatory: isMandatory }]
+      : [];
+  });
+}
+
 export function VectorDBFeatureMappingTearsheet({
   open,
   onClose,
@@ -256,11 +265,11 @@ export function VectorDBFeatureMappingTearsheet({
   useEffect(() => {
     if (!open) { return; }
 
-    runRef.current += 1;
-    const token = runRef.current;
+    const token = ++runRef.current;
 
     const run = async () => {
       setLoading(true);
+      if (isWeaviate) { setLoadingMappings(false); }
       setLoadError(null);
       setRefreshError(null);
       setEnrichmentResult(null);
@@ -275,7 +284,8 @@ export function VectorDBFeatureMappingTearsheet({
         const result = await enrichFlowFeaturesForNode(
           pipelineFlow, nodeId, provider, parsedProviderConfig, resourceNameKey,
           savedResourceName || undefined,
-          addSparseVector
+          addSparseVector,
+          isWeaviate && savedResourceName ? currentFeatureMappings : undefined
         );
         if (runRef.current !== token) { return; }
         setEnrichmentResult(result);
@@ -294,8 +304,9 @@ export function VectorDBFeatureMappingTearsheet({
         setEngine(savedEngine);
         setSubmitted(false);
         setIsAddModalOpen(false);
-        setSparseVectorEnabled(addSparseVector);
-        setTableRows(buildTableRows(result, currentFeatureMappings));
+        // Weaviate enrichment sees the saved mappings and can complete a missing BM25 row.
+        const hasEnrichedSavedMappings = isWeaviate && addSparseVector && savedResourceName && result?.feature_mappings.length;
+        setTableRows(buildTableRows(result, hasEnrichedSavedMappings ? [] : currentFeatureMappings));
       } catch {
         if (runRef.current !== token) { return; }
         setLoadError(intl.formatMessage(messages.loadResourcesError));
@@ -310,6 +321,8 @@ export function VectorDBFeatureMappingTearsheet({
     };
 
     void run();
+    if (!isWeaviate) { return; }
+    return () => { runRef.current += 1; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]); // re-runs only when the tearsheet opens/closes
 
@@ -318,6 +331,23 @@ export function VectorDBFeatureMappingTearsheet({
   const availableFeatures = enrichmentResult?.available_features ?? {};
 
   const isCreateNew = selectedResource === CREATE_NEW;
+  const supportedResource = enrichmentResult?.is_docpipe_supported_resource;
+  const hasMappingError = isWeaviate && !isCreateNew && supportedResource?.mapping_error === true;
+
+  const restoreAfterFailedRefresh = (result: VectorDBEnrichmentResult | null): boolean => {
+    if (!isWeaviate) { return false; }
+    const error = result?.is_docpipe_supported_resource.error;
+    if (!error && (result || !hasMappingError)) { return false; }
+
+    // Keep the last enriched collection and mappings instead of saving over them.
+    restoreEnriched();
+    if (error) {
+      setRefreshError(error);
+    } else {
+      setLoadError(intl.formatMessage(messages.reloadMappingsError));
+    }
+    return true;
+  };
 
   const effectiveResourceName = isCreateNew
     ? newResourceName.trim()
@@ -377,8 +407,7 @@ export function VectorDBFeatureMappingTearsheet({
     // no hardcoded key names live in this component.
     const baseConfig = omitProviderConfigKeys(parsedProviderConfig, providerCfg.resourceSpecificKeys);
 
-    runRef.current += 1;
-    const token = runRef.current;
+    const token = ++runRef.current;
 
     // When creating new: omit the resource name so the backend returns generic
     // defaults. When selecting existing: pass the name so the backend returns
@@ -392,15 +421,8 @@ export function VectorDBFeatureMappingTearsheet({
           pipelineFlow, nodeId, provider, baseConfig, resourceNameKey, resourceArg,
           sparseVectorEnabled
         );
-        if (runRef.current !== token) { return; }
-        if (isWeaviate && result?.is_docpipe_supported_resource.error) {
-          // Keep the last enriched state so a failed refresh cannot be saved over it.
-          restoreEnriched();
-          setRefreshError(result.is_docpipe_supported_resource.error);
-          return;
-        }
+        if (runRef.current !== token || restoreAfterFailedRefresh(result)) { return; }
         enrichedRef.current = { resource: selectedResourceName, sparse: sparseVectorEnabled };
-        setRefreshError(null);
         setEnrichmentResult(result);
         // For existing resources use the stored similarity; for new ones reset to the saved default.
         const freshMeta = result?.stored_resource_metadata;
@@ -465,25 +487,22 @@ export function VectorDBFeatureMappingTearsheet({
     const baseConfig = omitProviderConfigKeys(parsedProviderConfig, providerCfg.resourceSpecificKeys);
     const requestedResource = selectedResource;
     const resourceArg = isCreateNew ? undefined : selectedResource;
+    // A pending collection switch can still have rows from the previous collection.
+    const mappingContext = isWeaviate && resourceArg && enrichedRef.current.resource === requestedResource
+      ? serializeFeatureMappings(tableRows)
+      : undefined;
 
-    runRef.current += 1;
-    const token = runRef.current;
+    const token = ++runRef.current;
 
     const fetchOnSparseToggle = async () => {
       setLoadingMappings(true);
       try {
         const result = await enrichFlowFeaturesForNode(
-          pipelineFlow, nodeId, provider, baseConfig, resourceNameKey, resourceArg, checked
+          pipelineFlow, nodeId, provider, baseConfig, resourceNameKey, resourceArg, checked, mappingContext
         );
-        if (runRef.current !== token) { return; }
-        if (isWeaviate && result?.is_docpipe_supported_resource.error) {
-          restoreEnriched();
-          setRefreshError(result.is_docpipe_supported_resource.error);
-          return;
-        }
+        if (runRef.current !== token || restoreAfterFailedRefresh(result)) { return; }
         const previousResource = enrichedRef.current.resource;
         enrichedRef.current = { resource: requestedResource, sparse: checked };
-        setRefreshError(null);
         setEnrichmentResult(result);
         if (isWeaviate) {
           // Keep the saved metric consistent with the displayed collection; a Create new
@@ -509,13 +528,13 @@ export function VectorDBFeatureMappingTearsheet({
     void fetchOnSparseToggle();
   };
 
-  const supportedResource = enrichmentResult?.is_docpipe_supported_resource;
   // A provider-reported failure is not an unsupported resource.
   const enrichmentError = supportedResource?.error;
   const isUnsupported =
     !isCreateNew &&
     supportedResource?.supported === false &&
-    !enrichmentError;
+    !enrichmentError &&
+    !hasMappingError;
 
   // A resource unsupported only while sparse retrieval is off keeps the control that enables it.
   const showSparseOption =
@@ -527,7 +546,8 @@ export function VectorDBFeatureMappingTearsheet({
   const providerError = refreshError ?? enrichmentError;
   const displayedError =
     loadError ??
-    (providerError ? intl.formatMessage(messages.enrichmentFailed, { reason: providerError }) : null);
+    (providerError ? intl.formatMessage(messages.enrichmentFailed, { reason: providerError }) : null) ??
+    (hasMappingError ? intl.formatMessage(messages.mappingError, { reason: supportedResource?.reason }) : null);
 
   // newNameError only blocks save when we are in "Create new" mode — it holds
   // stale validation state when the user switches to an existing resource.
@@ -539,26 +559,58 @@ export function VectorDBFeatureMappingTearsheet({
     !isUnsupported &&
     !enrichmentError;
 
+  const handleClose = (): void => {
+    if (isWeaviate) { runRef.current += 1; }
+    onClose();
+  };
+
   const handleSave = (): void => {
     setSubmitted(true);
     if (!canSave) { return; }
 
-    const mappings: FeatureMappingRow[] = tableRows
-      .filter((row) => row.column.trim())
-      .map((row) => ({
-        feature_name: row.feature,
-        mapped_column_name: row.column.trim(),
-        is_mandatory: row.isMandatory,
-      }));
+    const save = (rows: FeatureMappingItem[]): void => {
+      onSave({
+        resourceName: effectiveResourceName,
+        similarityMetric,
+        engine,
+        featureMappings: serializeFeatureMappings(rows),
+        addSparseVector: sparseVectorEnabled,
+      });
+      handleClose();
+    };
+    if (!hasMappingError) {
+      save(tableRows);
+      return;
+    }
 
-    onSave({
-      resourceName: effectiveResourceName,
-      similarityMetric,
-      engine,
-      featureMappings: mappings,
-      addSparseVector: sparseVectorEnabled,
-    });
-    onClose();
+    // Let the user repair the mapping in place, but only persist a confirmed repair.
+    const token = ++runRef.current;
+    const verifyMappings = async (): Promise<void> => {
+      setLoadingMappings(true);
+      setLoadError(null);
+      setRefreshError(null);
+      try {
+        const result = await enrichFlowFeaturesForNode(
+          pipelineFlow, nodeId, provider, parsedProviderConfig, resourceNameKey,
+          effectiveResourceName, sparseVectorEnabled, serializeFeatureMappings(tableRows)
+        );
+        if (runRef.current !== token) { return; }
+        if (result?.is_docpipe_supported_resource.supported === undefined) {
+          setLoadError(intl.formatMessage(messages.reloadMappingsError));
+        } else if (result.is_docpipe_supported_resource.error) {
+          setRefreshError(result.is_docpipe_supported_resource.error);
+        } else if (result.is_docpipe_supported_resource.supported) {
+          save(buildTableRows(result, []));
+        } else {
+          setEnrichmentResult(result);
+        }
+      } catch {
+        if (runRef.current === token) { setLoadError(intl.formatMessage(messages.reloadMappingsError)); }
+      } finally {
+        if (runRef.current === token) { setLoadingMappings(false); }
+      }
+    };
+    void verifyMappings();
   };
 
   const dropdownItems = [CREATE_NEW, ...availableResources];
@@ -579,7 +631,7 @@ export function VectorDBFeatureMappingTearsheet({
       open={open}
       title={currentFeatureMappings.length > 0 ? intl.formatMessage(messages.editTitle) : intl.formatMessage(messages.addTitle)}
       description={intl.formatMessage(messages.description, { resourceLabel })}
-      onClose={onClose}
+      onClose={handleClose}
       portalTarget={portalTarget}
       actions={[
         {
@@ -590,7 +642,7 @@ export function VectorDBFeatureMappingTearsheet({
         },
         {
           label: intl.formatMessage(messages.cancel),
-          onClick: onClose,
+          onClick: handleClose,
           kind: 'secondary' as const,
         },
       ]}
