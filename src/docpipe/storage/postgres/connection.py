@@ -31,47 +31,68 @@ _shared_engines: dict[tuple[str, int, int, int], Engine] = {}
 _shared_engines_lock = threading.Lock()
 
 
-def _postgres_settings(config: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Extract resolved PostgreSQL settings using nested-over-root precedence.
+def get_postgres_settings(*, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Resolve PostgreSQL settings using nested-over-root precedence.
 
-    Configuration precedence for each setting:
-    1. Key in nested config['postgres'] (if config is a dict and has 'postgres' dict)
-    2. Key in root config (if config is a dict)
-    3. Environment variable fallback (DOCPIPE_POSTGRES_*)
-    4. Built-in defaults
+    Every setting follows the same rule. A value that is ``None`` or an empty string counts as
+    not set and falls through to the next source, so an empty ``password`` in YAML still uses
+    ``DOCPIPE_POSTGRES_PASSWORD``. Sources, highest priority first:
+
+    1. Key in the nested ``config['postgres']`` mapping
+    2. Key at the root of ``config``
+    3. Environment variable (``DOCPIPE_POSTGRES_*``)
+    4. Built-in default
+
+    ``schema`` has no environment variable here: components that honor a YAML ``schema`` read it from
+    this result, and the job stats store reads ``DOCPIPE_POSTGRES_SCHEMA`` on its own.
+
+    Args:
+        config: Storage configuration with flat keys, a nested ``postgres`` mapping, or both.
+
+    Returns:
+        Dict with ``host``, ``port``, ``database`` (also under ``db``), ``user``, ``password``,
+        ``schema``, ``pool_size``, ``max_overflow`` and ``pool_timeout``. ``password`` and
+        ``schema`` are None when not configured.
     """
     config = config or {}
     nested_value = config.get(DocpipeConfigKeys.POSTGRES)
     nested: dict[str, Any] = nested_value if isinstance(nested_value, dict) else {}
 
-    def _resolve(key: str, env_var: str | None = None, default: Any = None) -> Any:
-        if key in nested and nested[key] is not None:
-            return nested[key]
-        if key in config and config[key] is not None:
-            return config[key]
+    def _resolve(*, keys: tuple[str, ...], env_var: str | None = None, default: Any = None) -> Any:
+        for source in (nested, config):
+            for key in keys:
+                value = source.get(key)
+                if value is not None and value != "":
+                    return value
         if env_var:
             env_val = os.getenv(env_var)
-            if env_val is not None:
+            if env_val is not None and env_val != "":
                 return env_val
         return default
 
     # Database name can be specified as 'database' or 'db'
-    database = (
-        nested.get(DocpipeConfigKeys.DATABASE)
-        or nested.get("db")
-        or config.get(DocpipeConfigKeys.DATABASE)
-        or config.get("db")
-        or os.getenv(EnvironmentVariables.DOCPIPE_POSTGRES_DB, "docpipe")
+    database = _resolve(
+        keys=(DocpipeConfigKeys.DATABASE, "db"),
+        env_var=EnvironmentVariables.DOCPIPE_POSTGRES_DB,
+        default="docpipe",
     )
-
-    password = _resolve(DocpipeConfigKeys.PASSWORD, EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD, None)
-    host = _resolve(DocpipeConfigKeys.HOST, EnvironmentVariables.DOCPIPE_POSTGRES_HOST, "localhost")
-    port = _resolve(DocpipeConfigKeys.PORT, EnvironmentVariables.DOCPIPE_POSTGRES_PORT, "5432")
-    user = _resolve(DocpipeConfigKeys.USER, EnvironmentVariables.DOCPIPE_POSTGRES_USER, "docpipe_user")
-    schema = _resolve("schema", None, None)
-    pool_size = _resolve(DocpipeConfigKeys.POOL_SIZE, None, 5)
-    max_overflow = _resolve(DocpipeConfigKeys.MAX_OVERFLOW, None, 10)
-    pool_timeout = _resolve(DocpipeConfigKeys.POOL_TIMEOUT, None, 30)
+    password = _resolve(
+        keys=(DocpipeConfigKeys.PASSWORD,),
+        env_var=EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD,
+    )
+    host = _resolve(
+        keys=(DocpipeConfigKeys.HOST,), env_var=EnvironmentVariables.DOCPIPE_POSTGRES_HOST, default="localhost"
+    )
+    port = _resolve(keys=(DocpipeConfigKeys.PORT,), env_var=EnvironmentVariables.DOCPIPE_POSTGRES_PORT, default="5432")
+    user = _resolve(
+        keys=(DocpipeConfigKeys.USER,),
+        env_var=EnvironmentVariables.DOCPIPE_POSTGRES_USER,
+        default="docpipe_user",
+    )
+    schema = _resolve(keys=("schema",))
+    pool_size = _resolve(keys=(DocpipeConfigKeys.POOL_SIZE,), default=5)
+    max_overflow = _resolve(keys=(DocpipeConfigKeys.MAX_OVERFLOW,), default=10)
+    pool_timeout = _resolve(keys=(DocpipeConfigKeys.POOL_TIMEOUT,), default=30)
 
     return {
         DocpipeConfigKeys.HOST: str(host),
@@ -84,16 +105,6 @@ def _postgres_settings(config: dict[str, Any] | None = None) -> dict[str, Any]:
         DocpipeConfigKeys.POOL_SIZE: int(pool_size),
         DocpipeConfigKeys.MAX_OVERFLOW: int(max_overflow),
         DocpipeConfigKeys.POOL_TIMEOUT: int(pool_timeout),
-    }
-
-
-def get_postgres_pool_settings(*, config: dict[str, Any] | None = None) -> dict[str, int]:
-    """Get pool settings (pool_size, max_overflow, pool_timeout) from config or defaults."""
-    settings = _postgres_settings(config)
-    return {
-        DocpipeConfigKeys.POOL_SIZE: int(settings[DocpipeConfigKeys.POOL_SIZE]),
-        DocpipeConfigKeys.MAX_OVERFLOW: int(settings[DocpipeConfigKeys.MAX_OVERFLOW]),
-        DocpipeConfigKeys.POOL_TIMEOUT: int(settings[DocpipeConfigKeys.POOL_TIMEOUT]),
     }
 
 
@@ -119,7 +130,7 @@ def get_postgres_connection_string(*, config: dict[str, Any] | None = None) -> s
     Returns:
         Connection string if password is available, None otherwise
     """
-    settings = _postgres_settings(config)
+    settings = get_postgres_settings(config=config)
 
     password = settings.get(DocpipeConfigKeys.PASSWORD)
     if not password:
@@ -154,7 +165,7 @@ def create_postgres_engine(*, connection_string: str, config: dict[str, Any] | N
     """
     from docpipe.exceptions.docpipe_exceptions import PostgresConnectionException
 
-    settings = _postgres_settings(config)
+    settings = get_postgres_settings(config=config)
     pool_size = settings[DocpipeConfigKeys.POOL_SIZE]
     max_overflow = settings[DocpipeConfigKeys.MAX_OVERFLOW]
     pool_timeout = settings[DocpipeConfigKeys.POOL_TIMEOUT]
@@ -215,7 +226,7 @@ def get_shared_postgres_engine(
     if not connection_string:
         return None
 
-    settings = _postgres_settings(postgres)
+    settings = get_postgres_settings(config=postgres)
     cache_key = (
         connection_string,
         settings[DocpipeConfigKeys.POOL_SIZE],

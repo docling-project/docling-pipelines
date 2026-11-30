@@ -21,19 +21,23 @@ class EdedupStoreFactory:
     _providers: ClassVar[dict[str, type[EdedupStore]]] = {}
 
     def __init__(self, *, backend: str = "filesystem", config: dict[str, Any] | None = None):
-        backend_normalized = backend.lower() if isinstance(backend, str) else backend
-        if backend_normalized == "postgresql":
-            backend_normalized = "postgres"
-        if (
-            backend not in self._providers
-            and backend_normalized not in {"filesystem", "postgres"}
-            and backend_normalized not in self._providers
-        ):
-            raise DocpipeException(f"Invalid storage backend '{backend}' for ededup")
-        self.backend = backend_normalized if backend_normalized in {"filesystem", "postgres"} else backend
+        # A registered provider wins over the built-in names, under the exact name it was registered with.
+        if backend in self._providers:
+            self.backend = backend
+        else:
+            canonical = self._canonical_backend(backend=backend)
+            if canonical not in {"filesystem", "postgres"}:
+                raise DocpipeException(f"Invalid storage backend '{backend}' for ededup")
+            self.backend = canonical
         self.config = config or {}
         self._store: EdedupStore | None = None
         self._lock = threading.Lock()
+
+    @staticmethod
+    def _canonical_backend(*, backend: str) -> str:
+        """Return the built-in backend name: lower case, with ``postgresql`` mapped to ``postgres``."""
+        normalized = backend.lower() if isinstance(backend, str) else backend
+        return "postgres" if normalized == "postgresql" else normalized
 
     @classmethod
     def register(cls, *, backend: str, store_class: type[EdedupStore]) -> None:

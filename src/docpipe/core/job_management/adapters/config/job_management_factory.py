@@ -28,8 +28,8 @@ from docpipe.core.job_management.adapters.stores import (
 )
 from docpipe.core.job_management.adapters.stores.postgres import PostgresJobStatsStore
 from docpipe.core.job_management.adapters.stores.postgres.database import (
-    _postgres_settings,
     get_postgres_connection_string,
+    get_postgres_settings,
     run_migrations,
 )
 from docpipe.core.job_management.application.services import (
@@ -196,9 +196,11 @@ class JobManagementFactory:
                 EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD: DocpipeConfigKeys.PASSWORD,  # pragma: allowlist secret
             }
 
-            settings = _postgres_settings(self.config)
+            # Forward the values this process resolved (YAML first, then env, then defaults), so a worker
+            # connects to the same database as the submitter.
+            settings = get_postgres_settings(config=self.config)
             for env_key, config_key in postgres_config_mapping.items():
-                val = os.getenv(env_key) or settings.get(config_key)
+                val = settings.get(config_key)
                 if val:
                     env[env_key] = str(val)
 

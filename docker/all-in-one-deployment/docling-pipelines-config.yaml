@@ -33,7 +33,7 @@ job_management:
   storage:
     type: filesystem
     config:
-      base_dir: /opt/app-root/src/data/job_stats_store_data
+      base_dir: /opt/app-root/src/data/job_stats_store_data/job_stats
 
 job_run_report:
   storage:

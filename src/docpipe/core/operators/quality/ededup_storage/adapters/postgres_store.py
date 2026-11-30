@@ -9,9 +9,9 @@ from sqlalchemy import MetaData, Table, text
 from sqlalchemy.dialects.postgresql import insert
 
 from docpipe.core.job_management.adapters.stores.postgres.database import (
-    _postgres_settings,
     create_postgres_engine,
     get_postgres_connection_string,
+    get_postgres_settings,
 )
 from docpipe.core.operators.quality.ededup_storage.adapters.models import EdedupHashPostgresModel
 from docpipe.core.operators.quality.ededup_storage.ports.ededup_store import EdedupStore
@@ -28,7 +28,7 @@ class PostgresEdedupStore(EdedupStore):
             raise DocpipeException("PostgreSQL connection not configured for ededup")
         self._engine = create_postgres_engine(connection_string=connection_string, config=config)
         try:
-            schema = _postgres_settings(config).get("schema") or "ededup_registry"
+            schema = get_postgres_settings(config=config).get("schema") or "ededup_registry"
             metadata = MetaData(schema=schema)
             self._ededup_table = cast(Table, EdedupHashPostgresModel.__table__).to_metadata(metadata)
             with self._engine.begin() as connection:

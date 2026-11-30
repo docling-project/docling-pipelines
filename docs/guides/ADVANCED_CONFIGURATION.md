@@ -517,6 +517,8 @@ Connection settings can still come from `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGR
 
 `JsonJobStatsStore` now appends `job_stats` to an explicit `base_dir` unless the path already ends in `job_stats`. Run directories are always `<base_dir>/job_stats/<job_run_id>/`. Existing run directories located directly at `<base_dir>/<job_run_id>/` (for example under `./data/job_stats_store_data/` in previous versions) are no longer listed or read by the store. Setting `base_dir: <base_dir>/job_stats` does not keep existing runs readable without moving files.
 
+The shipped `docling-pipelines-config.yaml` and the Docker and Kubernetes examples now set `base_dir` to `.../job_stats_store_data/job_stats`, so new installs need no move. Existing installs that kept runs directly under `job_stats_store_data/` still need the migration below.
+
 `DOCPIPE_JOB_STATS_BASE_DIR` is also a `base_dir`: the `job_stats` suffix is appended to it in the same way, and its value is not used verbatim. The migration below is required whether `base_dir` comes from YAML or from `DOCPIPE_JOB_STATS_BASE_DIR`.
 
 Move existing run directories into the `<base_dir>/job_stats/` subdirectory:
@@ -524,10 +526,11 @@ Move existing run directories into the `<base_dir>/job_stats/` subdirectory:
 ```bash
 mkdir -p <base_dir>/job_stats
 for d in <base_dir>/*/; do
-  name=$(basename "$d")
-  [ "$name" = "job_stats" ] || mv "$d" <base_dir>/job_stats/
+  [ -f "${d}job_stats.json" ] && mv "$d" <base_dir>/job_stats/
 done
 ```
+
+Only directories that contain a `job_stats.json` file are run directories, so unrelated directories under `<base_dir>` (for example when `base_dir` is `./data`) are left in place. Here `<base_dir>` is the configured value without the `job_stats` suffix. The store logs a warning at startup when it finds run directories in the old location.
 
 ---
 

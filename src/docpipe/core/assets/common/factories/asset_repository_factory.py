@@ -148,7 +148,9 @@ class AssetRepositoryFactory:
         env_type_key = f"{asset_type_name.upper()}_REPOSITORY_TYPE"
         env_base_dir_key = f"{asset_type_name.upper()}_REPOSITORY_BASE_DIR"
 
-        repo_type_str = os.getenv(env_type_key, repo_config.get("type", RepositoryType.LOCAL.value))
+        repo_type_str = str(os.getenv(env_type_key, repo_config.get("type", RepositoryType.LOCAL.value)))
+        if repo_type_str.lower() == "postgresql":
+            repo_type_str = RepositoryType.POSTGRES.value
         # Copy: the loader caches the parsed file, so mutating this dict would leak the env override
         # into every later lookup in the process.
         resolved_config = dict(repo_config.get("config", {}) or {})

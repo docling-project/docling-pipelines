@@ -11,7 +11,7 @@ This change is independent of the `central-config-loader` change, which owns the
 ## What Changes
 
 - **Backend name normalization**: `"postgres"` is the canonical name. `"postgresql"` is accepted as an alias in every storage factory that currently recognizes only one of the two names: `JobManagementFactory`, `IncrementalMetadataFactory`, `AssetRepositoryFactory`, `ededup_storage/factory.py`, and the `EntityStoreOperator` data backend.
-- **Flat and nested PostgreSQL connection settings**: `get_postgres_connection_string`, `create_postgres_engine`, and `get_postgres_pool_settings` in `src/docpipe/storage/postgres/connection.py` accept connection keys at the root of the config. A nested `postgres` mapping remains supported. When both forms are present, the nested mapping wins for every key it defines, and root keys fill the rest. Environment variables are used only for keys absent from both forms.
+- **Flat and nested PostgreSQL connection settings**: `get_postgres_connection_string` and `create_postgres_engine` in `src/docpipe/storage/postgres/connection.py` accept connection keys at the root of the config. A nested `postgres` mapping remains supported. When both forms are present, the nested mapping wins for every key it defines, and root keys fill the rest. Environment variables are used only for keys absent from both forms. A missing, `null` or empty-string value counts as absent for every key, so an empty `password` still falls back to `DOCPIPE_POSTGRES_PASSWORD`. The resolver is the public `get_postgres_settings(config=...)`.
 - **Job stats directory layout**: `JsonJobStatsStore` appends `job_stats` to an explicit `base_dir` unless the path already ends in `job_stats`. Run directories are then always `<base_dir>/job_stats/<job_run_id>/`.
 
 ## Breaking Changes
@@ -21,10 +21,11 @@ This change is independent of the `central-config-loader` change, which owns the
   ```bash
   mkdir -p <base_dir>/job_stats
   for d in <base_dir>/*/; do
-    name=$(basename "$d")
-    [ "$name" = "job_stats" ] || mv "$d" <base_dir>/job_stats/
+    [ -f "${d}job_stats.json" ] && mv "$d" <base_dir>/job_stats/
   done
   ```
+
+  Only directories that contain a `job_stats.json` file are run directories, so unrelated directories under `<base_dir>` are left in place. The store logs a warning at startup when it finds run directories in the old location.
 - **Environment override `DOCPIPE_JOB_STATS_BASE_DIR`**: This variable is also a `base_dir` and is subject to the same rule. The `job_stats` suffix is appended to it in the same way. Its value is not used verbatim. The file migration above is required regardless of whether `base_dir` is configured via YAML or `DOCPIPE_JOB_STATS_BASE_DIR`.
 
 ## Non-goals
@@ -47,7 +48,7 @@ This change is independent of the `central-config-loader` change, which owns the
 
 - **Affected Layer**: Backend-only.
 - **Shared connection code**:
-  - `src/docpipe/storage/postgres/connection.py` (flat and nested settings)
+  - `src/docpipe/storage/postgres/connection.py` (flat and nested settings, public `get_postgres_settings`)
 - **Factories and backend name normalization**:
   - `src/docpipe/core/job_management/adapters/config/job_management_factory.py` (`POSTGRESQL` alias, flat config forwarding)
   - `src/docpipe/core/incremental_metadata/adapters/config/incremental_metadata_factory.py` (`"postgresql"` alias)

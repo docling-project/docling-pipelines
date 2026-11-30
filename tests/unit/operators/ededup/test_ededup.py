@@ -836,6 +836,24 @@ def test_ededup_factory_accepts_postgres_and_postgresql_aliases():
         assert factory.backend == "postgres"
 
 
+def test_ededup_factory_keeps_custom_provider_registered_as_postgresql(monkeypatch):
+    """A provider registered as "postgresql" is used as-is and not replaced by the built-in store."""
+
+    class CustomStore:
+        def __init__(self, *, config):
+            self.config = config
+
+    monkeypatch.setattr(EdedupStoreFactory, "_providers", {"postgresql": CustomStore})
+    factory = EdedupStoreFactory(backend="postgresql", config={"k": "v"})
+    assert factory.backend == "postgresql"
+    assert isinstance(factory.get_store(), CustomStore)
+
+
+def test_ededup_factory_rejects_unknown_backend():
+    with pytest.raises(DocpipeException, match="Invalid storage backend"):
+        EdedupStoreFactory(backend="mongo")
+
+
 def test_postgres_ededup_store_mixed_company_db_and_example_password(monkeypatch):
     """PostgresEdedupStore with mixed config uses both root host and nested password."""
     from docpipe.core.operators.quality.ededup_storage.adapters import postgres_store
@@ -856,8 +874,7 @@ def test_postgres_ededup_store_mixed_company_db_and_example_password(monkeypatch
     monkeypatch.setattr(postgres_store.Table, "create", Mock())
 
     config = {"host": "company-db", "postgres": {"password": "example-password"}}  # pragma: allowlist secret
-    store = postgres_store.PostgresEdedupStore(config=config)
-    assert store is not None
+    postgres_store.PostgresEdedupStore(config=config)
     assert len(captured_url) == 1
     assert "company-db" in captured_url[0]
     assert "example-password" in captured_url[0]

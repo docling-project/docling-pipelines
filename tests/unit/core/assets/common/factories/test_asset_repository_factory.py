@@ -96,6 +96,24 @@ class TestRepositoryConfig:
         )
 
 
+class TestRepositoryTypeAlias:
+    """The postgresql alias is normalized where the type is read, so every consumer sees "postgres"."""
+
+    @pytest.mark.parametrize("alias", ["postgresql", "POSTGRESQL", "postgres"])
+    def test_yaml_alias_is_normalized(self, config_file: Path, alias: str) -> None:
+        config_file.write_text(
+            f"assets_management:\n  documentset_repository:\n    type: {alias}\n",
+            encoding="utf-8",
+        )
+
+        assert AssetRepositoryFactory.get_repository_config(asset_type_name="documentset")[0] == "postgres"
+
+    def test_environment_alias_is_normalized(self, config_file: Path, monkeypatch) -> None:
+        monkeypatch.setenv("DOCUMENTSET_REPOSITORY_TYPE", "postgresql")
+
+        assert AssetRepositoryFactory.get_repository_config(asset_type_name="documentset")[0] == "postgres"
+
+
 class TestCreateRepository:
     """Repository construction from the resolved configuration."""
 

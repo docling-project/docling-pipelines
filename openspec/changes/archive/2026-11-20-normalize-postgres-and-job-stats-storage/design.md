@@ -6,7 +6,7 @@ See proposal.md for motivation. This change does not touch config file loading o
 
 Current behavior:
 1. `JobManagementFactory` and `IncrementalMetadataFactory` recognize `"postgresql"`. `AssetRepositoryFactory` recognizes `"postgres"`. `ededup_storage/factory.py` accepts only `{"filesystem", "postgresql"}`. `EntityStoreOperator` accepts only `"postgres"`.
-2. `get_postgres_connection_string`, `create_postgres_engine`, and `get_postgres_pool_settings` read connection settings only from `config["postgres"]`.
+2. `get_postgres_connection_string` and `create_postgres_engine` read connection settings only from `config["postgres"]`.
 3. `JsonJobStatsStore` uses an explicit `base_dir` verbatim. Its default path, from `get_data_path(sub_dir="/job_stats")`, already includes `job_stats`.
 
 ## Goals / Non-Goals
@@ -28,7 +28,7 @@ Current behavior:
 - **Alternatives considered**: Renaming the registered keys to `"postgresql"` everywhere (rejected: breaks existing `"postgres"` configs in asset and table storage).
 
 ### Decision 2: Flat and nested PostgreSQL settings in `connection.py`
-- **Choice**: Add one private helper in `connection.py`, `_postgres_settings(config)`, used by all three functions. It builds the effective settings as follows:
+- **Choice**: Add one public helper in `connection.py`, `get_postgres_settings(config=...)`, used by the connection functions and by the callers that need `schema` or the resolved values. It builds the effective settings as follows, treating a missing, `null` or empty-string value as not set for every key:
   1. If `config["postgres"]` is a mapping, its keys take precedence.
   2. Any connection key that the nested mapping does not define is taken from the root of `config`.
   3. Any key defined in neither place falls back to the existing environment variable, then to the existing default.
@@ -37,8 +37,8 @@ Current behavior:
 - **Alternatives considered**: Raising an error for mixed configs (rejected: adds a failure mode the current code does not have). Normalizing in each factory (rejected: drift).
 
 ### Decision 2a: Callers pass the whole storage config
-- **Choice**: Callers that today extract `config["postgres"]` before calling the connection helpers (incremental metadata store, ededup store, asset repository engine access, `get_shared_postgres_engine`, and the worker env loop in `JobManagementFactory`) pass the whole storage `config` instead. `get_shared_postgres_engine` builds its settings with `_postgres_settings`, so a bare section still works as flat settings.
-- **Rationale**: Updating only `_postgres_settings` would leave `{host: company-db, postgres: {password: ...}}` broken in every caller that drops the root `host` first.
+- **Choice**: Callers that today extract `config["postgres"]` before calling the connection helpers (incremental metadata store, ededup store, asset repository engine access, `get_shared_postgres_engine`, and the worker env loop in `JobManagementFactory`) pass the whole storage `config` instead. `get_shared_postgres_engine` builds its settings with `get_postgres_settings`, so a bare section still works as flat settings.
+- **Rationale**: Updating only `get_postgres_settings` would leave `{host: company-db, postgres: {password: ...}}` broken in every caller that drops the root `host` first.
 
 ### Decision 2b: Legacy `job_management.postgres` keeps precedence
 - **Choice**: `JobManagementFactory.create_default_factory` keeps replacing `storage.config.postgres` with `job_management.postgres` when both exist, as it does today. A warning names the ignored section and logs no values.

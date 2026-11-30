@@ -74,18 +74,8 @@ class IncrementalMetadataFactory:
         if not hasattr(store_class, "STORE_BACKEND"):
             raise TypeError(f"Store class {store_class.__name__} must define STORE_BACKEND")
 
-        backends: list[str] = []
-        primary_backend = store_class.STORE_BACKEND
-        if isinstance(primary_backend, (list, tuple, set)):
-            backends.extend(primary_backend)
-        else:
-            backends.append(str(primary_backend))
-
         aliases = getattr(store_class, "STORE_BACKEND_ALIASES", ())
-        if isinstance(aliases, (list, tuple, set)):
-            backends.extend(aliases)
-        elif isinstance(aliases, str):
-            backends.append(aliases)
+        backends = [store_class.STORE_BACKEND, *aliases]
 
         for backend_name in backends:
             if backend_name in cls._stores:
@@ -118,7 +108,7 @@ class IncrementalMetadataFactory:
     def get_store(self) -> IncrementalMetadataStore:
         """Return the singleton store, creating it on first call."""
         if self._store is None:
-            normalized_type = self._storage_type.lower() if isinstance(self._storage_type, str) else self._storage_type
+            normalized_type = self._storage_type.lower()
             if normalized_type not in IncrementalMetadataFactory._stores:
                 available = ", ".join(IncrementalMetadataFactory._stores.keys()) or "none"
                 raise DocpipeException(

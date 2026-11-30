@@ -28,10 +28,10 @@ from docpipe.core.incremental_metadata.domain import (
     IncrementalMetadataStore,
 )
 from docpipe.core.job_management.adapters.stores.postgres.database import (
-    _postgres_settings,
     create_postgres_engine,
     create_session_factory,
     get_postgres_connection_string,
+    get_postgres_settings,
 )
 from docpipe.exceptions.docpipe_exceptions import (
     FlowExecutionFailedException,
@@ -98,7 +98,7 @@ class PostgresIncrementalMetadataStore(IncrementalMetadataStore):
             # Create schema and incremental metadata table if they don't exist.
             # We copy the SQLAlchemy Table into a per-instance MetaData with the
             # target schema so we never mutate the shared class-level __table__.
-            self.schema_name = _postgres_settings(self.config).get("schema") or "incremental_metadata"
+            self.schema_name = get_postgres_settings(config=self.config).get("schema") or "incremental_metadata"
             source_table = cast(SATable, IncrementalMetadataPostgresModel.__table__)  # type: ignore[attr-defined]
             instance_metadata = MetaData(schema=self.schema_name)
             self._table = source_table.tometadata(instance_metadata)

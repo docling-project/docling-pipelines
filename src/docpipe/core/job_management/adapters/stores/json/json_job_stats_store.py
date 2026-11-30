@@ -41,7 +41,8 @@ from docpipe.utils.infrastructure.logging import get_logger
 logger = get_logger()
 
 # Constants
-JOB_STATS_SUBDIR = "/job_stats"
+JOB_STATS_DIR_NAME = "job_stats"
+JOB_STATS_SUBDIR = f"/{JOB_STATS_DIR_NAME}"
 
 
 class JsonJobStatsStore(JobStatsStore):
@@ -86,12 +87,46 @@ class JsonJobStatsStore(JobStatsStore):
             resolved_base_dir = Path(get_data_path(sub_dir=JOB_STATS_SUBDIR))
         else:
             resolved = Path(base_dir)
-            resolved_base_dir = resolved if resolved.name == "job_stats" else resolved / "job_stats"
+            if resolved.name == JOB_STATS_DIR_NAME:
+                resolved_base_dir = resolved
+                legacy_dir = resolved.parent
+            else:
+                resolved_base_dir = resolved / JOB_STATS_DIR_NAME
+                legacy_dir = resolved
+            self._warn_if_legacy_runs_exist(legacy_dir=legacy_dir, new_dir=resolved_base_dir)
 
         self._base_dir = resolved_base_dir
         self._lock_timeout = lock_timeout
 
         logger.info("JsonJobStatsStore initialized: base_dir=%s, lock_timeout=%ss", self._base_dir, lock_timeout)
+
+    @staticmethod
+    def _warn_if_legacy_runs_exist(*, legacy_dir: Path, new_dir: Path) -> None:
+        """Warn when run directories from the old layout sit directly under ``legacy_dir``.
+
+        Before the ``job_stats`` suffix rule, runs were written to ``<base_dir>/<job_run_id>/``. Those runs
+        are no longer listed, so the operator must move them (see ADVANCED_CONFIGURATION.md, "Breaking
+        Changes from Storage Normalization").
+
+        Args:
+            legacy_dir: The directory the old layout wrote run directories to.
+            new_dir: The directory the store now reads run directories from.
+        """
+        try:
+            legacy_runs = sum(
+                1 for entry in legacy_dir.iterdir() if entry.is_dir() and (entry / "job_stats.json").is_file()
+            )
+        except OSError:
+            return
+        if legacy_runs:
+            logger.warning(
+                "Found %s job run director(ies) with job_stats.json directly under %s. Runs are now read from "
+                "%s and these are not listed. Move them as described in docs/guides/ADVANCED_CONFIGURATION.md "
+                "(Breaking Changes from Storage Normalization).",
+                legacy_runs,
+                legacy_dir,
+                new_dir,
+            )
 
     def _get_job_dir(self, *, job_run_id: str) -> Path:
         """Get directory path for a specific job run: /data/job_stats/{job_run_id}/"""

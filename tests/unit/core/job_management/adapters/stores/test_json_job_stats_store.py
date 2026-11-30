@@ -1208,6 +1208,38 @@ class TestJsonJobStatsStore:
         store_suffix = JsonJobStatsStore(base_dir=explicit_with_suffix, lock_timeout=5.0)
         assert store_suffix._base_dir == Path(explicit_with_suffix)
 
+    def test_env_override_follows_suffix_rule(self, tmp_path, monkeypatch):
+        """DOCPIPE_JOB_STATS_BASE_DIR reaches the store through base_dir, so it gets the same suffix rule."""
+        from docpipe.core.job_management.adapters.config import JobManagementFactory, StorageBackend
+
+        monkeypatch.setenv("DOCPIPE_JOB_STATS_BASE_DIR", str(tmp_path / "stats"))
+        factory = JobManagementFactory(storage_backend=StorageBackend.FILESYSTEM, config={})
+        base_dir = factory._resolve_filesystem_base_dir()
+        assert JsonJobStatsStore(base_dir=base_dir)._base_dir == tmp_path / "stats" / "job_stats"
+
+        monkeypatch.setenv("DOCPIPE_JOB_STATS_BASE_DIR", str(tmp_path / "stats" / "job_stats"))
+        base_dir = factory._resolve_filesystem_base_dir()
+        assert JsonJobStatsStore(base_dir=base_dir)._base_dir == tmp_path / "stats" / "job_stats"
+
+    def test_warns_when_runs_exist_in_legacy_location(self, tmp_path):
+        """Run directories directly under base_dir are not listed, so the store warns about them."""
+        legacy_run = tmp_path / "run-1"
+        legacy_run.mkdir()
+        (legacy_run / "job_stats.json").write_text("{}")
+        (tmp_path / "unrelated").mkdir()
+
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path), lock_timeout=5.0)
+
+        mock_logger.warning.assert_called_once()
+        assert mock_logger.warning.call_args.args[1] == 1
+
+    def test_no_warning_without_legacy_runs(self, tmp_path):
+        (tmp_path / "unrelated").mkdir()
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path), lock_timeout=5.0)
+        mock_logger.warning.assert_not_called()
+
     def test_atomic_write_json_cleans_up_temp_on_error(self, store, tmp_path):
         """_atomic_write_json removes temp file and raises on write failure."""
         target_path = store._base_dir / "test_dir" / "out.json"

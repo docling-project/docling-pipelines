@@ -21,16 +21,35 @@ Every storage factory and operator that supports PostgreSQL SHALL accept `"postg
 - **WHEN** the ededup storage factory or `EntityStoreOperator` receives `"postgres"` or `"postgresql"`
 - **THEN** it selects the PostgreSQL backend instead of rejecting the value
 
+#### Scenario: Registered custom ededup provider keeps its own name
+- **WHEN** a custom ededup provider is registered under `"postgresql"` and the factory is created with `"postgresql"`
+- **THEN** the factory keeps `"postgresql"` as its backend and `get_store()` returns the custom provider, not the built-in PostgreSQL store
+
+#### Scenario: Repository type alias reaches every consumer
+- **WHEN** `assets_management.<asset>_repository.type` or `<ASSET>_REPOSITORY_TYPE` is `"postgresql"`
+- **THEN** `AssetRepositoryFactory.get_repository_config` returns `"postgres"`, so the metadata repository, the attachment repository and the API dependencies all select PostgreSQL
+
 #### Scenario: Entity store alias passes through the table storage factory
 - **WHEN** `EntityStoreOperator` is configured with `data_backend: "postgresql"`
 - **THEN** both the operator and `StorageFactory.create_table_storage` accept the name and the PostgreSQL table storage is created
 
 ### Requirement: Flat PostgreSQL connection settings
-When PostgreSQL is the selected backend, connection settings (`host`, `port`, `database`, `user`, `password`, `schema`, `pool_size`, `max_overflow`, `pool_timeout`) SHALL be accepted at the root of the storage `config` without a nested `postgres` key.
+When PostgreSQL is the selected backend, connection settings (`host`, `port`, `database`, `user`, `password`, `pool_size`, `max_overflow`, `pool_timeout`) SHALL be accepted at the root of the storage `config` without a nested `postgres` key. Every setting SHALL treat a missing, `null` or empty-string value as not set, so an empty `password` falls back to `DOCPIPE_POSTGRES_PASSWORD`.
 
 #### Scenario: Flat settings only
 - **WHEN** `config` sets `host`, `user` and `password` at its root and has no `postgres` key
 - **THEN** the connection string and engine use those values
+
+#### Scenario: Empty password falls back to the environment
+- **WHEN** `config` sets `password` to an empty string and `DOCPIPE_POSTGRES_PASSWORD` is set
+- **THEN** the connection uses the environment password
+
+### Requirement: Schema key is scoped to the stores that read it
+The `schema` key SHALL be accepted flat or nested, with the same precedence as the other settings, only by the stores that read it from the storage `config`: the incremental metadata store and the ededup store. The job stats store SHALL NOT read `schema` from the storage `config`; it reads `DOCPIPE_POSTGRES_SCHEMA`.
+
+#### Scenario: Job stats schema is not read from the config
+- **WHEN** `config` sets `schema` and `DOCPIPE_POSTGRES_SCHEMA` is unset
+- **THEN** the job stats store keeps its default schema, because it reads only `DOCPIPE_POSTGRES_SCHEMA`
 
 ### Requirement: Nested PostgreSQL connection settings remain supported
 The storage `config` SHALL continue to accept connection settings under a nested `postgres` mapping.

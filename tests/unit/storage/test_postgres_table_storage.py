@@ -606,6 +606,27 @@ class TestPostgresConnectionSettings:
         url = connection.get_postgres_connection_string(config={})
         assert url == "postgresql+psycopg2://env-user:env-password@env-host:5435/env-db"  # pragma: allowlist secret
 
+    @pytest.mark.parametrize("password", ["", None])
+    def test_empty_password_falls_back_to_env(self, monkeypatch, password):
+        """An empty or null YAML password still uses DOCPIPE_POSTGRES_PASSWORD."""
+        monkeypatch.setenv("DOCPIPE_POSTGRES_PASSWORD", "env-password")  # pragma: allowlist secret
+        for config in ({"password": password}, {"postgres": {"password": password}}):
+            settings = connection.get_postgres_settings(config=config)
+            assert settings["password"] == "env-password"  # pragma: allowlist secret
+
+    def test_empty_values_fall_through_for_every_key(self, monkeypatch):
+        """The empty-string rule is the same for host and database as for password."""
+        monkeypatch.setenv("DOCPIPE_POSTGRES_HOST", "env-host")
+        monkeypatch.setenv("DOCPIPE_POSTGRES_DB", "env-db")
+        settings = connection.get_postgres_settings(config={"host": "", "postgres": {"database": ""}})
+        assert settings["host"] == "env-host"
+        assert settings["database"] == "env-db"
+
+    def test_nested_empty_value_falls_to_root(self, monkeypatch):
+        monkeypatch.delenv("DOCPIPE_POSTGRES_HOST", raising=False)
+        settings = connection.get_postgres_settings(config={"host": "root-host", "postgres": {"host": ""}})
+        assert settings["host"] == "root-host"
+
     def test_storage_factory_accepts_postgresql_alias(self, engine):
         storage = StorageFactory.create_table_storage(
             storage_type="postgresql",
