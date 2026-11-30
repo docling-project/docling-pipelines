@@ -36,6 +36,7 @@
 - [x] 4.2 [backend] Verify no outdated install instruction remains anywhere in the repository: `git grep -n -E "spacy download|pip install sentence-transformers" -- ':!openspec/changes' | grep -v " not in "` returns nothing (archived changes and this change's own artifacts quote these strings on purpose and are excluded, as are the new tests' `not in` assertions that guard against the old text returning).
 - [x] 4.3 [backend] Run `openspec validate add-slim-pii-hap-extras --strict` and verify it passes.
 - [x] 4.4 [backend] Commit with `git commit -s`, run `pre-commit run --from-ref origin/main --to-ref HEAD`, and verify all hooks pass (commit any hook fixes and rerun).
+- [x] 4.5 [backend] Align the pre-commit ruff hook (`.pre-commit-config.yaml`) with the root `dev` pin CI uses (`v0.17.5`), and apply that version's formatting to the two existing lines it disagrees on in files this change modifies (design.md, Decision 7); verify CI's "Check Formatting (Ruff)" and "Lint Code (Ruff)" steps and the pre-commit hooks both pass on the modified files.
 
 ## Workflow follow-up
 

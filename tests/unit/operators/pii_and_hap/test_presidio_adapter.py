@@ -111,6 +111,9 @@ def test_validate_reports_install_hint_when_presidio_missing():
     assert 'pip install "docling-pipelines[presidio]"' in PRESIDIO_INSTALL_HINT
     assert 'pip install "docling-pipelines-slim[presidio]"' in PRESIDIO_INSTALL_HINT
     assert "spacy download" not in PRESIDIO_INSTALL_HINT
+    # The model guidance names its source and never reads like a PyPI requirement (``name==version``).
+    assert "spaCy's model releases" in PRESIDIO_INSTALL_HINT
+    assert "en_core_web_sm==" not in PRESIDIO_INSTALL_HINT
 
 
 def test_validate_reports_spacy_model_problems():
@@ -126,13 +129,22 @@ def test_validate_reports_spacy_model_problems():
     assert "spacy download" not in result["errors"][0]
 
 
-def test_validate_spacy_model_hint_without_installed_spacy():
+@pytest.mark.parametrize(
+    "version_lookup",
+    [
+        {"side_effect": importlib.metadata.PackageNotFoundError("spacy")},  # spaCy not installed
+        {"return_value": "3"},  # version without a minor part: unpacking major.minor raises ValueError
+    ],
+    ids=["spacy-not-installed", "version-without-minor"],
+)
+def test_validate_spacy_model_hint_without_usable_spacy_version(version_lookup):
     with (
         patch(_BUILD_ANALYZER, side_effect=OSError("[E050] Can't find model 'en_core_web_lg'")),
-        patch(_SPACY_VERSION, side_effect=importlib.metadata.PackageNotFoundError("spacy")),
+        patch(_SPACY_VERSION, **version_lookup),
     ):
         result = PresidioPIIAdapter(model_id="", provider_config={}).validate()
     assert "built for your installed spaCy minor version" in result["errors"][0]
+    assert "spaCy's model releases" in result["errors"][0]
     assert "spacy download" not in result["errors"][0]
 
 
@@ -140,6 +152,8 @@ def test_spacy_model_description_has_no_spacy_download():
     description = PresidioPIIConfig.model_json_schema()["properties"]["spacy_model"]["description"]
     assert "spacy download" not in description
     assert "model wheel" in description
+    assert "spaCy's model releases" in description
+    assert "en_core_web_sm==" not in description
 
 
 def test_validate_builds_analyzer_once(mock_analyzer):

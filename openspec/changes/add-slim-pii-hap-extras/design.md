@@ -102,6 +102,22 @@ Putting an install hint in the integration clients follows existing practice: bo
   - Add a short offline-install subsection: install the CPU-only `torch` build first, install the spaCy model wheel, pre-download the HAP weights, then use `local_files_only` or `HF_HUB_OFFLINE`.
 - Follow `docs/guides/DOCUMENTATION_STYLE_GUIDE.md` (section order, fenced code with language tags, relative links).
 
+### 7. The pre-commit ruff hook is aligned with the ruff CI uses
+
+CI's code-quality job runs `ruff format --check` and `ruff check` on every Python file a pull request modifies, using the ruff from the root `dev` extra (0.17.5). The pre-commit hook pinned ruff 0.15.20. The two versions disagree about existing code in two files this change must modify:
+- the `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` line in `constants.py`: 0.17.5 formats it on one line, 0.15.20 wraps it;
+- one assertion in `test_huggingface_hap_adapter.py`: 0.17.5 reports `ISC004` without parentheses.
+
+`main` passes CI only because neither file was modified there. With the two versions out of step, no commit to `constants.py` can pass both CI and the pre-commit hook. So the hook moves to `v0.17.5`, and the two lines take the 0.17.5 form.
+
+The rejoined line keeps its `# pragma: allowlist secret` and `# nosec B105` annotations on the same line, and the detect-secrets and bandit hooks pass. Its length (123) is the formatter's choice; `E501` is ignored in the ruff configuration.
+
+Alternatives considered:
+- A separate pull request for the alignment, merged first. It is cleaner in scope, but this change would stay red until it lands.
+- `# fmt: off` / `# fmt: on` around the line. Rejected: it hides the version mismatch instead of fixing it.
+
+Dependabot bumps the `dev` pin but not `.pre-commit-config.yaml`, so the two can drift apart again. Keeping them in sync automatically is a separate follow-up.
+
 ## Risks / Trade-offs
 
 - [spaCy raises `SystemExit` while downloading a missing model, so the new Presidio message is never shown and the process can exit] -> Out of scope (proposal non-goal); the Troubleshooting entry says to install the model wheel before starting, and a follow-up change adds a guard that checks for the model before Presidio loads it.

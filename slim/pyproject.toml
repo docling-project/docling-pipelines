@@ -107,7 +107,8 @@ lineage = [
     "openlineage-python==1.55.0",
 ]
 # Optional local PII provider for the pii_and_hap operator (pii_provider: "presidio").
-# Also requires a spaCy model wheel matching the installed spaCy minor version, e.g. en_core_web_sm==3.8.0.
+# Also requires a spaCy model wheel matching the installed spaCy minor version, from spaCy's model releases
+# on GitHub, e.g. the en_core_web_sm-3.8.0 wheel.
 presidio = [
     "presidio-analyzer==2.2.366",
 ]

@@ -28,7 +28,7 @@ pip install "docling-pipelines-slim[extract]"
 pip install "docling-pipelines-slim[presidio]"
 ```
 
-Presidio also needs a spaCy model. Install the model wheel that matches your installed spaCy minor version, for example `en_core_web_sm==3.8.0` for spaCy 3.8, from spaCy's model releases (or your internal mirror of them):
+Presidio also needs a spaCy model. Install the model wheel that matches your installed spaCy minor version from spaCy's model releases on GitHub (or your internal mirror of them), for example the `en_core_web_sm-3.8.0` wheel for spaCy 3.8:
 
 ```bash
 pip install "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"

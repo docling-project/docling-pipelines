@@ -66,8 +66,8 @@ original content column.
 The `presidio` and `huggingface` providers run in-process and need optional packages. Each extra is named after
 the provider and exists on both distributions (`docling-pipelines` and `docling-pipelines-slim`).
 
-**Presidio (PII).** Install the extra and a spaCy model wheel built for your installed spaCy minor version, for
-example `en_core_web_sm==3.8.0` for spaCy 3.8:
+**Presidio (PII).** Install the extra and a spaCy model wheel built for your installed spaCy minor version, from
+spaCy's model releases on GitHub, for example the `en_core_web_sm-3.8.0` wheel for spaCy 3.8:
 
 ```bash
 pip install "docling-pipelines-slim[presidio]"
@@ -166,7 +166,7 @@ validation error raised when the operator is created, before any document is pro
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `language` | string | No | Document language code passed to Presidio (default: `"en"`) |
-| `spacy_model` | string | No | spaCy NER model (default: `"en_core_web_lg"`); install its model wheel beforehand, built for your installed spaCy minor version (for example `en_core_web_sm==3.8.0` for spaCy 3.8) |
+| `spacy_model` | string | No | spaCy NER model (default: `"en_core_web_lg"`); install its model wheel beforehand from spaCy's model releases on GitHub, built for your installed spaCy minor version (for example the `en_core_web_sm-3.8.0` wheel for spaCy 3.8) |
 | `entity_mapping` | object | No | Presidio entity type to PII type overrides, merged over the built-in mapping (e.g. `{"DATE_TIME": "DateOfBirth"}`) |
 
 Presidio entity types are mapped to the `pii_list` vocabulary as follows; unmapped entities are ignored:
@@ -446,7 +446,7 @@ Use another Hugging Face classifier without code changes. Pin `revision` to a co
 | `ValidationError` for WatsonX | Missing required `provider_config` fields | Ensure `api_key`, `url`, `container_id` are all set |
 | `Provider 'presidio' ... does not support HAP detection` | A PII-only provider was selected for HAP (directly or via `provider`) | Set `hap_provider` to `litellm` or `watsonx`, or remove `hap` from `expected_redactions` |
 | `The 'presidio' PII provider requires the optional 'presidio-analyzer' package` | Presidio is not installed | `pip install "docling-pipelines[presidio]"` (full distribution) or `pip install "docling-pipelines-slim[presidio]"` (slim distribution), then install a spaCy model wheel |
-| `Failed to initialise Presidio AnalyzerEngine ...` | spaCy model in `spacy_model` is not installed (and spaCy could not download it) | Install the model wheel named in the error, built for your installed spaCy minor version (for example `en_core_web_sm==3.8.0` for spaCy 3.8), or set `spacy_model` to an installed model |
+| `Failed to initialise Presidio AnalyzerEngine ...` | spaCy model in `spacy_model` is not installed (and spaCy could not download it) | Install the model wheel named in the error from spaCy's model releases on GitHub, built for your installed spaCy minor version (for example the `en_core_web_sm-3.8.0` wheel for spaCy 3.8), or set `spacy_model` to an installed model |
 | The process exits during startup with a spaCy download message, without a docpipe error | The spaCy model is missing and spaCy's own download could not run (no `pip` or `uv` in the environment, or the server returned an error), so spaCy ended the process | Install the spaCy model wheel when building the environment or image, before the flow starts (see [Installing the local providers](#installing-the-local-providers-including-offline-images)) |
 | Presidio misses dates of birth or addresses | `DATE_TIME` / `LOCATION` are not mapped by default | Add them to `entity_mapping` if broad matching is acceptable |
 | Old flows using `provider: "ollama"` fail | Direct Ollama provider was removed | Use `provider: "litellm"` with an `openai/` model prefix and `api_base: "http://localhost:11434/v1"` |

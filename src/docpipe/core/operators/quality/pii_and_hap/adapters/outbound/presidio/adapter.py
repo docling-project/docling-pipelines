@@ -42,8 +42,8 @@ PRESIDIO_NLP_ENGINE_MODULE = "presidio_analyzer.nlp_engine"
 PRESIDIO_INSTALL_HINT = (
     "The 'presidio' PII provider requires the optional 'presidio-analyzer' package, which is not installed. "
     f"Install it with: {DocpipeConstants.PROVIDER_EXTRA_INSTALL_COMMAND.format(extra=ADAPTER_NAME)}. "
-    "Presidio also needs a spaCy model: install the model wheel built for your spaCy minor version, "
-    "for example en_core_web_sm==3.8.0 for spaCy 3.8."
+    "Presidio also needs a spaCy model: install the model wheel built for your spaCy minor version "
+    "from spaCy's model releases on GitHub, for example the en_core_web_sm-3.8.0 wheel for spaCy 3.8."
 )
 PRESIDIO_SOURCE = "presidio"
 # Distribution name used to read the installed spaCy version for the model install hint.
