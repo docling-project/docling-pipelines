@@ -2,9 +2,9 @@
 @use '@carbon/react/scss/type' as *;
 @use '@carbon/react/scss/theme' as *;
 
-// 671px wide — matches Figma modal width (same as CreateFlow tearsheet)
+// 41.9375rem wide — matches Figma modal width (same as CreateFlow tearsheet)
 .modal {
-  inline-size: 671px;
+  inline-size: 41.9375rem;
 }
 
 .modalHeader {
@@ -12,32 +12,32 @@
 }
 
 // Strip ModalBody default padding — form content manages its own spacing.
-// !important needed because Carbon sets padding directly on .cds--modal-content
-// with higher specificity than a CSS Module class selector.
-.body {
-  padding-inline: 0 !important;
-  padding-top: 0 !important;
+// Nested under .modal so the selector outranks Carbon's .cds--modal-content padding.
+.modal .body {
+  padding-inline: 0;
+  padding-top: 0;
 }
 
 // ── Form content ───────────────────────────────────────────────────────
 .formContent {
   display: flex;
   flex-direction: column;
-  gap: $spacing-06; // 16px between fields
-  padding: $spacing-06 $spacing-05 $spacing-07; // 16px top, 16px sides, 32px bottom
+  gap: $spacing-06; // between fields
+  padding: $spacing-06 $spacing-05 $spacing-07;
 }
 
 // ── Footer — 1-1 grid ─────────────────────────────────────────────────
-// Carbon ModalFooter is display:flex — override to grid
-.footer {
-  display: grid !important;
+// Carbon ModalFooter is display:flex — override to grid.
+// Nested under .modal so the selectors outrank Carbon's .cds--modal-footer / .cds--btn-set rules.
+.modal .footer {
+  display: grid;
   grid-template-columns: 1fr 1fr;
-  padding: 0 !important; // Carbon adds default padding to .cds--modal-footer; remove so buttons fill the grid
+  padding: 0; // remove default footer padding so buttons fill the grid
   border-top: 1px solid $border-subtle-01;
 
-  > * {
+  > :global(.cds--btn) {
     min-height: 4rem;
-    max-inline-size: unset !important; // Carbon caps button width at 320px via .cds--btn; remove cap
+    max-inline-size: unset; // remove Carbon's button width cap
   }
 }
 

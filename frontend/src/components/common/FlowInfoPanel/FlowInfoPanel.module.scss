@@ -7,7 +7,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  width: 320px;
+  width: 20rem;
   background-color: $layer-01;
   border-left: 1px solid $border-subtle-01;
   z-index: 100;
@@ -42,8 +42,8 @@
   &:hover { color: $text-primary; }
 
   &:focus-visible {
-    outline: 2px solid $focus;
-    outline-offset: 2px;
+    outline: $spacing-01 solid $focus;
+    outline-offset: $spacing-01;
   }
 }
 

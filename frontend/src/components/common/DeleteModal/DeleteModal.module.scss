@@ -2,9 +2,9 @@
 @use '@carbon/react/scss/type' as *;
 @use '@carbon/react/scss/theme' as *;
 
-// 480px wide — matches Figma confirmation modal width
+// 30rem wide — matches Figma confirmation modal width
 .modal {
-  inline-size: 480px;
+  inline-size: 30rem;
 }
 
 .body {
@@ -17,16 +17,17 @@
 }
 
 // ── Footer — 1-1 grid ─────────────────────────────────────────────────
-// Carbon ModalFooter is display:flex — override to grid
-.footer {
-  display: grid !important;
+// Carbon ModalFooter is display:flex — override to grid.
+// Nested under .modal so the selectors outrank Carbon's .cds--modal-footer / .cds--btn-set rules.
+.modal .footer {
+  display: grid;
   grid-template-columns: 1fr 1fr;
-  padding: 0 !important; // Carbon adds default padding to .cds--modal-footer; remove so buttons fill the grid
+  padding: 0; // remove default footer padding so buttons fill the grid
   border-top: 1px solid $border-subtle-01;
 
-  > * {
+  > :global(.cds--btn) {
     min-height: 4rem;
-    max-inline-size: unset !important; // Carbon caps button width at 320px via .cds--btn; remove cap
+    max-inline-size: unset; // remove Carbon's button width cap
   }
 }
 
