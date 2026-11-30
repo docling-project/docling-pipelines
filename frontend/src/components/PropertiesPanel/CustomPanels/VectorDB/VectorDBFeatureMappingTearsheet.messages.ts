@@ -133,6 +133,10 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.enrichmentFailed',
     defaultMessage: 'Could not read from the vector database: {reason}',
   },
+  mappingError: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.mappingError',
+    defaultMessage: 'Correct the feature mappings before saving: {reason}.',
+  },
   unsupportedIndexSubtitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedIndexSubtitle',
     defaultMessage:

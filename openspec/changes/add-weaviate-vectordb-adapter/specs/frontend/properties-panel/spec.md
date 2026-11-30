@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: VectorDB feature mapping and backend configuration
-The VectorDB custom panel SHALL support database backend selection (OpenSearch / Milvus / Weaviate), index/collection naming, Milvus Lite binary vector restriction warnings, similarity metric selection including binary metrics (`HAMMING`, `JACCARD`) for Milvus, and a feature mapping tearsheet that manages embeddings-to-field bindings and calls the feature enrichment endpoint. The provider list SHALL come from operator metadata. Each provider SHALL be rendered with its own connection, authentication, naming, and similarity configuration; an unknown provider MUST NOT silently render another provider's fields. For Weaviate the panel SHALL provide on-prem and Weaviate Cloud connection controls, authentication-method-specific masked credential inputs, a collection-name rule, a distance metric selector without an engine selector, and a capability-driven BM25 option. Invalid Weaviate connection or credential configuration SHALL block opening the feature-mapping tearsheet and enrichment. Every new user-facing string SHALL be localizable, and every new control SHALL be keyboard operable with accessible labels and error messages. OpenSearch and Milvus behavior SHALL be unchanged.
+The VectorDB custom panel SHALL support database backend selection (OpenSearch / Milvus / Weaviate), index/collection naming, Milvus Lite binary vector restriction warnings, similarity metric selection including binary metrics (`HAMMING`, `JACCARD`) for Milvus, and a feature mapping tearsheet that manages embeddings-to-field bindings and calls the feature enrichment endpoint. The provider list SHALL come from operator metadata. Each provider SHALL be rendered with its own connection, authentication, naming, and similarity configuration; an unknown provider MUST NOT silently render another provider's fields. For Weaviate the panel SHALL provide self-hosted and Weaviate Cloud connection controls, authentication-method-specific masked credential inputs, a collection-name rule, a distance metric selector without an engine selector, and a capability-driven BM25 option. Invalid Weaviate connection or credential configuration SHALL block opening the feature-mapping tearsheet and enrichment. Every new user-facing string SHALL be localizable, and every new control SHALL be keyboard operable with accessible labels and error messages. OpenSearch and Milvus behavior SHALL be unchanged.
 
 #### Scenario: Backend selection displays relevant configuration fields
 - **WHEN** the user selects "OpenSearch" or "Milvus" as the vector database provider
@@ -25,6 +25,13 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch /
 - **WHEN** the user selects OpenSearch provider configuration and an upstream node provides `vector_binary` features
 - **THEN** an inline warning notification is displayed in the properties panel explaining that OpenSearch does not support binary vectors
 
+#### Scenario: Clear connection choices
+- **WHEN** the Weaviate connection selector is displayed
+- **THEN** its choices are Custom endpoint and Weaviate Cloud, with visible accessible help explaining that the former uses a host and HTTP/gRPC ports for a local or remote instance and the latter uses the cluster URL from the Weaviate Cloud console
+- **AND** these choices write the API values `custom` and `cloud`, respectively
+- **AND WHEN** an unsupported connection value is configured
+- **THEN** the selector shows an inline error and opening feature mappings is blocked until a supported value is selected
+
 #### Scenario: Weaviate offered when the backend lists it
 - **WHEN** operator metadata lists `weaviate` among the `provider_config` providers
 - **THEN** the provider dropdown offers "Weaviate" together with the other listed providers, and selecting it displays Weaviate connection, authentication, and collection settings rather than the OpenSearch settings
@@ -34,10 +41,10 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch /
 - **THEN** the provider dropdown offers only OpenSearch and Milvus
 
 #### Scenario: Custom versus cloud connection
-- **WHEN** the user selects the Weaviate "on-prem" connection type
+- **WHEN** the user selects "Custom endpoint"
 - **THEN** host, HTTP port, HTTP TLS, gRPC host, gRPC port, and gRPC TLS controls are displayed and the cluster URL control is not
 - **AND WHEN** the user selects the "cloud" connection type
-- **THEN** only the cluster URL control is displayed, and the saved `provider_config` no longer contains any on-prem-connection key
+- **THEN** only the cluster URL control is displayed, and the saved `provider_config` no longer contains custom endpoint keys
 
 #### Scenario: gRPC settings inherit from HTTP
 - **WHEN** the user leaves the gRPC host empty and the gRPC TLS control on "Same as HTTP"
@@ -46,10 +53,18 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch /
 - **THEN** the saved `provider_config` contains exactly that value
 
 #### Scenario: Authentication method changes credential fields
-- **WHEN** the user selects the Weaviate authentication method "API key", "Bearer token", or "Username and password"
-- **THEN** only the credential inputs of that method are displayed, each offering the same Vault toggle as the OpenSearch credential inputs; the API key, bearer token, and password are masked by default, while the username is shown as visible text because it identifies an account and is not itself a secret
+- **WHEN** the user selects the Weaviate authentication method "API key" or "Bearer token"
+- **THEN** only the credential inputs of that method are displayed, each offering the same Vault toggle as the OpenSearch credential inputs; the API key and bearer token are masked by default
 - **AND WHEN** the user switches to another method
 - **THEN** the previous method's credentials are removed from the saved `provider_config` in the same update that writes the new `auth_type`
+
+#### Scenario: Username/password is not offered in the UI
+- **WHEN** a Weaviate node's authentication selector is opened
+- **THEN** only None, API key, and Bearer token are offered, and no username/password inputs are rendered
+- **AND WHEN** the configuration already uses the backend's `client_password` method
+- **THEN** the selector requests a supported UI method without automatically rewriting the stored configuration; selecting another method clears the old credentials through the existing method-switch behavior
+- **AND WHEN** saved username/password credentials are missing or invalid and the user attempts to open feature mappings
+- **THEN** the tearsheet stays closed, and the authentication selector receives focus and announces an inline error explaining how to correct the configuration or switch methods
 
 #### Scenario: Credentials accept literals, environment references, and Vault references
 - **WHEN** the user enters a literal value, `$WEAVIATE_API_KEY`, or `${WEAVIATE_API_KEY}` in a credential input, or turns on the Vault toggle and enters a provider and path
@@ -68,7 +83,7 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch /
 - **THEN** an inline error message is displayed on that field, attached to it for assistive technology, and the feature-mapping tearsheet is not opened
 
 #### Scenario: Authenticated plaintext connection blocked
-- **WHEN** the Weaviate connection type is on-prem, the authentication method is not "none", and the HTTP TLS setting is off or the effective gRPC TLS setting is off
+- **WHEN** the Weaviate connection type is `custom`, the authentication method is not `none`, and either HTTP TLS or effective gRPC TLS is off
 - **THEN** an error alert explains that both HTTP and gRPC must use TLS when authentication is configured, the controls involved are marked invalid, and the feature-mapping tearsheet is not opened and enrichment is not requested
 
 #### Scenario: Blocked open moves focus
@@ -126,16 +141,22 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch /
 - **THEN** the unsupported reason and the BM25 checkbox are both displayed, and checking it re-requests enrichment, which then reports the collection as supported
 
 #### Scenario: BM25 option hidden for an ineligible collection
-- **WHEN** the selected collection is reported unsupported and `sparse_eligible` is not true
+- **WHEN** the selected collection is reported unsupported and neither `sparse_eligible` nor `mapping_error` is true
 - **THEN** only the unsupported state is displayed and the BM25 checkbox is not
+
+#### Scenario: Incompatible Weaviate mapping remains editable
+- **WHEN** an existing Weaviate collection is reported unsupported with `mapping_error: true`, including when a draft mapping is checked during a BM25 toggle
+- **THEN** the tearsheet displays the reason and keeps the mapping editor and BM25 checkbox visible
+- **AND WHEN** the user attempts to save
+- **THEN** the tearsheet revalidates the draft and saves only if enrichment confirms the collection is supported with those mappings; cancelling discards any pending save
 
 #### Scenario: Saved BM25 state preserved
 - **WHEN** a node was saved with BM25 enabled and the user reopens the tearsheet
-- **THEN** the checkbox is checked, and toggling it re-requests enrichment with the new setting while discarding any superseded response
+- **THEN** the checkbox is checked, any missing BM25 mapping supplied by enrichment is shown, and toggling the checkbox re-requests enrichment with the new setting while discarding any superseded response
 
 #### Scenario: Enrichment states for Weaviate
 - **WHEN** the tearsheet requests enrichment for a Weaviate node
-- **THEN** a loading indicator is shown while the request is pending, an empty list of collections shows an empty state, and a collection reported as unsupported shows the unsupported state with its reason
+- **THEN** a loading indicator is shown while the request is pending, an empty list of collections shows an empty state, and a collection reported as unsupported without `mapping_error` shows the unsupported state with its reason
 - **AND** closing the tearsheet before the response arrives cancels the update without error
 
 #### Scenario: Enrichment failure shown

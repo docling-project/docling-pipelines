@@ -4,6 +4,7 @@ import {
   buildEnrichmentConfig,
   changedKeys,
   firstInvalidField,
+  getConnectionType,
   hasTlsError,
   switchAuthType,
   switchConnectionType,
@@ -11,12 +12,26 @@ import {
   visibleErrors,
 } from '@/components/PropertiesPanel/CustomPanels/VectorDB/vectordb-weaviate';
 
+describe('custom endpoint connection naming', () => {
+  it.each([undefined, 'custom'])('recognizes %s as custom', (connectionType) => {
+    expect(getConnectionType({ connection_type: connectionType })).toBe('custom');
+  });
+
+  it.each(['on-prem', 'self-hosted', null])('rejects unsupported connection type %s', (connectionType) => {
+    const config = { connection_type: connectionType };
+    expect(getConnectionType(config)).toBeNull();
+    expect(validateWeaviateConfig(config).connection_type).toBe('unsupported_connection_type');
+    expect(buildEnrichmentConfig(config).connection_type).toBe(connectionType);
+  });
+
+});
+
 describe('validateWeaviateConfig', () => {
   it('accepts an empty config because the backend supplies defaults', () => {
     expect(validateWeaviateConfig({})).toEqual({});
   });
 
-  it('reports a blank host and out-of-range ports for an on-prem connection', () => {
+  it('reports a blank host and out-of-range ports for a custom endpoint', () => {
     expect(validateWeaviateConfig({ host: '  ' }).host).toBe('required');
     expect(validateWeaviateConfig({ port: 0 }).port).toBe('port_range');
     expect(validateWeaviateConfig({ port: 65536 }).port).toBe('port_range');
@@ -26,7 +41,7 @@ describe('validateWeaviateConfig', () => {
     expect(validateWeaviateConfig({ port: 1, grpc_port: 65535 })).toEqual({});
   });
 
-  it('requires a cluster URL for a cloud connection and ignores on-prem keys', () => {
+  it('requires a cluster URL for a cloud connection and ignores custom endpoint keys', () => {
     expect(validateWeaviateConfig({ connection_type: 'cloud' }).cluster_url).toBe('required');
     expect(
       validateWeaviateConfig({ connection_type: 'cloud', cluster_url: 'https://x.weaviate.cloud', port: 0 })
@@ -130,8 +145,8 @@ describe('firstInvalidField', () => {
 });
 
 describe('switchConnectionType', () => {
-  const onPrem = {
-    connection_type: 'on-prem',
+  const customEndpoint = {
+    connection_type: 'custom',
     host: 'h',
     port: 8080,
     secure: true,
@@ -144,8 +159,8 @@ describe('switchConnectionType', () => {
     custom_key: 1,
   };
 
-  it('removes on-prem keys when switching to cloud and keeps unrelated keys', () => {
-    expect(switchConnectionType(onPrem, 'cloud')).toEqual({
+  it('removes custom endpoint keys when switching to cloud and keeps unrelated keys', () => {
+    expect(switchConnectionType(customEndpoint, 'cloud')).toEqual({
       connection_type: 'cloud',
       auth_type: 'api_key',
       api_key: 'k',
@@ -154,16 +169,16 @@ describe('switchConnectionType', () => {
     });
   });
 
-  it('removes the cluster URL when switching to on-prem', () => {
+  it('removes the cluster URL when switching to a custom endpoint', () => {
     expect(
-      switchConnectionType({ connection_type: 'cloud', cluster_url: 'https://x', custom_key: 1 }, 'on-prem')
-    ).toEqual({ connection_type: 'on-prem', custom_key: 1 });
+      switchConnectionType({ connection_type: 'cloud', cluster_url: 'https://x', custom_key: 1 }, 'custom')
+    ).toEqual({ connection_type: 'custom', custom_key: 1 });
   });
 
   it('does not mutate its input', () => {
-    const input = { ...onPrem };
+    const input = { ...customEndpoint };
     switchConnectionType(input, 'cloud');
-    expect(input).toEqual(onPrem);
+    expect(input).toEqual(customEndpoint);
   });
 });
 
@@ -204,15 +219,15 @@ describe('applyGrpcOverride', () => {
 });
 
 describe('buildEnrichmentConfig', () => {
-  it('merges displayed on-prem defaults under saved values', () => {
+  it('merges displayed custom endpoint defaults under saved values', () => {
     expect(buildEnrichmentConfig({})).toEqual({
-      connection_type: 'on-prem',
+      connection_type: 'custom',
       host: 'localhost',
       port: 8080,
       secure: false,
     });
     expect(buildEnrichmentConfig({ host: 'h', secure: true, collection_name: 'Docs' })).toEqual({
-      connection_type: 'on-prem',
+      connection_type: 'custom',
       host: 'h',
       port: 8080,
       secure: true,
@@ -220,7 +235,7 @@ describe('buildEnrichmentConfig', () => {
     });
   });
 
-  it('adds no on-prem defaults for a cloud connection', () => {
+  it('adds no custom endpoint defaults for a cloud connection', () => {
     expect(buildEnrichmentConfig({ connection_type: 'cloud', cluster_url: 'https://x' })).toEqual({
       connection_type: 'cloud',
       cluster_url: 'https://x',
