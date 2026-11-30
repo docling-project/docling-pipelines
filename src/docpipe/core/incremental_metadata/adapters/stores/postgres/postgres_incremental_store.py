@@ -52,6 +52,11 @@ from .models import IncrementalMetadataPostgresModel
 
 logger = get_logger("INCREMENTAL_METADATA_POSTGRES")
 
+# Retry policy shared by all write methods: 5 attempts, sleeping 1s, 2s, 4s, 8s between them.
+_retry_on_lock_timeout = retry_with_exponential_backoff(
+    max_retries=5, initial_delay=1, max_delay=30, retry_logic=should_retry_on_lock_timeout
+)
+
 
 @register_incremental_update_store
 class PostgresIncrementalMetadataStore(IncrementalMetadataStore):
@@ -221,9 +226,7 @@ class PostgresIncrementalMetadataStore(IncrementalMetadataStore):
         except Exception as exc:
             raise FlowExecutionFailedException(f"Failed to retrieve processed docs for job_id={job_id}: {exc}") from exc
 
-    @retry_with_exponential_backoff(
-        max_retries=5, initial_delay=1, max_delay=30, retry_logic=should_retry_on_lock_timeout
-    )
+    @_retry_on_lock_timeout
     def upsert_records(self, *, job_id: str, job_run_id: str, records: list[IncrementalMetadataRecord]) -> None:
         """Insert or update incremental metadata records with retry on lock timeout."""
         if not records:
@@ -281,6 +284,7 @@ class PostgresIncrementalMetadataStore(IncrementalMetadataStore):
                 f"Failed to retrieve soft-deleted docs for job_id={job_id}: {exc}"
             ) from exc
 
+    @_retry_on_lock_timeout
     def mark_missing_docs_as_deleted(self, *, job_id: str, doc_ids: list[str]) -> set[str]:
         """Mark documents as soft-deleted if not in provided list."""
         stmt = (
@@ -306,6 +310,7 @@ class PostgresIncrementalMetadataStore(IncrementalMetadataStore):
 
         return deleted_ids
 
+    @_retry_on_lock_timeout
     def unmark_soft_deleted_docs(self, *, job_id: str, doc_ids: list[str] | None = None) -> None:
         """Unmark soft-deleted documents, setting deleted flag back to False."""
         if doc_ids is not None and not doc_ids:
@@ -329,6 +334,7 @@ class PostgresIncrementalMetadataStore(IncrementalMetadataStore):
             if result.rowcount > 0:
                 logger.info("Unmarked %s soft-deleted docs for job_id=%s", result.rowcount, job_id)
 
+    @_retry_on_lock_timeout
     def purge_soft_deleted_docs(self, *, job_id: str) -> None:
         """Permanently delete all soft-deleted records for a given job."""
         stmt = delete(self._table).where(
@@ -340,6 +346,7 @@ class PostgresIncrementalMetadataStore(IncrementalMetadataStore):
 
         logger.info("Purged soft-deleted records for job_id=%s", job_id)
 
+    @_retry_on_lock_timeout
     def delete_docs(self, *, job_id: str, doc_ids: list[str]) -> None:
         """Permanently delete metadata records for specified documents."""
         if not doc_ids:
@@ -354,6 +361,7 @@ class PostgresIncrementalMetadataStore(IncrementalMetadataStore):
 
         logger.info("Deleted %s docs for job_id=%s", len(doc_ids), job_id)
 
+    @_retry_on_lock_timeout
     def clear(self, *, job_id: str) -> None:
         """Clear all incremental metadata for a specific job."""
         stmt = delete(self._table).where(

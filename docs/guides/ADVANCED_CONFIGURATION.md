@@ -261,10 +261,11 @@ This configuration is the single source of truth for incremental metadata backen
 
 #### Filesystem Backend
 
-The `filesystem` backend stores metadata records as Parquet files partitioned by job ID (`<base_dir>/<job_id>/inc_update_metadata/data.parquet`). Concurrency is managed via `portalocker` using a dedicated lock file (`.locks/metadata.lock`):
+The `filesystem` backend stores metadata records as Parquet files partitioned by job ID (`<base_dir>/<job_id>/inc_update_metadata/inc_update_metadata.parquet`). Concurrency is managed via `portalocker` using a dedicated lock file (`.locks/metadata.lock`):
 
 - **Shared read locks (`LOCK_SH`)**: Concurrent readers (`get_processed_docs`, `get_soft_deleted_doc_ids`) run simultaneously without blocking one another.
 - **Exclusive write locks (`LOCK_EX`)**: Write operations (`upsert_records`, `mark_missing_docs_as_deleted`, `purge_soft_deleted_docs`, `delete_docs`, `clear`) acquire an exclusive lock, ensuring atomic updates and safe temporary file replacement.
+- **Reads of unknown jobs**: Reading a job that has no data yet returns an empty result without creating directories or lock files. Writes create `.locks/` on demand.
 - **Lock file retention**: The `.locks/metadata.lock` file is permanent and is retained even when `clear()` removes data files, preserving POSIX file-locking coordination across processes.
 
 ```yaml
@@ -306,10 +307,12 @@ Both backends use a unified timeout model:
 
 - `lock_timeout` is configured as a finite positive number of seconds (default `30.0`). Zero, negative, non-numeric, boolean, `inf` and `nan` values are rejected at startup. For PostgreSQL, the value is rounded up to a whole millisecond (minimum 1 ms), because PostgreSQL treats `lock_timeout = 0` as "wait indefinitely".
 - If a lock cannot be acquired within `lock_timeout`, the store raises `LockTimeoutError` (a subclass of `FlowExecutionFailedException`).
-- `upsert_records` automatically retries with exponential backoff (5 retries with backoff delays of 1s, 2s, 4s, 8s, 16s) before raising the final error.
+- All write methods (`upsert_records`, `mark_missing_docs_as_deleted`, `unmark_soft_deleted_docs`, `purge_soft_deleted_docs`, `delete_docs`, `clear`) automatically retry on `LockTimeoutError` with exponential backoff: 5 attempts in total, sleeping 1s, 2s, 4s and 8s between them, before the final `LockTimeoutError` is raised. The worst-case wait is therefore roughly 5 x `lock_timeout` plus 15s. Read methods do not retry.
 - At the service layer (`IncrementalUpdateService`), any unhandled store error is surfaced as `FlowExecutionFailedException` with `LockTimeoutError` preserved as `__cause__`.
 
 > **Upgrade note:** The default `lock_timeout` for the `filesystem` backend was reduced from `120.0` to `30.0` seconds. Filesystem write operations hold an exclusive lock while they read, merge and rewrite the Parquet file, so on large datasets a write that previously took between 30 and 120 seconds can now fail with `LockTimeoutError`. If you have such workloads, set `lock_timeout` explicitly, for example `lock_timeout: 120.0`.
+
+> **Note on backend names:** Only `filesystem` and `postgresql` are valid `type` values. Earlier revisions of this guide listed `json` and `parquet` backends; those names were never registered and are rejected with an "Unknown incremental metadata store backend" error. Use `filesystem` for local Parquet storage.
 
 ### Operational Guidance: Empty Source Listings
 

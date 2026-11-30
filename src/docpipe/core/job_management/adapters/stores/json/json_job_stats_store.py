@@ -665,6 +665,21 @@ class JsonJobStatsStore(JobStatsStore):
                 job_run_id=job_run_id,
             ) from e
 
+        self._remove_empty_run_dir(job_run_id=job_run_id)
+
+    def _remove_empty_run_dir(self, *, job_run_id: str) -> None:
+        """Remove the run's lock files and directory once all locks are released.
+
+        The run directory is removed only if nothing else remains in it, so data written
+        by a concurrent operation is never deleted.
+        """
+        job_dir = self._get_job_dir(job_run_id=job_run_id)
+        shutil.rmtree(job_dir / ".locks", ignore_errors=True)
+        try:
+            job_dir.rmdir()
+        except OSError:
+            logger.debug("Run directory not removed (missing or not empty): %s", job_dir)
+
     def get_all_job_run_ids(self) -> list[str]:
         """
         Get all job run IDs (useful for testing and debugging).

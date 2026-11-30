@@ -363,6 +363,27 @@ class TestUpsertRecords:
                 store.upsert_records(job_id="job-1", job_run_id="run-1", records=sample_records)
             assert mock_conn.execute.call_count == 5
 
+    @pytest.mark.parametrize(
+        ("method_name", "kwargs"),
+        [
+            ("mark_missing_docs_as_deleted", {"doc_ids": ["doc-1"]}),
+            ("unmark_soft_deleted_docs", {}),
+            ("purge_soft_deleted_docs", {}),
+            ("delete_docs", {"doc_ids": ["doc-1"]}),
+            ("clear", {}),
+        ],
+    )
+    def test_other_write_methods_retry_then_raise_lock_timeout(self, *, store, mocker, method_name, kwargs):
+        """Every write method retries on lock timeout and re-raises LockTimeoutError once exhausted."""
+        orig_err = psycopg2.errors.LockNotAvailable("lock timeout")
+        op_err = sqlalchemy.exc.OperationalError("statement", {}, orig_err)
+
+        mocker.patch("time.sleep")  # Fast retry
+        with _mock_connection(store, execute_side_effect=op_err) as mock_conn:
+            with pytest.raises(LockTimeoutError):
+                getattr(store, method_name)(job_id="job-1", **kwargs)
+            assert mock_conn.execute.call_count == 5
+
 
 # ---------------------------------------------------------------------------
 # get_soft_deleted_doc_ids (lock-free read)
@@ -432,10 +453,11 @@ class TestMarkMissingDocsAsDeleted:
             with pytest.raises(FlowExecutionFailedException, match="job-1"):
                 store.mark_missing_docs_as_deleted(job_id="job-1", doc_ids=["doc-1"])
 
-    def test_raises_lock_timeout_error_on_lock_timeout(self, *, store):
+    def test_raises_lock_timeout_error_on_lock_timeout(self, *, store, mocker):
         orig_err = psycopg2.errors.LockNotAvailable("lock timeout")
         op_err = sqlalchemy.exc.OperationalError("statement", {}, orig_err)
 
+        mocker.patch("time.sleep")  # Fast retry
         with _mock_connection(store, execute_side_effect=op_err):
             with pytest.raises(LockTimeoutError, match="job-1"):
                 store.mark_missing_docs_as_deleted(job_id="job-1", doc_ids=["doc-1"])

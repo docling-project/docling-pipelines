@@ -14,6 +14,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
+from docpipe.exceptions import LockTimeoutError
 from docpipe.utils.data import pyarrow_handler
 from docpipe.utils.data.pyarrow_handler import (
     BaseParquetTableHandler,
@@ -194,15 +195,41 @@ class TestCpdParquetTableHandler:
         assert result.equals(sample_table)
 
     def test_read_table_blocked_by_exclusive_lock_raises(self, handler, sample_table, temp_parquet_file, monkeypatch):
-        """An externally held LOCK_EX must make read_table raise LockException after LOCK_TIMEOUT."""
+        """An externally held LOCK_EX must make read_table raise LockTimeoutError after LOCK_TIMEOUT."""
         handler.save_table(path=temp_parquet_file, table=sample_table)
         monkeypatch.setattr(pyarrow_handler, "LOCK_TIMEOUT", 0.3)
 
         with portalocker.Lock(
             _lock_path(path=temp_parquet_file), flags=portalocker.LOCK_EX | portalocker.LOCK_NB, timeout=1.0
         ):
-            with pytest.raises(portalocker.exceptions.LockException):
+            with pytest.raises(LockTimeoutError) as exc_info:
                 handler.read_table(path=temp_parquet_file)
+
+        assert isinstance(exc_info.value.__cause__, portalocker.exceptions.LockException)
+
+    def test_save_table_creates_missing_parent_directory(self, handler, sample_table, tmp_path):
+        """save_table must create the parent directory because portalocker does not."""
+        path = str(tmp_path / "missing" / "nested" / "x.parquet")
+
+        handler.save_table(path=path, table=sample_table)
+
+        assert Path(path).exists()
+        assert handler.read_table(path=path).equals(sample_table)
+
+    def test_read_table_returns_none_when_parent_directory_missing(self, handler, tmp_path):
+        """read_table returns None, creates no directories, when the parent directory is missing."""
+        path = tmp_path / "missing" / "x.parquet"
+
+        assert handler.read_table(path=str(path)) is None
+        assert not path.parent.exists()
+
+    def test_delete_file_when_parent_directory_missing(self, handler, tmp_path):
+        """delete_file is a no-op, creates no directories, when the parent directory is missing."""
+        path = tmp_path / "missing" / "x.parquet"
+
+        handler.delete_file(path=str(path))
+
+        assert not path.parent.exists()
 
     def test_save_table_blocked_by_shared_lock_does_not_write(
         self, handler, sample_table, temp_parquet_file, monkeypatch

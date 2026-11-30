@@ -511,6 +511,23 @@ class TestDeleteOperations:
         assert not (job_dir / "job_stats.json").exists()
         assert not (job_dir / "node_stats").exists()
 
+    def test_delete_job_stats_removes_lock_files_and_run_directory(self, *, store, sample_job_stats, temp_data_dir):
+        """delete_job_stats leaves no empty run directory or .locks directory behind."""
+        job_run_id = sample_job_stats.job_run_id
+        store.store_job_stats(sample_job_stats)
+        job_dir = Path(temp_data_dir) / "job_stats" / job_run_id
+        assert (job_dir / ".locks").exists()
+
+        store.delete_job_stats(job_run_id)
+
+        assert not job_dir.exists()
+
+    def test_delete_nonexistent_job_leaves_no_directories(self, *, store, temp_data_dir):
+        """Deleting an unknown run must not leave the lock directory created for the delete."""
+        store.delete_job_stats("nonexistent")
+
+        assert not (Path(temp_data_dir) / "job_stats" / "nonexistent").exists()
+
     def test_delete_nonexistent_job_succeeds_silently(self, *, store):
         """Deleting nonexistent job should succeed silently (idempotent)."""
         # JsonJobStatsStore doesn't raise on delete of nonexistent job

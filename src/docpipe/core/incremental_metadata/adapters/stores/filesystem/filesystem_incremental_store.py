@@ -39,6 +39,11 @@ from docpipe.utils.infrastructure.retry import retry_with_exponential_backoff, s
 
 logger = get_logger("INCREMENTAL_METADATA_FILESYSTEM")
 
+# Retry policy shared by all write methods: 5 attempts, sleeping 1s, 2s, 4s, 8s between them.
+_retry_on_lock_timeout = retry_with_exponential_backoff(
+    max_retries=5, initial_delay=1, max_delay=30, retry_logic=should_retry_on_lock_timeout
+)
+
 
 @register_incremental_update_store
 class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
@@ -127,7 +132,7 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
         return self._get_job_dir(job_id=job_id) / "inc_update_metadata.parquet"
 
     def _get_lock_path(self, *, job_id: str) -> Path:
-        """Get lock file path for job."""
+        """Get lock file path for job, creating the lock directory (portalocker does not create parents)."""
         lock_dir = self._get_job_dir(job_id=job_id) / ".locks"
         lock_dir.mkdir(parents=True, exist_ok=True)
         return lock_dir / "metadata.lock"
@@ -136,10 +141,17 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
     def _locked(self, *, job_id: str, exclusive: bool = False) -> Generator[None, None, None]:
         """Acquire a shared or exclusive file lock for the given job.
 
+        Shared (read) access to a job that has no data directory yet does not take a lock and
+        does not create any directories on disk; there is nothing to read or protect.
+
         Args:
             job_id: The job identifier.
             exclusive: If True, acquire LOCK_EX (write); otherwise LOCK_SH (read).
         """
+        if not exclusive and not self._get_job_dir(job_id=job_id).exists():
+            yield
+            return
+
         lock_path = self._get_lock_path(job_id=job_id)
         flags = (
             (portalocker.LOCK_EX | portalocker.LOCK_NB) if exclusive else (portalocker.LOCK_SH | portalocker.LOCK_NB)
@@ -148,9 +160,9 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
         try:
             with portalocker.Lock(str(lock_path), flags=flags, timeout=self._lock_timeout):
                 yield
-        except (portalocker.exceptions.LockException, portalocker.exceptions.AlreadyLocked) as exc:
+        except portalocker.exceptions.LockException as exc:
             raise LockTimeoutError(
-                f"Failed to acquire {lock_mode} lock for job_id={job_id} within {self._lock_timeout}s"
+                f"Failed to acquire {lock_mode} lock for job_id={job_id} within {self._lock_timeout}s: {exc}"
             ) from exc
 
     def _read_table(self, *, job_id: str) -> pa.Table | None:
@@ -243,9 +255,7 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
             logger.debug("Retrieved %s processed docs for job_id=%s", len(result), job_id)
             return result
 
-    @retry_with_exponential_backoff(
-        max_retries=5, initial_delay=1, max_delay=30, retry_logic=should_retry_on_lock_timeout
-    )
+    @_retry_on_lock_timeout
     def upsert_records(self, *, job_id: str, job_run_id: str, records: list[IncrementalMetadataRecord]) -> None:
         """Insert or update incremental metadata records with retry on lock timeout."""
         if not records:
@@ -296,6 +306,7 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
             logger.debug("Retrieved %s soft-deleted docs for job_id=%s", len(result), job_id)
             return result
 
+    @_retry_on_lock_timeout
     def mark_missing_docs_as_deleted(self, *, job_id: str, doc_ids: list[str]) -> set[str]:
         """Mark documents as soft-deleted if not in provided list."""
         with self._locked(job_id=job_id, exclusive=True):
@@ -327,6 +338,7 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
             logger.info("Marked %s docs as deleted for job_id=%s", len(deleted_ids), job_id)
             return deleted_ids
 
+    @_retry_on_lock_timeout
     def unmark_soft_deleted_docs(self, *, job_id: str, doc_ids: list[str] | None = None) -> None:
         """Unmark soft-deleted documents, setting deleted flag back to False."""
         with self._locked(job_id=job_id, exclusive=True):
@@ -354,6 +366,7 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
             self._write_table(job_id=job_id, table=updated_table)
             logger.info("Unmarked %s soft-deleted docs for job_id=%s", to_unmark_table.num_rows, job_id)
 
+    @_retry_on_lock_timeout
     def purge_soft_deleted_docs(self, *, job_id: str) -> None:
         """Permanently delete all soft-deleted records for a given job."""
         with self._locked(job_id=job_id, exclusive=True):
@@ -377,6 +390,7 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
                 self._write_table(job_id=job_id, table=filtered_table)
                 logger.info("Purged %s soft-deleted records for job_id=%s", purged_count, job_id)
 
+    @_retry_on_lock_timeout
     def delete_docs(self, *, job_id: str, doc_ids: list[str]) -> None:
         """Permanently delete metadata records for specified documents."""
         if not doc_ids:
@@ -404,6 +418,7 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
                     "Deleted %s docs for job_id=%s (remaining: %s)", len(doc_ids), job_id, filtered_table.num_rows
                 )
 
+    @_retry_on_lock_timeout
     def clear(self, *, job_id: str) -> None:
         """Clear all incremental metadata for a specific job."""
         job_dir = self._get_job_dir(job_id=job_id)

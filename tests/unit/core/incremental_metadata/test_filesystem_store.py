@@ -503,8 +503,9 @@ with portalocker.Lock({str(lock_path)!r}, flags=flags, timeout=5.0):
             proc.kill()
             proc.wait()
 
-    def test_cross_process_writer_excludes_readers_and_writers(self, *, tmp_path, sample_records):
+    def test_cross_process_writer_excludes_readers_and_writers(self, *, tmp_path, sample_records, mocker):
         """Test that an external process holding an exclusive lock excludes readers and writers."""
+        mocker.patch("time.sleep")
         fast_store = FilesystemIncrementalMetadataStore(config={"base_dir": str(tmp_path), "lock_timeout": 0.2})
         fast_store.upsert_records(job_id="job-1", job_run_id="run-1", records=sample_records)
         lock_path = tmp_path / "job-1" / "inc_update_metadata" / ".locks" / "metadata.lock"
@@ -529,9 +530,43 @@ with portalocker.Lock({str(lock_path)!r}, flags=flags, timeout=5.0):
             with pytest.raises(LockTimeoutError):
                 fast_store.get_soft_deleted_doc_ids(job_id="job-1")
 
-            # Writer fails with LockTimeoutError
+            # Writer fails with LockTimeoutError (after exhausting retries)
             with pytest.raises(LockTimeoutError):
                 fast_store.mark_missing_docs_as_deleted(job_id="job-1", doc_ids=["doc-1"])
         finally:
             proc.kill()
             proc.wait()
+
+    def test_read_of_unknown_job_creates_no_directories(self, *, tmp_path):
+        """Reading a job that has no data must not create directories or lock files on disk."""
+        store = FilesystemIncrementalMetadataStore(config={"base_dir": str(tmp_path)})
+
+        assert store.get_processed_docs(job_id="unknown-job") == {}
+        assert store.get_soft_deleted_doc_ids(job_id="unknown-job") == set()
+        assert not (tmp_path / "unknown-job").exists()
+
+    @pytest.mark.parametrize(
+        ("method_name", "kwargs"),
+        [
+            ("upsert_records", {"job_run_id": "run-1", "records": "sample_records"}),
+            ("mark_missing_docs_as_deleted", {"doc_ids": ["doc-1"]}),
+            ("unmark_soft_deleted_docs", {}),
+            ("purge_soft_deleted_docs", {}),
+            ("delete_docs", {"doc_ids": ["doc-1"]}),
+            ("clear", {}),
+        ],
+    )
+    def test_write_methods_retry_then_raise_lock_timeout(
+        self, *, tmp_path, sample_records, mocker, method_name, kwargs
+    ):
+        """Every write method retries on LockTimeoutError and re-raises it once retries are exhausted."""
+        store = FilesystemIncrementalMetadataStore(config={"base_dir": str(tmp_path)})
+        store.upsert_records(job_id="job-1", job_run_id="run-1", records=sample_records)
+        mocker.patch("time.sleep")
+        locked = mocker.patch.object(store, "_locked", side_effect=LockTimeoutError("busy"))
+        kwargs = {k: (sample_records if v == "sample_records" else v) for k, v in kwargs.items()}
+
+        with pytest.raises(LockTimeoutError):
+            getattr(store, method_name)(job_id="job-1", **kwargs)
+
+        assert locked.call_count == 5
