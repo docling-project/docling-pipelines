@@ -170,8 +170,8 @@
   width: 100%;
 }
 
-.tableHeader {
-  background-color: transparent !important;
+.metadataTable th.tableHeader {
+  background-color: transparent;
   @include type.type-style('label-01');
   color: themes.$text-secondary;
 }
@@ -200,10 +200,9 @@
 }
 
 /* Remove extra padding from the ghost View button next to the count */
-.viewDocsButton {
-  /* stylelint-disable-next-line declaration-no-important */
-  min-block-size: auto !important;
-  padding: 0 !important;
+.clickableDocCount button.viewDocsButton {
+  min-block-size: auto;
+  padding: 0;
 }
 
 /* Content padding inside the docs tearsheet */
