@@ -11,11 +11,10 @@
   flex-shrink: 0;
 
   // 2-tile layout: override clabs AnimatedHeader default tile width (33%/25%) to 50% per tile.
-  // !important needed because the clabs component sets inline-size directly on the tile element
-  // with higher specificity than this :global() selector.
+  // Nested under the wrapper module class, so this selector out-ranks the library's tile rules.
   :global(.clabs--animated-header__tiles-container)
     > :global(.clabs--animated-header__tile) {
-    inline-size: calc(50% - $spacing-05) !important;
+    inline-size: calc(50% - $spacing-05);
   }
 
   // Disable the tooltip — the library hardcodes a Carbon Tooltip onto the title
@@ -28,10 +27,10 @@
 
 // ── Beta Banner ───────────────────────────────────────────────────────────────
 
-.betaBanner {
+.betaBanner:global(.cds--inline-notification) {
   // Override Carbon's default max-width so the banner spans the full viewport.
-  max-width: 100% !important;
-  margin: 0 !important;
+  max-width: 100%;
+  margin: 0;
 }
 
 // ── Zone 2: Recently Visited Bar ──────────────────────────────────────────────
@@ -89,7 +88,7 @@
 }
 
 // Two-line chip using Carbon ghost Button.
-// Layout overrides are scoped to &:global(.cds--btn) to avoid !important.
+// Layout overrides are scoped to &:global(.cds--btn) so they out-rank Carbon.
 .recentItem {
   flex: 1 1 calc(25% - $spacing-05); // 4 across on wide screens, fewer on narrow
   min-width: calc($spacing-09 * 3);  // 9rem floor — ensures chips never get too tiny
