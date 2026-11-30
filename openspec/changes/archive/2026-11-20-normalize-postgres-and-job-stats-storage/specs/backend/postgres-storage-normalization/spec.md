@@ -45,7 +45,11 @@ When PostgreSQL is the selected backend, connection settings (`host`, `port`, `d
 - **THEN** the connection uses the environment password
 
 ### Requirement: Schema key is scoped to the stores that read it
-The `schema` key SHALL be accepted flat or nested, with the same precedence as the other settings, only by the stores that read it from the storage `config`: the incremental metadata store and the ededup store. The job stats store SHALL NOT read `schema` from the storage `config`; it reads `DOCPIPE_POSTGRES_SCHEMA`.
+The `schema` key SHALL be read from the storage `config`, flat or nested with the usual precedence, only by the incremental metadata store, the ededup store and the asset repositories. The job stats store SHALL read `DOCPIPE_POSTGRES_SCHEMA` instead.
+
+#### Scenario: Empty or null nested schema falls through
+- **WHEN** `postgres.schema` is `null` or an empty string and `schema` is set at the root
+- **THEN** the asset repositories, the incremental metadata store and the ededup store use the root `schema`, and the value that is validated is the value that is used
 
 #### Scenario: Job stats schema is not read from the config
 - **WHEN** `config` sets `schema` and `DOCPIPE_POSTGRES_SCHEMA` is unset

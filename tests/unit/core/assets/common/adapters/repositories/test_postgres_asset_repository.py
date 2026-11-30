@@ -128,9 +128,22 @@ class TestPostgresStorageUtilsConfig:
         assert len(errors) == 1
         assert "mapping" in errors[0]
 
-    @pytest.mark.parametrize("schema", ["Bad", "1abc", "has-dash", "x" * 64, "", 5, 'a"; drop'])
+    @pytest.mark.parametrize("schema", ["Bad", "1abc", "has-dash", "x" * 64, 5, 'a"; drop'])
     def test_validate_config_rejects_bad_schema(self, schema):
         errors = PostgresStorageUtils.validate_config(config={"postgres": {"schema": schema}})
+        assert errors
+        assert "schema" in errors[0]
+
+    @pytest.mark.parametrize("schema", ["Bad", "has-dash"])
+    def test_validate_config_rejects_bad_flat_schema(self, schema):
+        errors = PostgresStorageUtils.validate_config(config={"schema": schema})
+        assert errors
+        assert "schema" in errors[0]
+
+    @pytest.mark.parametrize("nested_schema", [None, ""])
+    def test_validate_config_validates_root_schema_when_nested_is_unset(self, nested_schema):
+        config = {"schema": "BAD-SCHEMA", "postgres": {"schema": nested_schema}}
+        errors = PostgresStorageUtils.validate_config(config=config)
         assert errors
         assert "schema" in errors[0]
 
@@ -138,6 +151,20 @@ class TestPostgresStorageUtilsConfig:
         assert PostgresStorageUtils.resolve_schema(config={}) == DEFAULT_ASSET_SCHEMA
         assert PostgresStorageUtils.resolve_schema(config={"postgres": None}) == DEFAULT_ASSET_SCHEMA
         assert PostgresStorageUtils.resolve_schema(config={"postgres": {"schema": "abc"}}) == "abc"
+
+    def test_resolve_schema_flat_and_nested_precedence(self):
+        assert PostgresStorageUtils.resolve_schema(config={"schema": "flat_schema"}) == "flat_schema"
+        config = {"schema": "flat_schema", "postgres": {"schema": "nested_schema"}}
+        assert PostgresStorageUtils.resolve_schema(config=config) == "nested_schema"
+
+    @pytest.mark.parametrize("nested_schema", [None, ""])
+    def test_resolve_schema_treats_none_and_empty_nested_as_unset(self, nested_schema):
+        config = {"schema": "root_schema", "postgres": {"schema": nested_schema}}
+        assert PostgresStorageUtils.resolve_schema(config=config) == "root_schema"
+        assert PostgresStorageUtils.resolve_schema(config={"postgres": {"schema": nested_schema}}) == (
+            DEFAULT_ASSET_SCHEMA
+        )
+        assert PostgresStorageUtils.validate_config(config={"postgres": {"schema": nested_schema}}) == []
 
 
 class TestPostgresStorageUtilsEngine:

@@ -24,8 +24,9 @@
 #
 # PostgreSQL connection settings may be flat (host, port, ... directly under "config") or
 # nested under a "postgres:" key. When both are present, the nested value wins for every
-# key it defines and root keys fill the rest. Environment variables (DOCPIPE_POSTGRES_*)
-# are used only for keys absent from both forms.
+# key it defines and root keys fill the rest. A non-empty environment variable
+# (DOCPIPE_POSTGRES_HOST, _PORT, _DB, _USER, _PASSWORD) wins over both forms; keys set in
+# neither the environment nor the YAML use the built-in defaults.
 #
 # Filesystem job stats: when job_management.storage.config.base_dir is set, run
 # directories are written to <base_dir>/job_stats/<job_run_id>/ ("job_stats" is

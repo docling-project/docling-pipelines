@@ -41,6 +41,7 @@ from sqlalchemy.schema import CreateSchema
 
 from docpipe.core.constants import DocpipeConfigKeys
 from docpipe.exceptions.docpipe_exceptions import RepositoryConfigurationException
+from docpipe.storage.postgres.connection import get_postgres_settings
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -89,20 +90,7 @@ class PostgresStorageUtils:
     _lock: ClassVar[threading.Lock] = threading.Lock()
 
     @staticmethod
-    def get_postgres_section(*, config: dict[str, Any]) -> dict[str, Any]:
-        """Return the ``postgres`` sub-section of a repository config (empty if absent).
-
-        Args:
-            config: Repository config dict (``assets_management.<asset>_repository.config``).
-
-        Returns:
-            The ``postgres`` section as a dict.
-        """
-        section = config.get(DocpipeConfigKeys.POSTGRES)
-        return section if isinstance(section, dict) else {}
-
-    @classmethod
-    def validate_config(cls, *, config: dict[str, Any]) -> list[str]:
+    def validate_config(*, config: dict[str, Any]) -> list[str]:
         """Validate the PostgreSQL part of a repository config.
 
         The connection password is not checked here because it may come from the
@@ -121,13 +109,10 @@ class PostgresStorageUtils:
             errors.append("Configuration 'postgres' must be a mapping of connection settings")
             return errors
 
-        postgres_section = cls.get_postgres_section(config=config)
-        raw_schema = (
-            postgres_section.get(SCHEMA_CONFIG_KEY)
-            if SCHEMA_CONFIG_KEY in postgres_section
-            else config.get(SCHEMA_CONFIG_KEY)
-        )
-        schema = raw_schema if raw_schema is not None else DEFAULT_ASSET_SCHEMA
+        # Same rule as resolve_schema: None and "" count as not set, nested wins over root.
+        schema = get_postgres_settings(config=config)[SCHEMA_CONFIG_KEY]
+        if schema is None:
+            schema = DEFAULT_ASSET_SCHEMA
         if not isinstance(schema, str) or not _SCHEMA_NAME_PATTERN.match(schema):
             errors.append(
                 "Configuration 'postgres.schema' must be a lowercase PostgreSQL identifier "
@@ -135,8 +120,8 @@ class PostgresStorageUtils:
             )
         return errors
 
-    @classmethod
-    def resolve_schema(cls, *, config: dict[str, Any]) -> str:
+    @staticmethod
+    def resolve_schema(*, config: dict[str, Any]) -> str:
         """Return the PostgreSQL schema configured for the asset tables.
 
         Args:
@@ -145,12 +130,8 @@ class PostgresStorageUtils:
         Returns:
             Schema name (default ``docpipe_assets``).
         """
-        postgres_section = cls.get_postgres_section(config=config)
-        if SCHEMA_CONFIG_KEY in postgres_section and postgres_section[SCHEMA_CONFIG_KEY] is not None:
-            return str(postgres_section[SCHEMA_CONFIG_KEY])
-        if SCHEMA_CONFIG_KEY in config and config[SCHEMA_CONFIG_KEY] is not None:
-            return str(config[SCHEMA_CONFIG_KEY])
-        return DEFAULT_ASSET_SCHEMA
+        schema = get_postgres_settings(config=config)[SCHEMA_CONFIG_KEY]
+        return DEFAULT_ASSET_SCHEMA if schema is None else str(schema)
 
     @classmethod
     def get_engine(cls, *, config: dict[str, Any], owner: str) -> Engine:

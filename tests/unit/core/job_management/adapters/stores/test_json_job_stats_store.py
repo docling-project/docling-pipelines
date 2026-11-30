@@ -1240,6 +1240,24 @@ class TestJsonJobStatsStore:
             JsonJobStatsStore(base_dir=str(tmp_path), lock_timeout=5.0)
         mock_logger.warning.assert_not_called()
 
+    def test_warns_when_runs_exist_next_to_default_job_stats_dir(self, tmp_path):
+        """With base_dir ending in job_stats (the shipped default), runs in the parent directory are legacy."""
+        legacy_run = tmp_path / "run-1"
+        legacy_run.mkdir()
+        (legacy_run / "job_stats.json").write_text("{}")
+
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path / "job_stats"), lock_timeout=5.0)
+
+        mock_logger.warning.assert_called_once()
+        assert mock_logger.warning.call_args.args[1] == 1
+
+    def test_no_warning_for_default_job_stats_dir_without_legacy_runs(self, tmp_path):
+        (tmp_path / "unrelated").mkdir()
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path / "job_stats"), lock_timeout=5.0)
+        mock_logger.warning.assert_not_called()
+
     def test_atomic_write_json_cleans_up_temp_on_error(self, store, tmp_path):
         """_atomic_write_json removes temp file and raises on write failure."""
         target_path = store._base_dir / "test_dir" / "out.json"

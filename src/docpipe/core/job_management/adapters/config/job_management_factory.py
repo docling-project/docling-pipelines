@@ -148,6 +148,28 @@ class JobManagementFactory:
 
         self.config[DocpipeConfigKeys.STORAGE_INITIALIZED] = True
 
+    @staticmethod
+    def _is_postgres_setting_explicit(*, config: dict[str, Any], env_key: str, config_keys: tuple[str, ...]) -> bool:
+        """
+        Check whether a PostgreSQL setting is set explicitly, rather than coming from a built-in default.
+
+        A setting is explicit when its ``DOCPIPE_POSTGRES_*`` variable is non-empty, or when a non-empty value
+        is present in the nested ``postgres`` mapping or at the root of ``config``.
+
+        Args:
+            config: Job management storage configuration.
+            env_key: Name of the ``DOCPIPE_POSTGRES_*`` environment variable for the setting.
+            config_keys: Config keys that can carry the setting (for example ``database`` and ``db``).
+
+        Returns:
+            True if the setting is set in the environment or in ``config``.
+        """
+        if os.getenv(env_key):
+            return True
+        nested = config.get(DocpipeConfigKeys.POSTGRES)
+        sources = (nested if isinstance(nested, dict) else {}, config)
+        return any(source.get(key) not in (None, "") for source in sources for key in config_keys)
+
     def _resolve_filesystem_base_dir(self) -> str | None:
         """
         Resolve the filesystem base directory for worker env propagation.
@@ -189,18 +211,24 @@ class JobManagementFactory:
 
         if self.storage_backend in (StorageBackend.POSTGRES, StorageBackend.POSTGRESQL):
             postgres_config_mapping = {
-                EnvironmentVariables.DOCPIPE_POSTGRES_HOST: DocpipeConfigKeys.HOST,
-                EnvironmentVariables.DOCPIPE_POSTGRES_PORT: DocpipeConfigKeys.PORT,
-                EnvironmentVariables.DOCPIPE_POSTGRES_DB: DocpipeConfigKeys.DATABASE,
-                EnvironmentVariables.DOCPIPE_POSTGRES_USER: DocpipeConfigKeys.USER,
-                EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD: DocpipeConfigKeys.PASSWORD,  # pragma: allowlist secret
+                EnvironmentVariables.DOCPIPE_POSTGRES_HOST: (DocpipeConfigKeys.HOST,),
+                EnvironmentVariables.DOCPIPE_POSTGRES_PORT: (DocpipeConfigKeys.PORT,),
+                EnvironmentVariables.DOCPIPE_POSTGRES_DB: (DocpipeConfigKeys.DATABASE, "db"),
+                EnvironmentVariables.DOCPIPE_POSTGRES_USER: (DocpipeConfigKeys.USER,),
+                EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD: (
+                    DocpipeConfigKeys.PASSWORD,
+                ),  # pragma: allowlist secret
             }
 
-            # Forward the values this process resolved (env first, then YAML, then defaults), so a worker
-            # connects to the same database as the submitter.
+            # Forward the values this process resolved (env first, then YAML), so a worker connects to the
+            # same database as the submitter. Built-in defaults are not forwarded: DOCPIPE_POSTGRES_* wins
+            # over YAML in every consumer, so a forwarded default would override the per-service YAML
+            # settings (assets_management, ededup, incremental_metadata) inside the worker.
             settings = get_postgres_settings(config=self.config)
-            for env_key, config_key in postgres_config_mapping.items():
-                val = settings.get(config_key)
+            for env_key, config_keys in postgres_config_mapping.items():
+                if not self._is_postgres_setting_explicit(config=self.config, env_key=env_key, config_keys=config_keys):
+                    continue
+                val = settings.get(config_keys[0])
                 if val:
                     env[env_key] = str(val)
 
@@ -364,7 +392,7 @@ class JobManagementFactory:
         framework_config = job_mgmt_config.get(DocpipeConfigKeys.FRAMEWORK, {})
 
         try:
-            storage_backend = StorageBackend(storage_type)
+            storage_backend = StorageBackend(str(storage_type).lower())
         except ValueError:
             # Fail fast on invalid backend
             supported = [e.value for e in StorageBackend]

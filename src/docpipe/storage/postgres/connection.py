@@ -8,10 +8,11 @@ Builds the connection string from the ``postgres`` config section and the
 ``get_shared_postgres_engine`` keeps one engine, and so one connection pool, per
 connection configuration for the whole process.
 
-Configuration precedence:
-1. Config dict passed to functions (from YAML)
-2. Environment variables (fallback)
-3. Built-in defaults
+Configuration precedence (see ``get_postgres_settings``):
+1. Environment variables (``DOCPIPE_POSTGRES_*``), when non-empty
+2. Nested ``postgres`` mapping in the config dict (from YAML)
+3. Root keys of the config dict
+4. Built-in defaults
 """
 
 import os
@@ -211,8 +212,9 @@ def get_shared_postgres_engine(
     connection attempt never blocks the components whose engine already exists.
 
     Args:
-        postgres: The storage configuration or ``postgres`` section. A setting that is not given falls
-            back to its ``DOCPIPE_POSTGRES_*`` environment variable.
+        postgres: The storage configuration or ``postgres`` section. A non-empty ``DOCPIPE_POSTGRES_*``
+            environment variable wins over the nested and root config values; settings that are neither
+            in the environment nor in the config use the built-in defaults.
         owner: Human-readable name of the component asking, for the log messages.
 
     Returns:

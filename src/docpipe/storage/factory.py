@@ -90,8 +90,10 @@ class StorageFactory:
                 database_path="data/tables.db"
             )
         """
-        if isinstance(storage_type, str) and storage_type.lower() == "postgresql":
-            storage_type = "postgres"
+        if isinstance(storage_type, str):
+            storage_type = storage_type.lower()
+            if storage_type == "postgresql":
+                storage_type = "postgres"
 
         logger.debug("Creating table storage: %s", storage_type)
 

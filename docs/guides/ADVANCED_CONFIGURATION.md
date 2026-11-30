@@ -38,7 +38,7 @@ job_management:
   storage:
     type: filesystem
     config:
-      base_dir: ./data/job_stats_store_data
+      base_dir: ./data/job_stats_store_data/job_stats
 ```
 
 This allows users to configure:
@@ -74,7 +74,7 @@ job_management:
   storage:
     type: filesystem
     config:
-      base_dir: ./data/job_stats_store_data
+      base_dir: ./data/job_stats_store_data/job_stats
 ```
 
 Alternatively, set `global_storage.type`; job management uses it when it has no `job_management.storage` block. A type configured in either place always takes precedence over the in-memory default.

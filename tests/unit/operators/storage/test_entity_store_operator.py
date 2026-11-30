@@ -254,6 +254,19 @@ class TestPostgresConfiguration:
             schema="invoice_entities",
         )
 
+    @pytest.mark.parametrize("backend", ["POSTGRES", "Postgres", "POSTGRESQL"])
+    @patch("docpipe.core.operators.storage.entity_store_operator.StorageFactory.create_table_storage")
+    def test_backend_name_is_case_insensitive(self, mock_factory, backend):
+        mock_factory.return_value = MagicMock()
+
+        EntityStoreOperator({"data_backend": backend, "schema": "invoice_entities"})
+
+        mock_factory.assert_called_once_with(
+            storage_type="postgres",
+            database_path=":memory:",
+            schema="invoice_entities",
+        )
+
     def test_postgres_credentials_are_rejected(self):
         """Connection settings in the flow configuration would be stored with every run."""
         config = {

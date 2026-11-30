@@ -503,6 +503,42 @@ class TestJobManagementFactory:
             env = factory.resolve_worker_env()
         assert env["DOCPIPE_POSTGRES_PASSWORD"] == "env-password"  # pragma: allowlist secret
 
+    def test_resolve_worker_env_does_not_forward_built_in_defaults(self):
+        """Keys set in neither env nor YAML are not forwarded, so workers keep per-service YAML settings."""
+        config = {"postgres": {"host": "pg-host", "password": "secret"}}  # pragma: allowlist secret
+        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRES, config=config)
+        with patch.dict(os.environ, {}, clear=True):
+            env = factory.resolve_worker_env()
+        assert env["DOCPIPE_POSTGRES_HOST"] == "pg-host"
+        assert env["DOCPIPE_POSTGRES_PASSWORD"] == "secret"  # pragma: allowlist secret
+        for unset_key in ("DOCPIPE_POSTGRES_PORT", "DOCPIPE_POSTGRES_DB", "DOCPIPE_POSTGRES_USER"):
+            assert unset_key not in env
+
+    def test_resolve_worker_env_forwards_nothing_without_postgres_settings(self):
+        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRES, config={})
+        with patch.dict(os.environ, {}, clear=True):
+            env = factory.resolve_worker_env()
+        assert not [key for key in env if key.startswith("DOCPIPE_POSTGRES_")]
+
+    def test_resolve_worker_env_forwards_db_alias(self):
+        """The 'db' key is an accepted alias for 'database' and counts as explicitly set."""
+        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRES, config={"postgres": {"db": "alias-db"}})
+        with patch.dict(os.environ, {}, clear=True):
+            env = factory.resolve_worker_env()
+        assert env["DOCPIPE_POSTGRES_DB"] == "alias-db"
+
+    @pytest.mark.parametrize("storage_type", ["POSTGRES", "PostgreSQL", "POSTGRESQL", "postgres"])
+    def test_create_default_factory_accepts_any_case_for_postgres(self, tmp_path, monkeypatch, storage_type):
+        config_path = tmp_path / "config.yaml"
+        config_path.write_text(yaml.safe_dump({"job_management": {"storage": {"type": storage_type, "config": {}}}}))
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        DocpipeConfigLoader.reset()
+
+        factory = JobManagementFactory.create_default_factory()
+
+        assert factory.storage_backend in (StorageBackend.POSTGRES, StorageBackend.POSTGRESQL)
+        assert factory.storage_backend.value == storage_type.lower()
+
     def test_create_default_factory_postgres_precedence_and_warning(self, tmp_path, monkeypatch):
         """job_management.postgres takes precedence over storage.config.postgres and logs a warning."""
         config_path = tmp_path / "config.yaml"
