@@ -108,7 +108,7 @@
 }
 
 // Compound selector (0,3,1) outranks Carbon's ghost-button color rules in every
-// state (hover, active, disabled), so no !important is needed.
+// state (hover, active, disabled), so no override flag is needed.
 .mergePreviewSection .selectButtonWrapper button.selectButton {
   color: themes.$interactive;
 }

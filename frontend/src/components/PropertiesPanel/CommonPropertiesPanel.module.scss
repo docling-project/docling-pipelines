@@ -28,7 +28,7 @@
   // in ElyraCanvas.module.scss (which sets $field-02 for contrast on all inputs).
   // Using $layer-01 (white in g10) to match the panel background exactly.
   // Nesting under the panel container raises specificity above Carbon's
-  // .cds--text-input rule, so no !important is needed.
+  // .cds--text-input rule, so no override flag is needed.
   .commonPropertiesPanelContainer & input:global(.cds--text-input) {
     @include type.type-style('body-compact-02');
     font-weight: 600;
