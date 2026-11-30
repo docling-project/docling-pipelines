@@ -6,6 +6,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     environment:
+      # Auth is on by default. This sample disables it for local telemetry testing.
       DOCPIPE_AUTH_ENABLED: "false"
       DOCPIPE_DATA_PATH: /data
       FLOW_REPOSITORY_BASE_DIR: /data/flows
@@ -130,7 +131,7 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
-      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Editor"
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
     volumes:
       - ./config/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro

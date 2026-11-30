@@ -67,7 +67,7 @@ Access services:
 - **Prometheus UI**: http://localhost:9090
 - **Grafana UI**: http://localhost:3000
 - **Docling Pipelines API**: http://localhost:8080
-- **API Docs**: http://localhost:8080/docs
+- **API Docs**: http://localhost:8080/api/v1/docs
 
 Test telemetry:
 ```bash

@@ -61,7 +61,8 @@ curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" | 
 
 ### Verify OpenSearch Documents
 ```bash
-curl --fail-with-body -sS -u admin:MyStrongPass@123 http://localhost:9200/docker-e2e-documents/_count
+source docker/opentelemetry/.env
+curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-e2e-documents/_count
 ```
 
 ---
@@ -82,7 +83,6 @@ curl --fail-with-body -sS -u admin:MyStrongPass@123 http://localhost:9200/docker
    ```promql
    operator_execution_duration_milliseconds_count
    ```
-   *(or `http_server_request_count_total`)*
 3. Click **Execute**, then switch to **Graph** view.
 
 > [!NOTE]

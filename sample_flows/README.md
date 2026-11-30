@@ -73,7 +73,7 @@ Perfect for beginners - simple, well-documented examples to get started.
 | [milvus_lite_integration.json](quickstart/milvus_lite_integration.json) | Container-free local pipeline: ingest → extract → chunk → local HuggingFace embeddings → Milvus Lite (`.db` file) | Docling, Sentence-Transformers, Milvus Lite (all included by default) |
 | `complete_pipeline_ollama.json` | Full local pipeline: ingest → extract → chunk → embed → OpenSearch | Ollama, OpenSearch |
 | `complete_pipeline_watsonx.json` | Full cloud pipeline with Watsonx provider | Watsonx API, OpenSearch |
-| [docker_full_flow.json](quickstart/docker_full_flow.json) | PDFs to Docling extraction, Ollama embeddings, OpenSearch | Docker stack, `/documents` PDF mount, Ollama embedding model, OpenSearch credentials |
+| [docker_full_flow.json](quickstart/docker_full_flow.json) | PDFs to Docling extraction, Ollama embeddings, OpenSearch | Docker stack with `docling-serve`, `/documents` PDF mount, Ollama embedding model, OpenSearch credentials |
 
 **Start here if:** You're new to docling-pipelines or want to understand basic flow structure.
 
