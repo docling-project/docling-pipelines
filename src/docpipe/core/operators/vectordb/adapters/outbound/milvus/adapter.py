@@ -116,7 +116,9 @@ class MilvusAdapter(VectorStorePort):
         username = adapter_config.get(OperatorConstants.VectorDB.USERNAME)
         password = adapter_config.get(OperatorConstants.VectorDB.PASSWORD)
         database = adapter_config.get(OperatorConstants.VectorDB.DATABASE, "default")
-        auth_type = adapter_config.get(OperatorConstants.VectorDB.AUTH_TYPE)
+        auth_type = adapter_config.get(
+            OperatorConstants.VectorDB.AUTH_TYPE, OperatorConstants.VectorDB.AUTH_TYPE_STANDALONE
+        )
         secure = adapter_config.get(OperatorConstants.VectorDB.SECURE, False)
         batch_size = adapter_config.get(OperatorConstants.Config.BATCH_SIZE, 100)
         is_lite: bool = auth_type == "lite"
