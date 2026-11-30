@@ -513,7 +513,7 @@ class MyCustomPublisher(LineagePublisherPort):
 | | `end_time` | `str \| datetime \| None` | ISO-8601 end timestamp |
 | | `status` | `str \| None` | Execution status string (e.g. `"Completed"`, `"Failed"`) |
 | `LineageJob` | `namespace` | `str` | OpenLineage namespace |
-| | `name` | `str` | Job name, e.g. `my-flow` or `my-flow/chunker` |
+| | `name` | `str` | Job name, e.g. `my-flow` or `my-flow.chunker` |
 | | `facets` | `dict` | Job-level facets |
 | `LineageDataset` | `namespace` | `str` | OpenLineage namespace |
 | | `name` | `str` | Dataset path-style name |

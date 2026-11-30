@@ -124,6 +124,23 @@ class TestEmitFlowComplete:
         assert call_kwargs["outputs"][0].namespace == "inmemory://"
         assert call_kwargs["outputs"][0].name == "test-flow.output"
 
+    def test_publishes_complete_event_with_multiple_output_tables(
+        self, service: LineageService, mock_publisher: MagicMock, sample_table: pa.Table
+    ) -> None:
+        context = FlowCompleteContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            flow_def={},
+            output_tables=[sample_table, sample_table],
+        )
+        service.emit_flow_complete(context=context)
+        outputs = mock_publisher.publish.call_args[1]["outputs"]
+        assert [(o.namespace, o.name) for o in outputs] == [
+            ("inmemory://", "test-flow.output_0"),
+            ("inmemory://", "test-flow.output_1"),
+        ]
+
     def test_publishes_complete_event_with_sink_dataset(
         self, service: LineageService, mock_publisher: MagicMock, sample_table: pa.Table
     ) -> None:
@@ -316,6 +333,26 @@ class TestEmitNodeComplete:
         jt = call_kwargs["job"].facets["jobType"]
         assert jt["operator"] == "chunker"
         assert jt["operatorCategory"] == "Functional"
+
+    def test_publishes_node_complete_with_multiple_outputs(
+        self, service: LineageService, mock_publisher: MagicMock, sample_summary: NodeTableSummary
+    ) -> None:
+        context = NodeCompleteContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            node_id="n1",
+            node_name="branching",
+            operator_type="branching",
+            output_summaries=[sample_summary, sample_summary, sample_summary],
+        )
+        service.emit_node_complete(context=context)
+        outputs = mock_publisher.publish.call_args[1]["outputs"]
+        assert [(o.namespace, o.name) for o in outputs] == [
+            ("inmemory://", "test-flow.branching.output"),
+            ("inmemory://", "test-flow.branching.output_1"),
+            ("inmemory://", "test-flow.branching.output_2"),
+        ]
 
     def test_publishes_node_complete_with_sink_dataset(
         self, service: LineageService, mock_publisher: MagicMock, sample_summary: NodeTableSummary
