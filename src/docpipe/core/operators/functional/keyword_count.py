@@ -266,7 +266,7 @@ class KeywordCountOperator(AbstractOperator):
                     _CFG.DESCRIPTION: "List of keyword strings to count (1-20 entries, each at most 50 code points).",
                     _CFG.REQUIRED: True,
                     _CFG.ITEMS: {OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING},
-                    OperatorConstants.Misc.TYPE: "array",
+                    OperatorConstants.Misc.TYPE: AttributeDataTypes.LIST,
                 },
                 _KC.MATCH_MODE: {
                     OperatorConstants.Misc.NAME: "Match Mode",
