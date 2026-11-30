@@ -13,7 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from docpipe.core.operators.quality.ededup_storage.ports.ededup_store import EdedupStore
-from docpipe.exceptions.docpipe_exceptions import FlowExecutionFailedException
+from docpipe.exceptions.docpipe_exceptions import FlowExecutionFailedException, LockTimeoutError
 from docpipe.utils.infrastructure.filesystem import get_data_path
 
 
@@ -66,5 +66,9 @@ class FilesystemEdedupStore(EdedupStore):
                     finally:
                         temporary.unlink(missing_ok=True)
                 return accepted
+        except portalocker.exceptions.LockException as exc:
+            raise LockTimeoutError(
+                f"Failed to acquire ededup registry lock within {self._lock_timeout}s: {exc}"
+            ) from exc
         except Exception as exc:
             raise FlowExecutionFailedException("Failed to register deduplication hashes") from exc

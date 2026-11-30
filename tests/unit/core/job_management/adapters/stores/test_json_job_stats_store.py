@@ -1284,9 +1284,11 @@ class TestExceptionPaths:
 
     def test_get_node_stats_raises_on_lock_timeout(self, store):
         """get_node_stats raises JobStatsStoreReadException on lock Timeout."""
+        job_run_id = str(uuid.uuid4())
+        store._get_job_dir(job_run_id=job_run_id).mkdir(parents=True)
         with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreReadException, match="acquire lock for node stats read"):
-                store.get_node_stats(job_run_id=str(uuid.uuid4()))
+                store.get_node_stats(job_run_id=job_run_id)
 
     def test_get_node_stats_raises_on_parse_error(self, store):
         """get_node_stats raises JobStatsStoreReadException when a node file cannot be parsed."""
@@ -1305,9 +1307,11 @@ class TestExceptionPaths:
 
     def test_get_batch_node_stats_raises_on_lock_timeout(self, store):
         """get_batch_node_stats raises JobStatsStoreReadException on lock Timeout."""
+        job_run_id = str(uuid.uuid4())
+        store._get_job_dir(job_run_id=job_run_id).mkdir(parents=True)
         with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreReadException, match="acquire lock for batch node stats read"):
-                store.get_batch_node_stats(job_run_id=str(uuid.uuid4()))
+                store.get_batch_node_stats(job_run_id=job_run_id)
 
     def test_get_batch_node_stats_raises_on_parse_error(self, store):
         """get_batch_node_stats raises JobStatsStoreReadException when a batch file is corrupt."""
@@ -1428,9 +1432,11 @@ class TestExceptionPaths:
 
     def test_get_node_stats_by_batch_raises_on_lock_timeout(self, store):
         """get_node_stats_by_batch_and_node raises JobStatsStoreReadException on Timeout."""
+        job_run_id = str(uuid.uuid4())
+        store._get_job_dir(job_run_id=job_run_id).mkdir(parents=True)
         with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreReadException, match="acquire lock for node stats read"):
-                store.get_node_stats_by_batch_and_node(job_run_id=str(uuid.uuid4()), node_id="n1", batch_id=None)
+                store.get_node_stats_by_batch_and_node(job_run_id=job_run_id, node_id="n1", batch_id=None)
 
     def test_delete_job_stats_is_noop_when_not_found(self, store):
         """delete_job_stats is a no-op for an unknown job run.
