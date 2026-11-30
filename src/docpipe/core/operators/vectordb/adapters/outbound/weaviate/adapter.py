@@ -126,6 +126,7 @@ class WeaviateAdapter(VectorStorePort):
             timeout_query=config_model.timeout_query,
             timeout_insert=config_model.timeout_insert,
             skip_init_checks=config_model.skip_init_checks,
+            trust_env=config_model.trust_env,
         )
 
         client = self.client_manager.connect()

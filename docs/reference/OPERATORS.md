@@ -2114,7 +2114,7 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
      - SSL/TLS support for secure connections
 
 3. **Weaviate** (`provider: "weaviate"`)
-   - Self-hosted (`connection_type: "on-prem"`) or Weaviate Cloud (`connection_type: "cloud"`)
+   - Custom endpoint (`connection_type: "custom"`) or Weaviate Cloud (`connection_type: "cloud"`)
    - Index types: `hnsw` (default), `flat`, `dynamic` (needs a server with `ASYNC_INDEXING=true`)
    - Distance metrics: cosine (default), dot, l2-squared, manhattan, hamming
    - Authentication: none, API key, bearer token, or client password (credentials require TLS)
@@ -2314,17 +2314,6 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 
 See [Milvus GPU indexes](../operators/vectordb/milvus.md#gpu-indexes) for setup and tuning guidance.
 
-**Weaviate:**
-
-- `collection_name`: **Required** - Collection name; starts with an upper-case ASCII letter
-- `connection_type`: `on-prem` (default) or `cloud`; `cloud` requires `cluster_url`
-- `host`, `port`, `secure`: HTTP connection (defaults: `localhost`, 8080, `false`)
-- `grpc_host`, `grpc_port`, `grpc_secure`: gRPC connection (defaults: `host`, 50051, `secure`)
-- `auth_type`: `none` (default), `api_key`, `bearer_token`, or `client_password`
-- `index_type`, `distance_metric`, `index_parameters`, `batch_size`: index and write settings
-
-See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
-
 **Milvus Authentication Types:**
 
 - `standalone`: Local Milvus with optional username/password
@@ -2332,7 +2321,7 @@ See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weavia
 - `uri`: Pre-constructed URI with embedded API key (format: `https://ibmlhapikey_<username>:<api-key>@<host>:<port>`)
 - `token`: IAM token-based (constructs URI internally: `https://ibmlhtoken_<username>:<token>@<host>:<port>`)
 
-**Sparse Vector Mode:**
+**Milvus Sparse Vector Mode:**
 
 When `add_sparse_vector: true` is set:
 
@@ -2344,6 +2333,19 @@ When `add_sparse_vector: true` is set:
   - `content` → `text` (source text for BM25)
 - Index type auto-set to `SPARSE_INVERTED_INDEX` if not specified
 - See [`sample_flows/vectordb/milvus_integration.json`](../../sample_flows/vectordb/milvus_integration.json) for complete example
+
+**Weaviate:**
+
+- `collection_name`: **Required** - Collection name; starts with an upper-case ASCII letter
+- `connection_type`: `custom` (default; host and ports for a local or remote server) or `cloud` (managed Weaviate Cloud; requires `cluster_url`)
+- `host`, `port`, `secure`: HTTP connection (defaults: `localhost`, 8080, `false`)
+- `grpc_host`, `grpc_port`, `grpc_secure`: gRPC connection (defaults: `host`, 50051, `secure`)
+- `trust_env`: opt the standard SDK transport into environment CA and proxy settings (default: `false`; `null` is invalid). OIDC HTTP sessions may use environment settings independently. See [Custom CA certificates](../operators/vectordb/vectordb_readme.md#custom-ca-certificates-weaviate) for HTTPS and gRPC trust settings.
+- `auth_type`: `none` (default), `api_key`, `bearer_token`, or `client_password`
+- `index_type`, `distance_metric`, `index_parameters`, `batch_size`: index and write settings
+- `add_sparse_vector`: set at the top level of the node config; enables BM25 keyword retrieval over the mapped `content` property. Weaviate stores no separate sparse vector, so no `sparse_embeddings` mapping or BM25 metric is needed
+
+See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
 
 **Notes:**
 

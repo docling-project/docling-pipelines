@@ -16,6 +16,13 @@ from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import (
 class TestWeaviateConfig:
     """Test suite for WeaviateConfig validation and error formatting."""
 
+    @pytest.mark.parametrize("connection_type", ["on-prem", "remote", "self-hosted"])
+    def test_unsupported_connection_names_are_rejected(self, *, connection_type: str) -> None:
+        """Do not silently turn an unsupported name into a self-hosted deployment."""
+        with pytest.raises(ValidationError) as exc_info:
+            WeaviateConfig.model_validate({"collection_name": "Documents", "connection_type": connection_type})
+        assert any(error["loc"] == ("connection_type",) for error in exc_info.value.errors())
+
     def test_adapter_name(self) -> None:
         """Verify adapter name constant."""
         assert ADAPTER_NAME == "weaviate"
@@ -24,7 +31,8 @@ class TestWeaviateConfig:
         """Verify all default configuration values."""
         cfg = WeaviateConfig(collection_name="Documents")
         assert cfg.collection_name == "Documents"
-        assert cfg.connection_type == "on-prem"
+        assert cfg.connection_type == "custom"
+        assert cfg.model_dump()["connection_type"] == "custom"
         assert cfg.host == "localhost"
         assert cfg.port == 8080
         assert cfg.secure is False
@@ -41,11 +49,32 @@ class TestWeaviateConfig:
         assert cfg.timeout_query == 60
         assert cfg.timeout_insert == 120
         assert cfg.skip_init_checks is False
+        assert cfg.trust_env is False
         assert cfg.batch_size == 100
         assert cfg.index_type == "hnsw"
         assert cfg.distance_metric == "cosine"
         assert cfg.index_parameters == {}
         assert cfg.add_sparse_vector is False
+
+    @pytest.mark.parametrize("trust_env", [True, False])
+    def test_environment_trust_can_be_configured(self, *, trust_env: bool) -> None:
+        """Accept explicit opt-in or opt-out without changing connection security."""
+        cfg = WeaviateConfig(collection_name="Documents", secure=True, trust_env=trust_env)
+        assert cfg.trust_env is trust_env
+        assert cfg.secure is True
+
+    @pytest.mark.parametrize("value", [None, "not-a-boolean", []])
+    def test_invalid_environment_trust_is_rejected(self, *, value: object) -> None:
+        """Do not silently ignore malformed transport configuration."""
+        with pytest.raises(ValidationError) as exc_info:
+            WeaviateConfig.model_validate({"collection_name": "Documents", "trust_env": value})
+        assert any(error["loc"] == ("trust_env",) for error in exc_info.value.errors())
+
+    def test_environment_trust_is_in_provider_schema(self) -> None:
+        """Operator metadata discovers the optional setting from the config schema."""
+        field = WeaviateConfig.model_json_schema()["properties"]["trust_env"]
+        assert field["type"] == "boolean"
+        assert field["default"] is False
 
     @pytest.mark.parametrize(
         "name",
@@ -95,6 +124,7 @@ class TestWeaviateConfig:
             api_key="secret-key",  # pragma: allowlist secret
         )
         assert cfg.cluster_url == "https://xyz.weaviate.cloud"
+        assert cfg.model_dump()["connection_type"] == "cloud"
 
     def test_auth_api_key_missing_key(self) -> None:
         """Verify api_key auth requires api_key."""
