@@ -55,6 +55,7 @@ Start Jaeger and Docling Pipelines API together:
 
 ```bash
 # From project root
+cp -n docker/opentelemetry/.env.example docker/opentelemetry/.env
 docker compose --env-file docker/opentelemetry/.env -f docker/opentelemetry/docker-compose.yml up -d
 
 # Verify services are running
