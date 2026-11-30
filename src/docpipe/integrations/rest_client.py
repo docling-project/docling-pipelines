@@ -395,7 +395,11 @@ class RestClient:
                 # relying on pattern matching against free text
                 status_code = e.response.status_code if e.response is not None else None
                 safe_url = sanitize_url(self._failing_url(error=e, fallback_url=built_url))
-                safe_error = f"HTTP {status_code} error for url: {safe_url}"
+                # The reason phrase (e.g. "Unsupported output format") is kept because callers such as
+                # DoclingServeErrorHandler classify errors from the message text
+                reason = getattr(e.response, "reason", None)
+                safe_reason = f" {sanitize_urls_in_text(reason)}" if isinstance(reason, str) and reason else ""
+                safe_error = f"HTTP {status_code}{safe_reason} error for url: {safe_url}"
                 error_kwargs: dict[str, Any] = {"error_code": ErrorCode.HTTP_ERROR, "status_code": status_code}
             else:
                 safe_error = sanitize_urls_in_text(str(e))

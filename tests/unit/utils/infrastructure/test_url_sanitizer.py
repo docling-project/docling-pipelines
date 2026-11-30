@@ -125,9 +125,35 @@ class TestSanitizeUrl:
         assert "SECRETVALUE" not in result
         assert "state=xyz" in result
 
+    @pytest.mark.parametrize(
+        "value",
+        ["C:\\data\\Report.pdf", "C:/data/Report.pdf", "HTTPS://Host/p", "https://h/p?", "s3://bucket/key?versionId=3"],
+    )
+    def test_input_without_credentials_is_returned_unchanged(self, value):
+        """File paths and URLs that hold no credential are not normalized by the sanitizer."""
+        assert sanitize_url(value) == value
+
     def test_valueless_parameter_is_kept(self):
         """A parameter without a value has nothing to redact."""
         assert sanitize_url("https://example.com/f?token") == "https://example.com/f?token"
+
+    def test_url_nested_in_non_sensitive_parameter_is_redacted(self):
+        """A credential in a URL nested inside a harmless parameter such as ``next`` is redacted."""
+        result = sanitize_url(
+            "https://files.example.invalid/redirect?next=https://cdn.example.invalid/file?token=REDACTION_EXAMPLE&a=1"
+        )
+
+        assert "REDACTION_EXAMPLE" not in result
+        assert "token=***REDACTED***" in result
+        assert result.endswith("&a=1")
+
+    def test_percent_encoded_nested_url_is_redacted(self):
+        """A percent-encoded nested URL is checked as well."""
+        result = sanitize_url(
+            "https://files.example.invalid/redirect?next=https%3A%2F%2Fcdn.example.invalid%2Ffile%3Ftoken%3DREDACTION_EXAMPLE"
+        )
+
+        assert "REDACTION_EXAMPLE" not in result
 
     def test_custom_redact_value(self):
         """The substitute string can be changed."""

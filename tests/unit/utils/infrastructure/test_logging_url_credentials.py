@@ -4,6 +4,8 @@
 """Unit tests for URL credential redaction in records emitted by dependency loggers."""
 
 import logging
+import subprocess
+import sys
 
 import pytest
 
@@ -57,6 +59,8 @@ class TestSanitizeRequestTargets:
             f'https://host:443 "GET {SIGNED_PATH} HTTP/1.1" 200 1234',
             f"Retry: {SIGNED_PATH}",
             f"Redirecting /start -> {SIGNED_PATH}",
+            f"Incremented Retry for (url='{SIGNED_PATH}'): Retry(total=2, connect=None, read=None)",
+            f"Retrying (Retry(total=2)) after connection broken by 'NewConnectionError(\"failed: x\")': {SIGNED_PATH}",
         ],
     )
     def test_request_target_is_redacted(self, text):
@@ -97,6 +101,18 @@ class TestUrlCredentialFilter:
     def test_urllib3_retry_record_is_redacted(self, capture):
         """The urllib3 retry line is redacted."""
         logging.getLogger("urllib3.connectionpool").debug("Retry: %s", SIGNED_PATH)
+
+        assert SECRET not in " ".join(capture.output)
+
+    def test_poolmanager_redirect_record_is_redacted(self, capture):
+        """urllib3.poolmanager logs "Redirecting <url> -> <url>" at INFO from its own logger."""
+        logging.getLogger("urllib3.poolmanager").info("Redirecting %s -> %s", SIGNED_URL, "/other")
+
+        assert SECRET not in " ".join(capture.output)
+
+    def test_connection_header_parse_warning_is_redacted(self, capture):
+        """urllib3.connection logs the full request URL when it fails to parse response headers."""
+        logging.getLogger("urllib3.connection").warning("Failed to parse headers (url=%s): %s", SIGNED_URL, "bad")
 
         assert SECRET not in " ".join(capture.output)
 
@@ -145,3 +161,35 @@ class TestUrlCredentialFilter:
         assert UrlCredentialFilter().filter(record) is True
         assert SECRET not in record.getMessage()
         assert record.getMessage() == UrlCredentialFilter.FAILURE_PLACEHOLDER
+
+
+class TestFilterInstallationScope:
+    """The filters touch process-wide dependency loggers, so only an entry point that owns logging installs them."""
+
+    _PROBE = (
+        "import logging, sys\n"
+        "from docpipe.utils.infrastructure import logging as ds_logging\n"
+        "def installed():\n"
+        "    return [n for n in ds_logging.URL_EMITTING_LOGGERS\n"
+        "            if any(isinstance(f, ds_logging.UrlCredentialFilter) for f in logging.getLogger(n).filters)]\n"
+        "print('after_import=' + ','.join(installed()))\n"
+        "if sys.argv[1] == 'setup':\n"
+        "    ds_logging.setup_logging()\n"
+        "    print('after_setup=' + ','.join(installed()))\n"
+    )
+
+    @classmethod
+    def _run_probe(cls, *, mode: str) -> dict[str, set[str]]:
+        result = subprocess.run(
+            [sys.executable, "-c", cls._PROBE, mode], capture_output=True, text=True, check=True, timeout=120
+        )
+        lines = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+        return {key: {name for name in value.split(",") if name} for key, value in lines.items()}
+
+    def test_importing_the_module_does_not_modify_dependency_loggers(self):
+        """A host that embeds Docpipe with configure_logging=False keeps its dependency records untouched."""
+        assert self._run_probe(mode="import")["after_import"] == set()
+
+    def test_setup_logging_installs_the_filters(self):
+        """The entry points that call setup_logging() still get URL redaction on every dependency logger."""
+        assert self._run_probe(mode="setup")["after_setup"] == set(URL_EMITTING_LOGGERS)

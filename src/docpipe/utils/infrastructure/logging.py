@@ -124,9 +124,14 @@ class UrlCredentialFilter(logging.Filter):
 
 # Dependency loggers that print request URLs. A filter on a logger only sees records created by that exact logger
 # (not its children), so every logger that emits URLs is listed by name.
+# The filters are installed only by the entry points that own the process logging (setup_logging and
+# configure_third_party_loggers, via install_scrub_filter), never at import time: a host that embeds Docpipe with
+# configure_logging=False keeps full control of the records of these process-wide loggers.
 URL_EMITTING_LOGGERS: tuple[str, ...] = (
     "urllib3",
+    "urllib3.connection",
     "urllib3.connectionpool",
+    "urllib3.poolmanager",
     "urllib3.util.retry",
     "httpx",
     "langchain_community.document_loaders.recursive_url_loader",
@@ -138,15 +143,13 @@ def install_url_credential_filters() -> None:
 
     The filter sits on the loggers, not on handlers, so it applies regardless of which handler (or Python's
     last-resort stderr handler) ends up emitting the record, and regardless of the log level.
+
+    Call this only from an entry point that owns the process logging. Importing this module does not install it.
     """
     for logger_name in URL_EMITTING_LOGGERS:
         dependency_logger = logging.getLogger(logger_name)
         if not any(isinstance(existing, UrlCredentialFilter) for existing in dependency_logger.filters):
             dependency_logger.addFilter(UrlCredentialFilter())
-
-
-# Installed at import so that embedders and tests that never call setup_logging() are covered too
-install_url_credential_filters()
 
 
 def install_scrub_filter(*, handler: logging.Handler) -> None:

@@ -18,6 +18,7 @@ from requests.exceptions import ConnectionError, HTTPError, Timeout
 
 from docpipe.exceptions.docpipe_exceptions import ExternalServiceError
 from docpipe.exceptions.error_codes import ErrorCode
+from docpipe.integrations.docling.client import DoclingServeErrorHandler
 from docpipe.integrations.rest_client import (
     METHOD_CONFIG,
     RestClient,
@@ -156,6 +157,15 @@ class TestSanitizeSensitiveDataUrls:
     def test_text_outside_urls_still_uses_keyword_patterns(self):
         """Non-URL text keeps the existing keyword redaction."""
         assert "abc123" not in sanitize_sensitive_data("token: abc123 for https://example.com/f?a=1")
+
+    def test_url_nested_in_query_value_is_masked(self):
+        """A credential inside a URL nested in a non-sensitive parameter such as ``next`` is still masked."""
+        result = sanitize_sensitive_data(
+            "https://files.example.invalid/redirect?next=https://cdn.example.invalid/file?token=REDACTION_EXAMPLE"
+        )
+
+        assert "REDACTION_EXAMPLE" not in result
+        assert result.startswith("https://files.example.invalid/redirect?next=https://cdn.example.invalid/file")
 
 
 class TestRestClientConfig:
@@ -828,6 +838,28 @@ class TestUrlCredentialsAreNotLeaked:
 
         assert exc_info.value.status_code == 403
         assert FAKE_TEMPAUTH not in "".join(traceback.format_exception(exc_info.value))
+
+    @patch("requests.Session.request")
+    @patch("docpipe.integrations.rest_client.logger")
+    def test_http_error_keeps_reason_phrase_for_error_classification(self, mock_logger, mock_request):
+        """The response reason phrase stays in the message so DoclingServeErrorHandler can still classify it."""
+        error_response = Mock()
+        error_response.status_code = 400
+        error_response.reason = "Unsupported output format"
+        error_response.headers = {}
+        error_response.raise_for_status.side_effect = HTTPError(
+            f"400 Client Error: Unsupported output format for url: {DOWNLOAD_URL}", response=error_response
+        )
+        mock_request.return_value = error_response
+        client = RestClient(RestClientConfig(retry_max_attempts=1))
+
+        with pytest.raises(ExternalServiceError) as exc_info:
+            client.call_rest(method=RestMethod.GET, url=DOWNLOAD_URL)
+
+        message = str(exc_info.value)
+        assert "Unsupported output format" in message
+        assert FAKE_TEMPAUTH not in message
+        assert DoclingServeErrorHandler._is_format_compatibility_error(exc_info.value)
 
     @patch("requests.Session.request")
     @patch("docpipe.integrations.rest_client.logger")
