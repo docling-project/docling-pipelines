@@ -37,6 +37,7 @@ from docpipe.integrations.rest_client import RestClient, RestClientConfig, RestM
 from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.filesystem import get_data_path
 from docpipe.utils.infrastructure.logging import get_logger
+from docpipe.utils.infrastructure.url_sanitizer import sanitize_url
 
 if TYPE_CHECKING:
     # Runtime import is intentionally avoided: langchain_core.document_loaders transitively imports
@@ -813,14 +814,18 @@ class IngestSourceOperator(AbstractOperator):
     def _should_skip_extension(self, *, file_extension: str, source: str, metadata: dict[str, Any]) -> bool:
         """Check if document should be skipped based on extension filters."""
         if self.excluded_extensions and file_extension in self.excluded_extensions:
-            logger.info("Skipping document based on exclusion filter: %s", source, extra=self.common_log_arguments)
+            logger.info(
+                "Skipping document based on exclusion filter: %s", sanitize_url(source), extra=self.common_log_arguments
+            )
             self.record_skipped_document(
                 metadata=metadata, doc_id=source, doc_name=source, reason="File extension in exclusion list"
             )
             return True
 
         if self.included_extensions and file_extension not in self.included_extensions:
-            logger.info("Skipping document based on inclusion filter: %s", source, extra=self.common_log_arguments)
+            logger.info(
+                "Skipping document based on inclusion filter: %s", sanitize_url(source), extra=self.common_log_arguments
+            )
             self.record_skipped_document(
                 metadata=metadata, doc_id=source, doc_name=source, reason="File extension not in inclusion list"
             )
@@ -858,7 +863,9 @@ class IngestSourceOperator(AbstractOperator):
                 doc_id=doc_id,
                 modified_time=modified_time,
             ):
-                logger.info("Skipping already processed document: %s", source, extra=self.common_log_arguments)
+                logger.info(
+                    "Skipping already processed document: %s", sanitize_url(source), extra=self.common_log_arguments
+                )
                 self.record_skipped_document(
                     metadata=metadata, doc_id=doc_id, doc_name=source, reason="Document already processed"
                 )
@@ -879,7 +886,7 @@ class IngestSourceOperator(AbstractOperator):
 
             logger.info(
                 "Successfully processed document: %s (format: %s)",
-                source,
+                sanitize_url(source),
                 document_format,
                 extra=self.common_log_arguments,
             )
