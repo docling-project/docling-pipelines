@@ -18,11 +18,7 @@
 
         // Style the Carbon Charts card node
         .cds--cc--card-node {
-          border-radius: 4px;
-        }
-
-        .cds--cc--card-node:hover {
-          background-color: $background-hover;
+          border-radius: $spacing-02;
         }
       }
 
@@ -38,7 +34,7 @@
       // Port styling with animations
       .d3-node-port-output {
         opacity: 0;
-        transform: translateX(-8px);
+        transform: translateX(calc(-1 * #{$spacing-03}));
         transition:
           opacity 0.1s cubic-bezier(0.4, 0.14, 0.3, 1),
           transform 0.1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
@@ -106,22 +102,26 @@
     }
 
     // ── Theme alignment: g10 light theme ─────────────────────────────────
-    // In g10: $background = #f4f4f4 (gray), $layer-01 = #ffffff (white).
+    // In g10: $background is gray, $layer-01 is white.
     // Elyra's own CSS already sets:
-    //   .d3-svg-canvas-div          → var(--cds-background) = #f4f4f4 ✓ gray
-    //   .palette-flyout-div         → var(--cds-layer-01)   = #ffffff ✓ white
-    //   .left/right-flyout-panel    → var(--cds-layer-01)   = #ffffff ✓ white
+    //   .d3-svg-canvas-div          → var(--cds-background)  gray
+    //   .palette-flyout-div         → var(--cds-layer-01)   white
+    //   .left/right-flyout-panel    → var(--cds-layer-01)   white
     // No canvas/panel overrides needed — Elyra's defaults are correct for g10.
     //
     // Only the card nodes need an explicit white background so they stand out
     // clearly against the gray canvas.
-    .cds--cc--card-node {
-      background-color: $layer-01 !important;
+    // The :hover/:focus variants keep the same background (Carbon Charts'
+    // --button variant otherwise switches it on hover/focus).
+    .cds--cc--card-node,
+    .cds--cc--card-node--button:hover,
+    .cds--cc--card-node--button:focus {
+      background-color: $layer-01;
     }
 
     // ── Properties panel input contrast ──────────────────────────────────
-    // In g10, $field-01 = #ffffff (white) — same as the panel background
-    // ($layer-01 = #ffffff), making inputs invisible against the panel.
+    // In g10, $field-01 is white, the same as the panel background
+    // ($layer-01), making inputs invisible against the panel.
     // Override the --cds-field CSS custom property on the flyout container so
     // every Carbon input component that reads this token automatically uses
     // $field-02 — no per-component selector list to maintain.
@@ -135,11 +135,14 @@
       width: 28.9375rem;
     }
 
-    // Override Elyra's calc(100% - 65px - 4rem) so the scrollable content
+    // Override Elyra's calc(100% - 4.0625rem - 4rem) so the scrollable content
     // area fills the full viewport — this pushes Save/Cancel flush to the
     // bottom with no blank strip. Matches docling-pipelines-ui canvasNodes.scss.
-    .properties-custom-container {
-      height: 100vh !important;
+    .properties-right-flyout > .properties-custom-container,
+    .properties-right-flyout > .properties-custom-container.properties-custom-container-with-heading,
+    .properties-right-flyout > .properties-custom-container.properties-custom-container-applyOnBlur,
+    .properties-right-flyout > .properties-custom-container.properties-custom-container-applyOnBlur-with-heading {
+      height: 100vh;
     }
 
     // Remove default left padding Elyra adds when there is only one category

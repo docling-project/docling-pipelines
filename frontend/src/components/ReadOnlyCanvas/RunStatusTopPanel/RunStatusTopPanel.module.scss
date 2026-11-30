@@ -9,9 +9,10 @@
 @use '@carbon/react/scss/spacing' as spacing;
 @use '@carbon/react/scss/type' as type;
 
-/* Override Elyra's top-panel border */
-:global(.top-panel) {
-  border-bottom: none !important;
+/* Override Elyra's top-panel border. The :has() selector raises specificity
+   above Elyra's own .top-panel rule and scopes the override to this panel. */
+:global(.top-panel):has(.topPanelContent) {
+  border-bottom: none;
 }
 
 /* Top panel content wrapper */

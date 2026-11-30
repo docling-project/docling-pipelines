@@ -98,7 +98,6 @@
 }
 
 .selectButton {
-  color: themes.$interactive !important;
   border: 0.5 * spacing.$spacing-01 solid themes.$interactive;
   min-width: spacing.$spacing-10;
 
@@ -106,6 +105,12 @@
     border: 0.5 * spacing.$spacing-01 solid themes.$background-active;
     opacity: 3;
   }
+}
+
+// Compound selector (0,3,1) outranks Carbon's ghost-button color rules in every
+// state (hover, active, disabled), so no !important is needed.
+.mergePreviewSection .selectButtonWrapper button.selectButton {
+  color: themes.$interactive;
 }
 
 // ── Incoming link summary ────────────────────────────────────────────────
@@ -167,7 +172,7 @@
 .diagramWrapper {
   position: relative;
   padding: spacing.$spacing-09 0;
-  min-height: spacing.$spacing-13 * 2; // ~192px — same as docling-pipelines-ui
+  min-height: spacing.$spacing-13 * 2; // same as docling-pipelines-ui
   transform: scale(1);
   transform-origin: top left;
 }
@@ -227,7 +232,7 @@
 .tableBox {
   padding: spacing.$spacing-05;
   border-radius: spacing.$spacing-01;
-  width: spacing.$spacing-13 * 2.7; // ≈259px — docling-pipelines-ui branch1Table width
+  width: spacing.$spacing-13 * 2.7; // docling-pipelines-ui branch1Table width
   z-index: 2;
 
   h5 {
