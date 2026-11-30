@@ -36,16 +36,26 @@ repos:
     rev: v1.5.6
     hooks:
       - id: insert-license
-        name: "Insert license header"
+        name: "Insert license header (Python)"
+        alias: insert-license-python
         args:
           - --license-filepath=.github/license-header.txt
           - --comment-style=#
           - --detect-license-in-X-top-lines=5
         files: '^(src|tests)/.*\.py$'
+      - id: insert-license
+        name: "Insert license header (JS/TS)"
+        alias: insert-license-js-ts
+        args:
+          - --license-filepath=.github/license-header.txt
+          - --comment-style=//
+          - --detect-license-in-X-top-lines=5
+        files: '^frontend/.*\.(ts|tsx|js|jsx|mjs|cjs)$'
+        exclude: '^frontend/(dist|build|coverage|node_modules)/'
 
   # Python linting and formatting
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.20
+    rev: v0.17.5
     hooks:
       - id: ruff-format
         files: ^.*\.py$
@@ -57,7 +67,7 @@ repos:
     rev: 1.9.1
     hooks:
       - id: nbqa-ruff-check
-        additional_dependencies: [ruff==0.15.20]
+        additional_dependencies: [ruff==0.17.5]
         args: ["--nbqa-dont-skip-bad-cells"]
         files: \.ipynb$
 
@@ -69,7 +79,7 @@ repos:
         files: ^src/.*\.py$
 
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v2.1.0
+    rev: v2.4.1
     hooks:
       - id: mypy
         args: [--ignore-missing-imports, --config-file=pyproject.toml, --python-version=3.12]
