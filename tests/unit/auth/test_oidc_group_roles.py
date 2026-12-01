@@ -3,11 +3,13 @@
 
 """Tests for mapping OIDC ``groups`` / ``roles`` claims to roles per provider."""
 
+import re
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from docpipe.api.auth.dependencies import LOCAL_PRINCIPAL_USERNAME
+from docpipe.api.auth.models import User
 from docpipe.api.auth.oauth2_config import AzureADOAuth2Config, GoogleOAuth2Config, OAuth2Config
 from docpipe.api.auth.oauth2_provider import (
     AzureADOAuth2Provider,
@@ -17,6 +19,7 @@ from docpipe.api.auth.oauth2_provider import (
     group_claim_names,
 )
 from docpipe.api.auth.roles import Role
+from docpipe.core.models.actor_context import SYSTEM_USERNAME
 from docpipe.exceptions.docpipe_exceptions import ExternalServiceError
 
 _EDITORS = "pipeline-editors"
@@ -180,3 +183,15 @@ class TestConfigurationAndSafety:
 
         with pytest.raises(ExternalServiceError):
             await _extract(provider, payload)
+
+    @pytest.mark.parametrize("username", [LOCAL_PRINCIPAL_USERNAME, SYSTEM_USERNAME])
+    def test_reject_reserved_username_refuses_reserved_principals(self, username):
+        """reject_reserved_username raises ExternalServiceError for every reserved principal name."""
+        with pytest.raises(ExternalServiceError, match=re.escape("reserved username")):
+            OAuth2Provider.reject_reserved_username(user=User(username=username))
+
+    def test_reject_reserved_username_returns_other_users_unchanged(self):
+        """reject_reserved_username returns the very same User object for a normal username."""
+        user = User(username="oidc:generic:alice", roles=[Role.EDITOR])
+
+        assert OAuth2Provider.reject_reserved_username(user=user) is user
