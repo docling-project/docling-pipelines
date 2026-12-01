@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for Milvus client."""
 
 from unittest.mock import Mock, patch
@@ -50,6 +53,43 @@ class TestMilvusClient:
             auth_type="token",
         )
         client._validate_parameters()
+
+    @patch("docpipe.core.operators.vectordb.adapters.outbound.milvus.client.PyMilvusClient")
+    def test_connect_lite_disables_idle_keepalive_pings(self, mock_pymilvus_client, tmp_path):
+        """Milvus Lite rejects idle pings with GOAWAY too_many_pings, breaking later clients in the process."""
+        mock_pymilvus_client.return_value = Mock()
+        db_path = tmp_path / "milvus" / "demo.db"
+
+        MilvusClient(uri=str(db_path), auth_type="lite").connect()
+
+        mock_pymilvus_client.assert_called_once_with(
+            str(db_path), grpc_options={"grpc.keepalive_permit_without_calls": False}
+        )
+        assert db_path.parent.is_dir()
+
+    def test_connect_lite_starts_torch_openmp_before_milvus_lite(self, tmp_path):
+        """faiss in in-process Milvus Lite must not start OpenMP before PyTorch (macOS segfault in Docling)."""
+        order: list[str] = []
+        module = "docpipe.core.operators.vectordb.adapters.outbound.milvus.client"
+
+        def open_milvus(*_args, **_kwargs):
+            order.append("milvus")
+            return Mock()
+
+        with (
+            patch(f"{module}.init_torch_openmp_before_milvus_lite", side_effect=lambda: order.append("torch")),
+            patch(f"{module}.PyMilvusClient", side_effect=open_milvus),
+        ):
+            MilvusClient(uri=str(tmp_path / "demo.db"), auth_type="lite").connect()
+        assert order == ["torch", "milvus"]
+
+    def test_init_torch_openmp_is_a_no_op_without_torch(self):
+        from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import (
+            init_torch_openmp_before_milvus_lite,
+        )
+
+        with patch.dict("sys.modules", {"torch": None}):
+            init_torch_openmp_before_milvus_lite()
 
     @patch("docpipe.core.operators.vectordb.adapters.outbound.milvus.client.PyMilvusClient")
     def test_connect_with_host(self, mock_pymilvus_client):

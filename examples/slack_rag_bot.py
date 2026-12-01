@@ -15,6 +15,10 @@ Supports:
       python examples/slack_rag_bot.py --ask "What was decided?" --post-to-slack
   - Polling Slack channel for @mentions, `!ask <question>`, `?` questions, and `!sync`:
       python examples/slack_rag_bot.py --channel read-history
+  - Socket Mode: live-ingest every message in channels the bot is invited to through the
+    streaming orchestrator, and answer @mentions and DMs (needs SLACK_APP_TOKEN and the
+    `slack` extra: uv pip install -e ".[dev,slack]"):
+      python examples/slack_rag_bot.py --socket-mode
 """
 
 from __future__ import annotations
@@ -22,11 +26,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import queue
 import re
 import subprocess  # nosec B404 - invokes trusted local `bob` CLI binary
 import sys
 import tempfile
+import threading
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1516,6 +1523,175 @@ def _run_slack_loop(
         client.close()
 
 
+# ---------------------------------------------------------------------------
+# Socket Mode (--socket-mode): live ingest of every message plus answers
+# ---------------------------------------------------------------------------
+
+_SOCKET_ROUTING_KEY = "slack"
+_SOCKET_INGESTED_SUBTYPES = frozenset({None, "thread_broadcast", "file_share", "message_changed"})
+_SOCKET_SEEN_LIMIT = 1000
+
+
+def _classify_socket_message(*, event: dict[str, Any], bot_user_id: str, bot_id: str) -> tuple[bool, str | None]:
+    """Return (ingest, question): whether to ingest the message's thread, and the question to answer if any.
+
+    Questions come from `_extract_trigger` (only when the bot is @mentioned) or from a DM; both are
+    only answered. Every other channel message is conversation and is ingested.
+    """
+    subtype = event.get("subtype")
+    if subtype not in _SOCKET_INGESTED_SUBTYPES:
+        return False, None
+    message = (event.get("message") or {}) if subtype == "message_changed" else event
+    text = str(message.get("text") or "").strip()
+    is_own = str(message.get("user") or "") == bot_user_id or (bot_id and message.get("bot_id") == bot_id)
+    if is_own or BOT_REPLY_FOOTER in text:
+        return False, None
+    if subtype == "message_changed":
+        # Reply counts, unfurls and similar metadata also arrive as message_changed; edits are not answered.
+        return text != str((event.get("previous_message") or {}).get("text") or "").strip(), None
+    if event.get("channel_type") == "im":
+        question = _strip_slack_formatting(text=text.replace(f"<@{bot_user_id}>", "").strip())
+        return False, question or None
+    command, question = _extract_trigger(msg=message, bot_user_id=bot_user_id, bot_id=bot_id)
+    if command == "sync":
+        return False, None
+    return f"<@{bot_user_id}>" not in text, question if command == "ask" else None
+
+
+class _SlackSocketBot:
+    """Ack Slack events immediately and process ingests and answers on one worker thread."""
+
+    def __init__(self, *, args: argparse.Namespace, bot_token: str, app_token: str) -> None:
+        from slack_sdk.socket_mode import SocketModeClient
+        from slack_sdk.web import WebClient
+
+        from docpipe.core.assets.flows.application.services import AuthoringCompiler
+        from docpipe.core.assets.flows.domain.models.authoring_flow import AuthoringFlow
+        from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import MILVUS_LITE_GRPC_OPTIONS
+
+        self._args = args
+        self._bot_token = bot_token
+        web_client = WebClient(token=bot_token)
+        auth = web_client.auth_test()
+        self._bot_user_id = str(auth["user_id"])
+        self._bot_id = str(auth.get("bot_id") or "")
+        self._team_url = str(auth.get("url") or "")
+        flow = json.loads(Path(args.flow_file).read_text(encoding="utf-8"))
+        self._runtime_flow = AuthoringCompiler().compile(authoring_flow=AuthoringFlow.from_dict(data=flow))
+        # One search client for the process; the ingest flow opens its own vectordb client.
+        Path(args.milvus_uri).parent.mkdir(parents=True, exist_ok=True)
+        self._milvus = MilvusClient(args.milvus_uri, grpc_options=MILVUS_LITE_GRPC_OPTIONS)
+        self._jobs: queue.Queue[tuple[str, dict[str, Any]]] = queue.Queue()
+        self._pending_refs: set[str] = set()
+        self._seen_keys: list[str] = []
+        self._lock = threading.Lock()
+        self._socket = SocketModeClient(app_token=app_token, web_client=web_client)
+        self._socket.socket_mode_request_listeners.append(self._on_request)
+        logger.info("Slack socket bot ready as user=%s flow=%s", self._bot_user_id, args.flow_file)
+
+    def run(self) -> None:
+        """Connect to Slack and process jobs until interrupted."""
+        self._socket.connect()
+        logger.info("Connected to Slack Socket Mode; waiting for messages")
+        while True:
+            kind, job = self._jobs.get()
+            try:
+                if kind == "ingest":
+                    self._ingest(**job)
+                else:
+                    self._answer(**job)
+            except Exception:
+                logger.exception("Slack %s job failed: %s", kind, job)
+
+    def _on_request(self, client: Any, req: Any) -> None:
+        from slack_sdk.socket_mode.response import SocketModeResponse
+
+        client.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
+        event = (req.payload or {}).get("event") or {}
+        if req.type != "events_api" or event.get("type") != "message":
+            return  # app_mention duplicates the channel message event, which is handled here
+        ingest, question = _classify_socket_message(event=event, bot_user_id=self._bot_user_id, bot_id=self._bot_id)
+        message = event.get("message") or event
+        ts = str(message.get("ts") or "")
+        if not (ingest or question) or not ts:
+            return
+        thread_ts = str(message.get("thread_ts") or ts)
+        with self._lock:
+            # Slack redelivers events after reconnects; act once per message version.
+            seen_key = f"{ts}:{event.get('subtype') or ''}:{message.get('edited', {}).get('ts', '')}"
+            if seen_key in self._seen_keys:
+                return
+            self._seen_keys = [*self._seen_keys[-_SOCKET_SEEN_LIMIT:], seen_key]
+            if question:
+                self._jobs.put(("ask", {"channel": event["channel"], "thread_ts": thread_ts, "question": question}))
+            ref = f"slack://{event['channel']}/thread/{thread_ts}"
+            # A queued ingest of this thread will already pick up this message.
+            if ingest and ref not in self._pending_refs:
+                self._pending_refs.add(ref)
+                operation = "create" if thread_ts == ts else "update"
+                self._jobs.put(("ingest", {"file_reference": ref, "operation": operation}))
+
+    def _ingest(self, *, file_reference: str, operation: str) -> None:
+        from docpipe.core.event_streaming.models import InputEvent
+        from docpipe.core.orchestration.streaming.streaming_orchestrator import StreamingOrchestrator
+
+        with self._lock:
+            self._pending_refs.discard(file_reference)
+        event = InputEvent.model_validate(
+            {
+                "event_id": uuid.uuid4(),
+                "event_timestamp": datetime.now(UTC),
+                "routing_key": _SOCKET_ROUTING_KEY,
+                "operation": operation,
+                "file_reference": file_reference,
+            }
+        )
+        logger.info("Ingesting %s (%s)", file_reference, operation)
+        StreamingOrchestrator.execute(flow=self._runtime_flow, params={"input_event": event.model_dump(mode="json")})
+        logger.info("Ingested %s", file_reference)
+
+    def _answer(self, *, channel: str, thread_ts: str, question: str) -> None:
+        logger.info("Answering question in channel=%s thread=%s", channel, thread_ts)
+        try:
+            answer, _duration_ms, hits, assessment = _answer_question(
+                client=self._milvus,
+                collection=self._args.collection,
+                question=question,
+                ollama_url=self._args.ollama_url,
+                embed_model=self._args.embed_model,
+                top_k=self._args.top_k,
+                min_score=self._args.min_score,
+                high_confidence_score=self._args.high_confidence_threshold,
+                embed_prefix=self._args.embed_prefix,
+                embed_provider=self._args.embed_provider,
+            )
+            text = format_rag_reply(
+                answer=answer, assessment=assessment, hits=hits, team_url=self._team_url, channel_id=channel
+            )
+        except Exception as exc:
+            logger.error("RAG answer failed: %s", exc)
+            text = f"Sorry, I could not answer that question: `{exc}`\n\n{BOT_REPLY_FOOTER}"
+        _post_slack_message(token=self._bot_token, channel_id=channel, text=text, thread_ts=thread_ts)
+
+
+def _run_socket_mode(*, args: argparse.Namespace) -> None:
+    """Run the Socket Mode bot: live-ingest channel messages and answer @mentions and DMs."""
+    app_token = os.environ.get("SLACK_APP_TOKEN", "").strip()
+    if not app_token.startswith("xapp-"):
+        raise SystemExit(
+            "--socket-mode needs SLACK_APP_TOKEN (xapp-..., scope connections:write) in the environment or .env"
+        )
+    try:
+        import slack_sdk  # noqa: F401
+    except ImportError as exc:
+        raise SystemExit('--socket-mode needs the slack extra: uv pip install -e ".[dev,slack]"') from exc
+    bot = _SlackSocketBot(args=args, bot_token=_resolve_slack_token(), app_token=app_token)
+    try:
+        bot.run()
+    except KeyboardInterrupt:
+        logger.info("Slack socket bot stopped")
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse CLI arguments for the Slack RAG bot."""
     parser = argparse.ArgumentParser(
@@ -1612,6 +1788,15 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Poll Slack once and exit.",
     )
+    parser.add_argument(
+        "--socket-mode",
+        action="store_true",
+        help=(
+            "Use Slack Socket Mode instead of polling: live-ingest every message in channels the bot is "
+            "invited to (via --flow-file and the streaming orchestrator) and answer @mentions and DMs. "
+            "Needs SLACK_APP_TOKEN and the slack extra; --channel, --poll-interval and --once are ignored."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -1620,6 +1805,14 @@ def main() -> None:
     setup_logging()
     _load_environment()
     args = _parse_args()
+    # Every mode opens Milvus Lite before Docling may extract a PDF (`!sync`, live ingest).
+    from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import init_torch_openmp_before_milvus_lite
+
+    init_torch_openmp_before_milvus_lite()
+
+    if args.socket_mode:
+        _run_socket_mode(args=args)
+        return
 
     if args.ask:
         _run_one_shot(

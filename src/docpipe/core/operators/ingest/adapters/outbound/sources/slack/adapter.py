@@ -8,6 +8,7 @@ import time
 from collections import defaultdict
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -25,6 +26,8 @@ logger = get_logger()
 
 SLACK_API_BASE_URL = "https://slack.com/api"
 _MAX_RATE_LIMIT_RETRIES = 3
+# Shared files Slack cannot hand us: links to external storage, plan-limited, or deleted.
+_UNAVAILABLE_FILE_MODES = frozenset({"external", "hidden_by_limit", "tombstone"})
 _MENTION_PATTERN = re.compile(r"<@([A-Z0-9]+)(?:\|[^>]*)?>")
 _SKIPPED_SUBTYPES = frozenset(
     {
@@ -53,6 +56,22 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         self._user_cache: dict[str, dict[str, str]] = {}
         self._channel_cache: dict[str, dict[str, dict[str, Any]]] = {}
         self._team_cache: dict[str, dict[str, str]] = {}
+
+    @classmethod
+    def bind_file_reference(cls, *, provider_config: dict[str, Any], file_reference: str) -> None:
+        """Pin ingestion to one thread given as 'slack://<channel_id>/thread/<thread_ts>'.
+
+        A thread reference is used even for messages without replies: the parent message
+        is the first entry of conversations.replies, so re-ingesting the same reference after
+        new replies replaces the document's chunks instead of adding a second document.
+        """
+        channel_id, kind, thread_ts = cls._parse_source_id(source_id=file_reference)
+        if kind != "thread":
+            raise ValueError(f"Slack file events must reference a thread, got '{file_reference}'")
+        cls._ts_to_datetime(ts=thread_ts)  # rejects non-numeric timestamps early
+        provider_config["thread_ref"] = file_reference.strip()
+        provider_config["channel_ids"] = [channel_id]
+        provider_config["channel_names"] = []
 
     # ------------------------------------------------------------------
     # Slack Web API helpers
@@ -441,6 +460,9 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 att_text = (attachment.get("text") or attachment.get("fallback") or "").strip()
                 if att_text:
                     lines.append(f"> {att_text}")
+            for shared_file in msg.get("files", []) or []:
+                if shared_file.get("name"):
+                    lines.append(f"Shared file: {shared_file['name']}")
             lines.append("")
 
         return "\n".join(lines).strip() + "\n"
@@ -511,10 +533,15 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             team_info = self._get_team_info(config=config)
             team_id = team_info["team_id"]
             team_url = team_info["team_url"]
-            channels = self._resolve_channels(config=config)
+            channels = [] if config.thread_ref else self._resolve_channels(config=config)
         except Exception as exc:
             logger.error("Failed to initialize Slack ingestion: %s", exc)
             raise ValueError(f"Failed to fetch documents from Slack: {exc!s}") from exc
+
+        if config.thread_ref:
+            for document in self._fetch_thread_documents(config=config, team_id=team_id, team_url=team_url):
+                yield document
+            return
 
         doc_count = 0
         for channel in channels:
@@ -523,6 +550,19 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             messages = self._fetch_channel_messages(config=config, channel_id=channel_id)
             if not messages:
                 continue
+
+            for document in self._discover_file_documents(
+                config=config,
+                messages=messages,
+                channel_id=channel_id,
+                channel_name=channel_name,
+                team_id=team_id,
+                team_url=team_url,
+            ):
+                if config.max_files is not None and doc_count >= config.max_files:
+                    return
+                yield document
+                doc_count += 1
 
             if config.grouping_mode == "message":
                 for msg in messages:
@@ -627,6 +667,188 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 )
                 doc_count += 1
 
+    def _fetch_thread_documents(self, *, config: SlackSourceConfig, team_id: str, team_url: str) -> list[Document]:
+        """Build the conversation Document for config.thread_ref plus one Document per file shared in it.
+
+        shortcut: every re-ingest of a thread re-downloads and re-extracts its files; fine for demo-sized
+        threads, upgrade to per-file events if threads with large files get many replies.
+        """
+        channel_id, _, thread_ts = self._parse_source_id(source_id=str(config.thread_ref))
+        messages = self._fetch_thread_replies(config=config, channel_id=channel_id, thread_ts=thread_ts)
+        if not messages:
+            logger.warning("No ingestible messages in Slack thread %s", config.thread_ref)
+            return []
+        info_payload = self._slack_request(
+            token=config.api_token,
+            method="GET",
+            endpoint="conversations.info",
+            params={"channel": channel_id},
+            timeout=config.timeout,
+        )
+        channel_name = str((info_payload.get("channel") or {}).get("name") or channel_id)
+        thread_document = self._build_document(
+            source_id=f"slack://{channel_id}/thread/{thread_ts}",
+            name=f"{channel_name}_thread_{thread_ts.replace('.', '_')}.md",
+            channel_id=channel_id,
+            channel_name=channel_name,
+            team_id=team_id,
+            team_url=team_url,
+            anchor_ts=thread_ts,
+            modified_ts=str(max(float(m["ts"]) for m in messages)),
+            grouping_mode="thread",
+            message_count=len(messages),
+            thread_ts=thread_ts,
+        )
+        file_documents = self._file_documents(
+            config=config,
+            messages=messages,
+            channel_id=channel_id,
+            channel_name=channel_name,
+            team_id=team_id,
+            team_url=team_url,
+        )
+        return [thread_document, *file_documents]
+
+    def _discover_file_documents(
+        self,
+        *,
+        config: SlackSourceConfig,
+        messages: list[dict[str, Any]],
+        channel_id: str,
+        channel_name: str,
+        team_id: str,
+        team_url: str,
+    ) -> list[Document]:
+        """Return file Documents for files shared in top-level messages and, with include_threads, their replies."""
+        if not config.include_files:
+            return []
+        with_replies = list(messages)
+        if config.include_threads:
+            for msg in messages:
+                if int(msg.get("reply_count") or 0) > 0:
+                    replies = self._fetch_thread_replies(config=config, channel_id=channel_id, thread_ts=str(msg["ts"]))
+                    with_replies.extend(reply for reply in replies if reply.get("ts") != msg.get("ts"))
+        return self._file_documents(
+            config=config,
+            messages=with_replies,
+            channel_id=channel_id,
+            channel_name=channel_name,
+            team_id=team_id,
+            team_url=team_url,
+        )
+
+    def _file_documents(
+        self,
+        *,
+        config: SlackSourceConfig,
+        messages: list[dict[str, Any]],
+        channel_id: str,
+        channel_name: str,
+        team_id: str,
+        team_url: str,
+    ) -> list[Document]:
+        """Build lazy Documents for the ingestible files shared in these messages, one per file ID."""
+        if not config.include_files:
+            return []
+        documents: dict[str, Document] = {}
+        for msg in messages:
+            for shared_file in msg.get("files", []) or []:
+                document = self._file_document(
+                    config=config,
+                    shared_file=shared_file,
+                    message=msg,
+                    channel_id=channel_id,
+                    channel_name=channel_name,
+                    team_id=team_id,
+                    team_url=team_url,
+                )
+                if document is not None:
+                    documents.setdefault(document.id, document)
+        return list(documents.values())
+
+    def _file_document(
+        self,
+        *,
+        config: SlackSourceConfig,
+        shared_file: dict[str, Any],
+        message: dict[str, Any],
+        channel_id: str,
+        channel_name: str,
+        team_id: str,
+        team_url: str,
+    ) -> Document | None:
+        """Build a lazy Document for one shared file, or None when it cannot or should not be ingested."""
+        file_id = str(shared_file.get("id") or "")
+        name = str(shared_file.get("name") or "")
+        if not file_id or not name:
+            return None
+        if shared_file.get("mode") in _UNAVAILABLE_FILE_MODES or not shared_file.get("url_private_download"):
+            logger.info("Skipping Slack file %s: not downloadable (mode=%s)", file_id, shared_file.get("mode"))
+            return None
+        extension = Path(name).suffix.lower()
+        if config.file_extensions and extension not in config.file_extensions:
+            logger.info("Skipping Slack file %s: extension '%s' is not supported", file_id, extension)
+            return None
+        size = int(shared_file.get("size") or 0)
+        if size > config.max_file_size_mb * 1024 * 1024:
+            logger.info("Skipping Slack file %s: %s bytes exceeds max_file_size_mb", file_id, size)
+            return None
+
+        message_ts = str(message.get("ts") or "0")
+        thread_ts = str(message.get("thread_ts") or message_ts)
+        permalink = self._build_permalink(team_url=team_url, channel_id=channel_id, ts=message_ts)
+        created = shared_file.get("created")
+        created_dt = datetime.fromtimestamp(float(created), tz=UTC) if created else self._ts_to_datetime(ts=message_ts)
+        source_id = f"slack://{channel_id}/file/{file_id}"
+        return Document(
+            id=source_id,
+            name=name,
+            content=b"",
+            source_url=permalink,
+            created_time=created_dt,
+            modified_time=created_dt,
+            mimetype=shared_file.get("mimetype"),
+            size=size or None,
+            extension=extension,
+            metadata={
+                "source": permalink,
+                "source_id": source_id,
+                "channel_id": channel_id,
+                "channel_name": channel_name,
+                "team_id": team_id,
+                "permalink": permalink,
+                "thread_ts": thread_ts,
+                "file_id": file_id,
+                "file_permalink": shared_file.get("permalink"),
+            },
+        )
+
+    def _download_file(self, *, config: SlackSourceConfig, file_id: str) -> bytes | None:
+        """Download a shared file's bytes via files.info and its private download URL (needs files:read)."""
+        shared_file = (
+            self._slack_request(
+                token=config.api_token,
+                method="GET",
+                endpoint="files.info",
+                params={"file": file_id},
+                timeout=config.timeout,
+            ).get("file")
+            or {}
+        )
+        url = shared_file.get("url_private_download")
+        if not url:
+            logger.warning("Slack file %s has no download URL", file_id)
+            return None
+        if int(shared_file.get("size") or 0) > config.max_file_size_mb * 1024 * 1024:
+            logger.warning("Slack file %s exceeds max_file_size_mb, not downloading", file_id)
+            return None
+        response = requests.get(url, headers={"Authorization": f"Bearer {config.api_token}"}, timeout=config.timeout)
+        response.raise_for_status()
+        # Without a valid token Slack serves its HTML login page instead of the file.
+        if "text/html" in response.headers.get("Content-Type", "") and shared_file.get("filetype") != "html":
+            raise RuntimeError(f"Slack returned an HTML page instead of file {file_id}; check the files:read scope")
+        return response.content
+
     async def test_connection(self, config: SlackSourceConfig) -> tuple[bool, str]:
         """Validate the Slack token via auth.test and check configured channel access."""
         try:
@@ -657,7 +879,6 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         max_files: int | None = None,
     ) -> SlackSourceConfig:
         """Build SlackSourceConfig from operator parameters and resolved env vars."""
-        _ = included_extensions
         provider_config = reveal_value(provider_config)
         params = dict(provider_config)
 
@@ -677,6 +898,12 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             "latest": resolve_env_var(params.get("latest")) if params.get("latest") else None,
             "max_messages_per_channel": params.get("max_messages_per_channel"),
             "timeout": params.get("timeout", 30),
+            "thread_ref": params.get("thread_ref"),
+            "include_files": params.get("include_files", True),
+            "file_extensions": [
+                ext.lower() if ext.startswith(".") else f".{ext.lower()}" for ext in (included_extensions or [])
+            ],
+            "max_file_size_mb": params.get("max_file_size_mb", 100),
         }
         if max_files is not None:
             config_dict["max_files"] = max_files
@@ -691,13 +918,19 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         source_id: str,
         provider_config: dict[str, Any],
     ) -> bytes | None:
-        """Fetch messages for a Slack thread/day/message and render as Markdown UTF-8 bytes."""
+        """Download a shared file, or fetch a Slack thread/day/message rendered as Markdown UTF-8 bytes."""
         provider_config = reveal_value(provider_config)
         if not source_id:
             raise ValueError("Missing source_id for Slack binary content fetch")
 
         config = self.build_config_from_operator_params(provider_config=provider_config)
         channel_id, kind, key = self._parse_source_id(source_id=source_id)
+        if kind == "file":
+            try:
+                return self._download_file(config=config, file_id=key)
+            except Exception as exc:
+                logger.error("Failed to download Slack file %s: %s", source_id, exc)
+                return None
 
         try:
             team_info = self._get_team_info(config=config)

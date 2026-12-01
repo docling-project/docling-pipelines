@@ -74,6 +74,36 @@ class SlackSourceConfig(BaseModel):
         description="Only fetch messages before this Slack/Unix timestamp.",
     )
 
+    thread_ref: str | None = Field(
+        default=None,
+        description=(
+            "Ingest only this thread, as 'slack://<channel_id>/thread/<thread_ts>'. "
+            "Set from file_reference by streaming events; channel listing and grouping are skipped."
+        ),
+    )
+
+    include_files: bool = Field(
+        default=True,
+        description=(
+            "Also ingest files shared in messages (PDF, Office, images, ...) as separate documents, "
+            "one per file. Requires the files:read scope."
+        ),
+    )
+
+    file_extensions: list[str] = Field(
+        default_factory=list,
+        description=(
+            "File extensions to ingest (e.g. ['.pdf']). ingest_source fills this from its supported "
+            "formats and include_filter; empty means every extension."
+        ),
+    )
+
+    max_file_size_mb: int = Field(
+        default=100,
+        ge=1,
+        description="Skip shared files larger than this many megabytes.",
+    )
+
     max_messages_per_channel: int | None = Field(
         default=None,
         ge=1,

@@ -888,6 +888,10 @@ class MilvusIndexManager:
                     status_code=400,
                     error_code=ErrorCode.OPERATOR_EXECUTION_FAILED,
                 )
+
+            # An existing collection opened by a new process is 'released'; queries (such as the
+            # stale-chunk lookup before insert) fail until it is loaded, which left stale chunks behind.
+            self.client.load_collection(collection_name=self.collection_name)
         except DocpipeException:
             raise
         except Exception as e:

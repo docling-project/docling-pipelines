@@ -471,3 +471,73 @@ class TestEmbeddingProvidersAndMilvusDir:
             )
         assert vec_ollama == [0.1, 0.2]
         post_mock.assert_called_once()
+
+
+class TestSocketMode:
+    """Verify --socket-mode message classification and CLI wiring."""
+
+    @staticmethod
+    def _channel(**message: object) -> dict:
+        return {"type": "message", "channel_type": "channel", **message}
+
+    @pytest.mark.parametrize(
+        ("event", "expected"),
+        [
+            ({"user": "U1", "text": "we deploy on friday"}, (True, None)),
+            ({"user": "U1", "text": "when do we deploy?"}, (True, None)),
+            ({"user": "U1", "text": "<@UBOT> when do we deploy?"}, (False, "when do we deploy?")),
+            ({"user": "U1", "text": "<@UBOT> !ask when do we deploy"}, (False, "when do we deploy")),
+            ({"user": "U1", "text": "<@UBOT> !sync"}, (False, None)),
+            ({"user": "U1", "text": "<@UBOT>"}, (False, None)),
+            ({"user": "UBOT", "text": "my own answer"}, (False, None)),
+            ({"bot_id": "BBOT", "text": "my own answer"}, (False, None)),
+            ({"bot_id": "BOTHER", "text": "seeded: how to deploy?"}, (True, None)),
+            ({"user": "U2", "text": "x\n\n_Answered via Milvus Lite + IBM Bob_"}, (False, None)),
+            ({"subtype": "channel_join", "user": "U1", "text": "joined"}, (False, None)),
+            ({"subtype": "message_deleted"}, (False, None)),
+            (
+                {
+                    "subtype": "message_changed",
+                    "message": {"user": "U1", "text": "v2", "ts": "1"},
+                    "previous_message": {"text": "v1"},
+                },
+                (True, None),
+            ),
+            (
+                {
+                    "subtype": "message_changed",
+                    "message": {"user": "U1", "text": "same", "ts": "1", "reply_count": 2},
+                    "previous_message": {"text": "same"},
+                },
+                (False, None),
+            ),
+        ],
+    )
+    def test_classify_channel_messages(self, event: dict, expected: tuple) -> None:
+        result = slack_rag_bot._classify_socket_message(event=self._channel(**event), bot_user_id="UBOT", bot_id="BBOT")
+        assert result == expected
+
+    def test_direct_messages_are_answered_without_mention_and_never_ingested(self) -> None:
+        event = {"type": "message", "channel_type": "im", "user": "U1", "text": "wifi password?"}
+        assert slack_rag_bot._classify_socket_message(event=event, bot_user_id="UBOT", bot_id="BBOT") == (
+            False,
+            "wifi password?",
+        )
+
+    def test_socket_mode_flag_routes_main(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(sys, "argv", ["slack_rag_bot.py", "--socket-mode"])
+        with (
+            patch.object(slack_rag_bot, "setup_logging"),
+            patch.object(slack_rag_bot, "_load_environment"),
+            patch.object(slack_rag_bot, "_run_socket_mode") as run_socket,
+            patch.object(slack_rag_bot, "_run_slack_loop") as run_poll,
+        ):
+            slack_rag_bot.main()
+        run_socket.assert_called_once()
+        assert run_socket.call_args.kwargs["args"].socket_mode is True
+        run_poll.assert_not_called()
+
+    def test_socket_mode_requires_app_token(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("SLACK_APP_TOKEN", raising=False)
+        with pytest.raises(SystemExit, match="SLACK_APP_TOKEN"):
+            slack_rag_bot._run_socket_mode(args=slack_rag_bot._parse_args(["--socket-mode"]))
