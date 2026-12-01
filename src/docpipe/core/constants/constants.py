@@ -432,6 +432,7 @@ class LineageConstants:
     NAMESPACE_GOOGLE_DRIVE = "googledrive://drive.google.com"
     NAMESPACE_DOCUMENT_SET = "docpipe://document_set"
     NAMESPACE_DROPBOX = "dropbox://api.dropbox.com"
+    NAMESPACE_SLACK = "slack://slack.com"
     NAMESPACE_MILVUS_LITE = "milvus://lite"
 
     # Known storage & vector providers
@@ -450,6 +451,7 @@ class LineageConstants:
     PROVIDER_GOOGLE_DRIVE = "google_drive"
     PROVIDER_ONEDRIVE = "onedrive"
     PROVIDER_DROPBOX = "dropbox"
+    PROVIDER_SLACK = "slack"
     PROVIDER_WEB = "web"
 
     # Job and processing types

@@ -282,7 +282,7 @@ MAX_FILES_DEFAULT_VALUE: int = 100
 INCLUDE_FILTER_KEY: str = "include_filter"
 EXCLUDE_FILTER_KEY: str = "exclude_filter"
 ADAPTER_MANAGED_PROVIDERS: frozenset[str] = frozenset(
-    {"s3", "ibm_cos", "sharepoint", "onedrive", "google_drive", "box_driver", "dropbox", "filesystem", "web"}
+    {"s3", "ibm_cos", "sharepoint", "onedrive", "google_drive", "box_driver", "dropbox", "slack", "filesystem", "web"}
 )
 
 logger = get_logger()
@@ -1024,6 +1024,7 @@ class IngestSourceOperator(AbstractOperator):
         from docpipe.core.operators.ingest.adapters.outbound.sources.onedrive.config import OneDriveSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.s3.config import S3SourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.sharepoint.config import SharePointSourceConfig
+        from docpipe.core.operators.ingest.adapters.outbound.sources.slack.config import SlackSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.web.config import WebPageSourceConfig
 
         s3_schema = OperatorUtils.model_schema_to_docpipe(schema=S3SourceConfig.model_json_schema())
@@ -1036,6 +1037,7 @@ class IngestSourceOperator(AbstractOperator):
             "sharepoint": OperatorUtils.model_schema_to_docpipe(schema=SharePointSourceConfig.model_json_schema()),
             "box_driver": OperatorUtils.model_schema_to_docpipe(schema=BoxSourceConfig.model_json_schema()),
             "dropbox": OperatorUtils.model_schema_to_docpipe(schema=DropboxSourceConfig.model_json_schema()),
+            "slack": OperatorUtils.model_schema_to_docpipe(schema=SlackSourceConfig.model_json_schema()),
             "web": OperatorUtils.model_schema_to_docpipe(schema=WebPageSourceConfig.model_json_schema()),
         }
 
@@ -1049,6 +1051,7 @@ class IngestSourceOperator(AbstractOperator):
         from docpipe.core.operators.ingest.adapters.outbound.sources.onedrive.config import OneDriveSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.s3.config import S3SourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.sharepoint.config import SharePointSourceConfig
+        from docpipe.core.operators.ingest.adapters.outbound.sources.slack.config import SlackSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.web.config import WebPageSourceConfig
         from docpipe.core.operators.secret_fields import build_provider_secret_fields
 
@@ -1064,6 +1067,7 @@ class IngestSourceOperator(AbstractOperator):
                 "sharepoint": SharePointSourceConfig,
                 "box_driver": BoxSourceConfig,
                 "dropbox": DropboxSourceConfig,
+                "slack": SlackSourceConfig,
                 "web": WebPageSourceConfig,
             },
         )
@@ -1144,13 +1148,13 @@ class IngestSourceOperator(AbstractOperator):
             OperatorConstants.Misc.SDK: True,
             OperatorConstants.Misc.CATEGORY: IngestSourceOperator.category.value,
             OperatorConstants.Misc.LABEL: "Remote Source Ingest",
-            OperatorConstants.Config.DESCRIPTION: "Ingest documents from remote storage sources (S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, filesystem, web).",
+            OperatorConstants.Config.DESCRIPTION: "Ingest documents from remote storage sources (S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack, filesystem, web).",
             OperatorConstants.Config.FEATURES: metadata_features,
             OperatorConstants.Misc.IS_OPERATOR_AVAILABLE: IngestSourceOperator.is_available(),
             OperatorConstants.Config.ATTRIBUTES: {
                 PROVIDER_KEY: {
                     OperatorConstants.Columns.NAME: "Provider",
-                    OperatorConstants.Config.DESCRIPTION: "Storage provider (s3, ibm_cos, sharepoint, onedrive, google_drive, box_driver, dropbox, filesystem, web, custom)",
+                    OperatorConstants.Config.DESCRIPTION: "Storage provider (s3, ibm_cos, sharepoint, onedrive, google_drive, box_driver, dropbox, slack, filesystem, web, custom)",
                     OperatorConstants.Config.REQUIRED: True,
                     OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                     OperatorConstants.Config.VALID_VALUES: sorted(ADAPTER_MANAGED_PROVIDERS | {"custom"}),
