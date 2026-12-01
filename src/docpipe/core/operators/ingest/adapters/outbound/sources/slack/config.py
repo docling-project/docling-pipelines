@@ -3,6 +3,7 @@
 
 """Configuration model for the Slack source adapter."""
 
+import re
 from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -44,6 +45,14 @@ class SlackSourceConfig(BaseModel):
     include_bot_messages: bool = Field(
         default=False,
         description="Include bot-authored messages (useful when channels contain bot notifications or seeded content).",
+    )
+
+    exclude_text_patterns: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Case-insensitive regex patterns; messages whose text matches any pattern are skipped "
+            "(useful for excluding RAG bot replies or command triggers like '!ask' / '!sync')."
+        ),
     )
 
     grouping_mode: Literal["thread", "channel_day", "message"] = Field(
@@ -109,6 +118,22 @@ class SlackSourceConfig(BaseModel):
     def normalize_channel_ids(cls, v: list[str]) -> list[str]:
         """Strip whitespace and drop empty channel IDs."""
         return [cid.strip() for cid in v if (cid or "").strip()]
+
+    @field_validator("exclude_text_patterns")
+    @classmethod
+    def validate_exclude_text_patterns(cls, v: list[str]) -> list[str]:
+        """Strip whitespace, drop empty entries, and validate regex patterns."""
+        cleaned_patterns: list[str] = []
+        for pattern in v:
+            cleaned = (pattern or "").strip()
+            if not cleaned:
+                continue
+            try:
+                re.compile(cleaned, re.IGNORECASE)
+            except re.error as exc:
+                raise ValueError(f"Invalid regex in exclude_text_patterns '{cleaned}': {exc}") from exc
+            cleaned_patterns.append(cleaned)
+        return cleaned_patterns
 
     class Config:
         """Pydantic configuration."""

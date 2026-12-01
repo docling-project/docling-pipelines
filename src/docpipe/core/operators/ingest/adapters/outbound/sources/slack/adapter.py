@@ -230,14 +230,26 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         return list(selected.values())
 
     @staticmethod
-    def _is_ingestible_message(*, message: dict[str, Any], include_bot_messages: bool) -> bool:
-        """Filter out system join/leave notices and optionally bot-authored messages."""
+    def _compile_exclude_patterns(*, patterns: list[str]) -> tuple[re.Pattern[str], ...]:
+        """Compile case-insensitive exclusion regexes from config."""
+        return tuple(re.compile(pattern, re.IGNORECASE) for pattern in patterns if pattern)
+
+    @staticmethod
+    def _is_ingestible_message(
+        *,
+        message: dict[str, Any],
+        include_bot_messages: bool,
+        exclude_patterns: tuple[re.Pattern[str], ...] = (),
+    ) -> bool:
+        """Filter out system join/leave notices, excluded patterns, and optionally bot-authored messages."""
         subtype = message.get("subtype")
         if subtype in _SKIPPED_SUBTYPES:
             return False
         if not include_bot_messages and (message.get("bot_id") or subtype == "bot_message"):
             return False
         text = (message.get("text") or "").strip()
+        if text and exclude_patterns and any(pattern.search(text) for pattern in exclude_patterns):
+            return False
         return bool(text or message.get("files") or message.get("attachments"))
 
     def _fetch_channel_messages(
@@ -255,6 +267,7 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         cursor: str | None = None
         effective_oldest = oldest if oldest is not None else config.oldest
         effective_latest = latest if latest is not None else config.latest
+        exclude_patterns = self._compile_exclude_patterns(patterns=config.exclude_text_patterns)
 
         while True:
             params: dict[str, Any] = {"channel": channel_id, "limit": 200}
@@ -275,7 +288,11 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 timeout=config.timeout,
             )
             for msg in payload.get("messages", []):
-                if self._is_ingestible_message(message=msg, include_bot_messages=config.include_bot_messages):
+                if self._is_ingestible_message(
+                    message=msg,
+                    include_bot_messages=config.include_bot_messages,
+                    exclude_patterns=exclude_patterns,
+                ):
                     collected.append(msg)
                     if (
                         apply_channel_limit
@@ -307,6 +324,7 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         """Fetch all messages in a Slack thread in chronological order."""
         replies: list[dict[str, Any]] = []
         cursor: str | None = None
+        exclude_patterns = self._compile_exclude_patterns(patterns=config.exclude_text_patterns)
         while True:
             params: dict[str, Any] = {"channel": channel_id, "ts": thread_ts, "limit": 200}
             if cursor:
@@ -319,7 +337,11 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 timeout=config.timeout,
             )
             for msg in payload.get("messages", []):
-                if self._is_ingestible_message(message=msg, include_bot_messages=config.include_bot_messages):
+                if self._is_ingestible_message(
+                    message=msg,
+                    include_bot_messages=config.include_bot_messages,
+                    exclude_patterns=exclude_patterns,
+                ):
                     replies.append(msg)
             cursor = (payload.get("response_metadata") or {}).get("next_cursor") or None
             if not cursor:

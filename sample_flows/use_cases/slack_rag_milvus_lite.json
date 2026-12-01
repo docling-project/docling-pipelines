@@ -22,7 +22,12 @@
           ],
           "include_threads": true,
           "include_bot_messages": true,
-          "grouping_mode": "thread"
+          "grouping_mode": "thread",
+          "exclude_text_patterns": [
+            "_Answered via Milvus Lite \\+ IBM Bob_",
+            "Answered via Milvus Lite \\+ IBM Bob",
+            "^!(ask|sync)\\b"
+          ]
         }
       }
     },

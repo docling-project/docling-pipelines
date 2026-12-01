@@ -22,11 +22,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess  # nosec B404 - invokes trusted local `bob` CLI binary
 import sys
+import tempfile
 import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import requests
 from dotenv import load_dotenv
@@ -44,6 +48,78 @@ logger = get_logger()
 SLACK_API_BASE_URL = "https://slack.com/api"
 BOT_REPLY_FOOTER = "_Answered via Milvus Lite + IBM Bob_"
 _MAX_RATE_LIMIT_RETRIES = 3
+
+DEFAULT_MIN_SCORE = 0.50
+DEFAULT_HIGH_CONFIDENCE_SCORE = 0.72
+DEFAULT_MAX_CHUNKS_PER_DOC = 2
+_LEXICAL_BOOST_WEIGHT = 0.12
+_TIER_RANK: dict[str, int] = {"low": 0, "medium": 1, "high": 2}
+_RANK_TO_TIER: dict[int, Literal["low", "medium", "high"]] = {0: "low", 1: "medium", 2: "high"}
+_PERMALINK_RE = re.compile(r"https?://[^\s)>|]*slack\.com/archives/[A-Z0-9]+/p[0-9]+", re.IGNORECASE)
+_SLACK_THREAD_DOC_RE = re.compile(r"^(?P<channel>.+?)_(?:thread|msg)_(?P<ts_sec>\d+)_(?P<ts_frac>\d+)\.md$")
+_SLACK_DAY_DOC_RE = re.compile(r"^(?P<channel>.+?)_(?P<day>\d{4}-\d{2}-\d{2})\.md$")
+_TOPIC_TAG_RE = re.compile(r"\[([^\]\n]{3,60})\]")
+_TOKEN_RE = re.compile(r"[a-z0-9_]+(?:-[a-z0-9_]+)*", re.IGNORECASE)
+_STOPWORDS = frozenset(
+    {
+        "about",
+        "after",
+        "also",
+        "and",
+        "are",
+        "can",
+        "could",
+        "did",
+        "does",
+        "for",
+        "from",
+        "have",
+        "how",
+        "into",
+        "not",
+        "our",
+        "that",
+        "the",
+        "their",
+        "there",
+        "these",
+        "they",
+        "this",
+        "use",
+        "using",
+        "was",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+    }
+)
+_BOT_REPLY_MARKERS = (
+    "answered via milvus lite + ibm bob",
+    "sorry, i could not answer that question:",
+    "i don't have enough reliable information in the indexed slack history",
+)
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL | re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class ConfidenceAssessment:
+    """Two-stage confidence result combining retrieval quality and LLM grounding."""
+
+    level: Literal["high", "medium", "low"]
+    score: float
+    retrieval_score: float
+    answerable: bool
+    supporting_excerpts: tuple[int, ...]
+    reason: str
+
 
 _SYSTEM_SUBTYPES = frozenset(
     {
@@ -167,12 +243,48 @@ def _inspect_collection_schema(*, client: MilvusClient, collection_name: str) ->
     return vector_fields[0], ordered_scalars, primary_key_field
 
 
-def embed_query(*, question: str, ollama_url: str, model: str) -> list[float]:
+def _extract_permalink(*, text: str, metadata: dict[str, Any]) -> str | None:
+    """Extract a Slack thread permalink from chunk metadata or Markdown header text."""
+    for key in ("permalink", "source_url", "source", "url"):
+        val = metadata.get(key)
+        if isinstance(val, str) and _PERMALINK_RE.search(val):
+            match = _PERMALINK_RE.search(val)
+            return match.group(0) if match else None
+    match = _PERMALINK_RE.search(text)
+    return match.group(0) if match else None
+
+
+def _is_bot_reply_chunk(*, text: str) -> bool:
+    """Return True if a chunk appears to be a previously ingested RAG bot reply."""
+    lowered = text.lower()
+    return any(marker in lowered for marker in _BOT_REPLY_MARKERS)
+
+
+def _compute_lexical_overlap(*, question: str, text: str) -> float:
+    """Compute fraction of informative query tokens present in chunk text (0.0 to 1.0)."""
+    query_tokens = {
+        tok.lower() for tok in _TOKEN_RE.findall(question) if len(tok) >= 3 and tok.lower() not in _STOPWORDS
+    }
+    if not query_tokens:
+        return 0.0
+    text_tokens = {tok.lower() for tok in _TOKEN_RE.findall(text) if len(tok) >= 3}
+    matched = query_tokens & text_tokens
+    return len(matched) / len(query_tokens)
+
+
+def embed_query(
+    *,
+    question: str,
+    ollama_url: str,
+    model: str,
+    embed_prefix: str = "",
+) -> list[float]:
     """Generate a query embedding via Ollama's OpenAI-compatible /v1/embeddings endpoint."""
     endpoint = f"{ollama_url.rstrip('/')}/v1/embeddings"
+    input_text = f"{embed_prefix}{question}" if embed_prefix else question
     response = requests.post(
         endpoint,
-        json={"model": model, "input": question},
+        json={"model": model, "input": input_text},
         timeout=30,
     )
     response.raise_for_status()
@@ -189,22 +301,27 @@ def retrieve_context(
     collection: str,
     query_vector: list[float],
     top_k: int,
+    question: str = "",
+    min_score: float = DEFAULT_MIN_SCORE,
+    max_chunks_per_doc: int = DEFAULT_MAX_CHUNKS_PER_DOC,
+    candidate_multiplier: int = 3,
 ) -> list[dict[str, Any]]:
-    """Search Milvus Lite for top-k matching chunks using dynamic schema inspection."""
+    """Search Milvus Lite, filter bot-reply noise, apply hybrid lexical rerank, deduplicate, and threshold."""
     anns_field, output_fields, primary_key_field = _inspect_collection_schema(
         client=client,
         collection_name=collection,
     )
     client.load_collection(collection_name=collection)
+    fetch_limit = max(top_k * max(candidate_multiplier, 1), top_k)
     results = client.search(
         collection_name=collection,
         data=[query_vector],
         anns_field=anns_field,
         output_fields=output_fields,
-        limit=top_k,
+        limit=fetch_limit,
     )
     raw_hits = results[0] if results else []
-    hits: list[dict[str, Any]] = []
+    candidates: list[dict[str, Any]] = []
 
     for raw_hit in raw_hits:
         entity = raw_hit.get("entity") if isinstance(raw_hit.get("entity"), dict) else raw_hit
@@ -218,6 +335,10 @@ def retrieve_context(
                     text = candidate
                     break
 
+        text_str = str(text)
+        if _is_bot_reply_chunk(text=text_str):
+            continue
+
         doc_name = entity.get("doc_name") or entity.get("document_name") or entity.get("name") or "unknown"
         doc_id = (
             entity.get("doc_id")
@@ -228,32 +349,58 @@ def retrieve_context(
             or ""
         )
         raw_score = raw_hit.get("distance") if raw_hit.get("distance") is not None else raw_hit.get("score")
+        dense_score = float(raw_score) if raw_score is not None else 0.0
+        lexical_overlap = _compute_lexical_overlap(question=question, text=text_str) if question else 0.0
+        hybrid_score = min(1.0, dense_score + (_LEXICAL_BOOST_WEIGHT * lexical_overlap))
         metadata = {
             key: value
             for key, value in entity.items()
             if key not in {"text", "content", "doc_name", "document_name", "doc_id", "document_id"}
         }
+        permalink = _extract_permalink(text=text_str, metadata=metadata)
 
-        hits.append(
+        candidates.append(
             {
-                "score": float(raw_score) if raw_score is not None else 0.0,
-                "text": str(text),
+                "score": dense_score,
+                "hybrid_score": hybrid_score,
+                "lexical_overlap": lexical_overlap,
+                "text": text_str,
                 "doc_name": str(doc_name),
                 "doc_id": str(doc_id),
+                "permalink": permalink,
                 "metadata": metadata,
             }
         )
 
-    return hits
+    candidates.sort(key=lambda item: item["hybrid_score"], reverse=True)
+
+    filtered: list[dict[str, Any]] = []
+    per_doc_counts: dict[str, int] = {}
+    for hit in candidates:
+        if hit["hybrid_score"] < min_score:
+            continue
+        dedup_key = hit["doc_id"] or hit["doc_name"]
+        count = per_doc_counts.get(dedup_key, 0)
+        if max_chunks_per_doc > 0 and count >= max_chunks_per_doc:
+            continue
+        per_doc_counts[dedup_key] = count + 1
+        filtered.append(hit)
+        if len(filtered) >= top_k:
+            break
+
+    return filtered
 
 
 def _build_bob_prompt(*, question: str, hits: list[dict[str, Any]]) -> str:
-    """Build a strict grounding prompt for IBM Bob from retrieved Slack excerpts."""
+    """Build a strict grounding prompt asking IBM Bob for a structured JSON confidence response."""
     if hits:
         excerpt_blocks: list[str] = []
         for idx, hit in enumerate(hits, start=1):
+            permalink_part = f" | permalink={hit['permalink']}" if hit.get("permalink") else ""
+            score_val = hit.get("hybrid_score", hit.get("score", 0.0))
             excerpt_blocks.append(
-                f"[Excerpt {idx}] doc_name={hit['doc_name']} | doc_id={hit['doc_id']} | score={hit['score']:.4f}\n"
+                f"[Excerpt {idx}] doc_name={hit['doc_name']} | doc_id={hit['doc_id']}"
+                f"{permalink_part} | score={score_val:.4f}\n"
                 f"{hit['text'].strip()}"
             )
         context_section = "\n\n---\n\n".join(excerpt_blocks)
@@ -263,14 +410,266 @@ def _build_bob_prompt(*, question: str, hits: list[dict[str, Any]]) -> str:
     return (
         "You are a helpful Slack assistant answering questions strictly from retrieved Slack channel history.\n"
         "Instructions:\n"
-        "1. Use ONLY the retrieved excerpts below to answer the question.\n"
-        "2. Keep the answer concise, accurate, and formatted cleanly for Slack.\n"
-        "3. Cite the supporting source doc_name(s) or Slack permalinks/URLs present in the excerpts.\n"
-        "4. If the excerpts do not contain enough information to answer the question, state clearly that "
-        "the retrieved Slack context does not cover it. Do not invent facts.\n\n"
+        "1. Use ONLY the retrieved excerpts below to answer the question. Do NOT invent facts, and do NOT "
+        "call any tools, list directories, or read files from disk.\n"
+        "2. Ignore excerpts that are merely unanswered questions with no factual answer.\n"
+        "3. Format `answer` cleanly in Slack mrkdwn (use *bold*, bullet points, inline `code`, and "
+        "<url|label> links — not GitHub **bold**). Do NOT include raw `.md` filenames in `answer`; "
+        "sources are attached automatically from `supporting_excerpts`.\n"
+        "4. Set `confidence` strictly:\n"
+        '   - "high": the excerpts directly and completely answer the question.\n'
+        '   - "medium": the excerpts partially answer the question or require minor inference.\n'
+        '   - "low": the excerpts do not contain enough information to answer reliably (also set `answerable` to false).\n'
+        "5. Return ONLY a single valid JSON object with these exact keys (no prose outside the JSON):\n"
+        "{\n"
+        '  "answerable": true,\n'
+        '  "confidence": "high" | "medium" | "low",\n'
+        '  "supporting_excerpts": [1, 2],\n'
+        '  "answer": "Concise Slack mrkdwn answer here",\n'
+        '  "reason": "One short sentence explaining the confidence level"\n'
+        "}\n\n"
         f"Question:\n{question}\n\n"
         f"Retrieved Slack Excerpts:\n{context_section}\n"
     )
+
+
+def _parse_synthesis_payload(*, raw_message: str, num_hits: int) -> dict[str, Any]:
+    """Parse structured JSON answer + confidence metadata from Bob's last_message with safe fallback."""
+    cleaned = raw_message.strip()
+    parsed: dict[str, Any] | None = None
+
+    candidates: list[str] = [cleaned]
+    fence_match = _JSON_FENCE_RE.search(cleaned)
+    if fence_match:
+        candidates.insert(0, fence_match.group(1).strip())
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        candidates.append(cleaned[first_brace : last_brace + 1].strip())
+
+    for candidate in candidates:
+        try:
+            obj = json.loads(candidate)
+            if isinstance(obj, dict) and ("answer" in obj or "confidence" in obj or "answerable" in obj):
+                parsed = obj
+                break
+        except json.JSONDecodeError:
+            continue
+
+    if parsed is None:
+        logger.warning("Bob synthesis output was not valid JSON; failing closed to abstain.")
+        return {
+            "answerable": False,
+            "confidence": "low",
+            "supporting_excerpts": (),
+            "answer": "",
+            "reason": "Structured JSON was not returned by synthesis.",
+        }
+
+    raw_confidence = str(parsed.get("confidence") or "low").strip().lower()
+    confidence: Literal["high", "medium", "low"] = (
+        raw_confidence if raw_confidence in ("high", "medium", "low") else "low"  # type: ignore[assignment]
+    )
+    answerable = bool(parsed.get("answerable", confidence != "low"))
+    raw_excerpts = parsed.get("supporting_excerpts")
+    valid_excerpts: list[int] = []
+    if isinstance(raw_excerpts, list):
+        for item in raw_excerpts:
+            if isinstance(item, int) and 1 <= item <= num_hits and item not in valid_excerpts:
+                valid_excerpts.append(item)
+
+    answer = str(parsed.get("answer") or "").strip()
+    reason = str(parsed.get("reason") or "").strip()
+    return {
+        "answerable": answerable,
+        "confidence": confidence,
+        "supporting_excerpts": tuple(valid_excerpts),
+        "answer": answer,
+        "reason": reason,
+    }
+
+
+def assess_confidence(
+    *,
+    hits: list[dict[str, Any]],
+    synthesis: dict[str, Any],
+    min_score: float = DEFAULT_MIN_SCORE,
+    high_confidence_score: float = DEFAULT_HIGH_CONFIDENCE_SCORE,
+) -> ConfidenceAssessment:
+    """Combine retrieval similarity with LLM grounding; cap final tier at min(retrieval, llm)."""
+    if not hits:
+        return ConfidenceAssessment(
+            level="low",
+            score=0.0,
+            retrieval_score=0.0,
+            answerable=False,
+            supporting_excerpts=(),
+            reason="No retrieved Slack excerpts met the minimum similarity threshold.",
+        )
+
+    top_score = max(float(h.get("hybrid_score", h.get("score", 0.0))) for h in hits)
+    if top_score >= high_confidence_score:
+        retrieval_tier = "high"
+    elif top_score >= min_score:
+        retrieval_tier = "medium"
+    else:
+        retrieval_tier = "low"
+
+    answerable = bool(synthesis.get("answerable", False))
+    supporting = tuple(synthesis.get("supporting_excerpts") or ())
+    llm_tier = str(synthesis.get("confidence") or "low").lower()
+    if llm_tier not in _TIER_RANK:
+        llm_tier = "low"
+    if not answerable or not supporting:
+        llm_tier = "low" if not answerable else ("medium" if llm_tier == "high" else llm_tier)
+
+    final_rank = min(_TIER_RANK[retrieval_tier], _TIER_RANK[llm_tier])
+    final_level = _RANK_TO_TIER[final_rank]
+
+    # Calibrate displayed numeric score so it aligns with the capped tier.
+    if final_level == "high":
+        combined_score = min(1.0, max(high_confidence_score, top_score))
+    elif final_level == "medium":
+        combined_score = min(high_confidence_score - 0.01, max(min_score, top_score * 0.90))
+    else:
+        combined_score = min(min_score - 0.01, max(0.0, top_score * 0.50))
+
+    reason = str(synthesis.get("reason") or "").strip()
+    if not reason:
+        reason = f"Retrieval score={top_score:.2f}, LLM grounding={llm_tier}."
+
+    return ConfidenceAssessment(
+        level=final_level,
+        score=round(combined_score, 4),
+        retrieval_score=round(top_score, 4),
+        answerable=answerable and final_level != "low",
+        supporting_excerpts=supporting,
+        reason=reason,
+    )
+
+
+def _format_source_label(*, doc_name: str, text: str = "") -> str:
+    """Convert an internal Slack .md filename into a human-readable channel/topic/date label."""
+    cleaned = (doc_name or "").strip()
+    topic_match = _TOPIC_TAG_RE.search(text) if text else None
+    topic = topic_match.group(1).strip() if topic_match else ""
+    if topic.lower().startswith("excerpt "):
+        topic = ""
+
+    thread_match = _SLACK_THREAD_DOC_RE.match(cleaned)
+    if thread_match:
+        channel = thread_match.group("channel").lstrip("#")
+        ts_val = float(f"{thread_match.group('ts_sec')}.{thread_match.group('ts_frac')}")
+        date_label = datetime.fromtimestamp(ts_val, tz=UTC).strftime("%b %d, %Y").replace(" 0", " ")
+        if topic:
+            return f"#{channel} — {topic} ({date_label})"
+        return f"#{channel} thread ({date_label})"
+
+    day_match = _SLACK_DAY_DOC_RE.match(cleaned)
+    if day_match:
+        channel = day_match.group("channel").lstrip("#")
+        dt = datetime.strptime(day_match.group("day"), "%Y-%m-%d").replace(tzinfo=UTC)
+        date_label = dt.strftime("%b %d, %Y").replace(" 0", " ")
+        if topic:
+            return f"#{channel} — {topic} ({date_label})"
+        return f"#{channel} ({date_label})"
+
+    if cleaned.lower().endswith(".md"):
+        cleaned = cleaned[:-3]
+    return cleaned or "Slack thread"
+
+
+def _resolve_hit_permalink(*, hit: dict[str, Any], team_url: str = "", channel_id: str = "") -> str | None:
+    """Return a Slack thread permalink from the hit or reconstruct it from doc_name + workspace info."""
+    existing = hit.get("permalink")
+    if isinstance(existing, str) and existing.strip():
+        return existing.strip()
+
+    if team_url and channel_id:
+        doc_name = str(hit.get("doc_name") or "").strip()
+        thread_match = _SLACK_THREAD_DOC_RE.match(doc_name)
+        if thread_match:
+            ts_compact = f"{thread_match.group('ts_sec')}{thread_match.group('ts_frac')}"
+            return f"{team_url.rstrip('/')}/archives/{channel_id}/p{ts_compact}"
+    return None
+
+
+def _format_source_citations(
+    *,
+    hits: list[dict[str, Any]],
+    excerpt_indices: tuple[int, ...],
+    team_url: str = "",
+    channel_id: str = "",
+) -> str:
+    """Format supporting Slack sources as human-readable clickable Slack mrkdwn links."""
+    selected_hits: list[dict[str, Any]] = []
+    if excerpt_indices:
+        for idx in excerpt_indices:
+            if 1 <= idx <= len(hits):
+                selected_hits.append(hits[idx - 1])
+    else:
+        selected_hits = hits[:2]
+
+    seen_keys: set[str] = set()
+    formatted: list[str] = []
+    for hit in selected_hits:
+        doc_name = str(hit.get("doc_name") or "")
+        text = str(hit.get("text") or "")
+        label = _format_source_label(doc_name=doc_name, text=text)
+        permalink = _resolve_hit_permalink(hit=hit, team_url=team_url, channel_id=channel_id)
+        key = str(permalink or doc_name or label)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        if permalink:
+            formatted.append(f"<{permalink}|{label}>")
+        else:
+            formatted.append(label)
+    return ", ".join(formatted)
+
+
+def format_rag_reply(
+    *,
+    answer: str,
+    assessment: ConfidenceAssessment,
+    hits: list[dict[str, Any]],
+    include_footer: bool = True,
+    team_url: str = "",
+    channel_id: str = "",
+) -> str:
+    """Render the final Slack mrkdwn reply with citations and safe abstention (confidence stays internal)."""
+    parts: list[str] = []
+    if assessment.level == "low":
+        parts.append(
+            "I don't have enough reliable information in the indexed Slack history to answer that confidently."
+        )
+    else:
+        parts.append(answer.strip())
+        if assessment.level == "medium":
+            parts.append("_Note: Partially supported by Slack history — please verify._")
+        citations = _format_source_citations(
+            hits=hits,
+            excerpt_indices=assessment.supporting_excerpts,
+            team_url=team_url,
+            channel_id=channel_id,
+        )
+        if citations:
+            parts.append(f"*Sources:* {citations}")
+
+    if include_footer:
+        parts.append(BOT_REPLY_FOOTER)
+    return "\n\n".join(parts)
+
+
+def _extract_subprocess_error(*, completed: subprocess.CompletedProcess[str]) -> str:
+    """Extract a concise, safe error message from a failed subprocess without leaking prompts."""
+    raw = (completed.stderr or "").strip() or (completed.stdout or "").strip()
+    if not raw:
+        return f"exit code {completed.returncode}"
+    first_lines = " ".join(line.strip() for line in raw.splitlines() if line.strip())
+    if len(first_lines) > 300:
+        return first_lines[:297] + "..."
+    return first_lines
 
 
 def _parse_bob_json_output(*, stdout: str) -> dict[str, Any]:
@@ -301,38 +700,49 @@ def synthesize_with_bob(
     question: str,
     hits: list[dict[str, Any]],
     timeout: int = 120,
-) -> tuple[str, int | None]:
-    """Synthesize a grounded answer using `bob run` headless JSON mode."""
+) -> tuple[dict[str, Any], int | None]:
+    """Synthesize a grounded structured answer + confidence payload using `bob run` headless JSON mode."""
     prompt = _build_bob_prompt(question=question, hits=hits)
-    cmd = [
-        "bob",
-        "run",
-        "--format",
-        "json",
-        "--disable-mcp",
-        "--disable-subagents",
-        "--max-turns",
-        "1",
-        "--log-level",
-        "silent",
-        prompt,
-    ]
-    completed = subprocess.run(  # nosec B603 - fixed argument list without shell=True
-        cmd,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=True,
-    )
+    with tempfile.TemporaryDirectory(prefix="bob-rag-sandbox-") as sandbox_dir:
+        cmd = [
+            "bob",
+            "run",
+            "--format",
+            "json",
+            "--workspace",
+            sandbox_dir,
+            "--disable-mcp",
+            "--disable-subagents",
+            "--disable-tool-groups",
+            "read,edit,command,browser,mcp,subagent",
+            "--max-turns",
+            "1",
+            "--log-level",
+            "silent",
+            prompt,
+        ]
+        completed = subprocess.run(  # nosec B603 - fixed argument list without shell=True
+            cmd,
+            cwd=sandbox_dir,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    if completed.returncode != 0:
+        detail = _extract_subprocess_error(completed=completed)
+        raise RuntimeError(f"IBM Bob CLI failed (exit {completed.returncode}): {detail}")
+
     payload = _parse_bob_json_output(stdout=completed.stdout)
-    answer = str(payload.get("last_message") or "").strip()
-    if not answer:
+    raw_message = str(payload.get("last_message") or "").strip()
+    if not raw_message:
         raise RuntimeError("`bob run` returned an empty 'last_message'.")
+    synthesis = _parse_synthesis_payload(raw_message=raw_message, num_hits=len(hits))
     raw_stats = payload.get("stats")
     stats: dict[str, Any] = raw_stats if isinstance(raw_stats, dict) else {}
     raw_duration = stats.get("duration_ms") if stats.get("duration_ms") is not None else payload.get("duration_ms")
     duration_ms = int(raw_duration) if raw_duration is not None else None
-    return answer, duration_ms
+    return synthesis, duration_ms
 
 
 def _slack_api_call(
@@ -488,7 +898,7 @@ def _extract_trigger(
     bot_user_id: str,
     bot_id: str,
 ) -> tuple[str | None, str | None]:
-    """Classify an incoming Slack message into ('sync', None), ('ask', question), or (None, None)."""
+    """Classify an incoming Slack message; only responds when this bot is explicitly @mentioned."""
     subtype = msg.get("subtype")
     if subtype in _SYSTEM_SUBTYPES:
         return None, None
@@ -499,17 +909,14 @@ def _extract_trigger(
         return None, None
 
     raw_text = str(msg.get("text") or "").strip()
-    if not raw_text or BOT_REPLY_FOOTER in raw_text:
+    if not raw_text or BOT_REPLY_FOOTER in raw_text or not bot_user_id:
         return None, None
 
-    cleaned_text = raw_text
-    is_mentioned = False
-    if bot_user_id:
-        mention_tag = f"<@{bot_user_id}>"
-        if mention_tag in cleaned_text:
-            is_mentioned = True
-            cleaned_text = cleaned_text.replace(mention_tag, "").strip()
+    mention_re = re.compile(rf"<@{re.escape(bot_user_id)}(?:\|[^>]*)?>")
+    if not mention_re.search(raw_text):
+        return None, None
 
+    cleaned_text = mention_re.sub("", raw_text).strip()
     cleaned_text = _strip_slack_formatting(text=cleaned_text)
     if not cleaned_text:
         return None, None
@@ -520,13 +927,7 @@ def _extract_trigger(
     if lowered.startswith("!ask "):
         question = _strip_slack_formatting(text=cleaned_text[5:])
         return ("ask", question) if question else (None, None)
-    if is_mentioned or "?" in cleaned_text:
-        return "ask", cleaned_text
-    words = lowered.split()
-    first_word = words[0].strip(".,!?:;\"'`~*_") if words else ""
-    if len(words) >= 2 and first_word in _QUESTION_STARTERS:
-        return "ask", cleaned_text
-    return None, None
+    return "ask", cleaned_text
 
 
 def _answer_question(
@@ -537,17 +938,50 @@ def _answer_question(
     ollama_url: str,
     embed_model: str,
     top_k: int,
-) -> tuple[str, int | None, list[dict[str, Any]]]:
-    """Run embed -> retrieve -> Bob synthesis for one question."""
-    query_vector = embed_query(question=question, ollama_url=ollama_url, model=embed_model)
+    min_score: float = DEFAULT_MIN_SCORE,
+    high_confidence_score: float = DEFAULT_HIGH_CONFIDENCE_SCORE,
+    embed_prefix: str = "",
+) -> tuple[str, int | None, list[dict[str, Any]], ConfidenceAssessment]:
+    """Run embed -> retrieve (with threshold/rerank) -> Bob synthesis -> confidence assessment."""
+    query_vector = embed_query(
+        question=question,
+        ollama_url=ollama_url,
+        model=embed_model,
+        embed_prefix=embed_prefix,
+    )
     hits = retrieve_context(
         client=client,
         collection=collection,
         query_vector=query_vector,
         top_k=top_k,
+        question=question,
+        min_score=min_score,
     )
-    answer, duration_ms = synthesize_with_bob(question=question, hits=hits)
-    return answer, duration_ms, hits
+    if not hits:
+        logger.info("Abstaining early for query: no chunks met min_score=%.2f", min_score)
+        assessment = assess_confidence(
+            hits=[],
+            synthesis={"answerable": False, "confidence": "low"},
+            min_score=min_score,
+            high_confidence_score=high_confidence_score,
+        )
+        return "", 0, hits, assessment
+
+    synthesis, duration_ms = synthesize_with_bob(question=question, hits=hits)
+    assessment = assess_confidence(
+        hits=hits,
+        synthesis=synthesis,
+        min_score=min_score,
+        high_confidence_score=high_confidence_score,
+    )
+    logger.info(
+        "Confidence assessment: level=%s score=%.4f retrieval_score=%.4f answerable=%s",
+        assessment.level,
+        assessment.score,
+        assessment.retrieval_score,
+        assessment.answerable,
+    )
+    return str(synthesis.get("answer") or ""), duration_ms, hits, assessment
 
 
 def _handle_sync_command(
@@ -604,29 +1038,48 @@ def _run_one_shot(
     top_k: int,
     post_to_slack: bool,
     channel_name: str,
+    min_score: float = DEFAULT_MIN_SCORE,
+    high_confidence_score: float = DEFAULT_HIGH_CONFIDENCE_SCORE,
+    embed_prefix: str = "",
 ) -> None:
     """Execute a single local RAG query and optionally post the Q&A thread to Slack."""
     client = MilvusClient(milvus_uri)
     try:
-        answer, duration_ms, hits = _answer_question(
+        answer, duration_ms, hits, assessment = _answer_question(
             client=client,
             collection=collection,
             question=question,
             ollama_url=ollama_url,
             embed_model=embed_model,
             top_k=top_k,
+            min_score=min_score,
+            high_confidence_score=high_confidence_score,
+            embed_prefix=embed_prefix,
         )
     finally:
         client.close()
 
+    formatted_reply = format_rag_reply(
+        answer=answer,
+        assessment=assessment,
+        hits=hits,
+        include_footer=False,
+    )
     print(f"Question: {question}")
     print(f"Retrieved chunks: {len(hits)}")
+    print(
+        f"Confidence: {assessment.level.upper()} ({assessment.score:.2f} | retrieval={assessment.retrieval_score:.2f})"
+    )
+    if assessment.reason:
+        print(f"Confidence reason: {assessment.reason}")
     if duration_ms is not None:
         print(f"Bob synthesis time: {duration_ms} ms")
-    print("\nAnswer:\n" + answer)
+    print("\nAnswer:\n" + formatted_reply)
 
     if post_to_slack:
         token = _resolve_slack_token()
+        auth_info = _slack_api_call(token=token, method="POST", endpoint="auth.test")
+        team_url = str(auth_info.get("url") or "").rstrip("/")
         channel_id = _resolve_channel_id(token=token, channel_name=channel_name)
         parent_resp = _post_slack_message(
             token=token,
@@ -634,10 +1087,18 @@ def _run_one_shot(
             text=f"*Question:* {question}",
         )
         parent_ts = str(parent_resp.get("ts") or "")
+        slack_reply = format_rag_reply(
+            answer=answer,
+            assessment=assessment,
+            hits=hits,
+            include_footer=True,
+            team_url=team_url,
+            channel_id=channel_id,
+        )
         _post_slack_message(
             token=token,
             channel_id=channel_id,
-            text=f"{answer}\n\n{BOT_REPLY_FOOTER}",
+            text=slack_reply,
             thread_ts=parent_ts or None,
         )
         logger.info("Posted question and threaded RAG reply to #%s", channel_name.lstrip("#"))
@@ -695,19 +1156,64 @@ def _save_channel_state(
     tmp_file.replace(state_file)
 
 
+def _fetch_thread_replies_since(
+    *,
+    token: str,
+    channel_id: str,
+    parent_ts: str,
+    oldest_ts: str,
+) -> list[dict[str, Any]]:
+    """Fetch replies in a thread strictly newer than oldest_ts (excluding the parent message)."""
+    oldest_num = float(oldest_ts)
+    replies: list[dict[str, Any]] = []
+    cursor: str | None = None
+
+    while True:
+        params: dict[str, Any] = {
+            "channel": channel_id,
+            "ts": parent_ts,
+            "oldest": oldest_ts,
+            "limit": 200,
+        }
+        if cursor:
+            params["cursor"] = cursor
+        payload = _slack_api_call(
+            token=token,
+            method="GET",
+            endpoint="conversations.replies",
+            params=params,
+        )
+        for reply in payload.get("messages", []):
+            reply_ts = str(reply.get("ts") or "")
+            if not reply_ts or reply_ts == parent_ts:
+                continue
+            if float(reply_ts) > oldest_num:
+                if not reply.get("thread_ts"):
+                    reply = {**reply, "thread_ts": parent_ts}
+                replies.append(reply)
+
+        cursor = (payload.get("response_metadata") or {}).get("next_cursor") or None
+        if not cursor:
+            break
+
+    return replies
+
+
 def _fetch_messages_since(
     *,
     token: str,
     channel_id: str,
     oldest_ts: str,
+    recent_thread_scan_limit: int = 100,
 ) -> list[dict[str, Any]]:
-    """Fetch all messages in chronological order strictly newer than oldest_ts across pages."""
+    """Fetch new top-level messages AND new replies inside recently active threads."""
     oldest_num = float(oldest_ts)
-    collected: list[dict[str, Any]] = []
+    collected_by_ts: dict[str, dict[str, Any]] = {}
+    active_thread_parents: list[str] = []
     cursor: str | None = None
 
     while True:
-        params: dict[str, Any] = {"channel": channel_id, "oldest": oldest_ts, "limit": 200}
+        params: dict[str, Any] = {"channel": channel_id, "limit": recent_thread_scan_limit}
         if cursor:
             params["cursor"] = cursor
         history = _slack_api_call(
@@ -716,14 +1222,43 @@ def _fetch_messages_since(
             endpoint="conversations.history",
             params=params,
         )
-        for msg in history.get("messages", []):
-            if float(msg.get("ts") or 0) > oldest_num:
-                collected.append(msg)
+        page_messages = history.get("messages", [])
+        oldest_in_page: float | None = None
+
+        for msg in page_messages:
+            msg_ts_str = str(msg.get("ts") or "")
+            if not msg_ts_str:
+                continue
+            msg_ts_num = float(msg_ts_str)
+            if oldest_in_page is None or msg_ts_num < oldest_in_page:
+                oldest_in_page = msg_ts_num
+
+            if msg_ts_num > oldest_num:
+                collected_by_ts[msg_ts_str] = msg
+
+            reply_count = int(msg.get("reply_count") or 0)
+            latest_reply_num = float(msg.get("latest_reply") or 0)
+            if reply_count > 0 and latest_reply_num > oldest_num:
+                active_thread_parents.append(msg_ts_str)
 
         cursor = (history.get("response_metadata") or {}).get("next_cursor") or None
-        if not cursor:
+        # Stop paging once we've scanned past oldest_num (after inspecting the recent thread window).
+        if not cursor or oldest_in_page is None or oldest_in_page <= oldest_num:
             break
 
+    for parent_ts in active_thread_parents:
+        thread_replies = _fetch_thread_replies_since(
+            token=token,
+            channel_id=channel_id,
+            parent_ts=parent_ts,
+            oldest_ts=oldest_ts,
+        )
+        for reply in thread_replies:
+            reply_ts = str(reply.get("ts") or "")
+            if reply_ts:
+                collected_by_ts[reply_ts] = reply
+
+    collected = list(collected_by_ts.values())
     collected.sort(key=lambda item: float(item.get("ts") or 0))
     return collected
 
@@ -745,6 +1280,10 @@ def _poll_channel_once(
     embed_model: str,
     top_k: int,
     flow_file: str,
+    min_score: float = DEFAULT_MIN_SCORE,
+    high_confidence_score: float = DEFAULT_HIGH_CONFIDENCE_SCORE,
+    embed_prefix: str = "",
+    team_url: str = "",
 ) -> tuple[str, list[str], MilvusClient]:
     """Poll Slack conversations.history once, process all missed/new triggers, and persist state."""
     new_messages = _fetch_messages_since(
@@ -759,8 +1298,12 @@ def _poll_channel_once(
         if not msg_ts:
             continue
 
+        reply_thread_ts = str(msg.get("thread_ts") or msg_ts)
+        is_thread_reply = reply_thread_ts != msg_ts
+
         if msg_ts in replied_set:
-            last_seen_ts = msg_ts
+            if float(msg_ts) > float(last_seen_ts):
+                last_seen_ts = msg_ts
             _save_channel_state(
                 state_file=state_file,
                 channel_id=channel_id,
@@ -769,8 +1312,9 @@ def _poll_channel_once(
             )
             continue
 
-        if skip_replied_threads and int(msg.get("reply_count") or 0) > 0:
-            last_seen_ts = msg_ts
+        if skip_replied_threads and not is_thread_reply and int(msg.get("reply_count") or 0) > 0:
+            if float(msg_ts) > float(last_seen_ts):
+                last_seen_ts = msg_ts
             _save_channel_state(
                 state_file=state_file,
                 channel_id=channel_id,
@@ -792,22 +1336,32 @@ def _poll_channel_once(
                 flow_file=flow_file,
                 token=token,
                 channel_id=channel_id,
-                thread_ts=msg_ts,
+                thread_ts=reply_thread_ts,
             )
             replied_ts.append(msg_ts)
             replied_set.add(msg_ts)
         elif command == "ask" and question:
-            logger.info("Processing RAG query from Slack message ts=%s", msg_ts)
+            logger.info("Processing RAG query from Slack message ts=%s (thread_ts=%s)", msg_ts, reply_thread_ts)
             try:
-                answer, _duration_ms, _hits = _answer_question(
+                answer, _duration_ms, hits, assessment = _answer_question(
                     client=client,
                     collection=collection,
                     question=question,
                     ollama_url=ollama_url,
                     embed_model=embed_model,
                     top_k=top_k,
+                    min_score=min_score,
+                    high_confidence_score=high_confidence_score,
+                    embed_prefix=embed_prefix,
                 )
-                reply_text = f"{answer}\n\n{BOT_REPLY_FOOTER}"
+                reply_text = format_rag_reply(
+                    answer=answer,
+                    assessment=assessment,
+                    hits=hits,
+                    include_footer=True,
+                    team_url=team_url,
+                    channel_id=channel_id,
+                )
             except Exception as exc:
                 logger.error("Failed to answer Slack query ts=%s: %s", msg_ts, exc)
                 reply_text = f"Sorry, I could not answer that question: `{exc}`\n\n{BOT_REPLY_FOOTER}"
@@ -816,14 +1370,15 @@ def _poll_channel_once(
                 token=token,
                 channel_id=channel_id,
                 text=reply_text,
-                thread_ts=msg_ts,
+                thread_ts=reply_thread_ts,
             )
             replied_ts.append(msg_ts)
             replied_set.add(msg_ts)
         elif not msg.get("bot_id") and msg.get("subtype") not in _SYSTEM_SUBTYPES:
-            logger.info("Skipping non-question message ts=%s", msg_ts)
+            logger.info("Skipping non-mention message ts=%s", msg_ts)
 
-        last_seen_ts = msg_ts
+        if float(msg_ts) > float(last_seen_ts):
+            last_seen_ts = msg_ts
         replied_ts = replied_ts[-_MAX_REPLIED_TS_HISTORY:]
         _save_channel_state(
             state_file=state_file,
@@ -848,12 +1403,16 @@ def _run_slack_loop(
     state_file: Path,
     lookback_seconds: float,
     once: bool,
+    min_score: float = DEFAULT_MIN_SCORE,
+    high_confidence_score: float = DEFAULT_HIGH_CONFIDENCE_SCORE,
+    embed_prefix: str = "",
 ) -> None:
     """Poll the configured Slack channel and reply in-thread to RAG queries and `!sync`."""
     token = _resolve_slack_token()
     auth_info = _slack_api_call(token=token, method="POST", endpoint="auth.test")
     bot_user_id = str(auth_info.get("user_id") or "")
     bot_id = str(auth_info.get("bot_id") or "")
+    team_url = str(auth_info.get("url") or "").rstrip("/")
     channel_id = _resolve_channel_id(token=token, channel_name=channel_name)
 
     saved_ts, replied_ts = _load_channel_state(state_file=state_file, channel_id=channel_id)
@@ -902,6 +1461,10 @@ def _run_slack_loop(
                 embed_model=embed_model,
                 top_k=top_k,
                 flow_file=flow_file,
+                min_score=min_score,
+                high_confidence_score=high_confidence_score,
+                embed_prefix=embed_prefix,
+                team_url=team_url,
             )
             is_cold_start = False
             if once:
@@ -948,6 +1511,23 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         default=5,
         help="Number of Milvus chunks to retrieve per query (default: 5).",
+    )
+    parser.add_argument(
+        "--min-score",
+        type=float,
+        default=DEFAULT_MIN_SCORE,
+        help=f"Minimum similarity score required to use a chunk; below this the bot abstains (default: {DEFAULT_MIN_SCORE}).",
+    )
+    parser.add_argument(
+        "--high-confidence-threshold",
+        type=float,
+        default=DEFAULT_HIGH_CONFIDENCE_SCORE,
+        help=f"Minimum similarity score required for High confidence (default: {DEFAULT_HIGH_CONFIDENCE_SCORE}).",
+    )
+    parser.add_argument(
+        "--embed-prefix",
+        default="",
+        help="Optional prefix prepended to query text before embedding (e.g. 'search_query: ' for nomic-embed-text).",
     )
     parser.add_argument(
         "--poll-interval",
@@ -1005,6 +1585,9 @@ def main() -> None:
             top_k=args.top_k,
             post_to_slack=args.post_to_slack,
             channel_name=args.channel,
+            min_score=args.min_score,
+            high_confidence_score=args.high_confidence_threshold,
+            embed_prefix=args.embed_prefix,
         )
         return
 
@@ -1020,6 +1603,9 @@ def main() -> None:
         state_file=Path(args.state_file),
         lookback_seconds=args.lookback_seconds,
         once=args.once,
+        min_score=args.min_score,
+        high_confidence_score=args.high_confidence_threshold,
+        embed_prefix=args.embed_prefix,
     )
 
 

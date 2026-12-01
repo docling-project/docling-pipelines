@@ -300,3 +300,42 @@ class TestSlackFetchAndConnection:
 
         assert ok is False
         assert "invalid_auth" in msg
+
+    def test_exclude_text_patterns_validation_and_filtering(self) -> None:
+        cfg = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            exclude_text_patterns=["  Answered via Milvus Lite \\+ IBM Bob  ", "", "^!(ask|sync)\\b"],
+        )
+        assert cfg.exclude_text_patterns == ["Answered via Milvus Lite \\+ IBM Bob", "^!(ask|sync)\\b"]
+
+        patterns = SlackSourceAdapter._compile_exclude_patterns(patterns=cfg.exclude_text_patterns)
+        assert (
+            SlackSourceAdapter._is_ingestible_message(
+                message={"text": "Answer text\n_Answered via Milvus Lite + IBM Bob_", "bot_id": "B1"},
+                include_bot_messages=True,
+                exclude_patterns=patterns,
+            )
+            is False
+        )
+        assert (
+            SlackSourceAdapter._is_ingestible_message(
+                message={"text": "!sync"},
+                include_bot_messages=True,
+                exclude_patterns=patterns,
+            )
+            is False
+        )
+        assert (
+            SlackSourceAdapter._is_ingestible_message(
+                message={"text": "Milvus Lite requires FLAT index_type.", "bot_id": "B1"},
+                include_bot_messages=True,
+                exclude_patterns=patterns,
+            )
+            is True
+        )
+
+        with pytest.raises(ValueError, match="Invalid regex"):
+            SlackSourceConfig(
+                api_token="xoxb-test-token",  # pragma: allowlist secret
+                exclude_text_patterns=["[unclosed"],
+            )
