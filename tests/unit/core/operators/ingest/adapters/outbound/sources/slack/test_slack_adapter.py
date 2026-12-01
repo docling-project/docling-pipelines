@@ -339,3 +339,14 @@ class TestSlackFetchAndConnection:
                 api_token="xoxb-test-token",  # pragma: allowlist secret
                 exclude_text_patterns=["[unclosed"],
             )
+
+    def test_build_config_from_operator_params_forwards_exclude_text_patterns(self) -> None:
+        adapter = SlackSourceAdapter()
+        cfg = adapter.build_config_from_operator_params(
+            provider_config={
+                "api_token": "xoxb-test-token",  # pragma: allowlist secret
+                "channel_names": ["#read-history"],
+                "exclude_text_patterns": ["^!sync\\b"],
+            }
+        )
+        assert cfg.exclude_text_patterns == ["^!sync\\b"]

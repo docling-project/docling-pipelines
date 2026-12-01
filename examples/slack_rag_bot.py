@@ -49,9 +49,12 @@ SLACK_API_BASE_URL = "https://slack.com/api"
 BOT_REPLY_FOOTER = "_Answered via Milvus Lite + IBM Bob_"
 _MAX_RATE_LIMIT_RETRIES = 3
 
+DEFAULT_EMBED_PROVIDER = "huggingface"
+DEFAULT_EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 DEFAULT_MIN_SCORE = 0.50
 DEFAULT_HIGH_CONFIDENCE_SCORE = 0.72
 DEFAULT_MAX_CHUNKS_PER_DOC = 2
+_SENTENCE_TRANSFORMER_CACHE: dict[str, Any] = {}
 _LEXICAL_BOOST_WEIGHT = 0.12
 _TIER_RANK: dict[str, int] = {"low": 0, "medium": 1, "high": 2}
 _RANK_TO_TIER: dict[int, Literal["low", "medium", "high"]] = {0: "low", 1: "medium", 2: "high"}
@@ -272,27 +275,51 @@ def _compute_lexical_overlap(*, question: str, text: str) -> float:
     return len(matched) / len(query_tokens)
 
 
+def _get_sentence_transformer(*, model_name: str) -> Any:
+    """Load and cache a local SentenceTransformer model for query embeddings."""
+    if model_name not in _SENTENCE_TRANSFORMER_CACHE:
+        from sentence_transformers import SentenceTransformer
+
+        logger.info("Loading local SentenceTransformer embedding model: %s", model_name)
+        _SENTENCE_TRANSFORMER_CACHE[model_name] = SentenceTransformer(model_name)
+    return _SENTENCE_TRANSFORMER_CACHE[model_name]
+
+
+def _open_milvus_client(*, milvus_uri: str) -> MilvusClient:
+    """Create parent directory for local Milvus Lite .db paths and open MilvusClient."""
+    if not milvus_uri.startswith(("http://", "https://")):
+        Path(milvus_uri).parent.mkdir(parents=True, exist_ok=True)
+    return MilvusClient(milvus_uri)
+
+
 def embed_query(
     *,
     question: str,
-    ollama_url: str,
-    model: str,
+    ollama_url: str = "http://localhost:11434",
+    model: str = DEFAULT_EMBED_MODEL,
     embed_prefix: str = "",
+    embed_provider: str = DEFAULT_EMBED_PROVIDER,
 ) -> list[float]:
-    """Generate a query embedding via Ollama's OpenAI-compatible /v1/embeddings endpoint."""
-    endpoint = f"{ollama_url.rstrip('/')}/v1/embeddings"
+    """Generate a query embedding using local SentenceTransformers or Ollama /v1/embeddings."""
     input_text = f"{embed_prefix}{question}" if embed_prefix else question
-    response = requests.post(
-        endpoint,
-        json={"model": model, "input": input_text},
-        timeout=30,
-    )
-    response.raise_for_status()
-    payload = response.json()
-    data = payload.get("data") or []
-    if not data or not isinstance(data[0], dict) or "embedding" not in data[0]:
-        raise RuntimeError("Embedding response did not contain a valid 'data[0].embedding' vector.")
-    return [float(val) for val in data[0]["embedding"]]
+    if embed_provider == "huggingface":
+        encoder = _get_sentence_transformer(model_name=model)
+        vector = encoder.encode(input_text, convert_to_numpy=True)
+        return [float(val) for val in vector.tolist()]
+    if embed_provider == "ollama":
+        endpoint = f"{ollama_url.rstrip('/')}/v1/embeddings"
+        response = requests.post(
+            endpoint,
+            json={"model": model, "input": input_text},
+            timeout=30,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        data = payload.get("data") or []
+        if not data or not isinstance(data[0], dict) or "embedding" not in data[0]:
+            raise RuntimeError("Embedding response did not contain a valid 'data[0].embedding' vector.")
+        return [float(val) for val in data[0]["embedding"]]
+    raise ValueError(f"Unsupported embed_provider '{embed_provider}'. Expected 'huggingface' or 'ollama'.")
 
 
 def retrieve_context(
@@ -935,12 +962,13 @@ def _answer_question(
     client: MilvusClient,
     collection: str,
     question: str,
-    ollama_url: str,
-    embed_model: str,
+    ollama_url: str = "http://localhost:11434",
+    embed_model: str = DEFAULT_EMBED_MODEL,
     top_k: int,
     min_score: float = DEFAULT_MIN_SCORE,
     high_confidence_score: float = DEFAULT_HIGH_CONFIDENCE_SCORE,
     embed_prefix: str = "",
+    embed_provider: str = DEFAULT_EMBED_PROVIDER,
 ) -> tuple[str, int | None, list[dict[str, Any]], ConfidenceAssessment]:
     """Run embed -> retrieve (with threshold/rerank) -> Bob synthesis -> confidence assessment."""
     query_vector = embed_query(
@@ -948,6 +976,7 @@ def _answer_question(
         ollama_url=ollama_url,
         model=embed_model,
         embed_prefix=embed_prefix,
+        embed_provider=embed_provider,
     )
     hits = retrieve_context(
         client=client,
@@ -1005,7 +1034,7 @@ def _handle_sync_command(
         sync_error = exc
         logger.error("Slack sync flow failed: %s", exc)
     finally:
-        reopened_client = MilvusClient(milvus_uri)
+        reopened_client = _open_milvus_client(milvus_uri=milvus_uri)
 
     if sync_error is not None:
         status_text = f"Sync failed: `{sync_error}`\n\n{BOT_REPLY_FOOTER}"
@@ -1041,9 +1070,10 @@ def _run_one_shot(
     min_score: float = DEFAULT_MIN_SCORE,
     high_confidence_score: float = DEFAULT_HIGH_CONFIDENCE_SCORE,
     embed_prefix: str = "",
+    embed_provider: str = DEFAULT_EMBED_PROVIDER,
 ) -> None:
     """Execute a single local RAG query and optionally post the Q&A thread to Slack."""
-    client = MilvusClient(milvus_uri)
+    client = _open_milvus_client(milvus_uri=milvus_uri)
     try:
         answer, duration_ms, hits, assessment = _answer_question(
             client=client,
@@ -1055,6 +1085,7 @@ def _run_one_shot(
             min_score=min_score,
             high_confidence_score=high_confidence_score,
             embed_prefix=embed_prefix,
+            embed_provider=embed_provider,
         )
     finally:
         client.close()
@@ -1284,6 +1315,7 @@ def _poll_channel_once(
     high_confidence_score: float = DEFAULT_HIGH_CONFIDENCE_SCORE,
     embed_prefix: str = "",
     team_url: str = "",
+    embed_provider: str = DEFAULT_EMBED_PROVIDER,
 ) -> tuple[str, list[str], MilvusClient]:
     """Poll Slack conversations.history once, process all missed/new triggers, and persist state."""
     new_messages = _fetch_messages_since(
@@ -1353,6 +1385,7 @@ def _poll_channel_once(
                     min_score=min_score,
                     high_confidence_score=high_confidence_score,
                     embed_prefix=embed_prefix,
+                    embed_provider=embed_provider,
                 )
                 reply_text = format_rag_reply(
                     answer=answer,
@@ -1406,6 +1439,7 @@ def _run_slack_loop(
     min_score: float = DEFAULT_MIN_SCORE,
     high_confidence_score: float = DEFAULT_HIGH_CONFIDENCE_SCORE,
     embed_prefix: str = "",
+    embed_provider: str = DEFAULT_EMBED_PROVIDER,
 ) -> None:
     """Poll the configured Slack channel and reply in-thread to RAG queries and `!sync`."""
     token = _resolve_slack_token()
@@ -1442,31 +1476,37 @@ def _run_slack_loop(
             last_seen_ts,
         )
 
-    client = MilvusClient(milvus_uri)
+    client = _open_milvus_client(milvus_uri=milvus_uri)
     try:
         while True:
-            last_seen_ts, replied_ts, client = _poll_channel_once(
-                token=token,
-                channel_id=channel_id,
-                bot_user_id=bot_user_id,
-                bot_id=bot_id,
-                last_seen_ts=last_seen_ts,
-                replied_ts=replied_ts,
-                state_file=state_file,
-                skip_replied_threads=is_cold_start,
-                client=client,
-                milvus_uri=milvus_uri,
-                collection=collection,
-                ollama_url=ollama_url,
-                embed_model=embed_model,
-                top_k=top_k,
-                flow_file=flow_file,
-                min_score=min_score,
-                high_confidence_score=high_confidence_score,
-                embed_prefix=embed_prefix,
-                team_url=team_url,
-            )
-            is_cold_start = False
+            try:
+                last_seen_ts, replied_ts, client = _poll_channel_once(
+                    token=token,
+                    channel_id=channel_id,
+                    bot_user_id=bot_user_id,
+                    bot_id=bot_id,
+                    last_seen_ts=last_seen_ts,
+                    replied_ts=replied_ts,
+                    state_file=state_file,
+                    skip_replied_threads=is_cold_start,
+                    client=client,
+                    milvus_uri=milvus_uri,
+                    collection=collection,
+                    ollama_url=ollama_url,
+                    embed_model=embed_model,
+                    top_k=top_k,
+                    flow_file=flow_file,
+                    min_score=min_score,
+                    high_confidence_score=high_confidence_score,
+                    embed_prefix=embed_prefix,
+                    team_url=team_url,
+                    embed_provider=embed_provider,
+                )
+                is_cold_start = False
+            except requests.RequestException as exc:
+                if once:
+                    raise
+                logger.warning("Transient Slack poll error (retrying in %.1fs): %s", poll_interval, exc)
             if once:
                 break
             time.sleep(poll_interval)
@@ -1497,14 +1537,20 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Milvus collection name (default: slack_history).",
     )
     parser.add_argument(
+        "--embed-provider",
+        choices=("huggingface", "ollama"),
+        default=DEFAULT_EMBED_PROVIDER,
+        help=f"Embedding backend for query vectors (default: {DEFAULT_EMBED_PROVIDER}).",
+    )
+    parser.add_argument(
         "--ollama-url",
         default="http://localhost:11434",
-        help="Ollama base URL for query embeddings (default: http://localhost:11434).",
+        help="Ollama base URL when --embed-provider=ollama (default: http://localhost:11434).",
     )
     parser.add_argument(
         "--embed-model",
-        default="nomic-embed-text",
-        help="Ollama embedding model name (default: nomic-embed-text).",
+        default=DEFAULT_EMBED_MODEL,
+        help=f"Embedding model name/ID (default: {DEFAULT_EMBED_MODEL}).",
     )
     parser.add_argument(
         "--top-k",
@@ -1588,6 +1634,7 @@ def main() -> None:
             min_score=args.min_score,
             high_confidence_score=args.high_confidence_threshold,
             embed_prefix=args.embed_prefix,
+            embed_provider=args.embed_provider,
         )
         return
 
@@ -1606,6 +1653,7 @@ def main() -> None:
         min_score=args.min_score,
         high_confidence_score=args.high_confidence_threshold,
         embed_prefix=args.embed_prefix,
+        embed_provider=args.embed_provider,
     )
 
 

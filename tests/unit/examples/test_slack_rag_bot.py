@@ -429,3 +429,45 @@ class TestMentionOnlyTrigger:
         # Reply MUST be posted to the parent thread_ts (900.000000), not the sub-reply ts (1050.000000).
         assert post_mock.call_args.kwargs["thread_ts"] == "900.000000"
         assert "Pipelines-2026" in post_mock.call_args.kwargs["text"]
+
+
+class TestEmbeddingProvidersAndMilvusDir:
+    """Verify SentenceTransformers/Ollama query embedding dispatch and Milvus Lite directory creation."""
+
+    def test_open_milvus_client_creates_missing_parent_directory(self, tmp_path: Path) -> None:
+        db_path = tmp_path / "nested" / "milvus" / "slack_rag.db"
+        assert not db_path.parent.exists()
+
+        with patch.object(slack_rag_bot, "MilvusClient", return_value=MagicMock()) as client_cls:
+            slack_rag_bot._open_milvus_client(milvus_uri=str(db_path))
+
+        assert db_path.parent.is_dir()
+        client_cls.assert_called_once_with(str(db_path))
+
+    def test_embed_query_huggingface_and_ollama(self) -> None:
+        fake_vector = MagicMock()
+        fake_vector.tolist.return_value = [0.25, 0.5, 0.75]
+        fake_encoder = MagicMock()
+        fake_encoder.encode.return_value = fake_vector
+
+        with patch.object(slack_rag_bot, "_get_sentence_transformer", return_value=fake_encoder):
+            vec = slack_rag_bot.embed_query(
+                question="What is the Q4 release date?",
+                model="sentence-transformers/all-MiniLM-L6-v2",
+                embed_provider="huggingface",
+            )
+        assert vec == [0.25, 0.5, 0.75]
+        fake_encoder.encode.assert_called_once_with("What is the Q4 release date?", convert_to_numpy=True)
+
+        fake_resp = MagicMock()
+        fake_resp.json.return_value = {"data": [{"embedding": [0.1, 0.2]}]}
+        fake_resp.raise_for_status.return_value = None
+        with patch.object(slack_rag_bot.requests, "post", return_value=fake_resp) as post_mock:
+            vec_ollama = slack_rag_bot.embed_query(
+                question="What is the Q4 release date?",
+                ollama_url="http://localhost:11434",
+                model="nomic-embed-text",
+                embed_provider="ollama",
+            )
+        assert vec_ollama == [0.1, 0.2]
+        post_mock.assert_called_once()

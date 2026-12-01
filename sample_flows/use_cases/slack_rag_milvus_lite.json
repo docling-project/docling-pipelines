@@ -1,6 +1,6 @@
 {
   "flow_name": "slack-rag-milvus-lite",
-  "description": "Local Slack RAG pipeline using Milvus Lite: Ingest Slack channel history -> Extract -> Hybrid Chunk -> Ollama Embeddings (LiteLLM) -> Milvus Lite (.db file).",
+  "description": "Local Slack RAG pipeline using Milvus Lite: Ingest Slack channel history -> Extract -> Hybrid Chunk -> Sentence-Transformers Embeddings -> Milvus Lite (.db file).",
   "global_config": {
     "doc_column": "content",
     "data_storage_type": "local",
@@ -65,12 +65,11 @@
       "type": "embeddings",
       "name": "generate_embeddings",
       "config": {
-        "provider": "litellm",
+        "provider": "huggingface",
         "embeddings_column": "embeddings",
         "provider_config": {
-          "model_id": "openai/nomic-embed-text",
-          "api_base": "http://localhost:11434/v1",
-          "api_key": "${OLLAMA_API_KEY:-ollama}"
+          "model_id": "sentence-transformers/all-MiniLM-L6-v2",
+          "use_local": true
         }
       },
       "depends_on": [

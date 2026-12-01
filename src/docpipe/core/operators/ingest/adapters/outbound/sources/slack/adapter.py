@@ -671,6 +671,7 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             "include_private_channels": params.get("include_private_channels", False),
             "include_threads": params.get("include_threads", True),
             "include_bot_messages": params.get("include_bot_messages", False),
+            "exclude_text_patterns": list(params.get("exclude_text_patterns") or []),
             "grouping_mode": params.get("grouping_mode", "thread"),
             "oldest": resolve_env_var(params.get("oldest")) if params.get("oldest") else None,
             "latest": resolve_env_var(params.get("latest")) if params.get("latest") else None,
