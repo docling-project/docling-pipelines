@@ -128,6 +128,24 @@ def test_list_adapters_filters_by_capability():
     assert "piionly" not in hap_providers
 
 
+def test_get_adapter_classes_maps_every_registered_name_to_its_class():
+    """Without a capability, every registered provider name maps to its adapter class, in sorted order."""
+    adapter_classes = PIIAndHAPDetectionFactory.get_adapter_classes()
+    assert list(adapter_classes) == PIIAndHAPDetectionFactory.list_adapters()
+    assert adapter_classes["piionly"] is _PIIOnlyAdapter
+    assert adapter_classes["haponly"] is _HAPOnlyAdapter
+    assert adapter_classes["dual"] is _DualAdapter
+
+
+def test_get_adapter_classes_filters_by_capability():
+    """With a capability, only the adapter classes supporting it are returned."""
+    hap_classes = PIIAndHAPDetectionFactory.get_adapter_classes(capability=DetectionCapability.HAP)
+    assert list(hap_classes) == PIIAndHAPDetectionFactory.list_adapters(capability=DetectionCapability.HAP)
+    assert hap_classes["haponly"] is _HAPOnlyAdapter
+    assert hap_classes["dual"] is _DualAdapter
+    assert "piionly" not in hap_classes
+
+
 def test_builtin_adapter_capabilities():
     assert PIIAndHAPDetectionFactory.supports("watsonx", capability=DetectionCapability.PII)
     assert PIIAndHAPDetectionFactory.supports("watsonx", capability=DetectionCapability.HAP)

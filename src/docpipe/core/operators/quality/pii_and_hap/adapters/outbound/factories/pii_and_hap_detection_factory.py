@@ -21,8 +21,8 @@ from docpipe.utils.infrastructure.logging import get_logger
 logger = get_logger(__name__)
 
 _CAPABILITY_PORTS: dict[DetectionCapability, type[DetectionAdapterPort]] = {
-    DetectionCapability.PII: PIIDetectionPort,
-    DetectionCapability.HAP: HAPDetectionPort,
+    DetectionCapability.PII: PIIDetectionPort,  # type: ignore[type-abstract]
+    DetectionCapability.HAP: HAPDetectionPort,  # type: ignore[type-abstract]
 }
 _CAPABILITY_FLAGS: dict[DetectionCapability, str] = {
     DetectionCapability.PII: "SUPPORTS_PII",
@@ -121,6 +121,17 @@ class PIIAndHAPDetectionFactory:
         return sorted(name for name in cls._registry if cls.supports(name, capability=capability))
 
     @classmethod
+    def get_adapter_classes(
+        cls, *, capability: DetectionCapability | None = None
+    ) -> dict[str, type[DetectionAdapterPort]]:
+        """Return registered adapter classes keyed by provider name, sorted by name.
+
+        Args:
+            capability: When given, only adapters supporting it are included.
+        """
+        return {name: cls._registry[name] for name in cls.list_adapters(capability=capability)}
+
+    @classmethod
     def validate_selection(cls, *, capability: DetectionCapability, selection: ProviderSelection) -> list[str]:
         """Check that ``selection`` names a registered provider supporting ``capability``.
 
@@ -137,16 +148,20 @@ class PIIAndHAPDetectionFactory:
         if adapter_class is None:
             available = ", ".join(cls.list_adapters())
             return [
-                f"Unknown PII/HAP detection provider: '{selection.provider}' "
-                f"(set via '{selection.provider_key}'). Registered providers: {available}"
+                (
+                    f"Unknown PII/HAP detection provider: '{selection.provider}' "
+                    f"(set via '{selection.provider_key}'). Registered providers: {available}"
+                )
             ]
         if capability.value not in adapter_class.get_capabilities():
             capable = ", ".join(cls.list_adapters(capability=capability)) or "none"
             return [
-                f"Provider '{selection.provider}' (set via '{selection.provider_key}') does not support "
-                f"{capability.value.upper()} detection. Providers supporting {capability.value.upper()}: {capable}. "
-                f"Set '{capability.value}_provider' to one of them, or remove '{capability.value.upper()}' "
-                "from expected_redactions."
+                (
+                    f"Provider '{selection.provider}' (set via '{selection.provider_key}') does not support "
+                    f"{capability.value.upper()} detection. Providers supporting {capability.value.upper()}: {capable}. "
+                    f"Set '{capability.value}_provider' to one of them, or remove '{capability.value.upper()}' "
+                    "from expected_redactions."
+                )
             ]
         return []
 
