@@ -28,15 +28,37 @@ RUN pip install --no-cache-dir uv
 
 # Cache dependencies separately from backend source changes.
 COPY pyproject.toml uv.lock ./
-# Default to GPU; use --build-arg COMPUTE_BACKEND=cpu for CPU-only wheels.
-ARG COMPUTE_BACKEND=gpu
-RUN uv export --locked --no-dev --extra "$COMPUTE_BACKEND" \
-        --no-emit-project --format pylock.toml --output-file pylock.toml && \
-    uv venv --python /usr/bin/python3.12 /opt/docpipe-venv && \
-    uv pip install --python /opt/docpipe-venv/bin/python \
-        --no-cache --require-hashes -r pylock.toml
+COPY slim/pyproject.toml slim/uv.lock ./slim/
+ARG BUILD_PROFILE=cpu
+# Select CPU-only wheels or locked GPU dependencies without changing the lockfile.
+# Slim installs the default dependencies from its own lockfile.
+RUN uv venv --python /usr/bin/python3.12 /opt/docpipe-venv && \
+    case "$BUILD_PROFILE" in \
+        gpu) \
+            uv export --locked --no-dev --no-emit-project \
+                --format pylock.toml --output-file pylock.toml && \
+            uv pip install --python /opt/docpipe-venv/bin/python \
+                --no-cache --require-hashes -r pylock.toml ;; \
+        cpu) \
+            uv export --locked --no-dev --no-emit-project \
+                --prune torch --prune torchvision \
+                --format pylock.toml --output-file pylock.toml && \
+            uv pip install --python /opt/docpipe-venv/bin/python \
+                --no-cache --require-hashes -r pylock.toml && \
+            uv export --locked --no-dev --no-emit-project --no-hashes \
+                --only-emit-package torch --only-emit-package torchvision \
+                --format requirements.txt --output-file requirements-cpu.txt && \
+            uv pip install --python /opt/docpipe-venv/bin/python \
+                --no-cache --torch-backend=cpu -r requirements-cpu.txt ;; \
+        slim) \
+            uv export --project slim --locked --no-dev --no-emit-project \
+                --format pylock.toml --output-file pylock.toml && \
+            uv pip install --python /opt/docpipe-venv/bin/python \
+                --no-cache --require-hashes -r pylock.toml ;; \
+        *) echo "BUILD_PROFILE must be cpu, gpu, or slim" >&2; exit 1 ;; \
+    esac
 
-# Run the API and serve the built UI as a non-root user.
+# Run the API and serve the UI as a non-root user.
 FROM registry.access.redhat.com/ubi9/python-312-minimal
 
 USER root
@@ -67,7 +89,6 @@ USER docpipe
 ENV PYTHONPATH=/opt/app-root/src
 ENV VIRTUAL_ENV=/opt/docpipe-venv
 ENV PATH=/opt/docpipe-venv/bin:$PATH
-ENV DOCPIPE_DATA_PATH=/data
 
 EXPOSE 8080
 CMD ["python", "-m", "uvicorn", "docpipe.api.main:app", "--host", "0.0.0.0", "--port", "8080"]

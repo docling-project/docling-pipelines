@@ -1,4 +1,6 @@
 export { TagInput } from './TagInput';
+export { ListInput } from './ListInput';
+export { JsonTextArea } from './JsonTextArea';
 export { ErrorBoundary } from './ErrorBoundary';
 export { Loading } from './Loading';
 export { Breadcrumb } from './Breadcrumb';
@@ -20,3 +22,4 @@ export type { FlowPanelData } from './FlowInfoPanel';
 export { RequiredParamTooltip } from './RequiredParamTooltip/RequiredParamTooltip';
 export { VaultInput } from './VaultInput';
 export type { VaultInputProps } from './VaultInput';
+export { PermissionTooltip, PermissionButtonElement } from './PermissionTooltip';

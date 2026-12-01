@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for IncrementalUpdateService."""
 
 import pyarrow as pa
@@ -152,6 +155,17 @@ class TestIncrementalUpdateService:
             "doc-3": {"modified_time": 3, "job_run_id": "run-1"},
         }
 
+    def test_mark_soft_deleted_docs_keeps_existing_soft_deleted(self, *, service):
+        """Previously soft-deleted docs stay until purged so vector cleanup can still resolve them."""
+        table = _build_table(ids=["doc-1", "doc-2", "doc-3"], names=["a", "b", "c"], modified_times=[1, 2, 3])
+        service.save_metadata_for_incremental_update(job_id="job-1", job_run_id="run-1", tables=[table])
+        service.mark_soft_deleted_docs(job_id="job-1", doc_ids=["doc-1", "doc-3"])
+        assert service.get_soft_deleted_doc_ids(job_id="job-1") == {"doc-2"}
+
+        service.mark_soft_deleted_docs(job_id="job-1", doc_ids=["doc-1"])
+
+        assert service.get_soft_deleted_doc_ids(job_id="job-1") == {"doc-2", "doc-3"}
+
     def test_process_ingested_docs_with_force_ingest(self, *, service):
         """Test process_ingested_docs with force_ingest clears metadata."""
         table = _build_table(ids=["doc-1"], names=["a"], modified_times=[1])
@@ -235,7 +249,7 @@ class TestIncrementalUpdateService:
         """Test exception handling in mark_soft_deleted_docs."""
         from unittest.mock import patch
 
-        with patch.object(service.store, "get_soft_deleted_doc_ids", side_effect=Exception("Mark failure")):
+        with patch.object(service.store, "mark_missing_docs_as_deleted", side_effect=Exception("Mark failure")):
             with pytest.raises(FlowExecutionFailedException, match="Mark failure"):
                 service.mark_soft_deleted_docs(job_id="job-1", doc_ids=["doc-1"])
 
@@ -266,6 +280,141 @@ class TestIncrementalUpdateService:
         assert result == {
             "doc-1": {"modified_time": 1, "job_run_id": "run-1"},
             "doc-2": {"modified_time": 2, "job_run_id": "run-1"},
+        }
+
+    def test_unmark_soft_deleted_docs_service(self, *, service):
+        """Test unmarking soft-deleted docs through service."""
+        table = _build_table(ids=["doc-1", "doc-2"], names=["a", "b"], modified_times=[1, 2])
+        service.save_metadata_for_incremental_update(job_id="job-1", job_run_id="run-1", tables=[table])
+        service.mark_soft_deleted_docs(job_id="job-1", doc_ids=["doc-1"])
+        assert service.get_soft_deleted_doc_ids(job_id="job-1") == {"doc-2"}
+
+        service.unmark_soft_deleted_docs(job_id="job-1", doc_ids=["doc-2"])
+        assert service.get_soft_deleted_doc_ids(job_id="job-1") == set()
+
+    def test_purge_soft_deleted_docs_service(self, *, service):
+        """Test purging soft-deleted docs through service."""
+        table = _build_table(ids=["doc-1", "doc-2"], names=["a", "b"], modified_times=[1, 2])
+        service.save_metadata_for_incremental_update(job_id="job-1", job_run_id="run-1", tables=[table])
+        service.mark_soft_deleted_docs(job_id="job-1", doc_ids=["doc-1"])
+        assert service.get_soft_deleted_doc_ids(job_id="job-1") == {"doc-2"}
+
+        service.purge_soft_deleted_docs(job_id="job-1")
+        assert service.get_soft_deleted_doc_ids(job_id="job-1") == set()
+        assert "doc-1" in service.get_all_processed_docs(job_id="job-1")
+        assert "doc-2" not in service.get_all_processed_docs(job_id="job-1")
+
+    def test_unmark_soft_deleted_docs_exception(self, *, service):
+        """Test exception handling in unmark_soft_deleted_docs."""
+        from unittest.mock import patch
+
+        with patch.object(service.store, "unmark_soft_deleted_docs", side_effect=Exception("Unmark failure")):
+            with pytest.raises(FlowExecutionFailedException, match="Unmark failure"):
+                service.unmark_soft_deleted_docs(job_id="job-1")
+
+    def test_purge_soft_deleted_docs_exception(self, *, service):
+        """Test exception handling in purge_soft_deleted_docs."""
+        from unittest.mock import patch
+
+        with patch.object(service.store, "purge_soft_deleted_docs", side_effect=Exception("Purge failure")):
+            with pytest.raises(FlowExecutionFailedException, match="Purge failure"):
+                service.purge_soft_deleted_docs(job_id="job-1")
+
+
+class TestSaveMetadataWithFailedAndNonRecoverableDocs:
+    """Verify how save_metadata_for_incremental_update treats failed and non-recoverable documents."""
+
+    def test_all_docs_failed_recoverably_leaves_existing_metadata_untouched(self, *, service):
+        """When every document of the run failed recoverably, nothing is written and earlier records survive."""
+        previous = _build_table(ids=["doc-1"], names=["a"], modified_times=[1])
+        service.save_metadata_for_incremental_update(job_id="job-1", job_run_id="run-1", tables=[previous])
+        current = _build_table(ids=["doc-1", "doc-2"], names=["a", "b"], modified_times=[10, 20])
+
+        service.save_metadata_for_incremental_update(
+            job_id="job-1", job_run_id="run-2", tables=[current], failed_doc_ids=["doc-1", "doc-2"]
+        )
+
+        assert service.get_all_processed_docs(job_id="job-1") == {
+            "doc-1": {"modified_time": 1, "job_run_id": "run-1"},
+        }
+
+    def test_non_recoverable_docs_are_saved_alongside_successful_docs(self, *, service):
+        """Non-recoverable docs are persisted even though they failed; recoverable failures are dropped."""
+        successful = _build_table(ids=["doc-1", "doc-3"], names=["a", "c"], modified_times=[1, 3])
+        non_recoverable = pa.Table.from_pydict(
+            {
+                OperatorConstants.Misc.ID: ["doc-2"],
+                OperatorConstants.Misc.NAME: ["b"],
+                OperatorConstants.Metadata.MODIFIED_TIME: [2],
+                "error": ["PDFium: Incorrect password error"],
+            }
+        )
+
+        service.save_metadata_for_incremental_update(
+            job_id="job-1",
+            job_run_id="run-1",
+            tables=[successful],
+            failed_doc_ids=["doc-2", "doc-3"],
+            non_recoverable_docs_table=non_recoverable,
+        )
+
+        assert service.get_all_processed_docs(job_id="job-1") == {
+            "doc-1": {"modified_time": 1, "job_run_id": "run-1"},
+            "doc-2": {"modified_time": 2, "job_run_id": "run-1"},
+        }
+
+    def test_successful_doc_takes_precedence_over_non_recoverable_duplicate(self, *, service):
+        """If a doc id appears in both inputs, the successful row's modified_time is stored."""
+        successful = _build_table(ids=["doc-1"], names=["a"], modified_times=[100])
+        non_recoverable = _build_table(ids=["doc-1", "doc-2"], names=["a", "b"], modified_times=[1, 2])
+
+        service.save_metadata_for_incremental_update(
+            job_id="job-1", job_run_id="run-1", tables=[successful], non_recoverable_docs_table=non_recoverable
+        )
+
+        assert service.get_all_processed_docs(job_id="job-1") == {
+            "doc-1": {"modified_time": 100, "job_run_id": "run-1"},
+            "doc-2": {"modified_time": 2, "job_run_id": "run-1"},
+        }
+
+    @pytest.mark.parametrize(
+        "tables",
+        [
+            pytest.param([], id="no-tables"),
+            pytest.param([_build_table(ids=[], names=[], modified_times=[])], id="only-empty-tables"),
+        ],
+    )
+    def test_non_recoverable_docs_are_saved_when_run_has_no_successful_docs(self, *, service, tables):
+        """A run without successful docs still records its non-recoverable docs as processed."""
+        non_recoverable = _build_table(ids=["doc-9"], names=["broken.pdf"], modified_times=[9])
+
+        service.save_metadata_for_incremental_update(
+            job_id="job-1",
+            job_run_id="run-1",
+            tables=tables,
+            failed_doc_ids=["doc-9"],
+            non_recoverable_docs_table=non_recoverable,
+        )
+
+        assert service.get_all_processed_docs(job_id="job-1") == {
+            "doc-9": {"modified_time": 9, "job_run_id": "run-1"},
+        }
+
+    def test_empty_non_recoverable_table_does_not_protect_failed_docs(self, *, service):
+        """An empty non-recoverable table is ignored, so every failed doc is treated as recoverable."""
+        successful = _build_table(ids=["doc-1", "doc-2"], names=["a", "b"], modified_times=[1, 2])
+        empty_non_recoverable = _build_table(ids=[], names=[], modified_times=[])
+
+        service.save_metadata_for_incremental_update(
+            job_id="job-1",
+            job_run_id="run-1",
+            tables=[successful],
+            failed_doc_ids=["doc-2"],
+            non_recoverable_docs_table=empty_non_recoverable,
+        )
+
+        assert service.get_all_processed_docs(job_id="job-1") == {
+            "doc-1": {"modified_time": 1, "job_run_id": "run-1"},
         }
 
 
