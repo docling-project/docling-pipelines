@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -378,6 +388,8 @@
 </tbody>
 </table></div>
 <p><strong>File filtering</strong> is also controlled by the top-level <code>include_filter</code> / <code>exclude_filter</code> operator parameters (comma-separated extension list, e.g. <code>"pdf,docx,txt"</code>).</p>
+<p><strong>Archive expansion:</strong> The filesystem provider expands top-level <code>.zip</code>, <code>.tar</code>, <code>.tar.gz</code>, <code>.tgz</code>, and <code>.gz</code> files. Each regular archive entry is emitted as an independent row with a synthetic <code>zip://...#entry</code> source and the metadata fields <code>archive_depth=1</code>, <code>source_archive</code>, and <code>archive_entry</code>. Archive paths and member names are URL-encoded in that URI. Entry bytes are read lazily in memory when a downstream operator requests them; no temporary files are written.</p>
+<p>Archive expansion is limited permanently to depth 1. An archive stored inside another archive is emitted as an opaque row and is never opened recursively. Regular filesystem rows carry <code>archive_depth=0</code>. Add the archive extension to <code>include_filter</code> when using an explicit filter (for example, <code>"zip,pdf,txt"</code>).</p>
 <h3 id="2-amazon-s3-and-s3-compatible-storage">2. Amazon S3 and S3-Compatible Storage</h3>
 <p>Ingest documents from Amazon S3 buckets and S3-compatible storage services (IBM Cloud Object Storage, MinIO, etc.).</p>
 <p><strong>Configuration (AWS S3):</strong></p>
@@ -791,14 +803,14 @@ for i in range(result_table.num_rows):
 <h3 id="extension-based-filtering">Extension-Based Filtering</h3>
 <p>The operator validates and filters files by extension using centralized constants from <a href="../../../src/docpipe/core/constants/operator_constants.py"><code>OperatorConstants.FileExtensions</code></a>:</p>
 <p><strong>Supported Extensions:</strong><br />
-- <strong>Documents</strong>: PDF, DOCX, PPTX, XLSX<br />
-- <strong>Text</strong>: Markdown, Plain Text, HTML<br />
+- <strong>Documents</strong>: PDF, DOCX, PPTX, XLSX, CSV, EPUB, EML, MSG; Office variants PPTM, XLSM, XLTX, XLTM<br />
+- <strong>Text</strong>: MD, TXT, HTML, HTM, XHTML, MHTML, MHT, MARKDOWN, TEXT, QMD, RMD, TEX, LATEX, ADOC, ASCIIDOC, ASC, VTT<br />
 - <strong>Images</strong>: PNG, JPEG, JPG, TIFF, TIF, BMP, WebP, GIF, JFIF<br />
 - <strong>Audio</strong> (with ASR): WAV, MP3, M4A, AAC, OGG, FLAC<br />
-- <strong>Video</strong> (with ASR): MP4, AVI, MOV</p>
+- <strong>Video</strong>: MP4, AVI, MOV, MKV, WebM (conversion requires video dependencies and ffmpeg)</p>
 <p><strong>Filter Parameters:</strong><br />
 - <strong>include_filter</strong>: Comma-separated list of extensions to include (e.g., "pdf,txt,docx")<br />
-  - If not specified, defaults to all supported extensions<br />
+  - If not specified, defaults to all supported extensions. This includes the added document formats and widens default ingestion; specify an explicit filter to retain a narrower set.<br />
   - Must be a subset of supported extensions (validation enforced)<br />
 - <strong>exclude_filter</strong>: Comma-separated list of extensions to exclude (e.g., "tmp,log")<br />
   - Must be a subset of supported extensions (validation enforced)</p>
@@ -910,6 +922,22 @@ tables, metadata = ingest_node.transform(input_table)
 # storage_node = StorageOperator(storage_config)
 # storage_node.transform(embedded_tables[0])
 </code></pre>
+<h2 id="credentials-from-vault">Credentials from Vault</h2>
+<p>The S3, IBM COS, Google Drive, OneDrive, SharePoint, Box and Dropbox providers accept a <code>vault://</code> reference as the<br />
+whole value of a credential field in <code>provider_config</code>. The <code>filesystem</code> and <code>web</code> providers declare no such field.</p>
+<pre><code class="language-json">{
+  &quot;provider&quot;: &quot;s3&quot;,
+  &quot;provider_config&quot;: {
+    &quot;access_key&quot;: &quot;vault://hashicorp/docpipe/s3#access_key&quot;,
+    &quot;secret_key&quot;: &quot;vault://hashicorp/docpipe/s3#secret_key&quot;,  # pragma: allowlist secret
+    &quot;region&quot;: &quot;us-east-1&quot;
+  }
+}
+</code></pre>
+<p>The platform resolves the reference when it builds this node, and only if the path matches <code>secrets.vault.allowed_paths</code>.<br />
+The extract step resolves the ingest node's own references again when it fetches content. The adapters do not copy<br />
+credentials into document metadata. See <a href="../../guides/SECRETS_GUIDE.html#declared-secret-fields">Declared secret fields</a><br />
+for the field list and the <a href="../../../sample_flows/use_cases/s3_ingest_vault.json">sample flow</a>.</p>
 <h2 id="security-best-practices">Security Best Practices</h2>
 <ol>
 <li><strong>Credential Management:</strong></li>
@@ -1224,6 +1252,7 @@ pip install box-sdk-gen==1.17.0 langchain-community==0.4.1
       <a href="#error-handling">Error Handling</a>
       <a href="#performance-considerations">Performance Considerations</a>
       <a href="#integration-with-downstream-operators">Integration with Downstream Operators</a>
+      <a href="#credentials-from-vault">Credentials from Vault</a>
       <a href="#security-best-practices">Security Best Practices</a>
       <a href="#troubleshooting">Troubleshooting</a>
       <a href="#dependencies">Dependencies</a>

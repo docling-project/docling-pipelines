@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -292,15 +302,21 @@
         <span class="cur">EdedupOperator</span>
       </nav>
       <h1>EdedupOperator</h1>
-<p>Removes exact duplicate documents from a dataset by comparing document hash IDs. Short name: <code>ededup</code> · Category: Quality</p>
+<p>Removes repeated normalized content. Short name: <code>ededup</code>; category: Quality.</p>
 <h2 id="overview">Overview</h2>
-<p>The EdedupOperator (exact deduplication) identifies and removes documents that share the same <code>doc_id_hash</code> value, keeping only the first occurrence. Use it after <code>ExtractOperator</code> or <code>ChunkerOperator</code> to eliminate identical documents before embedding or storing.</p>
+<p>Use this operator after extraction to remove repeated content before downstream processing.<br />
+Each batch reduces its input to one candidate per content hash. A shared registry then admits only one candidate<br />
+per job, flow node, run, and hash, even when different batches execute in separate processes.</p>
+<p>A sequential flow has one ededup node. When extraction is followed by branching, each branch's ededup node<br />
+admits content independently. Workers executing the same node must use its stable flow node ID.<br />
+Merging branch outputs does not automatically remove duplicates between branches. Later runs can process the same content again.</p>
 <h2 id="key-features">Key Features</h2>
 <ul>
-<li>Exact deduplication based on SHA-256 document hash (<code>doc_id_hash</code> column)</li>
-<li>Keeps the first occurrence of any duplicated document</li>
-<li>Tracks and reports the number of duplicates removed in operator metadata</li>
-<li>Works on any dataset size with minimal memory overhead</li>
+<li>Atomic bulk PostgreSQL admission across pods, with no per-document search requests.</li>
+<li>Filesystem support for instances and processes sharing a local storage directory.</li>
+<li>Input order and schema preservation, with row-level skipped-document reporting.</li>
+<li>Independent state for overlapping runs and separate ededup nodes.</li>
+<li>Existing content normalization preserved; case, spaces, newlines and ASCII punctuation are ignored.</li>
 </ul>
 <h2 id="operator-configuration">Operator Configuration</h2>
 <pre><code class="language-json">{
@@ -310,72 +326,83 @@
   &quot;config&quot;: {}
 }
 </code></pre>
-<p>No configuration parameters are required. The operator uses the <code>doc_id_hash</code> column produced automatically by <code>ExtractOperator</code> and <code>ChunkerOperator</code>.</p>
+<p>The operator resolves its store through its dedicated ededup factory. It does not initialize incremental source tracking.<br />
+Configure all worker pods with the same PostgreSQL database and schema.</p>
 <h2 id="parameters">Parameters</h2>
-<p>This operator has no configuration parameters. It always deduplicates on the <code>doc_id_hash</code> column.</p>
-<div class="table-scroll"><table>
-<thead>
-<tr>
-<th>Parameter</th>
-<th>Type</th>
-<th>Required</th>
-<th>Default</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>—</td>
-<td>—</td>
-<td>—</td>
-<td>—</td>
-<td>No parameters.</td>
-</tr>
-</tbody>
-</table></div>
+<p>See the <a href="../../reference/OPERATORS.html#ededupoperator">operator parameter reference</a> for supported columns and context rules.</p>
 <h2 id="output-columns">Output Columns</h2>
-<p>This operator removes rows but adds no new columns. The output table has the same schema as the input.</p>
+<p>The operator filters rows without adding or modifying columns. Skipped rows retain source IDs, names and paths in metadata.</p>
 <h2 id="examples">Examples</h2>
-<h3 id="example-1-deduplicate-after-extraction">Example 1: Deduplicate after extraction</h3>
-<pre><code class="language-json">{
-  &quot;name&quot;: &quot;deduplicate&quot;,
-  &quot;type&quot;: &quot;ededup&quot;,
-  &quot;depends_on&quot;: [&quot;extract_documents&quot;],
-  &quot;config&quot;: {}
-}
+<h3 id="postgresql-configuration">PostgreSQL configuration</h3>
+<p>Set this section in <code>docling-pipelines-config.yaml</code> (or the file selected by <code>DOCPIPE_CONFIG_PATH</code>):</p>
+<pre><code class="language-yaml">ededup:
+  storage:
+    type: postgresql
+    config:
+      postgres:
+        schema: ededup_registry
 </code></pre>
-<h3 id="example-2-full-deduplication-pipeline">Example 2: Full deduplication pipeline</h3>
-<pre><code class="language-json">{
-  &quot;flow_name&quot;: &quot;Deduplication Pipeline&quot;,
-  &quot;flow&quot;: [
-    {
-      &quot;name&quot;: &quot;ingest&quot;,
-      &quot;type&quot;: &quot;ingest_source&quot;,
-      &quot;config&quot;: { &quot;provider&quot;: &quot;filesystem&quot;, &quot;connection_params&quot;: {&quot;paths&quot;: [&quot;./sample_documents&quot;]} }
-    },
-    {
-      &quot;name&quot;: &quot;extract&quot;,
-      &quot;type&quot;: &quot;extract_operator&quot;,
-      &quot;depends_on&quot;: [&quot;ingest&quot;],
-      &quot;config&quot;: {
-        &quot;text_extraction&quot;: { &quot;provider&quot;: &quot;docling_library&quot; },
-        &quot;entity_extraction&quot;: { &quot;provider&quot;: &quot;none&quot; }
-      }
-    },
-    {
-      &quot;name&quot;: &quot;deduplicate&quot;,
-      &quot;type&quot;: &quot;ededup&quot;,
-      &quot;depends_on&quot;: [&quot;extract&quot;],
-      &quot;config&quot;: {}
-    }
-  ]
-}
-</code></pre>
+<p>Supply connection settings using <code>DOCPIPE_POSTGRES_HOST</code>, <code>DOCPIPE_POSTGRES_PORT</code>, <code>DOCPIPE_POSTGRES_DB</code>,<br />
+<code>DOCPIPE_POSTGRES_USER</code>, and <code>DOCPIPE_POSTGRES_PASSWORD</code>. The database role needs permission to create the schema/tables.<br />
+The store creates <code>hashes</code> with a composite primary key. Candidates are inserted in bounded bulk statements<br />
+within one transaction, and only newly inserted hashes pass through after commit. A failure rolls back all chunks.<br />
+Existing node-scoped records remain valid when the store is reopened.</p>
+<h3 id="independent-storage-configuration">Independent storage configuration</h3>
+<p>Storage selection uses <code>ededup.storage</code>, then <code>global_storage</code>, then the filesystem default. Shared PostgreSQL<br />
+connection environment variables remain supported. Incremental service-specific settings and<br />
+<code>DOCPIPE_INCREMENTAL_BASE_DIR</code> do not configure ededup. The PostgreSQL adapter creates only its admission table.</p>
+<p>If a previous setup used <code>incremental_metadata.storage</code> for ededup, copy its backend and connection/schema settings into<br />
+<code>ededup.storage</code>. For filesystem storage, set <code>ededup.storage.config.base_dir</code> to the previous registry's base directory.<br />
+The default PostgreSQL location is <code>ededup_registry.hashes</code>. Filesystem registries use<br />
+<code>&lt;base_dir&gt;/ededup_registry/hashes_&lt;scope_hash&gt;.parquet</code>, with matching <code>hashes_&lt;scope_hash&gt;.lock</code> files.<br />
+The scope hash is SHA-256 of the JSON-encoded <code>[job_id, node_id, job_run_id]</code>.<br />
+Existing data under the previous <code>dedup_registry</code> namespace and legacy <code>ededup_hashes</code> tables/folders are not automatically migrated or read. To keep using PostgreSQL data from the previous default, set the schema to <code>dedup_registry</code>. For filesystem storage, move the previous registry directory into the new <code>ededup_registry</code> directory under the same base directory.</p>
+<h3 id="filesystem-and-standalone-use">Filesystem and standalone use</h3>
+<p>The default ededup backend is filesystem. All workers must share the same storage directory for shared<br />
+admission; separate pod-local directories do not coordinate. File locking and atomic replacement preserve independent<br />
+job, node, and run records. Without job/run context, standalone operator instances keep only their own in-memory history.</p>
+<h3 id="rename-and-later-runs">Rename and later runs</h3>
+<p>If <code>test.txt</code> becomes <code>test2.txt</code> with unchanged content, a new run can admit it independently in each branch and record<br />
+the new document ID. In the same run and node, an already admitted hash is skipped without replacing its original ID.<br />
+A different branch's node can still accept that hash if it has not seen it. These rules apply to documents reaching deduplication.<br />
+By default a newly admitted document is processed normally.<br />
+This operator does not detect renames, update downstream filenames, or reuse existing chunks and embeddings.</p>
+<p>See the <a href="../../../sample_flows/advanced/quality_branching_merge_pipeline.json">branching pipeline sample</a>.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
-<p><strong><code>KeyError: doc_id_hash</code></strong> — the <code>doc_id_hash</code> column is not present. Ensure <code>ExtractOperator</code> or <code>ChunkerOperator</code> runs before <code>ededup</code>; both operators generate this column automatically.</p>
-<p><strong>Deduplication removes too many documents</strong> — check that documents are genuinely identical and not just similar. This operator uses exact hash matching; fuzzy or semantic deduplication is not supported.</p>
-<h2 id="sample-flow">Sample Flow</h2>
-<p>See <a href="../../../sample_flows/advanced/quality_branching_merge_pipeline.json"><code>sample_flows/advanced/quality_branching_merge_pipeline.json</code></a> for a complete pipeline example that includes deduplication.</p>
+<ul>
+<li>Missing content or document hash/ID column: check upstream extraction and the configured column names.</li>
+<li>PostgreSQL unavailable: registration fails the operator; it does not silently accept or discard documents.</li>
+<li>Unexpected near-identical matches: normalization intentionally ignores case, spaces, newlines and ASCII punctuation.</li>
+<li>Failed batch after admission: its hashes remain registered for that node and run. A same-node retry skips them; a new run can admit them again. This is not a successful-output guarantee.</li>
+<li>Growing registry: records are retained across runs and source deletion. Apply retention only to runs whose workers<br />
+  have stopped; deleting an active run's records can allow duplicates.</li>
+<li>Registry cleanup: delete records only for completed runs after their workers have stopped. For PostgreSQL, inspect and<br />
+  remove one scope with its complete job, node, and run key:</li>
+</ul>
+<p>```sql<br />
+  SELECT count(*)<br />
+  FROM ededup_registry.hashes<br />
+  WHERE job_id = 'JOB_ID' AND node_id = 'NODE_ID' AND job_run_id = 'JOB_RUN_ID';</p>
+<p>DELETE FROM ededup_registry.hashes<br />
+  WHERE job_id = 'JOB_ID' AND node_id = 'NODE_ID' AND job_run_id = 'JOB_RUN_ID';<br />
+  ```</p>
+<p>Replace the schema if configured differently. For filesystem storage, the same scope is stored in one file named from<br />
+<code>sha256(json.dumps([job_id, node_id, job_run_id]).encode()).hexdigest()</code>. After workers stop, compute the filename and<br />
+  remove that <code>.parquet</code> file and its matching <code>.lock</code> file from <code>&lt;base_dir&gt;/ededup_registry/</code>:</p>
+<p>```python<br />
+  import hashlib<br />
+  import json<br />
+  from pathlib import Path</p>
+<p>job_id, node_id, job_run_id = "JOB_ID", "NODE_ID", "JOB_RUN_ID"<br />
+  base_dir = Path("./data")  # Use ededup.storage.config.base_dir if configured.<br />
+  scope = hashlib.sha256(json.dumps([job_id, node_id, job_run_id]).encode()).hexdigest()<br />
+  registry = base_dir / "ededup_registry"<br />
+  (registry / f"hashes_{scope}.parquet").unlink(missing_ok=True)<br />
+  (registry / f"hashes_{scope}.lock").unlink(missing_ok=True)<br />
+  ```</p>
+<p>Verify the job, node, run, schema, and base directory before deleting. Removing a scope permits its content to be<br />
+  admitted again if that same run is retried.<br />
+- Custom ededup backends: implement <code>EdedupStore</code> and register the adapter with <code>EdedupStoreFactory.register</code>.</p>
     </main>
 
     <aside class="toc" aria-label="On this page">
@@ -387,7 +414,6 @@
       <a href="#output-columns">Output Columns</a>
       <a href="#examples">Examples</a>
       <a href="#troubleshooting">Troubleshooting</a>
-      <a href="#sample-flow">Sample Flow</a>
     </aside>
 
   </div>

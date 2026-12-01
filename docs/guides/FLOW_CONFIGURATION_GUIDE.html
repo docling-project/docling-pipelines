@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -534,7 +544,7 @@ result = manager.execute()
 </code></pre>
 <p>This approach uses LiteLLM to access Ollama models for flexible, LLM-powered entity extraction. This is useful when you need to extract specific fields from structured documents like invoices, forms, or receipts.</p>
 <h4>GPU-Accelerated Text Extraction</h4>
-<p>For hardware-accelerated PDF and image extraction using a local GPU. The adapter builds one <code>DocumentConverter</code> at initialization and reuses it for every document — GPU model weights are loaded once per flow execution.</p>
+<p>For hardware-accelerated PDF and image extraction using a local GPU. The GPU <code>DocumentConverter</code> is taken from a process-wide converter pool and reused for every document and micro-batch, so GPU model weights are loaded once per configuration rather than once per batch.</p>
 <blockquote>
 <p>Requires <code>max_workers: 1</code> and <code>use_processes: false</code>. Cannot be combined with <code>vlm_pipeline</code>.</p>
 </blockquote>
@@ -612,7 +622,6 @@ result = manager.execute()
     &quot;provider&quot;: &quot;opensearch&quot;,
     &quot;doc_id_column&quot;: &quot;doc_id_hash&quot;,
     &quot;embeddings_column&quot;: &quot;embeddings&quot;,
-    &quot;create_index&quot;: true,
     &quot;vector_dimension&quot;: 384,
     &quot;provider_config&quot;: {
       &quot;index_name&quot;: &quot;documents&quot;,
@@ -687,7 +696,6 @@ result = manager.execute()
 <li><strong>username/password</strong>: Authentication credentials</li>
 <li><strong>use_ssl</strong>: Enable SSL (default: true)</li>
 <li><strong>verify_certs</strong>: Verify SSL certificates (default: true)</li>
-<li><strong>create_index</strong>: Auto-create index if missing (default: true)</li>
 <li><strong>vector_dimension</strong>: Embedding dimension (default: 384, auto-detected from data)</li>
 <li><strong>Must match the embedding model's output dimension</strong></li>
 <li>Common dimensions: <code>nomic-embed-text</code>: 768, <code>llama3.2</code>: 4096, <code>granite-embedding</code>: 384</li>
@@ -735,7 +743,6 @@ result = manager.execute()
     &quot;provider&quot;: &quot;opensearch&quot;,
     &quot;doc_id_column&quot;: &quot;doc_id_hash&quot;,
     &quot;embeddings_column&quot;: &quot;embeddings&quot;,
-    &quot;create_index&quot;: true,
     &quot;vector_dimension&quot;: 384,
     &quot;provider_config&quot;: {
       &quot;index_name&quot;: &quot;document_chunks&quot;,

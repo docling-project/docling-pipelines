@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter active" href="DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -401,7 +411,7 @@ export PREFECT_API_URL=http://localhost:4200/api
 </code></pre>
 <p><strong>Critical</strong>: Without <code>PREFECT_MODE=server</code>, Docling Pipelines uses ephemeral mode and ignores work pool configuration.</p>
 <p><strong>Job stats store guidance for this setup:</strong><br />
-- <code>DOCPIPE_STORAGE_BACKEND</code>, <code>DOCPIPE_FRAMEWORK_TYPE</code>, and <code>DOCPIPE_JOB_STATS_BASE_DIR</code> can be set explicitly in work-pool env, but if they are omitted the worker inherits the submitter's effective job-management configuration resolved from env<br />
+- The worker selects its job stats backend from <code>docling-pipelines-config.yaml</code> (the submitter forwards <code>DOCPIPE_CONFIG_PATH</code> when the file exists). <code>DOCPIPE_STORAGE_BACKEND</code> and <code>DOCPIPE_FRAMEWORK_TYPE</code> are still forwarded to workers, but <code>JobManagementFactory</code> no longer reads them, so the worker must be able to read the same config file. <code>DOCPIPE_JOB_STATS_BASE_DIR</code> and the <code>DOCPIPE_POSTGRES_*</code> variables are still honoured<br />
 - <a href="../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py"><code>JsonJobStatsStore</code></a> can work for <code>work-pool-process</code> only when the submitter and worker share the same filesystem semantics<br />
 - Requirement: the submitter and worker must share the same filesystem and the same absolute path namespace for the job stats directory<br />
 - Relative filesystem <code>base_dir</code> paths depend on where the submitter and worker processes are started<br />
@@ -554,7 +564,7 @@ docling-pipelines --flow-file your-flow.json
 - <strong>Dockerfile</strong> line 43: <code>ENV PYTHONPATH=/app/src</code><br />
 - <strong>docker-compose</strong> line 67: <code>PYTHONPATH: /app/src</code></p>
 <p><strong>Job stats store guidance:</strong><br />
-- The worker job environment can explicitly define <code>DOCPIPE_STORAGE_BACKEND</code>, <code>DOCPIPE_FRAMEWORK_TYPE</code>, and backend-specific settings, but if omitted the worker inherits the submitter's effective job-management configuration<br />
+- The worker selects its backend from the config file at <code>DOCPIPE_CONFIG_PATH</code>; mount or bake that file into the worker image. <code>DOCPIPE_STORAGE_BACKEND</code> and <code>DOCPIPE_FRAMEWORK_TYPE</code> are forwarded but not read by <code>JobManagementFactory</code>. Backend-specific settings (<code>DOCPIPE_JOB_STATS_BASE_DIR</code>, <code>DOCPIPE_POSTGRES_*</code>) are still honoured<br />
 - Filesystem job stats storage is acceptable only when submitter and worker processes read/write the same filesystem path namespace<br />
 - Requirement: submitter and workers must share the same filesystem and must see the same absolute job stats path<br />
 - If using <a href="../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py"><code>JsonJobStatsStore</code></a>, <code>DOCPIPE_JOB_STATS_BASE_DIR</code> should resolve to the same absolute shared path for submitter and workers instead of relying on cwd-relative resolution<br />
@@ -1352,13 +1362,13 @@ export PREFECT_API_URL=http://localhost:4200/api
 <tr>
 <td><code>DOCPIPE_STORAGE_BACKEND</code></td>
 <td>Optional</td>
-<td>Effective job stats storage backend for worker runtime; inherited from submitter if omitted</td>
+<td>Forwarded from the submitter. Not read by <code>JobManagementFactory</code>; the backend comes from the config file at <code>DOCPIPE_CONFIG_PATH</code></td>
 <td><code>filesystem</code>, <code>postgresql</code>, <code>inmemory</code></td>
 </tr>
 <tr>
 <td><code>DOCPIPE_FRAMEWORK_TYPE</code></td>
 <td>Optional</td>
-<td>Effective job framework type for worker runtime; inherited from submitter if omitted</td>
+<td>Forwarded from the submitter. Not read by <code>JobManagementFactory</code>; the framework comes from the config file</td>
 <td><code>default</code></td>
 </tr>
 <tr>

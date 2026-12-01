@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -330,13 +340,17 @@
 <li><strong>JWT signature verification</strong> using JWKS</li>
 <li><strong>Token expiration validation</strong></li>
 <li><strong>Issuer and audience validation</strong></li>
-<li><strong>Secure token storage</strong> (in-memory, can be extended to Redis)</li>
+<li><strong>Session cookie</strong>: the callback sets an <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie; the token is never placed in a URL</li>
+<li><strong>Browser-bound login</strong>: a short-lived nonce cookie is tied to <code>state</code>, so a login cannot be completed in another browser</li>
+<li><strong>Per-process state store</strong> (in-memory; see <a href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a>)</li>
 </ul>
+<p>For roles, group mapping, redirect URIs per topology and startup validation, see the<br />
+<a href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a>.</p>
 <h2 id="installation">Installation</h2>
 <h3 id="required-dependencies">Required Dependencies</h3>
 <p>The following packages are already included in <code>requirements.txt</code>:<br />
 - <code>httpx&gt;=0.28.1</code> - HTTP client for OAuth2 requests<br />
-- <code>python-jose[cryptography]</code> - JWT token handling<br />
+- <code>pyjwt</code> - JWT token handling<br />
 - <code>pydantic-settings&gt;=2.12.0</code> - Configuration management<br />
 - <code>fastapi&gt;=0.128.8</code> - Web framework</p>
 <h2 id="configuration">Configuration</h2>
@@ -349,15 +363,15 @@
 OAUTH2_PROVIDER=google
 OAUTH2_CLIENT_ID=your-client-id.apps.googleusercontent.com
 OAUTH2_CLIENT_SECRET=your-client-secret
-OAUTH2_REDIRECT_URI=http://localhost:8000/auth/oauth2/callback
-JWT_SECRET_KEY=your-jwt-secret-key
+OAUTH2_REDIRECT_URI=http://localhost:8080/auth/oauth2/callback
+JWT_SECRET_KEY=&lt;generated-secret-of-at-least-32-characters&gt;
 </code></pre>
 <p><strong>Setup Steps:</strong><br />
 1. Go to <a href="https://console.cloud.google.com/">Google Cloud Console</a><br />
 2. Create a new project or select existing<br />
 3. Enable Google+ API<br />
 4. Create OAuth 2.0 credentials<br />
-5. Add authorized redirect URI: <code>http://localhost:8000/auth/oauth2/callback</code><br />
+5. Add authorized redirect URI: <code>http://localhost:8080/auth/oauth2/callback</code><br />
 6. Copy Client ID and Client Secret</p>
 <h3 id="3-azure-ad-setup">3. Azure AD Setup</h3>
 <pre><code class="language-env">OAUTH2_ENABLED=true
@@ -365,14 +379,14 @@ OAUTH2_PROVIDER=azure
 AZURE_TENANT_ID=your-tenant-id
 OAUTH2_CLIENT_ID=your-application-id
 OAUTH2_CLIENT_SECRET=your-client-secret
-OAUTH2_REDIRECT_URI=http://localhost:8000/auth/oauth2/callback
-JWT_SECRET_KEY=your-jwt-secret-key
+OAUTH2_REDIRECT_URI=http://localhost:8080/auth/oauth2/callback
+JWT_SECRET_KEY=&lt;generated-secret-of-at-least-32-characters&gt;
 </code></pre>
 <p><strong>Setup Steps:</strong><br />
 1. Go to <a href="https://portal.azure.com/">Azure Portal</a><br />
 2. Navigate to Azure Active Directory &gt; App registrations<br />
 3. Create new registration<br />
-4. Add redirect URI: <code>http://localhost:8000/auth/oauth2/callback</code><br />
+4. Add redirect URI: <code>http://localhost:8080/auth/oauth2/callback</code><br />
 5. Create client secret under Certificates &amp; secrets<br />
 6. Copy Application (client) ID, Directory (tenant) ID, and client secret</p>
 <h3 id="4-generic-oidc-provider">4. Generic OIDC Provider</h3>
@@ -381,10 +395,10 @@ OAUTH2_PROVIDER=generic
 OAUTH2_DISCOVERY_URL=https://your-provider.com/.well-known/openid-configuration
 OAUTH2_CLIENT_ID=your-client-id
 OAUTH2_CLIENT_SECRET=your-client-secret
-OAUTH2_REDIRECT_URI=http://localhost:8000/auth/oauth2/callback
+OAUTH2_REDIRECT_URI=http://localhost:8080/auth/oauth2/callback
 OIDC_ISSUER=https://your-provider.com
 OIDC_AUDIENCE=your-client-id
-JWT_SECRET_KEY=your-jwt-secret-key
+JWT_SECRET_KEY=&lt;generated-secret-of-at-least-32-characters&gt;
 </code></pre>
 <h2 id="api-endpoints">API Endpoints</h2>
 <h3 id="oauth2-endpoints">OAuth2 Endpoints</h3>
@@ -394,17 +408,17 @@ JWT_SECRET_KEY=your-jwt-secret-key
 <p>Redirects to OAuth2 provider's authorization page.</p>
 <p><strong>Query Parameters:</strong><br />
 - <code>provider</code> (optional): Provider name (google, azure, generic)<br />
-- <code>redirect_after</code> (optional): URL to redirect after successful login</p>
+- <code>return_to</code> (optional): relative path to open after a successful login. A path that does not start with <code>/ui</code> gets the<br />
+<code>/ui</code> prefix, and the default is <code>/ui/projects</code>. An absolute, protocol-relative or backslash value is ignored.<br />
+- <code>redirect_after</code> (optional): deprecated alias of <code>return_to</code></p>
+<p>The response also sets a short-lived <code>HttpOnly</code> nonce cookie (<code>docpipe_oauth2_nonce</code>) that the callback requires.</p>
 <h4>2. OAuth2 Callback</h4>
 <pre><code class="language-http">GET /auth/oauth2/callback?code=xxx&amp;state=xxx&amp;provider=google
 </code></pre>
-<p>Handles OAuth2 callback and exchanges code for token.</p>
-<p><strong>Response:</strong></p>
-<pre><code class="language-json">{
-  &quot;access_token&quot;: &quot;ey...&quot;,
-  &quot;token_type&quot;: &quot;bearer&quot;
-}
-</code></pre>
+<p>Handles the OAuth2 callback, exchanges the code for a token and signs the user in.</p>
+<p><strong>Response:</strong> a <code>302</code> redirect to the validated <code>return_to</code> path (default <code>/ui/projects</code>) with a <code>Set-Cookie</code> header for the<br />
+session cookie (<code>docpipe_access_token</code>). The token is no longer returned in the URL fragment (<code>#access_token=</code>) or in the<br />
+response body. A missing or mismatched nonce cookie, or an unknown or expired <code>state</code>, returns <code>400</code>.</p>
 <h4>3. List Available Providers</h4>
 <pre><code class="language-http">GET /auth/oauth2/providers
 </code></pre>
@@ -418,29 +432,28 @@ JWT_SECRET_KEY=your-jwt-secret-key
 <pre><code class="language-http">GET /auth/me
 Authorization: Bearer &lt;token&gt;
 </code></pre>
-<p>Returns current authenticated user information.</p>
-<h4>Protected Route Example</h4>
-<pre><code class="language-http">GET /protected
-Authorization: Bearer &lt;token&gt;
-</code></pre>
-<p>Example protected endpoint requiring authentication.</p>
+<p>Returns the current authenticated user, including <code>roles</code>. A browser sends the session cookie instead of the header.<br />
+Scripts can obtain a Bearer token from <code>POST /auth/login</code>.</p>
+<p>Any route under <code>/api/v1/</code> is a protected route when <code>DOCPIPE_AUTH_ENABLED=true</code>, for example<br />
+<code>GET /api/v1/flows</code>.</p>
 <h2 id="usage-examples">Usage Examples</h2>
 <h3 id="1-web-application-flow">1. Web Application Flow</h3>
 <pre><code class="language-python">import httpx
 
 # Step 1: Redirect user to authorization URL
-auth_url = &quot;http://localhost:8000/auth/oauth2/authorize?provider=google&quot;
+auth_url = &quot;http://localhost:8080/auth/oauth2/authorize?provider=google&quot;
 
 # Step 2: User completes OAuth2 flow in browser
 # User is redirected to /auth/oauth2/callback with code and state
 
-# Step 3: Use the returned access token
+# Step 3: The callback sets the session cookie and redirects to /ui/projects.
+# Scripts cannot use this flow; they obtain a Bearer token from POST /auth/login instead.
 token = &quot;eyJ...&quot;
 
 # Step 4: Make authenticated requests
 async with httpx.AsyncClient() as client:
     response = await client.get(
-        &quot;http://localhost:8000/auth/me&quot;,
+        &quot;http://localhost:8080/auth/me&quot;,
         headers={&quot;Authorization&quot;: f&quot;Bearer {token}&quot;}
     )
     user = response.json()
@@ -448,17 +461,18 @@ async with httpx.AsyncClient() as client:
 </code></pre>
 <h3 id="2-testing-with-curl">2. Testing with cURL</h3>
 <pre><code class="language-bash"># Step 1: Get authorization URL (open in browser)
-curl http://localhost:8000/auth/oauth2/authorize?provider=google
+curl http://localhost:8080/auth/oauth2/authorize?provider=google
 
-# Step 2: After OAuth2 flow, you'll receive a token
+# Step 2: After the OAuth2 flow the browser holds the session cookie.
+# For scripts, obtain a Bearer token from POST /auth/login instead.
 TOKEN=&quot;your-access-token-here&quot;
 
-# Step 3: Use token to access protected endpoints
+# Step 3: Use the token to access protected endpoints
 curl -H &quot;Authorization: Bearer $TOKEN&quot; \
-     http://localhost:8000/auth/me
+     http://localhost:8080/auth/me
 
 curl -H &quot;Authorization: Bearer $TOKEN&quot; \
-     http://localhost:8000/protected
+     http://localhost:8080/api/v1/flows
 </code></pre>
 <h2 id="architecture">Architecture</h2>
 <h3 id="components">Components</h3>
@@ -504,8 +518,8 @@ curl -H &quot;Authorization: Bearer $TOKEN&quot; \
 6. Server → Validate ID token
 7. Server → Extract user info
 8. Server → Create JWT token
-9. Server → Return JWT to user
-10. User → Use JWT for API requests
+9. Server → Set session cookie and redirect (302) to return_to
+10. Browser → Send the cookie on API requests
 </code></pre>
 <h2 id="security-considerations">Security Considerations</h2>
 <h3 id="production-deployment">Production Deployment</h3>
@@ -521,7 +535,7 @@ curl -H &quot;Authorization: Bearer $TOKEN&quot; \
    python -c "import secrets; print(secrets.token_urlsafe(32))"</code></p>
 </li>
 <li>
-<p><strong>State Storage</strong>: Use Redis or database for state storage in production</p>
+<p><strong>State Storage</strong>: The state store is per process. Use sticky routing for <code>/auth/oauth2/</code> when running several workers or replicas</p>
 </li>
 <li>
 <p><strong>Token Expiration</strong>: Configure appropriate token expiration<br />

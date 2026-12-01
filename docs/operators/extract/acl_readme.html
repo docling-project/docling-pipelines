@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -299,15 +309,17 @@
 </ul>
 <hr />
 <h2 id="overview">Overview</h2>
-<p><code>ACLOperator</code> reads provider credentials from the input table metadata (populated by<br />
-<code>IngestSourceOperator</code>) and fetches current ACL data for each document from the source system<br />
-(SharePoint, S3, Google Drive, etc.). It appends a single <code>allowed_users</code> column containing a<br />
-JSON array of normalised user identities, leaving all other columns unchanged.</p>
-<p>No credential duplication is needed — the operator reads provider and credentials automatically<br />
-from upstream <code>IngestSourceOperator</code> metadata.</p>
+<p><code>ACLOperator</code> reads the provider from the input table metadata (populated by<br />
+<code>IngestSourceOperator</code>), authenticates with the credentials in its own <code>credentials</code> config, and<br />
+fetches current ACL data for each document from the source system (SharePoint, S3, Google Drive,<br />
+etc.). It appends a single <code>allowed_users</code> column containing a JSON array of normalised user<br />
+identities, leaving all other columns unchanged.</p>
+<p>Ingest adapters no longer write credentials into document metadata, so the operator cannot read<br />
+them from upstream. Configure <code>credentials</code> on the ACL node, preferably as <code>${ENV_VAR}</code> references.</p>
 <h2 id="key-features">Key Features</h2>
 <ul>
-<li><strong>Automatic credential extraction</strong>: Provider and credentials come from <code>IngestSourceOperator</code> metadata — no duplication</li>
+<li><strong>Own credentials</strong>: Credentials come from the operator's <code>credentials</code> config, never from document metadata</li>
+<li><strong>Fail-fast validation</strong>: A missing credential key stops the flow with an error that names the key (never its value)</li>
 <li><strong>Stable identity tuples</strong>: Uses <code>siteId</code>/<code>driveId</code>/<code>itemId</code> for reliable ACL lookups</li>
 <li><strong>Always-fresh data</strong>: ACLs are fetched at pipeline run time, never cached</li>
 <li><strong>All-or-nothing mode</strong> (<code>fail_on_error: true</code>): Fails the flow if any document fails ACL extraction</li>
@@ -316,11 +328,15 @@ from upstream <code>IngestSourceOperator</code> metadata.</p>
 </ul>
 <hr />
 <h2 id="operator-configuration">Operator Configuration</h2>
-<p>The operator requires minimal configuration; credentials come from the upstream <code>IngestSourceOperator</code>.</p>
 <pre><code class="language-json">{
   &quot;type&quot;: &quot;acl_operator&quot;,
   &quot;name&quot;: &quot;extract_acl_permissions&quot;,
   &quot;config&quot;: {
+    &quot;credentials&quot;: {
+      &quot;client_id&quot;: &quot;${SHAREPOINT_CLIENT_ID}&quot;,
+      &quot;client_secret&quot;: &quot;${SHAREPOINT_CLIENT_SECRET}&quot;,
+      &quot;tenant_id&quot;: &quot;${SHAREPOINT_TENANT_ID}&quot;
+    },
     &quot;fail_on_error&quot;: true
   },
   &quot;depends_on&quot;: [&quot;ingest_documents&quot;]
@@ -340,6 +356,13 @@ from upstream <code>IngestSourceOperator</code> metadata.</p>
 </thead>
 <tbody>
 <tr>
+<td><code>credentials</code></td>
+<td>object</td>
+<td>Yes (SharePoint)</td>
+<td>-</td>
+<td>Provider credentials. SharePoint requires <code>client_id</code>, <code>client_secret</code> and <code>tenant_id</code>. Values may be <code>${ENV_VAR}</code> references</td>
+</tr>
+<tr>
 <td><code>provider_config</code></td>
 <td>object</td>
 <td>No</td>
@@ -355,8 +378,8 @@ from upstream <code>IngestSourceOperator</code> metadata.</p>
 </tr>
 </tbody>
 </table></div>
-<p><strong>Note:</strong> <code>provider</code>, credentials, and <code>connection_params</code> are read automatically from<br />
-<code>IngestSourceOperator</code> metadata — do not set them here.</p>
+<p><strong>Note:</strong> <code>provider</code> and <code>connection_params</code> are still read automatically from<br />
+<code>IngestSourceOperator</code> metadata — do not set them here. Credentials are not.</p>
 <hr />
 <h2 id="output-columns">Output Columns</h2>
 <p>All input columns are preserved. The operator appends:</p>
@@ -382,7 +405,14 @@ from upstream <code>IngestSourceOperator</code> metadata.</p>
 <pre><code class="language-json">{
   &quot;type&quot;: &quot;acl_operator&quot;,
   &quot;name&quot;: &quot;extract_acl_permissions&quot;,
-  &quot;config&quot;: { &quot;fail_on_error&quot;: true },
+  &quot;config&quot;: {
+    &quot;credentials&quot;: {
+      &quot;client_id&quot;: &quot;${SHAREPOINT_CLIENT_ID}&quot;,
+      &quot;client_secret&quot;: &quot;${SHAREPOINT_CLIENT_SECRET}&quot;,
+      &quot;tenant_id&quot;: &quot;${SHAREPOINT_TENANT_ID}&quot;
+    },
+    &quot;fail_on_error&quot;: true
+  },
   &quot;depends_on&quot;: [&quot;ingest_sharepoint_documents&quot;]
 }
 </code></pre>
@@ -391,6 +421,11 @@ from upstream <code>IngestSourceOperator</code> metadata.</p>
   &quot;type&quot;: &quot;acl_operator&quot;,
   &quot;name&quot;: &quot;extract_acl_permissions&quot;,
   &quot;config&quot;: {
+    &quot;credentials&quot;: {
+      &quot;client_id&quot;: &quot;${SHAREPOINT_CLIENT_ID}&quot;,
+      &quot;client_secret&quot;: &quot;${SHAREPOINT_CLIENT_SECRET}&quot;,
+      &quot;tenant_id&quot;: &quot;${SHAREPOINT_TENANT_ID}&quot;
+    },
     &quot;provider_config&quot;: {
       &quot;resolve_inheritance&quot;: true,
       &quot;expand_groups&quot;: true,
@@ -428,6 +463,11 @@ from upstream <code>IngestSourceOperator</code> metadata.</p>
       &quot;type&quot;: &quot;acl_operator&quot;,
       &quot;name&quot;: &quot;extract_acl_permissions&quot;,
       &quot;config&quot;: {
+        &quot;credentials&quot;: {
+          &quot;client_id&quot;: &quot;${SHAREPOINT_CLIENT_ID}&quot;,
+          &quot;client_secret&quot;: &quot;${SHAREPOINT_CLIENT_SECRET}&quot;,
+          &quot;tenant_id&quot;: &quot;${SHAREPOINT_TENANT_ID}&quot;
+        },
         &quot;fail_on_error&quot;: true
       },
       &quot;depends_on&quot;: [&quot;ingest_sharepoint_documents&quot;]
@@ -466,9 +506,14 @@ from upstream <code>IngestSourceOperator</code> metadata.</p>
 <td>Verify the ingest node includes <code>provider</code> in its config</td>
 </tr>
 <tr>
-<td><code>FlowExecutionFailedException: Credentials not found in metadata</code></td>
-<td>IngestSourceOperator metadata missing credentials</td>
-<td>Ensure credentials are set in the ingest config</td>
+<td><code>FlowExecutionFailedException: ACL operator 'credentials' config is missing required key(s) ...</code></td>
+<td>The ACL node has no <code>credentials</code>, or lacks the named keys</td>
+<td>Add the named keys to the ACL node's <code>credentials</code>; they are no longer read from ingest metadata</td>
+</tr>
+<tr>
+<td><code>FlowExecutionFailedException: ACL operator credential '&lt;key&gt;' references an environment variable that is not set</code></td>
+<td>A <code>${ENV_VAR}</code> reference in <code>credentials</code> is unset</td>
+<td>Export the variable in the process that runs the flow</td>
 </tr>
 <tr>
 <td><code>ACL extraction completed: 0 processed, N failed</code></td>
@@ -517,6 +562,11 @@ from upstream <code>IngestSourceOperator</code> metadata.</p>
 </table></div>
 <h3 id="missing-metadata-error-legacy-section">Missing Metadata Error (legacy section)</h3>
 <p>See the <a href="#troubleshooting">Troubleshooting table</a> above for quick fixes.</p>
+<h3 id="credentials-persisted-by-earlier-versions">Credentials persisted by earlier versions</h3>
+<p>Earlier versions of the SharePoint and OneDrive ingest adapters wrote <code>client_id</code>, <code>client_secret</code><br />
+and <code>tenant_id</code> into document metadata, and therefore into parquet output and <code>*.meta.json</code><br />
+sidecars. Treat any credential found there as disclosed. See<br />
+<a href="../../guides/VAULT_INTEGRATION_GUIDE.html#persisted-credentials-rotate-purge-re-ingest">Persisted credentials: rotate, purge, re-ingest</a>.</p>
     </main>
 
     <aside class="toc" aria-label="On this page">

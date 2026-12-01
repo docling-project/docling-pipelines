@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -337,6 +347,10 @@
   ]
 }
 </code></pre>
+<h3 id="secrets">Secrets</h3>
+<p>The platform does not resolve <code>vault://</code> references placed in <code>global_config</code>. Put a reference in the <code>config</code> of the<br />
+operator node that declares the field. Each node resolves only its own references. See the<br />
+<a href="../guides/SECRETS_GUIDE.html">Secrets Guide</a>.</p>
 <hr />
 <h2 id="execution-control">Execution Control</h2>
 <p>Parameters that control how the flow executes and processes data.</p>
@@ -363,7 +377,7 @@
 5. <strong>Cycle detection</strong>: Checks for circular dependencies in the DAG<br />
 6. <strong>Operator availability validation</strong>: Verification that all operator types are registered and available<br />
 7. <strong>Node-level validation</strong>: Individual operator configuration and parameter validation<br />
-8. <strong>Last operator validation</strong>: Warning if the last operator is not a VectorDB operator</p>
+8. <strong>Last operator validation</strong>: Warning if the last operator is not a "Vector DB" or "Storage" operator</p>
 <hr />
 <h3 id="skip-custom-op-validation"><code>skip_custom_op_validation</code></h3>
 <p><strong>Type</strong>: <code>boolean</code><br />
@@ -479,14 +493,14 @@
    config:
       base_dir: &quot;./data&quot;
       lock_timeout: 30.0
-   # PostgreSQL configuration (only needed if type is &quot;postgres&quot;)
-   postgres:
-      host: &quot;localhost&quot;
-      port: 5432
-      database: &quot;docpipe&quot;
-      user: &quot;docpipe_user&quot;
-      password: &quot;${POSTGRES_PASSWORD}&quot; # pragma: allowlist secret
-      schema: &quot;incremental_metadata&quot;
+      # PostgreSQL configuration (only needed if type is &quot;postgres&quot;)
+      postgres:
+         host: &quot;localhost&quot;
+         port: 5432
+         database: &quot;docpipe&quot;
+         user: &quot;docpipe_user&quot;
+         password: &quot;${POSTGRES_PASSWORD}&quot; # pragma: allowlist secret
+         schema: &quot;incremental_metadata&quot;
 
 incremental_metadata: {} # inherit from global_storage
 </code></pre>
@@ -523,21 +537,18 @@ incremental_metadata:
 <li>Configuration: Requires database connection parameters</li>
 </ol>
 <h4>Environment Variables :</h4>
-<p>You can override configuration using environment variables:</p>
+<p>The storage backend is selected only from <code>docling-pipelines-config.yaml</code>; there is no environment override for it. The following variable is supported:</p>
 <ul>
-<li><code>DOCPIPE_INCREMENTAL_BASE_DIR</code>: Override the base directory for incremental metadata</li>
-<li><code>DOCPIPE_INCREMENTAL_STORAGE_BACKEND</code>: Override the storage backend (filesystem, postgresql)</li>
 <li><code>DOCPIPE_CONFIG_PATH</code>: Specify a custom path to docling-pipelines-config.yaml</li>
 </ul>
 <p><strong>Example</strong>:</p>
-<pre><code class="language-bash">export DOCPIPE_INCREMENTAL_BASE_DIR=&quot;/data/incremental&quot;
-export DOCPIPE_INCREMENTAL_STORAGE_BACKEND=&quot;filesystem&quot;
+<pre><code class="language-bash">export DOCPIPE_CONFIG_PATH=&quot;/etc/docpipe/docling-pipelines-config.yaml&quot;
 docling-pipelines --flow-file my_flow.json
 </code></pre>
+<p><code>global_storage.config</code> and <code>global_storage.postgres</code> are not merged into a service block. See <a href="../guides/ADVANCED_CONFIGURATION.html#breaking-changes-from-the-central-config-loader">Breaking Changes from the Central Config Loader</a>.</p>
 <h4>Configuration Precedence :</h4>
 <p>Configuration is resolved in the following order (highest to lowest priority):</p>
 <ol>
-<li><strong>Environment variables</strong> (<code>DOCPIPE_INCREMENTAL_BASE_DIR</code>, <code>DOCPIPE_INCREMENTAL_STORAGE_BACKEND</code>)</li>
 <li><strong>Service-specific configuration</strong> (e.g., <code>incremental_metadata.storage</code> in docling-pipelines-config.yaml)</li>
 <li><strong>Global storage configuration</strong> (e.g., <code>global_storage</code> in docling-pipelines-config.yaml)</li>
 <li><strong>System defaults</strong> (Filesystem backend with <code>./data</code>)</li>
@@ -599,6 +610,22 @@ docling-pipelines --flow-file my_flow.json
 <p><strong>Related Documentation</strong> :<br />
 - <a href="../guides/ADVANCED_CONFIGURATION.html">Incremental Metadata Configuration</a></p>
 <hr />
+<h2 id="ededup-registry-storage">Ededup Registry Storage</h2>
+<p>The deduplication registry is configured separately from flow <code>global_config</code>, in<br />
+<code>docling-pipelines-config.yaml</code> under <code>ededup.storage</code>. It is persistent by default when the operator runs with job,<br />
+run, and flow-node context. <code>ededup.storage</code> takes precedence over <code>global_storage</code>, then the filesystem default.<br />
+Incremental metadata settings do not configure this registry.</p>
+<pre><code class="language-yaml">ededup:
+  storage:
+    type: postgresql
+    config:
+      postgres:
+        schema: ededup_registry
+</code></pre>
+<p>PostgreSQL is suitable for workers on separate hosts or pods. The filesystem default is suitable only when all workers<br />
+share the same directory; see <a href="../guides/ADVANCED_CONFIGURATION.html#ededup-shared-storage-guidance">Advanced Configuration</a><br />
+for deployment requirements. See the <a href="OPERATORS.html#ededupoperator">EdedupOperator reference</a> for backend settings,<br />
+registry scope, migration notes, and cleanup instructions.</p>
 <h2 id="orchestration-configuration">Orchestration configuration</h2>
 <h3 id="prefect-configuration">Prefect Configuration</h3>
 <p>Configuration for prefect-based workflow orchestration and batch execution strategies.</p>
@@ -703,7 +730,7 @@ docling-pipelines --flow-file my_flow.json
     &quot;PREFECT_URL&quot;: &quot;https://api.prefect.cloud&quot;,
     &quot;DOCPIPE_STORAGE_BACKEND&quot;: &quot;postgresql&quot;,
     &quot;PYTHONPATH&quot;: &quot;/app/src&quot;,
-    &quot;LOCAL_FLOWS_DIR&quot;: &quot;/app/flows&quot;,
+    &quot;FLOW_REPOSITORY_BASE_DIR&quot;: &quot;/app/flows&quot;,
     &quot;DOCPIPE_DATA_PATH&quot;: &quot;/data/docpipe&quot;
   }
 }
@@ -887,13 +914,13 @@ incremental_metadata:
          base_dir: &quot;./incremental_data&quot;
          lock_timeout: 60.0
 #  PostgreSQL configuration (only needed if type is &quot;postgres&quot;)
-#  postgres:
-#    host: &quot;localhost&quot;
-#    port: 5432
-#    database: &quot;docpipe&quot;
-#    user: &quot;docpipe_user&quot;
-#    password: &quot;${POSTGRES_PASSWORD}&quot; # pragma: allowlist secret
-#    schema: &quot;incremental_metadata&quot;
+#        postgres:
+#        host: &quot;localhost&quot;
+#        port: 5432
+#        database: &quot;docpipe&quot;
+#        user: &quot;docpipe_user&quot;
+#        password: &quot;${POSTGRES_PASSWORD}&quot; # pragma: allowlist secret
+#        schema: &quot;incremental_metadata&quot;
 </code></pre>
 <h3 id="execution">Execution</h3>
 <pre><code class="language-bash"># The flow automatically uses the centralized incremental metadata configuration
@@ -912,6 +939,7 @@ docling-pipelines --flow-file production_pipeline.json
       <a href="#configuration-structure">Configuration Structure</a>
       <a href="#execution-control">Execution Control</a>
       <a href="#incremental-processing">Incremental Processing</a>
+      <a href="#ededup-registry-storage">Ededup Registry Storage</a>
       <a href="#orchestration-configuration">Orchestration configuration</a>
       <a href="#operator-overrides">Operator Overrides</a>
       <a href="#complete-example">Complete Example</a>

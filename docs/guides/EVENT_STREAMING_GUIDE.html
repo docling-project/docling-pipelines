@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en" id="html-root">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Event streaming guide — Docling Pipelines</title>
+  <meta name="description" content="Event streaming guide — Docling Pipelines documentation.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2333b1ff'/><text x='16' y='22' font-family='IBM Plex Sans,system-ui,sans-serif' font-size='14' font-weight='700' fill='%230f1117' text-anchor='middle'>DP</text></svg>">
+  <link rel="stylesheet" href="../assets/docs.css">
+  <style>
+    /* ── Markdown content overrides ── */
+    .main p  { margin: 0 0 .9em; font-size: 14px; }
+    .main ul, .main ol { padding-left: 1.5em; margin: 0 0 1em; }
+    .main li { margin: .35em 0; font-size: 14px; }
+    .main strong { color: var(--text-head); }
+    .main em { color: var(--text-dim); font-style: italic; }
+    .main blockquote {
+      border-left: 4px solid var(--accent-dim);
+      background: var(--bg-card); border-radius: 0 var(--radius) var(--radius) 0;
+      padding: 12px 18px; margin: 16px 0; color: var(--text-dim); font-size: 13.5px;
+    }
+    .main pre {
+      background: var(--code-bg); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px;
+      overflow-x: auto; font-family: var(--mono);
+      font-size: .85rem; line-height: 1.6; color: #e2e8f0;
+      margin: 16px 0; position: relative;
+    }
+    html.light .main pre { color: var(--text); }
+    .main code {
+      font-family: var(--mono); font-size: .85em;
+      background: var(--code-bg); color: var(--accent);
+      padding: 1px 5px; border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .main pre code {
+      background: none; border: none; color: inherit;
+      padding: 0; font-size: inherit;
+    }
+    .main table {
+      width: 100%; border-collapse: collapse;
+      margin: 16px 0 28px; font-size: 13.5px;
+    }
+    .main table th {
+      background: var(--surface); color: var(--text-head); font-weight: 600;
+      padding: 8px 14px; text-align: left; border: 1px solid var(--border);
+      font-size: 11px; text-transform: uppercase; letter-spacing: .4px;
+    }
+    .main table td {
+      padding: 8px 14px; border: 1px solid var(--border); vertical-align: top;
+    }
+    .main table tr:nth-child(even) td { background: var(--bg-card); }
+    .main table tr:hover td { background: var(--surface); }
+    .main hr {
+      border: none; border-top: 1px solid var(--border); margin: 2em 0;
+    }
+    /* breadcrumb */
+    .breadcrumb {
+      font-size: 12px; color: var(--text-dim);
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 28px; flex-wrap: wrap;
+    }
+    .breadcrumb a { color: var(--text-dim); text-decoration: none; }
+    .breadcrumb a:hover { color: var(--accent); }
+    .breadcrumb .sep { color: var(--border); }
+    .breadcrumb .cur { color: var(--text); }
+    /* copy button */
+    .main pre { position: relative; }
+    .copy-btn {
+      position: absolute; top: 10px; right: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text-dim); border-radius: 4px; cursor: pointer;
+      padding: 3px 8px; font-size: 11px; font-family: var(--font);
+      display: flex; align-items: center; gap: 4px;
+      transition: color .15s, border-color .15s; opacity: 0;
+    }
+    .main pre:hover .copy-btn { opacity: 1; }
+    .copy-btn:hover { color: var(--accent); border-color: var(--accent-dim); }
+    .copy-btn.copied { color: #34d399; border-color: #34d399; opacity: 1; }
+  </style>
+</head>
+<body>
+<div class="shell">
+
+  <header class="hdr">
+    <a href="../index.html" class="logo">
+      <div class="logo-mark">DP</div>
+      <div>
+        <div class="logo-text">Docling Pipelines</div>
+        <div class="logo-sub">Documentation</div>
+      </div>
+    </a>
+    <div class="hdr-right">
+      <span class="badge-ver">v2.0</span>
+      <a href="https://github.com/IBM/docling-pipelines" target="_blank" rel="noopener" class="gh-link">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+        IBM/docling-pipelines
+      </a>
+      <button class="theme-btn" id="theme-btn" title="Toggle light/dark mode" aria-label="Toggle theme">
+        <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <svg class="icon-sun"  width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+
+    <nav class="nav" aria-label="Site navigation">
+      <span class="nav-label">Overview</span>
+      <a class="nav-link" href="../index.html"><span class="dot"></span>Docs Home</a>
+      <hr class="nav-divider">
+      <div class="nav-group" id="ng-getting-started">
+        <button class="nav-group-toggle" data-group="ng-getting-started">
+          <span>Getting Started</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../QUICKSTART.html"><span class="dot"></span>Quick Start</a>
+        <a class="nav-link" href="../USER_GUIDE_PIPELINE_SETUP.html"><span class="dot"></span>Setup Guide</a>
+        <a class="nav-link" href="../TROUBLESHOOTING.html"><span class="dot"></span>Troubleshooting</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-book">
+        <button class="nav-group-toggle" data-group="ng-book">
+          <span>Documentation Book</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../book/site/docling-pipelines/1.0/index.html"><span class="dot"></span>Book Home</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/01_introduction_and_architecture.html"><span class="dot"></span>1. Introduction &amp; Architecture</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/02_installation_and_quick_start.html"><span class="dot"></span>2. Installation &amp; Quick Start</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/03_authoring_flows.html"><span class="dot"></span>3. Authoring Flows</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/04_ingesting_data.html"><span class="dot"></span>4. Ingesting Data</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/05_extracting_and_processing_documents.html"><span class="dot"></span>5. Extracting &amp; Processing</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/06_data_quality_and_enrichment.html"><span class="dot"></span>6. Data Quality &amp; Enrichment</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/07_vector_storage_and_retrieval.html"><span class="dot"></span>7. Vector Storage &amp; Retrieval</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/08_llm_integration.html"><span class="dot"></span>8. LLM Integration</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/09_python_api_and_programmatic_usage.html"><span class="dot"></span>9. Python API</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/10_extending_docling_pipelines.html"><span class="dot"></span>10. Extending</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/11_production_deployment_and_observability.html"><span class="dot"></span>11. Production Deployment</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/12_troubleshooting_and_contributing.html"><span class="dot"></span>12. Troubleshooting</a>
+        </div>
+      </div>
+      <hr class="nav-divider">
+      <div class="nav-group open" id="ng-guides">
+        <button class="nav-group-toggle" data-group="ng-guides">
+          <span>Guides</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <span class="nav-sublabel">Core</span>
+        <a class="nav-link chapter" href="FLOW_AUTHORING_FORMAT.html"><span class="dot"></span>Flow Authoring Format</a>
+        <a class="nav-link chapter" href="FLOW_CONFIGURATION_GUIDE.html"><span class="dot"></span>Flow Configuration</a>
+        <a class="nav-link chapter" href="PYTHON_API_GUIDE.html"><span class="dot"></span>Python API Guide</a>
+        <span class="nav-sublabel">Developer</span>
+        <a class="nav-link chapter" href="CUSTOM_OPERATORS_GUIDE.html"><span class="dot"></span>Custom Operators</a>
+        <a class="nav-link chapter" href="CREATE_CONNECTOR_GUIDE.html"><span class="dot"></span>Create Connector</a>
+        <a class="nav-link chapter" href="EXTERNAL_OPERATOR_INTEGRATION.html"><span class="dot"></span>External Operators</a>
+        <a class="nav-link chapter" href="TESTING_STANDARDS.html"><span class="dot"></span>Testing Standards</a>
+        <span class="nav-sublabel">Advanced</span>
+        <a class="nav-link chapter" href="ADVANCED_CONFIGURATION.html"><span class="dot"></span>Advanced Configuration</a>
+        <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
+        <a class="nav-link chapter" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
+        <a class="nav-link chapter" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter active" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
+        <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
+        <a class="nav-link chapter" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
+        <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
+        <a class="nav-link chapter" href="SLIM_VARIANT.html"><span class="dot"></span>Slim Variant</a>
+        <span class="nav-sublabel">Best Practices</span>
+        <a class="nav-link chapter" href="LOGGING_BEST_PRACTICES.html"><span class="dot"></span>Logging Best Practices</a>
+        <a class="nav-link chapter" href="DOCUMENTATION_STYLE_GUIDE.html"><span class="dot"></span>Documentation Style</a>
+        <a class="nav-link chapter" href="DEPRECATION_POLICY.html"><span class="dot"></span>Deprecation Policy</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-operators">
+        <button class="nav-group-toggle" data-group="ng-operators">
+          <span>Operators</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <span class="nav-sublabel">Ingest</span>
+        <a class="nav-link chapter" href="../operators/ingest/ingest_source_readme.html"><span class="dot"></span>IngestSource</a>
+        <span class="nav-sublabel">Extract</span>
+        <a class="nav-link chapter" href="../operators/extract/extract_operator_readme.html"><span class="dot"></span>Extract</a>
+        <a class="nav-link chapter" href="../operators/extract/acl_readme.html"><span class="dot"></span>ACL Operator</a>
+        <span class="nav-sublabel">Functional</span>
+        <a class="nav-link chapter" href="../operators/functional/chunker_readme.html"><span class="dot"></span>Chunker</a>
+        <a class="nav-link chapter" href="../operators/functional/embeddings_readme.html"><span class="dot"></span>Embeddings</a>
+        <a class="nav-link chapter" href="../operators/functional/branching_operator_readme.html"><span class="dot"></span>Branching</a>
+        <a class="nav-link chapter" href="../operators/functional/merge_readme.html"><span class="dot"></span>Merge</a>
+        <a class="nav-link chapter" href="../operators/functional/doc_id_hash_readme.html"><span class="dot"></span>Doc ID Hash</a>
+        <a class="nav-link chapter" href="../operators/functional/entity_curation_readme.html"><span class="dot"></span>Entity Curation</a>
+        <a class="nav-link chapter" href="../operators/functional/noop_readme.html"><span class="dot"></span>NOOP</a>
+        <span class="nav-sublabel">Quality</span>
+        <a class="nav-link chapter" href="../operators/quality/language_detection_readme.html"><span class="dot"></span>Language Detection</a>
+        <a class="nav-link chapter" href="../operators/quality/pii_and_hap_readme.html"><span class="dot"></span>PII &amp; HAP</a>
+        <a class="nav-link chapter" href="../operators/quality/redaction_readme.html"><span class="dot"></span>Redaction</a>
+        <a class="nav-link chapter" href="../operators/quality/doc_quality_readme.html"><span class="dot"></span>Doc Quality</a>
+        <a class="nav-link chapter" href="../operators/quality/ededup_readme.html"><span class="dot"></span>Exact Deduplication</a>
+        <a class="nav-link chapter" href="../operators/quality/sql_filter_readme.html"><span class="dot"></span>SQL Filter</a>
+        <a class="nav-link chapter" href="../operators/quality/ml_enrichment_readme.html"><span class="dot"></span>ML Enrichment</a>
+        <a class="nav-link chapter" href="../operators/quality/document_classifier_readme.html"><span class="dot"></span>Document Classifier</a>
+        <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
+        <span class="nav-sublabel">Storage</span>
+        <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
+        <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
+        <span class="nav-sublabel">VectorDB</span>
+        <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
+        <a class="nav-link chapter" href="../operators/vectordb/opensearch.html"><span class="dot"></span>OpenSearch adapter</a>
+        <a class="nav-link chapter" href="../operators/vectordb/milvus.html"><span class="dot"></span>Milvus adapter</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-reference">
+        <button class="nav-group-toggle" data-group="ng-reference">
+          <span>Reference</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../reference/GLOBAL_CONFIG.html"><span class="dot"></span>Global Config</a>
+        <a class="nav-link" href="../reference/OPERATORS.html"><span class="dot"></span>Operator Reference</a>
+        <a class="nav-link" href="../reference/DOCUMENT_SCHEMAS.html"><span class="dot"></span>Document Schemas</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-restapi">
+        <button class="nav-group-toggle" data-group="ng-restapi">
+          <span>REST API</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../api/REST_API_SERVER.html"><span class="dot"></span>REST API Server</a>
+        <a class="nav-link" href="../api/ACL_DOCUMENT_RETRIEVAL.html"><span class="dot"></span>Document Retrieval</a>
+        <a class="nav-link" href="../api/OAUTH2_AUTHENTICATION.html"><span class="dot"></span>OAuth2 / OIDC</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-integrations">
+        <button class="nav-group-toggle" data-group="ng-integrations">
+          <span>Integrations</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <span class="nav-sublabel">OpenSearch</span>
+        <a class="nav-link chapter" href="../integrations/opensearch/OPENSEARCH_QUICKSTART.html"><span class="dot"></span>Quick Start</a>
+        <a class="nav-link chapter" href="../integrations/opensearch/ENVIRONMENT_SETUP.html"><span class="dot"></span>Environment Setup</a>
+        <a class="nav-link chapter" href="../integrations/opensearch/SCHEMA_TEMPLATES.html"><span class="dot"></span>Schema Templates</a>
+        <a class="nav-link chapter" href="../integrations/opensearch/README.html"><span class="dot"></span>Overview</a>
+        <span class="nav-sublabel">Milvus</span>
+        <a class="nav-link chapter" href="../integrations/milvus/README.html"><span class="dot"></span>Milvus Overview</a>
+        <span class="nav-sublabel">Prefect</span>
+        <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
+        <span class="nav-sublabel">Vault</span>
+        <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-deployment">
+        <button class="nav-group-toggle" data-group="ng-deployment">
+          <span>Deployment</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
+        <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-internals">
+        <button class="nav-group-toggle" data-group="ng-internals">
+          <span>Internals</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../internals/DOCUMENT_LIBRARIES_ARCHITECTURE.html"><span class="dot"></span>Document Libraries Arch</a>
+        <a class="nav-link" href="../internals/NODE_METADATA_AGGREGATION_STRATEGY.html"><span class="dot"></span>Metadata Aggregation</a>
+        <a class="nav-link" href="../internals/UNIFIED_ASSET_ARCHITECTURE.html"><span class="dot"></span>Unified Asset Arch</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-contributing">
+        <button class="nav-group-toggle" data-group="ng-contributing">
+          <span>Contributing</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
+        <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
+        <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
+        <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
+        </div>
+      </div>
+    </nav>
+
+    <main class="main" id="top">
+      <nav class="breadcrumb" aria-label="breadcrumb">
+        <a href="../index.html">Docs</a>
+        <span class="sep">&rsaquo;</span>
+        <span class="cur">Event streaming guide</span>
+      </nav>
+      <h1>Event streaming guide</h1>
+<p>Event mapping is part of event streaming. It connects an event's routing key to a saved processing flow.</p>
+
+</li>
+<li><a href="#kafka-event-processing">Kafka event processing</a><ul>
+<li><a href="#example-an-invoice-is-created">Example: an invoice is created</a></li>
+<li><a href="#what-the-event-triggers">What the event triggers</a></li>
+<li><a href="#update-events">Update events</a></li>
+<li><a href="#processing-failures">Processing failures</a></li>
+</ul>
+</li>
+</ul>
+<h2 id="event-mapping">Event mapping</h2>
+<h3 id="what-it-does">What it does</h3>
+<p>An event mapping stores two fields:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>key</code></td>
+<td>Routing key used to identify the target flow.</td>
+</tr>
+<tr>
+<td><code>flow_id</code></td>
+<td>UUID of an existing, saved flow.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The event payload uses <code>routing_key</code>; the mapping API uses <code>key</code> for the same value. A mapping with <code>key: "invoices"</code><br />
+associates events whose <code>routing_key</code> is <code>"invoices"</code> with the saved flow identified by <code>flow_id</code>.</p>
+<p>Keys contain ASCII letters, digits, hyphens, and underscores. Lookups are case-insensitive, and responses preserve the<br />
+key's original letter casing.</p>
+<h3 id="setup">Setup</h3>
+<ol>
+<li>Follow the <a href="../deployment/DOCKER_COMPOSE.html">Docker Compose setup</a> to start the application.<br />
+   The API runs at <code>http://localhost:8080</code>.</li>
+<li>Create and save a flow through <code>POST /api/v1/flows</code>. Copy the <code>flow_id</code> from the response.</li>
+</ol>
+<h3 id="create-a-mapping">Create a mapping</h3>
+<p><code>POST /api/v1/event_mappings</code> registers a routing key with a saved flow.<br />
+Replace the example <code>flow_id</code> with the UUID returned when you saved your flow.</p>
+<h4>Command</h4>
+<pre><code class="language-bash">curl --include --fail-with-body --request POST http://localhost:8080/api/v1/event_mappings \
+  --header 'Content-Type: application/json' \
+  --data '{&quot;key&quot;:&quot;invoices&quot;,&quot;flow_id&quot;:&quot;550e8400-e29b-41d4-a716-446655440000&quot;}'
+</code></pre>
+<h4>Success</h4>
+<p>HTTP 201 with the created mapping:</p>
+<pre><code class="language-json">{
+  &quot;key&quot;: &quot;invoices&quot;,
+  &quot;flow_id&quot;: &quot;550e8400-e29b-41d4-a716-446655440000&quot;
+}
+</code></pre>
+<h4>Failure</h4>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>HTTP status</th>
+<th>Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td>Malformed JSON, missing <code>key</code> or <code>flow_id</code>, invalid key or flow UUID, or unexpected request fields.</td>
+</tr>
+<tr>
+<td>404</td>
+<td>The UUID in <code>flow_id</code> does not identify a saved flow.</td>
+</tr>
+<tr>
+<td>409</td>
+<td>The key is already registered, including a different case variant such as <code>INVOICES</code>.</td>
+</tr>
+<tr>
+<td>413</td>
+<td>The request body exceeds 5 MiB.</td>
+</tr>
+<tr>
+<td>500</td>
+<td>An internal error occurs while checking the flow or storing the mapping.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="get-a-mapping">Get a mapping</h3>
+<p><code>GET /api/v1/event_mappings/{key}</code> returns the flow associated with one routing key.</p>
+<h4>Command</h4>
+<pre><code class="language-bash">curl --include --fail-with-body http://localhost:8080/api/v1/event_mappings/invoices
+</code></pre>
+<h4>Success</h4>
+<p>HTTP 200 with the registered mapping:</p>
+<pre><code class="language-json">{
+  &quot;key&quot;: &quot;invoices&quot;,
+  &quot;flow_id&quot;: &quot;550e8400-e29b-41d4-a716-446655440000&quot;
+}
+</code></pre>
+<h4>Failure</h4>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>HTTP status</th>
+<th>Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td>The <code>key</code> in the URL contains unsupported characters, such as <code>invoices.pdf</code>.</td>
+</tr>
+<tr>
+<td>404</td>
+<td>No mapping exists for the key.</td>
+</tr>
+<tr>
+<td>500</td>
+<td>An internal error occurs while reading the mapping.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="list-mappings">List mappings</h3>
+<p><code>GET /api/v1/event_mappings</code> returns all registered mappings.</p>
+<h4>Command</h4>
+<pre><code class="language-bash">curl --include --fail-with-body http://localhost:8080/api/v1/event_mappings
+</code></pre>
+<h4>Success</h4>
+<p>HTTP 200 with an array of mappings:</p>
+<pre><code class="language-json">[
+  {
+    &quot;key&quot;: &quot;invoices&quot;,
+    &quot;flow_id&quot;: &quot;550e8400-e29b-41d4-a716-446655440000&quot;
+  }
+]
+</code></pre>
+<p>When no mappings exist, the API returns HTTP 200 with <code>[]</code>.</p>
+<h4>Failure</h4>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>HTTP status</th>
+<th>Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>500</td>
+<td>An internal error occurs while loading the mappings.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="update-a-mapping">Update a mapping</h3>
+<p><code>PUT /api/v1/event_mappings/{key}</code> assigns a different saved flow to an existing routing key.<br />
+Replace the example UUID with the new flow's <code>flow_id</code>. The request body contains only <code>flow_id</code>; the key is in the URL.</p>
+<h4>Command</h4>
+<pre><code class="language-bash">curl --include --fail-with-body --request PUT http://localhost:8080/api/v1/event_mappings/invoices \
+  --header 'Content-Type: application/json' \
+  --data '{&quot;flow_id&quot;:&quot;550e8400-e29b-41d4-a716-446655440001&quot;}'
+</code></pre>
+<h4>Success</h4>
+<p>HTTP 200 with the updated mapping:</p>
+<pre><code class="language-json">{
+  &quot;key&quot;: &quot;invoices&quot;,
+  &quot;flow_id&quot;: &quot;550e8400-e29b-41d4-a716-446655440001&quot;
+}
+</code></pre>
+<h4>Failure</h4>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>HTTP status</th>
+<th>Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td>Malformed JSON, invalid URL key, missing or invalid flow UUID, or unexpected request fields.</td>
+</tr>
+<tr>
+<td>404</td>
+<td>No mapping exists for the key.</td>
+</tr>
+<tr>
+<td>404</td>
+<td>The new <code>flow_id</code> does not identify a saved flow.</td>
+</tr>
+<tr>
+<td>413</td>
+<td>The request body exceeds 5 MiB.</td>
+</tr>
+<tr>
+<td>500</td>
+<td>An internal error occurs while checking the flow or updating the mapping.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="delete-a-mapping">Delete a mapping</h3>
+<p><code>DELETE /api/v1/event_mappings/{key}</code> removes the mapping for a routing key.</p>
+<h4>Command</h4>
+<pre><code class="language-bash">curl --include --fail-with-body --request DELETE http://localhost:8080/api/v1/event_mappings/invoices
+</code></pre>
+<h4>Success</h4>
+<p>HTTP 204 with no response body. The mapping is removed; the saved flow is retained.</p>
+<h4>Failure</h4>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>HTTP status</th>
+<th>Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>400</td>
+<td>The <code>key</code> in the URL contains unsupported characters, such as <code>invoices.pdf</code>.</td>
+</tr>
+<tr>
+<td>404</td>
+<td>No mapping exists for the key, including when it has already been deleted.</td>
+</tr>
+<tr>
+<td>500</td>
+<td>An internal error occurs while reading or deleting the mapping.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="kafka-event-processing">Kafka event processing</h2>
+<p>The Kafka listener connects incoming file events to the saved flows registered through event mappings. Each event<br />
+identifies a file and a routing key; the mapping determines which flow processes that file.</p>
+<p>The <a href="../../docker/event-streaming/README.html">event streaming README</a> contains the complete setup and commands for<br />
+running the sample flow, publishing events, and verifying the results.</p>
+<h3 id="example-an-invoice-is-created">Example: an invoice is created</h3>
+<p>Assume the <code>invoices</code> mapping above points to a saved copy of the<br />
+<a href="../../sample_flows/quickstart/docker_e2e_ollama_opensearch.json"><code>docker-e2e-documents</code> sample flow</a>, with the example<br />
+<code>flow_id</code> of <code>550e8400-e29b-41d4-a716-446655440000</code>.</p>
+<p>When a new invoice becomes available, an upstream producer publishes this event to Kafka:</p>
+<pre><code class="language-json">{
+  &quot;event_id&quot;: &quot;550e8400-e29b-41d4-a716-446655440002&quot;,
+  &quot;event_timestamp&quot;: &quot;2026-10-12T12:00:00Z&quot;,
+  &quot;routing_key&quot;: &quot;invoices&quot;,
+  &quot;operation&quot;: &quot;create&quot;,
+  &quot;file_reference&quot;: &quot;/documents/TR-INV_001_3_2.1.pdf&quot;
+}
+</code></pre>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning in this example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>event_id</code></td>
+<td>UUID identifying this invoice event.</td>
+</tr>
+<tr>
+<td><code>event_timestamp</code></td>
+<td>RFC 3339 timestamp indicating when the event occurred.</td>
+</tr>
+<tr>
+<td><code>routing_key</code></td>
+<td><code>invoices</code> selects the registered flow; lookup is case-insensitive.</td>
+</tr>
+<tr>
+<td><code>operation</code></td>
+<td><code>create</code> indicates that the invoice is newly available.</td>
+</tr>
+<tr>
+<td><code>file_reference</code></td>
+<td>Path to the invoice PDF accessible to the flow's filesystem ingest operator.</td>
+</tr>
+</tbody>
+</table></div>
+<p>All five fields are required, and additional fields are rejected. The listener validates the event against the<br />
+<a href="../../docker/event-streaming/schemas/event_schema.json">event schema</a>.</p>
+<h3 id="what-the-event-triggers">What the event triggers</h3>
+<p>The listener resolves <code>invoices</code> to <code>550e8400-e29b-41d4-a716-446655440000</code> and submits that saved flow through the<br />
+job-run API. The resulting asynchronous job runs the <code>docker-e2e-documents</code> flow for the referenced invoice:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Operator</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ingest_source</code></td>
+<td>Reads <code>/documents/TR-INV_001_3_2.1.pdf</code>, replacing the configured input paths with this single file.</td>
+</tr>
+<tr>
+<td><code>extract_operator</code></td>
+<td>Extracts the invoice text using Docling.</td>
+</tr>
+<tr>
+<td><code>chunker</code></td>
+<td>Splits the extracted text into chunks.</td>
+</tr>
+<tr>
+<td><code>embeddings</code></td>
+<td>Generates embeddings for the chunks using Ollama's <code>nomic-embed-text</code> model.</td>
+</tr>
+<tr>
+<td><code>vectordb</code></td>
+<td>Stores the chunks and their embeddings in the OpenSearch <code>docker-e2e-documents</code> index.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The event's routing key determines the flow. A different key mapped to another saved flow runs that flow's operators.<br />
+The <code>operation</code> value records the type of file event; it does not select a separate flow.</p>
+<p>The event identifier, timestamp, routing key, and operation are attached to the job as metadata. The submission log<br />
+includes the resulting <code>job_run_id</code>, allowing the event to be traced to its processing run. Successful submission<br />
+means the job was accepted; completion depends on the flow's operators finishing successfully.</p>
+<h3 id="update-events">Update events</h3>
+<p>An event with <code>operation: "update"</code> and the same <code>routing_key</code> runs the same saved flow against the current contents<br />
+of <code>file_reference</code>. Event ingestion forces reprocessing even when the file has previously been ingested.<br />
+The flow's include and exclude filters still apply, and downstream storage behavior follows the saved flow's<br />
+configuration.</p>
+<p>File events currently support the filesystem, <code>box_driver</code>, <code>dropbox</code>, <code>sharepoint</code>, <code>onedrive</code> and <code>google_drive</code><br />
+providers. For the filesystem provider, the referenced path must be a readable regular file in the environment where<br />
+the flow runs; for the Docker sample, <code>/documents</code> is the mounted invoice directory. For <code>box_driver</code>,<br />
+<code>file_reference</code> is the Box file ID (for example <code>"702199884861"</code>). For <code>dropbox</code>, <code>file_reference</code> is a Dropbox path<br />
+(for example <code>/Reports/q1.pdf</code>) or file id (for example <code>id:abc123</code>). For <code>sharepoint</code>, <code>file_reference</code> is a<br />
+Microsoft Graph drive item id in the document library already configured on the flow (for example<br />
+<code>"01ABC000000000000000"</code>), or a SharePoint file URL with an <code>id</code> or <code>sourcedoc</code> query parameter (for example<br />
+<code>"https://contoso.sharepoint.com/?id=/sites/team/Shared%20Documents/Reports/q1.pdf"</code>). For <code>onedrive</code>,<br />
+<code>file_reference</code> is a Microsoft Graph drive item id in the drive already configured on the flow, or a OneDrive or<br />
+SharePoint file URL with an <code>id</code> or <code>sourcedoc</code> query parameter, in the same formats as for <code>sharepoint</code>. For both,<br />
+a URL without one of those parameters is rejected, as is any other URI. The reference is stored as <code>file_path</code>, so<br />
+ingest fetches that item and does not scan the library or drive. In every case the flow's own <code>provider_config</code><br />
+supplies the credentials and connection details, which are never read from the event.</p>
+<h3 id="processing-failures">Processing failures</h3>
+<p>Invalid events, missing mappings, and job submission failures are logged. The listener commits the Kafka offset<br />
+after each dispatch attempt, including failed attempts, so these failures are not automatically retried.</p>
+<p>Offsets are committed after job submission, before the flow completes. A later ingestion or operator failure is<br />
+reported on the job run and does not cause Kafka redelivery. An offset commit failure can cause an event to be<br />
+delivered again after a restart or rebalance.</p>
+    </main>
+
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <a href="#event-mapping">Event mapping</a>
+      <a href="#kafka-event-processing">Kafka event processing</a>
+    </aside>
+
+  </div>
+
+  <footer>
+    <span>Docling Pipelines Documentation</span>
+    <span>&middot;</span>
+    <a href="../index.html">Docs Home</a>
+    <span>&middot;</span>
+    <a href="https://github.com/IBM/docling-pipelines" target="_blank" rel="noopener">GitHub</a>
+    <span>&middot;</span>
+    <a href="https://github.com/IBM/docling-pipelines/blob/main/LICENSE" target="_blank" rel="noopener">Apache 2.0</a>
+  </footer>
+
+</div>
+<script>
+(function(){
+  'use strict';
+  var html=document.getElementById('html-root'),btn=document.getElementById('theme-btn'),KEY='dp-theme';
+  function apply(t){if(t==='light')html.classList.add('light');else html.classList.remove('light');try{localStorage.setItem(KEY,t);}catch(e){}}
+  var s=null;try{s=localStorage.getItem(KEY);}catch(e){}
+  if(s)apply(s);else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)apply('light');
+  btn.addEventListener('click',function(){apply(html.classList.contains('light')?'dark':'light');});
+  // TOC scroll spy
+  var secs=document.querySelectorAll('h2[id]'),tl=document.querySelectorAll('.toc a');
+  if(secs.length&&tl.length){
+    var obs=new IntersectionObserver(function(e){e.forEach(function(x){if(x.isIntersecting){var id=x.target.id;tl.forEach(function(a){a.classList.toggle('active',a.getAttribute('href')==='#'+id);});}})},{rootMargin:'-60px 0px -70% 0px'});
+    secs.forEach(function(s){obs.observe(s);});
+  }
+  // Nav group toggles
+  document.querySelectorAll('.nav-group-toggle').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var g=btn.closest('.nav-group');
+      if(g)g.classList.toggle('open');
+    });
+  });
+  // Copy buttons
+  document.querySelectorAll('.main pre').forEach(function(pre){
+    var b=document.createElement('button');b.className='copy-btn';
+    b.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy';
+    pre.appendChild(b);
+    b.addEventListener('click',function(){
+      navigator.clipboard.writeText(pre.innerText||pre.textContent).then(function(){
+        b.classList.add('copied');b.textContent='Copied!';
+        setTimeout(function(){b.classList.remove('copied');b.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy';},2000);
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

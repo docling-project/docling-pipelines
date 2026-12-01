@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -323,6 +333,7 @@ docling-pipelines --flow-file ...  # ERROR: No module named 'docpipe'<br />
 <h3 id="prerequisites">Prerequisites</h3>
 <p>Before proceeding, ensure you have:<br />
 - Python 3.12 installed<br />
+- Node.js 22.15.1 and npm installed (the package install builds the bundled frontend; see <a href="QUICKSTART.html#prerequisites-check-30-seconds">QUICKSTART.md</a>)<br />
 - 5GB+ available disk space<br />
 - Internet connection for downloading dependencies</p>
 <p><strong>Quick setup:</strong> Use the automated script from <a href="QUICKSTART.html">QUICKSTART.md</a>:</p>
@@ -482,7 +493,7 @@ rm .docpipe_setup_config docpipe_setup.log
 <li><strong>Ollama</strong> - Local LLM server for embeddings</li>
 <li><strong>Podman or Docker</strong> - For running OpenSearch</li>
 <li><strong>Basic command-line knowledge</strong> - For running commands</li>
-<li><strong>ffmpeg</strong> - Required for audio/video processing (M4A, AAC, OGG, FLAC, MP4, AVI, MOV formats)</li>
+<li><strong>ffmpeg</strong> - Required for audio/video processing (M4A, AAC, OGG, FLAC, MP4, AVI, MOV, MKV, WebM formats)</li>
 </ul>
 <hr />
 <h2 id="2-prerequisites-and-installation">2. Prerequisites and Installation</h2>
@@ -508,7 +519,7 @@ sudo apt install python3.12 python3.12-venv
 <pre><code class="language-bash">uv --version
 </code></pre>
 <h3 id="installing-ffmpeg-required-for-audiovideo-processing">Installing ffmpeg (Required for Audio/Video Processing)</h3>
-<p>ffmpeg is required for processing audio formats (M4A, AAC, OGG, FLAC) and all video formats (MP4, AVI, MOV) with Docling ASR.</p>
+<p>ffmpeg is required for processing audio formats (M4A, AAC, OGG, FLAC) and all video formats (MP4, AVI, MOV, MKV, WebM) with Docling ASR.</p>
 <p><strong>macOS (using Homebrew):</strong></p>
 <pre><code class="language-bash">brew install ffmpeg
 </code></pre>
@@ -525,7 +536,7 @@ sudo apt install ffmpeg
 <p><strong>Note:</strong> If you only process WAV or MP3 audio files, ffmpeg is not required. However, for M4A, AAC, OGG, FLAC audio formats and all video formats, ffmpeg must be installed and available on your PATH.</p>
 <h3 id="cloning-and-setting-up-the-project">Cloning and Setting Up the Project</h3>
 <p><strong>1. Clone the repository:</strong></p>
-<pre><code class="language-bash">git clone https://github.com/IBM/docling-pipelines.git
+<pre><code class="language-bash">git clone https://github.com/docling-project/docling-pipelines.git
 cd docling-pipelines
 </code></pre>
 <blockquote>
@@ -548,7 +559,7 @@ uv sync --extra dev
 <p>If you intend to use VLM-based text extraction (<code>text_extraction.provider_config.vlm_pipeline</code>),<br />
 ASR transcription (<code>text_extraction.provider_config.asr_pipeline</code>), or Docling template-based<br />
 entity extraction (<code>entity_extraction.provider: "docling"</code>), install the <code>vlm_asr</code> optional<br />
-dependency group which provides <code>docling[vlm,asr]</code>:</p>
+dependency group which provides <code>docling[vlm,asr]</code> and the separate video dependencies:</p>
 <p><code>bash
 uv sync --extra vlm_asr</code></p>
 </blockquote>
@@ -727,6 +738,28 @@ curl -u admin:&lt;YOUR_OPENSEARCH_PASSWORD&gt; http://localhost:9200/_cluster/he
 </code></pre>
 <p><strong>View logs:</strong></p>
 <pre><code class="language-bash">podman-compose -f docker/docker-compose.opensearch.yml logs
+</code></pre>
+<h3 id="alternative-weaviate-server-with-docker">Alternative: Weaviate Server with Docker</h3>
+<p>Weaviate is an alternative vector store for the <code>vectordb</code> operator (<code>"provider": "weaviate"</code>). Skip this section if you use OpenSearch.</p>
+<blockquote>
+<p><strong>Note:</strong> <code>docker/docker-compose.weaviate.yml</code> is a <strong>test-only</strong> setup. It enables anonymous access, binds ports to <code>127.0.0.1</code>, and pulls the image from the upstream registry. Do not use it to deploy Weaviate.</p>
+</blockquote>
+<p><strong>Start Weaviate:</strong></p>
+<pre><code class="language-bash"># From project root
+docker compose -f docker/docker-compose.weaviate.yml up -d
+</code></pre>
+<p>Weaviate listens on HTTP port <code>8080</code> and gRPC port <code>50051</code>. The Python client needs both ports.</p>
+<p><strong>Check that Weaviate is ready:</strong></p>
+<pre><code class="language-bash">curl http://localhost:8080/v1/.well-known/ready
+# Expected: HTTP 200 with an empty body
+</code></pre>
+<p><strong>Point a flow at it:</strong> use <code>"connection_type": "on-prem"</code>, <code>"host": "localhost"</code>, <code>"port": 8080</code>, <code>"grpc_port": 50051</code>, <code>"auth_type": "none"</code>, and a <code>collection_name</code> that starts with an uppercase letter (for example <code>DocpipeChunks</code>). A complete flow is in <a href="sample_flows/vectordb/weaviate_integration.json"><code>sample_flows/vectordb/weaviate_integration.json</code></a>:</p>
+<pre><code class="language-bash">docling-pipelines --flow-file sample_flows/vectordb/weaviate_integration.json --validate
+docling-pipelines --flow-file sample_flows/vectordb/weaviate_integration.json
+</code></pre>
+<p>See the <a href="docs/operators/vectordb/vectordb_readme.html">VectorDB operator README</a> for every <code>provider_config</code> field and TLS and API key setups.</p>
+<p><strong>Stop Weaviate (add <code>-v</code> to delete the data):</strong></p>
+<pre><code class="language-bash">docker compose -f docker/docker-compose.weaviate.yml down
 </code></pre>
 <hr />
 <h2 id="5-creating-your-first-flow">5. Creating Your First Flow</h2>
@@ -965,7 +998,7 @@ docling-pipelines --list-operators --verbose
 - <strong>Extract</strong>: ExtractOperator (with multiple extraction providers)<br />
 - <strong>Quality</strong>: DocumentClassifier, LanguageDetect, Redaction, Dedup<br />
 - <strong>Functional</strong>: Chunker, Embeddings, Branching, Merge, NOOP<br />
-- <strong>VectorDB</strong>: VectorDBOperator (OpenSearch, Milvus)<br />
+- <strong>VectorDB</strong>: VectorDBOperator (OpenSearch, Milvus, Weaviate)<br />
 - <strong>Storage</strong>: DocumentSetOperator</p>
 <p>See <strong><a href="docs/reference/OPERATORS.html">Operator Reference</a></strong> for complete specifications.</p>
 <h3 id="customize-your-pipeline">Customize Your Pipeline</h3>
@@ -997,6 +1030,7 @@ result = manager.execute()
 <li><strong><a href="docs/guides/FLOW_CONFIGURATION_GUIDE.html">Flow Configuration Guide</a></strong> - Creating and configuring flows</li>
 <li><strong><a href="docs/guides/PYTHON_API_GUIDE.html">Python API Guide</a></strong> - Programmatic usage</li>
 <li><strong><a href="docs/guides/ADVANCED_CONFIGURATION.html">Advanced Configuration</a></strong> - Production deployment</li>
+<li><strong><a href="docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a></strong> - REST API and UI sign-in (on by default), roles, LDAP/OIDC, and the <code>DOCPIPE_AUTH_ENABLED=false</code> opt-out</li>
 <li><strong><a href="docs/reference/OPERATORS.html">Operator Reference</a></strong> - Complete operator specifications</li>
 <li><strong><a href="TROUBLESHOOTING.html">TROUBLESHOOTING.md</a></strong> - Comprehensive troubleshooting</li>
 <li><strong><a href="ARCHITECTURE.html">ARCHITECTURE.md</a></strong> - System design and architecture</li>

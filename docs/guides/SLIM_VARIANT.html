@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -304,6 +314,24 @@
 <h3 id="to-enable-extraction-operator-support">To enable extraction operator support:</h3>
 <pre><code class="language-bash">pip install &quot;docling-pipelines-slim[extract]&quot;
 </code></pre>
+<h3 id="to-enable-local-pii-detection-with-presidio">To enable local PII detection with Presidio:</h3>
+<pre><code class="language-bash">pip install &quot;docling-pipelines-slim[presidio]&quot;
+</code></pre>
+<p>Presidio also needs a spaCy model. Install the model wheel that matches your installed spaCy minor version from spaCy's model releases on GitHub (or your internal mirror of them), for example the <code>en_core_web_sm-3.8.0</code> wheel for spaCy 3.8:</p>
+<pre><code class="language-bash">pip install &quot;https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl&quot;
+</code></pre>
+<p><code>presidio-analyzer</code> declares <code>numpy&lt;2.5.0</code> and <code>preshed&lt;3.0.14</code>, so installing this extra can downgrade those packages in an existing environment.</p>
+<h3 id="to-enable-the-local-hugging-face-provider-hap-detection-and-local-embeddings">To enable the local Hugging Face provider (HAP detection and local embeddings):</h3>
+<p>The <code>huggingface</code> extra installs <code>torch</code>, <code>transformers</code> and <code>sentence-transformers</code>. It serves both <code>hap_provider: "huggingface"</code> in <code>pii_and_hap</code> and the local <code>huggingface</code> provider of <code>embeddings</code>. On Linux, <code>torch</code> from PyPI is the CUDA build, which pulls several GB of NVIDIA libraries. If you do not need a GPU, install the CPU-only build first:</p>
+<pre><code class="language-bash">pip install &quot;torch==2.15.0&quot; --index-url https://download.pytorch.org/whl/cpu
+</code></pre>
+<pre><code class="language-bash">pip install &quot;docling-pipelines-slim[huggingface]&quot;
+</code></pre>
+<ul>
+<li>The <code>torch</code> pin is exact: any <code>2.15.0</code> build, CPU-only (<code>2.15.0+cpu</code>) or CUDA (for example <code>2.15.0+cu128</code>), satisfies it. A different <code>torch</code> version needs your installer's override feature, for example uv's <code>override-dependencies</code>.</li>
+<li>Through <code>sentence-transformers</code>, the extra also brings <code>scipy</code> and <code>scikit-learn</code>.</li>
+</ul>
+<p>The same extra names exist on the full distribution (<code>docling-pipelines[presidio]</code>, <code>docling-pipelines[huggingface]</code>), so one install command works for both. On the full distribution, <code>huggingface</code> installs nothing extra, because its packages are core dependencies.</p>
 <h2 id="usage">Usage</h2>
 <p>All imports and usage are identical to the standard <code>docling-pipelines</code> package:</p>
 <pre><code class="language-python">from docpipe.cli.docpipe_cli import main
@@ -368,7 +396,7 @@ pip install &quot;./dist/docling_pipelines_slim-*.whl[extract]&quot;
 <tr>
 <td><code>embeddings</code> (HuggingFace local provider)</td>
 <td>✗</td>
-<td><code>extract</code></td>
+<td><code>huggingface</code> (also included in <code>extract</code>)</td>
 </tr>
 <tr>
 <td><code>lang_detect</code>, <code>redaction</code></td>
@@ -381,7 +409,22 @@ pip install &quot;./dist/docling_pipelines_slim-*.whl[extract]&quot;
 <td>—</td>
 </tr>
 <tr>
-<td>All quality operators</td>
+<td><code>pii_and_hap</code> (litellm, watsonx providers)</td>
+<td>✓</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>pii_and_hap</code> (<code>presidio</code> PII provider)</td>
+<td>✗</td>
+<td><code>presidio</code>, plus a spaCy model wheel you install</td>
+</tr>
+<tr>
+<td><code>pii_and_hap</code> (<code>huggingface</code> HAP provider)</td>
+<td>✗</td>
+<td><code>huggingface</code></td>
+</tr>
+<tr>
+<td>Other quality operators</td>
 <td>✓</td>
 <td>—</td>
 </tr>

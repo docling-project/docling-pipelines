@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="en" id="html-root">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Authentication and Authorization Guide — Docling Pipelines</title>
+  <meta name="description" content="Authentication and Authorization Guide — Docling Pipelines documentation.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2333b1ff'/><text x='16' y='22' font-family='IBM Plex Sans,system-ui,sans-serif' font-size='14' font-weight='700' fill='%230f1117' text-anchor='middle'>DP</text></svg>">
+  <link rel="stylesheet" href="../assets/docs.css">
+  <style>
+    /* ── Markdown content overrides ── */
+    .main p  { margin: 0 0 .9em; font-size: 14px; }
+    .main ul, .main ol { padding-left: 1.5em; margin: 0 0 1em; }
+    .main li { margin: .35em 0; font-size: 14px; }
+    .main strong { color: var(--text-head); }
+    .main em { color: var(--text-dim); font-style: italic; }
+    .main blockquote {
+      border-left: 4px solid var(--accent-dim);
+      background: var(--bg-card); border-radius: 0 var(--radius) var(--radius) 0;
+      padding: 12px 18px; margin: 16px 0; color: var(--text-dim); font-size: 13.5px;
+    }
+    .main pre {
+      background: var(--code-bg); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px;
+      overflow-x: auto; font-family: var(--mono);
+      font-size: .85rem; line-height: 1.6; color: #e2e8f0;
+      margin: 16px 0; position: relative;
+    }
+    html.light .main pre { color: var(--text); }
+    .main code {
+      font-family: var(--mono); font-size: .85em;
+      background: var(--code-bg); color: var(--accent);
+      padding: 1px 5px; border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .main pre code {
+      background: none; border: none; color: inherit;
+      padding: 0; font-size: inherit;
+    }
+    .main table {
+      width: 100%; border-collapse: collapse;
+      margin: 16px 0 28px; font-size: 13.5px;
+    }
+    .main table th {
+      background: var(--surface); color: var(--text-head); font-weight: 600;
+      padding: 8px 14px; text-align: left; border: 1px solid var(--border);
+      font-size: 11px; text-transform: uppercase; letter-spacing: .4px;
+    }
+    .main table td {
+      padding: 8px 14px; border: 1px solid var(--border); vertical-align: top;
+    }
+    .main table tr:nth-child(even) td { background: var(--bg-card); }
+    .main table tr:hover td { background: var(--surface); }
+    .main hr {
+      border: none; border-top: 1px solid var(--border); margin: 2em 0;
+    }
+    /* breadcrumb */
+    .breadcrumb {
+      font-size: 12px; color: var(--text-dim);
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 28px; flex-wrap: wrap;
+    }
+    .breadcrumb a { color: var(--text-dim); text-decoration: none; }
+    .breadcrumb a:hover { color: var(--accent); }
+    .breadcrumb .sep { color: var(--border); }
+    .breadcrumb .cur { color: var(--text); }
+    /* copy button */
+    .main pre { position: relative; }
+    .copy-btn {
+      position: absolute; top: 10px; right: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text-dim); border-radius: 4px; cursor: pointer;
+      padding: 3px 8px; font-size: 11px; font-family: var(--font);
+      display: flex; align-items: center; gap: 4px;
+      transition: color .15s, border-color .15s; opacity: 0;
+    }
+    .main pre:hover .copy-btn { opacity: 1; }
+    .copy-btn:hover { color: var(--accent); border-color: var(--accent-dim); }
+    .copy-btn.copied { color: #34d399; border-color: #34d399; opacity: 1; }
+  </style>
+</head>
+<body>
+<div class="shell">
+
+  <header class="hdr">
+    <a href="../index.html" class="logo">
+      <div class="logo-mark">DP</div>
+      <div>
+        <div class="logo-text">Docling Pipelines</div>
+        <div class="logo-sub">Documentation</div>
+      </div>
+    </a>
+    <div class="hdr-right">
+      <span class="badge-ver">v2.0</span>
+      <a href="https://github.com/IBM/docling-pipelines" target="_blank" rel="noopener" class="gh-link">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+        IBM/docling-pipelines
+      </a>
+      <button class="theme-btn" id="theme-btn" title="Toggle light/dark mode" aria-label="Toggle theme">
+        <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <svg class="icon-sun"  width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+
+    <nav class="nav" aria-label="Site navigation">
+      <span class="nav-label">Overview</span>
+      <a class="nav-link" href="../index.html"><span class="dot"></span>Docs Home</a>
+      <hr class="nav-divider">
+      <div class="nav-group" id="ng-getting-started">
+        <button class="nav-group-toggle" data-group="ng-getting-started">
+          <span>Getting Started</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../QUICKSTART.html"><span class="dot"></span>Quick Start</a>
+        <a class="nav-link" href="../USER_GUIDE_PIPELINE_SETUP.html"><span class="dot"></span>Setup Guide</a>
+        <a class="nav-link" href="../TROUBLESHOOTING.html"><span class="dot"></span>Troubleshooting</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-book">
+        <button class="nav-group-toggle" data-group="ng-book">
+          <span>Documentation Book</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../book/site/docling-pipelines/1.0/index.html"><span class="dot"></span>Book Home</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/01_introduction_and_architecture.html"><span class="dot"></span>1. Introduction &amp; Architecture</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/02_installation_and_quick_start.html"><span class="dot"></span>2. Installation &amp; Quick Start</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/03_authoring_flows.html"><span class="dot"></span>3. Authoring Flows</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/04_ingesting_data.html"><span class="dot"></span>4. Ingesting Data</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/05_extracting_and_processing_documents.html"><span class="dot"></span>5. Extracting &amp; Processing</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/06_data_quality_and_enrichment.html"><span class="dot"></span>6. Data Quality &amp; Enrichment</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/07_vector_storage_and_retrieval.html"><span class="dot"></span>7. Vector Storage &amp; Retrieval</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/08_llm_integration.html"><span class="dot"></span>8. LLM Integration</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/09_python_api_and_programmatic_usage.html"><span class="dot"></span>9. Python API</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/10_extending_docling_pipelines.html"><span class="dot"></span>10. Extending</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/11_production_deployment_and_observability.html"><span class="dot"></span>11. Production Deployment</a>
+        <a class="nav-link chapter" href="../book/site/docling-pipelines/1.0/12_troubleshooting_and_contributing.html"><span class="dot"></span>12. Troubleshooting</a>
+        </div>
+      </div>
+      <hr class="nav-divider">
+      <div class="nav-group open" id="ng-guides">
+        <button class="nav-group-toggle" data-group="ng-guides">
+          <span>Guides</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <span class="nav-sublabel">Core</span>
+        <a class="nav-link chapter" href="FLOW_AUTHORING_FORMAT.html"><span class="dot"></span>Flow Authoring Format</a>
+        <a class="nav-link chapter" href="FLOW_CONFIGURATION_GUIDE.html"><span class="dot"></span>Flow Configuration</a>
+        <a class="nav-link chapter" href="PYTHON_API_GUIDE.html"><span class="dot"></span>Python API Guide</a>
+        <span class="nav-sublabel">Developer</span>
+        <a class="nav-link chapter" href="CUSTOM_OPERATORS_GUIDE.html"><span class="dot"></span>Custom Operators</a>
+        <a class="nav-link chapter" href="CREATE_CONNECTOR_GUIDE.html"><span class="dot"></span>Create Connector</a>
+        <a class="nav-link chapter" href="EXTERNAL_OPERATOR_INTEGRATION.html"><span class="dot"></span>External Operators</a>
+        <a class="nav-link chapter" href="TESTING_STANDARDS.html"><span class="dot"></span>Testing Standards</a>
+        <span class="nav-sublabel">Advanced</span>
+        <a class="nav-link chapter" href="ADVANCED_CONFIGURATION.html"><span class="dot"></span>Advanced Configuration</a>
+        <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
+        <a class="nav-link chapter" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
+        <a class="nav-link chapter" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter active" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
+        <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
+        <a class="nav-link chapter" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
+        <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
+        <a class="nav-link chapter" href="SLIM_VARIANT.html"><span class="dot"></span>Slim Variant</a>
+        <span class="nav-sublabel">Best Practices</span>
+        <a class="nav-link chapter" href="LOGGING_BEST_PRACTICES.html"><span class="dot"></span>Logging Best Practices</a>
+        <a class="nav-link chapter" href="DOCUMENTATION_STYLE_GUIDE.html"><span class="dot"></span>Documentation Style</a>
+        <a class="nav-link chapter" href="DEPRECATION_POLICY.html"><span class="dot"></span>Deprecation Policy</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-operators">
+        <button class="nav-group-toggle" data-group="ng-operators">
+          <span>Operators</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <span class="nav-sublabel">Ingest</span>
+        <a class="nav-link chapter" href="../operators/ingest/ingest_source_readme.html"><span class="dot"></span>IngestSource</a>
+        <span class="nav-sublabel">Extract</span>
+        <a class="nav-link chapter" href="../operators/extract/extract_operator_readme.html"><span class="dot"></span>Extract</a>
+        <a class="nav-link chapter" href="../operators/extract/acl_readme.html"><span class="dot"></span>ACL Operator</a>
+        <span class="nav-sublabel">Functional</span>
+        <a class="nav-link chapter" href="../operators/functional/chunker_readme.html"><span class="dot"></span>Chunker</a>
+        <a class="nav-link chapter" href="../operators/functional/embeddings_readme.html"><span class="dot"></span>Embeddings</a>
+        <a class="nav-link chapter" href="../operators/functional/branching_operator_readme.html"><span class="dot"></span>Branching</a>
+        <a class="nav-link chapter" href="../operators/functional/merge_readme.html"><span class="dot"></span>Merge</a>
+        <a class="nav-link chapter" href="../operators/functional/doc_id_hash_readme.html"><span class="dot"></span>Doc ID Hash</a>
+        <a class="nav-link chapter" href="../operators/functional/entity_curation_readme.html"><span class="dot"></span>Entity Curation</a>
+        <a class="nav-link chapter" href="../operators/functional/noop_readme.html"><span class="dot"></span>NOOP</a>
+        <span class="nav-sublabel">Quality</span>
+        <a class="nav-link chapter" href="../operators/quality/language_detection_readme.html"><span class="dot"></span>Language Detection</a>
+        <a class="nav-link chapter" href="../operators/quality/pii_and_hap_readme.html"><span class="dot"></span>PII &amp; HAP</a>
+        <a class="nav-link chapter" href="../operators/quality/redaction_readme.html"><span class="dot"></span>Redaction</a>
+        <a class="nav-link chapter" href="../operators/quality/doc_quality_readme.html"><span class="dot"></span>Doc Quality</a>
+        <a class="nav-link chapter" href="../operators/quality/ededup_readme.html"><span class="dot"></span>Exact Deduplication</a>
+        <a class="nav-link chapter" href="../operators/quality/sql_filter_readme.html"><span class="dot"></span>SQL Filter</a>
+        <a class="nav-link chapter" href="../operators/quality/ml_enrichment_readme.html"><span class="dot"></span>ML Enrichment</a>
+        <a class="nav-link chapter" href="../operators/quality/document_classifier_readme.html"><span class="dot"></span>Document Classifier</a>
+        <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
+        <span class="nav-sublabel">Storage</span>
+        <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
+        <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
+        <span class="nav-sublabel">VectorDB</span>
+        <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
+        <a class="nav-link chapter" href="../operators/vectordb/opensearch.html"><span class="dot"></span>OpenSearch adapter</a>
+        <a class="nav-link chapter" href="../operators/vectordb/milvus.html"><span class="dot"></span>Milvus adapter</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-reference">
+        <button class="nav-group-toggle" data-group="ng-reference">
+          <span>Reference</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../reference/GLOBAL_CONFIG.html"><span class="dot"></span>Global Config</a>
+        <a class="nav-link" href="../reference/OPERATORS.html"><span class="dot"></span>Operator Reference</a>
+        <a class="nav-link" href="../reference/DOCUMENT_SCHEMAS.html"><span class="dot"></span>Document Schemas</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-restapi">
+        <button class="nav-group-toggle" data-group="ng-restapi">
+          <span>REST API</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../api/REST_API_SERVER.html"><span class="dot"></span>REST API Server</a>
+        <a class="nav-link" href="../api/ACL_DOCUMENT_RETRIEVAL.html"><span class="dot"></span>Document Retrieval</a>
+        <a class="nav-link" href="../api/OAUTH2_AUTHENTICATION.html"><span class="dot"></span>OAuth2 / OIDC</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-integrations">
+        <button class="nav-group-toggle" data-group="ng-integrations">
+          <span>Integrations</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <span class="nav-sublabel">OpenSearch</span>
+        <a class="nav-link chapter" href="../integrations/opensearch/OPENSEARCH_QUICKSTART.html"><span class="dot"></span>Quick Start</a>
+        <a class="nav-link chapter" href="../integrations/opensearch/ENVIRONMENT_SETUP.html"><span class="dot"></span>Environment Setup</a>
+        <a class="nav-link chapter" href="../integrations/opensearch/SCHEMA_TEMPLATES.html"><span class="dot"></span>Schema Templates</a>
+        <a class="nav-link chapter" href="../integrations/opensearch/README.html"><span class="dot"></span>Overview</a>
+        <span class="nav-sublabel">Milvus</span>
+        <a class="nav-link chapter" href="../integrations/milvus/README.html"><span class="dot"></span>Milvus Overview</a>
+        <span class="nav-sublabel">Prefect</span>
+        <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
+        <span class="nav-sublabel">Vault</span>
+        <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-deployment">
+        <button class="nav-group-toggle" data-group="ng-deployment">
+          <span>Deployment</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
+        <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-internals">
+        <button class="nav-group-toggle" data-group="ng-internals">
+          <span>Internals</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../internals/DOCUMENT_LIBRARIES_ARCHITECTURE.html"><span class="dot"></span>Document Libraries Arch</a>
+        <a class="nav-link" href="../internals/NODE_METADATA_AGGREGATION_STRATEGY.html"><span class="dot"></span>Metadata Aggregation</a>
+        <a class="nav-link" href="../internals/UNIFIED_ASSET_ARCHITECTURE.html"><span class="dot"></span>Unified Asset Arch</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-contributing">
+        <button class="nav-group-toggle" data-group="ng-contributing">
+          <span>Contributing</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
+        <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
+        <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
+        <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
+        </div>
+      </div>
+    </nav>
+
+    <main class="main" id="top">
+      <nav class="breadcrumb" aria-label="breadcrumb">
+        <a href="../index.html">Docs</a>
+        <span class="sep">&rsaquo;</span>
+        <span class="cur">Authentication and Authorization Guide</span>
+      </nav>
+      <h1>Authentication and Authorization Guide</h1>
+<p>This guide describes how to configure authentication (who the caller is) and authorization (what the caller may do) for<br />
+the Docling Pipelines REST API: login methods, roles, group-to-role mapping, the bootstrap administrator, session<br />
+cookies and the settings that depend on your network topology.</p>
+<blockquote>
+<p><strong>Authentication is on by default.</strong> <code>DOCPIPE_AUTH_ENABLED</code> defaults to <code>true</code>, so the API refuses to start until<br />
+<code>JWT_SECRET_KEY</code> is set, and every <code>/api/v1/*</code> request needs a session. To keep the previous open behavior on a<br />
+local, trusted setup, set <code>DOCPIPE_AUTH_ENABLED=false</code> explicitly. A blank value keeps the default (<code>true</code>).</p>
+</blockquote>
+
+<hr />
+<h2 id="overview">Overview</h2>
+<p>When authentication is enabled, every route under <code>/api/v1/</code> requires a session. A session is either:</p>
+<ul>
+<li>an <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie named <code>docpipe_access_token</code> that holds a signed JWT (browsers), or</li>
+<li>an <code>Authorization: Bearer &lt;token&gt;</code> header (scripts and API clients). When both are present, the Bearer header wins.</li>
+</ul>
+<p>A session is established by one of three login methods, which can run side by side:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Configured with</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LDAP</td>
+<td><code>LDAP_*</code> variables</td>
+<td><code>POST /auth/login</code> with username and password</td>
+</tr>
+<tr>
+<td>OIDC (Google, Azure AD, generic)</td>
+<td><code>OAUTH2_*</code> variables</td>
+<td>See <a href="../api/OAUTH2_AUTHENTICATION.html">OAuth2 and OIDC Authentication</a></td>
+</tr>
+<tr>
+<td>Bootstrap administrator</td>
+<td><code>DOCPIPE_AUTH_BOOTSTRAP_*</code> variables</td>
+<td>Break-glass local <code>admin</code> login</td>
+</tr>
+</tbody>
+</table></div>
+<p>Cookie-authenticated <code>POST</code>, <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code> requests must carry a non-empty <code>X-Requested-With</code> header (CSRF<br />
+defense). Bearer requests are exempt.</p>
+<p>When authentication is disabled, <code>/api/v1/*</code> accepts requests without credentials and treats the caller as a reserved<br />
+local principal with the <code>admin</code> role. No <code>JWT_SECRET_KEY</code> is needed.</p>
+<blockquote>
+<p><strong>Set <code>DOCPIPE_AUTH_ENABLED</code> before the process starts.</strong> It is read on each request so tests can change it, but you<br />
+must not rely on changing it at runtime.</p>
+</blockquote>
+<h2 id="quick-start">Quick start</h2>
+<ol>
+<li>Generate a signing secret of at least 32 characters:</li>
+</ol>
+<p><code>bash
+   python -c "import secrets; print(secrets.token_hex(32))"</code></p>
+<ol>
+<li>
+<p>Generate a bootstrap administrator hash (see <a href="#bootstrap-administrator">Bootstrap administrator</a>).</p>
+</li>
+<li>
+<p>Set the variables and start the API:</p>
+</li>
+</ol>
+<p><code>bash
+   export JWT_SECRET_KEY='&lt;64-hex-character-secret-from-step-1&gt;'
+   export DOCPIPE_AUTH_BOOTSTRAP_USERNAME=admin
+   export DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH='&lt;bcrypt-hash-from-step-2&gt;'
+   uvicorn docpipe.api.main:app --host 0.0.0.0 --port 8080</code></p>
+<ol>
+<li>Log in and call the API with the returned token:</li>
+</ol>
+<p>```bash<br />
+   curl -X POST http://localhost:8080/auth/login \<br />
+     -H "Content-Type: application/json" \<br />
+     -d '{"username": "admin", "password": "<your-password>"}'</p>
+<p>curl http://localhost:8080/api/v1/flows -H "Authorization: Bearer <access_token>"<br />
+   ```</p>
+<h2 id="environment-variables">Environment variables</h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DOCPIPE_AUTH_ENABLED</code></td>
+<td><code>true</code></td>
+<td>Require a session on <code>/api/v1/*</code>. Accepts <code>1</code>, <code>true</code>, <code>yes</code>, <code>on</code> as true; any other non-blank value is false</td>
+</tr>
+<tr>
+<td><code>JWT_SECRET_KEY</code></td>
+<td>none</td>
+<td>HS256 signing secret. Required when auth is enabled: at least 32 characters, not a placeholder</td>
+</tr>
+<tr>
+<td><code>JWT_ALGORITHM</code></td>
+<td><code>HS256</code></td>
+<td>JWT signing algorithm</td>
+</tr>
+<tr>
+<td><code>JWT_ACCESS_TOKEN_EXPIRE_MINUTES</code></td>
+<td><code>30</code></td>
+<td>Token and cookie lifetime in minutes</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_DEFAULT_ROLE</code></td>
+<td><code>viewer</code></td>
+<td>Role of a user that matches no mapped group. An invalid value falls back to <code>viewer</code></td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_ROLE_MAPPING_VIEWER</code></td>
+<td>empty</td>
+<td>Groups that grant <code>viewer</code>, separated by <code>;</code></td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_ROLE_MAPPING_EDITOR</code></td>
+<td>empty</td>
+<td>Groups that grant <code>editor</code>, separated by <code>;</code></td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_ROLE_MAPPING_ADMIN</code></td>
+<td>empty</td>
+<td>Groups that grant <code>admin</code>, separated by <code>;</code></td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_COOKIE_NAME</code></td>
+<td><code>docpipe_access_token</code></td>
+<td>Name of the session cookie</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_COOKIE_SECURE</code></td>
+<td><code>false</code></td>
+<td>Always set the <code>Secure</code> attribute on the session cookie</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_TRUST_PROXY_HEADERS</code></td>
+<td><code>false</code></td>
+<td>Trust <code>X-Forwarded-For</code> and <code>X-Forwarded-Proto</code> from a reverse proxy</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_TRUSTED_PROXY_COUNT</code></td>
+<td><code>1</code></td>
+<td>Number of trusted proxy hops appended to <code>X-Forwarded-For</code> (<code>&gt;= 1</code>)</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_INGEST_ALLOWED_PATHS</code></td>
+<td>data dir</td>
+<td>Allowed root directories for <code>ingest_source</code> filesystem paths when auth is enabled</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_BOOTSTRAP_USERNAME</code></td>
+<td>none</td>
+<td>Username of the bootstrap administrator. Must be set together with the hash</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH</code></td>
+<td>none</td>
+<td>bcrypt hash of the bootstrap administrator password</td>
+</tr>
+<tr>
+<td><code>CORS_ORIGINS</code></td>
+<td><code>http://localhost:3000</code></td>
+<td>Comma-separated allowed origins. A <code>*</code> entry logs a security warning</td>
+</tr>
+<tr>
+<td><code>LDAP_SERVER</code>, <code>LDAP_BASE_DN</code>, <code>LDAP_USER_DN</code>, <code>LDAP_BIND_DN</code>, <code>LDAP_BIND_PASSWORD</code></td>
+<td>empty</td>
+<td>LDAP connection. LDAP login is active only when <code>LDAP_SERVER</code> is set</td>
+</tr>
+<tr>
+<td><code>LDAP_USE_SSL</code>, <code>LDAP_USE_ACTIVE_DIRECTORY</code>, <code>LDAP_AD_DOMAIN</code></td>
+<td><code>false</code>, <code>false</code>, empty</td>
+<td>LDAP transport and Active Directory options</td>
+</tr>
+<tr>
+<td><code>LDAP_GROUP_ATTRIBUTE</code></td>
+<td><code>memberOf</code></td>
+<td>Directory attribute that lists a user's groups</td>
+</tr>
+<tr>
+<td><code>OAUTH2_*</code>, <code>OIDC_*</code>, <code>AZURE_TENANT_ID</code></td>
+<td>see guide</td>
+<td>OIDC providers. See <a href="../api/OAUTH2_AUTHENTICATION.html">OAuth2 and OIDC Authentication</a></td>
+</tr>
+<tr>
+<td><code>OAUTH2_GROUP_CLAIM</code></td>
+<td>empty</td>
+<td>OIDC claim that lists groups. When empty, <code>groups</code> is read first and then <code>roles</code></td>
+</tr>
+<tr>
+<td><code>DOCPIPE_CONFIG_PATH</code></td>
+<td>project default</td>
+<td>Path to <code>docling-pipelines-config.yaml</code>, which can hold the role mapping</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="roles-and-permissions">Roles and permissions</h2>
+<p>There are three roles, ordered <code>viewer</code> &lt; <code>editor</code> &lt; <code>admin</code>. A user holds a set of roles and the highest one applies. A<br />
+higher role includes the rights of the roles below it. Roles are carried in the JWT <code>roles</code> claim and returned by<br />
+<code>GET /auth/me</code>.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Allowed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>viewer</code></td>
+<td>Every <code>GET</code> under <code>/api/v1/</code>, plus the read-only <code>POST /api/v1/documents/search</code>, <code>POST /api/v1/validation/validate_flow</code> and <code>POST /api/v1/validation/enrich_flow_features</code></td>
+</tr>
+<tr>
+<td><code>editor</code></td>
+<td>Everything a viewer can do, plus create, update, delete and run flows, projects, event mappings, job runs, document sets and document libraries</td>
+</tr>
+<tr>
+<td><code>admin</code></td>
+<td>Everything an editor can do, plus upload, update and delete custom operators, because they run arbitrary code</td>
+</tr>
+</tbody>
+</table></div>
+<p>A request below the required role gets 403, and a request without a valid session gets 401. Every 403 and every<br />
+successful create, update and delete is written to the audit log (logger name <code>docpipe.audit</code>) with the username,<br />
+action, target and outcome.</p>
+<p>Ownership adds a second rule on top of roles. Flows and projects record <code>created_by</code>, and job runs record <code>user_id</code>,<br />
+from the session. An editor can update or delete only what they created. An <code>admin</code> can modify anything. An asset with<br />
+no owner (created before auth was enabled, or through the CLI or the Python library) stays modifiable by any editor.</p>
+<p>The command-line interface and the Python library are not affected by roles or ownership.</p>
+<h2 id="group-to-role-mapping">Group-to-role mapping</h2>
+<p>LDAP and OIDC users receive a role from the groups the directory or identity provider reports. A user that matches no<br />
+mapping gets the default role, which is <code>viewer</code> unless <code>DOCPIPE_AUTH_DEFAULT_ROLE</code> says otherwise. A user that matches<br />
+several roles gets the highest.</p>
+<p>Configure the mapping in the environment, in <code>docling-pipelines-config.yaml</code>, or both:</p>
+<pre><code class="language-bash">DOCPIPE_AUTH_ROLE_MAPPING_EDITOR='cn=pipeline-editors,ou=groups,dc=example,dc=com;data-team'
+DOCPIPE_AUTH_ROLE_MAPPING_ADMIN='cn=platform-admins,ou=groups,dc=example,dc=com'
+</code></pre>
+<pre><code class="language-yaml">auth:
+  role_mapping:
+    viewer:
+      - analysts
+    editor:
+      - cn=pipeline-editors,ou=groups,dc=example,dc=com
+    admin:
+      - cn=platform-admins,ou=groups,dc=example,dc=com
+</code></pre>
+<p>Rules and limits:</p>
+<ul>
+<li><strong>Separator.</strong> Group identifiers in the environment variables are separated by <code>;</code>, not <code>,</code>, because LDAP<br />
+  distinguished names contain commas. A YAML value can be a list or a <code>;</code>-separated string.</li>
+<li><strong>Precedence.</strong> A non-empty <code>DOCPIPE_AUTH_ROLE_MAPPING_&lt;ROLE&gt;</code> variable replaces the YAML entry for that role. Roles<br />
+  the variables leave empty keep the YAML entry.</li>
+<li><strong>Matching.</strong> Identifiers are compared as exact strings after trimming whitespace. LDAP distinguished names are<br />
+  compared case-insensitively. OIDC group values are case-sensitive.</li>
+<li><strong>LDAP source.</strong> The API reads the attribute named by <code>LDAP_GROUP_ATTRIBUTE</code> (default <code>memberOf</code>). Active Directory<br />
+  and OpenLDAP with the <code>memberof</code> overlay provide it. Plain OpenLDAP without the overlay does not. Nested groups are<br />
+  not expanded.</li>
+<li><strong>OIDC source.</strong> The API reads the claim named by <code>OAUTH2_GROUP_CLAIM</code>, or <code>groups</code> and then <code>roles</code> when it is empty.<br />
+  A provider that sends no group claim (Google) leaves every user at the default role. A provider that omits groups when<br />
+  a user belongs to too many (Azure AD overage) does the same for those users.</li>
+<li><strong>Promotion.</strong> A user that cannot be mapped can be promoted only by the bootstrap administrator account, which is a<br />
+  separate login.</li>
+<li><strong>Staleness.</strong> Roles live in the token. A change to a user's groups takes effect at the next login, or when the<br />
+  current token expires, up to 30 minutes by default.</li>
+<li><strong>Startup log.</strong> At startup the API logs which LDAP attribute and which OIDC claims it reads for groups.</li>
+</ul>
+<p>Treat <code>DOCPIPE_AUTH_DEFAULT_ROLE</code> with care: setting it to <code>editor</code> or <code>admin</code> gives that role to every authenticated<br />
+user that matches no group.</p>
+<h2 id="bootstrap-administrator">Bootstrap administrator</h2>
+<p>The bootstrap administrator is a local <code>admin</code> login that does not depend on LDAP or OIDC. It is active only when both<br />
+<code>DOCPIPE_AUTH_BOOTSTRAP_USERNAME</code> and <code>DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH</code> are set. Setting only one, or setting a<br />
+hash that is not a valid bcrypt hash, stops startup with a configuration error. It stays active when LDAP or OIDC is<br />
+configured, so you can still log in when the directory is unreachable or groups are unmapped.</p>
+<p>Generate a bcrypt hash without putting the password on the command line or into your shell history:</p>
+<pre><code class="language-bash">python -c &quot;import bcrypt, getpass; print(bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode())&quot;
+</code></pre>
+<p>The hash begins with <code>$2b$</code>. Passwords longer than 72 bytes are rejected at login because bcrypt ignores the rest. In a<br />
+<code>.env</code> file, wrap the hash in single quotes. In a Docker Compose <code>environment:</code> entry, write each <code>$</code> as <code>$$</code>, or<br />
+reference a variable that the operator supplies. Do not commit a real hash, and do not ship a default hash in a Compose<br />
+file.</p>
+<p>While the account is configured, the API logs a startup warning, and every successful bootstrap login is written to the<br />
+audit log. Unset the two variables when you no longer need the account.</p>
+<h2 id="sessions-logout-and-token-validity">Sessions, logout and token validity</h2>
+<ul>
+<li><code>POST /auth/login</code> validates credentials, sets the session cookie and returns <code>access_token</code>, <code>token_type</code> and the<br />
+<code>user</code> (with <code>roles</code>). Scripts can use <code>access_token</code> as a Bearer token and ignore the cookie.</li>
+<li><code>POST /auth/logout</code> expires the cookie. It succeeds with or without a valid session, so an expired cookie can still be<br />
+  cleared. Send <code>X-Requested-With</code> from a browser.</li>
+<li><code>GET /auth/me</code> returns the authenticated user and roles.</li>
+</ul>
+<p><strong>There is no server-side token revocation.</strong> Logout clears the cookie in the browser, but a token that was already<br />
+issued stays valid until it expires, 30 minutes by default (<code>JWT_ACCESS_TOKEN_EXPIRE_MINUTES</code>). Anyone who copied the<br />
+token, from a log or a script for example, can use it for that long. Reduce the lifetime for high-security environments.<br />
+Rotating <code>JWT_SECRET_KEY</code> invalidates all tokens at once.</p>
+<h2 id="login-throttling">Login throttling</h2>
+<p><code>POST /auth/login</code> counts failed attempts only:</p>
+<ul>
+<li>At most 5 failures per client address per minute. The sixth gets 429 with a <code>Retry-After</code> header.</li>
+<li>5 consecutive failures for the same address and username lock that pair for 5 minutes (429 with <code>Retry-After</code>). A<br />
+  successful login clears the pair's failures.</li>
+</ul>
+<p>The lockout key is the pair of address and username, so an attacker cannot lock a real user out from another address.</p>
+<p>The counters live in process memory. They reset on restart and are not shared across workers or replicas, so treat the<br />
+limit as a brake on brute-force attempts, not as a security boundary. Failed attempts before the throttle trips still<br />
+trigger an LDAP bind against your directory, which can contribute to directory-side account lockout.</p>
+<h2 id="proxy-trust-and-the-secure-cookie">Proxy trust and the Secure cookie</h2>
+<p>By default the client address is the TCP peer and the cookie's <code>Secure</code> attribute depends on the request scheme. Behind<br />
+a TLS-terminating reverse proxy both would be wrong: every client appears to come from the proxy, and the API sees plain<br />
+HTTP.</p>
+<p>The session cookie gets the <code>Secure</code> attribute when any of these holds:</p>
+<ul>
+<li>the request itself is HTTPS,</li>
+<li><code>DOCPIPE_TRUST_PROXY_HEADERS=true</code> and the request carries <code>X-Forwarded-Proto: https</code>, or</li>
+<li><code>DOCPIPE_AUTH_COOKIE_SECURE=true</code>.</li>
+</ul>
+<p>When <code>DOCPIPE_TRUST_PROXY_HEADERS=true</code>, the throttle reads the <code>X-Forwarded-For</code> entry at <code>-DOCPIPE_TRUSTED_PROXY_COUNT</code><br />
+(the rightmost entry by default when <code>DOCPIPE_TRUSTED_PROXY_COUNT=1</code>). That entry is the one appended by your outermost<br />
+trusted proxy; earlier entries come from the client and are ignored.</p>
+<p>Set <code>DOCPIPE_TRUST_PROXY_HEADERS=true</code> only when the API sits behind the configured number of trusted proxies<br />
+(<code>DOCPIPE_TRUSTED_PROXY_COUNT</code>) that append to <code>X-Forwarded-For</code>. If clients can reach the API directly, they can forge<br />
+the header and bypass the throttle.</p>
+<p>If auth is enabled and neither <code>DOCPIPE_AUTH_COOKIE_SECURE</code> nor <code>DOCPIPE_TRUST_PROXY_HEADERS</code> is true, the API logs a<br />
+warning at startup, because a proxy that terminates TLS would receive a cookie without <code>Secure</code>.</p>
+<blockquote>
+<p><strong>Warning:</strong> A custom ingress must never route <code>/auth</code> to the BFF. <code>/auth/*</code> is served by FastAPI only; the BFF has no<br />
+auth routes and would hide the real client address from the login throttle.</p>
+</blockquote>
+<h2 id="startup-validation">Startup validation</h2>
+<p>When <code>DOCPIPE_AUTH_ENABLED</code> is true, the API refuses to start unless <code>JWT_SECRET_KEY</code> is set, is at least 32 characters<br />
+and is not a known placeholder. A placeholder is a value that contains text such as <code>change-this</code>, <code>changeme</code>,<br />
+<code>your-secret</code>, <code>replace-me</code>, <code>placeholder</code> or <code>local-dev-secret</code>, which is how example files mark their values. The<br />
+startup fails with a <code>ConfigurationError</code>:</p>
+<pre><code class="language-text">JWT_SECRET_KEY must be set to a value of at least 32 characters when DOCPIPE_AUTH_ENABLED is true. Generate one with: python -c &quot;import secrets; print(secrets.token_hex(32))&quot;
+</code></pre>
+<pre><code class="language-text">JWT_SECRET_KEY is a known placeholder value and must be replaced when DOCPIPE_AUTH_ENABLED is true. Generate one with: python -c &quot;import secrets; print(secrets.token_hex(32))&quot;
+</code></pre>
+<p>Another invalid JWT setting, such as a non-numeric <code>JWT_ACCESS_TOKEN_EXPIRE_MINUTES</code>, fails with<br />
+<code>Invalid JWT configuration: &lt;field name&gt;</code>. A bad configuration never disables login silently. The error message never<br />
+contains the secret value.</p>
+<p>When auth is disabled no secret is needed and the API starts normally.</p>
+<p>Two warnings are logged at startup but do not stop it:</p>
+<ul>
+<li><code>CORS_ORIGINS</code> contains <code>*</code>: any origin is allowed. Set the explicit origins of your frontend. The API keeps<br />
+<code>allow_credentials=False</code> for CORS, because the UI and the API share one origin and cookies need no CORS credentials.</li>
+<li>Auth is enabled with no <code>Secure</code> cookie signal (see <a href="#proxy-trust-and-the-secure-cookie">Proxy trust and the Secure<br />
+  cookie</a>).</li>
+</ul>
+<h2 id="public-routes">Public routes</h2>
+<p>When auth is enabled these routes stay reachable without a session:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Route</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /</code>, <code>GET /health</code></td>
+<td>Service root and health check</td>
+</tr>
+<tr>
+<td><code>GET /auth/config</code></td>
+<td>Auth discovery for the login page</td>
+</tr>
+<tr>
+<td><code>POST /auth/login</code>, <code>POST /auth/logout</code></td>
+<td>Login and logout</td>
+</tr>
+<tr>
+<td><code>GET /auth/oauth2/authorize</code>, <code>GET /auth/oauth2/callback</code></td>
+<td>OIDC login round trip</td>
+</tr>
+<tr>
+<td><code>GET /auth/oauth2/providers</code>, <code>GET /auth/oauth2/discovery/{provider}</code></td>
+<td>OIDC provider list and discovery</td>
+</tr>
+<tr>
+<td><code>GET /api/v1/docs</code>, <code>GET /api/v1/redoc</code>, <code>GET /api/v1/openapi.json</code></td>
+<td>Interactive API documentation and schema</td>
+</tr>
+<tr>
+<td><code>/ui/*</code></td>
+<td>Static single-page application files</td>
+</tr>
+</tbody>
+</table></div>
+<p>Be aware of what this exposes to unauthenticated callers:</p>
+<ul>
+<li>The documentation routes publish the full API schema.</li>
+<li>The OIDC <code>discovery</code> route returns the provider's public discovery document, which lists the provider's endpoint<br />
+  addresses.</li>
+<li><code>GET /auth/oauth2/providers</code> and <code>GET /auth/config</code> return only <code>name</code>, <code>display_name</code> and <code>authorize_url</code> for each<br />
+  provider, never client ids, tenant ids or secrets.</li>
+</ul>
+<p><code>GET /auth/me</code> and every route under <code>/api/v1/</code> other than the documentation routes require a session.</p>
+<h2 id="oidc-login">OIDC login</h2>
+<p>OIDC provider setup, scopes and endpoints are described in<br />
+<a href="../api/OAUTH2_AUTHENTICATION.html">OAuth2 and OIDC Authentication</a>. This section covers what is specific to the session<br />
+model.</p>
+<p><strong>Return path.</strong> <code>GET /auth/oauth2/authorize</code> accepts <code>return_to</code>, a relative path to open after login. <code>redirect_after</code><br />
+is a deprecated alias. The callback sets the session cookie and answers with a 302 redirect to the validated path. The<br />
+token is no longer placed in the URL fragment (<code>#access_token=</code>), so a client that read the fragment must switch to the<br />
+cookie. A <code>return_to</code> that is absolute, protocol-relative (<code>//host</code>), contains a backslash or points at another origin<br />
+is ignored. A relative path that does not start with <code>/ui</code> gets the <code>/ui</code> prefix, and the default is <code>/ui/projects</code>.</p>
+<p><strong>Browser binding.</strong> <code>authorize</code> also sets a short-lived <code>HttpOnly</code> nonce cookie and ties the stored <code>state</code> to it. The<br />
+callback answers 400 and sets no session when the nonce is missing or different, which stops an attacker from completing<br />
+a login in a victim's browser.</p>
+<p><strong>Per-process state store.</strong> The pending <code>state</code> values live in the memory of one process, for 10 minutes. In a<br />
+deployment with several workers or replicas, the login round trip (<code>authorize</code> then <code>callback</code>) must reach the same<br />
+process. Configure sticky routing for <code>/auth/oauth2/</code>. Without it, some logins fail with 400 "Invalid or expired state<br />
+parameter".</p>
+<p><strong>Redirect URI per topology.</strong> Register the callback address that the browser reaches:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Topology</th>
+<th><code>OAUTH2_REDIRECT_URI</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Local, wheel or <code>uvicorn</code> on port 8080</td>
+<td><code>http://localhost:8080/auth/oauth2/callback</code></td>
+</tr>
+<tr>
+<td>Docker Compose or Kubernetes, published port 8080</td>
+<td><code>http://localhost:8080/auth/oauth2/callback</code> (or the public host name)</td>
+</tr>
+<tr>
+<td>Behind a TLS ingress</td>
+<td><code>https://&lt;your-domain&gt;/auth/oauth2/callback</code></td>
+</tr>
+<tr>
+<td>Vite development server on port 3000</td>
+<td><code>http://localhost:3000/auth/oauth2/callback</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>The path is always <code>/auth/oauth2/callback</code>. It is served by FastAPI, never by the BFF.</p>
+<h2 id="discovering-the-setup-with-get-authconfig">Discovering the setup with GET /auth/config</h2>
+<p><code>GET /auth/config</code> is public and contains no secrets. With auth disabled and no OIDC provider it returns:</p>
+<pre><code class="language-json">{
+  &quot;auth_enabled&quot;: false,
+  &quot;credential_login&quot;: false,
+  &quot;providers&quot;: []
+}
+</code></pre>
+<p><code>credential_login</code> is <code>true</code> when LDAP or the bootstrap administrator is configured and a JWT configuration exists.<br />
+Each entry in <code>providers</code> has exactly <code>name</code>, <code>display_name</code> and <code>authorize_url</code>, for example:</p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;google&quot;,
+  &quot;display_name&quot;: &quot;Google&quot;,
+  &quot;authorize_url&quot;: &quot;/auth/oauth2/authorize?provider=google&quot;
+}
+</code></pre>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Cause and fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>API exits at startup with <code>JWT_SECRET_KEY must be set...</code></td>
+<td>Auth is enabled and the secret is unset or shorter than 32 characters. Set a generated secret.</td>
+</tr>
+<tr>
+<td>API exits at startup with <code>known placeholder value</code></td>
+<td>The secret contains example text such as <code>change-this</code>. Generate a new one.</td>
+</tr>
+<tr>
+<td>API exits at startup with <code>DOCPIPE_AUTH_BOOTSTRAP_USERNAME and ... must be set together</code></td>
+<td>Only one bootstrap variable is set. Set both or neither.</td>
+</tr>
+<tr>
+<td><code>POST /auth/login</code> returns 503</td>
+<td>No login method is configured. Set <code>LDAP_SERVER</code>, the bootstrap variables or an OIDC provider.</td>
+</tr>
+<tr>
+<td><code>POST /auth/login</code> returns 429</td>
+<td>Throttled. Wait for <code>Retry-After</code> seconds.</td>
+</tr>
+<tr>
+<td>Browser mutation returns 403</td>
+<td>Cookie requests need an <code>X-Requested-With</code> header on <code>POST</code>, <code>PUT</code>, <code>PATCH</code> and <code>DELETE</code>.</td>
+</tr>
+<tr>
+<td>Every user is <code>viewer</code></td>
+<td>The mapping is empty or no group matches. Check the startup log for the attribute or claim in use.</td>
+</tr>
+<tr>
+<td>Cookie is missing <code>Secure</code> behind a proxy</td>
+<td>Set <code>DOCPIPE_TRUST_PROXY_HEADERS=true</code> or <code>DOCPIPE_AUTH_COOKIE_SECURE=true</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="related-documentation">Related Documentation</h2>
+<ul>
+<li><a href="../api/OAUTH2_AUTHENTICATION.html">OAuth2 and OIDC Authentication</a></li>
+<li><a href="../api/REST_API_SERVER.html">REST API Server</a></li>
+<li><a href="SECURITY_BEST_PRACTICES.html">Security Best Practices</a></li>
+</ul>
+    </main>
+
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <a href="#overview">Overview</a>
+      <a href="#quick-start">Quick start</a>
+      <a href="#environment-variables">Environment variables</a>
+      <a href="#roles-and-permissions">Roles and permissions</a>
+      <a href="#group-to-role-mapping">Group-to-role mapping</a>
+      <a href="#bootstrap-administrator">Bootstrap administrator</a>
+      <a href="#sessions-logout-and-token-validity">Sessions, logout and token validity</a>
+      <a href="#login-throttling">Login throttling</a>
+      <a href="#proxy-trust-and-the-secure-cookie">Proxy trust and the Secure cookie</a>
+      <a href="#startup-validation">Startup validation</a>
+      <a href="#public-routes">Public routes</a>
+      <a href="#oidc-login">OIDC login</a>
+      <a href="#discovering-the-setup-with-get-authconfig">Discovering the setup with GET /auth/config</a>
+      <a href="#troubleshooting">Troubleshooting</a>
+      <a href="#related-documentation">Related Documentation</a>
+    </aside>
+
+  </div>
+
+  <footer>
+    <span>Docling Pipelines Documentation</span>
+    <span>&middot;</span>
+    <a href="../index.html">Docs Home</a>
+    <span>&middot;</span>
+    <a href="https://github.com/IBM/docling-pipelines" target="_blank" rel="noopener">GitHub</a>
+    <span>&middot;</span>
+    <a href="https://github.com/IBM/docling-pipelines/blob/main/LICENSE" target="_blank" rel="noopener">Apache 2.0</a>
+  </footer>
+
+</div>
+<script>
+(function(){
+  'use strict';
+  var html=document.getElementById('html-root'),btn=document.getElementById('theme-btn'),KEY='dp-theme';
+  function apply(t){if(t==='light')html.classList.add('light');else html.classList.remove('light');try{localStorage.setItem(KEY,t);}catch(e){}}
+  var s=null;try{s=localStorage.getItem(KEY);}catch(e){}
+  if(s)apply(s);else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)apply('light');
+  btn.addEventListener('click',function(){apply(html.classList.contains('light')?'dark':'light');});
+  // TOC scroll spy
+  var secs=document.querySelectorAll('h2[id]'),tl=document.querySelectorAll('.toc a');
+  if(secs.length&&tl.length){
+    var obs=new IntersectionObserver(function(e){e.forEach(function(x){if(x.isIntersecting){var id=x.target.id;tl.forEach(function(a){a.classList.toggle('active',a.getAttribute('href')==='#'+id);});}})},{rootMargin:'-60px 0px -70% 0px'});
+    secs.forEach(function(s){obs.observe(s);});
+  }
+  // Nav group toggles
+  document.querySelectorAll('.nav-group-toggle').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var g=btn.closest('.nav-group');
+      if(g)g.classList.toggle('open');
+    });
+  });
+  // Copy buttons
+  document.querySelectorAll('.main pre').forEach(function(pre){
+    var b=document.createElement('button');b.className='copy-btn';
+    b.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy';
+    pre.appendChild(b);
+    b.addEventListener('click',function(){
+      navigator.clipboard.writeText(pre.innerText||pre.textContent).then(function(){
+        b.classList.add('copied');b.textContent='Copied!';
+        setTimeout(function(){b.classList.remove('copied');b.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy';},2000);
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

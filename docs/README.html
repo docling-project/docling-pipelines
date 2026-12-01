@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -294,31 +304,61 @@
       <h1>Docling pipelines</h1>
 <p><a href="https://pypi.org/project/docling-pipelines/"><img alt="PyPI version" src="https://img.shields.io/pypi/v/docling-pipelines" /></a><br />
 <a href="https://www.python.org/downloads/release/python-3120/"><img alt="Python 3.12" src="https://img.shields.io/badge/python-3.12-blue.svg" /></a><br />
+<a href="https://opensource.org/licenses/MIT"><img alt="License MIT" src="https://img.shields.io/github/license/docling-project/docling-pipelines" /></a><br />
+<a href="https://github.com/docling-project/docling-pipelines/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/docling-project/docling-pipelines/actions/workflows/ci.yml/badge.svg" /></a><br />
 <a href="https://github.com/astral-sh/uv"><img alt="uv" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json" /></a><br />
 <a href="https://github.com/astral-sh/ruff"><img alt="Ruff" src="https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json" /></a><br />
-<a href="https://opensource.org/licenses/MIT"><img alt="License MIT" src="https://img.shields.io/github/license/IBM/docling-pipelines" /></a></p>
+<a href="https://developercertificate.org/"><img alt="DCO" src="https://img.shields.io/badge/DCO-required-brightgreen" /></a><br />
+<a href="https://www.bestpractices.dev/projects/15122"><img alt="OpenSSF Best Practices" src="https://www.bestpractices.dev/projects/15122/badge" /></a></p>
 <h2 id="what-is-docling-pipelines">What is Docling pipelines?</h2>
 <p>Docling pipelines is an enterprise-grade document curation pipeline for Retrieval Augmented Generation (RAG) applications. It ingests data from unstructured sources, curates documents, and writes entities and vector embeddings to targets — enabling AI-ready pipelines at scale.</p>
 <p>It connects to cloud document sources (S3, OneDrive, SharePoint, Google Drive, Box, and more) and extracts content and entities from PDF, DOCX, HTML, images, and other formats using <a href="https://github.com/docling-project/docling">Docling</a>. Extracted content is curated for LLMs, converted into chunks and embeddings, and stored in a vector database such as Milvus or OpenSearch.</p>
+<h2 id="whats-new-in-210">What's new in 2.1.0</h2>
+<ul>
+<li><strong><a href="docs/guides/EVENT_STREAMING_GUIDE.html">Event-driven pipelines</a></strong> — route Kafka events to saved flows, with file event support for Box, Dropbox, Google Drive, OneDrive, and SharePoint.</li>
+<li><strong><a href="docs/operators/storage/entity_store_operator_readme.html">Entity storage</a></strong> — store curated entities in DuckDB or PostgreSQL with upserts and automatic schema evolution.</li>
+<li><strong><a href="docs/operators/quality/pii_and_hap_readme.html">Local PII detection</a></strong> — use Microsoft Presidio as a local PII detection provider.</li>
+<li><strong><a href="docs/operators/quality/ededup_readme.html">Distributed deduplication</a></strong> — deduplicate content across batches and workers using a shared registry.</li>
+<li><strong><a href="docs/operators/ingest/ingest_source_readme.html">Local archive ingestion</a></strong> — process files from ZIP, TAR, TAR.GZ, TGZ, and GZ archives.</li>
+<li><strong><a href="docs/guides/ADVANCED_CONFIGURATION.html">PostgreSQL asset repositories</a></strong> — store document library and document set assets in PostgreSQL.</li>
+<li><strong>Faster processing</strong> — improve embedding throughput with <a href="docs/operators/functional/embeddings_readme.html">cross-document batching</a> and reuse <a href="docs/operators/extract/extract_operator_readme.html">Docling converters</a> across extraction tasks.</li>
+<li><strong><a href="docs/deployment/DOCKER_COMPOSE.html">CPU and GPU containers</a></strong> — build Docker images for the desired compute backend.</li>
+<li><strong><a href="docs/operators/vectordb/vectordb_readme.html">Automatic vector index management</a></strong> — create missing indexes and validate existing schemas automatically.</li>
+</ul>
+<p><strong>Upgrade note:</strong> The VectorDB <code>create_index</code> option is ignored with a warning. Index management is now automatic. See the <a href="CHANGELOG.html#210---2026-11-04">changelog</a> for more details.</p>
 <h2 id="features">Features</h2>
 <ul>
-<li>📥 <strong>Multi-source ingestion</strong> — local filesystem, Amazon S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, and web pages</li>
-<li>📄 <strong>Document extraction</strong> — PDF, DOCX, HTML, images, and more via Docling, with optional VLM and ASR pipelines</li>
-<li>🧠 <strong>Entity extraction</strong> — LLM-based extraction via LiteLLM (100+ providers), IBM watsonx.ai, or Docling templates</li>
-<li>✂️ <strong>Chunking</strong> — Docling-native and semantic chunking strategies</li>
-<li>🔢 <strong>Embeddings</strong> — vector embedding generation for any downstream vector store</li>
-<li>🔍 <strong>Quality operators</strong> — language detection, readability scoring, PII/HAP detection, deduplication, redaction, SQL filtering, document classification, and ML enrichment</li>
-<li>🗄️ <strong>Vector storage</strong> — write to OpenSearch or Milvus</li>
-<li>🔀 <strong>DAG-based flows</strong> — define pipelines as JSON with automatic dependency resolution and parallel execution</li>
-<li>🔌 <strong>Extensible</strong> — load custom operators from Python packages, local paths, or S3 without modifying core code</li>
-<li>🖥️ <strong>Multiple interfaces</strong> — CLI, Python API (<code>DocpipeFlowManager</code>), and REST API (FastAPI)</li>
+<li>📥 <strong><a href="docs/operators/ingest/ingest_source_readme.html">Multi-source ingestion</a></strong> — local filesystem, Amazon S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, and web pages</li>
+<li>📄 <strong><a href="docs/operators/extract/extract_operator_readme.html">Document extraction</a></strong> — PDF, DOCX, HTML, images, and more via Docling, with configurable OCR engines, GPU acceleration, and optional VLM and ASR pipelines</li>
+<li>🧠 <strong><a href="docs/guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html">Entity extraction</a></strong> — LLM-based extraction via LiteLLM (100+ providers), IBM watsonx.ai, or Docling templates</li>
+<li>✂️ <strong><a href="docs/operators/functional/chunker_readme.html">Chunking</a></strong> — Docling-native and semantic chunking strategies</li>
+<li>🔢 <strong><a href="docs/operators/functional/embeddings_readme.html">Embeddings</a></strong> — vector embedding generation for any downstream vector store</li>
+<li>🔍 <strong><a href="docs/reference/OPERATORS.html">Quality operators</a></strong> — language detection, readability scoring, PII/HAP detection, deduplication, redaction, SQL filtering, document classification, and ML enrichment</li>
+<li>🗄️ <strong><a href="docs/operators/vectordb/vectordb_readme.html">Vector</a> &amp; <a href="docs/operators/storage/storage_output_readme.html">cloud storage</a></strong> — write vectors to OpenSearch, Milvus (including container-free Milvus Lite), or Weaviate, or export curated documents to filesystem, S3, IBM COS, SharePoint, OneDrive, and Google Drive</li>
+<li>🔀 <strong><a href="docs/guides/FLOW_AUTHORING_FORMAT.html">DAG-based flows</a> &amp; <a href="docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html">micro-batching</a></strong> — define pipelines as JSON with automatic dependency resolution, parallel micro-batching, and distributed execution via Prefect (thread pools, process pools, or Docker work pools)</li>
+<li>🔄 <strong><a href="docs/reference/GLOBAL_CONFIG.html#incremental-processing">Incremental processing</a></strong> — stateful delta runs (backed by Parquet or PostgreSQL) that track document changes, skip unchanged files, and optionally synchronize source deletions</li>
+<li>⚡ <strong><a href="docs/guides/EVENT_STREAMING_GUIDE.html">Event-driven streaming</a></strong> — real-time Kafka event consumption with Schema Registry support and routing-key-to-flow mappings for automated create/update/delete triggers</li>
+<li>🔐 <strong><a href="docs/guides/SECURITY_BEST_PRACTICES.html">Enterprise security &amp; governance</a></strong> — <a href="docs/guides/VAULT_INTEGRATION_GUIDE.html">HashiCorp Vault</a> (<code>vault://</code>) secret resolution with a <a href="docs/guides/SECRETS_GUIDE.html">deny-by-default policy</a>, document <a href="docs/operators/extract/acl_readme.html">ACL extraction</a> and <a href="docs/api/ACL_DOCUMENT_RETRIEVAL.html">query-time enforcement</a>, and <a href="docs/api/OAUTH2_AUTHENTICATION.html">OAuth2/OIDC</a> + LDAP/JWT REST API authentication</li>
+<li>📊 <strong>Observability, lineage &amp; reporting</strong> — <a href="docs/integrations/openlineage/OPENLINEAGE_GUIDE.html">OpenLineage</a> event emission, <a href="docs/guides/TELEMETRY_SETUP.html">OpenTelemetry</a> distributed tracing and metrics, and automated per-run <a href="docs/guides/JOB_REPORT_GENERATION.html">CSV job reports</a></li>
+<li>🗂️ <strong>Asset management</strong> — organize pipelines and data with Projects, <a href="docs/guides/USER_GUIDE_DOCUMENT_LIBRARIES.html">Document Libraries</a>, <a href="docs/operators/storage/document_set_readme.html">Document Sets</a>, and custom <a href="docs/reference/DOCUMENT_SCHEMAS.html">Document Class schemas</a> (backed by DuckDB or PostgreSQL)</li>
+<li>🔌 <strong><a href="docs/guides/CUSTOM_OPERATORS_GUIDE.html">Extensible</a></strong> — load custom operators from Python packages, local paths, or S3 without modifying core code</li>
+<li>🖥️ <strong>Multiple interfaces</strong> — CLI (<code>docling-pipelines</code>, <code>docling-pipelines-api</code>), <a href="docs/guides/PYTHON_API_GUIDE.html">Python API</a> (<code>DocpipeFlowManager</code>), <a href="docs/api/REST_API_SERVER.html">REST API</a> (FastAPI), and a built-in <a href="docs_mcp/README.html">Documentation MCP server</a> (<code>docling-pipelines-docs-mcp</code>) for AI coding agents</li>
+<li>🌐 <strong><a href="docs/guides/UI_USER_GUIDE.html">Web UI</a></strong> <em>(beta)</em> — browser-based pipeline builder and run monitor; experimental and not yet recommended for production workloads</li>
 </ul>
 <h2 id="installation">Installation</h2>
 <pre><code class="language-bash">pip install docling-pipelines
 </code></pre>
 <p>Requires Python 3.12. Works on macOS and Linux (x86_64 and arm64).</p>
+<h3 id="optional-extras">Optional extras</h3>
+<p>Install optional capabilities as needed:</p>
+<pre><code class="language-bash">pip install &quot;docling-pipelines[event-streaming]&quot;  # Kafka event consumer &amp; Schema Registry
+pip install &quot;docling-pipelines[lineage]&quot;          # OpenLineage data lineage tracking
+pip install &quot;docling-pipelines[telemetry]&quot;        # OpenTelemetry tracing &amp; metrics
+pip install &quot;docling-pipelines[presidio]&quot;         # Local Presidio PII detection provider
+pip install &quot;docling-pipelines[vlm_asr]&quot;          # Docling VLM and ASR pipelines
+</code></pre>
 <h3 id="ocr-installation">OCR Installation</h3>
-<p>RapidOCR is included in the default PyPI installation and works out of the box. For advanced setups, platform-specific extras, or other OCR backends, see the <a href="docs/operators/extract/extract_operator_readme.html">Extract Operator Guide</a>.</p>
+<p>RapidOCR is included in the default PyPI installation and works out of the box. Additional OCR extras (<code>easyocr</code>, <code>tesserocr</code>, <code>ocrmac</code>) are also available. For advanced setups, platform-specific extras, or other OCR backends, see the <a href="docs/operators/extract/extract_operator_readme.html">Extract Operator Guide</a>.</p>
 <h3 id="lightweight-variant">Lightweight variant</h3>
 <p>For a lightweight version of docling-pipelines that excludes certain operator dependencies, see <a href="docs/guides/SLIM_VARIANT.html">docs/guides/SLIM_VARIANT.md</a>.</p>
 <h2 id="quickstart">Quickstart</h2>
@@ -328,16 +368,53 @@
 <p>Validate without executing:</p>
 <pre><code class="language-bash">docling-pipelines --flow-file flow.json --validate
 </code></pre>
-<p>List all available operators:</p>
+<p>List all available operators or global configuration parameters:</p>
 <pre><code class="language-bash">docling-pipelines --list-operators
+docling-pipelines --list-global-config
 </code></pre>
 <h3 id="2-python-api">2. Python API</h3>
-<pre><code class="language-python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
+<pre><code class="language-python">from docpipe import DocpipeFlowManager
 
 manager = DocpipeFlowManager(flow_file=&quot;path/to/flow.json&quot;)
 result = manager.execute()
 </code></pre>
 <p>Log verbosity is controlled via <code>DS_LOG_LEVEL</code> (<code>DEBUG</code>, <code>INFO</code>, <code>WARNING</code>).</p>
+<h3 id="3-rest-api">3. REST API</h3>
+<p>Start the FastAPI server (and bundled UI at <code>/ui</code>):</p>
+<pre><code class="language-bash">docling-pipelines-api
+# or with custom host/port:
+uvicorn docpipe.api.main:app --host 0.0.0.0 --port 8080
+</code></pre>
+<p>Authentication is enabled by default for both the REST API and the bundled UI. The API refuses to start until <code>JWT_SECRET_KEY</code> is set (at least 32 random characters), and the UI redirects to <code>/ui/login</code> until you sign in with a configured login method such as LDAP or the bootstrap administrator. To run without authentication on a local, trusted machine, set <code>DOCPIPE_AUTH_ENABLED=false</code> before starting the API. See the <a href="docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a>.</p>
+<p>Interactive OpenAPI documentation is available at <code>http://localhost:8080/api/v1/docs</code>.</p>
+<h3 id="4-documentation-mcp-server">4. Documentation MCP Server</h3>
+<p>Give AI coding assistants searchable access to the documentation corpus:</p>
+<pre><code class="language-bash">docling-pipelines-docs-mcp
+</code></pre>
+<h2 id="ui-beta">UI <em>(beta)</em></h2>
+<blockquote>
+<p><strong>⚠️ Beta notice:</strong> The web UI is experimental and <strong>not production-ready</strong>. It is under active development and may change significantly between releases. For production workloads, use the CLI, Python API, or REST API.</p>
+</blockquote>
+<p>A browser-based UI for building flows and monitoring runs is included in this repository under <a href="frontend/"><code>frontend/</code></a>.</p>
+<p>Docling pipelines includes a React + TypeScript frontend (IBM Carbon Design System) served by the FastAPI backend at <code>/ui</code>.</p>
+<h3 id="development-setup">Development setup</h3>
+<p><strong>Prerequisites:</strong> Node.js 22.15.1 (use <code>nvm use</code> in the <code>frontend/</code> directory), npm. Node.js is also required to install the Python package (<code>uv sync</code>, <code>uv pip install -e .</code>, <code>uv build</code>), because the build hook compiles the frontend.</p>
+<p><strong>1. Start the backend:</strong></p>
+<pre><code class="language-bash">uvicorn docpipe.api.main:app --reload --host 0.0.0.0 --port 8080
+</code></pre>
+<p><strong>2. Start the frontend dev server (separate terminal):</strong></p>
+<pre><code class="language-bash">cd frontend
+nvm use
+npm install
+npm run dev
+# UI available at http://localhost:3000
+</code></pre>
+<h3 id="production-bundled-with-the-wheel">Production (bundled with the wheel)</h3>
+<p>The frontend is automatically built and bundled into the wheel during <code>uv build</code>. When <code>node</code> is available on <code>PATH</code>, the bundled Node.js BFF sidecar starts automatically alongside FastAPI. After installing:</p>
+<pre><code class="language-bash">uvicorn docpipe.api.main:app --host 0.0.0.0 --port 8080
+# UI available at http://localhost:8080/ui
+</code></pre>
+<p>For full details see <a href="FRONTEND_BUILD_INTEGRATION.html">FRONTEND_BUILD_INTEGRATION.md</a> and the <a href="frontend/README.html">Frontend README</a>.</p>
 <h2 id="documentation">Documentation</h2>
 <p>Check out the full <a href="docs/README.html">documentation</a> for installation, flow authoring, operator reference, and more:</p>
 <ul>
@@ -350,6 +427,13 @@ result = manager.execute()
 <li><a href="USER_GUIDE_PIPELINE_SETUP.html">Pipeline Setup Guide</a> — complete setup with Ollama, OpenSearch, and flow examples</li>
 <li><a href="docs/guides/FLOW_AUTHORING_FORMAT.html">Flow Authoring Format</a> — declarative flow authoring</li>
 <li><a href="docs/reference/OPERATORS.html">Operator Reference</a> — full parameter specs for all operators</li>
+<li><a href="docs/reference/GLOBAL_CONFIG.html">Global Configuration Reference</a> — micro-batching, incremental processing, and Prefect settings</li>
+<li><a href="docs/api/REST_API_SERVER.html">REST API Server</a> — endpoints, OAuth2/LDAP authentication, and ACL document retrieval</li>
+<li><a href="docs/guides/EVENT_STREAMING_GUIDE.html">Event Streaming Guide</a> — Kafka event-driven execution and routing-key mappings</li>
+<li><a href="docs/guides/TELEMETRY_SETUP.html">Observability &amp; Lineage</a> — OpenTelemetry tracing, <a href="docs/integrations/openlineage/OPENLINEAGE_GUIDE.html">OpenLineage</a>, and <a href="docs/guides/JOB_REPORT_GENERATION.html">CSV Job Reports</a></li>
+<li><a href="docs/guides/SECRETS_GUIDE.html">Secrets Guide</a> — <code>vault://</code> reference rules, path policy, audit records, and custom operator isolation</li>
+<li><a href="docs/guides/VAULT_INTEGRATION_GUIDE.html">Vault Integration</a> — HashiCorp Vault <code>vault://</code> secret resolution</li>
+<li><a href="docs/deployment/DOCKER_COMPOSE.html">Deployment Guides</a> — Docker Compose and <a href="docs/deployment/OPENSHIFT.html">OpenShift</a> deployment</li>
 <li><a href="ARCHITECTURE.html">Architecture</a> — system design and distributed execution patterns</li>
 <li><a href="TROUBLESHOOTING.html">Troubleshooting</a> — common issues and solutions</li>
 </ul>
@@ -380,11 +464,11 @@ result = manager.execute()
 </tr>
 <tr>
 <td><strong>VectorDB</strong></td>
-<td>Vector Database (<code>vectordb</code>) — OpenSearch, Milvus</td>
+<td>Vector Database (<code>vectordb</code>) — OpenSearch, Milvus, Milvus Lite, and Weaviate</td>
 </tr>
 <tr>
 <td><strong>Storage</strong></td>
-<td>Document Set (<code>document_set</code>) — DuckDB-backed document collections, Storage Output (<code>storage_output</code>) — write pipeline output to filesystem, S3, IBM COS, and more</td>
+<td>Document Set (<code>document_set</code>) — DuckDB/PostgreSQL-backed document collections, Storage Output (<code>storage_output</code>) — write pipeline output to filesystem, S3, IBM COS, SharePoint, OneDrive, and Google Drive</td>
 </tr>
 </tbody>
 </table></div>
@@ -401,9 +485,11 @@ result = manager.execute()
     <aside class="toc" aria-label="On this page">
       <div class="toc-title">On this page</div>
       <a href="#what-is-docling-pipelines">What is Docling pipelines?</a>
+      <a href="#whats-new-in-210">What's new in 2.1.0</a>
       <a href="#features">Features</a>
       <a href="#installation">Installation</a>
       <a href="#quickstart">Quickstart</a>
+      <a href="#ui-beta">UI (beta)</a>
       <a href="#documentation">Documentation</a>
       <a href="#available-operators">Available Operators</a>
       <a href="#examples">Examples</a>

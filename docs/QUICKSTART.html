@@ -3,177 +3,85 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Quick Start Guide — Docling Pipelines</title>
-  <meta name="description" content="Get your first Docling Pipelines pipeline running in under 5 minutes.">
+  <title>Docling Pipelines Quick Start Guide — Docling Pipelines</title>
+  <meta name="description" content="Docling Pipelines Quick Start Guide — Docling Pipelines documentation.">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2333b1ff'/><text x='16' y='22' font-family='IBM Plex Sans,system-ui,sans-serif' font-size='14' font-weight='700' fill='%230f1117' text-anchor='middle'>DP</text></svg>">
   <link rel="stylesheet" href="assets/docs.css">
   <style>
-    /* ── Page-specific additions ── */
-
-    /* Breadcrumb bar */
+    /* ── Markdown content overrides ── */
+    .main p  { margin: 0 0 .9em; font-size: 14px; }
+    .main ul, .main ol { padding-left: 1.5em; margin: 0 0 1em; }
+    .main li { margin: .35em 0; font-size: 14px; }
+    .main strong { color: var(--text-head); }
+    .main em { color: var(--text-dim); font-style: italic; }
+    .main blockquote {
+      border-left: 4px solid var(--accent-dim);
+      background: var(--bg-card); border-radius: 0 var(--radius) var(--radius) 0;
+      padding: 12px 18px; margin: 16px 0; color: var(--text-dim); font-size: 13.5px;
+    }
+    .main pre {
+      background: var(--code-bg); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px;
+      overflow-x: auto; font-family: var(--mono);
+      font-size: .85rem; line-height: 1.6; color: #e2e8f0;
+      margin: 16px 0; position: relative;
+    }
+    html.light .main pre { color: var(--text); }
+    .main code {
+      font-family: var(--mono); font-size: .85em;
+      background: var(--code-bg); color: var(--accent);
+      padding: 1px 5px; border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .main pre code {
+      background: none; border: none; color: inherit;
+      padding: 0; font-size: inherit;
+    }
+    .main table {
+      width: 100%; border-collapse: collapse;
+      margin: 16px 0 28px; font-size: 13.5px;
+    }
+    .main table th {
+      background: var(--surface); color: var(--text-head); font-weight: 600;
+      padding: 8px 14px; text-align: left; border: 1px solid var(--border);
+      font-size: 11px; text-transform: uppercase; letter-spacing: .4px;
+    }
+    .main table td {
+      padding: 8px 14px; border: 1px solid var(--border); vertical-align: top;
+    }
+    .main table tr:nth-child(even) td { background: var(--bg-card); }
+    .main table tr:hover td { background: var(--surface); }
+    .main hr {
+      border: none; border-top: 1px solid var(--border); margin: 2em 0;
+    }
+    /* breadcrumb */
     .breadcrumb {
       font-size: 12px; color: var(--text-dim);
       display: flex; align-items: center; gap: 6px;
       margin-bottom: 28px; flex-wrap: wrap;
     }
-    .breadcrumb a   { color: var(--text-dim); text-decoration: none; }
+    .breadcrumb a { color: var(--text-dim); text-decoration: none; }
     .breadcrumb a:hover { color: var(--accent); }
     .breadcrumb .sep { color: var(--border); }
     .breadcrumb .cur { color: var(--text); }
-
-    /* Page hero (slimmer than landing page) */
-    .page-hero {
-      background: linear-gradient(135deg, var(--bg-alt) 0%, var(--bg-card) 100%);
-      border: 1px solid var(--border); border-radius: 12px;
-      padding: 36px 40px; margin-bottom: 40px;
-      position: relative; overflow: hidden;
-    }
-    .page-hero::before {
-      content: '';
-      position: absolute; top: -30px; right: -30px;
-      width: 220px; height: 220px;
-      background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
-      pointer-events: none;
-    }
-    .page-hero h1 {
-      font-size: 2rem; font-weight: 700; line-height: 1.2; margin-bottom: .3em;
-      background: linear-gradient(135deg, var(--text-head) 0%, var(--accent) 100%);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-    .page-hero .tagline { font-size: 1rem; color: var(--text-dim); max-width: 520px; }
-    .page-hero .time-chips { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
-    .time-chip {
-      display: inline-flex; align-items: center; gap: 5px;
-      background: var(--accent-glow); border: 1px solid var(--accent-dim);
-      color: var(--accent); border-radius: 20px; padding: 3px 11px;
-      font-size: 11px; font-weight: 600; letter-spacing: .4px;
-    }
-
-    /* Step callout boxes */
-    .step-box {
-      background: var(--bg-card); border: 1px solid var(--border);
-      border-left: 4px solid var(--accent);
-      border-radius: var(--radius); padding: 18px 20px;
-      margin: 20px 0;
-    }
-    .step-box .step-label {
-      font-size: 10px; font-weight: 700; letter-spacing: 1.2px;
-      text-transform: uppercase; color: var(--accent); margin-bottom: 6px;
-    }
-    .step-box .step-title { font-size: 1rem; font-weight: 700; color: var(--text-head); margin-bottom: 4px; }
-    .step-box p { color: var(--text-dim); font-size: 13.5px; margin: 0; }
-
-    /* Note / tip / warning admonitions */
-    .admon {
-      border-radius: var(--radius); padding: 14px 18px;
-      margin: 16px 0; border-left: 4px solid;
-      font-size: 13.5px;
-    }
-    .admon .admon-label {
-      font-size: 10px; font-weight: 700; letter-spacing: 1px;
-      text-transform: uppercase; margin-bottom: 4px;
-    }
-    .admon p  { margin: 0; color: var(--text-dim); }
-    .admon.note    { background: rgba(51,177,255,.08); border-color: var(--accent); }
-    .admon.note    .admon-label { color: var(--accent); }
-    .admon.tip     { background: rgba(52,211,153,.08); border-color: #34d399; }
-    .admon.tip     .admon-label { color: #34d399; }
-    .admon.warning { background: rgba(245,158,11,.08);  border-color: #f59e0b; }
-    .admon.warning .admon-label { color: #f59e0b; }
-    .admon.success { background: rgba(52,211,153,.08); border-color: #34d399; }
-    .admon.success .admon-label { color: #34d399; }
-
-    /* Code blocks */
-    .code-wrap {
-      position: relative; margin: 16px 0;
-    }
-    pre {
-      background: var(--code-bg); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 18px 20px;
-      overflow-x: auto; font-family: var(--mono);
-      font-size: .85rem; line-height: 1.6; color: #e2e8f0;
-    }
-    html.light pre { color: var(--text); }
-
-    /* Copy button */
+    /* copy button */
+    .main pre { position: relative; }
     .copy-btn {
       position: absolute; top: 10px; right: 10px;
       background: var(--surface); border: 1px solid var(--border);
       color: var(--text-dim); border-radius: 4px; cursor: pointer;
-      padding: 4px 8px; font-size: 11px; font-family: var(--font);
+      padding: 3px 8px; font-size: 11px; font-family: var(--font);
       display: flex; align-items: center; gap: 4px;
-      transition: color .15s, border-color .15s;
+      transition: color .15s, border-color .15s; opacity: 0;
     }
+    .main pre:hover .copy-btn { opacity: 1; }
     .copy-btn:hover { color: var(--accent); border-color: var(--accent-dim); }
-    .copy-btn.copied { color: #34d399; border-color: #34d399; }
-
-    /* Pipeline flow diagram */
-    .pipeline-flow {
-      display: flex; align-items: center; flex-wrap: wrap;
-      gap: 0; margin: 20px 0 28px;
-    }
-    .pipe-step {
-      background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 10px 16px;
-      text-align: center; font-size: 12px;
-      transition: border-color .15s;
-    }
-    .pipe-step:hover { border-color: var(--accent); }
-    .pipe-step .pipe-icon { font-size: 18px; display: block; margin-bottom: 3px; }
-    .pipe-step .pipe-name { color: var(--text-head); font-weight: 600; font-size: 11px; }
-    .pipe-step .pipe-op   { color: var(--accent); font-size: 10px; font-family: var(--mono); }
-    .pipe-arrow {
-      color: var(--accent); font-size: 18px; padding: 0 4px;
-      flex-shrink: 0;
-    }
-
-    /* Checklist */
-    .checklist { list-style: none; margin: 10px 0 24px; }
-    .checklist li {
-      display: flex; align-items: flex-start; gap: 10px;
-      padding: 6px 0; font-size: 14px; color: var(--text);
-      border-bottom: 1px solid var(--border);
-    }
-    .checklist li:last-child { border-bottom: none; }
-    .checklist .ck { color: #34d399; font-weight: 700; flex-shrink: 0; margin-top: 1px; }
-
-    /* Quick reference table */
-    .ref-table { width: 100%; border-collapse: collapse; margin: 14px 0 28px; font-size: 13px; }
-    .ref-table th {
-      background: var(--surface); color: var(--text-head); font-weight: 600;
-      padding: 8px 14px; text-align: left; border: 1px solid var(--border);
-      font-size: 11px; text-transform: uppercase; letter-spacing: .4px;
-    }
-    .ref-table td { padding: 7px 14px; border: 1px solid var(--border); vertical-align: top; }
-    .ref-table tr:nth-child(even) td { background: var(--bg-card); }
-    .ref-table tr:hover td { background: var(--surface); }
-    .ref-table code { font-size: .8em; }
-
-    /* Inline paragraph styles */
-    .main p { margin: 0 0 .9em; color: var(--text); font-size: 14px; }
-    .main ul { padding-left: 1.4em; margin: 0 0 1em; }
-    .main li { margin: .35em 0; font-size: 14px; }
-    .main strong { color: var(--text-head); }
-
-    /* Troubleshooting accordion look */
-    .trouble-item {
-      border: 1px solid var(--border); border-radius: var(--radius);
-      margin-bottom: 10px; overflow: hidden;
-    }
-    .trouble-q {
-      background: var(--bg-card); padding: 12px 16px;
-      font-weight: 600; font-size: 14px; color: var(--text-head);
-      border-bottom: 1px solid var(--border);
-    }
-    .trouble-a { padding: 14px 16px; font-size: 13.5px; }
-    .trouble-a p { margin: 0 0 .6em; color: var(--text-dim); }
+    .copy-btn.copied { color: #34d399; border-color: #34d399; opacity: 1; }
   </style>
 </head>
 <body>
 <div class="shell">
 
-  <!-- ── Header ── -->
   <header class="hdr">
     <a href="index.html" class="logo">
       <div class="logo-mark">DP</div>
@@ -185,35 +93,19 @@
     <div class="hdr-right">
       <span class="badge-ver">v2.0</span>
       <a href="https://github.com/IBM/docling-pipelines" target="_blank" rel="noopener" class="gh-link">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483
-                   0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466
-                   -.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832
-                   .092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688
-                   -.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844
-                   c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651
-                   .64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855
-                   0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
-        </svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
         IBM/docling-pipelines
       </a>
       <button class="theme-btn" id="theme-btn" title="Toggle light/dark mode" aria-label="Toggle theme">
         <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        <svg class="icon-sun"  width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="5"/>
-          <line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/>
-          <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-          <line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/>
-          <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-        </svg>
+        <svg class="icon-sun"  width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
       </button>
     </div>
   </header>
 
   <div class="body">
 
-    <!-- ── Left sidebar (full site nav) ── -->
-    <nav class="nav" aria-label="Documentation navigation">
+    <nav class="nav" aria-label="Site navigation">
       <span class="nav-label">Overview</span>
       <a class="nav-link" href="index.html"><span class="dot"></span>Docs Home</a>
       <hr class="nav-divider">
@@ -223,9 +115,9 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
-          <a class="nav-link active" href="QUICKSTART.html"><span class="dot"></span>Quick Start</a>
-          <a class="nav-link" href="USER_GUIDE_PIPELINE_SETUP.html"><span class="dot"></span>Setup Guide</a>
-          <a class="nav-link" href="TROUBLESHOOTING.html"><span class="dot"></span>Troubleshooting</a>
+        <a class="nav-link active" href="QUICKSTART.html"><span class="dot"></span>Quick Start</a>
+        <a class="nav-link" href="USER_GUIDE_PIPELINE_SETUP.html"><span class="dot"></span>Setup Guide</a>
+        <a class="nav-link" href="TROUBLESHOOTING.html"><span class="dot"></span>Troubleshooting</a>
         </div>
       </div>
       <div class="nav-group" id="ng-book">
@@ -234,668 +126,613 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
-          <a class="nav-link" href="book/site/docling-pipelines/1.0/index.html"><span class="dot"></span>Book Home</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/01_introduction_and_architecture.html"><span class="dot"></span>1. Introduction &amp; Architecture</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/02_installation_and_quick_start.html"><span class="dot"></span>2. Installation &amp; Quick Start</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/03_authoring_flows.html"><span class="dot"></span>3. Authoring Flows</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/04_ingesting_data.html"><span class="dot"></span>4. Ingesting Data</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/05_extracting_and_processing_documents.html"><span class="dot"></span>5. Extracting &amp; Processing</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/06_data_quality_and_enrichment.html"><span class="dot"></span>6. Data Quality &amp; Enrichment</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/07_vector_storage_and_retrieval.html"><span class="dot"></span>7. Vector Storage &amp; Retrieval</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/08_llm_integration.html"><span class="dot"></span>8. LLM Integration</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/09_python_api_and_programmatic_usage.html"><span class="dot"></span>9. Python API</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/10_extending_docling_pipelines.html"><span class="dot"></span>10. Extending</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/11_production_deployment_and_observability.html"><span class="dot"></span>11. Production Deployment</a>
-          <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/12_troubleshooting_and_contributing.html"><span class="dot"></span>12. Troubleshooting</a>
+        <a class="nav-link" href="book/site/docling-pipelines/1.0/index.html"><span class="dot"></span>Book Home</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/01_introduction_and_architecture.html"><span class="dot"></span>1. Introduction &amp; Architecture</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/02_installation_and_quick_start.html"><span class="dot"></span>2. Installation &amp; Quick Start</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/03_authoring_flows.html"><span class="dot"></span>3. Authoring Flows</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/04_ingesting_data.html"><span class="dot"></span>4. Ingesting Data</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/05_extracting_and_processing_documents.html"><span class="dot"></span>5. Extracting &amp; Processing</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/06_data_quality_and_enrichment.html"><span class="dot"></span>6. Data Quality &amp; Enrichment</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/07_vector_storage_and_retrieval.html"><span class="dot"></span>7. Vector Storage &amp; Retrieval</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/08_llm_integration.html"><span class="dot"></span>8. LLM Integration</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/09_python_api_and_programmatic_usage.html"><span class="dot"></span>9. Python API</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/10_extending_docling_pipelines.html"><span class="dot"></span>10. Extending</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/11_production_deployment_and_observability.html"><span class="dot"></span>11. Production Deployment</a>
+        <a class="nav-link chapter" href="book/site/docling-pipelines/1.0/12_troubleshooting_and_contributing.html"><span class="dot"></span>12. Troubleshooting</a>
         </div>
       </div>
       <hr class="nav-divider">
       <div class="nav-group" id="ng-guides">
-        <button class="nav-group-toggle" data-group="ng-guides"><span>Guides</span><span class="chev">&#x276F;</span></button>
+        <button class="nav-group-toggle" data-group="ng-guides">
+          <span>Guides</span>
+          <span class="chev">&#x276F;</span>
+        </button>
         <div class="nav-group-body">
-          <span class="nav-sublabel">Core</span>
-          <a class="nav-link chapter" href="guides/FLOW_AUTHORING_FORMAT.html"><span class="dot"></span>Flow Authoring Format</a>
-          <a class="nav-link chapter" href="guides/FLOW_CONFIGURATION_GUIDE.html"><span class="dot"></span>Flow Configuration</a>
-          <a class="nav-link chapter" href="guides/PYTHON_API_GUIDE.html"><span class="dot"></span>Python API Guide</a>
-          <span class="nav-sublabel">Developer</span>
-          <a class="nav-link chapter" href="guides/CUSTOM_OPERATORS_GUIDE.html"><span class="dot"></span>Custom Operators</a>
-          <a class="nav-link chapter" href="guides/CREATE_CONNECTOR_GUIDE.html"><span class="dot"></span>Create Connector</a>
-          <a class="nav-link chapter" href="guides/EXTERNAL_OPERATOR_INTEGRATION.html"><span class="dot"></span>External Operators</a>
-          <a class="nav-link chapter" href="guides/TESTING_STANDARDS.html"><span class="dot"></span>Testing Standards</a>
-          <span class="nav-sublabel">Advanced</span>
-          <a class="nav-link chapter" href="guides/ADVANCED_CONFIGURATION.html"><span class="dot"></span>Advanced Configuration</a>
-          <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
-          <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
-          <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
-          <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
-          <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
-          <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
-          <a class="nav-link chapter" href="guides/SLIM_VARIANT.html"><span class="dot"></span>Slim Variant</a>
-          <span class="nav-sublabel">Best Practices</span>
-          <a class="nav-link chapter" href="guides/LOGGING_BEST_PRACTICES.html"><span class="dot"></span>Logging Best Practices</a>
-          <a class="nav-link chapter" href="guides/DOCUMENTATION_STYLE_GUIDE.html"><span class="dot"></span>Documentation Style</a>
-          <a class="nav-link chapter" href="guides/DEPRECATION_POLICY.html"><span class="dot"></span>Deprecation Policy</a>
+        <span class="nav-sublabel">Core</span>
+        <a class="nav-link chapter" href="guides/FLOW_AUTHORING_FORMAT.html"><span class="dot"></span>Flow Authoring Format</a>
+        <a class="nav-link chapter" href="guides/FLOW_CONFIGURATION_GUIDE.html"><span class="dot"></span>Flow Configuration</a>
+        <a class="nav-link chapter" href="guides/PYTHON_API_GUIDE.html"><span class="dot"></span>Python API Guide</a>
+        <span class="nav-sublabel">Developer</span>
+        <a class="nav-link chapter" href="guides/CUSTOM_OPERATORS_GUIDE.html"><span class="dot"></span>Custom Operators</a>
+        <a class="nav-link chapter" href="guides/CREATE_CONNECTOR_GUIDE.html"><span class="dot"></span>Create Connector</a>
+        <a class="nav-link chapter" href="guides/EXTERNAL_OPERATOR_INTEGRATION.html"><span class="dot"></span>External Operators</a>
+        <a class="nav-link chapter" href="guides/TESTING_STANDARDS.html"><span class="dot"></span>Testing Standards</a>
+        <span class="nav-sublabel">Advanced</span>
+        <a class="nav-link chapter" href="guides/ADVANCED_CONFIGURATION.html"><span class="dot"></span>Advanced Configuration</a>
+        <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
+        <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
+        <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
+        <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
+        <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
+        <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
+        <a class="nav-link chapter" href="guides/SLIM_VARIANT.html"><span class="dot"></span>Slim Variant</a>
+        <span class="nav-sublabel">Best Practices</span>
+        <a class="nav-link chapter" href="guides/LOGGING_BEST_PRACTICES.html"><span class="dot"></span>Logging Best Practices</a>
+        <a class="nav-link chapter" href="guides/DOCUMENTATION_STYLE_GUIDE.html"><span class="dot"></span>Documentation Style</a>
+        <a class="nav-link chapter" href="guides/DEPRECATION_POLICY.html"><span class="dot"></span>Deprecation Policy</a>
         </div>
       </div>
       <div class="nav-group" id="ng-operators">
-        <button class="nav-group-toggle" data-group="ng-operators"><span>Operators</span><span class="chev">&#x276F;</span></button>
+        <button class="nav-group-toggle" data-group="ng-operators">
+          <span>Operators</span>
+          <span class="chev">&#x276F;</span>
+        </button>
         <div class="nav-group-body">
-          <span class="nav-sublabel">Ingest</span>
-          <a class="nav-link chapter" href="operators/ingest/ingest_source_readme.html"><span class="dot"></span>IngestSource</a>
-          <span class="nav-sublabel">Extract</span>
-          <a class="nav-link chapter" href="operators/extract/extract_operator_readme.html"><span class="dot"></span>Extract</a>
-          <a class="nav-link chapter" href="operators/extract/acl_readme.html"><span class="dot"></span>ACL Operator</a>
-          <span class="nav-sublabel">Functional</span>
-          <a class="nav-link chapter" href="operators/functional/chunker_readme.html"><span class="dot"></span>Chunker</a>
-          <a class="nav-link chapter" href="operators/functional/embeddings_readme.html"><span class="dot"></span>Embeddings</a>
-          <a class="nav-link chapter" href="operators/functional/branching_operator_readme.html"><span class="dot"></span>Branching</a>
-          <a class="nav-link chapter" href="operators/functional/merge_readme.html"><span class="dot"></span>Merge</a>
-          <a class="nav-link chapter" href="operators/functional/doc_id_hash_readme.html"><span class="dot"></span>Doc ID Hash</a>
-          <a class="nav-link chapter" href="operators/functional/entity_curation_readme.html"><span class="dot"></span>Entity Curation</a>
-          <a class="nav-link chapter" href="operators/functional/noop_readme.html"><span class="dot"></span>NOOP</a>
-          <span class="nav-sublabel">Quality</span>
-          <a class="nav-link chapter" href="operators/quality/language_detection_readme.html"><span class="dot"></span>Language Detection</a>
-          <a class="nav-link chapter" href="operators/quality/pii_and_hap_readme.html"><span class="dot"></span>PII &amp; HAP</a>
-          <a class="nav-link chapter" href="operators/quality/redaction_readme.html"><span class="dot"></span>Redaction</a>
-          <a class="nav-link chapter" href="operators/quality/doc_quality_readme.html"><span class="dot"></span>Doc Quality</a>
-          <a class="nav-link chapter" href="operators/quality/ededup_readme.html"><span class="dot"></span>Exact Deduplication</a>
-          <a class="nav-link chapter" href="operators/quality/sql_filter_readme.html"><span class="dot"></span>SQL Filter</a>
-          <a class="nav-link chapter" href="operators/quality/ml_enrichment_readme.html"><span class="dot"></span>ML Enrichment</a>
-          <a class="nav-link chapter" href="operators/quality/document_classifier_readme.html"><span class="dot"></span>Document Classifier</a>
-          <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
-          <span class="nav-sublabel">Storage</span>
-          <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
-          <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
-          <span class="nav-sublabel">VectorDB</span>
-          <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
-          <a class="nav-link chapter" href="operators/vectordb/opensearch.html"><span class="dot"></span>OpenSearch adapter</a>
-          <a class="nav-link chapter" href="operators/vectordb/milvus.html"><span class="dot"></span>Milvus adapter</a>
+        <span class="nav-sublabel">Ingest</span>
+        <a class="nav-link chapter" href="operators/ingest/ingest_source_readme.html"><span class="dot"></span>IngestSource</a>
+        <span class="nav-sublabel">Extract</span>
+        <a class="nav-link chapter" href="operators/extract/extract_operator_readme.html"><span class="dot"></span>Extract</a>
+        <a class="nav-link chapter" href="operators/extract/acl_readme.html"><span class="dot"></span>ACL Operator</a>
+        <span class="nav-sublabel">Functional</span>
+        <a class="nav-link chapter" href="operators/functional/chunker_readme.html"><span class="dot"></span>Chunker</a>
+        <a class="nav-link chapter" href="operators/functional/embeddings_readme.html"><span class="dot"></span>Embeddings</a>
+        <a class="nav-link chapter" href="operators/functional/branching_operator_readme.html"><span class="dot"></span>Branching</a>
+        <a class="nav-link chapter" href="operators/functional/merge_readme.html"><span class="dot"></span>Merge</a>
+        <a class="nav-link chapter" href="operators/functional/doc_id_hash_readme.html"><span class="dot"></span>Doc ID Hash</a>
+        <a class="nav-link chapter" href="operators/functional/entity_curation_readme.html"><span class="dot"></span>Entity Curation</a>
+        <a class="nav-link chapter" href="operators/functional/noop_readme.html"><span class="dot"></span>NOOP</a>
+        <span class="nav-sublabel">Quality</span>
+        <a class="nav-link chapter" href="operators/quality/language_detection_readme.html"><span class="dot"></span>Language Detection</a>
+        <a class="nav-link chapter" href="operators/quality/pii_and_hap_readme.html"><span class="dot"></span>PII &amp; HAP</a>
+        <a class="nav-link chapter" href="operators/quality/redaction_readme.html"><span class="dot"></span>Redaction</a>
+        <a class="nav-link chapter" href="operators/quality/doc_quality_readme.html"><span class="dot"></span>Doc Quality</a>
+        <a class="nav-link chapter" href="operators/quality/ededup_readme.html"><span class="dot"></span>Exact Deduplication</a>
+        <a class="nav-link chapter" href="operators/quality/sql_filter_readme.html"><span class="dot"></span>SQL Filter</a>
+        <a class="nav-link chapter" href="operators/quality/ml_enrichment_readme.html"><span class="dot"></span>ML Enrichment</a>
+        <a class="nav-link chapter" href="operators/quality/document_classifier_readme.html"><span class="dot"></span>Document Classifier</a>
+        <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
+        <span class="nav-sublabel">Storage</span>
+        <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
+        <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
+        <span class="nav-sublabel">VectorDB</span>
+        <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
+        <a class="nav-link chapter" href="operators/vectordb/opensearch.html"><span class="dot"></span>OpenSearch adapter</a>
+        <a class="nav-link chapter" href="operators/vectordb/milvus.html"><span class="dot"></span>Milvus adapter</a>
         </div>
       </div>
       <div class="nav-group" id="ng-reference">
-        <button class="nav-group-toggle" data-group="ng-reference"><span>Reference</span><span class="chev">&#x276F;</span></button>
+        <button class="nav-group-toggle" data-group="ng-reference">
+          <span>Reference</span>
+          <span class="chev">&#x276F;</span>
+        </button>
         <div class="nav-group-body">
-          <a class="nav-link" href="reference/GLOBAL_CONFIG.html"><span class="dot"></span>Global Config</a>
-          <a class="nav-link" href="reference/OPERATORS.html"><span class="dot"></span>Operator Reference</a>
-          <a class="nav-link" href="reference/DOCUMENT_SCHEMAS.html"><span class="dot"></span>Document Schemas</a>
+        <a class="nav-link" href="reference/GLOBAL_CONFIG.html"><span class="dot"></span>Global Config</a>
+        <a class="nav-link" href="reference/OPERATORS.html"><span class="dot"></span>Operator Reference</a>
+        <a class="nav-link" href="reference/DOCUMENT_SCHEMAS.html"><span class="dot"></span>Document Schemas</a>
         </div>
       </div>
       <div class="nav-group" id="ng-restapi">
-        <button class="nav-group-toggle" data-group="ng-restapi"><span>REST API</span><span class="chev">&#x276F;</span></button>
+        <button class="nav-group-toggle" data-group="ng-restapi">
+          <span>REST API</span>
+          <span class="chev">&#x276F;</span>
+        </button>
         <div class="nav-group-body">
-          <a class="nav-link" href="api/REST_API_SERVER.html"><span class="dot"></span>REST API Server</a>
-          <a class="nav-link" href="api/ACL_DOCUMENT_RETRIEVAL.html"><span class="dot"></span>Document Retrieval</a>
-          <a class="nav-link" href="api/OAUTH2_AUTHENTICATION.html"><span class="dot"></span>OAuth2 / OIDC</a>
+        <a class="nav-link" href="api/REST_API_SERVER.html"><span class="dot"></span>REST API Server</a>
+        <a class="nav-link" href="api/ACL_DOCUMENT_RETRIEVAL.html"><span class="dot"></span>Document Retrieval</a>
+        <a class="nav-link" href="api/OAUTH2_AUTHENTICATION.html"><span class="dot"></span>OAuth2 / OIDC</a>
         </div>
       </div>
       <div class="nav-group" id="ng-integrations">
-        <button class="nav-group-toggle" data-group="ng-integrations"><span>Integrations</span><span class="chev">&#x276F;</span></button>
+        <button class="nav-group-toggle" data-group="ng-integrations">
+          <span>Integrations</span>
+          <span class="chev">&#x276F;</span>
+        </button>
         <div class="nav-group-body">
-          <span class="nav-sublabel">OpenSearch</span>
-          <a class="nav-link chapter" href="integrations/opensearch/OPENSEARCH_QUICKSTART.html"><span class="dot"></span>Quick Start</a>
-          <a class="nav-link chapter" href="integrations/opensearch/ENVIRONMENT_SETUP.html"><span class="dot"></span>Environment Setup</a>
-          <a class="nav-link chapter" href="integrations/opensearch/SCHEMA_TEMPLATES.html"><span class="dot"></span>Schema Templates</a>
-          <a class="nav-link chapter" href="integrations/opensearch/README.html"><span class="dot"></span>Overview</a>
-          <span class="nav-sublabel">Milvus</span>
-          <a class="nav-link chapter" href="integrations/milvus/README.html"><span class="dot"></span>Milvus Overview</a>
-          <span class="nav-sublabel">Prefect</span>
-          <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
-          <span class="nav-sublabel">Vault</span>
-          <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenSearch</span>
+        <a class="nav-link chapter" href="integrations/opensearch/OPENSEARCH_QUICKSTART.html"><span class="dot"></span>Quick Start</a>
+        <a class="nav-link chapter" href="integrations/opensearch/ENVIRONMENT_SETUP.html"><span class="dot"></span>Environment Setup</a>
+        <a class="nav-link chapter" href="integrations/opensearch/SCHEMA_TEMPLATES.html"><span class="dot"></span>Schema Templates</a>
+        <a class="nav-link chapter" href="integrations/opensearch/README.html"><span class="dot"></span>Overview</a>
+        <span class="nav-sublabel">Milvus</span>
+        <a class="nav-link chapter" href="integrations/milvus/README.html"><span class="dot"></span>Milvus Overview</a>
+        <span class="nav-sublabel">Prefect</span>
+        <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
+        <span class="nav-sublabel">Vault</span>
+        <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
-        <button class="nav-group-toggle" data-group="ng-deployment"><span>Deployment</span><span class="chev">&#x276F;</span></button>
+        <button class="nav-group-toggle" data-group="ng-deployment">
+          <span>Deployment</span>
+          <span class="chev">&#x276F;</span>
+        </button>
         <div class="nav-group-body">
-          <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
+        <a class="nav-link" href="deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
+        <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
       <div class="nav-group" id="ng-internals">
-        <button class="nav-group-toggle" data-group="ng-internals"><span>Internals</span><span class="chev">&#x276F;</span></button>
+        <button class="nav-group-toggle" data-group="ng-internals">
+          <span>Internals</span>
+          <span class="chev">&#x276F;</span>
+        </button>
         <div class="nav-group-body">
-          <a class="nav-link" href="internals/DOCUMENT_LIBRARIES_ARCHITECTURE.html"><span class="dot"></span>Document Libraries Arch</a>
-          <a class="nav-link" href="internals/NODE_METADATA_AGGREGATION_STRATEGY.html"><span class="dot"></span>Metadata Aggregation</a>
-          <a class="nav-link" href="internals/UNIFIED_ASSET_ARCHITECTURE.html"><span class="dot"></span>Unified Asset Arch</a>
+        <a class="nav-link" href="internals/DOCUMENT_LIBRARIES_ARCHITECTURE.html"><span class="dot"></span>Document Libraries Arch</a>
+        <a class="nav-link" href="internals/NODE_METADATA_AGGREGATION_STRATEGY.html"><span class="dot"></span>Metadata Aggregation</a>
+        <a class="nav-link" href="internals/UNIFIED_ASSET_ARCHITECTURE.html"><span class="dot"></span>Unified Asset Arch</a>
         </div>
       </div>
       <div class="nav-group" id="ng-contributing">
-        <button class="nav-group-toggle" data-group="ng-contributing"><span>Contributing</span><span class="chev">&#x276F;</span></button>
+        <button class="nav-group-toggle" data-group="ng-contributing">
+          <span>Contributing</span>
+          <span class="chev">&#x276F;</span>
+        </button>
         <div class="nav-group-body">
-          <a class="nav-link" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
-          <a class="nav-link" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
-          <a class="nav-link" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
-          <a class="nav-link" href="COMMUNITY.html"><span class="dot"></span>Community</a>
+        <a class="nav-link" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
+        <a class="nav-link" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
+        <a class="nav-link" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
+        <a class="nav-link" href="COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
       </div>
     </nav>
 
-    <!-- ── Main ── -->
     <main class="main" id="top">
-
-      <!-- Breadcrumb -->
       <nav class="breadcrumb" aria-label="breadcrumb">
         <a href="index.html">Docs</a>
-        <span class="sep">›</span>
-        <span class="cur">Quick Start Guide</span>
+        <span class="sep">&rsaquo;</span>
+        <span class="cur">Docling Pipelines Quick Start Guide</span>
       </nav>
-
-      <!-- Hero -->
-      <div class="page-hero">
-        <h1>Quick Start Guide</h1>
-        <p class="tagline">Get your first pipeline running in under 5 minutes.</p>
-        <div class="time-chips">
-          <span class="time-chip">&#x23F1; ~5 min total</span>
-          <span class="time-chip">&#x2699;&#xFE0F; Prerequisites 30s</span>
-          <span class="time-chip">&#x1F4E6; Setup 2 min</span>
-          <span class="time-chip">&#x1F680; First run 2 min</span>
-        </div>
-      </div>
-
-      <p>This guide provides the fastest path from installation to a working document processing
-         pipeline. For detailed setup and advanced features, see
-         <a href="USER_GUIDE_PIPELINE_SETUP.md">USER_GUIDE_PIPELINE_SETUP.md</a>.</p>
-
-      <!-- ─────────────────────────────────────────────────────
-           PREREQUISITES
-      ───────────────────────────────────────────────────── -->
-      <h2 id="prerequisites">Prerequisites Check <small style="font-size:.7em;font-weight:400;color:var(--text-dim)">(30 seconds)</small></h2>
-      <p>Before starting, verify you have Python 3.12 and ~5 GB of free disk space:</p>
-
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code><span style="color:#5c6370"># Check Python 3.12</span>
+      <h1>Docling Pipelines Quick Start Guide</h1>
+<p><strong>Get your first pipeline running in under 5 minutes!</strong></p>
+<p>This guide provides the fastest path from installation to a working document processing pipeline. For detailed setup and advanced features, see <a href="USER_GUIDE_PIPELINE_SETUP.html"><code>USER_GUIDE_PIPELINE_SETUP.md</code></a>.</p>
+<hr />
+<h2 id="prerequisites-check-30-seconds">Prerequisites Check (30 seconds)</h2>
+<p>Before starting, verify you have:</p>
+<pre><code class="language-bash"># Check Python 3.12
 python3.12 --version
-<span style="color:#5c6370"># Expected: Python 3.12.x</span>
+# Expected: Python 3.12.x
 
-<span style="color:#5c6370"># Check available disk space (need ~5GB)</span>
-df -h .</code></pre>
-      </div>
+# Check Node.js 22.15.1 and npm (required to build the bundled frontend)
+node --version &amp;&amp; npm --version
 
-      <p><strong>Don't have Python 3.12?</strong></p>
-      <ul>
-        <li><strong>macOS:</strong> <code>brew install python@3.12</code></li>
-        <li><strong>Ubuntu/Debian:</strong> <code>sudo apt install python3.12 python3.12-venv</code></li>
-        <li><strong>Fedora/RHEL:</strong> <code>sudo dnf install python3.12</code></li>
-      </ul>
+# Check available disk space (need ~5GB)
+df -h .
+</code></pre>
+<p><strong>Don't have Python 3.12?</strong><br />
+- <strong>macOS</strong>: <code>brew install python@3.12</code><br />
+- <strong>Ubuntu/Debian</strong>: <code>sudo apt install python3.12 python3.12-venv</code><br />
+- <strong>Fedora/RHEL</strong>: <code>sudo dnf install python3.12</code></p>
+<p><strong>Don't have Node.js 22.15.1?</strong></p>
+<p><code>uv sync</code> builds the React frontend as part of the package install, so it fails with <code>npm not found</code> if Node.js is missing. The repo pins Node.js 22.15.1 in <code>frontend/.nvmrc</code>; a version manager such as <a href="https://github.com/nvm-sh/nvm">nvm</a> installs the pinned version:</p>
+<pre><code class="language-bash">cd frontend
+nvm install   # reads frontend/.nvmrc
+nvm use
+cd ..
+</code></pre>
+<p>On macOS you can install nvm with <code>brew install nvm</code>. Run <code>uv sync</code> from the same shell so <code>npm</code> is on <code>PATH</code>.</p>
+<hr />
+<h2 id="setup-12-minutes">Setup (1–2 minutes)</h2>
+<p>Choose the setup mode that fits your needs:<br />
+- <strong>Option A — Fast Local Setup (Recommended, Default):</strong> Runs entirely in-process using local HuggingFace <code>sentence-transformers</code> embeddings and <strong>Milvus Lite</strong> (<code>.db</code> file). Zero Docker/Podman containers or external daemons required.<br />
+- <strong>Option B — Full Service Stack (Ollama + OpenSearch):</strong> Installs and starts local Ollama and OpenSearch containers (with OpenSearch Dashboards). See <a href="#option-b-full-service-stack-ollama--opensearch">Option B: Full Service Stack (Ollama + OpenSearch)</a> below.</p>
+<h3 id="option-a-fast-local-setup-zero-containers">Option A: Fast Local Setup (Zero Containers)</h3>
+<pre><code class="language-bash"># Clone the repository
+git clone https://github.com/docling-project/docling-pipelines.git
+# or, if you forked: git clone https://github.com/&lt;your-username&gt;/docling-pipelines.git
+cd docling-pipelines
 
-      <!-- ─────────────────────────────────────────────────────
-           AUTOMATED SETUP
-      ───────────────────────────────────────────────────── -->
-      <h2 id="setup">Automated Setup <small style="font-size:.7em;font-weight:400;color:var(--text-dim)">(2 minutes)</small></h2>
-      <p>Run the automated setup script to install everything:</p>
+# Install Python virtual environment and dependencies (includes sentence-transformers &amp; milvus-lite)
+uv sync --extra dev
+</code></pre>
+<blockquote>
+<p>** Don't have <code>uv</code> installed yet?** Run the setup script in Python-only mode to install <code>uv</code> and create <code>.venv</code> automatically without starting Ollama or OpenSearch:<br />
+<code>bash
+chmod +x scripts/setup_docling_pipelines_environment.sh
+./scripts/setup_docling_pipelines_environment.sh --skip-ollama --skip-opensearch</code></p>
+</blockquote>
+<hr />
+<h2 id="your-first-pipeline-1-minute">Your First Pipeline (1 minute)</h2>
+<p>Now let's run a complete document processing pipeline (<code>Ingest → Extract → Chunk → Embed → Store in Milvus Lite</code>) with zero external services!</p>
+<h3 id="step-1-verify-sample-documents">Step 1: Verify Sample Documents</h3>
+<p>The repository includes sample text files ready to process:</p>
+<pre><code class="language-bash"># View existing sample documents
+ls -la sample_documents/
+# Output includes: hello.txt, 1kb_file.txt samples
+</code></pre>
+<p><strong>Note:</strong> The sample flow processes these <code>.txt</code> files. You can add your own PDF, TXT, or DOCX files to this directory if desired.</p>
+<h3 id="step-2-activate-environment">Step 2: Activate Environment</h3>
+<pre><code class="language-bash"># Set PYTHONPATH (from project root)
+export PYTHONPATH=&quot;$(pwd)/src:${PYTHONPATH}&quot;
 
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code><span style="color:#5c6370"># Clone the repository</span>
-<span style="color:#61afef">git</span> clone https://github.com/IBM/docling-pipelines.git
-<span style="color:#61afef">cd</span> docling-pipelines
-
-<span style="color:#5c6370"># Make setup script executable</span>
-<span style="color:#61afef">chmod</span> +x scripts/setup_docling_pipelines_environment.sh
-
-<span style="color:#5c6370"># Run automated setup (installs only required model for quick start)</span>
-./scripts/setup_docling_pipelines_environment.sh --models nomic-embed-text</code></pre>
-      </div>
-
-      <p><strong>What this installs:</strong></p>
-      <ul class="checklist">
-        <li><span class="ck">✅</span> uv package manager</li>
-        <li><span class="ck">✅</span> Ollama server + nomic-embed-text model (~274 MB)</li>
-        <li><span class="ck">✅</span> OpenSearch + Dashboards (for vector storage)</li>
-        <li><span class="ck">✅</span> Python virtual environment + dependencies</li>
-      </ul>
-
-      <div class="admon note">
-        <div class="admon-label">Note</div>
-        <p>Setup takes <strong>5–10 minutes</strong> depending on your internet connection.</p>
-      </div>
-
-      <h3>Configure Environment</h3>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code><span style="color:#5c6370"># Copy environment template</span>
-cp .env.example .env
-
-<span style="color:#5c6370"># The default values work for local development</span>
-<span style="color:#5c6370"># Edit .env if you need to customize settings</span></code></pre>
-      </div>
-
-      <h3>Verify Services</h3>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code><span style="color:#5c6370"># Check Ollama (should return list of models)</span>
-curl http://localhost:11434/api/tags
-
-<span style="color:#5c6370"># Check OpenSearch (should return cluster info)</span>
-curl -u admin:MyStrongPass123! http://localhost:9200</code></pre>
-      </div>
-
-      <div class="admon success">
-        <div class="admon-label">Success</div>
-        <p>Both commands return JSON responses — you're ready to run your first pipeline.</p>
-      </div>
-      <div class="admon warning">
-        <div class="admon-label">Failed?</div>
-        <p>Jump to the <a href="#troubleshooting">Troubleshooting</a> section below.</p>
-      </div>
-
-      <!-- ─────────────────────────────────────────────────────
-           FIRST PIPELINE
-      ───────────────────────────────────────────────────── -->
-      <h2 id="first-pipeline">Your First Pipeline <small style="font-size:.7em;font-weight:400;color:var(--text-dim)">(2 minutes)</small></h2>
-
-      <div class="step-box">
-        <div class="step-label">Step 1</div>
-        <div class="step-title">Verify Sample Documents</div>
-        <p>The repository includes sample text files ready to process.</p>
-      </div>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code>ls -la sample_documents/
-<span style="color:#5c6370"># Output includes: hello.txt, 1kb_file.txt samples</span></code></pre>
-      </div>
-
-      <div class="step-box">
-        <div class="step-label">Step 2</div>
-        <div class="step-title">Activate Environment</div>
-        <p>Set PYTHONPATH and activate the virtual environment.</p>
-      </div>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code><span style="color:#5c6370"># Set PYTHONPATH (from project root)</span>
-<span style="color:#61afef">export</span> PYTHONPATH="$(pwd)/src:${PYTHONPATH}"
-
-<span style="color:#5c6370"># Activate virtual environment</span>
-<span style="color:#61afef">source</span> .venv/bin/activate</code></pre>
-      </div>
-
-      <div class="step-box">
-        <div class="step-label">Step 3</div>
-        <div class="step-title">Run the Pipeline</div>
-        <p>Execute the complete document processing pipeline.</p>
-      </div>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code>docling-pipelines --flow-file sample_flows/quickstart/complete_pipeline_ollama.json</code></pre>
-      </div>
-
-      <h3>Expected Output</h3>
-      <div class="code-wrap">
+# Activate virtual environment (from project root)
+source .venv/bin/activate
+</code></pre>
+<h3 id="step-3-run-the-pipeline">Step 3: Run the Pipeline</h3>
+<pre><code class="language-bash"># Run the container-free local pipeline (from project root)
+docling-pipelines --flow-file sample_flows/quickstart/milvus_lite_integration.json
+</code></pre>
+<blockquote>
+<p><strong>Note:</strong> On the first run, <code>sentence-transformers/all-MiniLM-L6-v2</code> (~80MB) is downloaded and cached locally by HuggingFace. Notice that <code>milvus_lite_integration.json</code> sets <code>"enable_micro_batching": false</code> in <code>global_config</code> because Milvus Lite uses a single-process file lock on the <code>.db</code> file.</p>
+</blockquote>
+<h3 id="expected-output">Expected Output</h3>
+<p>Docling Pipelines provides clean, formatted console output showing pipeline progress in real-time:</p>
 <pre><code>================================================================================
- FLOW: complete-document-pipeline
- Operators: 5
- Started: 2024-01-15 10:30:00
-================================================================================
-
-[ingest] Starting ingest_source...
-================================================================================
- ingest (COMPLETED)
-================================================================================
- Duration: 0.50s | Documents: 1 processed, 0 failed, 0 skipped
- Data Columns: 8 total (8 added by this operator)
-   Added (8): id, name, path, size, created_time, modified_time, content, extension
-================================================================================
-
-[extract] Starting extract_operator...
-[chunk]   Starting chunker...
-[embed]   Starting embeddings...
-[store]   Starting vectordb...
-
-================================================================================
  FLOW EXECUTION SUMMARY
 ================================================================================
- Status: COMPLETED  |  Total Duration: 15.30s
- Documents: 1 completed, 0 failed, 0 skipped
+ Status: Completed
+ Total Duration: 11.00s
+ Documents: 2 completed, 0 failed, 0 skipped (of 2 total)
 
- Operator                       Status     Duration  Docs
- ──────────────────────────────────────────────────────────
- ingest_source_filesystem       Completed  &lt; 1s      2/2
- extract_with_docling           Completed  &lt; 1s      2/2
- simple_chunker                 Completed  1.00s     2/2
- ollama_embeddings              Completed  1.00s     2/2
- opensearch_vector_store        Completed  1.00s     2/2
-================================================================================</code></pre>
-      </div>
+ Operator Summary:
+ Operator                       Status               Duration     Docs
+ ------------------------------------------------------------------------------
+ ingest_documents               Completed            &lt; 1s         2/2
+ extract_content                Completed            &lt; 1s         2/2
+ chunk_documents                Completed            2.00s        2/2
+ generate_embeddings            Completed            &lt; 1s         2/2
+ store_in_milvus_lite           Completed            1.00s        2/2
+================================================================================
+</code></pre>
+<p><strong>Output Features:</strong><br />
+- Real-time operator progress with document counts<br />
+- Schema changes showing new columns added by each operator<br />
+- Operator-specific metrics (chunk counts, embedding dimensions, etc.)<br />
+- Final summary table with per-operator statistics</p>
+<h3 id="step-4-verify-success">Step 4: Verify Success</h3>
+<p>Check that your documents were processed and persisted to the local Milvus Lite <code>.db</code> file:</p>
+<pre><code class="language-bash">python -c '
+from pymilvus import MilvusClient
 
-      <div class="step-box">
-        <div class="step-label">Step 4</div>
-        <div class="step-title">Verify Success</div>
-        <p>Check that your document was stored in OpenSearch.</p>
-      </div>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code>curl -u admin:MyStrongPass123! \
-  "http://localhost:9200/sample-documents-index/_search?pretty" \
-  -H 'Content-Type: application/json' \
-  -d '{"query": {"match_all": {}}, "size": 1}'</code></pre>
-      </div>
+client = MilvusClient(&quot;./data/milvus/local_documents.db&quot;)
+print(&quot;Collections:&quot;, client.list_collections())
+print(&quot;Stats:&quot;, client.get_collection_stats(&quot;local_documents&quot;))
+client.close()
+'
+</code></pre>
+<p>Expected response:</p>
+<pre><code>Collections: ['local_documents']
+Stats: {'row_count': 2}
+</code></pre>
+<p><strong>✅ You succeeded if:</strong><br />
+- Pipeline completes without errors<br />
+- <code>local_documents</code> collection exists in <code>./data/milvus/local_documents.db</code> with <code>row_count: 2</code></p>
+<p><strong>🎉 Congratulations!</strong> You've successfully:<br />
+1. ✅ Installed Docling Pipelines and all dependencies<br />
+2. ✅ Processed documents through the complete pipeline<br />
+3. ✅ Generated local embeddings with Sentence-Transformers and stored them in Milvus Lite</p>
+<hr />
+<h2 id="understanding-what-just-happened">Understanding What Just Happened</h2>
+<p>Your documents went through this pipeline:</p>
+<pre><code>📄 Text File → 📥 Ingest → 📝 Extract → ✂️ Chunk → 🧮 Embed → 💾 Store
+</code></pre>
+<p><strong>Each operator did:</strong></p>
+<ol>
+<li><strong>IngestSourceOperator</strong> (filesystem provider): Read sample files (<code>hello.txt</code>, <code>1kb_file.txt</code>) from disk</li>
+<li><strong>ExtractOperator</strong>: Extracted structured content using <code>docling_library</code> mode</li>
+<li><strong>Chunker</strong>: Split content into chunks using <code>hybrid</code> chunking (~512 chars each)</li>
+<li><strong>EmbeddingsOperator</strong>: Generated 384-d vector embeddings locally in-process using <code>sentence-transformers/all-MiniLM-L6-v2</code></li>
+<li><strong>VectorDBOperator</strong>: Stored vectors and metadata in a local Milvus Lite file (<code>./data/milvus/local_documents.db</code>)</li>
+</ol>
+<hr />
+<h2 id="option-b-full-service-stack-ollama-opensearch">Option B: Full Service Stack (Ollama + OpenSearch)</h2>
+<p>If you want to run pipelines backed by <strong>Ollama</strong> (for local LLM inference/embeddings) and <strong>OpenSearch</strong> (with the OpenSearch Dashboards UI), run the full automated setup:</p>
+<pre><code class="language-bash"># Make setup script executable
+chmod +x scripts/setup_docling_pipelines_environment.sh
 
-      <div class="admon success">
-        <div class="admon-label">&#x1F389; Congratulations!</div>
-        <p>You've successfully installed Docling Pipelines, processed a document through the
-           complete pipeline, and stored vector embeddings in OpenSearch.</p>
-      </div>
+# Run automated setup (installs uv, Ollama + nomic-embed-text, OpenSearch + Dashboards, and .venv)
+./scripts/setup_docling_pipelines_environment.sh --models nomic-embed-text
 
-      <!-- ─────────────────────────────────────────────────────
-           WHAT HAPPENED
-      ───────────────────────────────────────────────────── -->
-      <h2 id="what-happened">Understanding What Just Happened</h2>
-      <p>Your document went through this pipeline:</p>
-
-      <div class="pipeline-flow">
-        <div class="pipe-step">
-          <span class="pipe-icon">&#x1F4C4;</span>
-          <span class="pipe-name">Text File</span>
-          <span class="pipe-op">input</span>
-        </div>
-        <span class="pipe-arrow">→</span>
-        <div class="pipe-step">
-          <span class="pipe-icon">&#x1F4E5;</span>
-          <span class="pipe-name">Ingest</span>
-          <span class="pipe-op">ingest_source</span>
-        </div>
-        <span class="pipe-arrow">→</span>
-        <div class="pipe-step">
-          <span class="pipe-icon">&#x1F4DD;</span>
-          <span class="pipe-name">Extract</span>
-          <span class="pipe-op">extract_operator</span>
-        </div>
-        <span class="pipe-arrow">→</span>
-        <div class="pipe-step">
-          <span class="pipe-icon">&#x2702;&#xFE0F;</span>
-          <span class="pipe-name">Chunk</span>
-          <span class="pipe-op">chunker</span>
-        </div>
-        <span class="pipe-arrow">→</span>
-        <div class="pipe-step">
-          <span class="pipe-icon">&#x1F9EE;</span>
-          <span class="pipe-name">Embed</span>
-          <span class="pipe-op">embeddings</span>
-        </div>
-        <span class="pipe-arrow">→</span>
-        <div class="pipe-step">
-          <span class="pipe-icon">&#x1F4BE;</span>
-          <span class="pipe-name">Store</span>
-          <span class="pipe-op">vectordb</span>
-        </div>
-      </div>
-
-      <table class="ref-table">
-        <thead>
-          <tr><th>Operator</th><th>What it did</th></tr>
-        </thead>
-        <tbody>
-          <tr><td><code>ingest_source</code></td><td>Read <code>hello.txt</code> from disk via the filesystem provider</td></tr>
-          <tr><td><code>extract_operator</code></td><td>Extracted structured content using <code>docling_library</code> mode</td></tr>
-          <tr><td><code>chunker</code></td><td>Split into simple chunks (~512 chars each)</td></tr>
-          <tr><td><code>embeddings</code></td><td>Generated vector embeddings using Ollama + nomic-embed-text</td></tr>
-          <tr><td><code>vectordb</code></td><td>Stored in OpenSearch for similarity search</td></tr>
-        </tbody>
-      </table>
-
-      <!-- ─────────────────────────────────────────────────────
-           WHAT'S NEXT
-      ───────────────────────────────────────────────────── -->
-      <h2 id="whats-next">What's Next?</h2>
-
-      <h3>Explore More Flows</h3>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code>ls -la sample_flows/</code></pre>
-      </div>
-
-      <h3>Invoice Processing Example</h3>
-      <p>This flow uses entity extraction (NuExtract) and an LLM-based document classifier.
-         Install the required dependency and pull the model first:</p>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code><span style="color:#5c6370"># Required for entity extraction with NuExtract</span>
-uv pip install qwen-vl-utils
-
-<span style="color:#5c6370"># Required for the document classifier node</span>
-ollama pull llama3.2
-
-docling-pipelines --flow-file sample_flows/use_cases/invoice_processing.json</code></pre>
-      </div>
-
-      <h3>View Data in OpenSearch Dashboards</h3>
-      <p>Open <strong><a href="http://localhost:5601" target="_blank" rel="noopener">http://localhost:5601</a></strong>
-         — Username: <code>admin</code> · Password: <code>MyStrongPass123!</code></p>
-
-      <h3>Create Your Own Pipeline</h3>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code><span style="color:#5c6370"># Copy sample flow as starting point</span>
-cp sample_flows/quickstart/complete_pipeline_ollama.json my_flow.json
-
-<span style="color:#5c6370"># Edit paths, chunk_size, models …</span>
-<span style="color:#61afef">open</span> my_flow.json
-
-<span style="color:#5c6370"># Run your custom flow</span>
-docling-pipelines --flow-file my_flow.json</code></pre>
-      </div>
-
-      <h3>Deep Dive Documentation</h3>
-      <ul class="link-list">
-        <li><a href="guides/FLOW_AUTHORING_FORMAT.md">Flow Authoring Format Guide</a><span>— Complete guide to creating flows</span></li>
-        <li><a href="USER_GUIDE_PIPELINE_SETUP.md">Complete Setup Guide</a><span>— Detailed installation and configuration</span></li>
-        <li><a href="ARCHITECTURE.md">Architecture Overview</a><span>— System design and operator details</span></li>
-        <li><a href="sample_flows/README.md">Sample Flows Directory</a><span>— More pipeline examples by category</span></li>
-        <li><a href="book/site/docling-pipelines/1.0/index.html">Documentation Book</a><span>— The definitive 12-chapter guide</span></li>
-      </ul>
-
-      <!-- ─────────────────────────────────────────────────────
-           WEB UI
-      ───────────────────────────────────────────────────── -->
-      <h2 id="web-ui">Run the Web UI</h2>
-      <p>The frontend requires Node.js 22 and the FastAPI backend already running.</p>
-
-      <div class="step-box">
-        <div class="step-label">Step 1</div>
-        <div class="step-title">Install Node.js 22.15.1</div>
-        <p>Use nvm (recommended) or download from nodejs.org.</p>
-      </div>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code>nvm install 22.15.1
-nvm use 22.15.1
-node --version   <span style="color:#5c6370"># v22.15.1</span></code></pre>
-      </div>
-
-      <div class="step-box">
-        <div class="step-label">Step 2</div>
-        <div class="step-title">Start the FastAPI Backend</div>
-        <p>In one terminal, from the project root:</p>
-      </div>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code>source .venv/bin/activate
-uvicorn docpipe.api.main:app --host 0.0.0.0 --port 8080</code></pre>
-      </div>
-      <div class="admon warning">
-        <div class="admon-label">Warning</div>
-        <p>Do <strong>not</strong> use <code>python src/docpipe/api/main.py</code> when running the UI in dev mode —
-           it starts a BFF sidecar on port 3001 that conflicts with <code>npm run dev</code>.</p>
-      </div>
-
-      <div class="step-box">
-        <div class="step-label">Step 3</div>
-        <div class="step-title">Start the UI</div>
-        <p>In a second terminal, from the project root:</p>
-      </div>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code>cd frontend
-npm install          <span style="color:#5c6370"># once</span>
-cp .env.example .env <span style="color:#5c6370"># once</span>
-npm run dev</code></pre>
-      </div>
-      <p>Open <strong><a href="http://localhost:3000/ui/" target="_blank" rel="noopener">http://localhost:3000/ui/</a></strong></p>
-
-      <!-- ─────────────────────────────────────────────────────
-           TROUBLESHOOTING
-      ───────────────────────────────────────────────────── -->
-      <h2 id="troubleshooting">Troubleshooting Quick Fixes</h2>
-
-      <div class="trouble-item">
-        <div class="trouble-q">Setup script failed — Python 3.12 not found</div>
-        <div class="trouble-a">
-          <p>Install Python 3.12 first, then re-run the setup script.</p>
-          <div class="code-wrap"><pre><code>./scripts/setup_docling_pipelines_environment.sh</code></pre></div>
-        </div>
-      </div>
-
-      <div class="trouble-item">
-        <div class="trouble-q">Ollama not responding</div>
-        <div class="trouble-a">
-          <div class="code-wrap">
-            <button class="copy-btn" data-copy>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-              Copy
-            </button>
-<pre><code>ollama serve &amp;
-sleep 5
-curl http://localhost:11434/api/tags</code></pre>
-          </div>
-        </div>
-      </div>
-
-      <div class="trouble-item">
-        <div class="trouble-q">OpenSearch not responding</div>
-        <div class="trouble-a">
-          <div class="code-wrap">
-            <button class="copy-btn" data-copy>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-              Copy
-            </button>
-<pre><code>podman-compose -f docker/docker-compose.opensearch.yml up -d
-sleep 30
-curl -u admin:MyStrongPass123! http://localhost:9200</code></pre>
-          </div>
-        </div>
-      </div>
-
-      <div class="trouble-item">
-        <div class="trouble-q">ModuleNotFoundError / import errors</div>
-        <div class="trouble-a">
-          <div class="code-wrap">
-            <button class="copy-btn" data-copy>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-              Copy
-            </button>
-<pre><code>export PYTHONPATH="$(pwd)/src:${PYTHONPATH}"
-pwd  <span style="color:#5c6370"># Should end with /docling-pipelines</span></code></pre>
-          </div>
-        </div>
-      </div>
-
-      <div class="trouble-item">
-        <div class="trouble-q">Still having issues? Start fresh</div>
-        <div class="trouble-a">
-          <div class="code-wrap">
-            <button class="copy-btn" data-copy>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-              Copy
-            </button>
-<pre><code>podman-compose -f docker/docker-compose.opensearch.yml down
-pkill -f "ollama serve"
-rm .docpipe_setup_config docpipe_setup.log
-./scripts/setup_docling_pipelines_environment.sh</code></pre>
-          </div>
-        </div>
-      </div>
-
-      <!-- ─────────────────────────────────────────────────────
-           QUICK REFERENCE
-      ───────────────────────────────────────────────────── -->
-      <h2 id="reference">Quick Reference Commands</h2>
-      <div class="code-wrap">
-        <button class="copy-btn" data-copy>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          Copy
-        </button>
-<pre><code><span style="color:#5c6370"># Activate environment (from project root)</span>
-<span style="color:#61afef">export</span> PYTHONPATH="$(pwd)/src:${PYTHONPATH}"
-<span style="color:#61afef">source</span> .venv/bin/activate
-
-<span style="color:#5c6370"># Run a flow</span>
-docling-pipelines --flow-file path/to/flow.json
-
-<span style="color:#5c6370"># List operators (summary)</span>
-docling-pipelines --list-operators
-
-<span style="color:#5c6370"># List operators (verbose)</span>
-docling-pipelines --list-operators --verbose
-
-<span style="color:#5c6370"># Check Ollama</span>
+# Copy environment template
+cp .env.example .env
+</code></pre>
+<p><strong>Setup takes 5–10 minutes</strong> depending on your internet connection.</p>
+<h3 id="verify-services-amp-run-the-ollama-opensearch-pipeline">Verify Services &amp; Run the Ollama + OpenSearch Pipeline</h3>
+<pre><code class="language-bash"># 1. Check Ollama (should return list of models)
 curl http://localhost:11434/api/tags
 
-<span style="color:#5c6370"># Check OpenSearch</span>
+# 2. Check OpenSearch (should return cluster info)
 curl -u admin:MyStrongPass123! http://localhost:9200
 
-<span style="color:#5c6370"># Stop services</span>
+# 3. Run the Ollama + OpenSearch pipeline
+docling-pipelines --flow-file sample_flows/quickstart/complete_pipeline_ollama.json
+
+# 4. Query the OpenSearch index to verify
+curl -u admin:MyStrongPass123! \
+  &quot;http://localhost:9200/sample-documents-index/_search?pretty&quot; \
+  -H 'Content-Type: application/json' \
+  -d '{&quot;query&quot;: {&quot;match_all&quot;: {}}, &quot;size&quot;: 1}'
+</code></pre>
+<hr />
+<h2 id="whats-next">What's Next?</h2>
+<h3 id="explore-more-examples">Explore More Examples</h3>
+<pre><code class="language-bash"># List all available sample flows
+ls -la sample_flows/
+</code></pre>
+<h4>Invoice Processing Example</h4>
+<p>This flow uses entity extraction (NuExtract) and an LLM-based document classifier. Before running it, install the required dependency and pull the required model:</p>
+<pre><code class="language-bash"># Required for entity extraction with NuExtract
+uv pip install qwen-vl-utils
+
+# Required for the document classifier node (openai/llama3.2 via Ollama)
+ollama pull llama3.2
+</code></pre>
+<p>Then run the flow:</p>
+<pre><code class="language-bash">docling-pipelines --flow-file sample_flows/use_cases/invoice_processing.json
+</code></pre>
+<h3 id="view-your-data-in-opensearch-dashboards">View Your Data in OpenSearch Dashboards</h3>
+<p>Open your browser to: <strong>http://localhost:5601</strong><br />
+- Username: <code>admin</code><br />
+- Password: <code>MyStrongPass123!</code> # pragma: allowlist secret</p>
+<p>Navigate to <strong>Dev Tools</strong> to run queries against your indexed documents.</p>
+<h3 id="learn-about-operators">Learn About Operators</h3>
+<pre><code class="language-bash"># List all available operators (summary table with Owner, Attributes, Features)
+docling-pipelines --list-operators
+
+# Detailed view with full operator parameters
+docling-pipelines --list-operators --verbose
+</code></pre>
+<h3 id="create-your-own-pipeline">Create Your Own Pipeline</h3>
+<ol>
+<li><strong>Copy the sample flow</strong>: <code>cp sample_flows/quickstart/milvus_lite_integration.json my_flow.json</code> (or <code>complete_pipeline_ollama.json</code> for Ollama/OpenSearch)</li>
+<li><strong>Edit the configuration</strong>: Change <code>paths</code>, <code>chunk_size</code>, models, etc.</li>
+<li><strong>Run your custom flow</strong>: <code>docling-pipelines --flow-file my_flow.json</code></li>
+</ol>
+<p><strong>Flow Format:</strong> Docling Pipelines uses a simplified authoring format where you define operators with <code>type</code>, <code>name</code>, <code>config</code>, and <code>depends_on</code> fields. See the <strong><a href="docs/guides/FLOW_AUTHORING_FORMAT.html">Flow Authoring Format Guide</a></strong> for complete examples and best practices.</p>
+<h3 id="deep-dive-documentation">Deep Dive Documentation</h3>
+<ul>
+<li><strong><a href="docs/guides/FLOW_AUTHORING_FORMAT.html">Flow Authoring Format Guide</a></strong> - Complete guide to creating flows</li>
+<li><strong><a href="USER_GUIDE_PIPELINE_SETUP.html">Complete Setup Guide</a></strong> - Detailed installation and configuration</li>
+<li><strong><a href="ARCHITECTURE.html">Architecture Overview</a></strong> - System design and operator details</li>
+<li><strong><a href="README.html">README</a></strong> - Full operator reference and examples</li>
+<li><strong><a href="docs/internals/NODE_METADATA_AGGREGATION_STRATEGY.html">Job Stats Metadata Aggregation Guide</a></strong> - Maintainer rules for micro-batch metadata aggregation</li>
+<li><strong><a href="sample_flows/README.html">Sample Flows Directory</a></strong> - More pipeline examples by category and use case</li>
+</ul>
+<hr />
+<h2 id="run-the-web-ui">Run the Web UI</h2>
+<p>The frontend source is in <code>frontend/</code> and requires Node.js. The Python virtual environment must already be set up (see <a href="#setup-12-minutes">Setup</a> above).</p>
+<h3 id="step-1-install-nodejs-22151">Step 1 — Install Node.js 22.15.1</h3>
+<pre><code class="language-bash"># With nvm (recommended)
+nvm install 22.15.1
+nvm use 22.15.1
+
+# Verify
+node --version   # v22.15.1
+npm --version
+</code></pre>
+<p>Don't have nvm? Install it from https://github.com/nvm-sh/nvm, or get Node.js 22 directly:<br />
+- <strong>macOS</strong>: <code>brew install nvm &amp;&amp; nvm install &amp;&amp; nvm use</code><br />
+- <strong>Ubuntu/Debian</strong>: use the <a href="https://github.com/nodesource/distributions#installation-instructions">NodeSource installer</a> — <code>sudo apt install nodejs npm</code> alone will install the wrong version<br />
+- <strong>Fedora/RHEL</strong>: <code>sudo dnf module install nodejs:22</code><br />
+- <strong>Any OS</strong>: download the v22.15.1 installer from https://nodejs.org/en/download</p>
+<h3 id="step-2-start-a-local-ldap-server-optional">Step 2 — Start a local LDAP server (optional)</h3>
+<p>Authentication is on by default, and the UI shows a sign-in page. Skip this step if you plan to sign in with the bootstrap administrator (Step 3) or run with <code>DOCPIPE_AUTH_ENABLED=false</code>.</p>
+<p>From the project root, start OpenLDAP and phpLDAPAdmin from <code>examples/LDAP</code>:</p>
+<pre><code class="language-bash">cd examples/LDAP
+cp .env.example .env   # LDAP_ORGANIZATION, LDAP_DOMAIN, LDAP_ADMIN_PASSWORD
+
+# Podman
+podman-compose up -d
+# or Docker
+docker compose up -d
+</code></pre>
+<p>Wait about 15 seconds for <code>slapd</code> to start, then seed the test users <code>alice</code> (<code>ou: editors</code>) and <code>charlie</code> (<code>ou: viewers</code>). Replace <code>changeme</code> with your <code>LDAP_ADMIN_PASSWORD</code> if you changed it:</p>
+<pre><code class="language-bash"># Podman
+podman exec -i local-ldap ldapadd -x -H ldap://localhost:389 \
+  -D &quot;cn=admin,dc=abc,dc=com&quot; -w changeme &lt; abc_users.ldif
+
+# Docker
+docker exec -i local-ldap ldapadd -x -H ldap://localhost:389 \
+  -D &quot;cn=admin,dc=abc,dc=com&quot; -w changeme &lt; abc_users.ldif
+
+cd ../..   # back to the project root
+</code></pre>
+<p>Both users have the password <code>Password123!</code>. <code>alice</code> signs in as an editor and <code>charlie</code> as a viewer. See <a href="examples/LDAP/README.html"><code>examples/LDAP/README.md</code></a> for details.</p>
+<h3 id="step-3-start-the-fastapi-backend">Step 3 — Start the FastAPI backend</h3>
+<p>In one terminal, from the project root:</p>
+<pre><code class="language-bash">source .venv/bin/activate
+
+# Point the backend at the BFF that `npm run dev` starts, so it does not start its own sidecar
+export BFF_URL=http://localhost:3001
+
+# Required while authentication is on: at least 32 random characters
+export JWT_SECRET_KEY=&quot;$(python -c 'import secrets; print(secrets.token_hex(32))')&quot;
+</code></pre>
+<p>Then configure at least one login method:</p>
+<pre><code class="language-bash"># Option 1: LDAP from Step 2 (alice = editor, charlie = viewer)
+export LDAP_SERVER=ldap://localhost:1389
+export LDAP_BASE_DN=dc=abc,dc=com
+export LDAP_USER_DN=ou=People,dc=abc,dc=com
+export LDAP_BIND_DN=cn=admin,dc=abc,dc=com
+export LDAP_BIND_PASSWORD=changeme
+export LDAP_GROUP_ATTRIBUTE=ou
+export DOCPIPE_AUTH_ROLE_MAPPING_EDITOR=editors
+export DOCPIPE_AUTH_ROLE_MAPPING_VIEWER=viewers
+
+# Option 2: bootstrap administrator (set both variables, or neither)
+export DOCPIPE_AUTH_BOOTSTRAP_USERNAME=admin
+export DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH='&lt;bcrypt-hash&gt;'   # pragma: allowlist secret
+</code></pre>
+<p>Generate the bcrypt hash as described in the <a href="docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html#bootstrap-administrator">Authentication and Authorization Guide</a>. For local single-user development on a trusted machine, skip all of the above except <code>BFF_URL</code> and turn authentication off instead:</p>
+<pre><code class="language-bash">export DOCPIPE_AUTH_ENABLED=false
+</code></pre>
+<p>Start the backend:</p>
+<pre><code class="language-bash">uvicorn docpipe.api.main:app --host 0.0.0.0 --port 8080
+</code></pre>
+<blockquote>
+<p><strong>Do not use <code>python src/docpipe/api/main.py</code></strong> when running the UI in dev mode. That invocation automatically starts a BFF sidecar on port 3001, which conflicts with <code>npm run dev</code> (which also starts the BFF). Use <code>uvicorn</code> as shown above to avoid the port conflict.</p>
+</blockquote>
+<h3 id="step-4-start-the-ui">Step 4 — Start the UI</h3>
+<p>In a second terminal, from the project root:</p>
+<pre><code class="language-bash">cd frontend
+
+# Install dependencies (once)
+npm install
+
+# Copy the environment file (once)
+cp .env.example .env
+
+# Start the UI
+npm run dev
+</code></pre>
+<p>Open your browser to <strong>http://localhost:3000/ui/</strong>. With authentication enabled you are redirected to <code>/ui/login</code>; sign in as <code>alice</code> / <code>Password123!</code> (editor), <code>charlie</code> / <code>Password123!</code> (viewer) or the bootstrap administrator.</p>
+<blockquote>
+<p>This starts two processes together: a UI server on port 3000 and a backend proxy (BFF) on port 3001. The BFF forwards all <code>/api/*</code> requests to FastAPI on port 8080.</p>
+</blockquote>
+<hr />
+<h2 id="troubleshooting-quick-fixes">Troubleshooting Quick Fixes</h2>
+<h3 id="setup-script-failed">Setup Script Failed</h3>
+<p><strong>Python 3.12 not found:</strong></p>
+<pre><code class="language-bash"># Install Python 3.12 first, then re-run setup
+./scripts/setup_docling_pipelines_environment.sh
+</code></pre>
+<p><strong>Permission denied:</strong></p>
+<pre><code class="language-bash">chmod +x scripts/setup_docling_pipelines_environment.sh
+./scripts/setup_docling_pipelines_environment.sh
+</code></pre>
+<h3 id="services-not-running">Services Not Running</h3>
+<p><strong>Ollama not responding:</strong></p>
+<pre><code class="language-bash"># Check if running
+curl http://localhost:11434/api/tags
+
+# If not, start manually
+ollama serve &amp;
+
+# Wait 5 seconds, then verify
+sleep 5
+curl http://localhost:11434/api/tags
+</code></pre>
+<p><strong>OpenSearch not responding:</strong></p>
+<pre><code class="language-bash"># Check if running
+curl -u admin:MyStrongPass123! http://localhost:9200
+
+# If not, start manually
+podman-compose -f docker/docker-compose.opensearch.yml up -d
+
+# Wait 30 seconds for startup
+sleep 30
+curl -u admin:MyStrongPass123! http://localhost:9200
+</code></pre>
+<h3 id="pipeline-errors">Pipeline Errors</h3>
+<p><strong>"ModuleNotFoundError" or import errors:</strong></p>
+<pre><code class="language-bash"># Ensure PYTHONPATH is set correctly (from project root)
+export PYTHONPATH=&quot;$(pwd)/src:${PYTHONPATH}&quot;
+
+# Verify you're in the right directory
+pwd  # Should end with /docling-pipelines
+</code></pre>
+<p><strong>"Connection refused" to Ollama:</strong></p>
+<pre><code class="language-bash"># Verify Ollama is running
+curl http://localhost:11434/api/tags
+
+# Check if models are downloaded
+ollama list
+
+# If missing, download required model
+ollama pull nomic-embed-text
+</code></pre>
+<p><strong>"Connection refused" to OpenSearch:</strong></p>
+<pre><code class="language-bash"># Check OpenSearch status
+podman-compose -f docker/docker-compose.opensearch.yml ps
+
+# View logs if not running
+podman-compose -f docker/docker-compose.opensearch.yml logs
+
+# Restart if needed
+podman-compose -f docker/docker-compose.opensearch.yml restart
+</code></pre>
+<p><strong>"File not found" errors:</strong></p>
+<pre><code class="language-bash"># Ensure sample_documents directory exists
+mkdir -p sample_documents
+
+# Verify the flow file path is correct
+ls -la sample_flows/quickstart/milvus_lite_integration.json
+</code></pre>
+<h3 id="still-having-issues">Still Having Issues?</h3>
+<ol>
+<li><strong>Check the setup log</strong>: <code>cat docpipe_setup.log</code></li>
+<li><strong>View detailed error messages</strong>: Run with debug logging:<br />
+<code>bash
+   export DS_LOG_LEVEL=DEBUG
+   docling-pipelines --flow-file sample_flows/quickstart/milvus_lite_integration.json</code></li>
+<li><strong>Start fresh</strong>: Clean up and re-run setup:<br />
+   ```bash<br />
+   # Stop services<br />
+   podman-compose -f docker/docker-compose.opensearch.yml down<br />
+   pkill -f "ollama serve"</li>
+</ol>
+<p># Remove config<br />
+   rm .docpipe_setup_config docpipe_setup.log</p>
+<p># Re-run setup<br />
+   ./scripts/setup_docling_pipelines_environment.sh<br />
+   ```</p>
+<hr />
+<h2 id="quick-reference-commands">Quick Reference Commands</h2>
+<pre><code class="language-bash"># Activate environment (from project root)
+export PYTHONPATH=&quot;$(pwd)/src:${PYTHONPATH}&quot;
+source .venv/bin/activate
+
+# Run a flow
+docling-pipelines --flow-file path/to/flow.json
+
+# List operators (summary table)
+docling-pipelines --list-operators
+
+# List operators (detailed view)
+docling-pipelines --list-operators --verbose
+
+# Check services
+curl http://localhost:11434/api/tags  # Ollama
+curl -u admin:MyStrongPass123! http://localhost:9200  # OpenSearch
+
+# Stop services
 podman-compose -f docker/docker-compose.opensearch.yml down
-pkill -f "ollama serve"</code></pre>
-      </div>
+pkill -f &quot;ollama serve&quot;
+</code></pre>
+<hr />
+<h2 id="need-help">Need Help?</h2>
+<ul>
+<li>📖 <strong>Full Documentation</strong>: <a href="USER_GUIDE_PIPELINE_SETUP.html"><code>USER_GUIDE_PIPELINE_SETUP.md</code></a></li>
+<li>🏗️ <strong>Architecture</strong>: <a href="ARCHITECTURE.html"><code>ARCHITECTURE.md</code></a></li>
+<li>💡 <strong>Examples</strong>: <a href="sample_flows/README.html"><code>sample_flows/README.md</code></a></li>
+<li>🐛 <strong>Issues</strong>: Check existing issues or create a new one</li>
+</ul>
+<p><strong>Happy data processing! 🚀</strong></p>
+    </main>
 
-    </main><!-- /.main -->
-
-    <!-- ── Right TOC ── -->
     <aside class="toc" aria-label="On this page">
       <div class="toc-title">On this page</div>
-      <a href="#prerequisites">Prerequisites</a>
-      <a href="#setup">Automated Setup</a>
-      <a href="#first-pipeline">First Pipeline</a>
-      <a href="#what-happened">What Happened</a>
-      <a href="#whats-next">What's Next</a>
-      <a href="#web-ui">Web UI</a>
-      <a href="#troubleshooting">Troubleshooting</a>
-      <a href="#reference">Quick Reference</a>
+      <a href="#prerequisites-check-30-seconds">Prerequisites Check (30 seconds)</a>
+      <a href="#setup-12-minutes">Setup (1–2 minutes)</a>
+      <a href="#your-first-pipeline-1-minute">Your First Pipeline (1 minute)</a>
+      <a href="#understanding-what-just-happened">Understanding What Just Happened</a>
+      <a href="#option-b-full-service-stack-ollama-opensearch">Option B: Full Service Stack (Ollama + OpenSearch)</a>
+      <a href="#whats-next">What's Next?</a>
+      <a href="#run-the-web-ui">Run the Web UI</a>
+      <a href="#troubleshooting-quick-fixes">Troubleshooting Quick Fixes</a>
+      <a href="#quick-reference-commands">Quick Reference Commands</a>
+      <a href="#need-help">Need Help?</a>
     </aside>
 
-  </div><!-- /.body -->
+  </div>
 
   <footer>
     <span>Docling Pipelines Documentation</span>
@@ -907,80 +744,41 @@ pkill -f "ollama serve"</code></pre>
     <a href="https://github.com/IBM/docling-pipelines/blob/main/LICENSE" target="_blank" rel="noopener">Apache 2.0</a>
   </footer>
 
-</div><!-- /.shell -->
-
+</div>
 <script>
-(function () {
+(function(){
   'use strict';
-
-  /* ── Theme toggle (shared with docs/index.html via same localStorage key) ── */
-  var html = document.getElementById('html-root');
-  var btn  = document.getElementById('theme-btn');
-  var KEY  = 'dp-theme';
-
-  function applyTheme(t) {
-    if (t === 'light') html.classList.add('light');
-    else               html.classList.remove('light');
-    try { localStorage.setItem(KEY, t); } catch (e) {}
+  var html=document.getElementById('html-root'),btn=document.getElementById('theme-btn'),KEY='dp-theme';
+  function apply(t){if(t==='light')html.classList.add('light');else html.classList.remove('light');try{localStorage.setItem(KEY,t);}catch(e){}}
+  var s=null;try{s=localStorage.getItem(KEY);}catch(e){}
+  if(s)apply(s);else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)apply('light');
+  btn.addEventListener('click',function(){apply(html.classList.contains('light')?'dark':'light');});
+  // TOC scroll spy
+  var secs=document.querySelectorAll('h2[id]'),tl=document.querySelectorAll('.toc a');
+  if(secs.length&&tl.length){
+    var obs=new IntersectionObserver(function(e){e.forEach(function(x){if(x.isIntersecting){var id=x.target.id;tl.forEach(function(a){a.classList.toggle('active',a.getAttribute('href')==='#'+id);});}})},{rootMargin:'-60px 0px -70% 0px'});
+    secs.forEach(function(s){obs.observe(s);});
   }
-
-  var saved = null;
-  try { saved = localStorage.getItem(KEY); } catch (e) {}
-  if (saved) {
-    applyTheme(saved);
-  } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-    applyTheme('light');
-  }
-
-  btn.addEventListener('click', function () {
-    applyTheme(html.classList.contains('light') ? 'dark' : 'light');
-  });
-
-  /* ── Right TOC scroll spy ── */
-  var sections = document.querySelectorAll('h2[id]');
-  var tocLinks = document.querySelectorAll('.toc a');
-
-  if (sections.length && tocLinks.length) {
-    var obs = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (e.isIntersecting) {
-          var id = e.target.id;
-          tocLinks.forEach(function (a) {
-            a.classList.toggle('active', a.getAttribute('href') === '#' + id);
-          });
-        }
-      });
-    }, { rootMargin: '-60px 0px -70% 0px' });
-    sections.forEach(function (s) { obs.observe(s); });
-  }
-
-  /* ── Nav group toggles ── */
-  document.querySelectorAll('.nav-group-toggle').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var g = btn.closest('.nav-group');
-      if (g) g.classList.toggle('open');
+  // Nav group toggles
+  document.querySelectorAll('.nav-group-toggle').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var g=btn.closest('.nav-group');
+      if(g)g.classList.toggle('open');
     });
   });
-
-  /* ── Copy buttons ── */
-  document.querySelectorAll('.copy-btn[data-copy]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var pre = btn.closest('.code-wrap').querySelector('pre');
-      if (!pre) return;
-      /* Strip HTML tags to get plain text */
-      var text = pre.innerText || pre.textContent;
-      navigator.clipboard.writeText(text).then(function () {
-        btn.classList.add('copied');
-        btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> Copied!';
-        setTimeout(function () {
-          btn.classList.remove('copied');
-          btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy';
-        }, 2000);
+  // Copy buttons
+  document.querySelectorAll('.main pre').forEach(function(pre){
+    var b=document.createElement('button');b.className='copy-btn';
+    b.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy';
+    pre.appendChild(b);
+    b.addEventListener('click',function(){
+      navigator.clipboard.writeText(pre.innerText||pre.textContent).then(function(){
+        b.classList.add('copied');b.textContent='Copied!';
+        setTimeout(function(){b.classList.remove('copied');b.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy';},2000);
       });
     });
   });
 })();
 </script>
-
 </body>
 </html>

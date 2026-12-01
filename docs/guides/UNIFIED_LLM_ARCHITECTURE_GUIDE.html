@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter active" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -379,7 +389,7 @@ model_id: openai/&lt;model_name&gt;
 <tr>
 <td><code>TextDetectionPort</code></td>
 <td>Specialized detection APIs</td>
-<td>PII/HAP (WatsonX mode)</td>
+<td>PII/HAP (WatsonX mode, Hugging Face HAP)</td>
 </tr>
 </tbody>
 </table></div>
@@ -421,8 +431,21 @@ model_id: openai/&lt;model_name&gt;
 <p><strong>File</strong></p>
 <pre><code class="language-text">src/docpipe/core/ports/text_detection_port.py
 </code></pre>
-<p><strong>Purpose</strong>: Specialized interface for PII/HAP detection via WatsonX detection APIs.</p>
-<p><strong>Used by</strong>: PII/HAP Operator (WatsonX path only)</p>
+<p><strong>Purpose</strong>: Specialized interface for detection services that are not chat APIs: the WatsonX<br />
+detection API (PII and HAP) and local Hugging Face sequence classifiers (HAP).</p>
+<p><strong>Contract</strong>:</p>
+<pre><code class="language-python">detect(*, text, detection_types=None, detectors={&quot;hap&quot;: {&quot;threshold&quot;: 0.8}}) -&gt; {
+    &quot;success&quot;: bool,
+    &quot;detections&quot;: [  # start/end are character offsets into text
+        {&quot;detection&quot;, &quot;detection_type&quot;, &quot;score&quot;, &quot;start&quot;, &quot;end&quot;, &quot;text&quot;, &quot;evidences&quot;},
+    ],
+    &quot;error&quot;: str | None,
+}
+</code></pre>
+<p>A provider-level failure (an unsupported detector, an API error, a model error) returns<br />
+<code>success: False</code> with an empty <code>detections</code> list instead of raising, and the error message should<br />
+not contain the input text. <code>validate()</code> runs the <code>validate_detection()</code> hook.</p>
+<p><strong>Used by</strong>: PII/HAP Operator (<code>watsonx</code> and <code>huggingface</code> providers)</p>
 <hr />
 <h1>Provider Adapters (Consolidated Architecture)</h1>
 <p>Each provider has a <strong>single consolidated adapter</strong> that implements one or more port interfaces.</p>
@@ -512,6 +535,46 @@ embeddings = adapter.generate_embeddings(
 )
 </code></pre>
 <hr />
+<h2 id="huggingface-adapter">HuggingFace Adapter</h2>
+<p><strong>File</strong></p>
+<pre><code class="language-text">src/docpipe/core/adapters/huggingface/huggingface_adapter.py
+</code></pre>
+<h3 id="implements-two-ports">Implements Two Ports</h3>
+<pre><code class="language-text">LLMEmbeddingPort      (generate_embeddings, generate_embeddings_batch, get_embedding_dimension)
+TextDetectionPort     (detect)
+</code></pre>
+<h3 id="key-features">Key Features</h3>
+<ul>
+<li><strong>Single adapter</strong> for all Hugging Face capabilities; <code>model_name</code> names the embedding model or<br />
+  the classifier, depending on the capability it is built for</li>
+<li><strong>Lazy, per-capability clients</strong>: <code>HuggingFaceLLMClient</code> (<code>integrations/huggingface/client.py</code>)<br />
+  for embeddings and <code>HuggingFaceClassificationClient</code><br />
+  (<code>integrations/huggingface/classification_client.py</code>) for detection. Each is created on first<br />
+  use or in its <code>validate_*</code> hook, so an adapter built for one capability never loads the other<br />
+  capability's model</li>
+<li><strong>HAP detection</strong>: splits text into sentence spans (line breaks, then untrained NLTK Punkt) whose<br />
+  offsets point into the original text, scores each span locally, takes the highest probability<br />
+  among <code>toxic_labels</code> and reports spans at or above the threshold as <code>has_HAP</code> detections</li>
+<li><strong>No HAP defaults</strong>: callers pass the classifier and its <code>toxic_labels</code>; the <code>pii_and_hap</code><br />
+  operator resolves its defaults in <code>HuggingFaceHAPConfig</code></li>
+<li><strong>Validation</strong>: <code>validate()</code> resolves to <code>validate_embedding()</code> because <code>LLMEmbeddingPort</code> is the<br />
+  first base class. Detection callers call <code>validate_detection()</code>, which loads the classifier and<br />
+  checks <code>toxic_labels</code> against its labels</li>
+</ul>
+<h3 id="usage-example">Usage Example</h3>
+<pre><code class="language-python">from docpipe.core.adapters.huggingface import HuggingFaceAdapter
+from docpipe.core.constants.constants import ServiceConstants
+
+adapter = HuggingFaceAdapter(
+    model_name=ServiceConstants.DEFAULT_HUGGINGFACE_HAP_MODEL_ID,
+    revision=ServiceConstants.DEFAULT_HUGGINGFACE_HAP_REVISION,
+    toxic_labels=ServiceConstants.DEFAULT_HUGGINGFACE_HAP_TOXIC_LABELS,
+)
+
+assert adapter.validate_detection()[&quot;valid&quot;]
+result = adapter.detect(text=&quot;Thanks for the report.&quot;, detectors={&quot;hap&quot;: {&quot;threshold&quot;: 0.8}})
+</code></pre>
+<hr />
 <h1>LLM Adapter Factory</h1>
 <p><strong>File</strong></p>
 <pre><code class="language-text">src/docpipe/core/adapters/llm_adapter_factory.py
@@ -560,8 +623,8 @@ get_supported_providers(capability=&quot;inference&quot;)
 <td><code>huggingface</code></td>
 <td>❌</td>
 <td>✅</td>
-<td>❌</td>
-<td>Local or API-based HuggingFace models</td>
+<td>✅</td>
+<td>Embeddings: local or API models. Text detection: local HAP classifier (needs explicit <code>model_id</code> and <code>toxic_labels</code>)</td>
 </tr>
 </tbody>
 </table></div>
@@ -606,6 +669,17 @@ adapter = LLMAdapterFactory.create_text_detection_adapter(
         &quot;url&quot;: &quot;https://us-south.ml.cloud.ibm.com&quot;,
         &quot;container_id&quot;: &quot;&lt;your-project-id&gt;&quot;,
         &quot;container_kind&quot;: &quot;project&quot;
+    }
+)
+
+# HuggingFace text detection (local HAP classifier)
+adapter = LLMAdapterFactory.create_text_detection_adapter(
+    provider=&quot;huggingface&quot;,
+    model_id=&quot;unitary/unbiased-toxic-roberta&quot;,
+    provider_config={
+        &quot;toxic_labels&quot;: [&quot;toxicity&quot;, &quot;severe_toxicity&quot;, &quot;insult&quot;],
+        &quot;activation&quot;: &quot;sigmoid&quot;,
+        &quot;local_files_only&quot;: True
     }
 )
 </code></pre>
@@ -683,31 +757,28 @@ separate operator-level fields. The Pydantic models live in<br />
 </code></pre>
 <h2 id="architecture">Architecture</h2>
 <pre><code class="language-text">DocumentClassifierOperator
-    ↓
-ClassificationService  (src/docpipe/core/operators/quality/classification/classification_service.py)
+    ↓ depends on
+ClassificationPort  (src/docpipe/core/operators/quality/classification/ports/outbound/classification_port.py)
+    ↑ resolved by
+ClassificationAdapterFactory  (registry + provider aliases)
+    ↓ from_config()
+StandardLLMClassificationAdapter  (src/docpipe/core/operators/quality/classification/adapters/outbound/standard_llm_adapter.py)
     ↓ calls LLMAdapterFactory.create_inference_adapter()
     ↓ holds
 LLMInferencePort
     ↑ implemented by
 WatsonXAdapter / LiteLLMAdapter
 </code></pre>
-<h2 id="classificationservice">ClassificationService</h2>
+<h2 id="standardllmclassificationadapter">StandardLLMClassificationAdapter</h2>
 <p><strong>File</strong></p>
-<pre><code class="language-text">src/docpipe/core/operators/quality/classification/classification_service.py
+<pre><code class="language-text">src/docpipe/core/operators/quality/classification/adapters/outbound/standard_llm_adapter.py
 </code></pre>
-<p><strong>Responsibilities</strong>: prompt building, LLM call, response parsing, validation.</p>
-<p><strong>Actual constructor signature</strong>:</p>
-<pre><code class="language-python">ClassificationService(
-    *,
-    model_id: str,
-    provider_name: str,
-    provider_config: dict[str, Any] | None = None,
-    temperature: float = 0.0,
-    max_tokens: int = 500,
-)
-</code></pre>
-<p><code>provider_config</code> is passed directly to <code>LLMAdapterFactory</code>. <code>temperature</code> and <code>max_tokens</code><br />
-are separate parameters, not fields inside <code>provider_config</code>.</p>
+<p><strong>Responsibilities</strong>: config validation, <code>LLMInferencePort</code> construction (in <code>from_config()</code>),<br />
+prompt building, LLM call, response parsing.</p>
+<p><code>provider_config</code> is passed directly to <code>LLMAdapterFactory</code>. It is required for <code>litellm</code> and<br />
+optional for <code>watsonx</code> (which falls back to <code>WATSONX_*</code> environment variables). <code>temperature</code> and<br />
+<code>max_tokens</code> are read from <code>provider_config</code>, defaulting to<br />
+<code>OperatorConstants.Classification.DEFAULT_TEMPERATURE</code> / <code>DEFAULT_MAX_TOKENS</code>.</p>
 <h2 id="flow-json-example">Flow JSON example</h2>
 <pre><code class="language-json">{
   &quot;type&quot;: &quot;document_classifier&quot;,
@@ -798,33 +869,43 @@ a historical inconsistency, not an intentional design difference.</p>
 <pre><code class="language-text">src/docpipe/core/operators/quality/pii_and_hap/pii_and_hap_annotator.py
 </code></pre>
 <h2 id="architecture-decorator-based-adapter-registry">Architecture — Decorator-Based Adapter Registry</h2>
-<p>Each provider adapter self-registers with <code>PIIAndHAPDetectionFactory</code> via<br />
-<code>@register_pii_and_hap_detection_adapter</code> and encapsulates its own detection path behind<br />
-the unified <code>PIIAndHAPDetectionPort</code> interface:</p>
-<pre><code class="language-text">PIIAndHAPAnnotator._initialize_pii_hap_service()
+<p>Detection is split by capability into two ports, so single-capability providers fit:<br />
+<code>PIIDetectionPort.detect_pii()</code> and <code>HAPDetectionPort.detect_hap()</code>, both with <code>validate()</code>.<br />
+<code>PIIAndHAPDetectionPort</code> inherits both and derives them from one <code>detect(payload=...)</code> call.<br />
+Each adapter declares <code>SUPPORTS_PII</code> / <code>SUPPORTS_HAP</code>, self-registers with<br />
+<code>PIIAndHAPDetectionFactory</code> via <code>@register_pii_and_hap_detection_adapter</code>, and the factory<br />
+rejects flags that do not match the implemented ports:</p>
+<pre><code class="language-text">PIIAndHAPAnnotator.__init__()
+    ↓ resolve pii_provider / hap_provider (legacy &quot;provider&quot; sets both)
+PIIAndHAPDetectionFactory.validate_selection()   (fail-fast capability check)
     ↓
-PIIAndHAPDetectionFactory.create(provider)
+PIIAndHAPDetectionFactory.create_adapters(pii=..., hap=...)
     ↓
-WatsonxPIIAndHAPAdapter  |  LiteLLMPIIAndHAPAdapter
-(each implements PIIAndHAPDetectionPort.detect() + validate())
-    ↓ injected
-PIIHAPService (thin wrapper — no if/elif, no factory calls)
+WatsonxPIIAndHAPAdapter | LiteLLMPIIAndHAPAdapter   (PII + HAP)
+PresidioPIIAdapter                                 (PII only)
+HuggingFaceHAPAdapter                              (HAP only)
+    ↓ injected independently
+PIIHAPService(pii_adapter=..., hap_adapter=...)
 </code></pre>
-<p>The two adapters use different underlying ports because of provider API differences:<br />
+<p>The adapters use different underlying ports because of provider API differences:<br />
 - <strong><code>WatsonxPIIAndHAPAdapter</code></strong>: WatsonX exposes a specialized <code>/ml/v1/text/detection</code> API<br />
   (not a standard chat API), so it wraps <code>TextDetectionPort</code>.<br />
 - <strong><code>LiteLLMPIIAndHAPAdapter</code></strong>: LiteLLM uses standard prompt-based inference, so it wraps<br />
-<code>LLMInferencePort</code>.</p>
+<code>LLMInferencePort</code>.<br />
+- <strong><code>HuggingFaceHAPAdapter</code></strong>: runs a local sequence classifier through <code>TextDetectionPort</code>.<br />
+  Its <code>HuggingFaceHAPConfig</code> resolves the HAP defaults (model, pinned revision, toxic labels)<br />
+  before calling <code>LLMAdapterFactory</code>, so operator metadata shows the effective values.</p>
 <h2 id="piihapservice">PIIHAPService</h2>
 <p><strong>File</strong></p>
 <pre><code class="language-text">src/docpipe/core/operators/quality/pii_and_hap/services/pii_hap_service.py
 </code></pre>
 <p><strong>Actual constructor signature</strong>:</p>
-<pre><code class="language-python">PIIHAPService(*, adapter: PIIAndHAPDetectionPort)
+<pre><code class="language-python">PIIHAPService(*, pii_adapter: PIIDetectionPort | None = None, hap_adapter: HAPDetectionPort | None = None)
 </code></pre>
-<p>Receives a pre-built <code>PIIAndHAPDetectionPort</code> instance via constructor injection. Calls<br />
-<code>adapter.validate()</code> at construction time (fail-fast) then delegates all detection to<br />
-<code>adapter.detect()</code>. Contains no provider branching.</p>
+<p>Receives pre-built adapters via constructor injection and calls <code>validate()</code> once per distinct<br />
+adapter at construction time (fail-fast). Per request it invokes only the capabilities present in<br />
+the payload's <code>detectors</code> (derived from <code>expected_redactions</code>); when one dual-capability adapter<br />
+serves both, it makes a single combined <code>detect()</code> call. Contains no provider branching.</p>
 <h2 id="flow-json-example">Flow JSON example</h2>
 <pre><code class="language-json">{
   &quot;type&quot;: &quot;pii_and_hap&quot;,
@@ -971,10 +1052,11 @@ in the entity extraction adapter package. See<br />
       <a href="#port-interfaces">Port Interfaces</a>
       <a href="#watsonx-adapter">WatsonX Adapter</a>
       <a href="#litellm-adapter">LiteLLM Adapter</a>
+      <a href="#huggingface-adapter">HuggingFace Adapter</a>
       <a href="#shared-config-models-connection-level-fields">Shared config models (connection-level fields)</a>
       <a href="#entity-extraction-config-models">Entity extraction config models</a>
       <a href="#architecture">Architecture</a>
-      <a href="#classificationservice">ClassificationService</a>
+      <a href="#standardllmclassificationadapter">StandardLLMClassificationAdapter</a>
       <a href="#flow-json-example">Flow JSON example</a>
       <a href="#why-entity-extraction-has-its-own-adapter-layer">Why entity extraction has its own adapter layer</a>
       <a href="#architecture">Architecture</a>

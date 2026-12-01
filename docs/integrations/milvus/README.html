@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -299,7 +309,8 @@
 <li><strong>Milvus Lite (container-free)</strong>: Run locally without Docker, Podman, or Kubernetes — data persists to a local <code>.db</code> file</li>
 <li><strong>Dual Deployment Support</strong>: Works with standalone Milvus and wx.data in addition to Lite</li>
 <li><strong>Multiple Index Types</strong>: HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX, SPARSE_INVERTED_INDEX, SPARSE_WAND</li>
-<li><strong>Flexible Similarity Metrics</strong>: L2, Inner Product (IP), COSINE, BM25 (only for sparse vectors)</li>
+<li><strong>GPU Indexes</strong>: GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE via <code>vector_mode: "gpu"</code> (standalone/remote Milvus built with GPU support)</li>
+<li><strong>Flexible Similarity Metrics</strong>: L2, Inner Product (IP), COSINE, BM25 (only for sparse vectors); GPU indexes support L2 and IP only</li>
 <li><strong>Dense and Sparse Vectors</strong>: Support for both dense embeddings and BM25 sparse vectors</li>
 <li><strong>Batch Processing</strong>: Efficient bulk operations with size-aware batching</li>
 <li><strong>Automatic Schema Management</strong>: Dynamic collection creation based on feature mappings</li>
@@ -366,7 +377,6 @@
   &quot;config&quot;: {
     &quot;provider&quot;: &quot;milvus&quot;,
     &quot;doc_id_column&quot;: &quot;doc_id_hash&quot;,
-    &quot;create_index&quot;: true,
     &quot;add_sparse_vector&quot;: false,
     &quot;provider_config&quot;: {
       &quot;collection_name&quot;: &quot;documents&quot;,
@@ -616,7 +626,7 @@
 <tr>
 <td><code>password</code></td>
 <td>string</td>
-<td>Conditional*****</td>
+<td>Conditional<strong>*</strong></td>
 <td>-</td>
 <td>Password/API key for authentication</td>
 </tr>
@@ -673,11 +683,11 @@
 </tr>
 </tbody>
 </table></div>
-<p>*Required for <code>lite</code> and <code>uri</code> auth types<br />
-**Required for <code>standalone</code>, <code>grpc</code>, and <code>token</code> auth types<br />
-***Required for <code>token</code> auth_type<br />
-****Required for <code>grpc</code> and <code>token</code> auth types<br />
-*****Required for <code>grpc</code> auth_type (should be API key)</p>
+<p><em>Required for <code>lite</code> and <code>uri</code> auth types<br />
+</em><em>Required for <code>standalone</code>, <code>grpc</code>, and <code>token</code> auth types<br />
+</em><strong>Required for <code>token</code> auth_type<br />
+</strong><strong>Required for <code>grpc</code> and <code>token</code> auth types<br />
+</strong>***Required for <code>grpc</code> auth_type (should be API key)</p>
 <h3 id="index-parameters">Index Parameters</h3>
 <div class="table-scroll"><table>
 <thead>
@@ -691,25 +701,32 @@
 </thead>
 <tbody>
 <tr>
+<td><code>vector_mode</code></td>
+<td>string</td>
+<td>No</td>
+<td>inferred</td>
+<td><code>dense</code>, <code>sparse</code>, <code>binary</code> or <code>gpu</code>. When omitted: <code>sparse</code> if <code>add_sparse_vector</code> is true, otherwise inferred from <code>index_type</code> (<code>BIN_*</code> gives <code>binary</code>, <code>GPU_*</code> gives <code>gpu</code>, else <code>dense</code>)</td>
+</tr>
+<tr>
 <td><code>index_type</code></td>
 <td>string</td>
 <td>No</td>
 <td>"HNSW"</td>
-<td>Index type (HNSW, IVF_FLAT, etc. Auto-set to SPARSE_INVERTED_INDEX in sparse mode)</td>
+<td>Index type (HNSW, IVF_FLAT, GPU_CAGRA, etc.). Must belong to the <code>vector_mode</code>. The sparse field always uses SPARSE_INVERTED_INDEX in sparse mode</td>
 </tr>
 <tr>
 <td><code>metric_type</code></td>
 <td>string</td>
 <td>No</td>
 <td>"L2"</td>
-<td>Similarity metric (L2, IP, COSINE for dense; BM25 for sparse)</td>
+<td>Similarity metric (L2, IP, COSINE for dense; L2, IP for GPU indexes; HAMMING, JACCARD for binary; BM25 is used internally for the sparse field)</td>
 </tr>
 <tr>
 <td><code>index_parameters</code></td>
 <td>object</td>
 <td>No</td>
 <td>{}</td>
-<td>Index-specific parameters</td>
+<td>Index-specific parameters. For <code>GPU_CAGRA</code>, <code>graph_degree</code> must be less than or equal to <code>intermediate_graph_degree</code></td>
 </tr>
 </tbody>
 </table></div>
@@ -758,7 +775,7 @@
 <td>boolean</td>
 <td>No</td>
 <td>false</td>
-<td>Use BM25 sparse vectors instead of dense</td>
+<td>Add BM25 sparse vectors (pure sparse or hybrid with dense). Equivalent to <code>vector_mode: "sparse"</code>; combining it with another <code>vector_mode</code> is rejected</td>
 </tr>
 <tr>
 <td><code>batch_size</code></td>
@@ -836,6 +853,60 @@
 <li><strong>Best for</strong>: Automatic optimization</li>
 <li><strong>Parameters</strong>: None (Milvus chooses optimal settings)</li>
 </ul>
+<h2 id="gpu-indexes">GPU Indexes</h2>
+<p>Set <code>vector_mode: "gpu"</code> (or just a <code>GPU_*</code> <code>index_type</code>, which is inferred) to build a GPU index on dense <code>FLOAT_VECTOR</code> fields. The schema and ingestion path are the same as for CPU dense vectors, and index building runs on the Milvus server, so the server must be a GPU build (for example <code>milvusdb/milvus:&lt;version&gt;-gpu</code>).</p>
+<pre><code class="language-json">{
+  &quot;provider&quot;: &quot;milvus&quot;,
+  &quot;provider_config&quot;: {
+    &quot;collection_name&quot;: &quot;docs_gpu&quot;,
+    &quot;auth_type&quot;: &quot;standalone&quot;,
+    &quot;host&quot;: &quot;localhost&quot;,
+    &quot;port&quot;: 19530,
+    &quot;vector_mode&quot;: &quot;gpu&quot;,
+    &quot;index_type&quot;: &quot;GPU_CAGRA&quot;,
+    &quot;metric_type&quot;: &quot;IP&quot;,
+    &quot;index_parameters&quot;: {
+      &quot;intermediate_graph_degree&quot;: 64,
+      &quot;graph_degree&quot;: 32
+    }
+  }
+}
+</code></pre>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>GPU index</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GPU_CAGRA</code></td>
+<td>Graph-based index; <code>graph_degree</code> must be &lt;= <code>intermediate_graph_degree</code></td>
+</tr>
+<tr>
+<td><code>GPU_IVF_FLAT</code></td>
+<td>Balance of speed and recall</td>
+</tr>
+<tr>
+<td><code>GPU_IVF_PQ</code></td>
+<td>Lower GPU memory through product quantization</td>
+</tr>
+<tr>
+<td><code>GPU_BRUTE_FORCE</code></td>
+<td>Exact search</td>
+</tr>
+</tbody>
+</table></div>
+<p>Limits and validation (all checked before connecting, so flow validation reports them even when Milvus is unreachable):<br />
+- Metrics: <code>L2</code> and <code>IP</code> only; <code>COSINE</code> is rejected.<br />
+- GPU index types are rejected for <code>auth_type: "lite"</code>.<br />
+- A CPU index type with <code>vector_mode: "gpu"</code>, or a GPU index type with <code>vector_mode: "dense"</code>, is rejected.<br />
+- GPU indexes do not apply to binary vectors: a binary field in a mixed collection uses <code>BIN_FLAT</code>/<code>HAMMING</code>, and <code>vector_mode: "gpu"</code> with only binary vector features is rejected.<br />
+- In a hybrid collection (<code>add_sparse_vector: true</code> with dense embeddings) the sparse field keeps <code>SPARSE_INVERTED_INDEX</code>/<code>BM25</code>, and the dense field's <code>index_type</code>, <code>metric_type</code> and <code>GPU_CAGRA</code> parameters are validated.<br />
+- If the collection already exists it is not recreated, and <code>vector_mode</code>/<code>index_type</code> are not compared with its existing indexes.<br />
+- If index creation fails after the collection was created, the collection is dropped.</p>
+<p>See <a href="../../operators/vectordb/milvus.html#gpu-indexes">Milvus operator documentation</a> for GPU prerequisites and tuning.</p>
 <h2 id="similarity-metrics">Similarity Metrics</h2>
 <div class="table-scroll"><table>
 <thead>
@@ -884,7 +955,6 @@
   &quot;doc_id_column&quot;: &quot;doc_id_hash&quot;,
   &quot;embeddings_column&quot;: &quot;embeddings&quot;,
   &quot;add_sparse_vector&quot;: true,
-  &quot;create_index&quot;: true,
   &quot;provider_config&quot;: {
     &quot;collection_name&quot;: &quot;sample_documents_sparse&quot;,
     &quot;auth_type&quot;: &quot;standalone&quot;,
@@ -911,7 +981,6 @@
   &quot;doc_id_column&quot;: &quot;doc_id_hash&quot;,
   &quot;embeddings_column&quot;: &quot;embeddings&quot;,
   &quot;add_sparse_vector&quot;: false,
-  &quot;create_index&quot;: true,
   &quot;provider_config&quot;: {
     &quot;collection_name&quot;: &quot;sample_documents_collection_dense&quot;,
     &quot;auth_type&quot;: &quot;grpc&quot;,
@@ -1320,6 +1389,7 @@ uv run pytest tests/integration/milvus/ -v
       <a href="#configuration">Configuration</a>
       <a href="#configuration-parameters">Configuration Parameters</a>
       <a href="#index-types">Index Types</a>
+      <a href="#gpu-indexes">GPU Indexes</a>
       <a href="#similarity-metrics">Similarity Metrics</a>
       <a href="#deployment-scenarios">Deployment Scenarios</a>
       <a href="#vector-types">Vector Types</a>

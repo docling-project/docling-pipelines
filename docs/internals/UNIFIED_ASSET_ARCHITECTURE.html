@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -318,7 +328,7 @@
        │ +created_on │   │ +created_at     │  │+document_      │
        │ +modified_on│   │ +updated_at     │  │  set_ids       │
        │ +definition │   │ +total_docs     │  │+add/remove_    │
-       │             │   │ +storage_ref    │  │  document_set()│
+       │             │   │                 │  │  document_set()│
        └─────────────┘   │ +data_card      │  └────────────────┘
                          └─────────────────┘
 
@@ -347,12 +357,13 @@
                      DocumentSetStorage (ABC)
                     ┌─────────────────────────────────┐
                     │  store(doc_set_name, data)       │
-                    │   -&gt; StorageReference            │
-                    │  load(storage_ref, limit)        │
+                    │   -&gt; AttachmentRef               │
+                    │  load(attachment_ref, limit)     │
                     │   -&gt; pa.Table                    │
-                    │  delete(storage_ref) -&gt; bool     │
-                    │  exists(storage_ref) -&gt; bool     │
-                    │  get_metrics(storage_ref) -&gt; dict│
+                    │  delete(attachment_ref) -&gt; bool  │
+                    │  exists(attachment_ref) -&gt; bool  │
+                    │  get_metrics(attachment_ref)     │
+                    │   -&gt; dict                        │
                     │  health_check()                  │
                     │  validate_config(config)         │
                     └─────────────────────────────────┘
@@ -419,27 +430,31 @@
 │                        FACTORY LAYER                                        │
 └─────────────────────────────────────────────────────────────────────────────┘
 
-   MetadataRepositoryFactory              DocumentLibraryRepositoryFactory
-   (document_sets/factories/)             (document_libraries/factories/)
-  ┌──────────────────────────┐           ┌──────────────────────────────┐
-  │  create(                 │           │  create(                     │
-  │    adapter_name=&quot;duckdb&quot;,│           │    adapter_name=&quot;duckdb&quot;,    │
-  │    config                │           │    config                    │
-  │  ) -&gt; AssetRepository    │           │  ) -&gt; AssetRepository        │
-  │       [DocumentSet]      │           │       [DocumentLibrary]      │
-  │                          │           │                              │
-  │  Hardcodes duckdb path:  │           │  Hardcodes duckdb path:      │
-  │  1. Validates config     │           │  1. Validates config         │
-  │  2. Creates KV storage   │           │  2. Creates KV storage       │
-  │  3. Creates DuckDBAsset  │           │  3. Creates DuckDBAsset      │
-  │     Repository[DocSet]   │           │     Repository[DocLib]       │
-  │  4. Pins _collection =   │           │  4. Pins _collection =       │
-  │     &quot;document_sets&quot;      │           │     &quot;document_libraries&quot;     │
-  │  5. Returns as port type │           │  5. Returns as port type     │
-  │                          │           │                              │
-  │  register() decorator    │           │  register() decorator        │
-  │  for enterprise backends │           │  for enterprise backends     │
-  └──────────────────────────┘           └──────────────────────────────┘
+   AssetRepositoryFactory
+   (core/assets/common/factories/)
+  ┌──────────────────────────────────┐
+  │  create_repository(              │
+  │    asset_type=DocumentSet |      │
+  │      DocumentLibrary | Flow,     │
+  │    adapter_name=None,            │
+  │    config_override=None          │
+  │  ) -&gt; AssetRepository[T]         │
+  │                                  │
+  │  1. Resolves type and config     │
+  │     (env &gt; YAML &gt; defaults)      │
+  │  2. Looks up the class in        │
+  │     get_available_repository_    │
+  │     types(): local, duckdb,      │
+  │     postgres                     │
+  │  3. Builds LocalAssetRepository  │
+  │     [T], DuckDBAssetRepository   │
+  │     [T], or PostgresAsset        │
+  │     Repository[T]                │
+  │                                  │
+  │  New backends: add a Repository  │
+  │  Type value and map it in get_   │
+  │  available_repository_types()    │
+  └──────────────────────────────────┘
 
    DataStoreFactory
    (document_sets/factories/)
@@ -521,7 +536,7 @@
   get_flow_repository()                    get_document_set_repository()
   ┌────────────────────────────┐          ┌────────────────────────────────┐
   │ @lru_cache(maxsize=1)      │          │ @lru_cache(maxsize=1)          │
-  │ RepositoryFactory          │          │ RepositoryFactory              │
+  │ AssetRepositoryFactory     │          │ AssetRepositoryFactory         │
   │   .create_repository(      │          │   .create_repository(          │
   │      asset_type=Flow       │          │      asset_type=DocumentSet    │
   │   )                        │          │   )                            │
@@ -560,7 +575,7 @@
 <hr />
 <h2 id="key-design-decisions">Key Design Decisions</h2>
 <h3 id="no-asset-specific-repository-subclasses">No asset-specific repository subclasses</h3>
-<p><code>metadata_repository.py</code> files under each asset's <code>adapters/duckdb/</code> are <strong>empty stubs</strong> (documentation only).<br />
+<p>There are no asset-specific repository classes or factories for document sets and document libraries.<br />
 <code>DuckDBAssetRepository[T]</code> implements the full <code>AssetRepository[T]</code> contract for any <code>T</code> — no subclass needed.</p>
 <pre><code class="language-python"># Before (old pattern — eliminated)
 class DuckDBDocumentSetMetadataRepository(DocumentSetMetadataRepository):
@@ -586,9 +601,9 @@ return repo                                           # used directly as the por
 </thead>
 <tbody>
 <tr>
-<td><code>MetadataRepositoryFactory</code></td>
+<td><code>AssetRepositoryFactory</code></td>
 <td><code>DuckDBAssetRepository[DocumentSet]</code></td>
-<td>Stores <code>DocumentSet</code> domain object (name, description, stats, storage_reference)</td>
+<td>Stores <code>DocumentSet</code> domain object (name, description, stats)</td>
 </tr>
 <tr>
 <td><code>DataStoreFactory</code></td>
@@ -608,9 +623,9 @@ return repo                                           # used directly as the por
 </thead>
 <tbody>
 <tr>
-<td><code>MetadataRepositoryFactory</code></td>
-<td>Hardcoded <code>if adapter_name == "duckdb"</code></td>
-<td>Only one built-in; enterprise adds via <code>register()</code> decorator</td>
+<td><code>AssetRepositoryFactory</code></td>
+<td><code>get_available_repository_types()</code> mapping</td>
+<td>Built-in <code>local</code>, <code>duckdb</code> and <code>postgres</code>; a new backend is added to <code>RepositoryType</code> and this mapping (callers use <code>AssetRepositoryFactory</code> directly, so there is no registration hook)</td>
 </tr>
 <tr>
 <td><code>DataStoreFactory</code></td>
@@ -654,8 +669,8 @@ return repo                                           # used directly as the por
 <tr>
 <td><strong>Generic adapter</strong></td>
 <td><code>DuckDBAssetRepository[Flow]</code></td>
-<td><code>DuckDBAssetRepository[DocumentSet]</code></td>
-<td><code>DuckDBAssetRepository[DocumentLibrary]</code></td>
+<td><code>DuckDBAssetRepository[DocumentSet]</code> or <code>PostgresAssetRepository[DocumentSet]</code></td>
+<td><code>DuckDBAssetRepository[DocumentLibrary]</code> or <code>PostgresAssetRepository[DocumentLibrary]</code></td>
 </tr>
 <tr>
 <td><strong>Data-plane adapter</strong></td>
@@ -665,9 +680,9 @@ return repo                                           # used directly as the por
 </tr>
 <tr>
 <td><strong>Metadata factory</strong></td>
-<td><code>RepositoryFactory</code></td>
-<td><code>MetadataRepositoryFactory</code></td>
-<td><code>DocumentLibraryRepositoryFactory</code></td>
+<td><code>AssetRepositoryFactory</code></td>
+<td><code>AssetRepositoryFactory</code></td>
+<td><code>AssetRepositoryFactory</code></td>
 </tr>
 <tr>
 <td><strong>Data-plane factory</strong></td>
@@ -696,8 +711,8 @@ return repo                                           # used directly as the por
 <tr>
 <td><strong>Storage backend</strong></td>
 <td>Local filesystem (JSON)</td>
-<td>DuckDB (metadata) + DuckDB (data tables)</td>
-<td>DuckDB</td>
+<td>DuckDB or PostgreSQL (metadata) + DuckDB (data tables)</td>
+<td>DuckDB or PostgreSQL</td>
 </tr>
 </tbody>
 </table></div>
@@ -705,7 +720,7 @@ return repo                                           # used directly as the por
 <h2 id="verification">Verification</h2>
 <ul>
 <li>11 unit tests passing — <code>tests/unit/core/assets/document_sets/application/services/</code></li>
-<li><code>DuckDBAssetRepository[T]</code> is the single shared implementation across all asset types</li>
+<li><code>DuckDBAssetRepository[T]</code> and <code>PostgresAssetRepository[T]</code> are the shared implementations across all asset types (selected with <code>assets_management.&lt;asset&gt;_repository.type</code>: <code>duckdb</code> or <code>postgres</code>)</li>
 <li>No asset-specific repository subclass exists in the codebase</li>
 <li><code>DocumentSetService</code> and <code>DocumentLibraryService</code> both extend <code>AssetService[T]</code></li>
 <li>All dependencies injected via ports — services never import concrete adapter classes</li>

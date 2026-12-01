@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link active" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -295,22 +305,8 @@
 <p>Thank you for your interest in contributing to docling-pipelines! This guide will help you get started with contributing to the project.</p>
 
 <h2 id="code-of-conduct">Code of Conduct</h2>
-<h3 id="expected-behavior">Expected Behavior</h3>
-<ul>
-<li>Be respectful and inclusive in all interactions</li>
-<li>Provide constructive feedback</li>
-<li>Focus on what is best for the community</li>
-<li>Show empathy towards other community members</li>
-</ul>
-<h3 id="unacceptable-behavior">Unacceptable Behavior</h3>
-<ul>
-<li>Harassment, discrimination, or offensive comments</li>
-<li>Trolling or insulting/derogatory comments</li>
-<li>Publishing others' private information without permission</li>
-<li>Other conduct which could reasonably be considered inappropriate</li>
-</ul>
-<h3 id="reporting-issues">Reporting Issues</h3>
-<p>If you experience or witness unacceptable behavior, please report it to the project maintainers. See <a href="COMMUNITY.html">COMMUNITY.md</a> for contact details and escalation process.</p>
+<p>Please read <a href="CODE_OF_CONDUCT.html">CODE_OF_CONDUCT.md</a> for the project’s conduct policy. See<br />
+<a href="COMMUNITY.html">COMMUNITY.md</a> for project-specific reporting contacts and escalation details.</p>
 <h2 id="getting-started">Getting Started</h2>
 <h3 id="prerequisites">Prerequisites</h3>
 <ul>
@@ -751,7 +747,7 @@ export DOCPIPE_CUSTOM_OPERATORS=&quot;my_company.operators,another_package.ops&q
 - Package paths separated by commas<br />
 - Packages must be importable from PYTHONPATH</p>
 <p><strong>DOCPIPE_ENABLE_CUSTOM_OPERATORS:</strong></p>
-<p>Boolean flag to enable/disable custom operator loading (default: <code>true</code>).</p>
+<p>Boolean flag to enable/disable custom operator loading (default: <code>false</code>). Custom operators execute arbitrary Python, so they are off unless enabled. Accepted enabling values: <code>true</code>, <code>1</code>, <code>yes</code>; any other value disables. An explicit <code>enable_custom_operators</code> argument takes precedence over this variable.</p>
 <pre><code class="language-bash">export DOCPIPE_ENABLE_CUSTOM_OPERATORS=&quot;true&quot;  # or &quot;false&quot;
 </code></pre>
 <p><strong>Validation:</strong></p>
@@ -996,6 +992,7 @@ Closes #123
 <li><strong>Approval</strong> - at least one maintainer approval required</li>
 <li><strong>Merge</strong> - maintainer will merge after approval</li>
 </ol>
+<p>An AI triage and first review may add <code>ai:*</code> labels, a triage comment, and inline review comments to your PR. The output is advisory, and a maintainer reviews every change. See <a href=".github/AI_TRIAGE.html"><code>.github/AI_TRIAGE.md</code></a> for what it checks and the <code>/ai</code> commands.</p>
 <h3 id="merge-requirements">Merge Requirements</h3>
 <ul>
 <li>All checks passing</li>
@@ -1007,7 +1004,8 @@ Closes #123
 </ul>
 <h3 id="dco-sign-off">DCO Sign-off</h3>
 <p>Every commit must carry a <code>Signed-off-by</code> trailer. This is enforced automatically by the<br />
-<a href="https://probot.github.io/apps/dco/">DCO bot</a> and is a hard blocker for merging.</p>
+<a href="https://probot.github.io/apps/dco/">DCO bot</a> (org-level, runs on all pushes) and by the<br />
+<a href=".github/workflows/commit-verification.yml">Commit Verification workflow</a> (PR-level, also validates GPG signatures and PR template completeness).</p>
 <p>The sign-off is your declaration that you authored the change and have the right to submit it<br />
 under the project licence (see <a href="https://developercertificate.org/">Developer Certificate of Origin</a>).</p>
 <p><strong>How to add the sign-off:</strong></p>
@@ -1031,7 +1029,8 @@ git rebase --continue
 <p><strong>Note:</strong> DCO sign-off is separate from GPG verification. Both are required.</p>
 </blockquote>
 <h3 id="verified-commits">Verified Commits</h3>
-<p>Every commit merged into <code>main</code> must be GPG-signed and show the <strong>Verified</strong> badge on GitHub.</p>
+<p>Every commit merged into <code>main</code> must be GPG-signed and show the <strong>Verified</strong> badge on GitHub. This is enforced by the<br />
+<a href=".github/workflows/commit-verification.yml">Commit Verification workflow</a> (PR-level, also validates DCO sign-off and PR template completeness).</p>
 <p><strong>Why verified commits?</strong></p>
 <p>Verified commits cryptographically prove that a commit was authored by the person whose name is on it,<br />
 protecting the repository from commit spoofing.</p>
@@ -1236,16 +1235,16 @@ parameter descriptions.
 <p>For full details on support channels, response time expectations, and maintainer responsibilities, see <strong><a href="COMMUNITY.html">COMMUNITY.md</a></strong>.</p>
 <p>Quick reference:</p>
 <ul>
-<li><strong><a href="https://github.com/IBM/docling-pipelines/issues">GitHub Issues</a></strong>: Bug reports and feature requests</li>
-<li><strong><a href="https://github.com/IBM/docling-pipelines/discussions">GitHub Discussions</a></strong>: General questions and ideas</li>
-<li><strong><a href="https://github.com/IBM/docling-pipelines/pulls">Pull Requests</a></strong>: Code contributions</li>
+<li><strong><a href="https://github.com/docling-project/docling-pipelines/issues">GitHub Issues</a></strong>: Bug reports and feature requests</li>
+<li><strong><a href="https://github.com/docling-project/docling-pipelines/discussions">GitHub Discussions</a></strong>: General questions and ideas</li>
+<li><strong><a href="https://github.com/docling-project/docling-pipelines/pulls">Pull Requests</a></strong>: Code contributions</li>
 <li><strong>Security issues</strong>: Follow <a href="SECURITY.html">SECURITY.md</a> — do not open a public issue</li>
 </ul>
 <h3 id="questions">Questions?</h3>
 <p>If you have questions:</p>
 <ol>
 <li>Check existing documentation</li>
-<li>Search <a href="https://github.com/IBM/docling-pipelines/discussions">GitHub Discussions</a></li>
+<li>Search <a href="https://github.com/docling-project/docling-pipelines/discussions">GitHub Discussions</a></li>
 <li>Open a new Discussion in the Q&amp;A category</li>
 </ol>
 <hr />

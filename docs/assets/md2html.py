@@ -55,7 +55,11 @@ FILES = [
     "ARCHITECTURE.md",
     "CHANGELOG.md",
     "COMMUNITY.md",
+    "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
+    "MAINTAINERS.md",
+    "QUICKSTART.md",
+    "RELEASE_PROCESS.md",
     "TROUBLESHOOTING.md",
     "USER_GUIDE_PIPELINE_SETUP.md",
     "README.md",
@@ -64,14 +68,17 @@ FILES = [
     "docs/api/OAUTH2_AUTHENTICATION.md",
     "docs/api/REST_API_SERVER.md",
     # docs/deployment
+    "docs/deployment/DOCKER_COMPOSE.md",
     "docs/deployment/OPENSHIFT.md",
     # docs/guides
     "docs/guides/ADVANCED_CONFIGURATION.md",
+    "docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.md",
     "docs/guides/CREATE_CONNECTOR_GUIDE.md",
     "docs/guides/CUSTOM_OPERATORS_GUIDE.md",
     "docs/guides/DEPRECATION_POLICY.md",
     "docs/guides/DOCUMENTATION_STYLE_GUIDE.md",
     "docs/guides/DOCUMENT_CLASS_UTILS.md",
+    "docs/guides/EVENT_STREAMING_GUIDE.md",
     "docs/guides/EXTERNAL_OPERATOR_INTEGRATION.md",
     "docs/guides/FLOW_AUTHORING_FORMAT.md",
     "docs/guides/FLOW_CONFIGURATION_GUIDE.md",
@@ -79,6 +86,7 @@ FILES = [
     "docs/guides/LOGGING_BEST_PRACTICES.md",
     "docs/guides/MIGRATION_GUIDE_TEMPLATE.md",
     "docs/guides/PYTHON_API_GUIDE.md",
+    "docs/guides/SECRETS_GUIDE.md",
     "docs/guides/SECURITY_BEST_PRACTICES.md",
     "docs/guides/SLIM_VARIANT.md",
     "docs/guides/TELEMETRY_SETUP.md",
@@ -89,6 +97,7 @@ FILES = [
     "docs/guides/VAULT_INTEGRATION_GUIDE.md",
     # docs/integrations
     "docs/integrations/milvus/README.md",
+    "docs/integrations/openlineage/OPENLINEAGE_GUIDE.md",
     "docs/integrations/opensearch/ENVIRONMENT_SETUP.md",
     "docs/integrations/opensearch/OPENSEARCH_QUICKSTART.md",
     "docs/integrations/opensearch/README.md",
@@ -125,6 +134,7 @@ FILES = [
     # docs/operators — storage
     "docs/operators/storage/README.md",
     "docs/operators/storage/document_set_readme.md",
+    "docs/operators/storage/entity_store_operator_readme.md",
     "docs/operators/storage/storage_output_readme.md",
     # docs/operators — vectordb
     "docs/operators/vectordb/milvus.md",
@@ -257,6 +267,11 @@ def build_site_nav(html_file: Path, current_rel: str) -> str:
         link("docs/guides/SECURITY_BEST_PRACTICES.html", "Security Best Practices", "chapter"),
         link("docs/guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html", "Unified LLM Architecture", "chapter"),
         link("docs/guides/USER_GUIDE_DOCUMENT_LIBRARIES.html", "Document Libraries", "chapter"),
+        link(
+            "docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html", "Authentication &amp; Authorization", "chapter"
+        ),
+        link("docs/guides/SECRETS_GUIDE.html", "Secrets Guide", "chapter"),
+        link("docs/guides/EVENT_STREAMING_GUIDE.html", "Event Streaming", "chapter"),
         link("docs/guides/VAULT_INTEGRATION_GUIDE.html", "Vault Integration", "chapter"),
         link("docs/guides/UI_USER_GUIDE.html", "UI User Guide", "chapter"),
         link("docs/guides/TELEMETRY_SETUP.html", "Telemetry Setup", "chapter"),
@@ -295,6 +310,7 @@ def build_site_nav(html_file: Path, current_rel: str) -> str:
         link("docs/operators/quality/readability_readme.html", "Readability", "chapter"),
         sublabel("Storage"),
         link("docs/operators/storage/document_set_readme.html", "Document Set", "chapter"),
+        link("docs/operators/storage/entity_store_operator_readme.html", "Entity Store", "chapter"),
         link("docs/operators/storage/storage_output_readme.html", "Storage Output", "chapter"),
         sublabel("VectorDB"),
         link("docs/operators/vectordb/vectordb_readme.html", "VectorDB", "chapter"),
@@ -332,11 +348,14 @@ def build_site_nav(html_file: Path, current_rel: str) -> str:
         link("docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html", "Distributed Execution", "chapter"),
         sublabel("Vault"),
         link("docs/integrations/vault/README.html", "Vault Overview", "chapter"),
+        sublabel("OpenLineage"),
+        link("docs/integrations/openlineage/OPENLINEAGE_GUIDE.html", "OpenLineage Guide", "chapter"),
     ]
     lines.extend(group("Integrations", int_members, "integrations"))
 
     # Deployment
     dep_members = [
+        link("docs/deployment/DOCKER_COMPOSE.html", "Docker Compose Deployment"),
         link("docs/deployment/OPENSHIFT.html", "OpenShift Deployment"),
     ]
     lines.extend(group("Deployment", dep_members, "deployment"))
@@ -353,6 +372,9 @@ def build_site_nav(html_file: Path, current_rel: str) -> str:
     contrib_members = [
         link("docs/ARCHITECTURE.html", "Architecture Overview"),
         link("docs/CONTRIBUTING.html", "Contributing Guide"),
+        link("docs/CODE_OF_CONDUCT.html", "Code of Conduct"),
+        link("docs/MAINTAINERS.html", "Maintainers"),
+        link("docs/RELEASE_PROCESS.html", "Release Process"),
         link("docs/CHANGELOG.html", "Changelog"),
         link("docs/COMMUNITY.html", "Community"),
     ]

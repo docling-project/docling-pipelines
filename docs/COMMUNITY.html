@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link active" href="COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -319,7 +329,7 @@
 <h3 id="scope">Scope</h3>
 <ul>
 <li>Keep discussions on-topic for <code>docling-pipelines</code>. Off-topic content may be removed.</li>
-<li>Bug reports, feature requests, and questions belong in <a href="https://github.com/IBM/docling-pipelines/issues">GitHub Issues</a> or <a href="https://github.com/IBM/docling-pipelines/discussions">GitHub Discussions</a>.</li>
+<li>Bug reports, feature requests, and questions belong in <a href="https://github.com/docling-project/docling-pipelines/issues">GitHub Issues</a> or <a href="https://github.com/docling-project/docling-pipelines/discussions">GitHub Discussions</a>.</li>
 </ul>
 <h3 id="enforcement">Enforcement</h3>
 <p>Violations of these guidelines may result in comments being removed or contributors being temporarily or permanently blocked. Severe or repeated violations will be escalated to IBM's open source governance process.</p>
@@ -338,17 +348,17 @@
 <tr>
 <td><strong>GitHub Issues</strong></td>
 <td>Bug reports, feature requests, operator questions</td>
-<td><a href="https://github.com/IBM/docling-pipelines/issues">github.com/IBM/docling-pipelines/issues</a></td>
+<td><a href="https://github.com/docling-project/docling-pipelines/issues">github.com/docling-project/docling-pipelines/issues</a></td>
 </tr>
 <tr>
 <td><strong>GitHub Discussions</strong></td>
 <td>General questions, ideas, show &amp; tell, Q&amp;A</td>
-<td><a href="https://github.com/IBM/docling-pipelines/discussions">github.com/IBM/docling-pipelines/discussions</a></td>
+<td><a href="https://github.com/docling-project/docling-pipelines/discussions">github.com/docling-project/docling-pipelines/discussions</a></td>
 </tr>
 <tr>
 <td><strong>Pull Requests</strong></td>
 <td>Code contributions, documentation improvements</td>
-<td><a href="https://github.com/IBM/docling-pipelines/pulls">github.com/IBM/docling-pipelines/pulls</a></td>
+<td><a href="https://github.com/docling-project/docling-pipelines/pulls">github.com/docling-project/docling-pipelines/pulls</a></td>
 </tr>
 <tr>
 <td><strong>Security vulnerabilities</strong></td>
@@ -359,9 +369,9 @@
 </table></div>
 <h3 id="when-to-use-which-channel">When to use which channel</h3>
 <ul>
-<li><strong>Something is broken</strong> → Open a <a href="https://github.com/IBM/docling-pipelines/issues/new">GitHub Issue</a> using the bug report template.</li>
-<li><strong>I have a feature idea</strong> → Open a <a href="https://github.com/IBM/docling-pipelines/issues/new">GitHub Issue</a> using the feature request template.</li>
-<li><strong>I have a question about usage</strong> → Start a <a href="https://github.com/IBM/docling-pipelines/discussions/new?category=q-a">GitHub Discussion</a> in the Q&amp;A category.</li>
+<li><strong>Something is broken</strong> → Open a <a href="https://github.com/docling-project/docling-pipelines/issues/new">GitHub Issue</a> using the bug report template.</li>
+<li><strong>I have a feature idea</strong> → Open a <a href="https://github.com/docling-project/docling-pipelines/issues/new">GitHub Issue</a> using the feature request template.</li>
+<li><strong>I have a question about usage</strong> → Start a <a href="https://github.com/docling-project/docling-pipelines/discussions/new?category=q-a">GitHub Discussion</a> in the Q&amp;A category.</li>
 <li><strong>I want to contribute</strong> → Read <a href="CONTRIBUTING.html">CONTRIBUTING.md</a> and open a PR.</li>
 <li><strong>I found a security vulnerability</strong> → Follow the process in <a href=".github/SECURITY.html">SECURITY.md</a>. Do <strong>not</strong> open a public issue.</li>
 </ul>
@@ -467,7 +477,7 @@
 <h2 id="maintainers">Maintainers</h2>
 <p>The full list of maintainers is in <a href="MAINTAINERS.html">MAINTAINERS.md</a>.</p>
 <p><strong>Point of contact:</strong> <a href="mailto:docling_pipeline_team-dg@ibm.com">docling_pipeline_team-dg@ibm.com</a></p>
-<p>For private matters (security issues, conduct reports), open a private security advisory via <a href="https://github.com/IBM/docling-pipelines/security/advisories/new">GitHub Security Advisories</a> or email the team directly at <a href="mailto:docling_pipeline_team-dg@ibm.com">docling_pipeline_team-dg@ibm.com</a>.</p>
+<p>For private matters (security issues, conduct reports), open a private security advisory via <a href="https://github.com/docling-project/docling-pipelines/security/advisories/new">GitHub Security Advisories</a> or email the team directly at <a href="mailto:docling_pipeline_team-dg@ibm.com">docling_pipeline_team-dg@ibm.com</a>.</p>
     </main>
 
     <aside class="toc" aria-label="On this page">
