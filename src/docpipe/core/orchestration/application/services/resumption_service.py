@@ -347,7 +347,8 @@ class ResumptionService:
             ``(table, injected_ids, unavailable_entries)``. Entries whose saved output cannot be read or merged are
             returned in ``unavailable_entries`` so the caller can report them as failed.
         """
-        if self._table_storage is None or self._output_table_name is None:
+        table_storage, output_table_name = self._table_storage, self._output_table_name
+        if table_storage is None or output_table_name is None:
             return table, [], list(entries)
 
         groups: dict[tuple[str, str, int, int | None], list[dict[str, Any]]] = defaultdict(list)
@@ -366,6 +367,8 @@ class ResumptionService:
         parts: list[pa.Table] = []
         for (job_run_id, node_name, output_index, batch_num), group in groups.items():
             rows = self._read_saved_rows(
+                table_storage=table_storage,
+                output_table_name=output_table_name,
                 job_run_id=job_run_id,
                 node_name=node_name,
                 output_index=output_index,
@@ -392,9 +395,11 @@ class ResumptionService:
             return table, [], list(entries)
         return merged, injected_ids, unavailable
 
+    @staticmethod
     def _read_saved_rows(
-        self,
         *,
+        table_storage: TableStoragePort,
+        output_table_name: NodeOutputTableName,
         job_run_id: str,
         node_name: str,
         output_index: int,
@@ -402,11 +407,9 @@ class ResumptionService:
         doc_ids: list[str],
     ) -> pa.Table | None:
         """Read the rows of ``doc_ids`` from the saved output of a node; None when missing or unreadable."""
-        if self._table_storage is None or self._output_table_name is None:
-            return None
         if not doc_ids or not _SAFE_ID.match(job_run_id) or job_run_id in {".", ".."}:
             return None
-        table_name = self._output_table_name(
+        table_name = output_table_name(
             job_run_id=job_run_id, node_name=node_name, output_index=output_index, batch_num=batch_num
         )
         if '"' in table_name:
@@ -414,9 +417,9 @@ class ResumptionService:
         placeholders = ", ".join("?" for _ in doc_ids)
         query = f'SELECT * FROM "{table_name}" WHERE {OperatorConstants.Misc.ID} IN ({placeholders})'  # nosec B608 - the table name holds no quote; ids are bound parameters
         try:
-            if not self._table_storage.table_exists(table_name=table_name):
+            if not table_storage.table_exists(table_name=table_name):
                 return None
-            rows = self._table_storage.execute_query(query=query, params=list(doc_ids))
+            rows = table_storage.execute_query(query=query, params=list(doc_ids))
         except Exception as exc:
             logger.warning("Failed to read saved node output for resumption: %s", type(exc).__name__)
             return None
@@ -448,7 +451,7 @@ class ResumptionService:
         id_col = OperatorConstants.Misc.ID
         if id_col not in input_table.column_names:
             return None
-        rows = input_table.filter(pc.equal(input_table[id_col], doc_id))
+        rows = input_table.filter(pc.equal(input_table[id_col], doc_id))  # type: ignore[attr-defined]  # pyarrow.compute functions are generated at runtime
         if rows.num_rows == 0:
             return None
 
