@@ -18,6 +18,7 @@ from docpipe.core.operators.quality.pii_and_hap.domain.models import (
     PIIHAPDetectionResponse,
     ProviderSelection,
 )
+from docpipe.core.operators.quality.pii_and_hap.ports.outbound.detection_adapter_port import DetectionAdapterPort
 from docpipe.core.operators.quality.pii_and_hap.ports.outbound.hap_detection_port import HAPDetectionPort
 from docpipe.core.operators.quality.pii_and_hap.ports.outbound.pii_and_hap_detection_port import (
     PIIAndHAPDetectionPort,
@@ -91,9 +92,9 @@ def _isolate_registry():
 
 
 def test_single_capability_adapters_register_with_their_capability():
-    assert PIIAndHAPDetectionFactory.get_adapter_class("piionly").get_capabilities() == ["pii"]
-    assert PIIAndHAPDetectionFactory.get_adapter_class("haponly").get_capabilities() == ["hap"]
-    assert PIIAndHAPDetectionFactory.get_adapter_class("dual").get_capabilities() == ["pii", "hap"]
+    assert PIIAndHAPDetectionFactory.get_adapter_classes()["piionly"].get_capabilities() == ["pii"]
+    assert PIIAndHAPDetectionFactory.get_adapter_classes()["haponly"].get_capabilities() == ["hap"]
+    assert PIIAndHAPDetectionFactory.get_adapter_classes()["dual"].get_capabilities() == ["pii", "hap"]
 
 
 def test_register_rejects_flag_without_port():
@@ -112,6 +113,18 @@ def test_register_rejects_port_without_flag():
 
     with pytest.raises(ValueError, match="implements HAPDetectionPort but does not declare SUPPORTS_HAP = True"):
         PIIAndHAPDetectionFactory.register(_Undeclared)
+
+
+def test_register_rejects_adapter_without_any_capability():
+    """An adapter that neither declares nor implements a capability port is rejected and not registered."""
+
+    class _NoCapability(_BaseTestAdapter, DetectionAdapterPort):
+        ADAPTER_NAME = "nocapability"
+        ADAPTER_DISPLAY_NAME = "No capability"
+
+    with pytest.raises(ValueError, match="must implement PIIDetectionPort and/or HAPDetectionPort"):
+        PIIAndHAPDetectionFactory.register(_NoCapability)
+    assert PIIAndHAPDetectionFactory.get_adapter_class("nocapability") is None
 
 
 # ---------------------------------------------------------------------------
