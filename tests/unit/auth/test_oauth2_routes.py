@@ -4,7 +4,7 @@
 """Unit tests for OAuth2 route helpers and security fixes."""
 
 import time
-from typing import Any
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
@@ -339,7 +339,7 @@ def oauth_app(stub_provider) -> FastAPI:
 
     app = FastAPI()
     app.include_router(router)
-    app.add_exception_handler(DocpipeException, docpipe_exception_handler)
+    app.add_exception_handler(DocpipeException, cast(Any, docpipe_exception_handler))
     app.dependency_overrides[get_oauth2_provider_instance] = lambda: stub_provider
     return app
 
@@ -811,6 +811,61 @@ class TestCallbackEndpoint:
         assert normalised == "/ui/projects"
 
 
+class _LegacySignatureProvider(_StubProvider):
+    """Provider written against the older API: no PKCE challenge and no nonce parameters."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.extract_calls = 0
+
+    def generate_authorization_url(self, state: str | None = None) -> tuple[str, str]:  # type: ignore[override]
+        return super().generate_authorization_url(state)
+
+    async def extract_user_from_token(self, token_data: dict[str, Any]) -> User:  # type: ignore[override]
+        self.extract_calls += 1
+        return self.user
+
+
+@pytest.mark.usefixtures("jwt_env")
+class TestLegacyProviderSignatures:
+    """Providers without ``code_challenge`` / ``nonce`` parameters still complete the login."""
+
+    @pytest.fixture
+    def legacy_provider(self) -> _LegacySignatureProvider:
+        return _LegacySignatureProvider()
+
+    @pytest.fixture
+    def legacy_client(self, oauth_app, legacy_provider) -> TestClient:
+        oauth_app.dependency_overrides[get_oauth2_provider_instance] = lambda: legacy_provider
+        return TestClient(oauth_app, follow_redirects=False)
+
+    def test_authorize_omits_pkce_and_nonce_parameters(self, legacy_client):
+        """The authorization URL carries no code_challenge or nonce, but the nonce cookie is still set."""
+        response = legacy_client.get("/auth/oauth2/authorize")
+
+        assert response.status_code == 307
+        query = parse_qs(urlparse(response.headers["location"]).query)
+        assert "code_challenge" not in query
+        assert "code_challenge_method" not in query
+        assert "nonce" not in query
+        (state,) = query["state"]
+        assert state in _state_store
+        assert response.cookies.get(NONCE_COOKIE_NAME)
+
+    def test_callback_extracts_the_user_without_a_nonce_argument(self, *, legacy_client, legacy_provider, jwt_env):
+        """The callback calls the legacy extract method once and issues a session for its user."""
+        authorize = legacy_client.get("/auth/oauth2/authorize")
+        state = parse_qs(urlparse(authorize.headers["location"]).query)["state"][0]
+
+        response = legacy_client.get("/auth/oauth2/callback", params={"code": "c", "state": state})
+
+        assert response.status_code == 302
+        assert legacy_provider.extract_calls == 1
+        claims = verify_token(response.cookies.get("docpipe_access_token"), jwt_env)
+        assert claims is not None
+        assert claims["username"] == "alice"
+
+
 # ---------------------------------------------------------------------------
 # GET /auth/oauth2/providers
 # ---------------------------------------------------------------------------
@@ -955,3 +1010,47 @@ class TestDiscoveryEndpoint:
         assert second.status_code == 200
         assert second.json() == {"issuer": "https://accounts.google.com"}
         assert provider.discover_endpoints.await_count == 2
+
+    def test_disabled_oauth2_returns_503_without_fetching(self, oauth_app):
+        """With OAuth2 disabled the endpoint answers 503 and never builds a provider."""
+        oauth_app.dependency_overrides[get_oauth2_config] = lambda provider=None: OAuth2Config(oauth2_enabled=False)
+
+        with patch.object(oauth2_routes, "get_oauth2_provider") as factory:
+            response = TestClient(oauth_app).get("/auth/oauth2/discovery/google")
+
+        assert response.status_code == 503
+        assert response.json() == {"detail": "OAuth2 authentication is not enabled"}
+        factory.assert_not_called()
+
+    def test_storing_a_document_purges_expired_entries_of_other_providers(self, discovery_app):
+        """An expired cache entry of another provider is removed when a new document is stored."""
+        app, _ = discovery_app
+        provider = MagicMock(spec=OAuth2Provider)
+        provider.discover_endpoints = AsyncMock(return_value={"issuer": "https://idp.example.com"})
+
+        with patch.object(oauth2_routes, "get_oauth2_provider", return_value=provider):
+            client = TestClient(app)
+            client.get("/auth/oauth2/discovery/google")
+            google_key = ("google", "")
+            document, _expiry = _discovery_cache[google_key]
+            _discovery_cache[google_key] = (document, time.monotonic() - 1.0)
+
+            client.get("/auth/oauth2/discovery/azure")
+
+        assert set(_discovery_cache) == {("azure", "")}
+
+    def test_full_cache_evicts_the_entry_closest_to_expiry(self, discovery_app, monkeypatch):
+        """At capacity, storing a new provider's document evicts the oldest entry and keeps the rest."""
+        app, _ = discovery_app
+        monkeypatch.setattr(oauth2_routes, "_MAX_DISCOVERY_CACHE_ENTRIES", 2)
+        provider = MagicMock(spec=OAuth2Provider)
+        provider.discover_endpoints = AsyncMock(return_value={"issuer": "https://idp.example.com"})
+
+        with patch.object(oauth2_routes, "get_oauth2_provider", return_value=provider):
+            client = TestClient(app)
+            client.get("/auth/oauth2/discovery/google")
+            client.get("/auth/oauth2/discovery/azure")
+            client.get("/auth/oauth2/discovery/generic")
+
+        assert set(_discovery_cache) == {("azure", ""), ("generic", "")}
+        assert provider.discover_endpoints.await_count == 3
