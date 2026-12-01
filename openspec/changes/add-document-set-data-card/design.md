@@ -10,7 +10,8 @@ The `document_set` operator runs at the end of a flow. At that point it holds:
   `flow_definition` (the compiled DAG: nodes with `id`, `name`, `operator`, `config`, `input_edges`);
 - the stored `pa.Table`, which includes `embeddings` and `lang_name` columns when upstream operators produced them;
 - access to `JobStatsService` through `get_default_factory().create_job_stats_service()` (as `document_classifier`
-  already does) for the start time and document counters of the run.
+  already does) for the start time of the run. Document counters are not read from it, because they are not final while
+  the operator runs (D6).
 
 The enterprise product models the same record as `DocumentSetDatacard` with `flows[] -> jobs[] -> runs[] -> operators[]`.
 OSS adopts the field names and drops everything that depends on a catalog (resource keys, container IDs, asset
@@ -64,14 +65,29 @@ parameter. It is the only reliable record of which index column holds the vector
 field, so a consumer must never use it as one. Loading is lenient: a non-list value loads as null and items that are
 not objects are dropped.
 
-**Three fields go beyond the enterprise schema.** `embeddings[].provider`, `derivative_store.add_sparse_vector`, and
-`derivative_store.table_prefix` are OSS additions. A consumer that reads the card to run retrieval needs the first two:
-without `provider` it must fall back to a configured default embedding provider, and without `add_sparse_vector` it
-must inspect the live index schema to choose between hybrid and dense-only search. `table_prefix` is the prefix of an
-`entity_store` node's tables, which a consumer needs to find them. All three are non-secret values the operators
-already hold. An enterprise card loads with all three null, and an enterprise reader that ignores unknown keys is
-unaffected. Enterprise convergence can adopt or rename them later. `provider` reads the node's own `provider` key, not
-`provider_config`, which may hold credentials.
+**Four fields go beyond the enterprise schema.** `embeddings[].provider`, `derivative_store.add_sparse_vector`,
+`derivative_store.table_prefix`, and `derivative_store.connection` are OSS additions. A consumer that reads the card to
+run retrieval needs the first, second, and fourth: without `provider` it must fall back to a configured default
+embedding provider, without `add_sparse_vector` it must inspect the live index schema to choose between hybrid and
+dense-only search, and without `connection` it cannot tell which cluster holds an index when two flows write to
+different clusters under the same provider name. `table_prefix` is the prefix of an `entity_store` node's tables, which a
+consumer needs to find them. All four are non-secret values the operators already hold or accept. An enterprise card
+loads with all four null, and an enterprise reader that ignores unknown keys is unaffected. Enterprise convergence can
+adopt or rename them later. `provider` reads the node's own `provider` key, not `provider_config`, which may hold
+credentials.
+
+**`embeddings[].type` also takes the value `binary`.** The enterprise values are `dense` and `sparse`. A column that
+`EmbeddingsOperator` quantized to packed bits is neither, and a consumer must know to quantize the query the same way.
+A loaded card keeps whatever `type` string it holds.
+
+**`derivative_store.connection` is a logical name, not an address.** A `vectordb` node may carry an optional
+`connection` string such as `opensearch-prod`. The card records it and nothing that locates the cluster (D5 still
+excludes hosts, URIs, and ports). A consumer maps `(provider, connection)` to a real cluster in its own configuration and
+resolves credentials the usual way. A card without a name means "the default cluster for that provider", which is
+today's behaviour. Alternatives considered: resolve the connection from the flow snapshot through flow, job, run, and
+node IDs (the snapshot save is best effort, and it ties retrieval to job storage and to old `vault://` secrets);
+record a hash of host and port (node configs hold unresolved `${VAR}` and `vault://` hosts, and `localhost` and
+`127.0.0.1` would hash differently); put the host in the card (breaks D5).
 
 `FlowItem.type` for OSS-written entries is `docpipe_flow`. Enterprise values (`ibm_udp_flow`,
 `ibm_unstructured_data_curation`) are preserved when loaded.
@@ -104,7 +120,14 @@ operators, DAGs, or pyarrow.
    and true is never lowered (D4).
 6. `repository.update(asset=document_set)` and return the card.
 
-`update_descriptive_fields` applies only the six allowed keys and ignores null values.
+`update_descriptive_fields` receives only the keys the caller supplied, so an omitted key and an explicit `None` differ.
+It applies only the six allowed keys. An omitted key is left unchanged. An explicit `None` clears `purpose`, `summary`,
+`language`, `collection_criteria`, and `curator` (a supplied `curator` replaces the whole object). `propagate_source_acls`
+is a safety signal that must not fail open, so it follows its own rules: a PATCH may set it to true, may set it to false
+only when the stored value is not true, and may not set a non-null value back to null. Repeating the stored value is
+accepted. A rejected `propagate_source_acls` change raises a validation error, which the route maps to 400 with the card
+unchanged. A curator who needs to correct a wrongly true value must do so outside the API, which is deliberate:
+`record_run` keeps true sticky (D4) and a PATCH is held to the same rule.
 
 **Why the service reuses `repository.update`:** it already validates, checks name conflicts, bumps `updated_at`, and
 works for all three adapters. No new port method and no schema change.
@@ -115,13 +138,13 @@ of the asset. The `document_set` operator already updates the set on every store
 ### D4. Operator layer: `DataCardRunBuilder`
 
 A pure module `core/operators/document_sets/data_card_run_builder.py`, with static methods, no I/O, and no repository
-access. Input: the operator config, the stored table, and a small stats value. Output: a `DataCardRunRecord`.
+access. Input: the operator config, the stored table, and the job run start time (epoch seconds or `None`). Output: a
+`DataCardRunRecord`.
 
-**The builder must see an unresolved flow definition (D12).** The operator config holds `flow_definition`, but
-`PythonOperatorExecutor._resolve_operator_params` runs `resolve_value` over the whole merged config before the operator
-is built, and `resolve_value` walks nested dicts and lists. Left alone, every `vault://` value in an upstream node would
-reach the builder already replaced by the real secret, and `is_vault_reference()` could not recognise it. D12 changes
-the executor so `flow_definition` is not resolved.
+**The builder sees an unresolved flow definition (D12).** The operator config holds `flow_definition`. A config that
+went through resolution would carry every upstream `vault://` value already replaced by the real secret, and
+`is_vault_reference()` could not recognise it. `prepare_operator_config()` keeps `flow_definition` out of resolution
+(`SHARED_CONFIG_KEYS`), so the builder reads the references as written.
 
 **DAG walk.** From the `document_set` node (found by `config["id"]`, falling back to `node_id`), walk `input_edges`
 (`node_id_ref`) breadth-first, collecting every ancestor. Visited set, so a diamond is listed once. Branches that feed a
@@ -151,9 +174,9 @@ sees.
 |---|---|---|
 | `ingest_source` | `sources[0]` = `{input: provider, name, paths}` | provider-specific location keys only (see D5) |
 | `chunker` | `chunk_details = {type, size}` | `chunk_type`, `chunk_size` in node config |
-| `embeddings` | `embeddings[0] = {type: "dense", provider, model_id, feature, dimension_size}` | node `provider` (default `litellm`, the operator default); `provider_config.model_id`; `embeddings_column` (default `embeddings`); dimension from the stored table |
-| `vectordb` | `derivative_store = {name: provider, path: index_name or collection_name, add_sparse_vector, feature_mappings}` | `provider`, `provider_config.index_name` / `collection_name`, effective sparse mode (see below), the node's `feature_mappings` parameter when it is a non-empty list, otherwise null |
-| `entity_store` | `derivative_store = {name: data_backend, path, table_prefix}` | `data_backend` (default `duckdb`); `path` is `database_path` for `duckdb` (default `:memory:`) and `schema` for `postgres`; `table_prefix` (default `entity_`). No table names, no Postgres connection parameters |
+| `embeddings` | `embeddings[0] = {type: "dense" or "binary", provider, model_id, feature, dimension_size}` | node `provider` (default `litellm`, the operator default); `provider_config.model_id`; `embeddings_column` (default `embeddings`); `type` and dimension from the node's `quantization` and the stored table (see below) |
+| `vectordb` | `derivative_store = {name: provider, path: index_name or collection_name, add_sparse_vector, feature_mappings, connection}` | `provider`, `provider_config.index_name` / `collection_name`, effective sparse mode (see below), the node's `feature_mappings` parameter when it is a non-empty list, otherwise null, and the node's optional `connection` name (see below) |
+| `entity_store` | `derivative_store = {name: data_backend, path, table_prefix}` | `data_backend` (default `duckdb`, lower-cased, with `postgresql` read as `postgres`); `path` is `database_path` for `duckdb` (default `:memory:`) and `schema` for `postgres` (default `docpipe_entities`, `DEFAULT_ENTITY_SCHEMA`); `table_prefix` (default `entity_`). For any other backend value `path` is null. No table names, no Postgres connection parameters |
 | `lang_detect`, `acl_operator` | `type`, `node_id`, `name` only | used for derived fields |
 
 **Feature mappings are recorded as written, never computed.** Default mappings (`id` to `document_id`, vector to
@@ -161,6 +184,14 @@ sees.
 When the node sets no mappings, `feature_mappings` is null and a consumer applies the `vectordb` operator defaults. A
 mapping entry is kept only when both `feature_name` and `mapped_column_name` are strings; the values are column names
 and are not secrets. The `allowed_users` column is "known" only when an explicit mapping names it.
+
+**Connection name.** `connection` is read from the `vectordb` node's own `connection` key only, never from
+`provider_config`. It is kept only when it is a string of 1 to 64 characters that matches `[A-Za-z0-9][A-Za-z0-9._-]*`,
+so a URL, a host with a port, a `vault://` reference, a `${VAR}` placeholder, or a value with user information cannot
+pass; any other value is recorded as null. Because the pattern rejects `vault://` and `${VAR}`, no separate vault check is
+needed. The `vectordb` operator accepts the optional key and ignores it at run time: it is declared as an optional string
+attribute in the operator metadata (so it is documented and discoverable) and takes no part in connecting. Mapping a name
+to a cluster is the consumer's job (D2).
 
 **Effective sparse mode.** `add_sparse_vector` is not a single key. The vectordb operator copies the node-level
 `add_sparse_vector` over the same key in `provider_config` when the node sets it (so the node wins), the Milvus and
@@ -171,9 +202,34 @@ documentation. The value is a boolean derived from three non-secret settings, so
 
 Everything is read with `.get()` and type-checked, so malformed node configs degrade to null fields.
 
-**Embedding dimension.** Read from the stored table: take the embeddings column, find the first non-null value, and use
-`len(value)`. For a list column this is a cheap scalar read of one element. If the column is absent or all null, the
-dimension is null. The model is never loaded and no provider is called.
+**Embedding dimension and type.** Read from the stored table, never from the model: take the embeddings column, find
+the first row whose cell is non-null and non-empty, and classify that one cell. The shapes are the ones
+`EmbeddingsOperator` writes (`list[float] | list[list[float]] | bytes | list[bytes] | {embeddings_memmap_file: path}`).
+
+| First cell | `dimension_size` |
+|---|---|
+| `list[float]` (unchunked, dense) | `len(cell)` |
+| `list[list[float]]` (chunked, dense; the usual `chunker -> embeddings -> document_set` flow) | `len(cell[0])`, not the chunk count |
+| `bytes` (unchunked, quantized) | `len(cell) * 8` |
+| `list[bytes]` (chunked, quantized) | `len(cell[0]) * 8` |
+| `dict` holding `embeddings_memmap_file` | null. The vectors live in a file, and the builder opens none |
+| anything else, or no usable row | null |
+
+Empty lists and empty byte strings are skipped when choosing the cell, as the `vectordb` operator does for binary
+columns. A quantized vector is `ceil(dim / 8)` bytes, so `len * 8` equals the real dimension only when it is a
+multiple of 8. That is the same convention `vectordb` uses to detect a binary dimension. At most one nested vector is
+read, so a large table costs the same as a small one.
+
+`type` is `binary` when the node's `quantization` is `binary` or `ubinary` (the operator treats the two as identical)
+and `dense` otherwise, including when `quantization` is missing or unrecognised. Recording `dense` for a quantized
+column would make a retrieval consumer embed the query as floats against a bit-packed index. The embeddings `provider`
+is recorded as the node states it. `EmbeddingsOperator` accepts `watsonx`, `litellm`, and `huggingface`
+(`LLMAdapterFactory.EMBEDDING_PROVIDERS`), and the builder does not validate it.
+
+**The LiteLLM backend is not split out of `model_id`.** A local Ollama model reached through LiteLLM normally uses the
+`openai/` prefix with an `api_base`, so the prefix cannot tell Ollama from OpenAI. `provider` plus `model_id` is the
+record. Telling endpoints apart is the job of a named connection (see `derivative_store.connection` above), which an
+embeddings node could carry later; that is not part of this change.
 
 **Language.** If any ancestor is `lang_detect` and the table has `lang_name`, take the most frequent value that is not
 `UNKNOWN`. Counting uses `pyarrow.compute.value_counts` on the column, so it does not materialise Python rows.
@@ -222,49 +278,57 @@ Rules that apply to every row:
 
 Two tests guard the "no secrets" requirement. A builder-level test feeds nodes seeded with sentinel secrets under every
 credential key the repository knows, serializes the card to JSON, and asserts none of the sentinels appear. A second
-test goes through the real `PythonOperatorExecutor` with a registered fake provider, puts a `vault://` reference in a
-location field of an upstream node, builds the operator, runs the builder on the operator's own config, and asserts that
-neither the reference nor the canary value is in the card. Only the second test can catch a resolution problem like D12.
+test goes through the real `PythonOperatorExecutor` (`_prepare_operator_config`) with a registered fake provider, puts a
+`vault://` reference in a location field of an upstream node, builds the operator, runs the builder on the operator's
+own config, and asserts that neither the reference nor the canary value is in the card. Only the second test can catch a
+resolution problem like D12.
 
-**Relation to `add-secret-management`.** That change narrows `_resolve_operator_params` to the node's own declared
-fields (its task B.4), which would also leave `flow_definition` unresolved. D12 is the minimal version of the same rule
-and stays correct if B.4 lands first or later. The two changes touch the same function, so whichever lands second
-rebases over a small, local edit.
+**Relation to `add-secret-management`.** That change has merged. It replaced `_resolve_operator_params` with
+`PythonOperatorExecutor._prepare_operator_config()`, which delegates to `prepare_operator_config()` in
+`integrations/secrets/node_config.py`. D12 is therefore a dependency of this change, not an edit to the executor.
 
-### D12. Leave `flow_definition` unresolved in the executor
+### D12. `flow_definition` is never resolved (existing behaviour this change depends on)
 
-`PythonOperatorExecutor._resolve_operator_params` is changed to resolve every key of the merged config except
-`DocpipeConstants.FLOW_DEFINITION`, which is passed through as written. The vault-path collection that decides whether
-to resolve at all ignores that key too, so a flow whose only vault references sit in other nodes triggers no provider
-call for this operator.
+`prepare_operator_config()` resolves only the node's own part of the merged config. `SHARED_CONFIG_KEYS` (`flow_definition`,
+`ingest_source`, `common_log_arguments`, `input_event`) is excluded from both the `vault://` scan and the resolution, and
+the config is returned as is when the node's own part holds no reference. The builder therefore receives upstream
+`vault://` text exactly as written, and `is_vault_reference()` can recognise it. This change makes no executor edit.
 
-- **Why it is safe.** Nothing in `src/` reads `flow_definition` from an operator config as a source of values. The
-  Prefect engine reads it from `global_config` before any executor exists. `OperatorUtils.is_operator_present_in_flow`
-  only looks at node names. The streaming orchestrator never puts `flow_definition` in node configs at all.
-- **Why it is right.** The key holds every node's configuration. Resolving it hands each downstream operator the
-  credentials of every other node, which is the leak `add-secret-management` is removing.
-- **Scope.** One key, one function. The operator's own parameters, `global_config` entries, and the shape of the
-  definition are unchanged.
+- **What the change relies on.** The `flow_definition` entry of `SHARED_CONFIG_KEYS`. If it were removed, resolved
+  upstream secrets would reach the builder as ordinary strings and the skip rule in D5 would silently stop working.
+- **How it is guarded.** A regression test through the real executor (tasks 2.5 and 5.5), plus the existing
+  `test_reference_in_shared_keys_is_neither_resolved_nor_rejected` in `tests/unit/integrations/secrets/test_node_config.py`.
+  The requirement is also pinned in the `flow-execution-engine` spec delta, so the dependency is visible as behaviour and
+  not only as a constant.
+- **Scope.** `document_set` is a trusted operator, so its config is prepared in the executor process. An untrusted custom
+  operator is not resolved there, but it is also not a consumer of this card.
 
 **Alternative rejected: read the snapshot from `JobStatsService.get_flow_definition()`.** That is the original authoring
 document (`type`, `depends_on`), not the compiled DAG (`operator`, `input_edges`), so the builder would need a second
 walker. It is only written when both a job ID and a job run ID exist and a stats service is configured, and
-`original_flow_def` is `None` on some CLI paths. A direct read of the compiled definition with the executor fix is simpler
-and available on every path.
+`original_flow_def` is `None` on some CLI paths. A direct read of the compiled definition is simpler and available on
+every path.
 
 **Alternative rejected: pass a second, pre-resolution copy under another key.** It doubles the definition in memory and
-in Prefect task parameters, and leaves the resolved copy available to operators.
+in Prefect task parameters, and leaves a second copy available to operators.
 
 ### D6. Idempotency, retention, ordering
 
 - **Run identity.** `run.id = job_run_id`. Micro-batches in one run share the job run ID, so each re-recording replaces
   the same entry.
 - **`executed_at`.** The first recording sets it from `JobStats.start_time` (epoch seconds, converted to UTC RFC 3339).
-  If stats are unavailable, the recording time is used. A replacement copies the existing `executed_at`.
+  The job run record exists before any operator runs, so the start time is available mid-flow. If it is missing or 0,
+  the recording time is used. A replacement copies the existing `executed_at`.
 - **`duration`.** Whole seconds from `executed_at` to now, refreshed on each re-recording, so the last micro-batch leaves the
   final value.
-- **Documents.** `input_count` and `processed_count` are overwritten on each recording with the latest stats
-  (`total_docs`, `completed_docs`), and are null when stats are missing. Counts are per job, last write wins.
+- **Documents come from the operator's own table, not from `JobStats`.** `input_count` is the number of rows the
+  operator received and `processed_count` is the number it stored. `JobStats` cannot be used here because the
+  operator runs mid-flow: `completed_docs` is only written by `determine_and_update_final_documents_count`, which runs
+  after the flow finishes, so it is 0 or stale at recording time. `total_docs` is written by `update_doc_counts` only
+  after Ingest-category steps and is overwritten per batch. The two counts are equal today, because a failed store
+  records nothing, and are kept separate to match the enterprise shape. Both are overwritten on each recording, last
+  write wins per job, so with micro-batching they describe the latest batch. A run-wide or set-wide total is not
+  computed here; the set's own `total_documents` already carries the cumulative figure.
 - **Operators.** Replaced on each re-recording of the run. Micro-batches share one flow definition, so the content is
   identical.
 - **Retention.** After the merge, collect `(executed_at, flow, job, run)` for the flow entry, sort ascending, and drop the
@@ -298,7 +362,9 @@ paths, call a private helper `_record_data_card(*, table, document_set_id, metad
 
 ```python
 try:
-    record = DataCardRunBuilder.build(config=self.config, table=table, stats=self._read_job_stats())
+    record = DataCardRunBuilder.build(
+        config=self.config, table=table, job_start_time=self._read_job_start_time()
+    )
     DataCardService(repository=metadata_repository).record_run(document_set_id=document_set_id, run=record)
     metadata[META_DATA_CARD_STATUS] = "recorded"
 except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail the node
@@ -313,8 +379,9 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
   is propagated.
 - The operator passes the metadata repository it already built for `DocumentSetService`, so no second connection is
   opened.
-- `_read_job_stats()` calls `JobStatsService.get_job_run_stats(job_run_id=...)`, and returns `None` on any exception or
-  when `job_run_id` is empty.
+- `_read_job_start_time()` calls `JobStatsService.get_job_run_stats(job_run_id=...)` and returns its `start_time`. It
+  returns `None` on any exception, when `job_run_id` is empty, or when the start time is unset (0). Document counts do
+  not come from job stats (D6).
 - The returned table is the untouched input table. The existing metadata keys are unchanged. Two keys are added in
   `OperatorConstants.DocumentSet`: `META_DATA_CARD_STATUS` and `META_DATA_CARD_ERROR` (values `data_card_status`,
   `data_card_error`). The unused `OperatorConstants.Metadata.META_DATA_CARD` stays untouched.
@@ -341,7 +408,8 @@ name, so the card still has a stable key. Flows without a name use the literal `
   `DataCardUpdateRequest` with `model_config = ConfigDict(extra="forbid")` so `flows` and unknown fields fail
   validation. The global validation handler maps that to 400, matching the rest of the API. Limits reuse
   `DESCRIPTION_MAX_LENGTH` and `DESCRIPTION_PATTERN` from `field_definitions.py`, with new constants for `language` (64)
-  and curator fields (256).
+  and curator fields (256). The route passes only the supplied fields to the service (`model_dump(exclude_unset=True)`),
+  so an omitted field and an explicit `null` stay distinguishable (D3).
 - **Mapper:** `DataCardMapper.to_response(*, card, flow_names)` maps the domain card to the DTO. Routes never return
   domain objects.
 - **Routes** in `api/routes/document_sets.py`: `GET` and `PATCH /{document_set_id}/data-card`, using the existing
@@ -380,7 +448,7 @@ list response and keeps the existing contract byte-for-byte. A consumer that wan
 | Card growth | 50-run retention per flow. Only allowlisted fields are stored. |
 | Enterprise schema drift | A hand-written enterprise-shaped fixture pins the documented fields, and the round-trip test fails if either side renames a field. |
 | Secret leakage through a new provider key | Allowlist table plus the sentinel-secret test. Unknown providers record nothing but the provider name. |
-| Vault references already resolved when the builder runs | D12: the executor leaves `flow_definition` unresolved. A test through the real executor fails if that regresses. |
+| Vault references already resolved when the builder runs | D12: `flow_definition` is already in `SHARED_CONFIG_KEYS` on `main`, so it is never resolved. A regression test through the real executor fails if the key is ever removed from that set. |
 | Consumer reads an unrecorded card as "no ACL" | `propagate_source_acls` is true, false, or null, and null means no run has been recorded (D4). The merge never lowers true. |
 | Derivative sink on a sibling branch is not in the card | Accepted gap. Only ancestors and downstream `vectordb` / `entity_store` nodes are listed (D4). Consumers cover the rest with an explicit override. |
 | Downstream sink listed before it has run | The card records the flow as declared. A consumer must treat an unreachable store as unavailable. |
@@ -389,7 +457,9 @@ list response and keeps the existing contract byte-for-byte. A consumer that wan
 | `updated_at` churn on the set | Accepted. The set is already updated on each store. |
 | Embedding dimension read on a huge table | Reads one element of one column. No materialisation. |
 | Flow renamed or deleted after a run | The card keys by ID. Names are refreshed on read and fall back to the recorded name. |
-| Breaking removal of flat `DataCard` | Unused in `src/`, and referenced only by tests and a legacy repository import. Both are updated in the same change. |
+| Breaking removal of flat `DataCard` | Not constructed anywhere in `src/` outside the model itself. `DocumentSet.from_dict` calls `DataCard.from_dict` positionally, and tests build the flat constructor. Both are updated in the same change (tasks 1.1 to 1.3). |
+| Document counts describe one recording, not the whole run | Counts come from the operator's own table (D6), so with micro-batching they describe the latest batch. Documented in the guide. Summing across batches needs batch identity in the card and is a non-goal. |
+| `connection` name used to smuggle a URL or credential | The builder keeps only a short logical name that matches a fixed pattern. Anything else is recorded as null (D4). |
 
 ## Migration Plan
 

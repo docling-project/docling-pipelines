@@ -22,7 +22,7 @@ The session context available to operators SHALL expose `flow_name` beside `flow
 - **THEN** `flow_name` is null and the operator does not fail
 
 ### Requirement: Flow definition available to operators unresolved
-The compiled flow definition SHALL remain available to every operator in its configuration under `flow_definition`, so that an operator can inspect the nodes upstream of itself. Secret references inside it SHALL be left as written. The executor SHALL still resolve secret references in every other configuration key of the operator. The shape of the flow definition SHALL NOT change.
+The compiled flow definition SHALL remain available to every operator under `flow_definition` so that it can inspect the nodes upstream of itself. Secret references inside it SHALL be left as written, while the operator's own keys are still resolved. The shape of the flow definition SHALL NOT change.
 
 #### Scenario: Operator reads upstream nodes
 - **WHEN** an operator inspects `flow_definition` in its configuration
@@ -35,3 +35,7 @@ The compiled flow definition SHALL remain available to every operator in its con
 #### Scenario: Own parameters still resolved
 - **WHEN** the operator's own configuration holds a `vault://` reference outside `flow_definition`
 - **THEN** the operator receives the resolved value as before
+
+#### Scenario: Only upstream references present
+- **WHEN** the only `vault://` references in the merged configuration sit inside `flow_definition`
+- **THEN** no secret provider request is made for the operator and its configuration is returned as it was

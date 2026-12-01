@@ -17,15 +17,20 @@ same field names where they apply, so that a card is meaningful on both sides an
 - **Data card model.** Replace the unused flat `DataCard` with a nested provenance model: descriptive fields plus
   `flows[] -> jobs[] -> runs[] -> operators[]`, with per-operator `sources`, `embeddings`, `chunk_details`, and
   `derivative_store`. Field names follow the enterprise schema. Consumers of the card (the derivatives view in
-  `add-document-library-derivatives` and, through it, retrieval) need four things the enterprise schema does not
-  carry or this repository did not model, so the card adds them: `embeddings[].provider`,
-  `derivative_store.add_sparse_vector`, `derivative_store.table_prefix` (entity stores only), and it models the
-  enterprise field `derivative_store.feature_mappings`. Loading is lenient, so a card shaped like an enterprise card
-  loads and re-serializes without losing known fields, and the additions load as null.
+  `add-document-library-derivatives` and, through it, retrieval) need things the enterprise schema does not
+  carry or this repository did not model, so the card adds them: `embeddings[].provider`, an `embeddings[].type` of
+  `binary` for quantized vectors, `derivative_store.add_sparse_vector`, `derivative_store.table_prefix` (entity stores
+  only), and `derivative_store.connection`, an optional logical connection name that lets a consumer tell two clusters
+  of one provider apart without the card holding any address. It also models the enterprise field
+  `derivative_store.feature_mappings`. Loading is lenient, so a card shaped like an enterprise card loads and
+  re-serializes without losing known fields, and the additions load as null.
 - **Automatic population.** The `document_set` operator records the current job run in the target document set's card
   after it stores rows. The run lists the operators upstream of the node plus the derivative sinks (`vectordb` and
   `entity_store` nodes) that are upstream or downstream of it, with details for ingest sources, chunker, embeddings,
-  vector database, and entity store nodes, and derives `language` and `propagate_source_acls` from the flow.
+  vector database, and entity store nodes, and derives `language` and `propagate_source_acls` from the flow. The
+  embedding dimension is read from the stored table and is correct for chunked, binary-quantized, and memory-mapped
+  vectors (null for the last). Document counts come from the operator's own table, not from job statistics, which are
+  not final while the operator runs.
 - **Derivative facts, not a derivatives view.** For each `vectordb` node the card records the index or collection,
   the effective sparse mode, and the node's explicit `feature_mappings` (the index column for each feature, including
   the vector, id, text, and `allowed_users` columns). For each `entity_store` node it records the backend, where the
@@ -42,15 +47,21 @@ same field names where they apply, so that a card is meaningful on both sides an
 - **Failure isolation.** A failure while recording the card is logged and reported in node metadata. It never fails
   the node or the flow.
 - **REST API.** `GET /api/v1/document-sets/{id}/data-card` returns the card (flow names refreshed from the current flow
-  when it still exists). `PATCH /api/v1/document-sets/{id}/data-card` updates the descriptive fields. The `flows`
-  section is system-maintained and read-only over the API. Existing document set responses are unchanged.
+  when it still exists). `PATCH /api/v1/document-sets/{id}/data-card` updates the descriptive fields; an omitted field
+  stays unchanged and an explicit `null` clears it, except `propagate_source_acls`, which cannot be lowered or cleared
+  over the API. The `flows` section is system-maintained and read-only over the API. Existing document set responses
+  are unchanged.
 - **Session context.** `SessionInfo` gains `flow_name`, set once by the orchestrator, so operators can read the flow
   name without parsing the flow definition.
-- **Unresolved flow definition.** The Python executor stops resolving `vault://` references inside the `flow_definition`
-  key of an operator's config. Without this, upstream secrets would reach the card builder already resolved. Every other
-  key is still resolved.
+- **Unresolved flow definition (existing behaviour, now guarded).** `prepare_operator_config()` already leaves the
+  `flow_definition` key of an operator's config unresolved (`SHARED_CONFIG_KEYS`, from `add-secret-management`). The
+  card builder depends on it, because a resolved upstream secret would be an ordinary string it cannot recognise. This
+  change adds no executor code, only a regression test through the real executor and a requirement in the engine spec.
+- **VectorDB `connection` parameter.** The `vectordb` operator accepts an optional string `connection` and ignores it
+  at run time. It only gives the card a non-secret name for the connection the node writes to.
 - **BREAKING (Python API of an unused model).** The flat `DataCard(flow_id=..., operators=[...], lineage_metadata=...)`
-  constructor is removed. Nothing in the repository constructs it outside tests, and no persisted data exists to migrate.
+  constructor is removed, and `DataCard.from_dict` becomes keyword-only. Nothing in `src/` constructs the flat card, and
+  the one internal caller, `DocumentSet.from_dict`, is updated in this change. No persisted data exists to migrate.
 - **Docs.** A data card guide, REST API reference rows, the `document_set` operator README, and `OPERATORS.md`.
 
 **Layers affected:** backend-only. No frontend, routing under `/ui`, BFF proxy, or Redux slice changes. The new REST
@@ -59,8 +70,9 @@ routes are additive.
 **Affected REST routes:** new `GET` and `PATCH /api/v1/document-sets/{document_set_id}/data-card`. No existing route
 changes its request or response shape.
 
-**Affected operators:** `document_set` (records the card). Read-only inspection of the `ingest_source`, `chunker`,
-`embeddings`, `vectordb`, `entity_store`, `lang_detect`, and `acl_operator` node definitions. None of them change.
+**Affected operators:** `document_set` (records the card) and `vectordb` (declares the optional `connection` string
+attribute and otherwise behaves as before). Read-only inspection of the `ingest_source`, `chunker`, `embeddings`,
+`entity_store`, `lang_detect`, and `acl_operator` node definitions. None of those change.
 
 **Affected storage adapters:** none. DuckDB, Postgres, and local adapters already persist the card through the asset
 serialization. A new application service reads and writes through the existing repository port.
@@ -76,8 +88,9 @@ serialization. A new application service reads and writes through the existing r
 ### Modified Capabilities
 
 - `backend/document-sets-api`: Adds retrieval and update of a document set's data card.
-- `backend/flow-execution-engine`: Adds the flow name to the session context available to operators, and keeps the
-  flow definition in an operator's config unresolved so upstream secret references stay references.
+- `backend/flow-execution-engine`: Adds the flow name to the session context available to operators, and states that
+  the flow definition in an operator's config stays unresolved so upstream secret references stay references.
+- `backend/vectordb-operator`: Adds the optional, non-functional `connection` name.
 
 ## Non-goals
 
@@ -110,16 +123,20 @@ serialization. A new application service reads and writes through the existing r
 - **Code (changed):** `core/assets/document_sets/domain/models/data_card.py` (rewritten) and its `__init__.py` exports,
   `core/assets/document_sets/application/services/document_set_service.py` (takes the per-set lock around its two
   read-modify-write paths, no behaviour change),
-  `core/operators/document_sets/document_set_operator.py`, `core/models/session_info.py`,
-  `core/orchestration/abstract_orchestrator.py`, `core/orchestration/python/python_operator_executor.py`
-  (leaves `flow_definition` unresolved), `api/routes/document_sets.py`, `api/dependencies.py`, and
-  `core/constants/operator_constants.py` (metadata key).
+  `core/assets/document_sets/domain/models/document_set.py` (the positional `DataCard.from_dict` call becomes
+  keyword-only), `core/operators/document_sets/document_set_operator.py`, `core/models/session_info.py`,
+  `core/orchestration/abstract_orchestrator.py`, `core/orchestration/prefect/batch_subflow.py`,
+  `core/operators/vectordb/vectordb_operator.py` (declares the optional `connection` attribute only),
+  `api/routes/document_sets.py`, `api/dependencies.py`, and `core/constants/operator_constants.py` (metadata keys and
+  the `connection` name). The Python executor is **not** changed: `flow_definition` is already excluded from secret
+  resolution.
 - **Tests:** rewrite the flat `DataCard` tests in `tests/unit/core/operators/document_sets/test_document_set_models.py`;
-  add model, service, builder, operator, and route tests plus an enterprise-shaped fixture.
+  add model, service, builder, operator, and route tests plus an enterprise-shaped fixture; add the executor regression
+  test for the unresolved flow definition and a `vectordb` `connection` validation test.
 - **Docs:** new `docs/guides/DOCUMENT_SET_DATA_CARD.md`; updates to `docs/api/REST_API_SERVER.md`,
-  `docs/operators/storage/document_set_readme.md`, and `docs/reference/OPERATORS.md`.
+  `docs/operators/storage/document_set_readme.md`, `docs/operators/vectordb/vectordb_readme.md`, and
+  `docs/reference/OPERATORS.md`.
 - **Dependencies:** none added.
-- **Related in-flight change:** `add-secret-management` removes resolved secrets from places they leak today and
-  rewrites `_resolve_operator_params` (its task B.4). This change makes a one-key edit to the same function (leave
-  `flow_definition` unresolved), which that rewrite subsumes. It stays correct if either change lands first, and the
-  second to land rebases over a small edit.
+- **Related change (merged):** `add-secret-management` replaced `_resolve_operator_params` with
+  `_prepare_operator_config()` and excluded `flow_definition` through `SHARED_CONFIG_KEYS`. This change relies on that
+  and makes no edit to the executor.

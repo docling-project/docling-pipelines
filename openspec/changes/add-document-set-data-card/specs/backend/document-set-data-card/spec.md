@@ -29,8 +29,12 @@ Loading a card from a dictionary SHALL accept every field of the enterprise data
 - **THEN** every documented field of the input is present and equal in the output
 
 #### Scenario: Fields absent from an enterprise card load as null
-- **WHEN** an enterprise card has embeddings without `provider` and a derivative store without `add_sparse_vector` and `table_prefix`
-- **THEN** loading succeeds, `provider`, `add_sparse_vector`, and `table_prefix` are null
+- **WHEN** an enterprise card has embeddings without `provider` and a derivative store without `add_sparse_vector`, `table_prefix`, and `connection`
+- **THEN** loading succeeds, and `provider`, `add_sparse_vector`, `table_prefix`, and `connection` are null
+
+#### Scenario: Enterprise embedding types preserved
+- **WHEN** a card holds embeddings of type `dense` and `sparse`, and an OSS card holds one of type `binary`
+- **THEN** each loads and serializes with its own `type` string
 
 #### Scenario: Feature mappings survive a round trip
 - **WHEN** an enterprise card whose derivative store carries `feature_mappings` with `feature_name` and `mapped_column_name` items is loaded and serialized
@@ -123,15 +127,34 @@ The card SHALL keep at most 50 runs per flow entry across all of its jobs. When 
 - **THEN** that job is no longer listed
 
 ### Requirement: Run timing and document counts
-A recorded run SHALL carry `executed_at` as an RFC 3339 UTC timestamp of the job run start and `duration` as whole seconds elapsed at the time of recording. When job statistics for the run are available, the job's `documents.input_count` and `documents.processed_count` SHALL come from the run's total and completed document counters, and otherwise SHALL be null. `input_size` and `processed_size` SHALL be null.
+A recorded run SHALL carry `executed_at` as an RFC 3339 UTC timestamp of the job run start, taken from the job run statistics when they report a start time and otherwise the recording time, and `duration` as whole seconds elapsed at the time of recording.
 
-#### Scenario: Statistics available
-- **WHEN** a run is recorded and job statistics report 10 total and 8 completed documents
-- **THEN** the job shows `input_count` 10 and `processed_count` 8
+#### Scenario: Start time from job statistics
+- **WHEN** a run is recorded and job statistics report a start time
+- **THEN** `executed_at` is that start time as an RFC 3339 UTC timestamp
 
 #### Scenario: Statistics unavailable
 - **WHEN** a run is recorded and no job statistics exist for it
-- **THEN** `executed_at` is the recording time, `documents` counts are null, and recording succeeds
+- **THEN** `executed_at` is the recording time and recording succeeds
+
+### Requirement: Document counts from the operator's table
+The job's `documents.input_count` SHALL be the number of rows the operator received in the recording invocation and `documents.processed_count` the number it stored, both taken from the operator's own table and not from job run statistics, which are not final while the operator runs. Each recording SHALL overwrite both counts. `input_size` and `processed_size` SHALL be null.
+
+#### Scenario: Counts from the operator's table
+- **WHEN** the operator receives a table of 10 rows and stores all of them
+- **THEN** the job shows `input_count` 10 and `processed_count` 10
+
+#### Scenario: Counts independent of job statistics
+- **WHEN** the operator records while job statistics still report 0 completed documents
+- **THEN** the job shows `processed_count` equal to the stored rows and not 0
+
+#### Scenario: Micro-batches
+- **WHEN** two micro-batches of one run, of 100 and 40 rows, record in sequence
+- **THEN** the job shows `input_count` 40 and `processed_count` 40, and the run is listed once
+
+#### Scenario: Counts without job statistics
+- **WHEN** a run is recorded and no job statistics exist for it
+- **THEN** the document counts still come from the table and recording succeeds
 
 ### Requirement: Upstream operators are listed
 A recorded run's `operators` SHALL list every node in the flow definition from which the `document_set` node is reachable through its input edges, including all branches feeding a merge node, ordered from upstream to downstream. Each entry SHALL carry `type` (the operator short name), `node_id`, and `name`. The `document_set` node itself SHALL NOT be listed.
@@ -189,22 +212,76 @@ For an upstream `chunker` node, the entry SHALL carry `chunk_details` with `type
 - **THEN** its entry shows `chunk_details` with type `hybrid` and size 512
 
 ### Requirement: Embedding details
-For an upstream `embeddings` node, the entry SHALL carry one `embeddings` item with `type` `dense`, `provider` set to the node's embedding provider (`litellm` when the node does not set one), `model_id` from the provider configuration, `feature` set to the embeddings column name, and `dimension_size` set to the length of the first non-null vector in that column of the stored table, or null. A provider value that is a `vault://` reference SHALL be omitted.
+For an upstream `embeddings` node, the entry SHALL carry one `embeddings` item with `provider` set to the node's embedding provider as the node states it (`litellm` when it sets none), `model_id` from the provider configuration, and `feature` set to the embeddings column name. A provider value that is a `vault://` reference SHALL be omitted, and the LiteLLM backend SHALL NOT be derived from the `model_id` prefix.
 
 #### Scenario: Provider recorded
 - **WHEN** an embeddings node sets provider `watsonx` and model `ibm/slate-125m-english-rtrvr`
 - **THEN** its entry shows `provider` `watsonx` and that `model_id`
 
+#### Scenario: Hugging Face provider recorded
+- **WHEN** an embeddings node sets provider `huggingface` and model `sentence-transformers/all-MiniLM-L6-v2`
+- **THEN** its entry shows `provider` `huggingface` and that `model_id`
+
 #### Scenario: Default provider recorded
 - **WHEN** an embeddings node sets no provider
 - **THEN** its entry shows `provider` `litellm`
 
-#### Scenario: Embedding dimension from data
-- **WHEN** an embeddings node writes the `embeddings` column and the stored vectors have 384 values
+#### Scenario: LiteLLM prefix not interpreted
+- **WHEN** an embeddings node sets provider `litellm` and model `openai/nomic-embed-text` with an `api_base`
+- **THEN** its entry shows `provider` `litellm` and `model_id` `openai/nomic-embed-text`, and the `api_base` is not recorded
+
+### Requirement: Embedding type and dimension
+The `embeddings` item SHALL carry `type` `binary` when the node's `quantization` is `binary` or `ubinary`, and `dense` otherwise.
+
+#### Scenario: Dense by default
+- **WHEN** an embeddings node sets no `quantization`
+- **THEN** its entry shows `type` `dense`
+
+#### Scenario: Binary quantized embeddings type
+- **WHEN** an embeddings node sets `quantization` `binary`
+- **THEN** its entry shows `type` `binary`
+
+#### Scenario: Unsigned binary quantization
+- **WHEN** an embeddings node sets `quantization` `ubinary`
+- **THEN** its entry shows `type` `binary`
+
+### Requirement: Embedding dimension from the stored table
+The `embeddings` item SHALL carry `dimension_size` taken from the first non-null, non-empty cell of the embeddings column in the stored table, never from the model, as the vector length of that cell. It SHALL be null when no such cell exists or the cell is a memory-mapped file reference. Determining it SHALL NOT open a file or call a provider.
+
+#### Scenario: Unchunked dense embeddings
+- **WHEN** an embeddings node writes one 384-value vector per row
 - **THEN** its entry shows `dimension_size` 384 and `feature` `embeddings`
 
+#### Scenario: Chunked dense embeddings
+- **WHEN** a chunked flow stores, in the first row, 7 chunk vectors of 384 values each
+- **THEN** its entry shows `dimension_size` 384, not 7
+
+#### Scenario: Vector length of each cell shape
+- **WHEN** the first cell is a list of floats, a list of float lists, packed bytes, or a list of packed bytes
+- **THEN** `dimension_size` is respectively the list length, the length of the first nested list, the byte length times 8, and the byte length of the first byte string times 8
+
+#### Scenario: Binary quantized embeddings
+- **WHEN** the stored cells hold packed vectors of 48 bytes
+- **THEN** its entry shows `dimension_size` 384
+
+#### Scenario: Chunked binary quantized embeddings
+- **WHEN** the stored cell is a list of 5 packed vectors of 48 bytes each
+- **THEN** its entry shows `dimension_size` 384, not 5 and not 240
+
+#### Scenario: Memory-mapped embeddings
+- **WHEN** the stored embeddings cell is `{"embeddings_memmap_file": "<path>"}`
+- **THEN** its entry shows `dimension_size` null and the file is not opened
+
+#### Scenario: Leading rows without vectors
+- **WHEN** the first rows of the embeddings column are null, an empty list, or an empty byte string and a later row holds a 384-value vector
+- **THEN** its entry shows `dimension_size` 384
+
+#### Scenario: Column absent
+- **WHEN** the stored table has no column named by the embeddings node
+- **THEN** its entry shows `dimension_size` null and recording succeeds
+
 ### Requirement: Vector database derivative store
-For a listed `vectordb` node (upstream or downstream of the document set), the entry SHALL carry a `derivative_store` whose `name` is the provider and whose `path` is the index or collection name. The entry SHALL NOT record hosts, URIs, ports, or any connection parameter.
+For a listed `vectordb` node (upstream or downstream of the document set), the entry SHALL carry a `derivative_store` whose `name` is the provider and whose `path` is the index or collection name. The entry SHALL NOT record hosts, URIs, ports, or any connection parameter other than the logical connection name defined by the connection name requirement.
 
 #### Scenario: OpenSearch index
 - **WHEN** a vectordb node uses provider `opensearch` with index `docs_v1`
@@ -237,6 +314,33 @@ The `derivative_store` of a listed `vectordb` node SHALL carry `add_sparse_vecto
 - **WHEN** no sparse setting is present
 - **THEN** its derivative store shows `add_sparse_vector` false
 
+### Requirement: Vector database connection name
+The `derivative_store` of a listed `vectordb` node SHALL carry `connection`, the node's optional `connection` name, when that name is a string of 1 to 64 characters made of letters, digits, `.`, `_`, and `-` and starting with a letter or digit. Otherwise `connection` SHALL be null. The card SHALL NOT record a host, URI, port, or credential in place of a name. The `vectordb` operator SHALL accept the optional `connection` key without failing validation and SHALL NOT use it to connect.
+
+#### Scenario: Named connection recorded
+- **WHEN** a vectordb node sets `connection` to `opensearch-prod`
+- **THEN** its derivative store shows `connection` `opensearch-prod` and no host, URI, or port
+
+#### Scenario: No name recorded as null
+- **WHEN** a vectordb node sets no `connection`
+- **THEN** its derivative store shows `connection` null
+
+#### Scenario: Vault reference omitted
+- **WHEN** a vectordb node sets `connection` to a `vault://` reference
+- **THEN** its derivative store shows `connection` null
+
+#### Scenario: Address is not a name
+- **WHEN** a vectordb node sets `connection` to `https://search.example.com:9200` or `${OPENSEARCH_HOST}`
+- **THEN** its derivative store shows `connection` null
+
+#### Scenario: Name in provider configuration ignored
+- **WHEN** a vectordb node sets `connection` only inside `provider_config`
+- **THEN** its derivative store shows `connection` null
+
+#### Scenario: Operator accepts the key
+- **WHEN** a vectordb node sets `connection` and the flow is validated and run
+- **THEN** validation reports no error for `connection` and the operator connects exactly as it does without it
+
 ### Requirement: Vector database feature mappings
 For a `vectordb` node that sets a non-empty `feature_mappings` parameter, the derivative store SHALL carry `feature_mappings` as the list of its items that have string `feature_name` and string `mapped_column_name`, in the configured order. When the node sets no mappings, `feature_mappings` SHALL be null and SHALL NOT be computed from defaults. The embedding `feature` of an `embeddings` entry SHALL remain the name of the source table column.
 
@@ -257,7 +361,7 @@ For a `vectordb` node that sets a non-empty `feature_mappings` parameter, the de
 - **THEN** the embeddings entry shows `feature` `embeddings` and the derivative store maps that feature to `vector_embeddings`
 
 ### Requirement: Entity store derivative store
-For an `entity_store` node listed in a run, the entry SHALL carry a `derivative_store` whose `name` is the node's `data_backend` (`duckdb` when not set), whose `path` is its `database_path` for `duckdb` (`:memory:` when not set) and its `schema` for `postgres`, and whose `table_prefix` is the node's `table_prefix` (`entity_` when not set). The entry SHALL NOT record table names, hosts, ports, users, passwords, or any other connection parameter.
+For an `entity_store` node listed in a run, the entry SHALL carry a `derivative_store` with `name` the node's `data_backend`, `path` its `database_path` for `duckdb` or its `schema` for `postgres`, and `table_prefix` its `table_prefix`, each defaulting to the operator's default. It SHALL NOT record table names, hosts, ports, users, passwords, or any other connection parameter.
 
 #### Scenario: File-backed DuckDB entity store
 - **WHEN** an entity store node uses `data_backend` `duckdb` with `database_path` `data/duckdb/entities.duckdb`
@@ -268,8 +372,24 @@ For an `entity_store` node listed in a run, the entry SHALL carry a `derivative_
 - **THEN** its derivative store shows name `duckdb`, path `:memory:`, and prefix `entity_`
 
 #### Scenario: Postgres entity store
-- **WHEN** an entity store node uses `data_backend` `postgres` with schema `docpipe_entities` and connection parameters
-- **THEN** its derivative store shows name `postgres`, path `docpipe_entities`, and the prefix, and none of the connection parameters appears in the card
+- **WHEN** an entity store node uses `data_backend` `postgres` with schema `analytics_entities` and connection parameters
+- **THEN** its derivative store shows name `postgres`, path `analytics_entities`, and the prefix, and none of the connection parameters appears in the card
+
+#### Scenario: Postgres default schema
+- **WHEN** an entity store node uses `data_backend` `postgres` and sets no `schema`
+- **THEN** its derivative store shows name `postgres` and path `docpipe_entities`
+
+#### Scenario: Postgres alias
+- **WHEN** an entity store node sets `data_backend` to `postgresql`
+- **THEN** its derivative store shows name `postgres`
+
+#### Scenario: Backend compared in lower case
+- **WHEN** an entity store node sets `data_backend` to `DuckDB`
+- **THEN** its derivative store shows name `duckdb`
+
+#### Scenario: Unsupported backend
+- **WHEN** an entity store node sets a `data_backend` that is neither `duckdb` nor `postgres`
+- **THEN** its derivative store keeps the value as `name`, and its `path` is null
 
 ### Requirement: Derived descriptive fields
 When the flow has an upstream `lang_detect` node and the stored table has a `lang_name` column, recording SHALL set the card's `language` to the most frequent value other than `UNKNOWN`, only when `language` is currently null.

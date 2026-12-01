@@ -33,11 +33,23 @@ When a flow listed in the card still exists, `GET .../data-card` SHALL return it
 - **THEN** the response shows the name recorded at run time
 
 ### Requirement: Update document set data card descriptive fields
-`PATCH /api/v1/document-sets/{document_set_id}/data-card` SHALL update `purpose`, `summary`, `curator`, `language`, `collection_criteria`, and `propagate_source_acls`. A field that is omitted or null SHALL be left unchanged. On success the response SHALL be 200 with the complete updated `DataCardResponse`. An unknown `document_set_id` SHALL return 404.
+`PATCH /api/v1/document-sets/{document_set_id}/data-card` SHALL update `purpose`, `summary`, `curator`, `language`, `collection_criteria`, and `propagate_source_acls`. A field that is omitted SHALL be left unchanged. For `purpose`, `summary`, `curator`, `language`, and `collection_criteria`, a field that is present with the value null SHALL clear it. On success the response SHALL be 200 with the complete updated `DataCardResponse`. An unknown `document_set_id` SHALL return 404.
 
 #### Scenario: Purpose updated, rest unchanged
 - **WHEN** the endpoint is called with only `{"purpose": "Support knowledge base"}`
 - **THEN** the response is 200, `purpose` is updated, and every other field including `flows` is unchanged
+
+#### Scenario: Field cleared with null
+- **WHEN** the card holds a `purpose` and the endpoint is called with `{"purpose": null}`
+- **THEN** the response is 200, `purpose` is null, and every other field is unchanged
+
+#### Scenario: Omitted field not cleared
+- **WHEN** the card holds a `purpose` and the endpoint is called with `{"summary": "New summary"}`
+- **THEN** `purpose` is unchanged
+
+#### Scenario: Curator replaced as a whole
+- **WHEN** the endpoint is called with a `curator` holding only `id`
+- **THEN** the card's curator holds that `id` and a null `type`, and nothing of the earlier curator remains
 
 #### Scenario: Card created on first update
 - **WHEN** the endpoint is called for a document set that has no card
@@ -50,6 +62,29 @@ When a flow listed in the card still exists, `GET .../data-card` SHALL return it
 #### Scenario: Survives later runs
 - **WHEN** `purpose` is set through the endpoint and a later pipeline run records itself
 - **THEN** the card still holds the `purpose` that was set
+
+### Requirement: ACL propagation flag cannot be lowered over the API
+`PATCH .../data-card` SHALL accept `propagate_source_acls` as true, and as false only when the stored value is not true. A request that would lower a stored true to false, or set any stored non-null value to null, SHALL return 400 and change nothing. A request that sets the flag to the value it already has SHALL succeed.
+
+#### Scenario: Set to true
+- **WHEN** the stored value is null or false and the endpoint is called with `{"propagate_source_acls": true}`
+- **THEN** the response is 200 and the value is true
+
+#### Scenario: True cannot be lowered
+- **WHEN** the stored value is true and the endpoint is called with `{"propagate_source_acls": false}`
+- **THEN** the response is 400 and the stored value is still true
+
+#### Scenario: True cannot be cleared
+- **WHEN** the stored value is true and the endpoint is called with `{"propagate_source_acls": null}`
+- **THEN** the response is 400 and the stored value is still true
+
+#### Scenario: Unknown cannot be set by clearing
+- **WHEN** the stored value is false and the endpoint is called with `{"propagate_source_acls": null}`
+- **THEN** the response is 400 and the stored value is still false
+
+#### Scenario: Same value accepted
+- **WHEN** the stored value is true and the endpoint is called with `{"propagate_source_acls": true}`
+- **THEN** the response is 200
 
 ### Requirement: Data card flows are read-only over the API
 The update endpoint SHALL NOT accept the `flows` section or any other unknown field. A request body that contains one SHALL return 400 and change nothing.
