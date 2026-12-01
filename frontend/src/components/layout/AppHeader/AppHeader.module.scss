@@ -28,15 +28,13 @@
 // Carbon hides HeaderNavigation below the lg breakpoint (66rem) by default.
 // Override to always show it as a flex row. Scoped under .header so the
 // selectors outrank Carbon's .cds--header__nav rules.
-.header :global(.cds--header__nav),
-.header :global(.bx--header__nav) {
+.header :global(.cds--header__nav) {
   display: flex;
   align-items: center;
   overflow: visible;
 }
 
-.header :global(.cds--header__menu-bar),
-.header :global(.bx--header__menu-bar) {
+.header :global(.cds--header__menu-bar) {
   display: flex;
   flex-wrap: nowrap;
 }

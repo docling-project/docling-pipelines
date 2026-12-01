@@ -75,7 +75,7 @@
 // Wraps the empty state. min-height keeps the card tall enough to
 // show the NoDataEmptyState illustration when there is no real data.
 .emptyStateWrapper {
-  min-height: 23.875rem; // card height minus header
+  min-height: 23.875rem; // 26.875rem card height minus 3rem header
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -132,7 +132,7 @@
 }
 
 .itemName {
-  @include type-style('body-01'); // body-01 type style
+  @include type-style('body-01'); // body-01 type style: 0.875rem / 400 / 1.25rem line-height
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -142,7 +142,7 @@
 }
 
 .itemMeta {
-  @include type-style('body-01'); // body-01 type style
+  @include type-style('body-01'); // body-01 type style: 0.875rem / 400 / 1.25rem line-height
   flex-shrink: 0;
   color: $text-secondary;
   white-space: nowrap;

@@ -7,7 +7,8 @@
   inline-size: 30rem;
 }
 
-.body {
+// Compounded with .cds--modal-content so this rule out-ranks Carbon's padding.
+.modal .body:global(.cds--modal-content) {
   padding-bottom: $spacing-07;
 
   p {
@@ -18,15 +19,15 @@
 
 // ── Footer — 1-1 grid ─────────────────────────────────────────────────
 // Carbon ModalFooter is display:flex — override to grid.
-// Nested under .modal so the selectors outrank Carbon's .cds--modal-footer / .cds--btn-set rules.
-.modal .footer {
+// Compounded with .cds--modal-footer so the selectors outrank Carbon's footer / .cds--btn-set rules.
+.modal .footer:global(.cds--modal-footer) {
   display: grid;
   grid-template-columns: 1fr 1fr;
   padding: 0; // remove default footer padding so buttons fill the grid
   border-top: 1px solid $border-subtle-01;
 
   > :global(.cds--btn) {
-    min-height: 4rem;
+    min-height: $spacing-10; // Carbon large button height
     max-inline-size: unset; // remove Carbon's button width cap
   }
 }

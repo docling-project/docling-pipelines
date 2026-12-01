@@ -12,8 +12,8 @@
 }
 
 // Strip ModalBody default padding — zones manage their own spacing.
-// Nested under .modal so the selector outranks Carbon's .cds--modal-content padding.
-.modal .modalBody {
+// Compounded with .cds--modal-content so this rule out-ranks Carbon's padding.
+.modal .modalBody:global(.cds--modal-content) {
   padding-inline: 0;
   padding-top: 0;
 }
@@ -42,8 +42,8 @@
 
 // ── Footer — 2-1-1 grid ────────────────────────────────────────────────
 // Carbon ModalFooter is display:flex — override to grid.
-// Nested under .modal so the selectors outrank Carbon's .cds--modal-footer / .cds--btn-set rules.
-.modal .footer {
+// Compounded with .cds--modal-footer so the selectors outrank Carbon's footer / .cds--btn-set rules.
+.modal .footer:global(.cds--modal-footer) {
   display: grid; // Carbon ModalFooter uses display:flex — override to grid for 2-1-1 layout
   grid-template-columns: 2fr 1fr 1fr;
   padding: 0; // remove default footer padding so buttons fill the grid
@@ -52,13 +52,13 @@
   > :global(.cds--btn) {
     min-height: $spacing-10; // Carbon large button height
     max-inline-size: unset; // remove Carbon's button width cap so buttons fill their column
-  }
-}
 
-// Cancel — ghost, left cell (2fr)
-.modal .footerCancel {
-  justify-content: flex-start;
-  padding-left: $spacing-05; // matches modal header left padding
+    // Cancel — ghost, left cell (2fr)
+    &.footerCancel {
+      justify-content: flex-start;
+      padding-left: $spacing-05; // matches modal header left padding
+    }
+  }
 }
 
 // Back — secondary, middle cell (1fr)

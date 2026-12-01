@@ -199,8 +199,9 @@
   }
 }
 
-/* Remove extra padding from the ghost View button next to the count */
-.clickableDocCount button.viewDocsButton {
+/* Remove extra padding from the ghost View button next to the count.
+   Compounded with Carbon's icon-only small-button classes so it out-ranks them. */
+.clickableDocCount button.viewDocsButton:global(.cds--btn.cds--btn--icon-only) {
   min-block-size: auto;
   padding: 0;
 }

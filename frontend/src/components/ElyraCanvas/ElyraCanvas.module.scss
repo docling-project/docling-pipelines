@@ -102,20 +102,20 @@
     }
 
     // ── Theme alignment: g10 light theme ─────────────────────────────────
-    // In g10: $background is gray, $layer-01 is white.
+    // In g10: $background is light gray, $layer-01 is white.
     // Elyra's own CSS already sets:
-    //   .d3-svg-canvas-div          → var(--cds-background)  gray
-    //   .palette-flyout-div         → var(--cds-layer-01)   white
-    //   .left/right-flyout-panel    → var(--cds-layer-01)   white
+    //   .d3-svg-canvas-div          → var(--cds-background)  light gray
+    //   .palette-flyout-div         → var(--cds-layer-01)    white
+    //   .left/right-flyout-panel    → var(--cds-layer-01)    white
     // No canvas/panel overrides needed — Elyra's defaults are correct for g10.
     //
     // Only the card nodes need an explicit white background so they stand out
-    // clearly against the gray canvas.
-    // The :hover/:focus variants keep the same background (Carbon Charts'
-    // --button variant otherwise switches it on hover/focus).
+    // clearly against the light gray canvas.
+    // Compounded with .cds--cc--card-node (0,4,0) so :hover/:focus strictly
+    // outranks Carbon Charts' --button hover/focus rule without import-order reliance.
     .cds--cc--card-node,
-    .cds--cc--card-node--button:hover,
-    .cds--cc--card-node--button:focus {
+    .cds--cc--card-node.cds--cc--card-node--button:hover,
+    .cds--cc--card-node.cds--cc--card-node--button:focus {
       background-color: $layer-01;
     }
 

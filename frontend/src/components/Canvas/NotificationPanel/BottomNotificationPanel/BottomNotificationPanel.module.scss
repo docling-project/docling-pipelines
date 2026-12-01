@@ -215,9 +215,9 @@
 // Rendered as a <tr> immediately after the data row inside the same <tbody>
 // via SharedDataTable's renderRowExtras prop.
 
-// Selector specificity (4 classes + 3 types) outranks the generic td, zebra
-// and hover rules in .tableContainer above, so no override flag is needed.
-.tableContainer :global(.cds--data-table) tbody tr.expandedRow td.expandedCell {
+// Specificity (0,4,0) outranks the generic td, zebra, and hover rules (0,3,3)
+// in .tableContainer above without coupling to tbody/tr/td element tags.
+.tableContainer :global(.cds--data-table) .expandedRow .expandedCell {
   background-color: $layer-accent-01;
   border-bottom: 1px solid $border-subtle-01;
   padding: $spacing-04 $spacing-05;

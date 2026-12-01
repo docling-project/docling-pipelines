@@ -11,7 +11,8 @@
   flex-shrink: 0;
 
   // 2-tile layout: override clabs AnimatedHeader default tile width (33%/25%) to 50% per tile.
-  // Nested under the wrapper module class, so this selector out-ranks the library's tile rules.
+  // The library sets tile width only via class selectors inside media queries (specificity 0,2,0), with no
+  // inline styles. Nesting under the wrapper module class gives 0,3,0, so this wins without an override flag.
   :global(.clabs--animated-header__tiles-container)
     > :global(.clabs--animated-header__tile) {
     inline-size: calc(50% - $spacing-05);
