@@ -3,6 +3,8 @@
 
 """Unit tests for the Role enum, role parsing and the roles JWT claim."""
 
+import operator
+
 import pytest
 
 from docpipe.api.auth.jwt_handler import JWTClaims, JWTConfig, create_access_token, verify_token
@@ -34,9 +36,11 @@ class TestRoleOrdering:
         assert not Role.EDITOR < Role.EDITOR
         assert not Role.EDITOR > Role.EDITOR
 
-    def test_comparison_with_non_role_is_unsupported(self):
+    @pytest.mark.parametrize("compare", [operator.lt, operator.le, operator.gt, operator.ge])
+    def test_comparison_with_non_role_is_unsupported(self, compare):
+        """Every ordering operator between a Role and a non-string non-Role raises TypeError."""
         with pytest.raises(TypeError):
-            _ = Role.VIEWER < 1  # type: ignore[operator]
+            compare(Role.VIEWER, 1)
 
     def test_sorted_orders_by_rank(self):
         assert sorted([Role.ADMIN, Role.VIEWER, Role.EDITOR]) == [Role.VIEWER, Role.EDITOR, Role.ADMIN]
