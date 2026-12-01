@@ -37,25 +37,76 @@ _SENSITIVE_KEYWORDS: Final[tuple[str, ...]] = (
 
 # "&" can also appear HTML-escaped ("&amp;") or JSON-escaped ("\u0026", used by Go and some Microsoft services)
 _PARAM_SEPARATOR: Final[re.Pattern[str]] = re.compile(r"(&amp;|\\u0026|&)", re.IGNORECASE)
-# Parentheses are valid URL characters (e.g. "/report(final).pdf?tempauth=SECRET"): a balanced "(...)" group or a
-# lone "(" is part of the URL, while an unbalanced ")" is treated as the closing character of the surrounding text
-_URL_CHAR: Final[str] = r"(?:[^\s'\"<>()\[\]{}\\]|\([^\s'\"<>()\[\]{}\\]*\)|\(|\\u0026)"
-_URL_IN_TEXT_PATTERN: Final[re.Pattern[str]] = re.compile(rf"https?://{_URL_CHAR}+", re.IGNORECASE)
+# Where a URL starts inside free text. The end of the URL is found by _url_end(), not by a regex, because
+# parentheses are valid URL characters ("/report(final(v2)).pdf?tempauth=SECRET") and can nest to any depth.
+_URL_START_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?=https?://)", re.IGNORECASE)
 _NESTED_URL_MARKER: Final[re.Pattern[str]] = re.compile(r"https?://", re.IGNORECASE)
 # URLs nested in parameter values are followed this many levels; anything deeper is redacted as a whole
 _MAX_NESTING_DEPTH: Final[int] = 5
 # Microsoft Graph "/shares/u!<token>" carries the whole original URL, credentials included, as reversible base64url
 _ENCODED_SHARE_SEGMENT: Final[re.Pattern[str]] = re.compile(r"(/shares/)u![^/?#]*", re.IGNORECASE)
 # urllib3 and requests report connection failures as "with url: /path?query" without a scheme or host
-_REQUEST_PATH_IN_TEXT_PATTERN: Final[re.Pattern[str]] = re.compile(rf"(with url: )({_URL_CHAR}+)")
+_REQUEST_PATH_IN_TEXT_PATTERN: Final[re.Pattern[str]] = re.compile(r"with url: ")
 # urllib3 DEBUG records carry the request target without a host: '"GET /path?query HTTP/1.1" 200', "Retry: /path?query"
 # and "Redirecting /path?query -> /other?query"
-_REQUEST_TARGET_PATTERN: Final[re.Pattern[str]] = re.compile(rf"(\"[A-Z]+ |Retry: |Redirecting |-> )(/{_URL_CHAR}*)")
+_REQUEST_TARGET_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?:\"[A-Z]+ |Retry: |Redirecting |-> )(?=/)")
 # urllib3 retry records: "Incremented Retry for (url='/path?query'): ..." and
 # "Retrying (...) after connection broken by '...': /path?query"
 _RETRY_TARGET_PATTERN: Final[re.Pattern[str]] = re.compile(
-    rf"((?:Incremented Retry for \(url=')|(?:after connection broken by '.*?': ))(/{_URL_CHAR}*)"
+    r"(?:Incremented Retry for \(url='|after connection broken by '.*?': )(?=/)"
 )
+# Characters that end a URL in free text (whitespace does too). "(" and ")" are handled by _url_end().
+_URL_TERMINATORS: Final[frozenset[str]] = frozenset("'\"<>[]{}\\")
+# "&" can also be JSON-escaped as "\u0026"; the backslash would otherwise end the URL
+_JSON_ESCAPED_AMPERSAND: Final[str] = "\\u0026"
+
+
+def _url_end(*, text: str, start: int) -> int:
+    """
+    Return the index just past the URL that begins at ``start`` in free text.
+
+    Parentheses are valid URL characters, so a ``(`` opens a group that may nest to any depth and the matching ``)``
+    belongs to the URL. An unmatched ``)`` closes the text around the URL, as in ``(see https://host/f?a=1)``.
+    A ``(`` that is never closed keeps the rest of the URL inside the span, so a credential that follows it is still
+    redacted (fail closed). The scan is linear in the length of the text.
+    """
+    depth = 0
+    index = start
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == "\\" and text[index : index + len(_JSON_ESCAPED_AMPERSAND)].lower() == _JSON_ESCAPED_AMPERSAND:
+            index += len(_JSON_ESCAPED_AMPERSAND)
+            continue
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            if depth == 0:
+                break
+            depth -= 1
+        elif char.isspace() or char in _URL_TERMINATORS:
+            break
+        index += 1
+    return index
+
+
+def _sanitize_spans(*, text: str, prefix: re.Pattern[str], redact_value: str, depth: int) -> str:
+    """Sanitize the URL that follows every match of ``prefix`` in ``text``; the prefix itself is kept."""
+    parts: list[str] = []
+    position = 0
+    while (match := prefix.search(text, position)) is not None:
+        url_start = match.end()
+        url_end = _url_end(text=text, start=url_start)
+        parts.append(text[position:url_start])
+        if url_end > url_start:
+            parts.append(_sanitize_url(url=text[url_start:url_end], redact_value=redact_value, depth=depth))
+        position = max(url_end, url_start)
+        if position == match.start():
+            # A zero-width match that produced no URL: step forward so that the search cannot loop forever
+            parts.append(text[position : position + 1])
+            position += 1
+    parts.append(text[position:])
+    return "".join(parts)
 
 
 def is_sensitive_param_name(*, name: str) -> bool:
@@ -121,14 +172,13 @@ def _sanitize_url(*, url: str, redact_value: str, depth: int) -> str:
 
 def _sanitize_text(*, text: str, redact_value: str, depth: int) -> str:
     """Implementation of :func:`sanitize_urls_in_text`; ``depth`` counts URLs nested inside parameter values."""
-    text = _URL_IN_TEXT_PATTERN.sub(
-        lambda match: _sanitize_url(url=match.group(0), redact_value=redact_value, depth=depth), text
-    )
-    for pattern in (_REQUEST_PATH_IN_TEXT_PATTERN, _REQUEST_TARGET_PATTERN, _RETRY_TARGET_PATTERN):
-        text = pattern.sub(
-            lambda match: match.group(1) + _sanitize_url(url=match.group(2), redact_value=redact_value, depth=depth),
-            text,
-        )
+    for prefix in (
+        _URL_START_PATTERN,
+        _REQUEST_PATH_IN_TEXT_PATTERN,
+        _REQUEST_TARGET_PATTERN,
+        _RETRY_TARGET_PATTERN,
+    ):
+        text = _sanitize_spans(text=text, prefix=prefix, redact_value=redact_value, depth=depth)
     return text
 
 
@@ -164,11 +214,12 @@ def split_text_and_urls(*, text: str) -> list[tuple[str, bool]]:
     """
     segments: list[tuple[str, bool]] = []
     position = 0
-    for match in _URL_IN_TEXT_PATTERN.finditer(text):
+    while (match := _URL_START_PATTERN.search(text, position)) is not None:
+        url_end = _url_end(text=text, start=match.start())
         if match.start() > position:
             segments.append((text[position : match.start()], False))
-        segments.append((match.group(0), True))
-        position = match.end()
+        segments.append((text[match.start() : url_end], True))
+        position = url_end
     if position < len(text):
         segments.append((text[position:], False))
     return segments

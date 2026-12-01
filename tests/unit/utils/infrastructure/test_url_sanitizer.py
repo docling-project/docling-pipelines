@@ -246,6 +246,61 @@ class TestSanitizeUrlsInText:
 
         assert result == "(see https://example.com/f?tempauth=***REDACTED***)"
 
+    @pytest.mark.parametrize(
+        "path",
+        ["/report(final(v2)).pdf", "/a(b(c(d(e)))).pdf", "/x(a)(b(c)).pdf"],
+    )
+    def test_nested_parentheses_in_url_path_do_not_hide_the_credential(self, path):
+        """Parentheses nest to any depth, so the credential-bearing query is still reached."""
+        result = sanitize_urls_in_text(f"failed: https://example.com{path}?tempauth=SECRET&a=1 (retrying)")
+
+        assert "SECRET" not in result
+        assert result == f"failed: https://example.com{path}?tempauth=***REDACTED***&a=1 (retrying)"
+
+    def test_nested_parentheses_followed_by_closing_parenthesis(self):
+        """A closing parenthesis that has no opening one inside the URL stays outside it."""
+        result = sanitize_urls_in_text("(see https://example.com/a(b(c)).pdf?tempauth=SECRET)")
+
+        assert result == "(see https://example.com/a(b(c)).pdf?tempauth=***REDACTED***)"
+
+    def test_unclosed_parenthesis_in_url_fails_closed(self):
+        """An opening parenthesis that is never closed must not let the credential escape."""
+        result = sanitize_urls_in_text("https://example.com/a(b?tempauth=SECRET and more")
+
+        assert "SECRET" not in result
+        assert result == "https://example.com/a(b?tempauth=***REDACTED*** and more"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            '"GET /report(final(v2)).pdf?tempauth=SECRET HTTP/1.1" 200 1024',
+            "Retry: /report(final(v2)).pdf?tempauth=SECRET",
+            "Incremented Retry for (url='/report(final(v2)).pdf?tempauth=SECRET'): Retry(total=2)",
+            (
+                "HTTPSConnectionPool(host='h', port=443): Max retries exceeded with url: "
+                "/report(final(v2)).pdf?tempauth=SECRET (Caused by X)"
+            ),
+        ],
+    )
+    def test_nested_parentheses_in_request_targets_do_not_hide_the_credential(self, text):
+        """Host-less request targets from urllib3 and requests get the same nested-parenthesis handling."""
+        result = sanitize_urls_in_text(text)
+
+        assert "SECRET" not in result
+        assert "tempauth=***REDACTED***" in result
+
+    def test_split_text_and_urls_keeps_nested_parentheses_in_the_url(self):
+        """The URL segment includes balanced nested parentheses and excludes the enclosing one."""
+        segments = split_text_and_urls(text="a https://example.com/x(y(z))?t=1) b")
+
+        assert segments == [("a ", False), ("https://example.com/x(y(z))?t=1", True), (") b", False)]
+
+    def test_very_long_unbalanced_input_is_processed_quickly_and_safely(self):
+        """Adversarial input with many opening parentheses is handled in linear time and still redacted."""
+        text = "https://example.com/" + "(" * 50_000 + "?tempauth=SECRET"
+
+        assert "SECRET" not in sanitize_urls_in_text(text)
+
     def test_text_without_urls_is_unchanged(self):
         """Text that holds no URL is returned unchanged."""
         assert sanitize_urls_in_text("Connection error") == "Connection error"
