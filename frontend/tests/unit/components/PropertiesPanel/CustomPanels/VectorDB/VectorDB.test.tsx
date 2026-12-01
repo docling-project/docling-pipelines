@@ -12,7 +12,7 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   })),
   getPropertyValue: vi.fn(() => undefined),
   updatePropertyValue: vi.fn(),
-    setSaveButtonDisable: vi.fn(),
+  setSaveButtonDisable: vi.fn(),
   getPipelineFlow: vi.fn(() => ({ pipelines: [{ nodes: [] }] })),
   ...overrides,
 });

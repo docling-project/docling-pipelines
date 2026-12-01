@@ -9,10 +9,11 @@
 import React from 'react';
 import { InlineNotification } from '@carbon/react';
 import { useIntl } from 'react-intl';
+import type { ElyraController } from '@/types';
 import { messages } from './Ededup.messages';
 
 interface EdedupPanelBodyProps {
-  controller: unknown;
+  controller: ElyraController;
 }
 
 // controller is required by the OPERATOR_PANEL_MAP signature but unused here

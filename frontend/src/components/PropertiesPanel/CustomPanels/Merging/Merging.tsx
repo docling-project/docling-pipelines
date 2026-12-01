@@ -29,7 +29,7 @@ import {
 } from '@carbon/react';
 import { WarningAlt } from '@carbon/icons-react';
 import { Tearsheet } from '@carbon/ibm-products';
-import type { ElyraController } from '@/types';
+import type { ElyraAppData, ElyraController } from '@/types';
 import { enrichFlowFeatures } from '@/services/api';
 import { messages } from './Merging.messages';
 import styles from './Merging.module.scss';
@@ -367,11 +367,7 @@ interface MergingPanelBodyProps {
 
 export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
-  type PipelineNode = { id?: string; parameters?: Record<string, unknown> };
-  const appData = controller.getAppData() as {
-    nodeId?: string;
-    pipelineFlow?: { pipelines?: Array<{ nodes?: PipelineNode[] }> };
-  };
+  const appData = controller.getAppData() as ElyraAppData;
 
   const nodeId      = appData.nodeId ?? '';
   const {pipelineFlow} = appData;

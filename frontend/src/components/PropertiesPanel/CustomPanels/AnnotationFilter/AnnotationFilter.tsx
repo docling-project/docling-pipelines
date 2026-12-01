@@ -125,16 +125,13 @@ export function AnnotationFilterPanelBody({
   });
 
   const currentNodeId: string = appData.nodeId ?? '';
-  const nodeFeatureMap = appData.nodeFeatureMap ?? {};
+  const rawInputFeatures = appData.nodeFeatureMap?.[currentNodeId]?.input_features;
 
   /** Input features flowing into this node from upstream operators.
-   *  Memoized so the object reference is stable between renders — avoids
-   *  downstream useMemo/useCallback hooks re-running on every paint. */
+   *  Memoized so the fallback `{}` reference is stable between renders. */
   const inputFeatures: Record<string, FeatureAttributes> = useMemo(
-    () => nodeFeatureMap[currentNodeId]?.input_features ?? {},
-    // nodeFeatureMap is re-created each render; use its JSON as a stable key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- nodeFeatureMap identity changes each render; JSON comparison avoids spurious re-runs
-    [JSON.stringify(nodeFeatureMap[currentNodeId]?.input_features)]
+    () => rawInputFeatures ?? {},
+    [rawInputFeatures]
   );
 
   // ── Read operator attribute metadata ─────────────────────────────────
@@ -146,13 +143,14 @@ export function AnnotationFilterPanelBody({
   const elyraCriteriaJson =
     (controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_JSON }) as CriteriaJson | null | undefined) ?? null;
 
-  /** Memoized so the array reference is stable — avoids useMemo/useCallback
-   *  hooks re-running when getPropertyValue returns a new array identity. */
-  const elyraCriteriaList: string[] = useMemo(
-    () => (controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }) as string[] | null | undefined) ?? [],
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- serialize to compare value not identity
-    [JSON.stringify(controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }))]
-  );
+  const rawCriteriaList = controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }) as
+    | string[]
+    | null
+    | undefined;
+  const advancedCriteriaExpression: string | null =
+    Array.isArray(rawCriteriaList) && rawCriteriaList.length > 0 && typeof rawCriteriaList[0] === 'string'
+      ? rawCriteriaList[0]
+      : null;
 
   /** Feature name strings — used for the available features table. */
   const featureNames = Object.keys(inputFeatures);
@@ -167,10 +165,10 @@ export function AnnotationFilterPanelBody({
    * 3. Otherwise → empty array (no criteria saved yet).
    */
   const criteriaRows = useMemo((): CriteriaDisplayRow[] => {
-    if (elyraCriteriaList.length > 0 && typeof elyraCriteriaList[0] === 'string') {
+    if (advancedCriteriaExpression !== null) {
       return [{
         id: ADVANCED_EXPRESSION_ROW_ID,
-        condition: elyraCriteriaList[0],
+        condition: advancedCriteriaExpression,
         isAdvanced: true,
       }];
     }
@@ -191,7 +189,7 @@ export function AnnotationFilterPanelBody({
         isAdvanced: false,
       };
     });
-  }, [elyraCriteriaJson, elyraCriteriaList, inputFeatures]);
+  }, [elyraCriteriaJson, advancedCriteriaExpression, inputFeatures]);
 
   // ── Initial state for the builder tearsheet ──────────────────────────
   /**
@@ -199,7 +197,7 @@ export function AnnotationFilterPanelBody({
    * Returns an empty array when Advanced mode is active.
    */
   const initialConditions = useMemo((): Condition[] => {
-    if (elyraCriteriaList.length > 0 && typeof elyraCriteriaList[0] === 'string') {
+    if (advancedCriteriaExpression !== null) {
       return [];
     }
     // Convert epoch → human-readable for datetime fields before pre-populating builder
@@ -210,18 +208,13 @@ export function AnnotationFilterPanelBody({
       }
       return c;
     });
-  }, [elyraCriteriaJson, elyraCriteriaList, inputFeatures]);
+  }, [elyraCriteriaJson, advancedCriteriaExpression, inputFeatures]);
 
   /**
    * Advanced-mode expression to pre-populate when the builder opens.
    * Returns an empty string when Simple mode is active.
    */
-  const initialAdvancedExpression = useMemo((): string => {
-    if (elyraCriteriaList.length > 0 && typeof elyraCriteriaList[0] === 'string') {
-      return elyraCriteriaList[0];
-    }
-    return '';
-  }, [elyraCriteriaList]);
+  const initialAdvancedExpression: string = advancedCriteriaExpression ?? '';
 
   // ── Handlers ─────────────────────────────────────────────────────────
 

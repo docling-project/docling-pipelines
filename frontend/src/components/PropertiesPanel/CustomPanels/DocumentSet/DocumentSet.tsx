@@ -148,8 +148,8 @@ export function DocumentSetPanelBody({
           storedValue={metadataStored}
           placeholder='{"department": "finance", "year": 2024}'
           onChange={(value) => {
-          controller.updatePropertyValue({ name: ATTR.METADATA }, value);
-        }}
+            controller.updatePropertyValue({ name: ATTR.METADATA }, value);
+          }}
         />
       </div>
 

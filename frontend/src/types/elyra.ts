@@ -9,6 +9,43 @@
  * Typed as `unknown` returns where Elyra's runtime shape varies by parameter.
  */
 
+import type { NodeFeatureEntry, OperatorMetadata } from './operator';
+
+/** Minimal shape of a pipeline-flow node read from the controller's `appData`. */
+export interface ElyraPipelineFlowNode {
+  id: string;
+  op?: string;
+  parameters?: Record<string, unknown>;
+  app_data?: {
+    ui_data?: {
+      label?: string;
+    };
+  };
+  [key: string]: unknown;
+}
+
+/** Minimal shape of the pipeline flow object stored in the controller's `appData`. */
+export interface ElyraPipelineFlow {
+  pipelines?: Array<{
+    nodes?: ElyraPipelineFlowNode[];
+  }>;
+  [key: string]: unknown;
+}
+
+/**
+ * Shared shape of the `appData` object returned by `ElyraController.getAppData()`.
+ * All fields are optional because not every panel or test provides the full context.
+ */
+export interface ElyraAppData {
+  nodeId?: string;
+  operatorMetadata?: Record<string, OperatorMetadata>;
+  pipelineFlow?: ElyraPipelineFlow;
+  nodeFeatureMap?: Record<string, NodeFeatureEntry>;
+  featuresLoading?: boolean;
+  readOnly?: boolean;
+  [key: string]: unknown;
+}
+
 /**
  * Minimal interface for the Elyra CommonProperties controller.
  *

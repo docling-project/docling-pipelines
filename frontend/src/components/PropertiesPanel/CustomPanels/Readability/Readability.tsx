@@ -36,12 +36,11 @@ export function ReadabilityPanelBody({ controller }: ReadabilityPanelBodyProps):
   const intl = useIntl();
   // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
   const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
-  // Memoized so the object reference is stable — avoids downstream useMemo re-running
-  // on every render when getAppData() returns a new operatorMetadata identity.
+  // Memoized so the fallback `{}` reference is stable across renders.
+  const attrs = operatorMetadata[NodeOperator.READABILITY]?.attributes;
   const nodeAttributes: Record<string, OperatorFeature> = useMemo(
-    () => operatorMetadata[NodeOperator.READABILITY]?.attributes ?? {},
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- serialize to compare value not identity
-    [JSON.stringify(operatorMetadata[NodeOperator.READABILITY]?.attributes)]
+    () => attrs ?? {},
+    [attrs]
   );
 
   // ── Resolve valid score options: prefer live metadata, fall back to static list ──

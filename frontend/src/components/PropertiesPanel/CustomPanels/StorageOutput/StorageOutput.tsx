@@ -6,7 +6,7 @@
  * provider are never persisted.
  */
 
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Accordion,
@@ -98,24 +98,16 @@ export function StorageOutputPanelBody({
   const modeItems: WriteMode[] = (nodeAttributes[ATTR.MODE] as Record<string, unknown> | undefined)
     ?.valid_values as WriteMode[] ?? ['processed_content', 'refetch_original', 'comprehensive_export'];
 
-  // Memoized so object references are stable — avoids useCallback deps changing every render
-  // when getPropertyValue() returns a new object identity each time.
-  const destinationConfig = useMemo(
-    () => (controller?.getPropertyValue?.({ name: ATTR.DESTINATION_CONFIG }) as Record<string, unknown> | undefined) ?? {},
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- serialize to compare value not identity
-    [JSON.stringify(controller?.getPropertyValue?.({ name: ATTR.DESTINATION_CONFIG }))]
-  );
+  const destinationConfig: Record<string, unknown> =
+    (controller?.getPropertyValue?.({ name: ATTR.DESTINATION_CONFIG }) as Record<string, unknown> | undefined) ?? {};
 
   const provider = (destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER] as string | undefined) ?? '';
 
   const providerItems: string[] = (destAttrs[DESTINATION_CONFIG_KEY.PROVIDER] as Record<string, unknown> | undefined)
     ?.valid_values as string[] ?? [];
 
-  const providerConfig = useMemo(
-    () => (destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER_CONFIG] as Record<string, unknown> | undefined) ?? {},
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- serialize to compare value not identity
-    [JSON.stringify(destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER_CONFIG])]
-  );
+  const providerConfig: Record<string, unknown> =
+    (destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER_CONFIG] as Record<string, unknown> | undefined) ?? {};
   const credentialsRaw = destinationConfig[DESTINATION_CONFIG_KEY.CREDENTIALS];
   const credentialsStored = (credentialsRaw !== undefined && credentialsRaw !== null)
     ? (typeof credentialsRaw === 'string' ? credentialsRaw : toJsonString(credentialsRaw))
@@ -123,11 +115,8 @@ export function StorageOutputPanelBody({
 
   // ── Read saved output_format values ──────────────────────────────────────
 
-  const outputFormat = useMemo(
-    () => (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_FORMAT }) as Record<string, unknown> | undefined) ?? {},
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- serialize to compare value not identity
-    [JSON.stringify(controller?.getPropertyValue?.({ name: ATTR.OUTPUT_FORMAT }))]
-  );
+  const outputFormat: Record<string, unknown> =
+    (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_FORMAT }) as Record<string, unknown> | undefined) ?? {};
 
   const contentFormat = (outputFormat[OUTPUT_FORMAT_KEY.CONTENT_FORMAT] as ContentFormat | undefined)
     ?? (outputFormatAttrs[OUTPUT_FORMAT_KEY.CONTENT_FORMAT]?.default as ContentFormat | undefined)
@@ -142,11 +131,8 @@ export function StorageOutputPanelBody({
 
   // ── Read saved output_structure values ────────────────────────────────────
 
-  const outputStructure = useMemo(
-    () => (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_STRUCTURE }) as Record<string, unknown> | undefined) ?? {},
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- serialize to compare value not identity
-    [JSON.stringify(controller?.getPropertyValue?.({ name: ATTR.OUTPUT_STRUCTURE }))]
-  );
+  const outputStructure: Record<string, unknown> =
+    (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_STRUCTURE }) as Record<string, unknown> | undefined) ?? {};
 
   const structureType = (outputStructure[OUTPUT_STRUCTURE_KEY.TYPE] as OutputStructureType | undefined)
     ?? (outputStructureAttrs[OUTPUT_STRUCTURE_KEY.TYPE]?.default as OutputStructureType | undefined)
@@ -241,30 +227,41 @@ export function StorageOutputPanelBody({
 
   // ── Update helpers ────────────────────────────────────────────────────────
 
+  // Stable refs so update callbacks do not re-create on every render when
+  // getPropertyValue() returns a new object identity or `?? {}` fallback.
+  const destinationConfigRef = useRef(destinationConfig);
+  destinationConfigRef.current = destinationConfig;
+  const providerConfigRef = useRef(providerConfig);
+  providerConfigRef.current = providerConfig;
+  const outputFormatRef = useRef(outputFormat);
+  outputFormatRef.current = outputFormat;
+  const outputStructureRef = useRef(outputStructure);
+  outputStructureRef.current = outputStructure;
+
   /** Merge a single key into provider_config and persist destination_config. */
   const updateProviderConfig = useCallback((key: string, value: unknown): void => {
     controller.updatePropertyValue(
       { name: ATTR.DESTINATION_CONFIG },
       {
-        ...destinationConfig,
-        [DESTINATION_CONFIG_KEY.PROVIDER_CONFIG]: { ...providerConfig, [key]: value },
+        ...destinationConfigRef.current,
+        [DESTINATION_CONFIG_KEY.PROVIDER_CONFIG]: { ...providerConfigRef.current, [key]: value },
       }
     );
-  }, [controller, destinationConfig, providerConfig]);
+  }, [controller]);
 
   const updateOutputFormat = useCallback((key: string, value: unknown): void => {
     controller.updatePropertyValue(
       { name: ATTR.OUTPUT_FORMAT },
-      { ...outputFormat, [key]: value }
+      { ...outputFormatRef.current, [key]: value }
     );
-  }, [controller, outputFormat]);
+  }, [controller]);
 
   const updateOutputStructure = useCallback((key: string, value: unknown): void => {
     controller.updatePropertyValue(
       { name: ATTR.OUTPUT_STRUCTURE },
-      { ...outputStructure, [key]: value }
+      { ...outputStructureRef.current, [key]: value }
     );
-  }, [controller, outputStructure]);
+  }, [controller]);
 
   return (
     <div className={common.commonPropertiesPanelBody}>

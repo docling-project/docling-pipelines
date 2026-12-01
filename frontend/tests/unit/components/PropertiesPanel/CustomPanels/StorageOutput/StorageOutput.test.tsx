@@ -9,7 +9,7 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({ operatorMetadata: {} })),
   getPropertyValue: vi.fn((_p: { name: string }) => undefined),
   updatePropertyValue: vi.fn(),
-    setSaveButtonDisable: vi.fn(),
+  setSaveButtonDisable: vi.fn(),
   ...overrides,
 });
 

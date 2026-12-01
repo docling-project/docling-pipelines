@@ -55,7 +55,7 @@ import { StorageOutputPanelBody } from './CustomPanels/StorageOutput/StorageOutp
 import { InputFeaturesTab } from './FeatureTabs/InputFeaturesTab';
 import { OutputFeaturesTab } from './FeatureTabs/OutputFeaturesTab';
 import type { NodeFeatureMap } from '@/utils/fetchNodeFeatures';
-import type { ElyraController, FeatureAttributes } from '@/types';
+import type { ElyraAppData, ElyraController, FeatureAttributes } from '@/types';
 import styles from './CommonPropertiesPanel.module.scss';
 import { PROPERTIES_PANEL_CONSTANTS } from '@/constants/propertiesPanelConstants';
 import { hasAnyRequiredParamMissing } from '@/utils/requiredParamValidation';
@@ -110,15 +110,7 @@ export function CommonPropertiesPanel({
   const [selectedTab, setSelectedTab] = useState(0);
 
   // Resolve node info from Elyra controller app data
-  // Cast once to a known shape — ElyraController.getAppData() returns Record<string, unknown>
-  const appData = (controller?.getAppData() ?? {}) as {
-    nodeId?: string;
-    pipelineFlow?: { pipelines?: Array<{ nodes?: Array<{ id: string; op?: string; app_data?: { ui_data?: { label?: string } } }> }> };
-    nodeFeatureMap?: NodeFeatureMap;
-    featuresLoading?: boolean;
-    readOnly?: boolean;
-    operatorMetadata?: Record<string, OperatorMetadata>;
-  };
+  const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
   const currentNodeId: string = appData.nodeId ?? '';
   const nodes = appData.pipelineFlow?.pipelines?.[0]?.nodes ?? [];
   const selectedNode = nodes.find((n) => n.id === currentNodeId);

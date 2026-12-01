@@ -4,9 +4,9 @@
  * Renders the configuration UI for the `ingest_source` operator node.
  *
  * **Data flow**:
- * - `controller?.getAppData?.().operatorMetadata` — backend attribute metadata (descriptions, defaults)
- * - `controller?.getPropertyValue?.({ name })` — reads saved node parameter
- * - `controller?.updatePropertyValue?.({ name }, value)` — writes node parameter on change
+ * - `controller.getAppData().operatorMetadata` — backend attribute metadata (descriptions, defaults)
+ * - `controller.getPropertyValue({ name })` — reads saved node parameter
+ * - `controller.updatePropertyValue({ name }, value)` — writes node parameter on change
  */
 
 import React, { useMemo, useState } from 'react';
@@ -81,7 +81,7 @@ export function IngestSourcePanelBody({
   const intl = useIntl();
 
   // ── Read operator attribute metadata ──
-  const operatorMetadata = (controller?.getAppData?.().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller?.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.INGEST_SOURCE]?.attributes ?? {};
 
   // ── Provider dropdown: items come from operator metadata ──
@@ -94,17 +94,17 @@ export function IngestSourcePanelBody({
 
   // ── Read current saved values, falling back to backend defaults ──────────
 
-  const provider = (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as string | undefined)
+  const provider = (controller?.getPropertyValue({ name: ATTR.PROVIDER }) as string | undefined)
     ?? (nodeAttributes[ATTR.PROVIDER]?.default as string | undefined)
     ?? '';
 
-  const providerConfigRaw = controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG });
+  const providerConfigRaw = controller?.getPropertyValue({ name: ATTR.PROVIDER_CONFIG });
 
-  const maxFiles = (controller?.getPropertyValue?.({ name: ATTR.MAX_FILES }) as number | undefined)
+  const maxFiles = (controller?.getPropertyValue({ name: ATTR.MAX_FILES }) as number | undefined)
     ?? (nodeAttributes[ATTR.MAX_FILES]?.default as number | undefined)
     ?? 100;
 
-  const includeFilterRaw = controller?.getPropertyValue?.({ name: ATTR.INCLUDE_FILTER })
+  const includeFilterRaw = controller?.getPropertyValue({ name: ATTR.INCLUDE_FILTER })
     ?? nodeAttributes[ATTR.INCLUDE_FILTER]?.default;
   const selectedIncludeFilter = useMemo(
     () => normalizeFilterExtensions(includeFilterRaw),
@@ -112,7 +112,7 @@ export function IngestSourcePanelBody({
     [JSON.stringify(includeFilterRaw)]
   );
 
-  const excludeFilterRaw = controller?.getPropertyValue?.({ name: ATTR.EXCLUDE_FILTER })
+  const excludeFilterRaw = controller?.getPropertyValue({ name: ATTR.EXCLUDE_FILTER })
     ?? nodeAttributes[ATTR.EXCLUDE_FILTER]?.default;
   const selectedExcludeFilter = useMemo(
     () => normalizeFilterExtensions(excludeFilterRaw),
@@ -120,7 +120,7 @@ export function IngestSourcePanelBody({
     [JSON.stringify(excludeFilterRaw)]
   );
 
-  const ignoreHiddenFiles = (controller?.getPropertyValue?.({ name: ATTR.IGNORE_HIDDEN_FILES }) as boolean | undefined)
+  const ignoreHiddenFiles = (controller?.getPropertyValue({ name: ATTR.IGNORE_HIDDEN_FILES }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.IGNORE_HIDDEN_FILES]?.default as boolean | undefined)
     ?? true;
 
@@ -199,8 +199,8 @@ export function IngestSourcePanelBody({
           invalidText={providerValidation.errorMessage}
           onChange={({ selectedItem }: { selectedItem: string | null }) => {
               if (selectedItem) {
-                controller?.updatePropertyValue?.({ name: ATTR.PROVIDER }, selectedItem);
-                controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, null);
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
                 setProviderFieldValues({});
               }
             }}
@@ -229,7 +229,7 @@ export function IngestSourcePanelBody({
                   onChange={(fieldKey, value) => {
                     const updated = { ...providerFieldValues, [fieldKey]: value };
                     setProviderFieldValues(updated);
-                    controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, updated);
+                    controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, updated);
                   }}
                 />
               )}
@@ -246,7 +246,7 @@ export function IngestSourcePanelBody({
                     invalid={providerConfigValidation.isInvalid}
                     invalidText={providerConfigValidation.errorMessage}
                     onChange={(value) => {
-                      controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, value);
+                      controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
                     }}
                   />
                 </div>
@@ -282,7 +282,7 @@ export function IngestSourcePanelBody({
                   invalid={maxFilesValidation.isInvalid}
                   invalidText={maxFilesValidation.errorMessage}
                   onChange={(_e: unknown, { value }: { value: number | string }) => {
-                    controller?.updatePropertyValue?.({ name: ATTR.MAX_FILES }, Number(value));
+                    controller?.updatePropertyValue({ name: ATTR.MAX_FILES }, Number(value));
                   }}
                 />
               </div>
@@ -307,7 +307,7 @@ export function IngestSourcePanelBody({
                   itemToString={(item: string | null) => item ?? ''}
                   initialSelectedItems={selectedIncludeFilter}
                   onChange={({ selectedItems }: { selectedItems: string[] }) => {
-                    controller?.updatePropertyValue?.({ name: ATTR.INCLUDE_FILTER }, selectedItems);
+                    controller?.updatePropertyValue({ name: ATTR.INCLUDE_FILTER }, selectedItems);
                   }}
                   invalid={includeFilterValidation.isInvalid}
                   invalidText={includeFilterValidation.errorMessage}
@@ -336,7 +336,7 @@ export function IngestSourcePanelBody({
                   itemToString={(item: string | null) => item ?? ''}
                   initialSelectedItems={selectedExcludeFilter}
                   onChange={({ selectedItems }: { selectedItems: string[] }) => {
-                    controller?.updatePropertyValue?.({ name: ATTR.EXCLUDE_FILTER }, selectedItems);
+                    controller?.updatePropertyValue({ name: ATTR.EXCLUDE_FILTER }, selectedItems);
                   }}
                   invalid={excludeFilterValidation.isInvalid}
                   invalidText={excludeFilterValidation.errorMessage}
@@ -363,7 +363,7 @@ export function IngestSourcePanelBody({
                   labelB={intl.formatMessage(messages.on)}
                   toggled={ignoreHiddenFiles}
                   onToggle={(checked: boolean) => {
-                    controller?.updatePropertyValue?.({ name: ATTR.IGNORE_HIDDEN_FILES }, checked);
+                    controller?.updatePropertyValue({ name: ATTR.IGNORE_HIDDEN_FILES }, checked);
                   }}
                 />
               </div>

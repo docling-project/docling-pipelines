@@ -11,8 +11,8 @@
  * **Data flow**:
  * 1. `Canvas.tsx` fetches operator metadata on mount and stores it in Redux
  * 2. On node edit, `operatorMetadata` is passed into `propertiesInfo.appData`
- * 3. This component reads it via `controller?.getAppData?.().operatorMetadata`
- * 4. Field values are read from `controller?.getPropertyValue?.()` (saved node params),
+ * 3. This component reads it via `controller.getAppData().operatorMetadata`
+ * 4. Field values are read from `controller.getPropertyValue()` (saved node params),
  *    falling back to `nodeAttributes[key].default` from metadata
  *
  * **Document types** are loaded from `GET /api/v1/document_classes` on panel mount.
@@ -56,9 +56,9 @@ import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
  * not export a public TypeScript interface for it.
  *
  * Relevant methods used in this panel:
- * - `controller?.getAppData?.()` — returns `{ operatorMetadata, nodeId, … }`
- * - `controller?.getPropertyValue?.({ name })` — reads a saved node parameter
- * - `controller?.updatePropertyValue?.({ name }, value)` — writes a node parameter
+ * - `controller.getAppData()` — returns `{ operatorMetadata, nodeId, … }`
+ * - `controller.getPropertyValue({ name })` — reads a saved node parameter
+ * - `controller.updatePropertyValue({ name }, value)` — writes a node parameter
  */
 interface DocumentClassifierPanelBodyProps {
   controller: ElyraController;
@@ -102,7 +102,7 @@ export function DocumentClassifierPanelBody({
   }, []);
 
   // ── Read operator attribute metadata from Redux (passed in via Canvas.tsx) ──
-  const operatorMetadata = (controller?.getAppData?.().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller?.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.DOCUMENT_CLASSIFIER]?.attributes ?? {};
 
   // ── Provider dropdown: items and default come entirely from operator metadata ──
@@ -116,10 +116,10 @@ export function DocumentClassifierPanelBody({
   // ── Read current saved values from Elyra, falling back to backend defaults ──
 
   const provider: string | undefined =
-    (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as string | undefined)
+    (controller?.getPropertyValue({ name: ATTR.PROVIDER }) as string | undefined)
     ?? (nodeAttributes[ATTR.PROVIDER]?.default as string | undefined);
 
-  const providerConfigRaw = controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG }) as
+  const providerConfigRaw = controller?.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as
     | Record<string, unknown>
     | null
     | undefined;
@@ -132,7 +132,7 @@ export function DocumentClassifierPanelBody({
   );
 
   // document_types stored as a string array
-  const documentTypesRaw = controller?.getPropertyValue?.({ name: ATTR.DOCUMENT_TYPES })
+  const documentTypesRaw = controller?.getPropertyValue({ name: ATTR.DOCUMENT_TYPES })
     ?? nodeAttributes[ATTR.DOCUMENT_TYPES]?.default
     ?? [];
 
@@ -159,19 +159,19 @@ export function DocumentClassifierPanelBody({
     [documentClassItems, selectedDocumentTypes]
   );
 
-  const confidenceThreshold = (controller?.getPropertyValue?.({ name: ATTR.CONFIDENCE_THRESHOLD }) as number | undefined)
+  const confidenceThreshold = (controller?.getPropertyValue({ name: ATTR.CONFIDENCE_THRESHOLD }) as number | undefined)
     ?? (nodeAttributes[ATTR.CONFIDENCE_THRESHOLD]?.default as number | undefined);
 
-  const outputColumn = (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_COLUMN }) as string | undefined)
+  const outputColumn = (controller?.getPropertyValue({ name: ATTR.OUTPUT_COLUMN }) as string | undefined)
     ?? (nodeAttributes[ATTR.OUTPUT_COLUMN]?.default as string | undefined);
 
-  const includeConfidence = (controller?.getPropertyValue?.({ name: ATTR.INCLUDE_CONFIDENCE }) as boolean | undefined)
+  const includeConfidence = (controller?.getPropertyValue({ name: ATTR.INCLUDE_CONFIDENCE }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.INCLUDE_CONFIDENCE]?.default as boolean | undefined);
 
-  const includeReasoning = (controller?.getPropertyValue?.({ name: ATTR.INCLUDE_REASONING }) as boolean | undefined)
+  const includeReasoning = (controller?.getPropertyValue({ name: ATTR.INCLUDE_REASONING }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.INCLUDE_REASONING]?.default as boolean | undefined);
 
-  const docColumn = (controller?.getPropertyValue?.({ name: ATTR.DOC_COLUMN }) as string | undefined)
+  const docColumn = (controller?.getPropertyValue({ name: ATTR.DOC_COLUMN }) as string | undefined)
     ?? (nodeAttributes[ATTR.DOC_COLUMN]?.default as string | undefined);
 
   useProviderConfigDefaults(controller, nodeAttributes);
@@ -208,8 +208,8 @@ export function DocumentClassifierPanelBody({
           selectedItem={provider}
           onChange={({ selectedItem }: { selectedItem: string | null }) => {
             if (selectedItem) {
-              controller?.updatePropertyValue?.({ name: ATTR.PROVIDER }, selectedItem);
-              controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, null);
+              controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
+              controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
               setProviderFieldValues({});
             }
           }}
@@ -238,7 +238,7 @@ export function DocumentClassifierPanelBody({
                     onChange={(fieldKey, value) => {
                       const updated = { ...providerFieldValues, [fieldKey]: value };
                       setProviderFieldValues(updated);
-                      controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, updated);
+                      controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, updated);
                     }}
                   />
                 )}
@@ -263,7 +263,7 @@ export function DocumentClassifierPanelBody({
                       invalid={providerConfigValidation.isInvalid}
                       invalidText={providerConfigValidation.errorMessage}
                       onChange={(value) => {
-                        controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, value);
+                        controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
                       }}
                     />
                   </div>
@@ -316,7 +316,7 @@ export function DocumentClassifierPanelBody({
                     rows={2}
                     onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
                       const types = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
-                      controller?.updatePropertyValue?.({ name: ATTR.DOCUMENT_TYPES }, types);
+                      controller?.updatePropertyValue({ name: ATTR.DOCUMENT_TYPES }, types);
                     }}
                   />
                 </>
@@ -333,7 +333,7 @@ export function DocumentClassifierPanelBody({
                   initialSelectedItems={initialSelectedItems}
                   onChange={({ selectedItems }: { selectedItems: DocumentClassItem[] }) => {
                     const value = selectedItems.map((item) => item.document_type);
-                    controller?.updatePropertyValue?.({ name: ATTR.DOCUMENT_TYPES }, value);
+                    controller?.updatePropertyValue({ name: ATTR.DOCUMENT_TYPES }, value);
                   }}
                   invalid={documentTypesValidation.isInvalid}
                   invalidText={documentTypesValidation.errorMessage}
@@ -361,7 +361,7 @@ export function DocumentClassifierPanelBody({
                 max={10}
                 step={0.5}
                 onChange={(_e: unknown, { value }: { value: number | string }) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.CONFIDENCE_THRESHOLD }, Number(value));
+                  controller?.updatePropertyValue({ name: ATTR.CONFIDENCE_THRESHOLD }, Number(value));
                 }}
                 invalid={confidenceThresholdValidation.isInvalid}
                 invalidText={confidenceThresholdValidation.errorMessage}
@@ -385,7 +385,7 @@ export function DocumentClassifierPanelBody({
                 hideLabel
                 value={outputColumn}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.OUTPUT_COLUMN }, e.target.value);
+                  controller?.updatePropertyValue({ name: ATTR.OUTPUT_COLUMN }, e.target.value);
                 }}
                 invalid={outputColumnValidation.isInvalid}
                 invalidText={outputColumnValidation.errorMessage}
@@ -411,7 +411,7 @@ export function DocumentClassifierPanelBody({
                 labelB={intl.formatMessage(messages.on)}
                 toggled={includeConfidence}
                 onToggle={(checked: boolean) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.INCLUDE_CONFIDENCE }, checked);
+                  controller?.updatePropertyValue({ name: ATTR.INCLUDE_CONFIDENCE }, checked);
                 }}
               />
             </div>
@@ -435,7 +435,7 @@ export function DocumentClassifierPanelBody({
                 labelB={intl.formatMessage(messages.on)}
                 toggled={includeReasoning}
                 onToggle={(checked: boolean) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.INCLUDE_REASONING }, checked);
+                  controller?.updatePropertyValue({ name: ATTR.INCLUDE_REASONING }, checked);
                 }}
               />
             </div>
@@ -457,7 +457,7 @@ export function DocumentClassifierPanelBody({
                 hideLabel
                 value={docColumn}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.DOC_COLUMN }, e.target.value);
+                  controller?.updatePropertyValue({ name: ATTR.DOC_COLUMN }, e.target.value);
                 }}
                 invalid={docColumnValidation.isInvalid}
                 invalidText={docColumnValidation.errorMessage}

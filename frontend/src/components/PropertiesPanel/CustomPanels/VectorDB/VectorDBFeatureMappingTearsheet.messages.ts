@@ -47,15 +47,15 @@ export const messages = defineMessages({
       '{similarity_label}{has_engine, select, true {, engine,} other {}} and dimension size are fixed by the existing {resource_label} and cannot be changed.',
   },
   searchOrSelectResource: {
-    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.search-or-select-resource',
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.searchOrSelectResource',
     defaultMessage: 'Search or select a {resource_label} name',
   },
   enterNewResourceName: {
-    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.enter-new-resource-name',
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.enterNewResourceName',
     defaultMessage: 'Enter a new {resource_label} name',
   },
   newResourceNamePlaceholder: {
-    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.new-resource-name-placeholder',
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.newResourceNamePlaceholder',
     defaultMessage: 'e.g. my_{resource_label}',
   },
   engine: {
@@ -71,7 +71,7 @@ export const messages = defineMessages({
     defaultMessage: 'Dimension size',
   },
   selectSimilarity: {
-    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.select-similarity',
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.selectSimilarity',
     defaultMessage: 'Select {similarity_label}',
   },
   sparseVectorLabel: {
@@ -99,7 +99,7 @@ export const messages = defineMessages({
     defaultMessage: '"{name}" already exists — choose a different name',
   },
   unsupportedTitle: {
-    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupported-title',
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedTitle',
     defaultMessage: 'Unsupported {resource_label}',
   },
   unsupportedCollectionSubtitle: {

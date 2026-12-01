@@ -26,7 +26,7 @@
  */
 
 import { useEffect } from 'react';
-import type { ElyraController, OperatorFeature } from '@/types';
+import type { ElyraAppData, ElyraController, ElyraPipelineFlowNode, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { STORAGE_OUTPUT_ATTRIBUTE } from '@/components/PropertiesPanel/CustomPanels/StorageOutput/constants';
 import { EXTRACT_ATTRIBUTE, EXTRACTION_KEY } from '@/components/PropertiesPanel/CustomPanels/Extract/constants';
@@ -38,20 +38,8 @@ const { DESTINATION_CONFIG } = STORAGE_OUTPUT_ATTRIBUTE;
 const { TEXT_EXTRACTION, ENTITY_EXTRACTION } = EXTRACT_ATTRIBUTE;
 const { SUMMARIZATION } = CHUNKER_ATTRIBUTE;
 
-/** Minimal shape of a pipeline-flow node read from the controller's app data. */
-interface PipelineFlowNode {
-  id: string;
-  op?: string;
-}
-
 /** Subset of {@link ElyraController} methods used by this hook. */
 type ProviderController = Pick<ElyraController, 'getAppData' | 'getPropertyValue' | 'updatePropertyValue'>;
-
-/** Subset of the controller `appData` consumed by this hook. */
-interface ProviderAppData {
-  nodeId?: string;
-  pipelineFlow?: { pipelines?: Array<{ nodes?: PipelineFlowNode[] }> };
-}
 
 /**
  * Seeds provider-specific configuration defaults into pipeline flow
@@ -63,9 +51,9 @@ export function useProviderConfigDefaults(
   controller: ProviderController | null | undefined,
   nodeAttributes: Record<string, OperatorFeature>
 ): void {
-  const appData = controller?.getAppData() as ProviderAppData | undefined;
-  const currentNodeId: string = appData?.nodeId ?? '';
-  const nodes: PipelineFlowNode[] = appData?.pipelineFlow?.pipelines?.[0]?.nodes ?? [];
+  const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
+  const currentNodeId: string = appData.nodeId ?? '';
+  const nodes: ElyraPipelineFlowNode[] = appData.pipelineFlow?.pipelines?.[0]?.nodes ?? [];
   const nodeOp: string = nodes.find((n) => n.id === currentNodeId)?.op ?? '';
 
   // Read the active provider value as effect dependencies so the effect
