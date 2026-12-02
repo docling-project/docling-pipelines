@@ -683,7 +683,7 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
                     sanitize_exception(exc=e, config_key="google_drive"),
                 )
             else:
-                logger.exception("Error fetching binary content from Google Drive %s", source_id)
+                logger.exception("Error fetching binary content from Google Drive %s: %s", source_id, e)
             return None
 
     def build_config_from_operator_params(
