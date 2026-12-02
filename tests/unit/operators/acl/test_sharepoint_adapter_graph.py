@@ -10,7 +10,8 @@ token cache, so no network or MSAL call happens unless a test asks for it.
 """
 
 import sys
-from typing import Any
+import traceback
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,6 +22,7 @@ from docpipe.core.operators.acl.adapters.outbound.sharepoint_adapter import (
 )
 from docpipe.core.operators.acl.domain.models import ACLRequest, RawPermission
 from docpipe.exceptions.docpipe_exceptions import ConfigurationError, ExternalServiceError
+from docpipe.exceptions.error_codes import ErrorCode
 
 _CREDENTIALS = {
     "client_id": "client-1",
@@ -402,7 +404,12 @@ class TestBuildConfig:
 
 
 class TestGetToken:
-    """Token acquisition failures from MSAL."""
+    """Token acquisition at the MSAL boundary."""
+
+    _UNTRUSTED_RESPONSE: ClassVar[dict[str, str]] = {
+        "error": "SYNTHETIC_UNREGISTERED_OAUTH_ERROR",
+        "error_description": "SYNTHETIC_UNREGISTERED_OAUTH_DESCRIPTION",
+    }
 
     async def test_msal_not_installed(self) -> None:
         with patch.dict(sys.modules, {"msal": None}):
@@ -412,23 +419,84 @@ class TestGetToken:
     @pytest.mark.parametrize(
         ("result", "message"),
         [
-            ("not-a-dict", "Unexpected Microsoft Graph API response type: str"),
-            ({"error": "invalid_client"}, "invalid_client - no description"),
-            ({}, "unknown - no description"),
+            (
+                "SYNTHETIC_UNREGISTERED_MALFORMED_RESPONSE",
+                "Microsoft Graph token acquisition returned an invalid response",
+            ),
+            (_UNTRUSTED_RESPONSE, "Failed to acquire a usable Microsoft Graph access token"),
+            ({}, "Failed to acquire a usable Microsoft Graph access token"),
+            (
+                {"access_token": {"value": "SYNTHETIC_UNREGISTERED_MALFORMED_TOKEN"}},
+                "Failed to acquire a usable Microsoft Graph access token",
+            ),
         ],
     )
-    async def test_unusable_token_response(self, result: Any, message: str) -> None:
+    async def test_unusable_token_response_uses_safe_diagnostic(self, result: Any, message: str) -> None:
+        adapter = SharePointACLAdapter()
         app = MagicMock()
         app.acquire_token_for_client.return_value = result
 
         with patch("msal.ConfidentialClientApplication", return_value=app):
-            with pytest.raises(ExternalServiceError, match=message):
-                await SharePointACLAdapter()._get_token(config=_config())
+            with pytest.raises(ExternalServiceError) as exc_info:
+                await adapter._get_token(config=_config())
 
-    async def test_msal_exception_is_wrapped(self) -> None:
-        with patch("msal.ConfidentialClientApplication", side_effect=ValueError("bad authority")):
-            with pytest.raises(ExternalServiceError, match="Microsoft Graph authentication failed: bad authority"):
-                await SharePointACLAdapter()._get_token(config=_config())
+        error = exc_info.value
+        assert "SYNTHETIC_UNREGISTERED_" not in "".join(traceback.format_exception(error))
+        assert str(error) == message
+        assert error.status_code == 502
+        assert error.error_code == ErrorCode.ACL_AUTHENTICATION_FAILED
+        assert not adapter._token_cache
+
+    @pytest.mark.parametrize("failure_stage", ["construction", "acquisition"])
+    async def test_msal_exception_is_not_attached_to_public_error(self, failure_stage: str) -> None:
+        adapter = SharePointACLAdapter()
+        failure = RuntimeError("SYNTHETIC_UNREGISTERED_SDK_MESSAGE")
+        failure.__cause__ = ValueError("SYNTHETIC_UNREGISTERED_SDK_CAUSE")
+        app = MagicMock()
+
+        with patch("msal.ConfidentialClientApplication", return_value=app) as constructor:
+            if failure_stage == "construction":
+                constructor.side_effect = failure
+            else:
+                app.acquire_token_for_client.side_effect = failure
+            with pytest.raises(ExternalServiceError) as exc_info:
+                await adapter._get_token(config=_config())
+
+        error = exc_info.value
+        assert "SYNTHETIC_UNREGISTERED_" not in "".join(traceback.format_exception(error))
+        assert str(error) == "Microsoft Graph authentication failed during token acquisition"
+        assert error.status_code == 502
+        assert error.error_code == ErrorCode.ACL_AUTHENTICATION_FAILED
+        assert error.__cause__ is None
+        assert error.__context__ is None
+        assert not adapter._token_cache
+
+    @pytest.mark.parametrize("sdk_raises", [False, True])
+    async def test_authentication_failures_are_safe_in_caller_logs(
+        self, sdk_raises: bool, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        adapter = SharePointACLAdapter()
+        app = MagicMock()
+        graph = MagicMock()
+        if sdk_raises:
+            app.acquire_token_for_client.side_effect = RuntimeError("SYNTHETIC_UNREGISTERED_SDK_MESSAGE")
+        else:
+            app.acquire_token_for_client.return_value = self._UNTRUSTED_RESPONSE
+
+        with (
+            patch("msal.ConfidentialClientApplication", return_value=app),
+            patch.object(adapter, "_create_rest_client", return_value=graph),
+            caplog.at_level("WARNING"),
+        ):
+            assert await adapter._fetch_permissions(config=_config(), item_id="doc123") == []
+            assert await adapter.test_connection(config=_config()) is False
+
+        graph.call_rest_json.assert_not_called()
+        assert "Failed to fetch permissions for item doc123" in caplog.text
+        assert "Failed to connect to SharePoint" in caplog.text
+        assert "SYNTHETIC_UNREGISTERED_" not in caplog.text
+        assert "Traceback" not in caplog.text
+        assert not adapter._token_cache
 
 
 _SENTINEL = "SENTINEL_SP_ADAPTER_7f3a"
