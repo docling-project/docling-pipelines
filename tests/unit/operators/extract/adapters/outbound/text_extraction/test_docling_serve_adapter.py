@@ -5,6 +5,7 @@
 Unit tests for DoclingServeAdapter.
 """
 
+from typing import cast
 from unittest.mock import MagicMock, patch
 
 import pyarrow as pa
@@ -13,6 +14,7 @@ import pytest
 from docpipe.core.constants import Metrics, OperatorConstants
 from docpipe.core.operators.abstract_operator import AbstractOperator
 from docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_adapter import DoclingServeAdapter
+from docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_config import DoclingServeConfig
 
 
 class TestDoclingServeAdapter:
@@ -1508,7 +1510,7 @@ class TestDoclingServeAdapterConfigSchema:
 
     def test_defaults_are_sensible(self):
         """DoclingServeConfig instantiates with documented defaults."""
-        cfg = DoclingServeAdapter.get_config_schema()()
+        cfg = cast(DoclingServeConfig, DoclingServeAdapter.get_config_schema()())
         assert cfg.base_url == "http://0.0.0.0:5001"
         assert cfg.timeout == 300
         assert cfg.poll_interval == 2
@@ -1525,16 +1527,16 @@ class TestDoclingServeAdapterConfigSchema:
         assert js.get("properties")
 
     def test_image_export_mode_default(self):
-        cfg = DoclingServeAdapter.get_config_schema()()
+        cfg = cast(DoclingServeConfig, DoclingServeAdapter.get_config_schema()())
         assert cfg.image_export_mode == "placeholder"
 
     def test_ocr_engine_default_is_none(self):
-        cfg = DoclingServeAdapter.get_config_schema()()
+        cfg = cast(DoclingServeConfig, DoclingServeAdapter.get_config_schema()())
         assert cfg.ocr_engine is None
 
     @pytest.mark.parametrize("value", ["dlparse_v2", "pypdfium2"])
     def test_pdf_backend_valid(self, value):
-        cfg = DoclingServeAdapter.get_config_schema()(pdf_backend=value)
+        cfg = cast(DoclingServeConfig, DoclingServeAdapter.get_config_schema()(pdf_backend=value))
         assert cfg.pdf_backend == value
 
     def test_pdf_backend_invalid_raises(self):
@@ -1545,7 +1547,7 @@ class TestDoclingServeAdapterConfigSchema:
 
     @pytest.mark.parametrize("value", ["placeholder", "embedded"])
     def test_image_export_mode_valid(self, value):
-        cfg = DoclingServeAdapter.get_config_schema()(image_export_mode=value)
+        cfg = cast(DoclingServeConfig, DoclingServeAdapter.get_config_schema()(image_export_mode=value))
         assert cfg.image_export_mode == value
 
     def test_image_export_mode_invalid_raises(self):
@@ -1556,7 +1558,7 @@ class TestDoclingServeAdapterConfigSchema:
 
     def test_ocr_engine_accepts_arbitrary_string(self):
         """ocr_engine is str | None — server-dependent, no enum constraint."""
-        cfg = DoclingServeAdapter.get_config_schema()(ocr_engine="tesseract")
+        cfg = cast(DoclingServeConfig, DoclingServeAdapter.get_config_schema()(ocr_engine="tesseract"))
         assert cfg.ocr_engine == "tesseract"
 
     # --- valid_values surfaces in JSON schema ---
@@ -1614,3 +1616,162 @@ class TestDoclingLibraryConfigAdditionalFormats:
 
         with pytest.raises(ValidationError):
             DoclingLibraryConfig(additional_formats=["xml"])
+
+
+_CLIENT_PATH = (
+    "docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_adapter.DoclingServeClient"
+)
+_REQUESTS_GET_PATH = (
+    "docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_adapter.requests.get"
+)
+
+
+def _serve_adapter(*, additional_formats: list[str] | None = None, **serve_config: object) -> DoclingServeAdapter:
+    """Build a DoclingServeAdapter with the given docling_serve_config entries."""
+    config: dict[str, object] = {"docling_serve_config": {"base_url": "http://localhost:5001", **serve_config}}
+    if additional_formats is not None:
+        config["additional_formats"] = additional_formats
+    return DoclingServeAdapter(config=config)
+
+
+class TestDoclingServeAdapterOcrBlock:
+    """Tests for how the canonical ocr block is turned into docling-serve processing options."""
+
+    def test_ocr_block_languages_mode_and_engine_are_forwarded(self):
+        """engine becomes ocr_preset, a non-default mode becomes ocr_mode and engine_options.lang becomes ocr_languages."""
+        adapter = _serve_adapter(
+            ocr={
+                "enabled": False,
+                "engine": "tesseract",
+                "mode": "full_page",
+                "engine_options": {"lang": ["deu", "eng"]},
+            }
+        )
+
+        assert adapter.processing_options["do_ocr"] is False
+        assert adapter.processing_options["ocr_preset"] == "tesseract"
+        assert adapter.processing_options["ocr_mode"] == "full_page"
+        assert adapter.processing_options["ocr_languages"] == ["deu", "eng"]
+
+    def test_ocr_block_without_languages_sets_no_ocr_languages(self):
+        """Without engine_options.lang (and with the default mode) neither ocr_languages nor ocr_mode is sent."""
+        adapter = _serve_adapter(ocr={"engine": "easyocr", "mode": "default", "engine_options": {"lang": []}})
+
+        assert adapter.processing_options["do_ocr"] is True
+        assert adapter.processing_options["ocr_preset"] == "easyocr"
+        assert "ocr_languages" not in adapter.processing_options
+        assert "ocr_mode" not in adapter.processing_options
+
+
+class TestDoclingServeAdapterUploadFilename:
+    """Tests for the filename that is sent to docling-serve."""
+
+    @pytest.mark.parametrize(
+        ("file_path", "file_extension", "expected_filename"),
+        [
+            ("/inbox/scan", "pdf", "scan.pdf"),
+            ("/inbox/report.dat", ".docx", "report.docx"),
+            ("/inbox/report.PDF", ".pdf", "report.PDF"),
+            ("/inbox/report.pdf", None, "report.pdf"),
+        ],
+        ids=["no_suffix", "other_suffix", "same_suffix_other_case", "suffix_only"],
+    )
+    @patch(_CLIENT_PATH)
+    def test_filename_carries_the_effective_extension(
+        self, mock_client_class, file_path, file_extension, expected_filename
+    ):
+        """The upload filename gets the effective extension unless its own suffix already matches it."""
+        mock_client_class.return_value.process_document.return_value = {"document": {"md_content": "# Doc"}}
+
+        result = _serve_adapter().extract_single_document(
+            file_path=file_path, binary_content=b"%PDF-1.7", file_extension=file_extension
+        )
+
+        assert result[OperatorConstants.Extraction.SUCCESS] is True
+        assert mock_client_class.return_value.process_document.call_args.kwargs["filename"] == expected_filename
+
+
+class TestDoclingServeAdapterV1AdditionalFormats:
+    """Tests for additional formats in a v1 (inline) docling-serve response."""
+
+    @patch(_CLIENT_PATH)
+    def test_formats_without_v1_field_or_missing_from_response_are_skipped(self, mock_client_class):
+        """markdown has no v1 extra field and html is absent from the response: only text is added."""
+        mock_client_class.return_value.process_document.return_value = {
+            "document": {"md_content": "# Doc", "text_content": "Doc"}
+        }
+        adapter = _serve_adapter(additional_formats=["markdown", "html", "text"])
+
+        result = adapter.extract_single_document(file_path="/doc.pdf", binary_content=b"pdf")
+
+        assert result[OperatorConstants.Extraction.SUCCESS] is True
+        assert result[OperatorConstants.Columns.DOC_COLUMN_DEFAULT] == "# Doc"
+        assert result["content_text"] == "Doc"
+        assert "content_html" not in result
+        assert "content_markdown" not in result
+        assert result[OperatorConstants.Metadata.METADATA]["formats"] == ["markdown", "text"]
+
+
+class TestDoclingServeAdapterV2SecondaryArtifacts:
+    """Tests for secondary (non-primary) artifacts in a v2 docling-serve response."""
+
+    def test_every_artifact_format_has_an_output_column(self):
+        """Every format an artifact type maps to has an output column, so fetched artifacts always land somewhere."""
+        assert set(DoclingServeAdapter.ARTIFACT_TYPE_TO_FORMAT.values()) <= set(
+            OperatorConstants.Extraction.FORMAT_COLUMN_MAPPING
+        )
+
+    @patch(_CLIENT_PATH)
+    def test_secondary_artifact_without_uri_is_skipped(self, mock_client_class):
+        """A secondary artifact without a URI is not fetched and does not fail the extraction."""
+        mock_client_class.return_value.process_document.return_value = {
+            "documents": [
+                {
+                    "artifacts": [
+                        {"artifact_type": "markdown", "uri": "http://s3/doc.md"},
+                        {"artifact_type": "html", "uri": ""},
+                    ]
+                }
+            ]
+        }
+        adapter = _serve_adapter(additional_formats=["html"])
+
+        with patch(_REQUESTS_GET_PATH) as mock_get:
+            mock_get.return_value.text = "# Fetched"
+            result = adapter.extract_single_document(file_path="/doc.pdf", binary_content=b"pdf")
+
+        mock_get.assert_called_once_with("http://s3/doc.md", timeout=60, verify=True)
+        assert result[OperatorConstants.Extraction.SUCCESS] is True
+        assert result[OperatorConstants.Columns.DOC_COLUMN_DEFAULT] == "# Fetched"
+        assert "content_html" not in result
+        assert result[OperatorConstants.Metadata.METADATA]["formats"] == ["markdown"]
+
+    @patch(_CLIENT_PATH)
+    def test_markdown_is_a_secondary_artifact_when_doclang_is_primary(self, mock_client_class):
+        """With doc_format=doclang a requested markdown artifact goes to content_markdown, doclang to the doc column."""
+        mock_client_class.return_value.process_document.return_value = {
+            "documents": [
+                {
+                    "artifacts": [
+                        {"artifact_type": "doclang", "uri": "http://s3/doc.dclg"},
+                        {"artifact_type": "markdown", "uri": "http://s3/doc.md"},
+                    ]
+                }
+            ]
+        }
+        adapter = DoclingServeAdapter(
+            config={
+                "additional_formats": ["markdown"],
+                OperatorConstants.DOC_FORMAT_KEY: OperatorConstants.DocFormat.DOCLANG,
+                "docling_serve_config": {"base_url": "http://localhost:5001"},
+            }
+        )
+
+        with patch(_REQUESTS_GET_PATH) as mock_get:
+            mock_get.side_effect = lambda uri, **_: MagicMock(text=f"body of {uri}")
+            result = adapter.extract_single_document(file_path="/doc.pdf", binary_content=b"pdf")
+
+        assert result[OperatorConstants.Extraction.SUCCESS] is True
+        assert result[OperatorConstants.Columns.DOC_COLUMN_DEFAULT] == "body of http://s3/doc.dclg"
+        assert result["content_markdown"] == "body of http://s3/doc.md"
+        assert result[OperatorConstants.Metadata.METADATA]["formats"] == ["doclang", "markdown"]
