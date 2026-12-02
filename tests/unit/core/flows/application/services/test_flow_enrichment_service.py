@@ -1320,7 +1320,7 @@ def _enrich(
     """Run enrich_flow_with_features with a real DAG conversion and a stub propagator."""
     captured: dict[str, Any] = {}
 
-    def fake_propagate(*, flow_def: dict[str, Any], global_config: dict) -> dict:
+    def fake_propagate(*, flow_def: dict[str, Any], global_config: dict, **_: Any) -> dict:
         import copy
 
         captured["dag"] = copy.deepcopy(flow_def)
@@ -1438,7 +1438,7 @@ class TestEnrichFlowWithFeaturesEnvWiring:
 
         captured_dag: dict[str, Any] = {}
 
-        def fake_propagate(*, flow_def: dict[str, Any], global_config: dict) -> dict:
+        def fake_propagate(*, flow_def: dict[str, Any], global_config: dict, **_: Any) -> dict:
             import copy
 
             captured_dag.update(copy.deepcopy(flow_def))
@@ -1461,3 +1461,22 @@ class TestEnrichFlowWithFeaturesEnvWiring:
         service.enrich_flow_with_features(flow_definition=_minimal_elyra_flow(("n1", "vectordb")))
 
         assert captured_dag["dag"][0]["config"]["host"] == "resolved-host"
+
+
+# ---------------------------------------------------------------------------
+# Tests: tolerant propagation
+# ---------------------------------------------------------------------------
+
+
+class TestTolerantPropagation:
+    """Enrichment previews features without failing on stale mandatory drops."""
+
+    def test_requests_tolerant_propagation(self):
+        """Enrichment is the only caller that opts in to tolerant propagation."""
+        service = _make_service({})
+        validator = service._validator_factory()
+
+        service.enrich_flow_with_features(flow_definition=_minimal_elyra_flow(("node-1", "acl_operator")))
+
+        kwargs = validator.propagate_features_per_node.call_args.kwargs
+        assert kwargs["tolerate_mandatory_output_drops"] is True

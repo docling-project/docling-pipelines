@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: allowed_users is a mandatory feature
-The ACL operator's metadata SHALL publish the `allowed_users` feature with the `mandatory` tag, so the flow designer, feature propagation, and drop/rename validation treat it as non-removable and non-renamable.
+The ACL operator's metadata SHALL publish the `allowed_users` feature with the `mandatory` tag, so the flow designer's Output tab and strict `output_features_to_drop` validation treat it as a feature that cannot be dropped from downstream propagation.
 
 #### Scenario: Metadata exposes the mandatory tag
 - **WHEN** `ACLOperator.get_metadata()` is read without instantiating the operator
@@ -15,6 +15,6 @@ The ACL operator's metadata SHALL publish the `allowed_users` feature with the `
 - **WHEN** the properties panel lists the output features of an `acl_operator` node
 - **THEN** the `allowed_users` checkbox is checked and disabled, as for other mandatory features
 
-#### Scenario: Downstream drop is rejected
-- **WHEN** a downstream operator is configured to drop `allowed_users`
-- **THEN** flow validation reports a mandatory-feature drop error naming `allowed_users`
+#### Scenario: Strict validation rejects an output drop
+- **WHEN** an `acl_operator` node is configured with `output_features_to_drop` containing `allowed_users` and the flow is validated or executed
+- **THEN** validation fails with a mandatory-feature drop error naming `allowed_users`

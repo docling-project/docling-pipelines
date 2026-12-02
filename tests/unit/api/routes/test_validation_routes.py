@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for Validation API routes."""
 
 from typing import Any
@@ -723,3 +726,91 @@ class TestEnrichFlowFeaturesErrorHandling:
 
         assert response.status_code == 400
         assert response.json()["errors"][0]["more_info"] == f"{TROUBLESHOOTING_DOCS_URL}#issue-flow-validation-failed"
+
+
+# ---------------------------------------------------------------------------
+# Regression: enrichment tolerates a stale mandatory drop, validation does not
+# ---------------------------------------------------------------------------
+
+
+def _acl_flow_with_stale_drop() -> dict[str, Any]:
+    """Elyra flow: SharePoint ingest -> ACL (stale mandatory drop + real optional drop) -> noop."""
+    return {
+        "doc_type": "pipeline_flow",
+        "version": "3.0",
+        "id": "p",
+        "primary_pipeline": "p",
+        "pipelines": [
+            {
+                "id": "p",
+                "nodes": [
+                    {
+                        "id": "n1",
+                        "type": "execution_node",
+                        "op": "ingest_source",
+                        "app_data": {"ui_data": {"label": "ingest"}},
+                        "parameters": {
+                            "provider": "sharepoint",
+                            "connection_params": {
+                                "tenant_id": "t",
+                                "client_id": "c",
+                                "client_secret": "s",
+                                "site_url": "https://example.sharepoint.com/sites/s",
+                            },
+                        },
+                        "inputs": [],
+                        "outputs": [{"id": "o"}],
+                    },
+                    {
+                        "id": "n2",
+                        "type": "execution_node",
+                        "op": "acl_operator",
+                        "app_data": {"ui_data": {"label": "acl"}},
+                        "parameters": {"output_features_to_drop": ["chunk_text", "allowed_users"], "credentials": {}},
+                        "inputs": [{"id": "i", "links": [{"id": "l", "node_id_ref": "n1", "port_id_ref": "o"}]}],
+                        "outputs": [{"id": "o2"}],
+                    },
+                    {
+                        "id": "n3",
+                        "type": "execution_node",
+                        "op": "noop",
+                        "app_data": {"ui_data": {"label": "noop"}},
+                        "parameters": {},
+                        "inputs": [{"id": "i3", "links": [{"id": "l3", "node_id_ref": "n2", "port_id_ref": "o2"}]}],
+                        "outputs": [{"id": "o3"}],
+                    },
+                ],
+            }
+        ],
+    }
+
+
+class TestStaleMandatoryDropEnrichmentVersusValidation:
+    """The same saved flow is enriched (200) but still rejected by strict validation."""
+
+    @pytest.fixture
+    def real_services_client(self, app):
+        app.dependency_overrides[get_flow_enrichment_service] = FlowEnrichmentService
+        app.dependency_overrides[get_validation_service] = ValidationService
+        return TestClient(app, raise_server_exceptions=False)
+
+    def test_enrichment_keeps_mandatory_feature_downstream_and_applies_real_drop(self, real_services_client):
+        response = real_services_client.post("/validation/enrich_flow_features", json=_acl_flow_with_stale_drop())
+
+        assert response.status_code == 200
+        nodes = response.json()["pipelines"][0]["nodes"]
+        assert nodes[1]["parameters"]["output_features_to_drop"] == ["chunk_text", "allowed_users"]
+        downstream_inputs = nodes[2]["parameters"]["input_features"]
+        assert "allowed_users" in downstream_inputs
+        assert "chunk_text" not in downstream_inputs
+
+    def test_strict_validation_still_rejects_the_same_flow(self, real_services_client):
+        response = real_services_client.post(
+            "/validation/validate_flow",
+            params={"is_elyra": True},
+            json={"name": "stale-drop", "definition": _acl_flow_with_stale_drop()},
+        )
+
+        body = response.json()
+        assert body["status"] == "FAILED"
+        assert "MANDATORY_FEATURES_DROPPED" in [e["message_code"] for e in body["errors"]]

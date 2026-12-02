@@ -1443,6 +1443,73 @@ class TestPropagateFeaturesPerNode:
         assert "extract-1" in result
         assert "operator" in result["ingest-1"]
 
+    @staticmethod
+    def _acl_flow_def(*, drop: list[str]) -> dict:
+        return {
+            "dag": [
+                {
+                    "id": "ingest-1",
+                    "name": "ingest",
+                    "operator": "ingest_source",
+                    "config": {},
+                    "input_edges": [],
+                    "output_edges": [{"node_id_ref": "acl-1"}],
+                },
+                {
+                    "id": "acl-1",
+                    "name": "acl",
+                    "operator": "acl_operator",
+                    "config": {"output_features_to_drop": drop},
+                    "input_edges": [{"node_id_ref": "ingest-1"}],
+                    "output_edges": [],
+                },
+            ]
+        }
+
+    def test_tolerant_call_keeps_mandatory_feature_available(self, orchestrator):
+        validator = FlowValidator(orchestrator=orchestrator)
+
+        result = validator.propagate_features_per_node(
+            flow_def=self._acl_flow_def(drop=["allowed_users"]),
+            global_config={},
+            tolerate_mandatory_output_drops=True,
+        )
+
+        assert "allowed_users" in result["acl-1"]["available_features"]
+
+    def test_strict_call_raises_for_mandatory_drop(self, orchestrator):
+        validator = FlowValidator(orchestrator=orchestrator)
+
+        with pytest.raises(FlowValidationException):
+            validator.propagate_features_per_node(
+                flow_def=self._acl_flow_def(drop=["allowed_users"]),
+                global_config={},
+            )
+
+    def test_tolerant_call_does_not_poison_cache_for_strict_call(self, orchestrator):
+        """A tolerant result must never be served to a later strict call on the same validator."""
+        validator = FlowValidator(orchestrator=orchestrator)
+        flow_def = self._acl_flow_def(drop=["allowed_users"])
+
+        validator.propagate_features_per_node(flow_def=flow_def, global_config={}, tolerate_mandatory_output_drops=True)
+
+        assert validator._node_features_cache is None
+        with pytest.raises(FlowValidationException):
+            validator.propagate_features_per_node(flow_def=flow_def, global_config={})
+
+    def test_tolerant_call_ignores_a_populated_strict_cache(self, orchestrator):
+        validator = FlowValidator(orchestrator=orchestrator)
+        validator.propagate_features_per_node(flow_def=self._acl_flow_def(drop=[]), global_config={})
+        assert validator._node_features_cache is not None
+
+        result = validator.propagate_features_per_node(
+            flow_def=self._acl_flow_def(drop=["allowed_users"]),
+            global_config={},
+            tolerate_mandatory_output_drops=True,
+        )
+
+        assert "allowed_users" in result["acl-1"]["available_features"]
+
 
 class TestFeatureMetadataIsPrimary:
     """FeatureMetadata.is_primary — model field behaviour."""

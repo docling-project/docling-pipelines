@@ -292,8 +292,10 @@ class FlowValidator:
         ),
         FindingKind.DESTINATION_NOT_PERMITTED: (
             "VAULT_DESTINATION_NOT_PERMITTED",
-            "Config key '{key}' is a literal destination whose host is not in secrets.vault.allowed_destinations, "
-            "while the node reads credentials from Vault.",
+            (
+                "Config key '{key}' is a literal destination whose host is not in secrets.vault.allowed_destinations, "
+                "while the node reads credentials from Vault."
+            ),
         ),
     }
 
@@ -796,6 +798,7 @@ class FlowValidator:
         operator_config: dict[str, Any],
         parent_results: list[FeaturePropagationResult],
         global_config: dict[str, Any],
+        tolerate_mandatory_output_drops: bool = False,
     ) -> FeaturePropagationResult:
         """Build propagation state for a single node from its parents.
 
@@ -817,6 +820,7 @@ class FlowValidator:
             global_config=global_config,
             parent_results=parent_results,
             source_node_id=node_id,
+            tolerate_mandatory_output_drops=tolerate_mandatory_output_drops,
         )
 
     def _merge_parent_input_features(
@@ -921,7 +925,11 @@ class FlowValidator:
             propagation_result.output_features_to_drop[node_id] = node_result.output_features_to_drop[node_id]
 
     def propagate_features_per_node(
-        self, *, flow_def: FlowConfig, global_config: FlowConfig
+        self,
+        *,
+        flow_def: FlowConfig,
+        global_config: FlowConfig,
+        tolerate_mandatory_output_drops: bool = False,
     ) -> dict[str, dict[str, Any]]:
         """Propagate features through the DAG and return a per-node result dict.
 
@@ -932,8 +940,14 @@ class FlowValidator:
         The result is cached on the instance after the first call. When FlowExecutor
         calls validate() then propagate_features_per_node() on the same validator
         instance, the second DAG traversal is skipped entirely.
+
+        When ``tolerate_mandatory_output_drops`` is True (metadata enrichment only),
+        mandatory names in ``output_features_to_drop`` are ignored instead of raising.
+        The cache is not keyed by this flag, so tolerant calls neither read nor write it;
+        otherwise a tolerant result could be served to a later strict call and mask the
+        validation error.
         """
-        if self._node_features_cache is not None:
+        if not tolerate_mandatory_output_drops and self._node_features_cache is not None:
             return self._node_features_cache
 
         normalized_flow_def = flow_def
@@ -963,6 +977,7 @@ class FlowValidator:
                 operator_config=operator_config,
                 parent_results=parent_results,
                 global_config=global_config,
+                tolerate_mandatory_output_drops=tolerate_mandatory_output_drops,
             )
 
             snapshot: dict[str, Any] = {
@@ -990,7 +1005,8 @@ class FlowValidator:
             return node_result
 
         self._traverse_dag(dag=dag, task=feature_debug_task)
-        self._node_features_cache = node_features
+        if not tolerate_mandatory_output_drops:
+            self._node_features_cache = node_features
         return node_features
 
     @staticmethod

@@ -112,8 +112,12 @@ class FlowEnrichmentService:
         # 3. Run feature propagation without raising on warnings
         validator = self._validator_factory()
         logger.debug("Running feature propagation for flow enrichment")
+        # Tolerant mode: a stale saved drop of a mandatory feature is ignored in this preview
+        # so the designer still loads. Execution and strict validation keep raising.
         node_features = validator.propagate_features_per_node(
-            flow_def=internal_dag, global_config=internal_dag.get(OperatorConstants.Config.GLOBAL_CONFIG, {})
+            flow_def=internal_dag,
+            global_config=internal_dag.get(OperatorConstants.Config.GLOBAL_CONFIG, {}),
+            tolerate_mandatory_output_drops=True,
         )
         logger.debug("Feature propagation complete: %d nodes", len(node_features))
 

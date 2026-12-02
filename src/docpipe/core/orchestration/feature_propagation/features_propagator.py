@@ -173,6 +173,7 @@ class FeaturePropagator:
         global_config: dict[str, Any],
         parent_results: list[FeaturePropagationResult] | None = None,
         source_node_id: str | None = None,
+        tolerate_mandatory_output_drops: bool = False,
     ) -> FeaturePropagationResult:
         """Generic feature propagation using operator metadata.
 
@@ -225,6 +226,11 @@ class FeaturePropagator:
                 and validation settings.
             parent_results: List of FeaturePropagationResult from parent nodes.
                 Required for Merge operator to combine features from multiple inputs.
+            tolerate_mandatory_output_drops: When False (default) a mandatory name in
+                ``output_features_to_drop`` raises FlowValidationException. When True
+                mandatory names are ignored (they stay in the downstream feature set)
+                and the remaining names are still dropped. Affects only
+                ``output_features_to_drop``. Only metadata enrichment passes True.
 
         Returns:
             FeaturePropagationResult containing:
@@ -382,7 +388,10 @@ class FeaturePropagator:
         if output_features_to_drop:
             mandatory_features = result.get_mandatory_features()
             dropped_mandatory = [f for f in output_features_to_drop if f in mandatory_features]
-            if dropped_mandatory:
+            if dropped_mandatory and tolerate_mandatory_output_drops:
+                # Preview only: keep mandatory features downstream. Strict callers still raise below.
+                output_features_to_drop = [f for f in output_features_to_drop if f not in mandatory_features]
+            elif dropped_mandatory:
                 raise FlowValidationException(
                     errors=[
                         ValidationAlert(
@@ -392,11 +401,12 @@ class FeaturePropagator:
                         )
                     ]
                 )
-            for feature in output_features_to_drop:
-                result.feature_metadata.pop(feature, None)
-            output_features_to_drop_obj = OutputFeaturesToDrop()
-            output_features_to_drop_obj.add_features(features=output_features_to_drop)
-            result.set_output_features_to_drop(node_id=node_id, features_to_drop=output_features_to_drop_obj)
+            if output_features_to_drop:
+                for feature in output_features_to_drop:
+                    result.feature_metadata.pop(feature, None)
+                output_features_to_drop_obj = OutputFeaturesToDrop()
+                output_features_to_drop_obj.add_features(features=output_features_to_drop)
+                result.set_output_features_to_drop(node_id=node_id, features_to_drop=output_features_to_drop_obj)
 
         # Propagate global parameters
         self._propagate_global_params(
