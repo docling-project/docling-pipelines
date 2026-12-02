@@ -5,6 +5,7 @@
     "doc_column": "content",
     "disable_validation": false,
     "force_ingest": false,
+    "enable_failed_doc_resumption": false,
     "data_storage_type": "local",
     "execute_type": "local",
     "enable_micro_batching": true

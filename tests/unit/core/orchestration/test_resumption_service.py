@@ -4,6 +4,8 @@
 """Unit tests for node-level failure resumption (ResumptionService on key-value and table storages)."""
 
 import hashlib
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import ClassVar
 
 import pyarrow as pa
@@ -192,6 +194,21 @@ class TestFailureCounting:
         )
 
         assert record is None
+
+    def test_parallel_failures_at_different_nodes_are_all_kept(self, store):
+        node_ids = [f"branch-{i}" for i in range(16)]
+        barrier = threading.Barrier(len(node_ids))
+
+        def fail_at(node_id: str) -> None:
+            # A service per call, as the executors create them
+            barrier.wait()
+            service = ResumptionService(record_storage=store, max_retry_attempts=MAX_RETRIES)
+            _fail(service, node_id=node_id, node_name=f"name-{node_id}")
+
+        with ThreadPoolExecutor(max_workers=len(node_ids)) as pool:
+            list(pool.map(fail_at, node_ids))
+
+        assert {node.node_id for node in _existing(store, "d1").failed_nodes} == set(node_ids)
 
     def test_exhausted_reason_names_node_and_original_error(self, service):
         for _ in range(4):
@@ -705,8 +722,27 @@ class TestFactory:
         assert create_resumption_service(config={DocpipeConstants.DATA_STORAGE_TYPE: "memory"}) is None
         assert create_resumption_service(config={}) is None
 
+    def test_disabled_by_default_when_flag_is_not_set(self):
+        assert create_resumption_service(config={DocpipeConstants.DATA_STORAGE_TYPE: "local"}) is None
+
+    def test_disabled_when_enable_failed_doc_resumption_is_false(self):
+        assert (
+            create_resumption_service(
+                config={
+                    DocpipeConstants.DATA_STORAGE_TYPE: "local",
+                    DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: False,
+                }
+            )
+            is None
+        )
+
     def test_enabled_for_local_storage_with_default_retries(self):
-        service = create_resumption_service(config={DocpipeConstants.DATA_STORAGE_TYPE: "local"})
+        service = create_resumption_service(
+            config={
+                DocpipeConstants.DATA_STORAGE_TYPE: "local",
+                DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True,
+            }
+        )
 
         assert service.max_retry_attempts == DocpipeConstants.DEFAULT_MAX_RETRY_ATTEMPTS
 
@@ -722,6 +758,7 @@ class TestFactory:
         service = create_resumption_service(
             config={
                 DocpipeConstants.DATA_STORAGE_TYPE: "local",
+                DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True,
                 DocpipeConstants.JOB_ID: job_id,
                 DocpipeConstants.JOB_RUN_ID: "run-current",
             }
@@ -741,7 +778,11 @@ class TestFactory:
 
     def test_max_retry_attempts_is_configurable(self):
         service = create_resumption_service(
-            config={DocpipeConstants.DATA_STORAGE_TYPE: "local", DocpipeConstants.MAX_RETRY_ATTEMPTS: 5}
+            config={
+                DocpipeConstants.DATA_STORAGE_TYPE: "local",
+                DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True,
+                DocpipeConstants.MAX_RETRY_ATTEMPTS: 5,
+            }
         )
 
         assert service.max_retry_attempts == 5
