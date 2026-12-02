@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """PostgreSQL adapter for AttachmentRepository.
 
 Persists AttachmentRef records as JSONB rows in ``<schema>.asset_attachments``
@@ -65,7 +68,7 @@ class PostgresAttachmentRepository(AttachmentRepository):
 
         Args:
             config: Repository config; connection settings under ``postgres``
-                with ``DOCPIPE_POSTGRES_*`` environment fallbacks. Other keys
+                with built-in defaults for missing values. Other keys
                 (e.g. ``database_path``) are ignored.
 
         Returns:

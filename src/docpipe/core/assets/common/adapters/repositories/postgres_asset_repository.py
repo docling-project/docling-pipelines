@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Generic PostgreSQL-based repository for all asset types.
 
 PostgreSQL counterpart of ``DuckDBAssetRepository``: same port semantics, but
@@ -518,8 +521,8 @@ class PostgresAssetRepository[T: Asset](AssetRepository[T]):
             asset_type: The asset model class (DocumentSet, DocumentLibrary, etc.)
             config: Repository config. Connection settings live under ``postgres``
                 (host, port, database, user, password, pool_size, max_overflow,
-                pool_timeout, schema); missing values fall back to the
-                ``DOCPIPE_POSTGRES_*`` environment variables. Keys meant for other
+                pool_timeout, schema); missing values use the
+                built-in defaults (the password has none). Keys meant for other
                 backends (e.g. ``database_path``) are ignored.
 
         Returns:

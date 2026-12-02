@@ -315,19 +315,19 @@ docling-pipelines --flow-file my_flow.json
 
 #### PostgreSQL Backend Name and Connection Settings :
 
-`postgres` is the canonical PostgreSQL backend name. `postgresql` is accepted as an alias by the job management, incremental metadata, asset repository, ededup and entity store backends.
+`postgres` is the canonical PostgreSQL backend name. `postgresql` is not accepted as an alias.
 
-PostgreSQL connection settings (`host`, `port`, `database`, `user`, `password`, `schema`, `pool_size`, `max_overflow`, `pool_timeout`) can be written flat, directly under `config`, or nested under a `postgres` key. When both forms are present, the nested value wins for every key it defines and the root keys fill the rest. A `DOCPIPE_POSTGRES_*` environment variable, when set to a non-empty value, takes precedence over both forms for its key (`host`, `port`, `database`, `user`, `password`). Keys with no environment variable (`schema` and the pool settings) use the nested, root, then default order.
+PostgreSQL connection settings (`host`, `port`, `database`, `user`, `password`, `schema`, `pool_size`, `max_overflow`, `pool_timeout`) are written flat, directly under `config`. Settings absent from `config` use the built-in defaults. Settings are read from the config file only; `DOCPIPE_POSTGRES_*` environment variables are not read.
 
 ```yaml
 job_management:
   storage:
     type: postgres
     config:
-      host: db.internal           # root key, used because the nested block does not set host
-      postgres:
-        database: docpipe         # nested keys win over root keys
-        user: docpipe_user
+      host: db.internal
+      database: docpipe
+      user: docpipe_user
+      password: secret
 ```
 
 #### Configuration Precedence :
@@ -560,7 +560,6 @@ Required when using work pool strategies (`work-pool-*`).
     "LOG_LEVEL": "INFO",
     "PREFECT_MODE": "cloud",
     "PREFECT_URL": "https://api.prefect.cloud",
-    "DOCPIPE_STORAGE_BACKEND": "postgresql",
     "PYTHONPATH": "/app/src",
     "FLOW_REPOSITORY_BASE_DIR": "/app/flows",
     "DOCPIPE_DATA_PATH": "/data/docpipe"

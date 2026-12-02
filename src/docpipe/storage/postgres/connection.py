@@ -3,26 +3,24 @@
 
 """PostgreSQL connection helpers shared by every PostgreSQL-backed component.
 
-Builds the connection string from the ``postgres`` config section and the
-``DOCPIPE_POSTGRES_*`` environment variables, and creates SQLAlchemy engines.
+Builds the connection string from the storage ``config`` section of
+``docling-pipelines-config.yaml`` and creates SQLAlchemy engines.
 ``get_shared_postgres_engine`` keeps one engine, and so one connection pool, per
 connection configuration for the whole process.
 
-Configuration precedence (see ``get_postgres_settings``):
-1. Environment variables (``DOCPIPE_POSTGRES_*``), when non-empty
-2. Nested ``postgres`` mapping in the config dict (from YAML)
-3. Root keys of the config dict
-4. Built-in defaults
+All connection parameters are read directly from the config dict passed by the caller.
+Keys are expected at the root of ``config`` (``host``, ``port``, ``database``, ``user``,
+``password``, ...). Built-in defaults are used for keys that are absent, ``None``, or empty.
+Environment variables are never consulted.
 """
 
-import os
 import threading
 from typing import Any
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine, make_url
 
-from docpipe.core.constants import DocpipeConfigKeys, EnvironmentVariables
+from docpipe.core.constants import DocpipeConfigKeys
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger("DOCPIPE_POSTGRES_DATABASE")
@@ -31,118 +29,51 @@ logger = get_logger("DOCPIPE_POSTGRES_DATABASE")
 _shared_engines: dict[tuple[str, int, int, int], Engine] = {}
 _shared_engines_lock = threading.Lock()
 
+# Built-in defaults for every connection parameter.
+_POSTGRES_DEFAULTS: dict[str, Any] = {
+    DocpipeConfigKeys.HOST: "localhost",
+    DocpipeConfigKeys.PORT: "5432",
+    DocpipeConfigKeys.DATABASE: "docpipe",
+    DocpipeConfigKeys.USER: "docpipe_user",
+    DocpipeConfigKeys.POOL_SIZE: 5,
+    DocpipeConfigKeys.MAX_OVERFLOW: 10,
+    DocpipeConfigKeys.POOL_TIMEOUT: 30,
+}
 
-def get_postgres_settings(*, config: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Resolve PostgreSQL settings: environment first, then nested over root config, then defaults.
 
-    Every setting follows the same rule. A value that is ``None`` or an empty string counts as
-    not set and falls through to the next source. Sources, highest priority first:
-
-    1. Environment variable (``DOCPIPE_POSTGRES_*``), when it is set
-    2. Key in the nested ``config['postgres']`` mapping
-    3. Key at the root of ``config``
-    4. Built-in default
-
-    ``schema`` has no environment variable here: components that honor a YAML ``schema`` read it from
-    this result, and the job stats store reads ``DOCPIPE_POSTGRES_SCHEMA`` on its own.
-
-    Args:
-        config: Storage configuration with flat keys, a nested ``postgres`` mapping, or both.
-
-    Returns:
-        Dict with ``host``, ``port``, ``database`` (also under ``db``), ``user``, ``password``,
-        ``schema``, ``pool_size``, ``max_overflow`` and ``pool_timeout``. ``password`` and
-        ``schema`` are None when not configured.
-    """
-    config = config or {}
-    nested_value = config.get(DocpipeConfigKeys.POSTGRES)
-    nested: dict[str, Any] = nested_value if isinstance(nested_value, dict) else {}
-
-    def _resolve(*, keys: tuple[str, ...], env_var: str | None = None, default: Any = None) -> Any:
-        if env_var:
-            env_val = os.getenv(env_var)
-            if env_val is not None and env_val != "":
-                return env_val
-        for source in (nested, config):
-            for key in keys:
-                value = source.get(key)
-                if value is not None and value != "":
-                    return value
-        return default
-
-    # Database name can be specified as 'database' or 'db'
-    database = _resolve(
-        keys=(DocpipeConfigKeys.DATABASE, "db"),
-        env_var=EnvironmentVariables.DOCPIPE_POSTGRES_DB,
-        default="docpipe",
-    )
-    password = _resolve(
-        keys=(DocpipeConfigKeys.PASSWORD,),
-        env_var=EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD,
-    )
-    host = _resolve(
-        keys=(DocpipeConfigKeys.HOST,), env_var=EnvironmentVariables.DOCPIPE_POSTGRES_HOST, default="localhost"
-    )
-    port = _resolve(keys=(DocpipeConfigKeys.PORT,), env_var=EnvironmentVariables.DOCPIPE_POSTGRES_PORT, default="5432")
-    user = _resolve(
-        keys=(DocpipeConfigKeys.USER,),
-        env_var=EnvironmentVariables.DOCPIPE_POSTGRES_USER,
-        default="docpipe_user",
-    )
-    schema = _resolve(keys=("schema",))
-    pool_size = _resolve(keys=(DocpipeConfigKeys.POOL_SIZE,), default=5)
-    max_overflow = _resolve(keys=(DocpipeConfigKeys.MAX_OVERFLOW,), default=10)
-    pool_timeout = _resolve(keys=(DocpipeConfigKeys.POOL_TIMEOUT,), default=30)
-
-    return {
-        DocpipeConfigKeys.HOST: str(host),
-        DocpipeConfigKeys.PORT: str(port),
-        DocpipeConfigKeys.DATABASE: str(database),
-        "db": str(database),
-        DocpipeConfigKeys.USER: str(user),
-        DocpipeConfigKeys.PASSWORD: password,
-        "schema": schema,
-        DocpipeConfigKeys.POOL_SIZE: int(pool_size),
-        DocpipeConfigKeys.MAX_OVERFLOW: int(max_overflow),
-        DocpipeConfigKeys.POOL_TIMEOUT: int(pool_timeout),
-    }
+def _get(config: dict[str, Any], *keys: str, default: Any = None) -> Any:
+    """Return the first non-None, non-empty value from ``config`` for any of ``keys``."""
+    for key in keys:
+        value = config.get(key)
+        if value is not None and value != "":
+            return value
+    return default
 
 
 def get_postgres_connection_string(*, config: dict[str, Any] | None = None) -> str | None:
-    """Build PostgreSQL connection string from config or environment variables.
+    """Build the PostgreSQL connection string from the config.
 
-    Configuration precedence (see ``get_postgres_settings``):
-    1. Environment variables: DOCPIPE_POSTGRES_HOST, etc.
-    2. Nested config: config['postgres']['host'], etc.
-    3. Root config: config['host'], etc.
-    4. Built-in defaults
+    All parameters are read directly from the root of ``config``.
+    Built-in defaults are used for keys that are absent, ``None``, or empty.
+    Returns ``None`` when no password is configured.
 
     Args:
-        config: Optional configuration dict from YAML (flat, nested, or mixed)
-
-    Environment Variables (take precedence over config):
-        DOCPIPE_POSTGRES_HOST: Database host (default: localhost)
-        DOCPIPE_POSTGRES_PORT: Database port (default: 5432)
-        DOCPIPE_POSTGRES_DB: Database name (default: docpipe)
-        DOCPIPE_POSTGRES_USER: Database user (default: docpipe_user)
-        DOCPIPE_POSTGRES_PASSWORD: Database password (required)
+        config: Storage configuration dict with flat connection keys.
 
     Returns:
-        Connection string if password is available, None otherwise
+        Connection string if a password is configured, None otherwise.
     """
-    settings = get_postgres_settings(config=config)
+    cfg = config or {}
 
-    password = settings.get(DocpipeConfigKeys.PASSWORD)
+    password = _get(cfg, DocpipeConfigKeys.PASSWORD)
     if not password:
-        logger.warning(
-            "PostgreSQL password not configured (YAML or %s)", EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD
-        )
+        logger.warning("PostgreSQL password not configured in the 'password' config key")
         return None
 
-    host = settings[DocpipeConfigKeys.HOST]
-    port = settings[DocpipeConfigKeys.PORT]
-    database = settings[DocpipeConfigKeys.DATABASE]
-    user = settings[DocpipeConfigKeys.USER]
+    host = _get(cfg, DocpipeConfigKeys.HOST, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.HOST])
+    port = _get(cfg, DocpipeConfigKeys.PORT, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.PORT])
+    database = _get(cfg, DocpipeConfigKeys.DATABASE, "db", default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.DATABASE])
+    user = _get(cfg, DocpipeConfigKeys.USER, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.USER])
 
     connection_string = f"postgresql+psycopg2://{user}:{password}@{host}:{port}/{database}"
     logger.info("PostgreSQL connection string built: %s@%s:%s/%s", user, host, port, database)
@@ -154,21 +85,25 @@ def create_postgres_engine(*, connection_string: str, config: dict[str, Any] | N
     """Create SQLAlchemy engine for PostgreSQL.
 
     Args:
-        connection_string: PostgreSQL connection string
-        config: Optional configuration dict for pool settings
+        connection_string: PostgreSQL connection string.
+        config: Storage configuration dict for pool settings.
 
     Returns:
-        SQLAlchemy Engine instance
+        SQLAlchemy Engine instance.
 
     Raises:
-        PostgresConnectionException: If engine creation fails
+        PostgresConnectionException: If engine creation fails.
     """
     from docpipe.exceptions.docpipe_exceptions import PostgresConnectionException
 
-    settings = get_postgres_settings(config=config)
-    pool_size = settings[DocpipeConfigKeys.POOL_SIZE]
-    max_overflow = settings[DocpipeConfigKeys.MAX_OVERFLOW]
-    pool_timeout = settings[DocpipeConfigKeys.POOL_TIMEOUT]
+    cfg = config or {}
+    pool_size = int(_get(cfg, DocpipeConfigKeys.POOL_SIZE, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.POOL_SIZE]))
+    max_overflow = int(
+        _get(cfg, DocpipeConfigKeys.MAX_OVERFLOW, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.MAX_OVERFLOW])
+    )
+    pool_timeout = int(
+        _get(cfg, DocpipeConfigKeys.POOL_TIMEOUT, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.POOL_TIMEOUT])
+    )
 
     try:
         engine = create_engine(
@@ -193,10 +128,11 @@ def create_postgres_engine(*, connection_string: str, config: dict[str, Any] | N
         return engine
     except Exception as e:
         logger.error("Failed to create PostgreSQL engine: %s", e)
+        url = make_url(connection_string)
         raise PostgresConnectionException(
             message=f"PostgreSQL engine creation failed: {e}",
-            host=settings.get(DocpipeConfigKeys.HOST, "unknown"),
-            database=settings.get(DocpipeConfigKeys.DATABASE, "unknown"),
+            host=str(url.host or "unknown"),
+            database=str(url.database or "unknown"),
         ) from e
 
 
@@ -212,9 +148,7 @@ def get_shared_postgres_engine(
     connection attempt never blocks the components whose engine already exists.
 
     Args:
-        postgres: The storage configuration or ``postgres`` section. A non-empty ``DOCPIPE_POSTGRES_*``
-            environment variable wins over the nested and root config values; settings that are neither
-            in the environment nor in the config use the built-in defaults.
+        postgres: Storage configuration dict with flat connection keys.
         owner: Human-readable name of the component asking, for the log messages.
 
     Returns:
@@ -227,13 +161,15 @@ def get_shared_postgres_engine(
     if not connection_string:
         return None
 
-    settings = get_postgres_settings(config=postgres)
-    cache_key = (
-        connection_string,
-        settings[DocpipeConfigKeys.POOL_SIZE],
-        settings[DocpipeConfigKeys.MAX_OVERFLOW],
-        settings[DocpipeConfigKeys.POOL_TIMEOUT],
+    cfg = postgres or {}
+    pool_size = int(_get(cfg, DocpipeConfigKeys.POOL_SIZE, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.POOL_SIZE]))
+    max_overflow = int(
+        _get(cfg, DocpipeConfigKeys.MAX_OVERFLOW, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.MAX_OVERFLOW])
     )
+    pool_timeout = int(
+        _get(cfg, DocpipeConfigKeys.POOL_TIMEOUT, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.POOL_TIMEOUT])
+    )
+    cache_key = (connection_string, pool_size, max_overflow, pool_timeout)
     url = make_url(connection_string)
     target = f"{url.username}@{url.host}:{url.port}/{url.database}"
 

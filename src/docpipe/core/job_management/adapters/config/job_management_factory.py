@@ -10,7 +10,7 @@ system following hexagonal architecture principles.
 Configuration:
 - Supports multiple storage backends (in-memory, pickle, PostgreSQL, etc.)
 - Supports multiple framework adapters (default, Kubernetes, Nomad, etc.)
-- Environment-based configuration via YAML or environment variables
+- Configuration read from docling-pipelines-config.yaml
 """
 
 import os
@@ -29,7 +29,6 @@ from docpipe.core.job_management.adapters.stores import (
 from docpipe.core.job_management.adapters.stores.postgres import PostgresJobStatsStore
 from docpipe.core.job_management.adapters.stores.postgres.database import (
     get_postgres_connection_string,
-    get_postgres_settings,
     run_migrations,
 )
 from docpipe.core.job_management.application.services import (
@@ -53,7 +52,6 @@ class StorageBackend(StrEnum):
     IN_MEMORY = "inmemory"
     FILESYSTEM = "filesystem"
     POSTGRES = "postgres"
-    POSTGRESQL = "postgresql"
     DUCKDB = "duckdb"
 
 
@@ -62,9 +60,6 @@ class FrameworkType(StrEnum):
 
     DEFAULT = "default"
     # User can add there custom framework here
-
-
-ENV_JOB_STATS_BASE_DIR_KEY = EnvironmentVariables.DOCPIPE_JOB_STATS_BASE_DIR
 
 
 class JobManagementFactory:
@@ -123,7 +118,7 @@ class JobManagementFactory:
         Currently this applies PostgreSQL schema migrations when PostgreSQL
         job stats storage is selected. Safe to call repeatedly.
         """
-        if self.storage_backend not in (StorageBackend.POSTGRES, StorageBackend.POSTGRESQL):
+        if self.storage_backend != StorageBackend.POSTGRES:
             return
 
         if self.config.get(DocpipeConfigKeys.STORAGE_INITIALIZED, False):
@@ -148,89 +143,22 @@ class JobManagementFactory:
 
         self.config[DocpipeConfigKeys.STORAGE_INITIALIZED] = True
 
-    @staticmethod
-    def _is_postgres_setting_explicit(*, config: dict[str, Any], env_key: str, config_keys: tuple[str, ...]) -> bool:
-        """
-        Check whether a PostgreSQL setting is set explicitly, rather than coming from a built-in default.
-
-        A setting is explicit when its ``DOCPIPE_POSTGRES_*`` variable is non-empty, or when a non-empty value
-        is present in the nested ``postgres`` mapping or at the root of ``config``.
-
-        Args:
-            config: Job management storage configuration.
-            env_key: Name of the ``DOCPIPE_POSTGRES_*`` environment variable for the setting.
-            config_keys: Config keys that can carry the setting (for example ``database`` and ``db``).
-
-        Returns:
-            True if the setting is set in the environment or in ``config``.
-        """
-        if os.getenv(env_key):
-            return True
-        nested = config.get(DocpipeConfigKeys.POSTGRES)
-        sources = (nested if isinstance(nested, dict) else {}, config)
-        return any(source.get(key) not in (None, "") for source in sources for key in config_keys)
-
-    def _resolve_filesystem_base_dir(self) -> str | None:
-        """
-        Resolve the filesystem base directory for worker env propagation.
-        Returns:
-            Resolved absolute path string, or None if not configured.
-        """
-        base_dir_override = os.getenv(ENV_JOB_STATS_BASE_DIR_KEY)
-        if base_dir_override:
-            return base_dir_override
-
-        configured_base_dir = self.config.get(DocpipeConfigKeys.BASE_DIR)
-        if configured_base_dir:
-            configured_path = Path(configured_base_dir)
-            return str(configured_path if configured_path.is_absolute() else configured_path.resolve())
-
-        return None
-
     def resolve_worker_env(self) -> dict[str, str]:
         """
         Resolve environment variables that need to be propagated to workers.
 
+        Storage settings (backend, base_dir, PostgreSQL connection) are not propagated: workers read
+        them from the same ``docling-pipelines-config.yaml``, whose path is forwarded separately.
+
         Returns:
             Dictionary of environment variables
         """
-        env: dict[str, str] = {
-            EnvironmentVariables.DOCPIPE_STORAGE_BACKEND: self.storage_backend.value,
-            EnvironmentVariables.DOCPIPE_FRAMEWORK_TYPE: self.framework_type.value,
-        }
+        env: dict[str, str] = {}
 
         # Workers must resolve the same custom-operator switch as the API that validated the flow.
         enable_custom_operators = os.getenv(EnvironmentVariables.DOCPIPE_ENABLE_CUSTOM_OPERATORS)
         if enable_custom_operators is not None:
             env[EnvironmentVariables.DOCPIPE_ENABLE_CUSTOM_OPERATORS] = enable_custom_operators
-
-        if self.storage_backend == StorageBackend.FILESYSTEM:
-            resolved_base_dir = self._resolve_filesystem_base_dir()
-            if resolved_base_dir:
-                env[EnvironmentVariables.DOCPIPE_JOB_STATS_BASE_DIR] = resolved_base_dir
-
-        if self.storage_backend in (StorageBackend.POSTGRES, StorageBackend.POSTGRESQL):
-            postgres_config_mapping = {
-                EnvironmentVariables.DOCPIPE_POSTGRES_HOST: (DocpipeConfigKeys.HOST,),
-                EnvironmentVariables.DOCPIPE_POSTGRES_PORT: (DocpipeConfigKeys.PORT,),
-                EnvironmentVariables.DOCPIPE_POSTGRES_DB: (DocpipeConfigKeys.DATABASE, "db"),
-                EnvironmentVariables.DOCPIPE_POSTGRES_USER: (DocpipeConfigKeys.USER,),
-                EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD: (
-                    DocpipeConfigKeys.PASSWORD,
-                ),  # pragma: allowlist secret
-            }
-
-            # Forward the values this process resolved (env first, then YAML), so a worker connects to the
-            # same database as the submitter. Built-in defaults are not forwarded: DOCPIPE_POSTGRES_* wins
-            # over YAML in every consumer, so a forwarded default would override the per-service YAML
-            # settings (assets_management, ededup, incremental_metadata) inside the worker.
-            settings = get_postgres_settings(config=self.config)
-            for env_key, config_keys in postgres_config_mapping.items():
-                if not self._is_postgres_setting_explicit(config=self.config, env_key=env_key, config_keys=config_keys):
-                    continue
-                val = settings.get(config_keys[0])
-                if val:
-                    env[env_key] = str(val)
 
         return env
 
@@ -257,21 +185,16 @@ class JobManagementFactory:
 
             case StorageBackend.FILESYSTEM:
                 lock_timeout = self.config.get(DocpipeConfigKeys.LOCK_TIMEOUT, 30.0)
-                base_dir_override = os.getenv(ENV_JOB_STATS_BASE_DIR_KEY)
                 configured_base_dir = self.config.get(DocpipeConfigKeys.BASE_DIR)
                 resolved_base_dir = None
 
-                if base_dir_override:
-                    resolved_base_dir = Path(base_dir_override)
-                elif configured_base_dir:
+                if configured_base_dir:
                     configured_base_dir_path = Path(configured_base_dir)
                     resolved_base_dir = (
                         configured_base_dir_path
                         if configured_base_dir_path.is_absolute()
                         else configured_base_dir_path.resolve()
                     )
-
-                if resolved_base_dir:
                     resolved_base_dir.mkdir(parents=True, exist_ok=True)
 
                 self._job_stats_store = JsonJobStatsStore(
@@ -281,11 +204,11 @@ class JobManagementFactory:
                 logger.info(
                     "Created JsonJobStatsStore: base_dir=%s, base_dir_source=%s, lock_timeout=%ss",
                     resolved_base_dir,
-                    "env" if base_dir_override else "config" if configured_base_dir else "default",
+                    "config" if configured_base_dir else "default",
                     lock_timeout,
                 )
 
-            case StorageBackend.POSTGRES | StorageBackend.POSTGRESQL:
+            case StorageBackend.POSTGRES:
                 self.initialize_storage()
                 self._job_stats_store = PostgresJobStatsStore(config=self.config)
                 logger.info("Created PostgresJobStatsStore")
@@ -410,20 +333,12 @@ class JobManagementFactory:
                 f"Invalid framework type: {framework_str}. Supported: {[e.value for e in FrameworkType]}"
             ) from e
 
-        # Keep storage settings flat: the store factories read base_dir, lock_timeout and postgres
-        # from the top level of self.config.
-        merged_config: dict[str, Any] = dict(storage_config or {})
-        if DocpipeConfigKeys.POSTGRES in job_mgmt_config:
-            if DocpipeConfigKeys.POSTGRES in merged_config:
-                logger.warning(
-                    "Both 'job_management.postgres' and 'job_management.storage.config.postgres' are configured; "
-                    "using 'job_management.postgres' and ignoring 'job_management.storage.config.postgres'"
-                )
-            merged_config[DocpipeConfigKeys.POSTGRES] = job_mgmt_config[DocpipeConfigKeys.POSTGRES]
-        merged_config.update(job_mgmt_config.get(DocpipeConfigKeys.FRAMEWORK_CONFIG, {}) or {})
-        merged_config.update(framework_config.get(DocpipeConfigKeys.CONFIG, {}) or {})
+        # All connection settings come from storage.config only (flat keys).
+        config: dict[str, Any] = dict(storage_config or {})
+        config.update(job_mgmt_config.get(DocpipeConfigKeys.FRAMEWORK_CONFIG, {}) or {})
+        config.update(framework_config.get(DocpipeConfigKeys.CONFIG, {}) or {})
 
-        return cls(storage_backend=storage_backend, framework_type=framework_type, config=merged_config)
+        return cls(storage_backend=storage_backend, framework_type=framework_type, config=config)
 
 
 # Singleton factory instance for convenience

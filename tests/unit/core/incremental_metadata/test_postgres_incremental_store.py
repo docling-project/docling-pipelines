@@ -137,8 +137,8 @@ class TestInit:
         s = _make_store(config=None)
         assert s is not None
 
-    def test_init_with_nested_postgres_config(self):
-        s = _make_store(config={"postgres": {"host": "pg-host"}})
+    def test_init_with_flat_postgres_config(self):
+        s = _make_store(config={"host": "pg-host"})
         assert s is not None
 
     def test_init_with_custom_schema(self):
@@ -167,7 +167,7 @@ class TestInit:
             lock_call = str(calls[0][0][0])
             assert "pg_advisory_xact_lock" in lock_call
 
-    def test_init_with_mixed_company_db_and_example_password(self):
+    def test_init_with_flat_host_and_password(self):
         mock_engine = MagicMock()
         mock_conn = MagicMock()
         mock_engine.begin.return_value.__enter__ = lambda *a: mock_conn
@@ -181,7 +181,7 @@ class TestInit:
             patch(f"{_MODULE}.cast", return_value=MagicMock()),
         ):
             mock_conn_str.return_value = "postgresql+psycopg2://docpipe_user:example-password@company-db:5432/docpipe"  # pragma: allowlist secret
-            config = {"host": "company-db", "postgres": {"password": "example-password"}}  # pragma: allowlist secret
+            config = {"host": "company-db", "password": "example-password"}  # pragma: allowlist secret
             from docpipe.core.incremental_metadata.adapters.stores.postgres.postgres_incremental_store import (
                 PostgresIncrementalMetadataStore,
             )

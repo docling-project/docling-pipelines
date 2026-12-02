@@ -38,7 +38,7 @@ job_management:
   storage:
     type: filesystem
     config:
-      base_dir: ./data/job_stats_store_data/job_stats
+      base_dir: ./data/job_stats_store_data
 ```
 
 This allows users to configure:
@@ -50,10 +50,8 @@ This allows users to configure:
 Environment variables that still apply on the submitter:
 
 - `DOCPIPE_CONFIG_PATH` (location of the config file)
-- `DOCPIPE_JOB_STATS_BASE_DIR` (honoured by the filesystem store)
-- `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER`, `DOCPIPE_POSTGRES_PASSWORD`, `DOCPIPE_POSTGRES_SCHEMA`
 
-`DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` **no longer override the config file** when the submitter selects a backend. They are still written into worker environments by `JobManagementFactory.resolve_worker_env()` so that distributed workers use the same backend as the submitter. See [Breaking changes](#breaking-changes-from-the-central-config-loader).
+PostgreSQL connection settings and the job stats `base_dir` are read **only** from the config file. The `DOCPIPE_POSTGRES_*`, `DOCPIPE_JOB_STATS_BASE_DIR`, `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` variables are not read, and `JobManagementFactory.resolve_worker_env()` no longer writes them into worker environments. Workers load the same config file through `DOCPIPE_CONFIG_PATH`. See [Breaking changes](#breaking-changes-from-the-central-config-loader).
 
 Effective precedence for job-management runtime selection is:
 
@@ -74,7 +72,7 @@ job_management:
   storage:
     type: filesystem
     config:
-      base_dir: ./data/job_stats_store_data/job_stats
+      base_dir: ./data/job_stats_store_data
 ```
 
 Alternatively, set `global_storage.type`; job management uses it when it has no `job_management.storage` block. A type configured in either place always takes precedence over the in-memory default.
@@ -187,31 +185,30 @@ assets_management:
     type: postgres
     config:
       database_path: data/duckdb/document_sets.duckdb  # document set data tables (DuckDB)
-      postgres:
-        host: localhost
-        port: 5432
-        database: docpipe
-        user: docpipe_user
-        # password: prefer the DOCPIPE_POSTGRES_PASSWORD environment variable
-        schema: docpipe_assets
-        pool_size: 5
-        max_overflow: 10
-        pool_timeout: 30
+      host: localhost
+      port: 5432
+      database: docpipe_oss
+      user: postgres
+      password: password
+      schema: docpipe_assets
+      pool_size: 5
+      max_overflow: 10
+      pool_timeout: 30
 
   documentlibrary_repository:
     type: postgres
     config:
-      postgres:
-        host: localhost
-        database: docpipe
-        user: docpipe_user
+      host: localhost
+      database: docpipe_oss
+      user: postgres
+      password: password
 ```
 
 Configuration rules:
 
-- Connection keys use the same names as the PostgreSQL job stats store. `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER` and `DOCPIPE_POSTGRES_PASSWORD` take precedence over the YAML values when set, and supply any key the YAML leaves out, so one set of environment variables can serve job stats and asset metadata.
-- A password is required (YAML or `DOCPIPE_POSTGRES_PASSWORD`). Without one, startup fails with a `RepositoryConfigurationException` that names the missing setting.
-- The backend type can be overridden per asset type with `DOCUMENTSET_REPOSITORY_TYPE=postgres` and `DOCUMENTLIBRARY_REPOSITORY_TYPE=postgres`.
+- Connection keys use the same names as the PostgreSQL job stats store (`host`, `port`, `database`, `user`, `password`, `pool_size`, `max_overflow`, `pool_timeout`). They are read from the config file only; environment variables are not used.
+- A password is required. Without one, startup fails with a `RepositoryConfigurationException` that names the missing setting.
+- The backend type is set with `type` in the config file; `DOCUMENTSET_REPOSITORY_TYPE` and `DOCUMENTLIBRARY_REPOSITORY_TYPE` are not read.
 - `schema` is optional (default `docpipe_assets`) and must be a lowercase PostgreSQL identifier.
 
 ### Schema and Concurrency
@@ -362,8 +359,8 @@ ededup:
         schema: ededup_registry
 ```
 
-Connection settings can use the common `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`,
-`DOCPIPE_POSTGRES_USER`, and `DOCPIPE_POSTGRES_PASSWORD` environment variables. If using filesystem storage instead,
+Connection settings come from the config file only (`host`, `port`, `database`, `user`, `password`, set in the
+storage `config` block or in `global_storage.config`). If using filesystem storage instead,
 every worker must see the same shared filesystem path and support reliable file locking and atomic replacement. A
 pod-local directory does not coordinate admissions between pods; use PostgreSQL when workers cannot share a reliable
 filesystem. See [Global Configuration](../reference/GLOBAL_CONFIG.md#ededup-registry-storage) and the
@@ -451,7 +448,7 @@ Reading `docling-pipelines-config.yaml` is now centralised in `DocpipeConfigLoad
 
 | Area | Before | Now | Migration |
 |---|---|---|---|
-| `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE` | Overrode `job_management` in the YAML on the submitter | Ignored when selecting a backend. Still written to workers by `resolve_worker_env()` | Set `job_management.storage.type` and `job_management.framework.type` in the config file |
+| `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE` | Overrode `job_management` in the YAML on the submitter | Not read and no longer written to workers | Set `job_management.storage.type` and `job_management.framework.type` in the config file |
 | `global_storage.config` and `global_storage.postgres` | Merged into job management, incremental metadata, job run reports and flow definition snapshots | Used only when the service has **no** `storage` block, and never merged with a service block | Copy the needed `config` and `postgres` values into each service's `storage` block |
 | Legacy job-management keys `storage_backend`, `storage_config` | Selected the backend and merged config | Ignored | Use `job_management.storage.type` and `job_management.storage.config` |
 | `store:` key under `job_management` | Documented form | `storage:` is the documented form. `store:` is still accepted when `storage:` is absent | Rename `store:` to `storage:` |
@@ -495,7 +492,7 @@ incremental_metadata:
         database: docpipe
 ```
 
-Connection settings can still come from `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER` and `DOCPIPE_POSTGRES_PASSWORD`, which apply to every service and need no per-service copy. The password should always come from `DOCPIPE_POSTGRES_PASSWORD` or a `${...}` substitution, not a literal value in the file.
+Connection settings are read from the config file only. To avoid repeating them for every service, define them once under `global_storage` (`type: postgres`, `config: {host, port, database, user, password, ...}`) and leave the per-service `storage` blocks out.
 
 ### Python API changes
 
@@ -511,19 +508,21 @@ Connection settings can still come from `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGR
 
 ## Breaking Changes from Storage Normalization
 
-`postgres` is now the canonical PostgreSQL backend name, and `postgresql` is accepted as an alias in every storage factory. PostgreSQL connection settings can be flat or nested under `postgres`; the nested value wins when both define a key. The backend name and the flat or nested forms are backward compatible. The two changes below are not.
+`postgres` is now the canonical PostgreSQL backend name. `postgresql` is no longer accepted as an alias. PostgreSQL connection settings must be flat (directly under `config`). These two changes are breaking. The two changes below are also breaking.
 
-### PostgreSQL environment variables win over YAML
+### PostgreSQL settings come from the config file only
 
-A non-empty `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER` or `DOCPIPE_POSTGRES_PASSWORD` now takes precedence over the YAML value for the same key, in every PostgreSQL consumer and in the environment forwarded to workers. Several consumers (the ededup store, the incremental metadata store and the asset repositories) used to let a YAML value win and use the variable only when YAML left the key out. If a deployment sets one of these variables and also sets a different value in YAML, the variable now decides. Remove the variable or make the two values match to keep the previous connection. Empty values count as not set. `schema` and the pool settings have no environment variable here and keep the nested, root, default order.
+`DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER`, `DOCPIPE_POSTGRES_PASSWORD`, `DOCPIPE_POSTGRES_SCHEMA`, `DOCPIPE_INCREMENTAL_POSTGRES_SCHEMA`, `DOCUMENTSET_REPOSITORY_TYPE` and `DOCUMENTLIBRARY_REPOSITORY_TYPE` are no longer read, and they are no longer forwarded to workers. Move their values into the `config` block of the matching storage section (`job_management`, `incremental_metadata`, `global_storage`, asset repositories). Workers read the same file through `DOCPIPE_CONFIG_PATH`. Empty values count as not set.
+
+Job stats tables are always created in the `docpipe_oss` schema.
 
 ### Job stats directory layout
 
 `JsonJobStatsStore` now appends `job_stats` to an explicit `base_dir` unless the path already ends in `job_stats`. Run directories are always `<base_dir>/job_stats/<job_run_id>/`. Existing run directories located directly at `<base_dir>/<job_run_id>/` (for example under `./data/job_stats_store_data/` in previous versions) are no longer listed or read by the store. Setting `base_dir: <base_dir>/job_stats` does not keep existing runs readable without moving files.
 
-The shipped `docling-pipelines-config.yaml` and the Docker and Kubernetes examples now set `base_dir` to `.../job_stats_store_data/job_stats`, so new installs need no move. Existing installs that kept runs directly under `job_stats_store_data/` still need the migration below.
+The shipped `docling-pipelines-config.yaml` and the Docker and Kubernetes examples now set `base_dir` to `.../job_stats_store_data`, so the store appends `job_stats` and new installs need no move. Existing installs that kept runs directly under `job_stats_store_data/` still need the migration below.
 
-`DOCPIPE_JOB_STATS_BASE_DIR` is also a `base_dir`: the `job_stats` suffix is appended to it in the same way, and its value is not used verbatim. The migration below is required whether `base_dir` comes from YAML or from `DOCPIPE_JOB_STATS_BASE_DIR`.
+The migration below is required for every configured `base_dir`. `DOCPIPE_JOB_STATS_BASE_DIR` is no longer read; set `base_dir` in the config file.
 
 Move existing run directories into the `<base_dir>/job_stats/` subdirectory:
 

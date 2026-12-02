@@ -58,15 +58,16 @@ The operator returns the input table unchanged.
 | `table_prefix` | string | No | `entity_` | Prefix of every entity table name. Letters, digits and underscores only |
 | `entities_column` | string | No | `transformed_entities` | Column that holds the curated entities of each document |
 
-The `postgres` backend connects with these environment variables:
+The `postgres` backend connects with the `global_storage.config` section of `docling-pipelines-config.yaml`:
 
-| Variable | Default | Description |
+| Key | Default | Description |
 |---|---|---|
-| `DOCPIPE_POSTGRES_HOST` | `localhost` | Server host |
-| `DOCPIPE_POSTGRES_PORT` | `5432` | Server port |
-| `DOCPIPE_POSTGRES_DB` | `docpipe` | Database name |
-| `DOCPIPE_POSTGRES_USER` | `docpipe_user` | User name |
-| `DOCPIPE_POSTGRES_PASSWORD` | — | Password (required) |
+| `host` | `localhost` | Server host |
+| `port` | `5432` | Server port |
+| `database` | `docpipe` | Database name |
+| `user` | `docpipe_user` | User name |
+| `password` | — | Password (required) |
+| `pool_size`, `max_overflow`, `pool_timeout` | `5`, `10`, `30` | Connection pool settings |
 
 Connection settings in the operator configuration are rejected: the flow configuration is stored
 with every run.
@@ -118,9 +119,15 @@ for document `doc1`, the operator writes:
 
 ### Example 2 — PostgreSQL with a custom schema and prefix
 
-```bash
-export DOCPIPE_POSTGRES_HOST=db.internal
-export DOCPIPE_POSTGRES_PASSWORD=...
+```yaml
+# docling-pipelines-config.yaml
+global_storage:
+  type: postgres
+  config:
+    host: db.internal
+    database: docpipe
+    user: docpipe_user
+    password: ...
 ```
 
 ```json
@@ -142,7 +149,7 @@ export DOCPIPE_POSTGRES_PASSWORD=...
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `PostgreSQL connection is not configured` | No password in `DOCPIPE_POSTGRES_PASSWORD` | Set the `DOCPIPE_POSTGRES_*` environment variables |
+| `PostgreSQL connection is not configured` | No `password` in `global_storage.config` | Set the connection keys under `global_storage.config` in the config file |
 | `Failed to connect to PostgreSQL storage` when the flow starts | The server cannot be reached with the configured settings | Check host, port, database and user |
 | `PostgreSQL connection settings are not accepted in the operator configuration` | The operator config has a `postgres` block | Remove it and use the environment variables |
 | Document failed with `Entity table name ... is reserved` | The prefixed table name starts with `docpipe_` or `pg_`, or is `document_sets` | Use another `table_prefix` |

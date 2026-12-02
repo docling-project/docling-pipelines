@@ -1208,19 +1208,6 @@ class TestJsonJobStatsStore:
         store_suffix = JsonJobStatsStore(base_dir=explicit_with_suffix, lock_timeout=5.0)
         assert store_suffix._base_dir == Path(explicit_with_suffix)
 
-    def test_env_override_follows_suffix_rule(self, tmp_path, monkeypatch):
-        """DOCPIPE_JOB_STATS_BASE_DIR reaches the store through base_dir, so it gets the same suffix rule."""
-        from docpipe.core.job_management.adapters.config import JobManagementFactory, StorageBackend
-
-        monkeypatch.setenv("DOCPIPE_JOB_STATS_BASE_DIR", str(tmp_path / "stats"))
-        factory = JobManagementFactory(storage_backend=StorageBackend.FILESYSTEM, config={})
-        base_dir = factory._resolve_filesystem_base_dir()
-        assert JsonJobStatsStore(base_dir=base_dir)._base_dir == tmp_path / "stats" / "job_stats"
-
-        monkeypatch.setenv("DOCPIPE_JOB_STATS_BASE_DIR", str(tmp_path / "stats" / "job_stats"))
-        base_dir = factory._resolve_filesystem_base_dir()
-        assert JsonJobStatsStore(base_dir=base_dir)._base_dir == tmp_path / "stats" / "job_stats"
-
     def test_warns_when_runs_exist_in_legacy_location(self, tmp_path):
         """Run directories directly under base_dir are not listed, so the store warns about them."""
         legacy_run = tmp_path / "run-1"

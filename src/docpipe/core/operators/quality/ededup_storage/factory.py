@@ -81,15 +81,7 @@ class EdedupStoreFactory:
 
     @classmethod
     def _storage_config(cls, block: dict[str, Any]) -> dict[str, Any]:
-        config = dict(cls._mapping(value=block.get("config"), label="storage.config"))
-        if "postgres" in config:
-            cls._mapping(value=config["postgres"], label="storage.config.postgres")
-        if "postgres" in block:
-            config = cls._merge(
-                base=config,
-                override={"postgres": cls._mapping(value=block["postgres"], label="storage.postgres")},
-            )
-        return config
+        return dict(cls._mapping(value=block.get("config"), label="storage.config"))
 
     @classmethod
     def from_config_file(cls, config_path: str) -> "EdedupStoreFactory":

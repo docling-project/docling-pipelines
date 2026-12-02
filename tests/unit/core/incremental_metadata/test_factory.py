@@ -72,21 +72,20 @@ class TestIncrementalMetadataFactory:
         backends = IncrementalMetadataFactory.list_backends()
         assert "filesystem" in backends
         assert "postgres" in backends
-        assert "postgresql" in backends
+        assert "postgresql" not in backends
 
-    def test_create_postgres_store_with_aliases(self, monkeypatch):
-        """Test creating postgres store using postgres and postgresql aliases (case-insensitive)."""
+    def test_create_postgres_store(self, monkeypatch):
+        """Test creating postgres store (case-insensitive on the backend name)."""
         mock_store = object()
         monkeypatch.setattr(
             "docpipe.core.incremental_metadata.adapters.config.incremental_metadata_factory.IncrementalMetadataFactory._stores",
             {
                 "filesystem": FilesystemIncrementalMetadataStore,
                 "postgres": lambda config: mock_store,
-                "postgresql": lambda config: mock_store,
             },
         )
-        for alias in ("postgres", "postgresql", "POSTGRES", "PostgreSQL"):
-            factory = IncrementalMetadataFactory(storage_type=alias)
+        for name in ("postgres", "POSTGRES"):
+            factory = IncrementalMetadataFactory(storage_type=name)
             assert factory.get_store() is mock_store
 
 

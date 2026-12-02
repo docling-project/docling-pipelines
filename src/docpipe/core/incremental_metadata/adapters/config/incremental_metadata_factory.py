@@ -74,15 +74,12 @@ class IncrementalMetadataFactory:
         if not hasattr(store_class, "STORE_BACKEND"):
             raise TypeError(f"Store class {store_class.__name__} must define STORE_BACKEND")
 
-        aliases = getattr(store_class, "STORE_BACKEND_ALIASES", ())
-        backends = [store_class.STORE_BACKEND, *aliases]
+        backend_name: str = store_class.STORE_BACKEND  # type: ignore[attr-defined]
+        if backend_name in cls._stores:
+            logger.warning("Store backend '%s' is already registered. Overwriting.", backend_name)
 
-        for backend_name in backends:
-            if backend_name in cls._stores:
-                logger.warning("Store backend '%s' is already registered. Overwriting.", backend_name)
-
-            cls._stores[backend_name] = store_class
-            logger.debug("Registered incremental metadata store: %s", backend_name)
+        cls._stores[backend_name] = store_class
+        logger.debug("Registered incremental metadata store: %s", backend_name)
         return store_class
 
     @classmethod

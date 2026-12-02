@@ -40,13 +40,6 @@ from docpipe.exceptions.docpipe_exceptions import (
 )
 
 DATABASE_MODULE = "docpipe.storage.postgres.connection"
-POSTGRES_ENV_VARS = (
-    "DOCPIPE_POSTGRES_HOST",
-    "DOCPIPE_POSTGRES_PORT",
-    "DOCPIPE_POSTGRES_DB",
-    "DOCPIPE_POSTGRES_USER",
-    "DOCPIPE_POSTGRES_PASSWORD",
-)
 
 # ---------------------------------------------------------------------------
 # Fixtures / helpers
@@ -54,10 +47,7 @@ POSTGRES_ENV_VARS = (
 
 
 @pytest.fixture(autouse=True)
-def _isolate_postgres_env(monkeypatch):
-    for var in POSTGRES_ENV_VARS:
-        monkeypatch.delenv(var, raising=False)
-    monkeypatch.delenv("DOCUMENTSET_REPOSITORY_TYPE", raising=False)
+def _dispose_postgres_engines():
     yield
     PostgresStorageUtils.dispose_engines()
 
@@ -119,68 +109,43 @@ class TestPostgresStorageUtilsConfig:
     def test_validate_config_accepts_empty_config(self):
         assert PostgresStorageUtils.validate_config(config={}) == []
 
-    def test_validate_config_accepts_full_section(self):
-        config = {"postgres": {"host": "h", "password": "p", "schema": "my_assets_2"}}  # pragma: allowlist secret
+    def test_validate_config_accepts_flat_config(self):
+        config = {"host": "h", "password": "p", "schema": "my_assets_2"}  # pragma: allowlist secret
         assert PostgresStorageUtils.validate_config(config=config) == []
-
-    def test_validate_config_rejects_non_mapping_section(self):
-        errors = PostgresStorageUtils.validate_config(config={"postgres": "localhost"})
-        assert len(errors) == 1
-        assert "mapping" in errors[0]
 
     @pytest.mark.parametrize("schema", ["Bad", "1abc", "has-dash", "x" * 64, 5, 'a"; drop'])
     def test_validate_config_rejects_bad_schema(self, schema):
-        errors = PostgresStorageUtils.validate_config(config={"postgres": {"schema": schema}})
-        assert errors
-        assert "schema" in errors[0]
-
-    @pytest.mark.parametrize("schema", ["Bad", "has-dash"])
-    def test_validate_config_rejects_bad_flat_schema(self, schema):
         errors = PostgresStorageUtils.validate_config(config={"schema": schema})
-        assert errors
-        assert "schema" in errors[0]
-
-    @pytest.mark.parametrize("nested_schema", [None, ""])
-    def test_validate_config_validates_root_schema_when_nested_is_unset(self, nested_schema):
-        config = {"schema": "BAD-SCHEMA", "postgres": {"schema": nested_schema}}
-        errors = PostgresStorageUtils.validate_config(config=config)
         assert errors
         assert "schema" in errors[0]
 
     def test_resolve_schema_default_and_custom(self):
         assert PostgresStorageUtils.resolve_schema(config={}) == DEFAULT_ASSET_SCHEMA
-        assert PostgresStorageUtils.resolve_schema(config={"postgres": None}) == DEFAULT_ASSET_SCHEMA
-        assert PostgresStorageUtils.resolve_schema(config={"postgres": {"schema": "abc"}}) == "abc"
+        assert PostgresStorageUtils.resolve_schema(config={"schema": "abc"}) == "abc"
 
-    def test_resolve_schema_flat_and_nested_precedence(self):
+    def test_resolve_schema_flat(self):
         assert PostgresStorageUtils.resolve_schema(config={"schema": "flat_schema"}) == "flat_schema"
-        config = {"schema": "flat_schema", "postgres": {"schema": "nested_schema"}}
-        assert PostgresStorageUtils.resolve_schema(config=config) == "nested_schema"
 
-    @pytest.mark.parametrize("nested_schema", [None, ""])
-    def test_resolve_schema_treats_none_and_empty_nested_as_unset(self, nested_schema):
-        config = {"schema": "root_schema", "postgres": {"schema": nested_schema}}
-        assert PostgresStorageUtils.resolve_schema(config=config) == "root_schema"
-        assert PostgresStorageUtils.resolve_schema(config={"postgres": {"schema": nested_schema}}) == (
-            DEFAULT_ASSET_SCHEMA
-        )
-        assert PostgresStorageUtils.validate_config(config={"postgres": {"schema": nested_schema}}) == []
+    @pytest.mark.parametrize("schema", [None, ""])
+    def test_resolve_schema_treats_none_and_empty_as_default(self, schema):
+        assert PostgresStorageUtils.resolve_schema(config={"schema": schema}) == DEFAULT_ASSET_SCHEMA
+        assert PostgresStorageUtils.validate_config(config={"schema": schema}) == []
 
 
 class TestPostgresStorageUtilsEngine:
     def test_missing_password_raises_repository_configuration_exception(self):
-        with pytest.raises(RepositoryConfigurationException, match="DOCPIPE_POSTGRES_PASSWORD") as exc_info:
-            PostgresStorageUtils.get_engine(config={"postgres": {"host": "h"}}, owner="DocumentSet repository")
+        with pytest.raises(RepositoryConfigurationException, match=r"password") as exc_info:
+            PostgresStorageUtils.get_engine(config={"host": "h"}, owner="DocumentSet repository")
         assert exc_info.value.repository_type == "postgres"
         assert exc_info.value.status_code == 400
 
     def test_engine_is_cached_per_connection_settings(self):
-        config = {"postgres": {"host": "h", "password": "p"}}  # pragma: allowlist secret
+        config = {"host": "h", "password": "p"}  # pragma: allowlist secret
         with patch(f"{DATABASE_MODULE}.create_postgres_engine", side_effect=lambda **_: MagicMock()) as create:
             first = PostgresStorageUtils.get_engine(config=config, owner="a")
             second = PostgresStorageUtils.get_engine(config=dict(config), owner="b")
             other_pool = PostgresStorageUtils.get_engine(
-                config={"postgres": {"host": "h", "password": "p", "pool_size": 2}},  # pragma: allowlist secret
+                config={"host": "h", "password": "p", "pool_size": 2},  # pragma: allowlist secret
                 owner="c",
             )
 
@@ -189,18 +154,16 @@ class TestPostgresStorageUtilsEngine:
         assert create.call_count == 2
         assert create.call_args_list[0].kwargs["connection_string"].endswith("@h:5432/docpipe")
 
-    def test_env_fallback_is_used(self, monkeypatch):
-        monkeypatch.setenv("DOCPIPE_POSTGRES_PASSWORD", "envpw")
+    def test_environment_variables_are_not_used(self, monkeypatch):
+        monkeypatch.setenv("DOCPIPE_POSTGRES_PASSWORD", "envpw")  # pragma: allowlist secret
         monkeypatch.setenv("DOCPIPE_POSTGRES_HOST", "envhost")
-        with patch(f"{DATABASE_MODULE}.create_postgres_engine", return_value=MagicMock()) as create:
+        with pytest.raises(RepositoryConfigurationException, match=r"password"):
             PostgresStorageUtils.get_engine(config={}, owner="x")
-        assert "envpw@envhost:" in create.call_args.kwargs["connection_string"]
 
-    def test_mixed_company_db_and_example_password(self, monkeypatch):
-        monkeypatch.delenv("DOCPIPE_POSTGRES_PASSWORD", raising=False)
+    def test_flat_host_and_password(self):
         with patch(f"{DATABASE_MODULE}.create_postgres_engine", return_value=MagicMock()) as create:
             PostgresStorageUtils.get_engine(
-                config={"host": "company-db", "postgres": {"password": "example-password"}},  # pragma: allowlist secret
+                config={"host": "company-db", "password": "example-password"},  # pragma: allowlist secret
                 owner="x",
             )
         conn_str = create.call_args.kwargs["connection_string"]
@@ -208,7 +171,7 @@ class TestPostgresStorageUtilsEngine:
         assert "example-password" in conn_str
 
     def test_dispose_engines_disposes_and_clears(self):
-        config = {"postgres": {"password": "p"}}  # pragma: allowlist secret
+        config = {"password": "p"}  # pragma: allowlist secret
         mock_engine = MagicMock()
         with patch(f"{DATABASE_MODULE}.create_postgres_engine", return_value=mock_engine):
             PostgresStorageUtils.get_engine(config=config, owner="x")
@@ -494,9 +457,9 @@ class TestHealthCheck:
 
 
 class TestFromConfig:
-    def test_invalid_config_raises_repository_configuration_exception(self):
+    def test_invalid_schema_raises_repository_configuration_exception(self):
         with pytest.raises(RepositoryConfigurationException, match="Invalid config for DocumentSet"):
-            PostgresAssetRepository.from_config(asset_type=DocumentSet, config={"postgres": ["nope"]})
+            PostgresAssetRepository.from_config(asset_type=DocumentSet, config={"schema": "BAD-SCHEMA"})
 
     def test_missing_password_raises_repository_configuration_exception(self):
         with pytest.raises(RepositoryConfigurationException, match="DocumentSet repository"):
@@ -505,7 +468,8 @@ class TestFromConfig:
     def test_builds_repository_with_cached_engine_and_schema(self, engine):
         config = {
             "database_path": "ignored",
-            "postgres": {"password": "p", "schema": "tenant_a"},
+            "password": "p",
+            "schema": "tenant_a",
         }  # pragma: allowlist secret
         with (
             patch.object(PostgresStorageUtils, "get_engine", return_value=engine) as get_engine,
@@ -532,16 +496,8 @@ class TestRepositoryFactoryPostgres:
         assert "postgres" in AssetRepositoryFactory._get_valid_types()
 
     def test_missing_password_surfaces_as_repository_configuration_exception(self):
-        with pytest.raises(RepositoryConfigurationException, match="DOCPIPE_POSTGRES_PASSWORD"):
+        with pytest.raises(RepositoryConfigurationException, match=r"password"):
             AssetRepositoryFactory.create_repository(asset_type=DocumentSet, adapter_name="postgres")
-
-    def test_env_var_selects_postgres(self, monkeypatch):
-        monkeypatch.setenv("DOCUMENTSET_REPOSITORY_TYPE", "POSTGRES")
-        sentinel = MagicMock(spec=PostgresAssetRepository)
-        with patch.object(PostgresAssetRepository, "from_config", return_value=sentinel) as from_config:
-            repo = AssetRepositoryFactory.create_repository(asset_type=DocumentSet)
-        assert repo is sentinel
-        assert from_config.call_args.kwargs["asset_type"] is DocumentSet
 
     def test_connection_failure_is_wrapped(self):
         with patch.object(PostgresStorageUtils, "get_engine", side_effect=RuntimeError("connection refused")):
@@ -549,6 +505,6 @@ class TestRepositoryFactoryPostgres:
                 AssetRepositoryFactory.create_repository(
                     asset_type=DocumentSet,
                     adapter_name="postgres",
-                    config_override={"postgres": {"password": "p"}},  # pragma: allowlist secret
+                    config_override={"password": "p"},  # pragma: allowlist secret
                 )
         assert exc_info.value.repository_type == "postgres"

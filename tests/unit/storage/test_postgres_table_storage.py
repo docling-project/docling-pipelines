@@ -196,7 +196,7 @@ class TestSharedEngine:
 
         storage = PostgresTableStorage(schema="entities", postgres=postgres)
         asset_engine = PostgresStorageUtils.get_engine(
-            config={"postgres": {**postgres, "schema": "docpipe_assets"}}, owner="DocumentSet repository"
+            config={**postgres, "schema": "docpipe_assets"}, owner="DocumentSet repository"
         )
 
         assert asset_engine is storage.engine is fake
@@ -221,7 +221,7 @@ class TestSharedEngine:
         postgres = {"host": "db", "user": "docpipe", "password": "secret"}  # pragma: allowlist secret
         caplog.set_level("DEBUG", logger="DOCPIPE_POSTGRES_DATABASE")
 
-        PostgresStorageUtils.get_engine(config={"postgres": postgres}, owner="DocumentSet repository")
+        PostgresStorageUtils.get_engine(config=postgres, owner="DocumentSet repository")
         PostgresTableStorage(schema="entities", postgres=postgres)
 
         messages = [(r.levelname, r.getMessage()) for r in caplog.records]
@@ -531,10 +531,9 @@ class TestPostgresTableStorageWidening:
 
 
 class TestPostgresConnectionSettings:
-    """Connection string helper and shared engine support flat, nested, mixed and env fallback."""
+    """Connection string helper and shared engine read flat config (no nested postgres sub-key, no env fallback)."""
 
-    def test_flat_only_settings(self, monkeypatch):
-        monkeypatch.delenv("DOCPIPE_POSTGRES_PASSWORD", raising=False)
+    def test_flat_only_settings(self):
         url = connection.get_postgres_connection_string(
             config={
                 "host": "flat-host",
@@ -546,117 +545,42 @@ class TestPostgresConnectionSettings:
         )
         assert url == "postgresql+psycopg2://flat-user:flat-password@flat-host:5433/flat-db"  # pragma: allowlist secret
 
-    def test_nested_only_settings(self, monkeypatch):
-        monkeypatch.delenv("DOCPIPE_POSTGRES_PASSWORD", raising=False)
-        url = connection.get_postgres_connection_string(
-            config={
-                "postgres": {
-                    "host": "nested-host",
-                    "port": 5434,
-                    "database": "nested-db",
-                    "user": "nested-user",
-                    "password": "nested-password",  # pragma: allowlist secret
-                }
-            }
-        )
-        assert (
-            url
-            == "postgresql+psycopg2://nested-user:nested-password@nested-host:5434/nested-db"  # pragma: allowlist secret
-        )
-
-    def test_nested_takes_precedence_over_flat(self, monkeypatch):
-        monkeypatch.delenv("DOCPIPE_POSTGRES_PASSWORD", raising=False)
-        url = connection.get_postgres_connection_string(
-            config={
-                "host": "flat-host",
-                "database": "flat-db",
-                "password": "flat-password",  # pragma: allowlist secret
-                "postgres": {
-                    "host": "nested-host",
-                    "password": "nested-password",  # pragma: allowlist secret
-                },
-            }
-        )
-        # Nested host & password override flat, flat database is kept
-        expected = (
-            "postgresql+psycopg2://docpipe_user:nested-password@nested-host:5432/flat-db"  # pragma: allowlist secret
-        )
-        assert url == expected
-
-    def test_mixed_company_db_and_example_password(self, monkeypatch):
-        """Mixed example required by spec: host at root, password nested."""
-        monkeypatch.delenv("DOCPIPE_POSTGRES_PASSWORD", raising=False)
-        url = connection.get_postgres_connection_string(
-            config={"host": "company-db", "postgres": {"password": "example-password"}}  # pragma: allowlist secret
-        )
-        assert "company-db" in url
-        assert "example-password" in url  # pragma: allowlist secret
-        expected = (
-            "postgresql+psycopg2://docpipe_user:example-password@company-db:5432/docpipe"  # pragma: allowlist secret
-        )
-        assert url == expected
-
-    def test_env_fallback(self, monkeypatch):
+    def test_environment_variables_are_ignored(self, monkeypatch):
+        """DOCPIPE_POSTGRES_* variables are never read; only the config and built-in defaults count."""
         monkeypatch.setenv("DOCPIPE_POSTGRES_HOST", "env-host")
         monkeypatch.setenv("DOCPIPE_POSTGRES_PORT", "5435")
         monkeypatch.setenv("DOCPIPE_POSTGRES_DB", "env-db")
         monkeypatch.setenv("DOCPIPE_POSTGRES_USER", "env-user")
-        monkeypatch.setenv("DOCPIPE_POSTGRES_PASSWORD", "env-password")
-
-        url = connection.get_postgres_connection_string(config={})
-        assert url == "postgresql+psycopg2://env-user:env-password@env-host:5435/env-db"  # pragma: allowlist secret
-
-    def test_env_wins_over_nested_and_root_config(self, monkeypatch):
-        """A set DOCPIPE_POSTGRES_* variable beats both the nested and the root value for its key."""
-        monkeypatch.setenv("DOCPIPE_POSTGRES_HOST", "env-host")
         monkeypatch.setenv("DOCPIPE_POSTGRES_PASSWORD", "env-password")  # pragma: allowlist secret
-        nested = {"host": "nested-host", "password": "nested-password"}  # pragma: allowlist secret
-        config = {"host": "root-host", "postgres": nested}
-        settings = connection.get_postgres_settings(config=config)
-        assert settings["host"] == "env-host"
-        assert settings["password"] == "env-password"  # pragma: allowlist secret
 
-    def test_config_used_when_env_unset(self, monkeypatch):
-        monkeypatch.delenv("DOCPIPE_POSTGRES_HOST", raising=False)
-        settings = connection.get_postgres_settings(config={"host": "root-host", "postgres": {"host": "nested-host"}})
-        assert settings["host"] == "nested-host"
-
-    def test_empty_env_value_is_ignored(self, monkeypatch):
-        """An empty environment variable counts as not set, so the config value is used."""
-        monkeypatch.setenv("DOCPIPE_POSTGRES_HOST", "")
-        settings = connection.get_postgres_settings(config={"host": "root-host"})
-        assert settings["host"] == "root-host"
-
-    def test_pool_settings_have_no_env_override(self, monkeypatch):
-        settings = connection.get_postgres_settings(config={"postgres": {"pool_size": 7}})
-        assert settings["pool_size"] == 7
+        # No password in config → no connection string regardless of env
+        assert connection.get_postgres_connection_string(config={}) is None
+        # Config values win; env variables are not read
+        url = connection.get_postgres_connection_string(
+            config={"host": "root-host", "password": "p"}
+        )  # pragma: allowlist secret
+        assert url is not None
+        assert "root-host" in url
+        assert "env-host" not in url
 
     @pytest.mark.parametrize("password", ["", None])
-    def test_empty_password_falls_back_to_env(self, monkeypatch, password):
-        """An empty or null YAML password still uses DOCPIPE_POSTGRES_PASSWORD."""
-        monkeypatch.setenv("DOCPIPE_POSTGRES_PASSWORD", "env-password")  # pragma: allowlist secret
-        for config in ({"password": password}, {"postgres": {"password": password}}):
-            settings = connection.get_postgres_settings(config=config)
-            assert settings["password"] == "env-password"  # pragma: allowlist secret
+    def test_empty_password_is_not_set(self, password):
+        """An empty or null password counts as not configured, so no connection string is built."""
+        assert connection.get_postgres_connection_string(config={"password": password}) is None
 
-    def test_empty_values_fall_through_for_every_key(self, monkeypatch):
+    def test_empty_host_falls_through_to_default(self):
         """The empty-string rule is the same for host and database as for password."""
-        monkeypatch.delenv("DOCPIPE_POSTGRES_HOST", raising=False)
-        monkeypatch.delenv("DOCPIPE_POSTGRES_DB", raising=False)
-        settings = connection.get_postgres_settings(
-            config={"host": "", "database": "root-db", "postgres": {"database": ""}}
-        )
-        assert settings["host"] == "localhost"
-        assert settings["database"] == "root-db"
+        url = connection.get_postgres_connection_string(
+            config={"host": "", "database": "flat-db", "password": "p"}
+        )  # pragma: allowlist secret
+        assert url is not None
+        assert "localhost" in url
+        assert "flat-db" in url
 
-    def test_nested_empty_value_falls_to_root(self, monkeypatch):
-        monkeypatch.delenv("DOCPIPE_POSTGRES_HOST", raising=False)
-        settings = connection.get_postgres_settings(config={"host": "root-host", "postgres": {"host": ""}})
-        assert settings["host"] == "root-host"
-
-    def test_storage_factory_accepts_postgresql_alias(self, engine):
-        storage = StorageFactory.create_table_storage(
-            storage_type="postgresql",
-            postgres={"host": "db", "password": "pass"},  # pragma: allowlist secret
-        )
-        assert isinstance(storage, PostgresTableStorage)
+    def test_storage_factory_rejects_postgresql_type(self, engine):
+        with pytest.raises(ValueError, match="Unsupported table storage type"):
+            StorageFactory.create_table_storage(
+                storage_type="postgresql",
+                host="db",
+                password="pass",  # pragma: allowlist secret
+            )
