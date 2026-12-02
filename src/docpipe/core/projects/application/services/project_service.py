@@ -481,10 +481,8 @@ class ProjectService:
 
     # ── PRIVATE ──────────────────────────────────────────────────────
 
-    def _count_flows_for(self, *, project_id: str | None) -> int:
+    def _count_flows_for(self, *, project_id: str) -> int:
         """Count flows whose container_id matches this project_id."""
-        if not project_id:
-            return 0
         return sum(1 for f in self._flow_repository.find_all() if f.container_id == project_id)
 
     @staticmethod
