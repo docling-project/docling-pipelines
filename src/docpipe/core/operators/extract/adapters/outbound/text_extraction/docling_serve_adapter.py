@@ -418,7 +418,8 @@ class DoclingServeAdapter(TextExtractionPort):
             if fmt == primary_format:
                 result_dict[OperatorConstants.Columns.DOC_COLUMN_DEFAULT] = content
                 formats_generated.append(fmt)
-            elif fmt in OperatorConstants.Extraction.FORMAT_COLUMN_MAPPING:
+            else:
+                # Every ARTIFACT_TYPE_TO_FORMAT value has an output column in FORMAT_COLUMN_MAPPING.
                 output_column = OperatorConstants.Extraction.FORMAT_COLUMN_MAPPING[fmt]
                 if fmt == OperatorConstants.Extraction.OUTPUT_FORMAT_JSON:
                     try:
@@ -507,7 +508,7 @@ class DoclingServeAdapter(TextExtractionPort):
         if api.api_key and not any(k.lower() == "authorization" for k in headers):
             headers["Authorization"] = f"Bearer {api.api_key}"
 
-        response_format = api.response_format
+        response_format: str | None = api.response_format
         if response_format is None:
             response_format = DoclingServeAdapter._PRESET_DEFAULT_RESPONSE_FORMAT.get(preset or "", "markdown")
 
