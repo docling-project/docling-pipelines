@@ -9,16 +9,15 @@ of new adapters without modifying the factory code.
 """
 
 import logging
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import ValidationError
 
 from docpipe.core.operators.acl.ports.outbound.acl_extraction import ACLExtractionPort
 from docpipe.exceptions.docpipe_exceptions import ConfigurationError
 from docpipe.exceptions.error_codes import ErrorCode
-from docpipe.utils.infrastructure.exception_sanitizer import (
-    is_sensitive_chain,
-    sanitize_exception,
-    sanitized_cause,
-)
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +86,6 @@ class ACLAdapterFactory:
 
         adapter_constructor = _ACL_ADAPTER_REGISTRY[provider_lower]
 
-        failure: tuple[BaseException, ConfigurationError] | None = None
         try:
             # Create adapter instance (no parameters - adapters configure themselves)
             adapter = adapter_constructor()
@@ -95,31 +93,25 @@ class ACLAdapterFactory:
             logger.info("Created ACL adapter for provider: %s", provider)
             return adapter
 
-        except ConfigurationError as e:
-            if not is_sensitive_chain(exc=e):
-                # Re-raise configuration errors as-is
-                raise
-            # A constructor wrapped a secret-bearing cause (for example a ValidationError) in its own
-            # ConfigurationError. Keep its status, error code and extra fields, and replace the cause.
-            sanitized = sanitize_exception(exc=e, config_key=provider_lower)
-            logger.error("Failed to create ACL adapter for provider %s: %s", provider, sanitized)
-            replacement = ConfigurationError(sanitized, error_code=e.error_code, status_code=e.status_code)
-            replacement.more_info = e.more_info
-            replacement.message_code = e.message_code
-            failure = (sanitized_cause(exc=e, config_key=provider_lower), replacement)
-        except Exception as e:
-            # Sanitized text, no traceback: an adapter constructor may fail on a config ValidationError. The
-            # wrapper is raised after this block so no __context__ keeps the original reachable (see sanitized_cause).
-            sanitized = sanitize_exception(exc=e, config_key=provider_lower)
-            logger.error("Failed to create ACL adapter for provider %s: %s", provider, sanitized)
-            wrapper = ConfigurationError(
-                f"Failed to create ACL adapter for provider {provider}: {sanitized}",
+        except ConfigurationError:
+            # Re-raise configuration errors as-is
+            raise
+        except ValidationError as e:
+            detail = sanitize_exception(exc=e, config_key=provider_lower)
+            logger.error("Failed to create ACL adapter for provider %s: %s", provider, detail)
+            config_error = ConfigurationError(
+                f"Failed to create ACL adapter for provider {provider}: {detail}",
                 error_code=ErrorCode.ACL_ADAPTER_INITIALIZATION_FAILED,
             )
-            failure = (sanitized_cause(exc=e, config_key=provider_lower), wrapper)
+        except Exception as e:
+            logger.exception("Failed to create ACL adapter for provider %s: %s", provider, e)
+            raise ConfigurationError(
+                f"Failed to create ACL adapter for provider {provider}: {e}",
+                error_code=ErrorCode.ACL_ADAPTER_INITIALIZATION_FAILED,
+            ) from e
 
-        cause, error = failure
-        raise error from cause
+        # Raise outside the handler so the rejected input is not retained in __context__.
+        raise config_error
 
     @classmethod
     def register_adapter(cls, *, provider: str, adapter_class: type[ACLExtractionPort]) -> None:
@@ -184,7 +176,6 @@ def register_acl_adapter(provider: str) -> Callable[[type[ACLExtractionPort]], t
     """
 
     def decorator(adapter_class: type[ACLExtractionPort]) -> type[ACLExtractionPort]:
-        """Register the decorated adapter class and return it unchanged."""
         ACLAdapterFactory.register_adapter(provider=provider, adapter_class=adapter_class)
         return adapter_class
 

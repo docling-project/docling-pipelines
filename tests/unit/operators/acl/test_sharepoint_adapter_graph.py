@@ -447,6 +447,8 @@ class TestRejectedConfigIsNotEchoed:
         assert "max_concurrent_requests" in str(exc_info.value)
         assert _SENTINEL not in str(exc_info.value)
         assert "input_value" not in str(exc_info.value)
+        assert exc_info.value.__cause__ is None
+        assert exc_info.value.__context__ is None
         assert caplog.records
         for record in caplog.records:
             assert _SENTINEL not in record.getMessage()

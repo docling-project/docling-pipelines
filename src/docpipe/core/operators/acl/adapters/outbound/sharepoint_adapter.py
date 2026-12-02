@@ -23,7 +23,7 @@ import asyncio
 import re
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.acl.adapters.outbound.factories.acl_adapter_factory import (
@@ -42,9 +42,6 @@ from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
-
-# Config key used when rendering exceptions through sanitize_exception
-_PROVIDER_KEY: str = OperatorConstants.ACL.PROVIDER_SHAREPOINT
 
 # Microsoft Graph API Constants (module-level - SharePoint-specific)
 _MICROSOFT_LOGIN_URL: str = "https://login.microsoftonline.com"
@@ -276,16 +273,23 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
             raise ConfigurationError(
                 f"SharePoint ACL adapter requires missing dependency: {e!s}. Install with: pip install msal"
             ) from e
+        except ValidationError as e:
+            detail = sanitize_exception(exc=e, config_key=self.ADAPTER_NAME)
+            logger.error("Failed to extract ACL for SharePoint item %s: %s", request.resource_path, detail)
+            config_error = ExternalServiceError(
+                f"SharePoint ACL extraction failed for {request.resource_path}: {detail}",
+                error_code=ErrorCode.ACL_EXTRACTION_FAILED,
+            )
         except Exception as e:
-            # Wrap unknown exceptions as ExternalServiceError. A config ValidationError raised while building the
-            # per-request config carries the rejected input, so the log and the message use sanitized text and the
-            # log has no traceback. The ACL operator replaces a sensitive cause when it wraps this error.
-            sanitized = sanitize_exception(exc=e, config_key=_PROVIDER_KEY)
-            logger.error("Failed to extract ACL for SharePoint item %s: %s", request.resource_path, sanitized)
+            # Wrap unknown exceptions as ExternalServiceError
+            logger.exception("Failed to extract ACL for SharePoint item %s: %s", request.resource_path, e)
             raise ExternalServiceError(
-                f"SharePoint ACL extraction failed for {request.resource_path}: {sanitized}",
+                f"SharePoint ACL extraction failed for {request.resource_path}: {e!s}",
                 error_code=ErrorCode.ACL_EXTRACTION_FAILED,
             ) from e
+
+        # Raise outside the handler so the rejected input is not retained in __context__.
+        raise config_error
 
     async def extract_acls_batch(self, *, requests: list[ACLRequest]) -> list[ACLResponse]:
         """Extract ACLs for multiple SharePoint items in batch.
@@ -360,11 +364,7 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
                 current_id = parent_id
 
         except Exception as e:
-            logger.warning(
-                "Failed to resolve full inheritance chain for %s: %s",
-                resource_id,
-                sanitize_exception(exc=e, config_key=_PROVIDER_KEY),
-            )
+            logger.warning("Failed to resolve full inheritance chain for %s: %s", resource_id, e)
 
         return inheritance_chain
 
@@ -416,9 +416,7 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
             self._group_cache[group_id] = members
 
         except Exception as e:
-            logger.warning(
-                "Failed to expand group %s: %s", group_id, sanitize_exception(exc=e, config_key=_PROVIDER_KEY)
-            )
+            logger.warning("Failed to expand group %s: %s", group_id, e)
 
         return members
 
@@ -497,7 +495,7 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
             return True
 
         except Exception as e:
-            logger.error("Failed to connect to SharePoint: %s", sanitize_exception(exc=e, config_key=_PROVIDER_KEY))
+            logger.error("Failed to connect to SharePoint: %s", e)
             return False
 
     def build_config_from_operator_params(
@@ -641,8 +639,7 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
         except Exception as e:
             # Wrap authentication errors
             raise ExternalServiceError(
-                f"Microsoft Graph authentication failed: {sanitize_exception(exc=e, config_key=_PROVIDER_KEY)}",
-                error_code=ErrorCode.ACL_AUTHENTICATION_FAILED,
+                f"Microsoft Graph authentication failed: {e!s}", error_code=ErrorCode.ACL_AUTHENTICATION_FAILED
             ) from e
 
         # Cache the token
@@ -675,11 +672,7 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
                 permissions.extend(self._parse_graph_permission(permission=perm))
 
         except Exception as e:
-            logger.warning(
-                "Failed to fetch permissions for item %s: %s",
-                item_id,
-                sanitize_exception(exc=e, config_key=_PROVIDER_KEY),
-            )
+            logger.warning("Failed to fetch permissions for item %s: %s", item_id, e)
 
         return permissions
 
@@ -854,8 +847,7 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
             raise
         except Exception as e:
             raise ExternalServiceError(
-                f"Failed to resolve item ID from SharePoint URL {source_url}: "
-                f"{sanitize_exception(exc=e, config_key=_PROVIDER_KEY)}",
+                f"Failed to resolve item ID from SharePoint URL {source_url}: {e!s}",
                 error_code=ErrorCode.ACL_EXTRACTION_FAILED,
             ) from e
 

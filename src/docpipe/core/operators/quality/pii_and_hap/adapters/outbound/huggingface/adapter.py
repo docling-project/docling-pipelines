@@ -144,7 +144,8 @@ class HuggingFaceHAPAdapter(HAPDetectionPort):
     @staticmethod
     def _unknown_key_errors(*, error: ValidationError) -> list[str]:
         """Return one message listing unknown keys and the accepted keys, if there are any."""
-        unknown = sorted(str(item["loc"][0]) for item in error.errors() if item["type"] == _EXTRA_FORBIDDEN)
+        errors = error.errors(include_input=False, include_context=False, include_url=False)
+        unknown = sorted(str(item["loc"][0]) for item in errors if item["type"] == _EXTRA_FORBIDDEN)
         if not unknown:
             return []
         return [f"unknown key(s) {unknown}; accepted keys: {sorted(HuggingFaceHAPConfig.model_fields)}"]
@@ -152,6 +153,4 @@ class HuggingFaceHAPAdapter(HAPDetectionPort):
     @staticmethod
     def _value_errors(*, error: ValidationError) -> list[str]:
         """Return the shared rendering of every error other than an unknown key."""
-        rendered = format_pydantic_errors(exc=error)
-        errors = error.errors(include_input=False, include_context=False, include_url=False)
-        return [message for item, message in zip(errors, rendered, strict=True) if item["type"] != _EXTRA_FORBIDDEN]
+        return format_pydantic_errors(exc=error, exclude_types=(_EXTRA_FORBIDDEN,))

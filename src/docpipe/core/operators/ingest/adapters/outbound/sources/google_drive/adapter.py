@@ -14,6 +14,7 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google.oauth2.service_account import Credentials as ServiceAccountCredentials
 from google_auth_oauthlib.flow import InstalledAppFlow
+from pydantic import ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.ingest.adapters.outbound.sources.factories.source_factory import register_source_adapter
@@ -23,7 +24,7 @@ from docpipe.core.operators.ingest.ports.outbound.document_source import Documen
 from docpipe.core.operators.operator_utils import resolve_env_var
 from docpipe.integrations.secrets.registry import cache_key_digest
 from docpipe.integrations.secrets.secret_value import reveal_value
-from docpipe.utils.infrastructure.exception_sanitizer import is_sensitive_chain, sanitize_exception
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -675,15 +676,15 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
             logger.info("Successfully downloaded %s bytes from Google Drive: %s", len(content), source_id)
             return content
 
+        except ValidationError as e:
+            logger.error(
+                "Invalid Google Drive configuration for %s: %s",
+                source_id,
+                sanitize_exception(exc=e, config_key="google_drive"),
+            )
+            return None
         except Exception as e:
-            if is_sensitive_chain(exc=e):
-                logger.error(
-                    "Error fetching binary content from Google Drive %s: %s",
-                    source_id,
-                    sanitize_exception(exc=e, config_key="google_drive"),
-                )
-            else:
-                logger.exception("Error fetching binary content from Google Drive %s: %s", source_id, e)
+            logger.exception("Error fetching binary content from Google Drive %s: %s", source_id, e)
             return None
 
     def build_config_from_operator_params(

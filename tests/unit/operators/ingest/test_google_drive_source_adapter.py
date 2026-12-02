@@ -609,42 +609,6 @@ class TestGoogleDriveSourceAdapter:
             assert sentinel not in (record.exc_text or "")
             assert record.exc_info is None
 
-    def test_fetch_binary_content_keeps_summary_and_traceback_for_non_sensitive_failure(self, caplog):
-        adapter = GoogleDriveSourceAdapter()
-        error = RuntimeError("service unavailable")
-        error.__cause__ = ValueError("invalid local response")
-
-        with caplog.at_level("ERROR"):
-            with patch.object(adapter, "_get_drive_service", side_effect=error):
-                result = adapter.fetch_binary_content(
-                    source_id="doc123",
-                    provider_config={"folder_id": "folder123", "credentials_path": "/tmp/credentials.json"},
-                )
-
-        assert result is None
-        assert caplog.messages == ["Error fetching binary content from Google Drive doc123: service unavailable"]
-        assert "Traceback (most recent call last):" in caplog.text
-        assert "ValueError: invalid local response" in caplog.text
-
-    def test_fetch_binary_content_drops_traceback_for_sensitive_failure(self, caplog):
-        sentinel = "SENTINEL_GDRIVE_TOKEN_URL_3b9a"
-        adapter = GoogleDriveSourceAdapter()
-        error = ConnectionError(f"could not reach https://user:{sentinel}@oauth.example/token")
-
-        with caplog.at_level("DEBUG"):
-            with patch.object(adapter, "_get_drive_service", side_effect=error):
-                result = adapter.fetch_binary_content(
-                    source_id="doc123",
-                    provider_config={"folder_id": "folder123", "credentials_path": "/tmp/credentials.json"},
-                )
-
-        assert result is None
-        assert caplog.records
-        for record in caplog.records:
-            assert sentinel not in record.getMessage()
-            assert sentinel not in (record.exc_text or "")
-            assert record.exc_info is None
-
 
 class TestBindFileReference:
     """Test GoogleDriveSourceAdapter.bind_file_reference."""

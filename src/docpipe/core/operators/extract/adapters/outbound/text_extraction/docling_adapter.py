@@ -18,7 +18,7 @@ across documents, micro-batches and operator instances.
 import logging
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.extract.adapters.outbound.factories.text_extraction_adapter_factory import (
@@ -300,7 +300,7 @@ class DoclingAdapter(TextExtractionPort):
             logger.warning(
                 "Could not import OCR options for engine '%s': %s - using Docling defaults",
                 self._ocr_engine,
-                sanitize_exception(exc=exc, config_key="ocr_engine_options"),
+                exc,
             )
             return None
 
@@ -308,10 +308,15 @@ class DoclingAdapter(TextExtractionPort):
         try:
             return cls(**opts) if opts else cls()
         except Exception as exc:
+            detail = (
+                sanitize_exception(exc=exc, config_key="ocr_engine_options")
+                if isinstance(exc, ValidationError)
+                else exc
+            )
             logger.warning(
                 "Failed to build OCR options for engine '%s': %s - using Docling defaults",
                 self._ocr_engine,
-                sanitize_exception(exc=exc, config_key="ocr_engine_options"),
+                detail,
             )
             return None
 
