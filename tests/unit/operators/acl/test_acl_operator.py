@@ -170,7 +170,7 @@ class TestACLOperatorMetadata:
             assert OperatorConstants.Misc.MANDATORY in allowed_users_feature[OperatorConstants.Misc.TAGS]
 
     def test_allowed_users_reported_as_mandatory_feature(self):
-        """allowed_users must be detected as mandatory so drop/rename validation rejects it."""
+        """allowed_users must be detected as mandatory so output-drop validation rejects it."""
         features = ACLOperator.get_metadata()[OperatorConstants.Config.FEATURES]
 
         mandatory = OperatorUtils.get_mandatory_features(
