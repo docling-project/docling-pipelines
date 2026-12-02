@@ -536,11 +536,6 @@ class LineageService:
         return LineageUtils.resolve_flow_id(flow_id=flow_id, flow_def=flow_def)
 
     @staticmethod
-    def _strip_credentials(flow_def: dict[str, Any]) -> dict[str, Any]:
-        """Recursively remove credential keys from a flow definition dict."""
-        return LineageUtils.strip_credentials(flow_def)
-
-    @staticmethod
     def _node_run_id(*, job_run_id: str, node_id: str) -> str:
         """Derive a deterministic UUID for a node run from the job run ID and node ID."""
         return LineageUtils.node_run_id(job_run_id=job_run_id, node_id=node_id)
