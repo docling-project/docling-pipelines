@@ -45,6 +45,14 @@ class TestJobManagementFactoryStoreSelection:
         assert store is not None
         assert store.__class__.__name__ == "JsonJobStatsStore"
 
+    def test_duckdb_store_creation(self):
+        """Test DuckDBJobStatsStore creation."""
+        factory = JobManagementFactory(storage_backend=StorageBackend.DUCKDB)
+        store = factory.create_job_stats_store()
+
+        assert store is not None
+        assert store.__class__.__name__ == "DuckDBJobStatsStore"
+
     @patch("docpipe.core.job_management.adapters.config.job_management_factory.run_migrations")
     @patch("docpipe.core.job_management.adapters.stores.postgres.postgres_job_stats_store.create_session_factory")
     @patch("docpipe.core.job_management.adapters.stores.postgres.postgres_job_stats_store.create_postgres_engine")
@@ -348,6 +356,21 @@ class TestJobManagementFactory:
         with patch.dict(os.environ, {"DOCPIPE_POSTGRES_HOST": "env-db"}, clear=True):
             env = factory.resolve_worker_env()
         assert env == {}
+
+    def test_duckdb_store_creates_parent_directory(self, tmp_path):
+        """The factory resolves database_path and creates its parent directory."""
+        db_path = tmp_path / "custom_duckdb_dir" / "job_stats.duckdb"
+        assert not db_path.parent.exists()
+
+        factory = JobManagementFactory(
+            storage_backend=StorageBackend.DUCKDB,
+            config={"database_path": str(db_path)},
+        )
+        store = factory.create_job_stats_store()
+
+        assert db_path.parent.exists()
+        assert db_path.parent.is_dir()
+        assert Path(store.database_path) == db_path
 
     def test_filesystem_store_creates_job_stats_subdirectory(self, tmp_path):
         """The factory appends 'job_stats' to the base_dir and creates that subdirectory."""

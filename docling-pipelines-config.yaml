@@ -65,7 +65,7 @@ job_management:
     type: filesystem
     config:
       # Run directories are written to <base_dir>/job_stats/<job_run_id>/
-      # ("job_stats" sub-directory is appended by the store automatically).
+      # ("job_stats" sub-directory is appended by the factory automatically).
       base_dir: ./data
     # PostgreSQL example (flat connection settings, read from this file only):
     # type: postgres

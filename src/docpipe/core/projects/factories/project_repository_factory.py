@@ -77,5 +77,12 @@ class ProjectRepositoryFactory:
         Returns:
             LocalProjectRepository pointed at the resolved base_dir.
         """
+        from pathlib import Path
+
         base_dir = cls._resolve_base_dir()
-        return LocalProjectRepository(base_dir=base_dir) if base_dir else LocalProjectRepository()
+        if base_dir:
+            base_dir_path = Path(base_dir)
+            resolved_base_dir = base_dir_path if base_dir_path.is_absolute() else base_dir_path.resolve()
+            resolved_base_dir.mkdir(parents=True, exist_ok=True)
+            return LocalProjectRepository(base_dir=str(resolved_base_dir))
+        return LocalProjectRepository()

@@ -25,7 +25,7 @@
 #
 # Filesystem job stats: when job_management.storage.config.base_dir is set, run
 # directories are written to <base_dir>/job_stats/<job_run_id>/ ("job_stats" is
-# appended by the store unless base_dir already ends with it).
+# appended by the factory unless base_dir already ends with it).
 global_storage:
   type: "filesystem"  # Default storage type for all services
 

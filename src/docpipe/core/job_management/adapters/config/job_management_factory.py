@@ -216,7 +216,15 @@ class JobManagementFactory:
                 logger.info("Created PostgresJobStatsStore")
 
             case StorageBackend.DUCKDB:
+                from docpipe.core.constants import DocpipeConstants
                 from docpipe.core.job_management.adapters.stores.duckdb import DuckDBJobStatsStore
+
+                configured_db_path = self.config.get("database_path", DocpipeConstants.JOB_STATS_DEFAULT_DB_PATH)
+                if configured_db_path:
+                    db_path = Path(configured_db_path)
+                    resolved_db_path = db_path if db_path.is_absolute() else db_path.resolve()
+                    resolved_db_path.parent.mkdir(parents=True, exist_ok=True)
+                    self.config["database_path"] = str(resolved_db_path)
 
                 self._job_stats_store = DuckDBJobStatsStore(config=self.config)
                 logger.info("Created DuckDBJobStatsStore")
