@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Filesystem key-value storage implementation."""
 
 import json
@@ -7,6 +10,7 @@ from typing import IO, Any, ClassVar
 from docpipe.core.job_management.adapters.config.flow_definition_snapshot_storage_factory import (
     register_flow_definition_snapshot_storage,
 )
+from docpipe.core.orchestration.adapters.resumption_factory import register_resumption_record_repository
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.storage.exceptions import StorageValidationError
@@ -18,6 +22,7 @@ logger = get_logger(__name__)
 
 
 @register_flow_definition_snapshot_storage
+@register_resumption_record_repository
 class KeyValueFileSystemStorage(AbstractFileSystemStorage, KeyValueStoragePort):
     """
     Thread-safe singleton filesystem storage for JSON-serializable records.

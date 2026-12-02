@@ -91,6 +91,16 @@ flow_definition_snapshot:
       base_dir: "./data"
       lock_timeout: 30.0
 
+resumption:
+  record_repository:
+    type: filesystem
+    config:
+      base_dir: ./data
+  table_repository:
+    type: filesystem
+    config:
+      base_dir: ./data
+
 # Secret provider configuration.
 # Enable Vault to allow flow configs to use vault:// references for secrets.
 # Credentials (VAULT_ROLE_ID, VAULT_SECRET_ID) must be set as environment variables.
