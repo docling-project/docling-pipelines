@@ -1,14 +1,23 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for LLM entity extraction adapters (LLMEntityAdapter base and its subclasses)."""
 
 import json
+import re
 from unittest.mock import MagicMock, patch
 
+import pyarrow as pa
 import pytest
 
+from docpipe.core.constants.constants import ExecutionStatus, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.abstract_operator import AbstractOperator
 from docpipe.core.operators.extract.adapters.outbound.entity_extraction.litellm_entity_adapter import (
     LiteLLMEntityAdapter,
 )
+from docpipe.core.operators.extract.adapters.outbound.entity_extraction.llm_entity_adapter import LLMEntityAdapter
+from docpipe.core.operators.extract.adapters.outbound.entity_extraction.llm_entity_config import LLMEntityConfig
 from docpipe.core.operators.extract.adapters.outbound.entity_extraction.watsonx_entity_adapter import (
     WatsonxEntityAdapter,
 )
@@ -563,3 +572,128 @@ class TestLLMEntityAdapterNormaliseResponse:
         adapter = LiteLLMEntityAdapter(config=litellm_config)
         result = adapter._normalise_response("plain string")
         assert result == "plain string"
+
+
+def _user_prompt(mock_llm_adapter):
+    """Return the user message the adapter sent to the LLM in its only chat call."""
+    mock_llm_adapter.chat.assert_called_once()
+    messages = mock_llm_adapter.chat.call_args.kwargs["messages"]
+    return next(m["content"] for m in messages if m["role"] == "user")
+
+
+class TestLLMEntityAdapterConfigValidation:
+    """Tests for provider and numeric-parameter validation at construction time."""
+
+    def test_unsupported_provider_is_rejected(self, mock_llm_adapter, litellm_config):
+        """A provider without inference support (embeddings-only huggingface) raises ValueError naming it."""
+        config = {**litellm_config, OperatorConstants.Config.PROVIDER: "HuggingFace"}
+
+        with pytest.raises(ValueError, match=re.escape("Unsupported provider 'huggingface' for entity extraction")):
+            LiteLLMEntityAdapter(config=config)
+
+        mock_llm_adapter.chat.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "param",
+        [OperatorConstants.LLM.TEMPERATURE, OperatorConstants.LLM.MAX_TOKENS, OperatorConstants.LLM.MAX_DOC_CHARS],
+    )
+    def test_non_numeric_parameter_is_rejected(self, litellm_config, param):
+        """A numeric LLM parameter given as a string raises ValueError naming the parameter."""
+        config = {**litellm_config, param: "100"}
+
+        with pytest.raises(ValueError, match=re.escape(f"LLMEntityAdapter '{param}' must be a number")):
+            LiteLLMEntityAdapter(config=config)
+
+    @pytest.mark.parametrize(
+        "param",
+        [OperatorConstants.LLM.TEMPERATURE, OperatorConstants.LLM.MAX_TOKENS, OperatorConstants.LLM.MAX_DOC_CHARS],
+    )
+    def test_none_parameter_falls_back_to_default(self, mock_llm_adapter, litellm_config, param):
+        """A numeric LLM parameter set to None passes validation and uses the adapter default."""
+        defaults = {
+            OperatorConstants.LLM.TEMPERATURE: 0.0,
+            OperatorConstants.LLM.MAX_TOKENS: 2000,
+            OperatorConstants.LLM.MAX_DOC_CHARS: 8000,
+        }
+
+        adapter = LiteLLMEntityAdapter(config={**litellm_config, param: None})
+
+        assert getattr(adapter, param) == defaults[param]
+
+
+class TestLLMEntityAdapterBaseConfigSchema:
+    """Tests for the config schema of the shared LLMEntityAdapter base."""
+
+    def test_base_get_config_schema_returns_llm_entity_config(self):
+        """LLMEntityAdapter.get_config_schema returns the shared LLMEntityConfig model."""
+        assert LLMEntityAdapter.get_config_schema() is LLMEntityConfig
+
+
+class TestLLMEntityAdapterExtractionHints:
+    """Tests for the per-field extraction notes that are added to the schema prompt."""
+
+    def test_instructions_of_fields_and_nested_fields_are_listed(self, mock_llm_adapter, litellm_config):
+        """Non-blank extraction_instructions of top-level and nested fields appear as notes; blank ones do not."""
+        schema = {
+            "document_type": "invoice",
+            "fields": [
+                {"name": "invoice_number", "type": "string", "extraction_instructions": "  Starts with INV-  "},
+                {"name": "date", "type": "string", "extraction_instructions": "   "},
+                {
+                    "name": "vendor",
+                    "type": "object",
+                    "fields": [
+                        {"name": "vat_id", "type": "string", "extraction_instructions": "EU VAT number"},
+                        {"name": "city", "type": "string"},
+                    ],
+                },
+            ],
+        }
+        mock_llm_adapter.chat.return_value = "{}"
+        adapter = LiteLLMEntityAdapter(config=litellm_config)
+
+        adapter.extract_entities_single(doc_id="doc1", doc_name="invoice.pdf", content="text", schema=schema)
+
+        prompt = _user_prompt(mock_llm_adapter)
+        assert "\nField extraction notes:\n  - invoice_number: Starts with INV-\n  - vat_id: EU VAT number\n" in prompt
+        assert "  - date:" not in prompt
+        assert "  - city:" not in prompt
+
+    def test_schema_without_fields_has_no_extraction_notes(self, mock_llm_adapter, litellm_config):
+        """A flat custom_schema (no fields list) produces a prompt without extraction notes."""
+        mock_llm_adapter.chat.return_value = "{}"
+        adapter = LiteLLMEntityAdapter(config=litellm_config)
+
+        adapter.extract_entities_single(
+            doc_id="doc1", doc_name="invoice.pdf", content="text", schema={"invoice_number": "string"}
+        )
+
+        prompt = _user_prompt(mock_llm_adapter)
+        assert "Field extraction notes" not in prompt
+        assert '"invoice_number": null' in prompt
+
+
+class TestLLMEntityAdapterTransform:
+    """Tests for transform(), which runs the extraction over a table."""
+
+    def test_transform_adds_extracted_entities_to_table(self, mock_llm_adapter, litellm_config):
+        """Each document's LLM answer ends up as JSON in the output column and is counted as processed."""
+        mock_llm_adapter.chat.return_value = json.dumps({"invoice_number": "INV-1"})
+        config = {
+            **litellm_config,
+            OperatorConstants.Config.CUSTOM_SCHEMA: {"invoice_number": "string"},
+            OperatorConstants.Columns.OUTPUT_COLUMN: "my_entities",
+            "max_workers": 1,
+        }
+        adapter = LiteLLMEntityAdapter(config=config)
+        table = pa.table({"id": ["d1"], "name": ["invoice.pdf"], "content": ["Invoice INV-1"]})
+
+        tables, metadata = adapter.transform(
+            table=table, metadata=AbstractOperator.create_base_metadata(total_docs_count=1)
+        )
+
+        assert len(tables) == 1
+        assert json.loads(tables[0].column("my_entities")[0].as_py()) == {"invoice_number": "INV-1"}
+        assert metadata[Metrics.External.PROCESSED_DOCS] == 1
+        assert metadata[Metrics.External.NODE_STATUS] == ExecutionStatus.COMPLETED.value
+        assert "Invoice INV-1" in _user_prompt(mock_llm_adapter)
