@@ -3,6 +3,7 @@
 
 """Unit tests for LineageService."""
 
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pyarrow as pa
@@ -744,3 +745,151 @@ class TestResolveStatus:
 
     def test_unknown_status_returns_other(self) -> None:
         assert LineageService.resolve_status(status="unknown_status") == LineageEventType.OTHER
+
+
+class TestOptionalFacetsAndDatasets:
+    """Facets and datasets that are only emitted when the context carries the matching data."""
+
+    def test_flow_start_lists_operators_and_nominal_time(
+        self, service: LineageService, mock_publisher: MagicMock
+    ) -> None:
+        """Operator names become a docpipeOperators job facet and start_time a nominalTime run facet."""
+        start = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+        context = FlowStartContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            flow_def={},
+            operator_names=["ingest_source", "chunker"],
+            start_time=start,
+        )
+
+        service.emit_flow_start(context=context)
+
+        published = mock_publisher.publish.call_args.kwargs
+        assert published["job"].facets["docpipeOperators"] == {
+            "_producer": "https://test.producer",
+            "operators": ["ingest_source", "chunker"],
+            "count": 2,
+        }
+        assert published["run"].start_time == start
+        assert published["run"].facets["nominalTime"]["nominalStartTime"] == str(start)
+
+    def test_flow_start_without_operators_or_start_time_omits_both_facets(
+        self, service: LineageService, mock_publisher: MagicMock
+    ) -> None:
+        """Without operator names or start time neither docpipeOperators nor nominalTime is emitted."""
+        service.emit_flow_start(
+            context=FlowStartContext(flow_id="f", flow_name="test-flow", job_run_id="r", flow_def={})
+        )
+
+        published = mock_publisher.publish.call_args.kwargs
+        assert "docpipeOperators" not in published["job"].facets
+        assert "nominalTime" not in published["run"].facets
+
+    @pytest.mark.parametrize(("total_docs", "completed_docs"), [(3, 0), (0, 2)])
+    def test_flow_complete_with_document_counts_adds_docpipe_stats(
+        self, service: LineageService, mock_publisher: MagicMock, total_docs: int, completed_docs: int
+    ) -> None:
+        """A total or completed document count adds a docpipeStats run facet with all four counts."""
+        context = FlowCompleteContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            flow_def={},
+            total_docs=total_docs,
+            completed_docs=completed_docs,
+            failed_docs=1,
+            skipped_docs=4,
+        )
+
+        service.emit_flow_complete(context=context)
+
+        stats = mock_publisher.publish.call_args.kwargs["run"].facets["docpipeStats"]
+        assert (stats["totalDocs"], stats["completedDocs"], stats["failedDocs"], stats["skippedDocs"]) == (
+            total_docs,
+            completed_docs,
+            1,
+            4,
+        )
+
+    def test_flow_complete_without_document_counts_omits_docpipe_stats(
+        self, service: LineageService, mock_publisher: MagicMock
+    ) -> None:
+        """With no total and no completed documents there is no docpipeStats run facet."""
+        context = FlowCompleteContext(flow_id="f", flow_name="test-flow", job_run_id="r", flow_def={}, failed_docs=1)
+
+        service.emit_flow_complete(context=context)
+
+        assert "docpipeStats" not in mock_publisher.publish.call_args.kwargs["run"].facets
+
+    @pytest.mark.parametrize(
+        ("source_namespace", "expected_namespace"),
+        [("s3://my-bucket", "s3://my-bucket"), (None, "docpipe://test")],
+    )
+    def test_ingest_node_start_uses_the_source_dataset(
+        self,
+        service: LineageService,
+        mock_publisher: MagicMock,
+        sample_summary: NodeTableSummary,
+        source_namespace: str | None,
+        expected_namespace: str,
+    ) -> None:
+        """An ingest source dataset name replaces the in-memory input; its namespace defaults to the service's."""
+        context = NodeStartContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            node_id="n1",
+            node_name="ingest",
+            operator_type="ingest_source",
+            input_summary=sample_summary,
+            ingest_source_dataset_name="docs/2026",
+            ingest_source_dataset_namespace=source_namespace,
+        )
+
+        service.emit_node_start(context=context)
+
+        inputs = mock_publisher.publish.call_args.kwargs["inputs"]
+        assert [(d.namespace, d.name) for d in inputs] == [(expected_namespace, "docs/2026")]
+
+    def test_node_without_operator_type_omits_the_operator_field(
+        self, service: LineageService, mock_publisher: MagicMock
+    ) -> None:
+        """An empty operator_type leaves the operator field out of the jobType facet."""
+        context = NodeSkipContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            node_id="n1",
+            node_name="noop",
+            operator_type="",
+            operator_category="Functional",
+            reason="empty input",
+        )
+
+        service.emit_node_skip(context=context)
+
+        job_type = mock_publisher.publish.call_args.kwargs["job"].facets["jobType"]
+        assert "operator" not in job_type
+        assert job_type["operatorCategory"] == "Functional"
+
+    def test_node_complete_with_only_internal_or_non_scalar_metadata_omits_docpipe_stats(
+        self, service: LineageService, mock_publisher: MagicMock
+    ) -> None:
+        """Metadata whose keys are all internal or non-scalar yields no docpipeStats run facet."""
+        context = NodeCompleteContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            node_id="n1",
+            node_name="ingest",
+            operator_type="ingest_source",
+            metadata={"all_doc_ids": ["a", "b"], "page_type_stats": {"text": 2}},
+        )
+
+        service.emit_node_complete(context=context)
+
+        run_facets = mock_publisher.publish.call_args.kwargs["run"].facets
+        assert "docpipeStats" not in run_facets
+        assert "parent" in run_facets
