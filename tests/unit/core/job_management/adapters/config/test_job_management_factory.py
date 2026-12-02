@@ -349,6 +349,22 @@ class TestJobManagementFactory:
             env = factory.resolve_worker_env()
         assert env == {}
 
+    def test_filesystem_store_creates_job_stats_subdirectory(self, tmp_path):
+        """The factory appends 'job_stats' to the base_dir and creates that subdirectory."""
+        base_dir = tmp_path / "my_custom_base"
+        assert not base_dir.exists()
+
+        factory = JobManagementFactory(
+            storage_backend=StorageBackend.FILESYSTEM,
+            config={"base_dir": str(base_dir)},
+        )
+        store = factory.create_job_stats_store()
+
+        expected_dir = base_dir / "job_stats"
+        assert expected_dir.exists()
+        assert expected_dir.is_dir()
+        assert store._base_dir == expected_dir
+
     def test_filesystem_store_ignores_base_dir_environment_variable(self, tmp_path):
         """DOCPIPE_JOB_STATS_BASE_DIR is not read; base_dir comes from the config only."""
         factory = JobManagementFactory(

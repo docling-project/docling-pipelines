@@ -14,6 +14,7 @@ Mirrors ``JobManagementFactory``:
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from docpipe.core.constants import DocpipeConfigKeys
@@ -112,6 +113,18 @@ class IncrementalMetadataFactory:
                     f"Unknown incremental metadata store backend: '{self._storage_type}'. Available backends: {available}"
                 )
             store_class = IncrementalMetadataFactory._stores[normalized_type]
+            if normalized_type == "filesystem" and "base_dir" in self._config:
+                configured_base_dir = self._config["base_dir"]
+                if configured_base_dir:
+                    configured_base_dir_path = Path(configured_base_dir)
+                    resolved_base_dir = (
+                        configured_base_dir_path
+                        if configured_base_dir_path.is_absolute()
+                        else configured_base_dir_path.resolve()
+                    )
+                    resolved_base_dir.mkdir(parents=True, exist_ok=True)
+                    self._config["base_dir"] = resolved_base_dir
+
             self._store = store_class(config=self._config)  # type: ignore[call-arg]
             logger.info("Created IncrementalMetadataStore: backend=%s", normalized_type)
         return self._store

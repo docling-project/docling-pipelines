@@ -195,6 +195,8 @@ class JobManagementFactory:
                         if configured_base_dir_path.is_absolute()
                         else configured_base_dir_path.resolve()
                     )
+                    if resolved_base_dir.name != "job_stats":
+                        resolved_base_dir = resolved_base_dir / "job_stats"
                     resolved_base_dir.mkdir(parents=True, exist_ok=True)
 
                 self._job_stats_store = JsonJobStatsStore(
