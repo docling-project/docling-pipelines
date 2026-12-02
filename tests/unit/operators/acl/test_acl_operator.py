@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for ACL Operator."""
 
 from unittest.mock import AsyncMock, Mock, patch
@@ -7,6 +10,7 @@ import pytest
 from docpipe.core.constants.constants import ExecutionStatus, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.acl.acl_operator import ACLOperator
+from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.exceptions.docpipe_exceptions import (
     FlowExecutionFailedException,
 )
@@ -63,8 +67,8 @@ class TestACLOperatorValidation:
                 mock_registered.return_value = True
 
                 operator = ACLOperator(sample_acl_config)
-                errors = []
-                warnings = []
+                errors: list[str] = []
+                warnings: list[str] = []
                 available_features = ["id", "path", "source_id"]
 
                 operator.validate(errors, warnings, available_features)
@@ -76,8 +80,8 @@ class TestACLOperatorValidation:
         # Provider is no longer validated during config validation
         # It's extracted from table metadata during transform()
         operator = ACLOperator(sample_acl_config)
-        errors = []
-        warnings = []
+        errors: list[str] = []
+        warnings: list[str] = []
 
         operator.validate(errors, warnings, ["id", "path", "source_id"])
 
@@ -88,8 +92,8 @@ class TestACLOperatorValidation:
         """Test validation - provider validation happens at runtime, not config time."""
         # Provider validation moved to runtime (during transform)
         operator = ACLOperator(sample_acl_config)
-        errors = []
-        warnings = []
+        errors: list[str] = []
+        warnings: list[str] = []
 
         operator.validate(errors, warnings, ["id", "path", "source_id"])
 
@@ -105,8 +109,8 @@ class TestACLOperatorValidation:
             mock_factory.return_value = Mock()
 
             operator = ACLOperator(config)
-            errors = []
-            warnings = []
+            errors: list[str] = []
+            warnings: list[str] = []
 
             operator.validate(errors, warnings, ["id", "path", "source_id"])
 
@@ -122,8 +126,8 @@ class TestACLOperatorValidation:
             mock_factory.return_value = Mock()
 
             operator = ACLOperator(config)
-            errors = []
-            warnings = []
+            errors: list[str] = []
+            warnings: list[str] = []
 
             operator.validate(errors, warnings, ["id", "path", "source_id"])
 
@@ -161,6 +165,20 @@ class TestACLOperatorMetadata:
             assert OperatorConstants.ACL.ALLOWED_USERS_COLUMN in features
             allowed_users_feature = features[OperatorConstants.ACL.ALLOWED_USERS_COLUMN]
             assert allowed_users_feature[OperatorConstants.Config.AVAILABLE_FOR_OPENSEARCH] is True
+            assert allowed_users_feature[OperatorConstants.Config.AVAILABLE_FOR_FILTER] is False
+            assert allowed_users_feature[OperatorConstants.Misc.TYPE] == OperatorConstants.Types.TYPE_STRING
+            assert OperatorConstants.Misc.MANDATORY in allowed_users_feature[OperatorConstants.Misc.TAGS]
+
+    def test_allowed_users_reported_as_mandatory_feature(self):
+        """allowed_users must be detected as mandatory so drop/rename validation rejects it."""
+        features = ACLOperator.get_metadata()[OperatorConstants.Config.FEATURES]
+
+        mandatory = OperatorUtils.get_mandatory_features(
+            check_features=[OperatorConstants.ACL.ALLOWED_USERS_COLUMN],
+            input_features=features,
+        )
+
+        assert mandatory == [OperatorConstants.ACL.ALLOWED_USERS_COLUMN]
 
     def test_get_metadata_attributes(self, sample_acl_config):
         """Test metadata includes correct attributes."""
