@@ -834,11 +834,18 @@ def test_postgres_schema_default_and_override(*, mocked_postgres_store, schema):
         store.close()
 
 
-def test_ededup_factory_accepts_postgres_and_postgresql_aliases():
-    """EdedupStoreFactory accepts both postgres and postgresql and normalizes to postgres."""
-    for backend_name in ("postgres", "postgresql", "POSTGRES", "PostgreSQL"):
+def test_ededup_factory_accepts_postgres_in_any_case():
+    """EdedupStoreFactory matches postgres case-insensitively and stores the lower-case name."""
+    for backend_name in ("postgres", "POSTGRES", "Postgres"):
         factory = EdedupStoreFactory(backend=backend_name)
         assert factory.backend == "postgres"
+
+
+def test_ededup_factory_rejects_postgresql_alias():
+    """The postgresql spelling is not an alias for postgres."""
+    for backend_name in ("postgresql", "PostgreSQL"):
+        with pytest.raises(DocpipeException, match="Invalid storage backend"):
+            EdedupStoreFactory(backend=backend_name)
 
 
 def test_ededup_factory_keeps_custom_provider_registered_as_postgresql(monkeypatch):

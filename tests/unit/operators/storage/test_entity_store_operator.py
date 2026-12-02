@@ -267,6 +267,12 @@ class TestPostgresConfiguration:
             postgres=None,
         )
 
+    @pytest.mark.parametrize("backend", ["postgresql", "PostgreSQL"])
+    def test_postgresql_alias_is_rejected(self, backend):
+        """The postgresql spelling is not an alias for postgres."""
+        with pytest.raises(ValueError, match="Unsupported entity storage backend"):
+            EntityStoreOperator({"data_backend": backend, "schema": "invoice_entities"})
+
     def test_postgres_credentials_are_rejected(self):
         """Connection settings in the flow configuration would be stored with every run."""
         config = {

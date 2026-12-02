@@ -290,10 +290,10 @@ incremental_metadata:
 #
 # 1. Missing required fields:
 #    - storage.type is required
-#    - postgres section required when type is "postgresql"
+#    - password required in config when type is "postgres"
 #
 # 2. Invalid storage type:
-#    - Must be one of: filesystem, postgresql
+#    - Must be one of: filesystem, postgres
 #
 # 3. Missing environment variables:
 #    - Ensure all referenced ${VAR} are set

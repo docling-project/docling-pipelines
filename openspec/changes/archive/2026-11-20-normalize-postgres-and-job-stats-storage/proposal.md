@@ -4,20 +4,27 @@
 
 PostgreSQL storage backends are registered inconsistently across services. Job Management and Incremental Metadata register `"postgresql"`, while Asset Repositories, Table Storage and the ededup store use `"postgres"`. A configuration that uses the other spelling fails to resolve.
 
-PostgreSQL connection settings must also be nested under a redundant `postgres:` key, even when the backend is already selected as PostgreSQL. `JsonJobStatsStore` writes run directories directly under an explicit `base_dir`, while its unconfigured default is `<data>/job_stats/`. The two layouts disagree.
+PostgreSQL connection settings were also read from several places: a nested `postgres:` key, the root of the storage config, a sibling `job_management.postgres` section, and `DOCPIPE_POSTGRES_*` environment variables. Each service applied its own precedence. `JsonJobStatsStore` writes run directories directly under an explicit `base_dir`, while its unconfigured default is `<data>/job_stats/`. The two layouts disagree.
 
-This change is independent of the `central-config-loader` change, which owns the config file reader, the `global_storage` precedence rules and the `backend/config-loader` capability. This change does not modify those rules. It only normalizes backend names, connection-setting shape, and the job stats directory layout.
+This change is independent of the `central-config-loader` change, which owns the config file reader and the `global_storage` precedence rules. It normalizes backend names, the connection-setting shape and source, and the job stats directory layout.
 
 ## What Changes
 
-- **Backend name normalization**: `"postgres"` is the canonical name. `"postgresql"` is accepted as an alias in every storage factory that currently recognizes only one of the two names: `JobManagementFactory`, `IncrementalMetadataFactory`, `AssetRepositoryFactory`, `ededup_storage/factory.py`, and the `EntityStoreOperator` data backend.
-- **Flat and nested PostgreSQL connection settings**: `get_postgres_connection_string` and `create_postgres_engine` in `src/docpipe/storage/postgres/connection.py` accept connection keys at the root of the config. A nested `postgres` mapping remains supported. When both forms are present, the nested mapping wins for every key it defines, and root keys fill the rest. A `DOCPIPE_POSTGRES_*` environment variable, when set to a non-empty value, wins over both forms for its key. A missing, `null` or empty-string value counts as not set for every key. The resolver is the public `get_postgres_settings(config=...)`.
-- **Job stats directory layout**: `JsonJobStatsStore` appends `job_stats` to an explicit `base_dir` unless the path already ends in `job_stats`. Run directories are then always `<base_dir>/job_stats/<job_run_id>/`.
+- **Backend name normalization**: `"postgres"` is the only canonical name, matched case-insensitively. Every storage factory that supports PostgreSQL rejects `"postgresql"`: `JobManagementFactory`, `IncrementalMetadataFactory`, `AssetRepositoryFactory`, `StorageFactory.create_table_storage`, the ededup storage factory and `EntityStoreOperator`.
+- **Flat connection settings only**: `get_postgres_connection_string`, `create_postgres_engine` and `get_shared_postgres_engine` in `src/docpipe/storage/postgres/connection.py` read `host`, `port`, `database` (or `db`), `user`, `password`, `pool_size`, `max_overflow` and `pool_timeout` from the root of the storage `config`. A nested `postgres` mapping is not read. A missing, `null` or empty value counts as not set and uses a built-in default. The password has no default.
+- **Config file only**: No `DOCPIPE_POSTGRES_*`, `DOCPIPE_INCREMENTAL_POSTGRES_SCHEMA`, `DOCPIPE_JOB_STATS_BASE_DIR`, `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE`, `<ASSET>_REPOSITORY_TYPE` or `<ASSET>_REPOSITORY_BASE_DIR` variable is read. `JobManagementFactory.resolve_worker_env()` forwards only `DOCPIPE_ENABLE_CUSTOM_OPERATORS`; workers read the same config file through `DOCPIPE_CONFIG_PATH`.
+- **Schema scoping**: `schema` is read from the root of the storage `config` by the incremental metadata store, the ededup store and the asset repositories. The job stats store always uses `docpipe_oss`.
+- **`job_management.postgres` removed**: `JobManagementFactory.create_default_factory` builds its configuration from `job_management.storage.config`, `framework_config` and `framework.config` only. `job_management.postgres` is not merged.
+- **Entity store**: `EntityStoreOperator` takes its PostgreSQL settings from `global_storage.config` and rejects connection settings in the operator configuration.
+- **Job stats directory layout**: `JsonJobStatsStore` appends `job_stats` to an explicit `base_dir` unless the path already ends in `job_stats`. Run directories are then always `<base_dir>/job_stats/<job_run_id>/`. The store warns at startup when run directories remain in the old location.
+- **Directory resolution**: The factories for the filesystem incremental metadata store, the job run report content storage, the project repository and the DuckDB job stats store resolve a relative configured directory to an absolute path and create it.
 
 ## Breaking Changes
 
-- **BREAKING (connection precedence)**: A non-empty `DOCPIPE_POSTGRES_HOST`, `_PORT`, `_DB`, `_USER` or `_PASSWORD` now overrides the YAML value for the same key in every PostgreSQL consumer and in the environment forwarded to workers. The ededup store, the incremental metadata store and the asset repositories previously let YAML win. A deployment that sets one of these variables and a different YAML value now connects with the variable.
-- **BREAKING (on-disk layout)**: The filesystem job stats store now always appends `job_stats` to explicit base directories that do not already end in `job_stats`. Existing run directories located directly at `<base_dir>/<job_run_id>/` (for example under `./data/job_stats_store_data/` in previous versions) are no longer listed or read by the store. Changing `base_dir` in configuration (such as setting `base_dir: <base_dir>/job_stats`) does not keep existing runs readable without moving files. Operators upgrading must move existing run directories into the `<base_dir>/job_stats/` subdirectory:
+- **BREAKING (connection settings)**: A nested `postgres` mapping, `job_management.postgres` and every `DOCPIPE_POSTGRES_*` variable are no longer read. Operators must move the values into the flat `config` block of the matching storage section (`job_management`, `incremental_metadata`, `global_storage`, asset repositories).
+- **BREAKING (backend name)**: `"postgresql"` is no longer accepted by the job management, incremental metadata, asset repository, table storage, ededup and entity store configuration. Use `"postgres"`.
+- **BREAKING (environment overrides)**: `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE`, `DOCPIPE_JOB_STATS_BASE_DIR`, `DOCPIPE_POSTGRES_SCHEMA`, `DOCPIPE_INCREMENTAL_POSTGRES_SCHEMA`, `DOCUMENTSET_REPOSITORY_TYPE` and `DOCUMENTLIBRARY_REPOSITORY_TYPE` are no longer read or forwarded to workers.
+- **BREAKING (on-disk layout)**: The filesystem job stats store always appends `job_stats` to explicit base directories that do not already end in `job_stats`. Existing run directories located directly at `<base_dir>/<job_run_id>/` are no longer listed or read by the store. Setting `base_dir: <base_dir>/job_stats` does not keep existing runs readable without moving files. Operators upgrading must move existing run directories into the `<base_dir>/job_stats/` subdirectory:
 
   ```bash
   mkdir -p <base_dir>/job_stats
@@ -27,42 +34,33 @@ This change is independent of the `central-config-loader` change, which owns the
   ```
 
   Only directories that contain a `job_stats.json` file are run directories, so unrelated directories under `<base_dir>` are left in place. The store logs a warning at startup when it finds run directories in the old location.
-- **Environment override `DOCPIPE_JOB_STATS_BASE_DIR`**: This variable is also a `base_dir` and is subject to the same rule. The `job_stats` suffix is appended to it in the same way. Its value is not used verbatim. The file migration above is required regardless of whether `base_dir` is configured via YAML or `DOCPIPE_JOB_STATS_BASE_DIR`.
 
 ## Non-goals
 
-- Changing the `global_storage` merge or fallback rules, or the `backend/config-loader` capability. Those belong to `central-config-loader`.
-- Removing support for the nested `postgres:` block.
-- Changing database schemas, SQL migrations, or table definitions.
-- Changing ededup, entity-store, or asset-repository behavior beyond accepting the backend alias.
+- Changing the config file reader or the `global_storage` fallback rules (owned by `central-config-loader`), except that `backend/config-loader` no longer describes worker environment propagation of storage settings.
+- Changing database table definitions or migration contents. Migrations now use the fixed schema `docpipe_oss`.
+- Changing ededup, entity-store, or asset-repository behavior beyond the settings and name rules above.
 - Changing frontend UI components or REST API routes.
 
 ## Capabilities
 
 ### New Capabilities
-- `backend/postgres-storage-normalization`: Canonical PostgreSQL backend naming with alias support, flat and nested PostgreSQL connection settings, and deterministic job stats directory layout.
+- `backend/postgres-storage-normalization`: Canonical PostgreSQL backend naming, flat config-file-only connection settings, scoped schema keys, and a deterministic job stats directory layout.
 
 ### Modified Capabilities
-- None
+- `backend/config-loader`: Worker propagation no longer writes storage settings, and `job_management.postgres` is no longer merged into the job management configuration.
 
 ## Impact
 
 - **Affected Layer**: Backend-only.
-- **Shared connection code**:
-  - `src/docpipe/storage/postgres/connection.py` (flat and nested settings, public `get_postgres_settings`)
-- **Factories and backend name normalization**:
-  - `src/docpipe/core/job_management/adapters/config/job_management_factory.py` (`POSTGRESQL` alias, flat config forwarding)
-  - `src/docpipe/core/incremental_metadata/adapters/config/incremental_metadata_factory.py` (`"postgresql"` alias)
-  - `src/docpipe/core/incremental_metadata/adapters/stores/postgres/postgres_incremental_store.py` (`STORE_BACKEND` alias)
-  - `src/docpipe/core/assets/common/factories/asset_repository_factory.py` (`"postgresql"` alias)
-  - `src/docpipe/core/operators/quality/ededup_storage/factory.py` (`"postgres"` alias, currently accepts only `"postgresql"`)
-  - `src/docpipe/core/operators/storage/entity_store_operator.py` (`"postgresql"` alias, currently accepts only `"postgres"`)
-- **Job stats layout**:
-  - `src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py`
-  - `src/docpipe/core/job_management/adapters/config/job_management_factory.py` (`_resolve_filesystem_base_dir`, used for worker propagation)
-- **Configuration and documentation**:
-  - `docling-pipelines-config.yaml`, `docling-pipelines-config.yaml.example`
-  - `docs/reference/GLOBAL_CONFIG.md`, `docs/guides/ADVANCED_CONFIGURATION.md` (Breaking Changes section with the migration note)
-- **Tests**:
-  - Unit: `tests/unit/storage/` (connection), `tests/unit/core/job_management/adapters/config/`, `tests/unit/core/job_management/adapters/stores/test_json_job_stats_store.py`, `tests/unit/core/incremental_metadata/test_factory.py`, `tests/unit/core/assets/common/factories/test_asset_repository_factory.py`, `tests/unit/operators/ededup/`
-  - Integration: `tests/integration/test_ededup_postgres.py` (run only with the existing suite; no new tests added)
+- **Shared connection code**: `src/docpipe/storage/postgres/connection.py`, `src/docpipe/storage/postgres/postgres_table_storage.py`, `src/docpipe/storage/factory.py`
+- **Factories and backend names**:
+  - `src/docpipe/core/job_management/adapters/config/job_management_factory.py`
+  - `src/docpipe/core/incremental_metadata/adapters/config/incremental_metadata_factory.py`
+  - `src/docpipe/core/assets/common/factories/asset_repository_factory.py`
+  - `src/docpipe/core/operators/quality/ededup_storage/factory.py`
+  - `src/docpipe/core/operators/storage/entity_store_operator.py`
+- **Stores and migrations**: PostgreSQL job stats, incremental metadata, ededup and asset adapters; Alembic `env.py` and the three job stats migrations (fixed schema, no environment reads).
+- **Job stats layout and directory creation**: `json_job_stats_store.py`, `report_storage_factory.py`, `project_repository_factory.py`
+- **Configuration and documentation**: `docling-pipelines-config.yaml`, `docling-pipelines-config.yaml.example`, `docs/reference/GLOBAL_CONFIG.md`, `docs/guides/ADVANCED_CONFIGURATION.md` (Breaking Changes section), `docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md`, `docs/operators/storage/entity_store_operator_readme.md`
+- **Tests**: Unit tests under `tests/unit/storage/`, `tests/unit/core/job_management/`, `tests/unit/core/incremental_metadata/`, `tests/unit/core/assets/`, `tests/unit/operators/`; the existing `tests/integration/test_ededup_postgres.py` runs unchanged.

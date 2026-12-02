@@ -4,62 +4,63 @@
 
 See proposal.md for motivation. This change does not touch config file loading or `global_storage` precedence; those are specified by `central-config-loader`. The two changes do not share a capability name, so archiving either one does not overwrite the other.
 
-Current behavior:
-1. `JobManagementFactory` and `IncrementalMetadataFactory` recognize `"postgresql"`. `AssetRepositoryFactory` recognizes `"postgres"`. `ededup_storage/factory.py` accepts only `{"filesystem", "postgresql"}`. `EntityStoreOperator` accepts only `"postgres"`.
-2. `get_postgres_connection_string` and `create_postgres_engine` read connection settings only from `config["postgres"]`.
-3. `JsonJobStatsStore` uses an explicit `base_dir` verbatim. Its default path, from `get_data_path(sub_dir="/job_stats")`, already includes `job_stats`.
+Starting behavior:
+1. `JobManagementFactory` and `IncrementalMetadataFactory` recognized `"postgresql"`. `AssetRepositoryFactory` recognized `"postgres"`. `ededup_storage/factory.py` accepted only `{"filesystem", "postgresql"}`. `EntityStoreOperator` accepted only `"postgres"`.
+2. Connection helpers read settings only from `config["postgres"]`, with `DOCPIPE_POSTGRES_*` fallbacks in some callers and a separate `job_management.postgres` section.
+3. `JsonJobStatsStore` used an explicit `base_dir` verbatim. Its default path, from `get_data_path(sub_dir="/job_stats")`, already includes `job_stats`.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Accept `"postgres"` and `"postgresql"` in every storage factory and operator that handles PostgreSQL.
-- Accept PostgreSQL connection settings either flat or nested, with one defined precedence rule.
-- Make the job stats directory layout the same whether `base_dir` is explicit or defaulted.
+- One canonical backend name, `"postgres"`, for every shared storage factory.
+- One shape and one source for PostgreSQL connection settings: flat keys in the storage `config` of the config file.
+- The same job stats directory layout whether `base_dir` is explicit or defaulted.
 
 **Non-Goals:**
 - Changing the config file reader or `global_storage` fallback (owned by `central-config-loader`).
-- Changing SQL table definitions or migrations.
+- Changing SQL table definitions or migration contents.
 
 ## Decisions
 
-### Decision 1: Canonical `"postgres"` with `"postgresql"` alias
-- **Choice**: `"postgres"` is canonical. Each factory maps `"postgresql"` to its own registered key before lookup. The mapping lives in each factory's entry point, not in a shared helper, because the factories register different key sets.
-- **Rationale**: Users with either spelling in existing configs keep working. No config migration is required for backend names.
-- **Alternatives considered**: Renaming the registered keys to `"postgresql"` everywhere (rejected: breaks existing `"postgres"` configs in asset and table storage).
+### Decision 1: Canonical `"postgres"`, no alias
+- **Choice**: `"postgres"` is canonical and matched case-insensitively. Every factory and operator that handles PostgreSQL (`JobManagementFactory`, `IncrementalMetadataFactory`, `AssetRepositoryFactory`, `StorageFactory.create_table_storage`, the ededup factory and `EntityStoreOperator`) rejects `"postgresql"`. The ededup factory still uses a custom provider registered under the exact name `"postgresql"`.
+- **Rationale**: A single spelling removes the class of "wrong name for this service" failures. An earlier draft accepted the alias everywhere, and then in the ededup factory and entity store; review removed it so no service keeps two spellings.
+- **Alternatives considered**: Renaming registered keys to `"postgresql"` (rejected: breaks existing `"postgres"` configs in asset and table storage). Accepting the alias everywhere (rejected after review: keeps two spellings alive).
 
-### Decision 2: Flat and nested PostgreSQL settings in `connection.py`
-- **Choice**: Add one public helper in `connection.py`, `get_postgres_settings(config=...)`, used by the connection functions and by the callers that need `schema` or the resolved values. It builds the effective settings as follows, treating a missing, `null` or empty-string value as not set for every key:
-  1. The environment variable for the key (`DOCPIPE_POSTGRES_*`), when set to a non-empty value.
-  2. If `config["postgres"]` is a mapping, its keys.
-  3. Any connection key that the nested mapping does not define is taken from the root of `config`.
-  4. Any key defined in none of these falls back to the existing default.
-- **Rationale**: Nested config keeps working unchanged. A partially nested config, such as `password` nested and `host` at the root, behaves predictably. Keeping the logic in one helper prevents the three functions from drifting.
-- **Mixed-config scenario**: `config: {host: db-a, postgres: {password: secret}}` gives host `db-a` and the nested password. `config: {host: db-a, postgres: {host: db-b}}` gives host `db-b`, because nested wins over root for the key it defines. With `DOCPIPE_POSTGRES_HOST=env-db` set, both give host `env-db`.
-- **Alternatives considered**: Raising an error for mixed configs (rejected: adds a failure mode the current code does not have). Normalizing in each factory (rejected: drift).
+### Decision 2: Flat settings from the config file only
+- **Choice**: `connection.py` reads connection keys from the root of the storage `config` through one internal `_get(config, *keys, default=...)` helper, treating a missing, `null` or empty-string value as not set. `database` also accepts `db`. Built-in defaults: host `localhost`, port `5432`, database `docpipe`, user `docpipe_user`, pool 5/10/30. No password default: without one, `get_postgres_connection_string` returns `None`. No environment variable is read.
+- **Rationale**: One source of truth, and the flow-run configuration cannot silently differ from the worker's. Keeping the logic in one module prevents the three connection functions from drifting.
+- **Alternatives considered**: Nested-over-root precedence with `DOCPIPE_POSTGRES_*` overrides and a public `get_postgres_settings` helper (implemented first, then removed in review: three sources per key made the effective connection hard to predict, and the env override conflicted with `central-config-loader`'s config-file-only rule).
 
 ### Decision 2a: Callers pass the whole storage config
-- **Choice**: Callers that today extract `config["postgres"]` before calling the connection helpers (incremental metadata store, ededup store, asset repository engine access, `get_shared_postgres_engine`, and the worker env loop in `JobManagementFactory`) pass the whole storage `config` instead. `get_shared_postgres_engine` builds its settings with `get_postgres_settings`, so a bare section still works as flat settings.
-- **Rationale**: Updating only `get_postgres_settings` would leave `{host: company-db, postgres: {password: ...}}` broken in every caller that drops the root `host` first.
+- **Choice**: The incremental metadata store, ededup store, asset repositories (`PostgresStorageUtils.get_engine`), `get_shared_postgres_engine` and `PostgresTableStorage` receive the storage `config` itself. `PostgresStorageUtils.get_postgres_section` is removed.
+- **Rationale**: No caller extracts a sub-section, so no root key can be dropped on the way.
 
-### Decision 2b: Legacy `job_management.postgres` keeps precedence
-- **Choice**: `JobManagementFactory.create_default_factory` keeps replacing `storage.config.postgres` with `job_management.postgres` when both exist, as it does today. A warning names the ignored section and logs no values.
-- **Rationale**: This preserves the behavior of the existing configuration format. The warning makes the silent override visible, so adding new settings cannot quietly leave a deployment on the old database.
+### Decision 2b: `job_management.postgres` removed
+- **Choice**: `JobManagementFactory.create_default_factory` builds its configuration from `job_management.storage.config`, `framework_config` and `framework.config`. The legacy `job_management.postgres` section is ignored.
+- **Rationale**: Keeping a sibling section with silent precedence over the storage block left deployments on the old database after the storage block changed. A single block removes that case.
 
-### Decision 2c: Alias handling reaches the table storage factory
-- **Choice**: `EntityStoreOperator` normalizes `"postgresql"` to `"postgres"` before validating `data_backend`, and `StorageFactory.create_table_storage` maps the alias before its type check.
-- **Rationale**: The operator passes `data_backend` to the factory unchanged, so accepting the alias in only one of the two steps would still reject it.
+### Decision 2c: Entity store settings from `global_storage.config`
+- **Choice**: `EntityStoreOperator` lower-cases `data_backend` before validating it, reads connection settings from `global_storage.config`, and raises when the operator configuration contains PostgreSQL settings.
+- **Rationale**: Flow configuration is stored with every run and must not hold credentials.
+
+### Decision 2d: Fixed job stats schema and worker environment
+- **Choice**: The job stats schema is the constant `docpipe_oss` in `models.py`, the migrations and Alembic `env.py`. `resolve_worker_env()` forwards only `DOCPIPE_ENABLE_CUSTOM_OPERATORS`. Alembic `env.py` uses the URL already on the Alembic config, otherwise builds it from `DocpipeConfigLoader.get_storage(key="job_management")`.
+- **Rationale**: Workers read the same config file, so forwarding settings through the environment is redundant and a second source of truth.
 
 ### Decision 3: `job_stats` suffix on explicit `base_dir`
-- **Choice**: In `JsonJobStatsStore.__init__`, when `base_dir` is given, set `resolved = Path(base_dir)` and append `job_stats` unless `resolved.name == "job_stats"`. The default branch is unchanged.
-- **`DOCPIPE_JOB_STATS_BASE_DIR`**: This env var reaches the store through `_resolve_filesystem_base_dir` and the same constructor, so it gets the same suffix rule. It is not a special case. This is a breaking change for any deployment that sets the variable to a path not ending in `job_stats`; the proposal's migration note covers it.
-- **Rationale**: One rule for every entry point, matching the default layout.
-- **Alternatives considered**: Applying the suffix only in the config-file path (rejected: the env var would then produce a different layout from the config file for the same directory).
+- **Choice**: In `JsonJobStatsStore.__init__`, when `base_dir` is given, set `resolved = Path(base_dir)` and append `job_stats` unless `resolved.name == "job_stats"`. The default branch is unchanged. When the directory is not already `job_stats`, `_warn_if_legacy_runs_exist` logs a warning for run directories that still sit directly under the old location. `JobManagementFactory` resolves a relative `base_dir` to an absolute path, applies the same rule, and creates the directory.
+- **Rationale**: One rule for every entry point, matching the default layout. `DOCPIPE_JOB_STATS_BASE_DIR` no longer exists, so there is no second entry point.
+
+### Decision 4: Directory resolution in the factories
+- **Choice**: The incremental metadata, report content storage, project repository and DuckDB job stats factories resolve relative paths to absolute and create the directory (or the parent of `database_path`) before building the store.
+- **Rationale**: Workers can start in a different working directory than the submitter; an absolute path removes the ambiguity and a missing directory no longer fails the first write.
 
 ## Risks / Trade-offs
 
 - **[Risk] Existing runs disappear from listings after upgrade** (BREAKING):
-  - *Mitigation*: Migration commands in proposal.md. Note that changing `base_dir` in configuration (such as setting `base_dir: <base_dir>/job_stats`) does not keep existing runs readable without moving files; existing run directories located directly under `<base_dir>/<job_run_id>/` must be moved into `<base_dir>/job_stats/`.
-- **[Risk] Existing test fixtures expect `<base_dir>/<job_run_id>` directly**:
-  - *Mitigation*: Update fixtures to expect the `job_stats` segment, or pass a path already ending in `job_stats`.
-- **[Risk] Mixed flat/nested configs are hard to read**:
-  - *Mitigation*: Documented precedence in `docs/reference/GLOBAL_CONFIG.md`.
+  - *Mitigation*: Migration commands in proposal.md and `docs/guides/ADVANCED_CONFIGURATION.md`, plus the startup warning.
+- **[Risk] Deployments that relied on `DOCPIPE_POSTGRES_*`, a nested `postgres` key, `job_management.postgres` or `"postgresql"` stop connecting or fall back to defaults** (BREAKING):
+  - *Mitigation*: The Breaking Changes section in `docs/guides/ADVANCED_CONFIGURATION.md` lists every removed variable and key and where to move the value. A missing password produces an error that names the config key.
+- **[Risk] A worker that cannot read the config file uses defaults**:
+  - *Mitigation*: The Prefect adapter forwards `DOCPIPE_CONFIG_PATH`; documented in the distributed execution guide.

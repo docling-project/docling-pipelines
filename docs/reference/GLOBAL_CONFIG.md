@@ -251,7 +251,7 @@ The incremental metadata configuration is defined in `docling-pipelines-config.y
 **Option 1: Inherit from global_storage**
 ```yaml
 global_storage:
-   type: "filesystem"  # Options: filesystem, postgresql
+   type: "filesystem"  # Options: filesystem, postgres
    config:
       base_dir: "./data"
       lock_timeout: 30.0
@@ -409,10 +409,9 @@ Incremental metadata settings do not configure this registry.
 ```yaml
 ededup:
   storage:
-    type: postgresql
+    type: postgres
     config:
-      postgres:
-        schema: ededup_registry
+      schema: ededup_registry
 ```
 
 PostgreSQL is suitable for workers on separate hosts or pods. The filesystem default is suitable only when all workers

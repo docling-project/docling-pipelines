@@ -236,7 +236,7 @@ Use the `incremental_metadata` section in `docling-pipelines-config.yaml`:
 ```yaml
 incremental_metadata:
   storage:
-    type: "filesystem"  # Options: filesystem, postgresql
+    type: "filesystem"  # Options: filesystem, postgres
     config:
       base_dir: "./data"
       lock_timeout: 30.0
@@ -291,18 +291,15 @@ PostgreSQL is the recommended backend for production deployments that require st
 ```yaml
 incremental_metadata:
   storage:
-    type: "postgresql"
+    type: "postgres"
     config:
-      base_dir: "./data"
-      lock_timeout: 30.0
-      postgres:
-        host: "${POSTGRES_HOST:-localhost}"
-        port: 5432
-        database: "${POSTGRES_DB:-docpipe}"
-        user: "${POSTGRES_USER:-docpipe_user}"
-        password: "${POSTGRES_PASSWORD}"
-        schema: "incremental_metadata"
-  ```
+      host: "${POSTGRES_HOST:-localhost}"
+      port: 5432
+      database: "${POSTGRES_DB:-docpipe}"
+      user: "${POSTGRES_USER:-docpipe_user}"
+      password: "${POSTGRES_PASSWORD}"
+      schema: "incremental_metadata"
+```
 
 Use PostgreSQL when:
 
@@ -317,17 +314,14 @@ Use environment variable substitution in `docling-pipelines-config.yaml` for cre
 ```yaml
 incremental_metadata:
   storage:
-    type: "postgresql"
+    type: "postgres"
     config:
-      base_dir: "${DATA_DIR:-./data}"
-      lock_timeout: "${LOCK_TIMEOUT:-30.0}"
-      postgres:
-        host: "${INCR_META_DB_HOST:-localhost}"
-        port: "${INCR_META_DB_PORT:-5432}"
-        database: "${INCR_META_DB_NAME:-docpipe}"
-        user: "${INCR_META_DB_USER:-docpipe_user}"
-        password: "${INCR_META_DB_PASSWORD}"
-        schema: "${INCR_META_DB_SCHEMA:-incremental_metadata}"
+      host: "${INCR_META_DB_HOST:-localhost}"
+      port: "${INCR_META_DB_PORT:-5432}"
+      database: "${INCR_META_DB_NAME:-docpipe}"
+      user: "${INCR_META_DB_USER:-docpipe_user}"
+      password: "${INCR_META_DB_PASSWORD}"
+      schema: "${INCR_META_DB_SCHEMA:-incremental_metadata}"
 ```
 
 Guidance:
@@ -353,10 +347,9 @@ or provision those objects ahead of time. The default schema is `ededup_registry
 ```yaml
 ededup:
   storage:
-    type: postgresql
+    type: postgres
     config:
-      postgres:
-        schema: ededup_registry
+      schema: ededup_registry
 ```
 
 Connection settings come from the config file only (`host`, `port`, `database`, `user`, `password`, set in the
@@ -461,15 +454,14 @@ A service `storage` block that sets only `config` and no `type` takes its type f
 
 #### Global storage is no longer merged
 
-Before, `global_storage.config` and `global_storage.postgres` were merged into the settings of job management, incremental metadata, job run reports and flow definition snapshots. Now the storage **type** is resolved from the service block, then `global_storage`, but the `config` and `postgres` values are never copied across.
+Before, `global_storage.config` was merged into the settings of job management, incremental metadata, job run reports and flow definition snapshots. Now the storage **type** is resolved from the service block, then `global_storage`, but the `config` values are never copied across.
 
 ```yaml
 global_storage:
-  type: postgresql
+  type: postgres
   config:
-    postgres:
-      host: db.internal      # Before: reached job management and incremental metadata
-      database: docpipe      # Now: ignored for connection settings, see below
+    host: db.internal      # Before: reached job management and incremental metadata
+    database: docpipe      # Now: ignored when a service has its own storage block, see below
 ```
 
 Put the connection settings where each service reads them:
@@ -477,19 +469,17 @@ Put the connection settings where each service reads them:
 ```yaml
 job_management:
   storage:
-    type: postgresql
+    type: postgres
     config:
-      postgres:                # sibling of "storage"
-        host: db.internal
-        database: docpipe
+      host: db.internal
+      database: docpipe
 
 incremental_metadata:
   storage:
-    type: postgresql
+    type: postgres
     config:
-      postgres:            # inside "config"
-        host: db.internal
-        database: docpipe
+      host: db.internal
+      database: docpipe
 ```
 
 Connection settings are read from the config file only. To avoid repeating them for every service, define them once under `global_storage` (`type: postgres`, `config: {host, port, database, user, password, ...}`) and leave the per-service `storage` blocks out.

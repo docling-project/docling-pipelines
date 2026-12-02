@@ -51,13 +51,12 @@ Set this section in `docling-pipelines-config.yaml` (or the file selected by `DO
 ```yaml
 ededup:
   storage:
-    type: postgresql
+    type: postgres
     config:
-      postgres:
-        schema: ededup_registry
+      schema: ededup_registry
 ```
 
-Supply connection settings (`host`, `port`, `database`, `user`, `password`) in the same `postgres` block or in
+Supply connection settings (`host`, `port`, `database`, `user`, `password`) in the same `config` block or in
 `global_storage.config` of `docling-pipelines-config.yaml`; environment variables are not read. The database role needs permission to create the schema/tables.
 The store creates `hashes` with a composite primary key. Candidates are inserted in bounded bulk statements
 within one transaction, and only newly inserted hashes pass through after commit. A failure rolls back all chunks.

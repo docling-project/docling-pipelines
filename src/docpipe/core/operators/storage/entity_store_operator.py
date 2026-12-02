@@ -55,8 +55,6 @@ class EntityStoreOperator(AbstractOperator):
         )
         if isinstance(raw_backend, str):
             raw_backend = raw_backend.lower()
-            if raw_backend == "postgresql":
-                raw_backend = OperatorConstants.Storage.BACKEND_POSTGRES
         self.data_backend = raw_backend
 
         self.database_path = config.get(
