@@ -419,7 +419,8 @@ class DoclingServeAdapter(TextExtractionPort):
             if fmt == primary_format:
                 result_dict[OperatorConstants.Columns.DOC_COLUMN_DEFAULT] = content
                 formats_generated.append(fmt)
-            elif fmt in OperatorConstants.Extraction.FORMAT_COLUMN_MAPPING:
+            else:
+                # Every ARTIFACT_TYPE_TO_FORMAT value has an output column in FORMAT_COLUMN_MAPPING.
                 output_column = OperatorConstants.Extraction.FORMAT_COLUMN_MAPPING[fmt]
                 if fmt == OperatorConstants.Extraction.OUTPUT_FORMAT_JSON:
                     try:
