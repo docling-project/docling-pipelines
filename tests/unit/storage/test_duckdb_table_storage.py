@@ -177,6 +177,19 @@ class TestDuckDBTableStorageReadData:
         assert result.num_rows == 1
         assert result["id"][0].as_py() == "doc2"
 
+    def test_read_data_of_table_without_id_column(self, storage):
+        """A table without an id column is read in full and can be limited, without ordering by id."""
+        table_name = "no_id_table"
+        storage.create_table(table_name=table_name, schema=pa.schema([("name", pa.string()), ("size", pa.int64())]))
+        storage.execute_query(query="INSERT INTO no_id_table VALUES ('a', 1), ('b', 2), ('c', 3)")
+
+        everything = storage.read_data(table_name=table_name)
+        first_two = storage.read_data(table_name=table_name, limit=2)
+
+        assert everything.column_names == ["name", "size"]
+        assert sorted(everything["name"].to_pylist()) == ["a", "b", "c"]
+        assert first_two.num_rows == 2
+
     def test_read_data_nonexistent_table(self, storage):
         """Test that reading from nonexistent table raises error."""
         with pytest.raises(StorageException, match="does not exist"):
