@@ -48,6 +48,8 @@ _MICROSOFT_LOGIN_URL: str = "https://login.microsoftonline.com"
 _MICROSOFT_GRAPH_API_BASE: str = "https://graph.microsoft.com/v1.0"
 _MICROSOFT_GRAPH_SCOPE: str = "https://graph.microsoft.com/.default"
 _MICROSOFT_OAUTH_TOKEN_PATH: str = "/oauth2/v2.0/token"
+# RFC 6750 section 2.1: check Bearer header syntax without interpreting the opaque token.
+_BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
 # SharePoint Permission Role Constants (module-level - SharePoint-specific)
 _SHAREPOINT_ROLE_READ: str = "read"
@@ -623,7 +625,7 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
         else:
             if isinstance(result, dict):
                 access_token = result.get("access_token")
-                if isinstance(access_token, str) and access_token:
+                if isinstance(access_token, str) and _BEARER_TOKEN.fullmatch(access_token):
                     self._token_cache[cache_key] = access_token
                     return access_token
                 message = "Failed to acquire a usable Microsoft Graph access token"

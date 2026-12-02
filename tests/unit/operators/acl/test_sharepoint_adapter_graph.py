@@ -425,6 +425,8 @@ class TestGetToken:
             ),
             (_UNTRUSTED_RESPONSE, "Failed to acquire a usable Microsoft Graph access token"),
             ({}, "Failed to acquire a usable Microsoft Graph access token"),
+            ({"access_token": "prefix suffix"}, "Failed to acquire a usable Microsoft Graph access token"),
+            ({"access_token": "prefix=extra"}, "Failed to acquire a usable Microsoft Graph access token"),
             (
                 {"access_token": {"value": "SYNTHETIC_UNREGISTERED_MALFORMED_TOKEN"}},
                 "Failed to acquire a usable Microsoft Graph access token",
@@ -497,6 +499,37 @@ class TestGetToken:
         assert "SYNTHETIC_UNREGISTERED_" not in caplog.text
         assert "Traceback" not in caplog.text
         assert not adapter._token_cache
+
+    async def test_header_unsafe_access_token_never_reaches_graph_or_logs(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        sentinel = "SYNTHETIC_UNREGISTERED_HEADER_TOKEN"
+        app = MagicMock()
+        app.acquire_token_for_client.return_value = {"access_token": f"prefix\r\n{sentinel}"}
+        adapter = SharePointACLAdapter()
+        config = _config()
+
+        # Keep the real RestClient and header preparation, but forbid sending a request.
+        with (
+            patch("msal.ConfidentialClientApplication", return_value=app),
+            patch("requests.sessions.Session.send", side_effect=AssertionError("unexpected real request")) as send,
+            caplog.at_level("WARNING"),
+        ):
+            assert await adapter.test_connection(config=config) is False
+            assert await adapter._fetch_permissions(config=config, item_id="doc123") == []
+
+        send.assert_not_called()
+        assert sentinel not in caplog.text
+        assert "Failed to acquire a usable Microsoft Graph access token" in caplog.text
+        assert not adapter._token_cache
+
+    async def test_bearer_transport_accepts_opaque_token(self) -> None:
+        sample = "sample.Token_~+/="
+        app = MagicMock()
+        app.acquire_token_for_client.return_value = {"access_token": sample}
+
+        with patch("msal.ConfidentialClientApplication", return_value=app):
+            assert await SharePointACLAdapter()._get_token(config=_config()) == sample
 
 
 _SENTINEL = "SENTINEL_SP_ADAPTER_7f3a"
