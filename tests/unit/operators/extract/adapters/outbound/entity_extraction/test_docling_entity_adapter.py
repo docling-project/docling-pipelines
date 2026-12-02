@@ -1,7 +1,11 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for DoclingEntityAdapter — covering init, config validation,
 get_config_schema, _build_vlm_extraction_options, extract_entities_single, and
 the DoclingEntityExtractionService helper class."""
 
+import logging
 import sys
 from unittest.mock import MagicMock, patch
 
@@ -840,3 +844,87 @@ def test_parse_raw_text_cases():
     assert parse(raw_text='{"a": 1}}') == {"a": 1}
     assert parse(raw_text="not json") is None
     assert parse(raw_text='{"a": ') is None
+
+
+# ---------------------------------------------------------------------------
+# Inline model options, trust_remote_code and late ImportErrors
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def docpipe_log_propagation(monkeypatch):
+    """Let caplog see "docpipe" records, which setup_logging() stops from propagating."""
+    monkeypatch.setattr(logging.getLogger("docpipe"), "propagate", True)
+
+
+@pytest.mark.unit
+def test_vlm_pipeline_without_model_type_uses_default_model(base_config):
+    """A vlm_pipeline without model_type is accepted and stored, but no custom extraction options are built."""
+    vlm_pipeline = {"inline_model": {"repo_id": "some/model"}}
+
+    adapter = DoclingEntityAdapter(config={**base_config, "vlm_pipeline": vlm_pipeline})
+
+    assert adapter.vlm_pipeline == vlm_pipeline
+    assert adapter.extraction_format_options is None
+
+
+@pytest.mark.unit
+def test_trust_remote_code_for_preset_model_keeps_revision_and_warns(base_config, caplog, docpipe_log_propagation):
+    """trust_remote_code without a different repo_id keeps the preset revision, is applied and logs a warning."""
+    from docling.datamodel.pipeline_options import VlmExtractionPipelineOptions
+
+    preset = VlmExtractionPipelineOptions().vlm_options
+    config = {
+        **base_config,
+        "vlm_pipeline": {
+            "model_type": "inline",
+            "inline_model": {"repo_id": preset.repo_id, "trust_remote_code": True},
+        },
+    }
+
+    with caplog.at_level(logging.WARNING, logger="docpipe"):
+        adapter = DoclingEntityAdapter(config=config)
+
+    assert adapter.extraction_format_options is not None
+    for format_option in adapter.extraction_format_options.values():
+        vlm_options = format_option.pipeline_options.vlm_options
+        assert vlm_options.trust_remote_code is True
+        assert vlm_options.repo_id == preset.repo_id
+        assert vlm_options.revision == preset.revision
+    assert any(
+        "trust_remote_code is enabled" in record.getMessage() and preset.repo_id in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.unit
+def test_trust_remote_code_disabled_logs_no_warning(base_config, caplog, docpipe_log_propagation):
+    """Without trust_remote_code no remote-code warning is logged."""
+    config = {
+        **base_config,
+        "vlm_pipeline": {"model_type": "inline", "inline_model": {"repo_id": "some/model", "temperature": 0.1}},
+    }
+
+    with caplog.at_level(logging.WARNING, logger="docpipe"):
+        adapter = DoclingEntityAdapter(config=config)
+
+    assert adapter.extraction_format_options is not None
+    assert not any("trust_remote_code" in record.getMessage() for record in caplog.records)
+
+
+@pytest.mark.unit
+def test_extract_entities_single_reports_import_error_raised_during_extraction(base_config):
+    """An ImportError raised while extracting (e.g. a missing VLM dependency) yields a failed result."""
+    mock_extractor = MagicMock()
+    mock_extractor.extract.side_effect = ImportError("No module named 'transformers'")
+    mocks = {
+        "docling.document_extractor": MagicMock(DocumentExtractor=MagicMock(return_value=mock_extractor)),
+        "docling.datamodel.base_models": MagicMock(InputFormat=MagicMock(IMAGE="image", PDF="pdf")),
+        "docling_core.types.io": MagicMock(DocumentStream=MagicMock()),
+    }
+    with patch.dict(sys.modules, mocks):
+        result = DoclingEntityAdapter(config=base_config).extract_entities_single(
+            doc_id="d1", doc_name="x.pdf", content=b"pdf"
+        )
+
+    assert result == {"success": False, "error": "DocumentExtractor not available"}
