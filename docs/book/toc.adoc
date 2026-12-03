@@ -6,6 +6,9 @@
 :icons: font
 :source-highlighter: rouge
 :imagesdir: images
+// Chapters are included from chapters/, so xrefs between them need this prefix.
+// Antora sets chapter-path to empty (see antora.yml).
+:chapter-path: chapters/
 // PDF title-page metadata
 :subtitle: A Complete Guide to Modular Document Processing Pipelines
 :revnumber: 1.0

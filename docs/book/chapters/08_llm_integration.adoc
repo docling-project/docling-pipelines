@@ -3,81 +3,178 @@
 Several operators — `EmbeddingsOperator`, `ChunkerOperator` (summarisation),
 `DocumentClassifierOperator`, `PIIAndHAPAnnotator`, and `ExtractOperator` (entity
 extraction) — all share a unified LLM adapter architecture. This chapter explains that
-architecture and provides the complete provider reference.
+architecture and provides the complete provider reference. It also covers the three
+operators that work on the entities and statistics around those LLM calls:
+`MLEnrichmentOperator`, `EntityCurationOperator`, and `EntityStoreOperator`.
 
 === Unified Adapter Architecture
 
-The LLM layer is built around three port interfaces:
+The LLM layer follows the ports and adapters (hexagonal) style. Operators and services depend
+on port interfaces; provider adapters implement them; a single factory creates the adapters.
+The LLM layer is built around three port interfaces in `src/docpipe/core/ports/`:
 
 [cols="1,3",options="header"]
 |===
 |Port |Purpose
 
 |`LLMInferencePort`
-|Text generation / completion (used by classifiers, entity extraction, PII/HAP).
+|Text generation / completion (`chat`, `generate`). Used by classification, entity
+extraction, summarisation, and PII/HAP in LLM mode.
 
 |`LLMEmbeddingPort`
-|Dense vector embedding generation (used by `EmbeddingsOperator`).
+|Dense vector embedding generation. Used by `EmbeddingsOperator`.
 
 |`TextDetectionPort`
-|PII and HAP detection (used by `PIIAndHAPAnnotator`).
+|Specialised detection APIs (`detect`). Used by `PIIAndHAPAnnotator` for the WatsonX
+detection API and the local Hugging Face HAP classifier.
 |===
 
-Two adapters implement one or more ports:
+Three consolidated adapters in `src/docpipe/core/adapters/` implement one or more ports:
 
 [cols="1,2,3",options="header"]
 |===
 |Adapter |Implements |Description
 
-|`WatsonxAdapter`
-|All three ports
-|IBM WatsonX.ai native API. Optimised for PII/HAP via the `/ml/v1/text/detection`
+|`WatsonXAdapter`
+|`LLMInferencePort`, `LLMEmbeddingPort`, `TextDetectionPort`
+|IBM watsonx.ai native API. Optimised for PII/HAP via the `/ml/v1/text/detection`
 endpoint — no prompt engineering required.
 
 |`LiteLLMAdapter`
-|`LLMInferencePort` + `LLMEmbeddingPort`
+|`LLMInferencePort`, `LLMEmbeddingPort`
 |Proxy adapter supporting 100+ providers (Ollama, OpenAI, Azure, Cohere, AWS Bedrock,
 HuggingFace API, etc.) via LiteLLM's unified interface.
+
+|`HuggingFaceAdapter`
+|`LLMEmbeddingPort`, `TextDetectionPort`
+|Local sentence-transformers embeddings (or the HuggingFace Inference API) and local HAP
+detection with a sequence-classification model. Clients are created lazily per capability,
+so an adapter built for embeddings never loads the classifier, and the reverse.
 |===
 
-The `LLMAdapterFactory` resolves the correct adapter from a `provider` string:
+`LLMAdapterFactory` is the single factory. It has one creation method per capability and
+resolves the adapter from a `provider` string:
+
+[cols="2,1,1,1,3",options="header"]
+|===
+|Provider |Inference |Embeddings |Text detection |Notes
+
+|`watsonx` |Yes |Yes |Yes |Single adapter for all WatsonX capabilities.
+|`litellm` |Yes |Yes |No |100+ providers behind one API.
+|`huggingface` |No |Yes |Yes |Embeddings: local or API models. Detection: local HAP classifier;
+needs an explicit `model_id` and `toxic_labels` (the `pii_and_hap` operator supplies defaults).
+|===
 
 [source,python]
 ----
-from docpipe.core.adapters.llm_adapter_factory import LLMAdapterFactory
+from docpipe.core.adapters import LLMAdapterFactory
 
-adapter = LLMAdapterFactory.create_llm_adapter(
+# Inference (LLMInferencePort)
+chat_adapter = LLMAdapterFactory.create_inference_adapter(
     provider="litellm",
-    provider_config={"model_id": "openai/nomic-embed-text", "api_base": "http://localhost:11434"}
+    model_id="openai/llama3.2",
+    provider_config={"api_base": "http://localhost:11434/v1", "api_key": "<ollama>"},
 )
+
+# Embeddings (LLMEmbeddingPort)
+embed_adapter = LLMAdapterFactory.create_embedding_adapter(
+    provider="litellm",
+    model_id="openai/nomic-embed-text",
+    provider_config={"api_base": "http://localhost:11434/v1", "api_key": "<ollama>"},
+)
+
+# Text detection (TextDetectionPort)
+detect_adapter = LLMAdapterFactory.create_text_detection_adapter(
+    provider="huggingface",
+    model_id="unitary/unbiased-toxic-roberta",
+    provider_config={"toxic_labels": ["toxicity", "severe_toxicity", "insult"]},
+)
+
+# Which providers support a capability?
+LLMAdapterFactory.get_supported_providers(capability="embedding")
 ----
 
-=== Two Integration Patterns
+An unsupported provider raises `ValueError` naming the capability, for example
+`Unsupported inference provider: huggingface. Supported providers: ...`.
+
+=== Integration Patterns
 
 ==== Pattern A — Direct Port (most operators)
 
-`EmbeddingsOperator`, `DocumentClassifierOperator`, `PIIAndHAPAnnotator`, and
-`ChunkerOperator` (summarisation) use the factory directly — no intermediate service layer:
+`EmbeddingsOperator`, `ChunkerOperator` (summarisation), and `PIIAndHAPAnnotator` pass
+`provider_config` unchanged to the factory — no intermediate adapter layer of their own:
 
 ----
-Operator → LLMAdapterFactory → WatsonxAdapter | LiteLLMAdapter → Provider API
+Operator → LLMAdapterFactory → WatsonXAdapter | LiteLLMAdapter | HuggingFaceAdapter → Provider
 ----
+
+Where an operator has business logic, a small service sits between the two. For example,
+`SummarizationService` (used by `ChunkerOperator` when a `summarization` block is present)
+receives an `LLMInferencePort` and owns prompt building and response handling. Without a
+`summarization` block no LLM adapter is created and the chunker is a pure text chunker.
+
+Because the ports are small, a service can be tested by mocking `LLMInferencePort` or
+`LLMEmbeddingPort` without mocking HTTP calls.
+
+==== Pattern A with an operator port — Classification and PII/HAP
+
+`DocumentClassifierOperator` and `PIIAndHAPAnnotator` add a thin operator-level port so
+that new adapters can be registered without touching the operator:
+
+----
+DocumentClassifierOperator → ClassificationPort
+    ← ClassificationAdapterFactory (registry + aliases "litellm", "watsonx" → "standard")
+    → StandardLLMClassificationAdapter → LLMAdapterFactory.create_inference_adapter()
+----
+
+----
+PIIAndHAPAnnotator → PIIAndHAPDetectionFactory → PIIHAPService
+    WatsonxPIIAndHAPAdapter   PII + HAP   (TextDetectionPort)
+    LiteLLMPIIAndHAPAdapter   PII + HAP   (LLMInferencePort, prompt based)
+    PresidioPIIAdapter        PII only    (local, no LLM)
+    HuggingFaceHAPAdapter     HAP only    (TextDetectionPort, local classifier)
+----
+
+`PIIAndHAPAnnotator` selects a provider per capability (`pii_provider` and `hap_provider`);
+the legacy `provider` key selects the same provider for both. The factory rejects a provider
+that does not support a requested capability. See xref:{chapter-path}06_data_quality_and_enrichment.adoc#_data_quality_and_enrichment[Data Quality and Enrichment] for the
+operator parameters. `DocumentClassifierOperator` is documented in
+xref:{chapter-path}05_extracting_and_processing_documents.adoc#_documentclassifieroperator[DocumentClassifierOperator].
 
 ==== Pattern B — Operator-Specific Adapter Layer (entity extraction only)
 
-`ExtractOperator` entity extraction has its own adapter layer because entity extraction
-requires richer prompt engineering and document-type-specific schema handling that does not
-fit the general `LLMInferencePort` contract:
+`ExtractOperator` entity extraction has its own adapter layer. Its `transform()` contract
+works on a full `pa.Table` with per-document parallelism, and each provider advertises its
+own Pydantic config schema, neither of which fits a plain `LLMInferencePort.chat()` call:
 
 ----
-ExtractOperator → EntityExtractionPort → LiteLLMEntityAdapter | WatsonxEntityAdapter
+ExtractOperator → EntityExtractionAdapterFactory (registry)
+    → LiteLLMEntityAdapter | WatsonxEntityAdapter   (thin registered subclasses)
+    → LLMEntityAdapter                              (parallelism, schema building, JSON cleanup)
+    → LLMAdapterFactory.create_inference_adapter()  → LLMInferencePort
 ----
+
+The `docling` entity mode (`DoclingEntityAdapter`) is registered in the same factory but does
+not go through `LLMAdapterFactory`; it uses Docling's own template extraction.
+
+==== Adding a Provider
+
+* For classification, PII/HAP, summarisation, or embeddings: implement the relevant port and
+register the new adapter in `LLMAdapterFactory`. No operator changes are needed.
+* For entity extraction: also add a thin `LLMEntityAdapter` subclass with `ADAPTER_NAME`,
+`get_config_schema()`, and the `@register_entity_extraction_adapter` decorator, and add the
+provider string to `LLMAdapterFactory.INFERENCE_PROVIDERS`. The two registries are independent
+and both must know the provider.
+
+Writing a complete operator or adapter package is covered in xref:{chapter-path}10_extending_docling_pipelines.adoc#_extending_docling_pipelines[Extending Docling-pipelines].
+
+Full architecture reference: `docs/guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.md`.
 
 === Provider Configuration Reference
 
 ==== WatsonX
 
-WatsonX is the recommended provider for IBM enterprise workloads. It is the only adapter
+WatsonX is the recommended provider for IBM enterprise workloads. It is the only provider
 that supports the native PII/HAP detection API.
 
 [source,json]
@@ -90,7 +187,7 @@ that supports the native PII/HAP detection API.
     "api_base": "https://us-south.ml.cloud.ibm.com",
     "container_kind": "project",
     "container_id": "${WATSONX_PROJECT_ID}",
-    "timeout": 300
+    "timeout": 120
   }
 }
 ----
@@ -105,11 +202,12 @@ that supports the native PII/HAP detection API.
 
 |`api_key`
 |Yes
-|IBM Cloud API key.
+|IBM Cloud API key. The inference client falls back to `WATSONX_API_KEY` when omitted.
 
 |`api_base`
 |Yes
-|WatsonX endpoint URL (e.g. `https://us-south.ml.cloud.ibm.com`).
+|WatsonX endpoint URL (e.g. `https://us-south.ml.cloud.ibm.com`). `url` is accepted as an
+alias. The inference client falls back to `WATSONX_API_BASE_URL` when omitted.
 
 |`container_kind`
 |Yes
@@ -117,15 +215,23 @@ that supports the native PII/HAP detection API.
 
 |`container_id`
 |Yes
-|Project or space UUID.
+|Project or space UUID. `project_id` is accepted as an alias.
 
 |`timeout`
-|`300`
+|`120`
 |Request timeout in seconds.
+
+|`batch_size`
+|`800`
+|Embeddings only: texts per request. Texts from several documents are packed into one request.
+
+|`max_concurrent_requests`
+|`1`
+|Embeddings only: requests kept in flight at once. watsonx.ai allows 8 requests per second
+per instance.
 |===
 
-For embeddings, use `ibm/slate-125m-english-rtrvr` as the model ID and set
-`enable_rate_limiting: true` for production workloads (7 req/s limit).
+For embeddings, use `ibm/slate-125m-english-rtrvr` as the model ID.
 
 ==== LiteLLM
 
@@ -138,20 +244,20 @@ Use it for Ollama (local), OpenAI, Azure, Cohere, AWS Bedrock, and many others.
   "provider": "litellm",
   "provider_config": {
     "model_id": "openai/nomic-embed-text",
-    "api_base": "http://localhost:11434",
+    "api_base": "http://localhost:11434/v1",
     "api_key": "<ollama>",
-    "timeout": 120,
-    "batch_size": 32
+    "batch_size": 32,
+    "max_concurrent_requests": 4
   }
 }
 ----
 
 [cols="2,1,3",options="header"]
 |===
-|Field |Required |Description
+|Field |Default |Description
 
 |`model_id`
-|Yes
+|Required
 |Model with provider prefix (see table below).
 
 |`api_key`
@@ -160,15 +266,20 @@ Use it for Ollama (local), OpenAI, Azure, Cohere, AWS Bedrock, and many others.
 
 |`api_base`
 |Depends
-|Custom endpoint URL (required for Ollama, Azure, etc.).
+|Custom endpoint URL (required for Ollama, Azure, etc.). For Ollama use the OpenAI-compatible
+endpoint, `http://localhost:11434/v1`.
 
 |`timeout`
-|`120`
-|Request timeout in seconds.
+|`600`
+|Inference only: request timeout in seconds.
 
 |`batch_size`
 |`32`
-|Texts per batch (for embeddings).
+|Embeddings only: texts per request.
+
+|`max_concurrent_requests`
+|`4`
+|Embeddings only: requests kept in flight at once. Lower it if the provider returns HTTP 429.
 |===
 
 ===== LiteLLM Model Prefix Reference
@@ -186,7 +297,7 @@ Use it for Ollama (local), OpenAI, Azure, Cohere, AWS Bedrock, and many others.
 |WatsonX via LiteLLM |`watsonx/` |`watsonx/ibm/slate-125m-english-rtrvr`
 |===
 
-==== HuggingFace (Embeddings Only)
+==== HuggingFace (Embeddings and HAP Detection)
 
 HuggingFace local inference runs the sentence-transformers model in-process. No API key,
 no network call, no cost. Supports CPU, CUDA, and Apple Silicon (MPS).
@@ -204,11 +315,20 @@ no network call, no cost. Supports CPU, CUDA, and Apple Silicon (MPS).
 }
 ----
 
+`use_local` defaults to `true`. Set it to `false` to call the HuggingFace Inference API
+instead; the token comes from `api_token` (or `api_key`) in `provider_config`.
+
+The same provider serves HAP detection through `PIIAndHAPAnnotator` (`hap_provider:
+"huggingface"`) with a local sequence classifier. For that capability `provider_config`
+takes `toxic_labels`, `revision`, `activation`, `max_length`, `batch_size`, `device`, and
+`local_files_only`. `toxic_labels` is mandatory for any model other than the default
+HAP model; the operator resolves the default model, pinned revision and labels itself.
+
 === Operator-Specific LLM Configuration
 
-==== EmbeddingsOperator
+==== Embeddings Provider Settings
 
-See <<_embeddingsoperator>> for the full parameter reference. Key provider fields:
+See xref:{chapter-path}05_extracting_and_processing_documents.adoc#_embeddingsoperator[EmbeddingsOperator] for the full parameter reference. Key provider fields:
 
 [source,json]
 ----
@@ -224,6 +344,10 @@ See <<_embeddingsoperator>> for the full parameter reference. Key provider field
 ----
 
 ==== ChunkerOperator (Summarisation)
+
+Summarisation is opt-in and configured inside the `summarization` sub-key, not at the
+operator root. When `provider_config` is empty the operator targets a local Ollama through
+LiteLLM, and a LiteLLM `model_id` without a provider prefix gets the `openai/` prefix.
 
 [source,json]
 ----
@@ -246,37 +370,33 @@ See <<_embeddingsoperator>> for the full parameter reference. Key provider field
 }
 ----
 
-==== DocumentClassifierOperator
+The defaults are `summary_sentences: 2`, `summary_max_words: 20`, and
+`max_input_tokens: 8000`.
 
-[source,json]
-----
-{
-  "type": "document_classifier",
-  "config": {
-    "provider": "litellm",
-    "provider_config": {
-      "model_id": "openai/granite4",
-      "api_base": "http://localhost:11434/v1",
-      "api_key": "<ollama>"
-    },
-    "document_types": {
-      "invoice": "A supplier invoice with line items",
-      "contract": "A legal agreement between parties"
-    },
-    "confidence_threshold": 0.7
-  }
-}
-----
+==== Classification Adapter Wiring
+
+The classifier is documented in xref:{chapter-path}05_extracting_and_processing_documents.adoc#_documentclassifieroperator[DocumentClassifierOperator]. It resolves its adapter
+through `ClassificationAdapterFactory` and builds an `LLMInferencePort` with
+`LLMAdapterFactory`. `provider_config` is required for `litellm`; for `watsonx` it can be
+omitted when the `+WATSONX_*+` environment variables are set. A custom adapter registered with
+`@register_classification_adapter` is selected by its `ADAPTER_NAME`.
+
+Full parameter reference: `docs/operators/quality/document_classifier_readme.md`.
 
 ==== PIIAndHAPAnnotator
+
+Provider selection is per capability. The legacy `provider` / `provider_config` pair sets
+both; `pii_provider` and `hap_provider` (each with its own `*_provider_config`) override it.
 
 [source,json]
 ----
 {
   "type": "pii_and_hap",
   "config": {
-    "provider": "litellm | watsonx",
-    "provider_config": { ... },
+    "pii_provider": "presidio",
+    "pii_provider_config": {},
+    "hap_provider": "litellm",
+    "hap_provider_config": { ... },
     "expected_redactions": ["pii", "hap"],
     "pii_threshold": 0.5,
     "hap_threshold": 0.8
@@ -284,10 +404,28 @@ See <<_embeddingsoperator>> for the full parameter reference. Key provider field
 }
 ----
 
-For WatsonX, the `provider_config` is the same as the general WatsonX config above.
-WatsonX uses its native `/ml/v1/text/detection` API — no prompts needed.
+[cols="1,1,1",options="header"]
+|===
+|Provider |PII |HAP
+
+|`litellm` |Yes |Yes
+|`watsonx` |Yes |Yes
+|`presidio` |Yes |No
+|`huggingface` |No |Yes
+|===
+
+For WatsonX, `provider_config` is the same as the general WatsonX config above. WatsonX uses
+its native `/ml/v1/text/detection` API — no prompts needed. The `presidio` and `huggingface`
+providers run in-process and need optional packages. Parameters, installation of the local
+providers, and output columns are described in xref:{chapter-path}06_data_quality_and_enrichment.adoc#_data_quality_and_enrichment[Data Quality and Enrichment].
 
 ==== ExtractOperator (Entity Extraction)
+
+Entity extraction puts `temperature` and `max_tokens` inside `provider_config`, unlike
+classification and summarisation where they are operator-level fields. Document types come
+from a `document_type` column produced upstream (for example by `document_classifier`) or
+from a `custom_schema` in the operator config; without either, the operator reports a
+configuration error.
 
 [source,json]
 ----
@@ -300,26 +438,120 @@ WatsonX uses its native `/ml/v1/text/detection` API — no prompts needed.
       "provider_config": {
         "model_id": "openai/llama3.2",
         "api_base": "http://localhost:11434/v1",
-        "api_key": "<ollama>"
+        "api_key": "<ollama>",
+        "temperature": 0.0,
+        "max_tokens": 2000
       },
-      "document_types": {
-        "invoice": "Extract: invoice_number, vendor_name, total_amount, date"
-      }
+      "max_doc_chars": 8000,
+      "expand_extracted_data": false
     }
   }
 }
 ----
 
+For `watsonx`, the provider config adds `url` (or `api_base`), `container_kind`
+(`"project"` by default), and `container_id` or `project_id`. See
+xref:{chapter-path}05_extracting_and_processing_documents.adoc#_extracting_and_processing_documents[Extracting and Processing Documents] for the full ExtractOperator reference.
+
 === MLEnrichmentOperator
 
-`MLEnrichmentOperator` does not use LLM adapters — it computes statistical features
-using the Data Prep Kit library, not a language model. See <<_data_quality_and_enrichment>>
-for its full parameter reference.
+* **Short name:** `ml_enrichment`
+* **Category:** Quality
+
+`MLEnrichmentOperator` does not use LLM adapters. It computes 30 statistical text-quality
+features with the Data Prep Kit `dpk_enrichment` package, not a language model. Use it before
+`sql_filter` to filter on statistical quality signals, or to enrich a dataset with features for
+downstream ML. All features are filterable in `sql_filter`.
+
+[source,json]
+----
+{
+  "type": "ml_enrichment",
+  "name": "enrich",
+  "depends_on": ["detect_language"],
+  "config": {
+    "lang_column": "lang_name",
+    "output_column_prefix": ""
+  }
+}
+----
+
+[cols="2,1,3",options="header"]
+|===
+|Parameter |Default |Description
+
+|`lang_column`
+|`"lang_name"`
+|Column containing the language code used for language-aware tokenisation. Run `lang_detect`
+before `ml_enrichment`, or point this at the column that holds the language.
+
+|`output_column_prefix`
+|`""`
+|Prefix applied to all output column names (e.g. `"ml_"` gives `ml_num_words`). Use it when
+running several enrichment passes or to avoid collisions with other operators.
+|===
+
+The operator adds the feature columns to the table; the main groups are:
+
+[cols="2,4",options="header"]
+|===
+|Group |Columns
+
+|Counts
+|`num_newlines`, `num_paragraphs`, `num_words`, `num_chars`, `total_non_newline_chars`
+
+|Averages
+|`avg_word_length`, `avg_paragraph_length_chars`, `avg_paragraph_length_words`
+
+|Character ratios (0.0–1.0)
+|`alphanumeric_char_ratio`, `control_char_ratio`, `punctuation_char_ratio`,
+`other_symbol_char_ratio`, `tabs_word_ratio`, `hashes_word_ratio`, `ellipsis_ratio`,
+`bulletpoint_ratio`
+
+|Paragraph duplication
+|`dup_paragraphs_ratio`, `dup_paragraphs_char_ratio`
+
+|N-gram statistics
+|`top_2_gram_char_ratio`, `top_3_gram_char_ratio`, `top_4_gram_char_ratio`,
+`dup_5_gram_char_ratio` through `dup_10_gram_char_ratio`
+|===
+
+Example: enrich, then filter on word count, paragraph duplication, and alphanumeric ratio:
+
+[source,json]
+----
+{
+  "type": "sql_filter",
+  "name": "filter",
+  "depends_on": ["enrich"],
+  "config": {
+    "criteria_list": [
+      "num_words >= 100",
+      "dup_paragraphs_ratio < 0.3",
+      "alphanumeric_char_ratio >= 0.7"
+    ]
+  }
+}
+----
+
+Common problems: a `lang_column` error means `lang_detect` did not run first (or the column
+has another name); all ratios at `0.0` mean the `content` column is empty, so make sure
+`extract_operator` produced text before this operator; and clashes with columns from other
+operators are fixed with `output_column_prefix`. For `sql_filter` see
+xref:{chapter-path}06_data_quality_and_enrichment.adoc#_data_quality_and_enrichment[Data Quality and Enrichment].
+
+Full parameter reference: `docs/operators/quality/ml_enrichment_readme.md`.
 
 === EntityCurationOperator
 
+* **Short name:** `entity_curation`
+* **Category:** Functional
+
 `EntityCurationOperator` applies schema-driven field filtering and type transformations
-to the raw entities produced by `ExtractOperator`. It does not call an LLM.
+to the raw entities produced by `ExtractOperator`. It does not call an LLM. Only fields
+defined in the document class schema are kept; documents whose type has no registered schema
+pass through with `+"{}"+` in the output and a logged warning — the operator never discards a
+row.
 
 [source,json]
 ----
@@ -334,8 +566,40 @@ to the raw entities produced by `ExtractOperator`. It does not call an LLM.
 }
 ----
 
+[cols="2,1,3",options="header"]
+|===
+|Parameter |Default |Description
+
+|`entities_column`
+|`"entities"`
+|Column containing the extracted entities (dict or JSON string).
+
+|`document_type_column`
+|`"document_type"`
+|Column containing the document type used for the schema lookup.
+|===
+
+The operator appends one `string` column, `transformed_entities`, with the curated entities as
+a JSON object structured per the document class schema (or `+"{}"+`). All input columns are
+preserved. For example, an invoice with `"total_amount": "$1,234.56"` and
+`"invoice_date": "March 15, 2024"` is curated into:
+
+[source,json]
+----
+{
+  "invoice_header": {
+    "invoice_number": "INV-001",
+    "invoice_date": "2024-03-15",
+    "total_amount": 1234.56,
+    "currency": "USD",
+    "vendor_name": "Acme Corp"
+  }
+}
+----
+
 Four built-in transformations are applied based on field definitions in 40+ bundled
-document class schemas:
+document class schemas. A transformation that fails logs a warning and keeps the original
+value:
 
 [cols="2,3",options="header"]
 |===
@@ -348,11 +612,196 @@ document class schemas:
 |Normalise dates to ISO 8601 `YYYY-MM-DD`. Uses `datefinder` as fallback.
 
 |`to_number`
-|Multi-language number word parsing. `"一千"` → `1000`.
+|Multi-language number word parsing (English, Chinese, Japanese, Korean, Spanish, French,
+German, Portuguese, Italian, Russian). `"一千"` → `1000`.
 
 |`weight_to_numeric`
 |Locale-aware weight conversion. `"5斤"` (zh_CN) → `2.5` (kg).
 |===
+
+Each schema is a JSON file that maps entity fields to target table columns, with an optional
+`transform` per column. The top-level keys of the curated JSON are the `table_name` values of
+the schema; these are the entity tables that `EntityStoreOperator` writes.
+
+[source,json]
+----
+{
+  "document_class": "invoice",
+  "target_tables": [
+    {
+      "table_name": "invoice_header",
+      "columns": [
+        {
+          "column_name": "invoice_date",
+          "source": "entities",
+          "field": "invoice_date",
+          "transform": "make_date_uniform"
+        }
+      ]
+    }
+  ]
+}
+----
+
+The bundled document classes cover:
+
+* Financial: `invoice`, `purchase_order`, `receipt`, `bank_statements`,
+`credit_card_statements`, `financial_statement`, `expense_reports`,
+`remittance_payment_advice`
+* Insurance: `acord_insurance_form`, `insurance_claim`, `claimant_s_statement`,
+`life_insurance_authorization_form`
+* Identity: `driver_license`, `passport`, `national_id_card`
+* Business: `bill_of_lading`, `customs_form`, `delivery_receipt`, `sales_agreements`,
+`business_licenses_permits`
+* HR: `i_9_form`, `w_4_form`, `tax_forms_w_9_1099_941_1120`
+* Education, healthcare, legal, and others, for example `transcripts`, `patient_intake_form`,
+`utility_bill`, `mortgage_lending_document`
+
+Typical placement: `ingest_source` → `document_classifier` → `extract_operator` (entity
+extraction enabled) → `entity_curation` → `entity_store`. If `transformed_entities` is always
+`+"{}"+`, the value in `document_type_column` does not match a bundled schema; a missing
+`entities` column means `entities_column` is wrong or `extract_operator` did not run first.
+Sample flow: `sample_flows/operators/entity_curation_ollama.json`.
+
+Full parameter reference: `docs/operators/functional/entity_curation_readme.md`.
+
+=== EntityStoreOperator
+
+* **Short name:** `entity_store`
+* **Category:** Storage
+
+`EntityStoreOperator` stores the curated entities of each document in DuckDB or PostgreSQL
+tables and passes the input table through unchanged. It reads the `transformed_entities`
+column written by `EntityCurationOperator`. Each key of that JSON object names an entity
+table: a JSON object becomes one row of its table, and a list of objects becomes one row per
+object.
+
+Tables are created on first use and gain new columns when documents bring new fields. Rows are
+upserted by `id`, so running the same flow again updates rows instead of duplicating them.
+
+[source,json]
+----
+{
+  "type": "entity_store",
+  "name": "store_entities",
+  "config": {
+    "data_backend": "postgres",
+    "schema": "docpipe_entities",
+    "table_prefix": "entity_"
+  },
+  "depends_on": ["entity_curation"]
+}
+----
+
+[cols="2,1,3",options="header"]
+|===
+|Parameter |Default |Description
+
+|`data_backend`
+|`"duckdb"`
+|Database that stores the entities: `duckdb` or `postgres`.
+
+|`database_path`
+|`":memory:"`
+|DuckDB database file, or `:memory:`. Used by the `duckdb` backend.
+
+|`schema`
+|`"docpipe_entities"`
+|PostgreSQL schema of the entity tables, created if needed. Used by the `postgres` backend.
+
+|`table_prefix`
+|`"entity_"`
+|Prefix of every entity table name. Letters, digits, and underscores only.
+
+|`entities_column`
+|`"transformed_entities"`
+|Column that holds the curated entities of each document.
+|===
+
+The `postgres` backend takes no credentials from the flow. Connection settings in the operator
+configuration are rejected, because the flow configuration is stored with every run. They come
+from environment variables instead:
+
+[cols="2,1,3",options="header"]
+|===
+|Variable |Default |Description
+
+|`DOCPIPE_POSTGRES_HOST` |`localhost` |Server host.
+|`DOCPIPE_POSTGRES_PORT` |`5432` |Server port.
+|`DOCPIPE_POSTGRES_DB` |`docpipe` |Database name.
+|`DOCPIPE_POSTGRES_USER` |`docpipe_user` |User name.
+|`DOCPIPE_POSTGRES_PASSWORD` |none |Password (required).
+|===
+
+The input table needs an `id` column (the document id) and the entities column. Entity tables
+have these columns:
+
+[cols="2,4",options="header"]
+|===
+|Column |Description
+
+|`id`
+|Row id: `<document id>:<entity table>` for an object, or
+`<document id>:<entity table>:<index>` for a list item.
+
+|`entity_id`
+|The entity's own `id` field, if it has one.
+
+|other columns
+|The fields of the entity.
+|===
+
+For example, with the curated entities `Invoice` (an object) and `Invoice_line_items` (a list
+of two objects) for document `doc1`, the DuckDB backend writes one row with `id` `doc1:Invoice`
+to `entity_Invoice`, and the rows `doc1:Invoice_line_items:0` and `doc1:Invoice_line_items:1`
+to `entity_Invoice_line_items`.
+
+Column types follow these rules:
+
+* When documents in one batch give a field different types, integers and floats become floats,
+and any other mix becomes text (JSON text for nested values).
+* Nested values are stored as JSON (`JSONB` in PostgreSQL) and read back as JSON text.
+* The first batch that writes a column fixes its type. Float values written into an integer
+column widen it to a double-precision float, so `5.5` is never rounded. Other type changes,
+such as text into a number column, fail the documents of that table.
+* A field that is null in every document of a batch is not added until a document has a value.
+
+A document or table that cannot be stored fails only the affected documents. Table names
+starting with `docpipe_` or `pg_`, and `document_sets`, are reserved. The PostgreSQL backend
+is the shared `TableStoragePort` implementation; entity tables are kept apart from other
+docpipe tables by schema and prefix. See xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval] for
+`DocumentSetOperator` and xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability] for PostgreSQL job
+statistics storage, which uses the same `+DOCPIPE_POSTGRES_*+` variables.
+
+[cols="2,3",options="header"]
+|===
+|Symptom |Fix
+
+|`PostgreSQL connection is not configured`
+|Set `DOCPIPE_POSTGRES_PASSWORD` and the other `+DOCPIPE_POSTGRES_*+` variables.
+
+|`Failed to connect to PostgreSQL storage` at flow start
+|Check host, port, database, and user.
+
+|`PostgreSQL connection settings are not accepted in the operator configuration`
+|Remove the `postgres` block from the operator config and use the environment variables.
+
+|Document failed with `Entity table name ... is reserved`
+|Use another `table_prefix`.
+
+|Document failed with `Invalid entity table name`
+|The curated key has characters other than letters, digits, and underscores, or the name is
+longer than 63 characters. Fix the target table names in the document class schema.
+
+|Document failed with `Column ... has type ..., which cannot store values of type ...`
+|A field changed type after the table was created. Keep field types stable, or store the field
+under a new name.
+
+|Document skipped with `Column 'transformed_entities' is empty`
+|No entities were curated for the document. Check the upstream `entity_curation` step.
+|===
+
+Full parameter reference: `docs/operators/storage/entity_store_operator_readme.md`.
 
 === Choosing an LLM Provider
 
@@ -374,6 +823,9 @@ document class schemas:
 
 |Multilingual embeddings
 |LiteLLM (Cohere `embed-multilingual-v3.0`).
+
+|Local HAP detection without an LLM
+|HuggingFace classifier through `hap_provider: "huggingface"`.
 |===
 
 === Environment Variables for LLM Providers
@@ -389,13 +841,19 @@ document class schemas:
 |HuggingFace Inference API (only when `use_local: false`).
 
 |`WATSONX_API_KEY`, `WATSONX_API_BASE_URL`
-|WatsonX native adapter.
+|WatsonX native adapter (fallbacks when not set in `provider_config`).
 
 |`OLLAMA_HOST`
 |Ollama server base URL (default `http://localhost:11434`).
 
+|`OLLAMA_API_KEY`
+|Placeholder key for Ollama through LiteLLM (sample flows use it for `api_key`).
+
 |`AZURE_API_KEY`, `AZURE_API_BASE`, `AZURE_API_VERSION`
 |Azure OpenAI via LiteLLM.
+
+|`DOCPIPE_POSTGRES_HOST`, `_PORT`, `_DB`, `_USER`, `_PASSWORD`
+|PostgreSQL backend of `entity_store`.
 |===
 
 Store all keys as environment variables. Use `+${VAR_NAME}+` substitution syntax in flow JSON:
@@ -405,14 +863,21 @@ Store all keys as environment variables. Use `+${VAR_NAME}+` substitution syntax
 "api_key": "${OPENAI_API_KEY}"
 ----
 
+For Vault-backed secrets see xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability].
+
 === Troubleshooting
 
 [cols="2,3",options="header"]
 |===
 |Symptom |Fix
 
-|`ConfigurationError: Unknown provider`
-|Use one of: `huggingface`, `litellm`, `watsonx`.
+|`Unsupported inference provider` / `Unsupported embedding provider`
+|Use a provider that supports the capability: inference `litellm`, `watsonx`; embeddings
+`litellm`, `watsonx`, `huggingface`; text detection `watsonx`, `huggingface`.
+
+|`Failed to initialize embedding adapter`
+|The message wraps the underlying cause: check the provider name, `model_id`, and required
+`provider_config` fields.
 
 |`ExternalServiceError: Model not found`
 |Check `model_id` — verify the model is pulled (`ollama list`) or available on the provider.
@@ -426,6 +891,12 @@ Store all keys as environment variables. Use `+${VAR_NAME}+` substitution syntax
 |WatsonX `401 Unauthorized`
 |Verify `api_key`, `api_base`, `container_kind`, and `container_id` are all set correctly.
 
+|`toxic_labels` is required for model ...
+|A non-default HuggingFace HAP model needs `toxic_labels` in `hap_provider_config`.
+
 |Slow embedding throughput
 |For local workloads, switch to HuggingFace `use_local: true`. For cloud, increase `batch_size`.
+
+|HTTP 429 from the embedding provider
+|Lower `max_concurrent_requests` (and `batch_size` if needed) in `provider_config`.
 |===

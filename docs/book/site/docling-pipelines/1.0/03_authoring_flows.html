@@ -865,10 +865,14 @@ html.light .hljs-meta                                     { color: #b45309; }
 <div class="paragraph">
 <p>A <em>flow</em> is a JSON document (or Python dict) that describes a document-processing pipeline
 as a directed acyclic graph (DAG) of operator nodes. This chapter covers the complete format,
-<code>global_config</code> options, dependency syntax, and annotated examples.</p>
+<code>global_config</code> options, dependency syntax, secret references, and annotated examples.</p>
 </div>
 <div class="sect2">
 <h3 id="_flow_json_structure"><a class="anchor" href="#_flow_json_structure"></a>1.1. Flow JSON Structure</h3>
+<div class="paragraph">
+<p>The authoring format uses a declarative JSON structure where dependencies are expressed using
+node names rather than raw graph UUIDs and edges.</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -916,11 +920,24 @@ as a directed acyclic graph (DAG) of operator nodes. This chapter covers the com
 <td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Array of operator node objects.</p></td>
 </tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>tags</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Array of string tags for categorization (used by HTTP API and metadata tracking).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>flow_source</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Origin marker (<code>"cli"</code>, <code>"api"</code>, <code>"programmatic"</code>, <code>"ui"</code>). Automatically set when omitted.</p></td>
+</tr>
 </tbody>
 </table>
 </div>
 <div class="sect2">
 <h3 id="_operator_node_fields"><a class="anchor" href="#_operator_node_fields"></a>1.2. Operator Node Fields</h3>
+<div class="paragraph">
+<p>Each node in the <code>flow</code> array defines a single processing step.</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 20%;">
@@ -936,24 +953,24 @@ as a directed acyclic graph (DAG) of operator nodes. This chapter covers the com
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>type</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The operator&#8217;s <code>short_name</code> (e.g. <code>ingest_source</code>, <code>chunker</code>). See the catalog in <a href="#_operator_catalog">[_operator_catalog]</a>.</p></td>
-</tr>
-<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>name</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Unique node identifier within the flow. Used by other nodes in <code>depends_on</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>config</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>type</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Operator-specific parameters (can be an empty object <code>{}</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The operator&#8217;s <code>short_name</code> (e.g. <code>ingest_source</code>, <code>chunker</code>, <code>extract_operator</code>). See the catalog in <a href="01_introduction_and_architecture.html#_operator_catalog" class="xref page">Operator Catalog</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>config</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Operator-specific parameters (defaults to an empty object {}).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>depends_on</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">No (omit for root)</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Array of <code>name</code> values this node depends on. Omit for the root ingest node.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Array of upstream <code>name</code> values this node depends on. Omit or pass an empty list for the root ingest node.</p></td>
 </tr>
 </tbody>
 </table>
@@ -962,14 +979,21 @@ as a directed acyclic graph (DAG) of operator nodes. This chapter covers the com
 <h3 id="_dependency_syntax"><a class="anchor" href="#_dependency_syntax"></a>1.3. Dependency Syntax</h3>
 <div class="sect3">
 <h4 id="_simple_chain"><a class="anchor" href="#_simple_chain"></a>1.3.1. Simple chain</h4>
+<div class="paragraph">
+<p>In a linear sequence, each downstream operator references the preceding operator by its <code>name</code>.</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{ "name": "b", "depends_on": ["a"] }</code></pre>
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{ "name": "extract", "type": "extract_operator", "depends_on": ["ingest"] }</code></pre>
 </div>
 </div>
 </div>
 <div class="sect3">
 <h4 id="_multiple_inputs_fan_in"><a class="anchor" href="#_multiple_inputs_fan_in"></a>1.3.2. Multiple inputs (fan-in)</h4>
+<div class="paragraph">
+<p>An operator can accept outputs from multiple upstream branches by listing all upstream node
+names in <code>depends_on</code>.</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{ "name": "merge", "type": "merge", "depends_on": ["branch_a", "branch_b"] }</code></pre>
@@ -979,31 +1003,43 @@ as a directed acyclic graph (DAG) of operator nodes. This chapter covers the com
 <div class="sect3">
 <h4 id="_branching_fan_out"><a class="anchor" href="#_branching_fan_out"></a>1.3.3. Branching (fan-out)</h4>
 <div class="paragraph">
-<p>Multiple nodes may declare the same upstream node in <code>depends_on</code>. The engine will fork the
-data stream and run both branches concurrently.</p>
+<p>Multiple downstream nodes may declare the same upstream node in <code>depends_on</code>. The flow engine
+forks the data stream so that downstream branches receive the upstream data.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{ "name": "branch_a", "type": "chunker",   "depends_on": ["extract"] },
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{ "name": "branch_a", "type": "chunker",     "depends_on": ["extract"] },
 { "name": "branch_b", "type": "doc_quality", "depends_on": ["extract"] }</code></pre>
 </div>
 </div>
 </div>
 <div class="sect3">
 <h4 id="_dag_validation_rules"><a class="anchor" href="#_dag_validation_rules"></a>1.3.4. DAG validation rules</h4>
+<div class="paragraph">
+<p>Before execution, the flow engine validates the graph structure against several rules:</p>
+</div>
 <div class="ulist">
 <ul>
 <li>
-<p>Exactly one root node (no <code>depends_on</code>); it must be an ingest operator.</p>
+<p><strong>Single root node</strong>: Exactly one root node with no <code>depends_on</code> (or empty <code>[]</code>), which must be an ingest operator (<code>ingest_source</code>).</p>
 </li>
 <li>
-<p>All names in <code>depends_on</code> must refer to nodes defined in the same flow.</p>
+<p><strong>Valid node references</strong>: Every entry in <code>depends_on</code> must match a <code>name</code> defined within the same flow.</p>
 </li>
 <li>
-<p>No cycles — the engine detects and rejects circular dependencies.</p>
+<p><strong>Acyclicity</strong>: Circular dependencies are detected and rejected.</p>
 </li>
 <li>
-<p>Every node declared in <code>flow</code> must be reachable from the root.</p>
+<p><strong>Reachability</strong>: Every node declared in <code>flow</code> must be reachable from the root (no disconnected or isolated subgraphs).</p>
+</li>
+<li>
+<p><strong>Operator availability</strong>: All operator <code>type</code> names must correspond to registered operators in the runtime.</p>
+</li>
+<li>
+<p><strong>Operator positioning</strong>: Special operators such as <code>acl_operator</code> must follow extraction steps.</p>
+</li>
+<li>
+<p><strong>Terminal node</strong>: The flow validator emits a warning if the final node is not a storage or vector database sink (<code>vectordb</code>, <code>storage_output</code>, <code>document_set</code>).</p>
 </li>
 </ul>
 </div>
@@ -1012,7 +1048,8 @@ data stream and run both branches concurrently.</p>
 <div class="sect2">
 <h3 id="_global_configuration"><a class="anchor" href="#_global_configuration"></a>1.4. Global Configuration</h3>
 <div class="paragraph">
-<p>The <code>global_config</code> block applies pipeline-wide defaults. All fields are optional.</p>
+<p>The <code>global_config</code> block applies pipeline-wide execution, batching, and storage settings.
+All fields are optional.</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -1031,75 +1068,92 @@ data stream and run both branches concurrently.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>doc_column</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>"content"</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Name of the column that holds document text. Passed to all operators.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name of the DataFrame column holding primary document text, passed to all operators.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>storage</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"in-memory"</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Intermediate storage strategy. <code>"in-memory"</code> or <code>"filesystem"</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>data_storage_type</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"memory"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Intermediate execution data handling mode: <code>"memory"</code> (in-process RAM) or <code>"local"</code> (filesystem-backed).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>execute_type</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>"local"</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Execution mode. <code>"local"</code> for in-process; <code>"prefect"</code> for distributed.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Execution engine mode: <code>"local"</code> for in-process execution, or <code>"prefect"</code> for distributed orchestration.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>disable_validation</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Skip flow DAG validation. Not recommended for production.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Skip DAG structure, operator availability, and parameter validation. Not recommended for production.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>skip_custom_op_validation</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Skip validation checks for custom operators.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Skip validation checks for custom operators while continuing to validate built-in operators.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>force_ingest</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Re-ingest all documents even if previously processed (disable incremental mode).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Force re-ingestion of all documents, clearing saved incremental metadata and bypassing change detection.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>retain_deleted_docs</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Keep documents in the output even if the source file is no longer present.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Retain records in output metadata even if the source document file was removed from the source path.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>output_folder</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Directory for filesystem-backed intermediate results.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Directory for storing output artifacts and filesystem intermediate tables (also configurable under <code>data_local_config.output_folder</code>).</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>data_storage_type</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">PyArrow data store type for intermediate tables.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>memmap_threshold</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>100</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Threshold in megabytes (MB) after which persistent/memory-mapped storage is used for chunks and embeddings.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>enable_micro_batching</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Split large document sets into parallel sub-batches.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Split large document streams into parallel micro-batches. Defaults to <code>true</code> in CLI, REST API jobs, and <code>DocpipeFlowManager</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>micro_batch_size</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>100</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Documents per micro-batch.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of documents processed per micro-batch.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_concurrent_batches</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>10</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum micro-batches in flight concurrently.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum number of micro-batches executed in flight concurrently.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>continue_on_batch_failure</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">When <code>true</code>, failure in a single micro-batch does not abort other batches in the job run.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>prefect</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Prefect-specific configuration block (see <a href="#_production_deployment_and_observability">[_production_deployment_and_observability]</a>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Prefect orchestration block configuring batch execution strategy, work pools, and deployment paths (see <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>).</p></td>
 </tr>
 </tbody>
 </table>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+The flow engine does not resolve <code>vault://</code> secret references placed inside <code>global_config</code>. Secret references must always be placed directly in the <code>config</code> block of the operator node declaring that sensitive field.
+</td>
+</tr>
+</table>
+</div>
 <div class="sect3">
 <h4 id="_operator_level_overrides"><a class="anchor" href="#_operator_level_overrides"></a>1.4.1. Operator-level overrides</h4>
 <div class="paragraph">
-<p><code>global_config</code> also accepts operator-specific override blocks. Use the operator <code>name</code> or
-<code>type</code> as the key:</p>
+<p><code>global_config</code> also accepts operator-specific override blocks. Keying by the node <code>name</code> or
+operator <code>type</code> allows configuring global defaults for specific steps:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1111,17 +1165,98 @@ data stream and run both branches concurrently.</p>
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/reference/GLOBAL_CONFIG.md</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_annotated_complete_example_basic_extraction_pipeline"><a class="anchor" href="#_annotated_complete_example_basic_extraction_pipeline"></a>1.5. Annotated Complete Example: Basic Extraction Pipeline</h3>
+<h3 id="_secret_references_in_flow_definitions"><a class="anchor" href="#_secret_references_in_flow_definitions"></a>1.5. Secret References in Flow Definitions</h3>
+<div class="paragraph">
+<p>Flow definitions should never contain plaintext API keys, passwords, or cloud credentials.
+Instead, use <code>vault://</code> URI references that the platform resolves securely in memory at node build time.</p>
+</div>
+<div class="sect3">
+<h4 id="_reference_syntax"><a class="anchor" href="#_reference_syntax"></a>1.5.1. Reference syntax</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-text hljs" data-lang="text">vault://&lt;provider&gt;/&lt;path&gt;[#&lt;key&gt;]</code></pre>
+</div>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>&lt;provider&gt;</code>: The registered secret provider name (e.g. <code>hashicorp</code>).</p>
+</li>
+<li>
+<p><code>&lt;path&gt;</code>: Slash-separated secret path in the vault.</p>
+</li>
+<li>
+<p><code>#&lt;key&gt;</code>: Optional field key within the secret. Required when the vault secret contains multiple key-value pairs.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_secret_reference_rules"><a class="anchor" href="#_secret_reference_rules"></a>1.5.2. Secret reference rules</h4>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Declared fields only</strong>: A reference is accepted only in fields declared as secret-capable by the operator (e.g. <code>provider_config.access_key</code>, <code>provider_config.password</code>, <code>provider_config.api_key</code>, <code>credentials.secret_key</code>). Undeclared fields (such as <code>index_name</code> or bucket names) reject references.</p>
+</li>
+<li>
+<p><strong>Entire field value</strong>: The reference must constitute the entire string value of the field. Embedding references inside larger strings or URLs is rejected as <code>VAULT_URI_MALFORMED</code>.</p>
+</li>
+<li>
+<p><strong>One reference per key</strong>: A reference resolves to a single string. For configuration objects holding multiple credentials, supply one reference per key rather than referencing the whole object (except for <code>credentials_json</code> or <code>service_account_json</code> which parse structured JSON):</p>
+</li>
+</ul>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "ingest_source",
+  "name": "ingest_s3",
+  "config": {
+    "provider": "s3",
+    "provider_config": {
+      "bucket": "finance-reports",
+      "endpoint_url": "https://s3.us-east-1.amazonaws.com",
+      "access_key": "vault://hashicorp/docpipe/s3#access_key",
+      "secret_key": "vault://hashicorp/docpipe/s3#secret_key"  # pragma: allowlist secret
+    }
+  }
+}</code></pre>
+</div>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Node-level isolation</strong>: Each operator node resolves only its own declared secrets in memory. Upstream secrets are never passed downstream or leaked into job logs, exception messages, API responses, or output files.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>For deployer setup, Vault AppRole configuration, allowed paths policy (<code>secrets.vault.allowed_paths</code>), and custom operator isolation, see <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>.</p>
+</div>
+<div class="paragraph">
+<p>Full guides: <code>docs/guides/SECRETS_GUIDE.md</code> and <code>docs/guides/VAULT_INTEGRATION_GUIDE.md</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_annotated_complete_example_basic_extraction_pipeline"><a class="anchor" href="#_annotated_complete_example_basic_extraction_pipeline"></a>1.6. Annotated Complete Example: Basic Extraction Pipeline</h3>
+<div class="paragraph">
+<p>This complete pipeline ingests local files, extracts document text with Docling, detects language,
+filters for English documents, and chunks the resulting text.</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
   "flow_name": "basic-extraction",
   "global_config": {
     "doc_column": "content",
-    "storage": "in-memory",
+    "data_storage_type": "memory",
     "execute_type": "local",
     "enable_micro_batching": false
   },
@@ -1131,7 +1266,7 @@ data stream and run both branches concurrently.</p>
       "name": "ingest",                        <i class="conum" data-value="1"></i><b>(1)</b>
       "config": {
         "provider": "filesystem",
-        "connection_params": {
+        "provider_config": {
           "paths": ["./docs"]
         },
         "include_filter": "pdf,docx"           <i class="conum" data-value="2"></i><b>(2)</b>
@@ -1188,23 +1323,24 @@ data stream and run both branches concurrently.</p>
 </tr>
 <tr>
 <td><i class="conum" data-value="2"></i><b>2</b></td>
-<td>Only ingest PDF and DOCX files; ignore others.</td>
+<td>Filters ingestion to PDF and DOCX files.</td>
 </tr>
 <tr>
 <td><i class="conum" data-value="3"></i><b>3</b></td>
-<td>Chain the extract node to the ingest node.</td>
+<td>Downstream nodes declare dependencies using upstream node `name`s.</td>
 </tr>
 <tr>
 <td><i class="conum" data-value="4"></i><b>4</b></td>
-<td><code>sql_filter</code> uses the <code>lang_name</code> column written by <code>lang_detect</code> upstream.</td>
+<td><code>sql_filter</code> evaluates SQL expressions against columns produced by upstream operators (<code>lang_name</code> from <code>lang_detect</code>).</td>
 </tr>
 </table>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_annotated_complete_example_rag_pipeline_with_branching"><a class="anchor" href="#_annotated_complete_example_rag_pipeline_with_branching"></a>1.6. Annotated Complete Example: RAG Pipeline with Branching</h3>
+<h3 id="_annotated_complete_example_rag_pipeline_with_branching"><a class="anchor" href="#_annotated_complete_example_rag_pipeline_with_branching"></a>1.7. Annotated Complete Example: RAG Pipeline with Branching</h3>
 <div class="paragraph">
-<p>This example runs quality checks in a separate branch while also producing embeddings.</p>
+<p>This pipeline deduplicates extracted documents, splits execution into quality inspection and
+vector indexing branches, generates embeddings, and writes vectors to OpenSearch.</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1212,7 +1348,8 @@ data stream and run both branches concurrently.</p>
   "flow_name": "rag-with-quality-branch",
   "global_config": {
     "enable_micro_batching": true,
-    "micro_batch_size": 50
+    "micro_batch_size": 50,
+    "max_concurrent_batches": 5
   },
   "flow": [
     {
@@ -1220,7 +1357,9 @@ data stream and run both branches concurrently.</p>
       "name": "ingest",
       "config": {
         "provider": "filesystem",
-        "connection_params": { "paths": ["./corpus"] },
+        "provider_config": {
+          "paths": ["./corpus"]
+        },
         "include_filter": "pdf"
       }
     },
@@ -1229,8 +1368,12 @@ data stream and run both branches concurrently.</p>
       "name": "extract",
       "depends_on": ["ingest"],
       "config": {
-        "text_extraction": { "provider": "docling_library" },
-        "entity_extraction": { "provider": "none" }
+        "text_extraction": {
+          "provider": "docling_library"
+        },
+        "entity_extraction": {
+          "provider": "none"
+        }
       }
     },
     {
@@ -1249,7 +1392,9 @@ data stream and run both branches concurrently.</p>
       "type": "doc_quality",
       "name": "quality_metrics",
       "depends_on": ["branch"],
-      "config": { "text_lang": "en" }
+      "config": {
+        "text_lang": "en"
+      }
     },
     {
       "type": "sql_filter",
@@ -1266,7 +1411,10 @@ data stream and run both branches concurrently.</p>
       "type": "chunker",
       "name": "chunk",
       "depends_on": ["quality_gate"],
-      "config": { "chunk_type": "hybrid", "chunk_size": 512 }
+      "config": {
+        "chunk_type": "hybrid",
+        "chunk_size": 512
+      }
     },
     {
       "type": "embeddings",
@@ -1302,13 +1450,13 @@ data stream and run both branches concurrently.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_flow_identification_and_job_ids"><a class="anchor" href="#_flow_identification_and_job_ids"></a>1.7. Flow Identification and Job IDs</h3>
+<h3 id="_flow_identification_and_job_ids"><a class="anchor" href="#_flow_identification_and_job_ids"></a>1.8. Flow Identification and Job IDs</h3>
 <div class="paragraph">
-<p>The flow engine derives a deterministic job UUID from <code>flow_name</code>. A new <code>job_run_id</code> is
-generated for each execution.</p>
+<p>The flow engine derives a deterministic <code>job_id</code> UUID from <code>flow_name</code>. A new <code>job_run_id</code> is
+generated automatically for each individual run.</p>
 </div>
 <div class="paragraph">
-<p>You can supply explicit IDs when using the Python API:</p>
+<p>You can also pass explicit IDs when executing pipelines via the Python API:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1323,47 +1471,53 @@ manager.execute()</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>See <a href="#_python_api_and_programmatic_usage">[_python_api_and_programmatic_usage]</a> for the full Python API.</p>
+<p>See <a href="09_python_api_and_programmatic_usage.html#_python_api_and_programmatic_usage" class="xref page">Python API and Programmatic Usage</a> for the complete Python API reference.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_running_and_validating_flows"><a class="anchor" href="#_running_and_validating_flows"></a>1.8. Running and Validating Flows</h3>
+<h3 id="_running_and_validating_flows"><a class="anchor" href="#_running_and_validating_flows"></a>1.9. Running and Validating Flows</h3>
+<div class="paragraph">
+<p>Execute or validate flows from the CLI:</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Execute a flow
 docling-pipelines --flow-file my_flow.json
 
-# Validate only (no execution)
+# Validate DAG structure and configuration without executing
 docling-pipelines --flow-file my_flow.json --validate
 
-# Override log level
+# Override log level during execution
 DS_LOG_LEVEL=DEBUG docling-pipelines --flow-file my_flow.json</code></pre>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_best_practices"><a class="anchor" href="#_best_practices"></a>1.9. Best Practices</h3>
+<h3 id="_best_practices"><a class="anchor" href="#_best_practices"></a>1.10. Best Practices</h3>
 <div class="ulist">
 <ul>
 <li>
-<p>Keep <code>flow_name</code> short, lowercase, and hyphenated — it becomes part of the job ID.</p>
+<p><strong>Consistent naming</strong>: Keep <code>flow_name</code> short, lowercase, and hyphenated (<code>my-doc-pipeline</code>), as it forms the basis of the deterministic job ID.</p>
 </li>
 <li>
-<p>Always place the ingest node first with no <code>depends_on</code>.</p>
+<p><strong>Ingest as root</strong>: Always place the <code>ingest_source</code> operator first with no <code>depends_on</code>.</p>
 </li>
 <li>
-<p>Set <code>enable_micro_batching: false</code> during development for simpler logs; enable it in production.</p>
+<p><strong>Development batching</strong>: Set <code>enable_micro_batching: false</code> during initial flow development and testing for simpler serial logs; enable it in production for throughput and fault tolerance.</p>
 </li>
 <li>
-<p>Use <code>validate</code> mode to catch configuration errors before committing to a full run.</p>
+<p><strong>Validate before execution</strong>: Run <code>docling-pipelines --flow-file &lt;file&gt; --validate</code> in CI/CD pipelines to catch DAG errors, missing parameters, and invalid secret references before runtime.</p>
 </li>
 <li>
-<p>Store API keys and passwords in environment variables, never hardcoded in flow JSON.</p>
+<p><strong>Secure credentials</strong>: Never hardcode passwords or API keys in flow JSON; use <code>vault://</code> references or environment variables.</p>
 </li>
 <li>
-<p>Reference <code>sample_flows/</code> in the repository for working, annotated pipeline examples.</p>
+<p><strong>Reference working samples</strong>: Consult <code>sample_flows/</code> in the repository for working, production-ready pipeline configurations.</p>
 </li>
 </ul>
+</div>
+<div class="paragraph">
+<p>Full authoring reference: <code>docs/guides/FLOW_AUTHORING_FORMAT.md</code> and <code>docs/guides/FLOW_CONFIGURATION_GUIDE.md</code>.</p>
 </div>
 </div>
 </div>

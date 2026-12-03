@@ -11,19 +11,27 @@ flow without writing pipeline glue code.
 
 At its core, the framework:
 
-* Ingests documents from local filesystems, cloud storage (S3, SharePoint, OneDrive, Google
-  Drive, Box, Dropbox), or custom loaders.
+* Ingests documents from local filesystems (including ZIP and TAR archives), cloud storage
+  (S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox), web pages, or custom
+  loaders.
 * Extracts text and structured entities using the Docling library, a remote `docling-serve`
   instance, or an LLM (Ollama, LiteLLM, WatsonX).
 * Applies quality operators — language detection, readability scoring, deduplication,
-  PII/HAP annotation, regex redaction, and statistical enrichment — to filter and annotate
-  documents.
+  PII/HAP annotation, regex redaction, document classification, and statistical enrichment —
+  to filter and annotate documents.
 * Chunks text into overlapping segments using simple, semantic, or Docling-hybrid strategies.
 * Generates dense vector embeddings via HuggingFace (local), LiteLLM (100+ providers), or
   WatsonX.
-* Indexes embeddings into OpenSearch or Milvus for downstream RAG or semantic-search
-  applications.
+* Indexes embeddings into OpenSearch, Milvus (including container-free Milvus Lite), or
+  Weaviate for downstream RAG or semantic-search applications.
+* Stores curated results: documents exported to the filesystem or cloud storage, curated
+  entities in DuckDB or PostgreSQL, and named document sets.
 * Tracks every job run with persistent metadata in DuckDB, PostgreSQL, or an in-memory store.
+
+Beyond the operators themselves, the framework supports incremental (delta) processing,
+Kafka event-driven execution, OpenTelemetry and OpenLineage instrumentation, and
+authenticated REST access. Incremental processing is covered in xref:{chapter-path}04_ingesting_data.adoc#_ingesting_data[Ingesting Data]; the
+rest in xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability].
 
 === Design Principles
 
@@ -46,6 +54,37 @@ not a code change.
 A flow is a directed acyclic graph. Every operator node declares its upstream dependencies
 with `depends_on`. The engine validates the graph, detects cycles, and executes nodes in
 topological order. Parallel branches execute concurrently.
+
+=== Architectural Patterns
+
+Docling-pipelines deliberately mixes several patterns rather than following a single one.
+Each is applied where it fits best:
+
+[cols="2,5",options="header"]
+|===
+|Pattern |Where it is used
+
+|Hexagonal (ports and adapters)
+|Operators and subsystems that talk to external services: vector databases, LLM providers,
+language detection, PII/HAP detection, document sets, job statistics, and the Prefect batch
+execution strategy (thread-pool or work-pool adapters).
+
+|Factory
+|`OrchestratorFactory` and `OperatorFactory` centralize creation of orchestrators and
+operators.
+
+|Strategy
+|Provider and adapter implementations are selected by configuration without changing the
+orchestration logic.
+
+|Observer
+|`AbstractFlowExecutionEventHandler` and `FlowExecutionEventHandler` report flow-execution
+events for monitoring and logging.
+
+|Template method
+|`AbstractOperator` defines the operator contract and lifecycle; concrete operators supply
+the behaviour.
+|===
 
 === High-Level Architecture
 
@@ -74,18 +113,22 @@ topological order. Parallel branches execute concurrently.
    External services    Job management     Storage
    Ollama / WatsonX     DuckDB / Postgres  DuckDB / Parquet
    OpenSearch / Milvus  (job stats)        (document sets)
+   Weaviate
    Cloud connectors
 ----
 
 === Operator Catalog
 
-The following table lists every operator shipped with the project.
+The registry in `src/docpipe/core/operators/operator_registry.py` (`DOCPIPE_OPERATORS`)
+ships 23 operators in six categories: Ingest (1), Extract (2), Functional (7), Quality (9),
+VectorDB (1), and Storage (3). Use the `short_name` as the node `type` in a flow, and run
+`docling-pipelines --list-operators` to list them from the command line.
 
 [cols="2,1,1,4",options="header"]
 |===
 |Class |Short name |Category |Purpose
 
-|`IngestSourceOperator`   |`ingest_source`      |Ingest     |Load documents from filesystem, S3, SharePoint, OneDrive, Google Drive, Box, Dropbox, or a custom loader
+|`IngestSourceOperator`   |`ingest_source`      |Ingest     |Load documents from filesystem, S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, or web pages
 |`ExtractOperator`        |`extract_operator`   |Extract    |Extract text and entities from documents; supports Docling library, docling-serve, and LLM-based extraction
 |`ACLOperator`            |`acl_operator`       |Extract    |Fetch per-document ACL from cloud providers and append `allowed_users` column
 |`BranchingOperator`      |`branching`          |Functional |Split a table into multiple named branches based on a column value
@@ -95,18 +138,28 @@ The following table lists every operator shipped with the project.
 |`MergeOperator`          |`merge`              |Functional |Merge multiple branch tables back into one
 |`NOOPOperator`           |`noop`               |Functional |Pass-through; useful for testing and debugging
 |`EntityCurationOperator` |`entity_curation`    |Functional |Apply schema-driven field filtering and type transformations to extracted entities
-|`DocumentClassifier`     |`document_classifier`|Quality    |Classify documents into user-defined categories using an LLM
+|`DocumentClassifierOperator` |`document_classifier`|Quality |Classify documents into user-defined categories using an LLM
 |`DocQuality`             |`doc_quality`        |Quality    |Compute 11 quality metrics (word count, symbol ratio, lorem ipsum, profanity, etc.)
 |`EdedupOperator`         |`ededup`             |Quality    |Exact deduplication by document hash
 |`LanguageDetect`         |`lang_detect`        |Quality    |Detect ISO 639-1 language code and confidence score (fasttext or langdetect)
-|`MLEnrichmentOperator`   |`ml_enrichment`      |Quality    |Compute 30 statistical text-quality features
+|`MLEnrichmentOperator`   |`ml_enrichment`      |Quality    |Compute 30+ statistical text-quality features
 |`PIIAndHAPAnnotator`     |`pii_and_hap`        |Quality    |Detect and optionally redact PII and hate/abuse/profanity content
 |`ReadabilityOperator`    |`readability`        |Quality    |Compute up to 13 readability scores (Flesch, Gunning Fog, SMOG, etc.)
 |`RedactionOperator`      |`redaction`          |Quality    |Mask text matching a regex pattern with a configurable character
 |`SQLFilterOperator`      |`sql_filter`         |Quality    |Row-level SQL-style filtering; optionally drops columns
-|`VectorDBOperator`       |`vectordb`           |VectorDB   |Index embeddings into OpenSearch or Milvus
-|`DocumentSetOperator`    |`document_set`       |Storage    |Persist a PyArrow table into a named DuckDB document set
+|`VectorDBOperator`       |`vectordb`           |VectorDB   |Index embeddings into OpenSearch, Milvus (including Milvus Lite), or Weaviate
+|`DocumentSetOperator`    |`document_set`       |Storage    |Persist a PyArrow table into a named document set (DuckDB or PostgreSQL)
+|`EntityStoreOperator`    |`entity_store`       |Storage    |Store curated entities in one DuckDB or PostgreSQL table per entity type; data passes through unchanged
+|`StorageOutputOperator`  |`storage_output`     |Storage    |Write pipeline documents to a filesystem, S3, IBM COS, SharePoint, OneDrive, or Google Drive destination
 |===
+
+Detailed explanations live in the owning chapters: xref:{chapter-path}04_ingesting_data.adoc#_ingesting_data[Ingesting Data] (ingest),
+xref:{chapter-path}05_extracting_and_processing_documents.adoc#_extracting_and_processing_documents[Extracting and Processing Documents] (extract, chunker, embeddings, doc_id_hash,
+document_classifier), xref:{chapter-path}06_data_quality_and_enrichment.adoc#_data_quality_and_enrichment[Data Quality and Enrichment] (quality operators including ml_enrichment),
+xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval] (vectordb, acl_operator retrieval, document_set,
+storage_output), xref:{chapter-path}08_llm_integration.adoc#_llm_integration[LLM Integration] (entity_curation, entity_store), and
+xref:{chapter-path}03_authoring_flows.adoc#_authoring_flows[Authoring Flows] (branching and merge in flows). Full parameter reference:
+`docs/reference/OPERATORS.md`.
 
 === Core Concepts
 
@@ -118,7 +171,7 @@ a `config` block, and an optional `depends_on` list naming its upstream nodes.
 
 The root node — the sole entry point — has no `depends_on` and is always an ingest operator.
 
-See <<_authoring_flows>> for the complete format reference.
+See xref:{chapter-path}03_authoring_flows.adoc#_authoring_flows[Authoring Flows] for the complete format reference.
 
 ==== Operator
 
@@ -126,16 +179,25 @@ Every operator extends `AbstractOperator`, which itself extends `AbstractTableTr
 from the Data Prep Kit (`data_processing`). The minimum required interface is:
 
 * `short_name` — the type identifier used in flow JSON
-* `category` — `OperatorCategory` enum value
+* `category` — `OperatorCategory` enum value (`Ingest`, `Extract`, `Functional`, `Quality`,
+  `VectorDB`, or `Storage`)
+* `owner` — `"docpipe"` for built-in operators, `"custom"` (or unset) for custom ones; it
+  drives priority resolution when two operators share a `short_name`
 * `transform(table: pa.Table) -> tuple[list[pa.Table], dict]` — the processing method
-* `get_metadata() -> dict` — static descriptor used by the registry and the CLI
+* `get_metadata()` — static descriptor used by the registry and the CLI
+
+Optional hooks include `validate()` (checks the configuration against the columns produced
+upstream) and `get_required_features()` (declares the input columns the operator needs).
 
 ==== Job run
 
 Each pipeline execution is a _job run_ tracked by the job management subsystem. A job run has
-a status (`PENDING`, `RUNNING`, `COMPLETED`, `FAILED`), per-node metadata (documents
-processed, skipped, failed), and optional micro-batch progress. Job run records are persisted
-in the configured backend (DuckDB or PostgreSQL).
+a status (for example `Pending`, `Running`, `Completed`, `CompletedWithErrors`, `Failed`,
+`Canceled`), per-node metadata (documents processed, skipped, failed), and optional
+micro-batch progress. Job run records are persisted in the configured backend (DuckDB or
+PostgreSQL). Job statistics are stored as raw per-node (and per-batch) records and aggregated
+only when they are read. See xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability] for backends and
+monitoring.
 
 ==== Session info
 
@@ -144,19 +206,23 @@ values through `get_session_info()` — they are never passed as function argume
 
 ==== Micro-batching
 
-When `enable_micro_batching: true` is set in `global_config` (the default for CLI and REST
-executions), the `BatchManager` splits large document sets into parallel sub-batches. Each
-sub-batch runs through the full operator chain independently. Use `micro_batch_size` and
-`max_concurrent_batches` to tune throughput.
+When `enable_micro_batching` is `true` in `global_config`, the `BatchManager` splits large
+document sets into parallel sub-batches. Each sub-batch runs through the full operator chain
+independently. Use `micro_batch_size` and `max_concurrent_batches` to tune throughput.
+
+Micro-batching defaults to `true` in the CLI, REST job runs, and `DocpipeFlowManager` when
+the flow does not set `global_config.enable_micro_batching`. See xref:{chapter-path}03_authoring_flows.adoc#_global_configuration[Global Configuration]
+for the settings and xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability] for distributed
+execution.
 
 ==== Operator registry
 
 Built-in operators are declared in the `DOCPIPE_OPERATORS` frozenset. External packages
 inject additional operators through `register_operator_provider()`. The `OperatorFactory`
-resolves `short_name` to a class using a priority order — custom operators (priority 100)
-outrank built-ins (priority 200).
+resolves `short_name` to a class using a priority order — lower numbers win, so custom
+operators (priority 100) outrank built-ins (priority 200).
 
-See <<_extending_docling_pipelines>> for details on custom and external operators.
+See xref:{chapter-path}10_extending_docling_pipelines.adoc#_extending_docling_pipelines[Extending Docling-pipelines] for details on custom and external operators.
 
 === Entry Points
 
@@ -167,15 +233,24 @@ See <<_extending_docling_pipelines>> for details on custom and external operator
 |`docling-pipelines --flow-file <path>`
 |CLI — loads a flow JSON file and executes it.
 
+|`docling-pipelines --list-operators`, `docling-pipelines --list-global-config`
+|CLI — list the available operators or the `global_config` parameters.
+
 |`docling-pipelines-api`
-|Starts the FastAPI REST server on port 8080.
+|Starts the FastAPI REST server on port 8080. Authentication is enabled by default; see
+xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability].
 
 |`DocpipeFlowManager(flow_file=…).execute()`
-|Python library — programmatic pipeline execution.
+|Python library — programmatic pipeline execution
+(`from docpipe import DocpipeFlowManager`).
+
+|`docling-pipelines-docs-mcp`
+|Documentation MCP server that gives AI coding assistants searchable access to the
+project documentation.
 
 |`FlowExecutor` (internal)
 |Core engine used by the CLI and library; not intended for direct use.
 |===
 
-See <<_python_api_and_programmatic_usage>> for the Python API and
-<<_production_deployment_and_observability>> for the REST server.
+See xref:{chapter-path}09_python_api_and_programmatic_usage.adoc#_python_api_and_programmatic_usage[Python API and Programmatic Usage] for the Python API and
+xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability] for the REST server.

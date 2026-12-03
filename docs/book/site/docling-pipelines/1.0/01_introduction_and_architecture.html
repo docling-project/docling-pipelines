@@ -878,8 +878,9 @@ flow without writing pipeline glue code.</p>
 <div class="ulist">
 <ul>
 <li>
-<p>Ingests documents from local filesystems, cloud storage (S3, SharePoint, OneDrive, Google
-Drive, Box, Dropbox), or custom loaders.</p>
+<p>Ingests documents from local filesystems (including ZIP and TAR archives), cloud storage
+(S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox), web pages, or custom
+loaders.</p>
 </li>
 <li>
 <p>Extracts text and structured entities using the Docling library, a remote <code>docling-serve</code>
@@ -887,8 +888,8 @@ instance, or an LLM (Ollama, LiteLLM, WatsonX).</p>
 </li>
 <li>
 <p>Applies quality operators — language detection, readability scoring, deduplication,
-PII/HAP annotation, regex redaction, and statistical enrichment — to filter and annotate
-documents.</p>
+PII/HAP annotation, regex redaction, document classification, and statistical enrichment —
+to filter and annotate documents.</p>
 </li>
 <li>
 <p>Chunks text into overlapping segments using simple, semantic, or Docling-hybrid strategies.</p>
@@ -898,13 +899,23 @@ documents.</p>
 WatsonX.</p>
 </li>
 <li>
-<p>Indexes embeddings into OpenSearch or Milvus for downstream RAG or semantic-search
-applications.</p>
+<p>Indexes embeddings into OpenSearch, Milvus (including container-free Milvus Lite), or
+Weaviate for downstream RAG or semantic-search applications.</p>
+</li>
+<li>
+<p>Stores curated results: documents exported to the filesystem or cloud storage, curated
+entities in DuckDB or PostgreSQL, and named document sets.</p>
 </li>
 <li>
 <p>Tracks every job run with persistent metadata in DuckDB, PostgreSQL, or an in-memory store.</p>
 </li>
 </ul>
+</div>
+<div class="paragraph">
+<p>Beyond the operators themselves, the framework supports incremental (delta) processing,
+Kafka event-driven execution, OpenTelemetry and OpenLineage instrumentation, and
+authenticated REST access. Incremental processing is covered in <a href="04_ingesting_data.html#_ingesting_data" class="xref page">Ingesting Data</a>; the
+rest in <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>.</p>
 </div>
 </div>
 <div class="sect2">
@@ -935,7 +946,54 @@ topological order. Parallel branches execute concurrently.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_high_level_architecture"><a class="anchor" href="#_high_level_architecture"></a>1.3. High-Level Architecture</h3>
+<h3 id="_architectural_patterns"><a class="anchor" href="#_architectural_patterns"></a>1.3. Architectural Patterns</h3>
+<div class="paragraph">
+<p>Docling-pipelines deliberately mixes several patterns rather than following a single one.
+Each is applied where it fits best:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 71.4286%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Pattern</th>
+<th class="tableblock halign-left valign-top">Where it is used</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Hexagonal (ports and adapters)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Operators and subsystems that talk to external services: vector databases, LLM providers,
+language detection, PII/HAP detection, document sets, job statistics, and the Prefect batch
+execution strategy (thread-pool or work-pool adapters).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Factory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OrchestratorFactory</code> and <code>OperatorFactory</code> centralize creation of orchestrators and
+operators.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Strategy</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Provider and adapter implementations are selected by configuration without changing the
+orchestration logic.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Observer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AbstractFlowExecutionEventHandler</code> and <code>FlowExecutionEventHandler</code> report flow-execution
+events for monitoring and logging.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Template method</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AbstractOperator</code> defines the operator contract and lifecycle; concrete operators supply
+the behaviour.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect2">
+<h3 id="_high_level_architecture"><a class="anchor" href="#_high_level_architecture"></a>1.4. High-Level Architecture</h3>
 <div class="listingblock">
 <div class="content">
 <pre>┌────────────────────────────────────────────────────────────────────┐
@@ -962,14 +1020,18 @@ topological order. Parallel branches execute concurrently.</p>
    External services    Job management     Storage
    Ollama / WatsonX     DuckDB / Postgres  DuckDB / Parquet
    OpenSearch / Milvus  (job stats)        (document sets)
+   Weaviate
    Cloud connectors</pre>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_operator_catalog"><a class="anchor" href="#_operator_catalog"></a>1.4. Operator Catalog</h3>
+<h3 id="_operator_catalog"><a class="anchor" href="#_operator_catalog"></a>1.5. Operator Catalog</h3>
 <div class="paragraph">
-<p>The following table lists every operator shipped with the project.</p>
+<p>The registry in <code>src/docpipe/core/operators/operator_registry.py</code> (<code>DOCPIPE_OPERATORS</code>)
+ships 23 operators in six categories: Ingest (1), Extract (2), Functional (7), Quality (9),
+VectorDB (1), and Storage (3). Use the <code>short_name</code> as the node <code>type</code> in a flow, and run
+<code>docling-pipelines --list-operators</code> to list them from the command line.</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -991,7 +1053,7 @@ topological order. Parallel branches execute concurrently.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>IngestSourceOperator</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ingest_source</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Ingest</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Load documents from filesystem, S3, SharePoint, OneDrive, Google Drive, Box, Dropbox, or a custom loader</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Load documents from filesystem, S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, or web pages</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ExtractOperator</code></p></td>
@@ -1048,7 +1110,7 @@ topological order. Parallel branches execute concurrently.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Apply schema-driven field filtering and type transformations to extracted entities</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DocumentClassifier</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DocumentClassifierOperator</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>document_classifier</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Quality</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Classify documents into user-defined categories using an LLM</p></td>
@@ -1075,7 +1137,7 @@ topological order. Parallel branches execute concurrently.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>MLEnrichmentOperator</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ml_enrichment</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Quality</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Compute 30 statistical text-quality features</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Compute 30+ statistical text-quality features</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>PIIAndHAPAnnotator</code></p></td>
@@ -1105,21 +1167,42 @@ topological order. Parallel branches execute concurrently.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>VectorDBOperator</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>vectordb</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">VectorDB</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Index embeddings into OpenSearch or Milvus</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Index embeddings into OpenSearch, Milvus (including Milvus Lite), or Weaviate</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>DocumentSetOperator</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>document_set</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Storage</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Persist a PyArrow table into a named DuckDB document set</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Persist a PyArrow table into a named document set (DuckDB or PostgreSQL)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>EntityStoreOperator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>entity_store</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Storage</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Store curated entities in one DuckDB or PostgreSQL table per entity type; data passes through unchanged</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>StorageOutputOperator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>storage_output</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Storage</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Write pipeline documents to a filesystem, S3, IBM COS, SharePoint, OneDrive, or Google Drive destination</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>Detailed explanations live in the owning chapters: <a href="04_ingesting_data.html#_ingesting_data" class="xref page">Ingesting Data</a> (ingest),
+<a href="05_extracting_and_processing_documents.html#_extracting_and_processing_documents" class="xref page">Extracting and Processing Documents</a> (extract, chunker, embeddings, doc_id_hash,
+document_classifier), <a href="06_data_quality_and_enrichment.html#_data_quality_and_enrichment" class="xref page">Data Quality and Enrichment</a> (quality operators including ml_enrichment),
+<a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a> (vectordb, acl_operator retrieval, document_set,
+storage_output), <a href="08_llm_integration.html#_llm_integration" class="xref page">LLM Integration</a> (entity_curation, entity_store), and
+<a href="03_authoring_flows.html#_authoring_flows" class="xref page">Authoring Flows</a> (branching and merge in flows). Full parameter reference:
+<code>docs/reference/OPERATORS.md</code>.</p>
+</div>
 </div>
 <div class="sect2">
-<h3 id="_core_concepts"><a class="anchor" href="#_core_concepts"></a>1.5. Core Concepts</h3>
+<h3 id="_core_concepts"><a class="anchor" href="#_core_concepts"></a>1.6. Core Concepts</h3>
 <div class="sect3">
-<h4 id="_flow"><a class="anchor" href="#_flow"></a>1.5.1. Flow</h4>
+<h4 id="_flow"><a class="anchor" href="#_flow"></a>1.6.1. Flow</h4>
 <div class="paragraph">
 <p>A flow is a JSON (or Python dict) object that describes a pipeline as a DAG of operator
 nodes. Each node has a <code>type</code> (the operator <code>short_name</code>), a <code>name</code> (unique within the flow),
@@ -1129,11 +1212,11 @@ a <code>config</code> block, and an optional <code>depends_on</code> list naming
 <p>The root node — the sole entry point — has no <code>depends_on</code> and is always an ingest operator.</p>
 </div>
 <div class="paragraph">
-<p>See <a href="#_authoring_flows">[_authoring_flows]</a> for the complete format reference.</p>
+<p>See <a href="03_authoring_flows.html#_authoring_flows" class="xref page">Authoring Flows</a> for the complete format reference.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_operator"><a class="anchor" href="#_operator"></a>1.5.2. Operator</h4>
+<h4 id="_operator"><a class="anchor" href="#_operator"></a>1.6.2. Operator</h4>
 <div class="paragraph">
 <p>Every operator extends <code>AbstractOperator</code>, which itself extends <code>AbstractTableTransform</code>
 from the Data Prep Kit (<code>data_processing</code>). The minimum required interface is:</p>
@@ -1144,57 +1227,74 @@ from the Data Prep Kit (<code>data_processing</code>). The minimum required inte
 <p><code>short_name</code> — the type identifier used in flow JSON</p>
 </li>
 <li>
-<p><code>category</code> — <code>OperatorCategory</code> enum value</p>
+<p><code>category</code> — <code>OperatorCategory</code> enum value (<code>Ingest</code>, <code>Extract</code>, <code>Functional</code>, <code>Quality</code>,
+<code>VectorDB</code>, or <code>Storage</code>)</p>
+</li>
+<li>
+<p><code>owner</code> — <code>"docpipe"</code> for built-in operators, <code>"custom"</code> (or unset) for custom ones; it
+drives priority resolution when two operators share a <code>short_name</code></p>
 </li>
 <li>
 <p><code>transform(table: pa.Table) &#8594; tuple[list[pa.Table], dict]</code> — the processing method</p>
 </li>
 <li>
-<p><code>get_metadata() &#8594; dict</code> — static descriptor used by the registry and the CLI</p>
+<p><code>get_metadata()</code> — static descriptor used by the registry and the CLI</p>
 </li>
 </ul>
 </div>
+<div class="paragraph">
+<p>Optional hooks include <code>validate()</code> (checks the configuration against the columns produced
+upstream) and <code>get_required_features()</code> (declares the input columns the operator needs).</p>
+</div>
 </div>
 <div class="sect3">
-<h4 id="_job_run"><a class="anchor" href="#_job_run"></a>1.5.3. Job run</h4>
+<h4 id="_job_run"><a class="anchor" href="#_job_run"></a>1.6.3. Job run</h4>
 <div class="paragraph">
 <p>Each pipeline execution is a <em>job run</em> tracked by the job management subsystem. A job run has
-a status (<code>PENDING</code>, <code>RUNNING</code>, <code>COMPLETED</code>, <code>FAILED</code>), per-node metadata (documents
-processed, skipped, failed), and optional micro-batch progress. Job run records are persisted
-in the configured backend (DuckDB or PostgreSQL).</p>
+a status (for example <code>Pending</code>, <code>Running</code>, <code>Completed</code>, <code>CompletedWithErrors</code>, <code>Failed</code>,
+<code>Canceled</code>), per-node metadata (documents processed, skipped, failed), and optional
+micro-batch progress. Job run records are persisted in the configured backend (DuckDB or
+PostgreSQL). Job statistics are stored as raw per-node (and per-batch) records and aggregated
+only when they are read. See <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a> for backends and
+monitoring.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_session_info"><a class="anchor" href="#_session_info"></a>1.5.4. Session info</h4>
+<h4 id="_session_info"><a class="anchor" href="#_session_info"></a>1.6.4. Session info</h4>
 <div class="paragraph">
 <p><code>SessionInfo</code> carries <code>job_id</code> and <code>job_run_id</code> as thread-local state. Operators access these
 values through <code>get_session_info()</code> — they are never passed as function arguments.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_micro_batching"><a class="anchor" href="#_micro_batching"></a>1.5.5. Micro-batching</h4>
+<h4 id="_micro_batching"><a class="anchor" href="#_micro_batching"></a>1.6.5. Micro-batching</h4>
 <div class="paragraph">
-<p>When <code>enable_micro_batching: true</code> is set in <code>global_config</code> (the default for CLI and REST
-executions), the <code>BatchManager</code> splits large document sets into parallel sub-batches. Each
-sub-batch runs through the full operator chain independently. Use <code>micro_batch_size</code> and
-<code>max_concurrent_batches</code> to tune throughput.</p>
+<p>When <code>enable_micro_batching</code> is <code>true</code> in <code>global_config</code>, the <code>BatchManager</code> splits large
+document sets into parallel sub-batches. Each sub-batch runs through the full operator chain
+independently. Use <code>micro_batch_size</code> and <code>max_concurrent_batches</code> to tune throughput.</p>
+</div>
+<div class="paragraph">
+<p>Micro-batching defaults to <code>true</code> in the CLI, REST job runs, and <code>DocpipeFlowManager</code> when
+the flow does not set <code>global_config.enable_micro_batching</code>. See <a href="03_authoring_flows.html#_global_configuration" class="xref page">Global Configuration</a>
+for the settings and <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a> for distributed
+execution.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_operator_registry"><a class="anchor" href="#_operator_registry"></a>1.5.6. Operator registry</h4>
+<h4 id="_operator_registry"><a class="anchor" href="#_operator_registry"></a>1.6.6. Operator registry</h4>
 <div class="paragraph">
 <p>Built-in operators are declared in the <code>DOCPIPE_OPERATORS</code> frozenset. External packages
 inject additional operators through <code>register_operator_provider()</code>. The <code>OperatorFactory</code>
-resolves <code>short_name</code> to a class using a priority order — custom operators (priority 100)
-outrank built-ins (priority 200).</p>
+resolves <code>short_name</code> to a class using a priority order — lower numbers win, so custom
+operators (priority 100) outrank built-ins (priority 200).</p>
 </div>
 <div class="paragraph">
-<p>See <a href="#_extending_docling_pipelines">[_extending_docling_pipelines]</a> for details on custom and external operators.</p>
+<p>See <a href="10_extending_docling_pipelines.html#_extending_docling_pipelines" class="xref page">Extending Docling-pipelines</a> for details on custom and external operators.</p>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_entry_points"><a class="anchor" href="#_entry_points"></a>1.6. Entry Points</h3>
+<h3 id="_entry_points"><a class="anchor" href="#_entry_points"></a>1.7. Entry Points</h3>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1212,12 +1312,23 @@ outrank built-ins (priority 200).</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock">CLI — loads a flow JSON file and executes it.</p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docling-pipelines --list-operators</code>, <code>docling-pipelines --list-global-config</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">CLI — list the available operators or the <code>global_config</code> parameters.</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>docling-pipelines-api</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Starts the FastAPI REST server on port 8080.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Starts the FastAPI REST server on port 8080. Authentication is enabled by default; see
+<a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>DocpipeFlowManager(flow_file=…).execute()</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Python library — programmatic pipeline execution.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Python library — programmatic pipeline execution
+(<code>from docpipe import DocpipeFlowManager</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docling-pipelines-docs-mcp</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Documentation MCP server that gives AI coding assistants searchable access to the
+project documentation.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>FlowExecutor</code> (internal)</p></td>
@@ -1226,8 +1337,8 @@ outrank built-ins (priority 200).</p>
 </tbody>
 </table>
 <div class="paragraph">
-<p>See <a href="#_python_api_and_programmatic_usage">[_python_api_and_programmatic_usage]</a> for the Python API and
-<a href="#_production_deployment_and_observability">[_production_deployment_and_observability]</a> for the REST server.</p>
+<p>See <a href="09_python_api_and_programmatic_usage.html#_python_api_and_programmatic_usage" class="xref page">Python API and Programmatic Usage</a> for the Python API and
+<a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a> for the REST server.</p>
 </div>
 </div>
 </div>

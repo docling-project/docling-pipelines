@@ -863,14 +863,15 @@ html.light .hljs-meta                                     { color: #b45309; }
 <h2 id="_ingesting_data"><a class="anchor" href="#_ingesting_data"></a>1. Ingesting Data</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>The <code>IngestSourceOperator</code> (<code>ingest_source</code>) is always the root node of a flow. It loads
-documents from a configured source and produces a PyArrow table that all downstream operators
-consume.</p>
+<p>The <code>IngestSourceOperator</code> (<code>ingest_source</code>) is always the root node of a flow. It discovers
+documents from a configured storage source and produces a PyArrow metadata table that all downstream
+operators consume. Content bytes are retrieved lazily by downstream operators (such as
+<code>ExtractOperator</code>) rather than loaded eagerly into memory during ingestion.</p>
 </div>
 <div class="sect2">
 <h3 id="_overview"><a class="anchor" href="#_overview"></a>1.1. Overview</h3>
 <div class="paragraph">
-<p><code>IngestSourceOperator</code> supports eight provider backends:</p>
+<p><code>IngestSourceOperator</code> supports ten provider backends:</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -886,43 +887,54 @@ consume.</p>
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>filesystem</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Local directories and files. Supports recursive traversal.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Local directories and files. Supports recursive traversal and single-depth archive expansion.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>s3</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Amazon S3 and S3-compatible stores (IBM COS, MinIO).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Amazon S3 and S3-compatible stores (MinIO, Ceph).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ibm_cos</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">IBM Cloud Object Storage (S3-compatible endpoint with HMAC credentials).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>sharepoint</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Microsoft SharePoint document libraries.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Microsoft SharePoint document libraries via Microsoft Graph API.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>onedrive</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Microsoft OneDrive folders.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Microsoft OneDrive folders via Microsoft Graph API.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>googledrive</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Google Drive (service account or OAuth).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>google_drive</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Google Drive (service account or OAuth 2.0).</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>box</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Box (OAuth or JWT app credentials).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>box_driver</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Box folders via JWT service account or app credentials.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>dropbox</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Dropbox (OAuth or app key).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Dropbox folders and files via OAuth 2.0 access token or refresh token.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>web</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Web page crawling and scraping starting from one or more URLs.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>custom</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Any custom loader implementing the <code>AbstractLoader</code> interface.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Any custom LangChain-compatible document loader implementing <code>load()</code>.</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>For creating entirely new connector adapters, see <a href="10_extending_docling_pipelines.html#_extending_docling_pipelines" class="xref page">Extending Docling-pipelines</a>.</p>
+</div>
 </div>
 <div class="sect2">
 <h3 id="_output_columns"><a class="anchor" href="#_output_columns"></a>1.2. Output Columns</h3>
 <div class="paragraph">
-<p>Every provider produces the same base schema:</p>
+<p><code>IngestSourceOperator</code> is a metadata-only operator. Every provider produces the same standard PyArrow schema:</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -941,48 +953,46 @@ consume.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>id</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Unique document identifier (path hash or provider item ID).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Unique document identifier (MD5 hash of the source path or URI).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>name</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Filename or document title.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Filename or source document name.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>document_format</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">File format or extension (e.g. <code>.pdf</code>, <code>.docx</code>, <code>.html</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>metadata</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JSON-serialized source metadata (e.g. size, mimetype, last modified timestamp, archive metadata).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>source_id</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Source identifier or file path.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>path</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Full source path or URL.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>size</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>int64</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">File size in bytes.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>created_time</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>timestamp</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Creation timestamp.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full source path or URL used for on-demand lazy content loading by <code>ExtractOperator</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>modified_time</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>timestamp</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Last modification timestamp.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>content</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>binary</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Raw file bytes (consumed by <code>ExtractOperator</code>).</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>extension</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">File extension (e.g. <code>pdf</code>, <code>docx</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>int64</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Last modification timestamp (Unix epoch time in milliseconds or seconds).</p></td>
 </tr>
 </tbody>
 </table>
 </div>
 <div class="sect2">
 <h3 id="_configuration_reference"><a class="anchor" href="#_configuration_reference"></a>1.3. Configuration Reference</h3>
+<div class="paragraph">
+<p>All provider-specific connection details and credentials are consolidated into a single <code>provider_config</code> dictionary:</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -990,10 +1000,14 @@ consume.</p>
   "name": "ingest",
   "config": {
     "provider": "filesystem",
-    "connection_params": { ... },
-    "credentials": { ... },
+    "provider_config": {
+      "paths": ["./documents"]
+    },
     "include_filter": "pdf,docx,txt",
-    "max_files": 1000
+    "exclude_filter": "tmp,log",
+    "max_files": 100,
+    "force_ingest": false,
+    "ignore_hidden_files": true
   }
 }</code></pre>
 </div>
@@ -1015,27 +1029,37 @@ consume.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>provider</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">One of the provider keys listed above.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">One of the provider keys listed above (e.g. <code>filesystem</code>, <code>s3</code>, <code>sharepoint</code>).</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>connection_params</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>provider_config</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Provider-specific connection parameters (see per-provider sections below).</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>credentials</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Depends</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Provider-specific authentication credentials.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Provider-specific parameters and credentials combined in a single object.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>include_filter</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Comma-separated file extensions to include (e.g. <code>"pdf,docx,txt"</code>). All files are included if omitted.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Comma-separated file extensions to include without leading dots (e.g. <code>"pdf,docx,txt"</code>). If omitted, all supported extensions are included.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>exclude_filter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Comma-separated file extensions to exclude without leading dots (e.g. <code>"tmp,log"</code>).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_files</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum number of files to ingest in one run.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum number of files to ingest in one run (default: <code>100</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>force_ingest</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">When <code>true</code>, forces re-ingestion of previously processed files (default: <code>false</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ignore_hidden_files</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">When <code>true</code>, skips hidden files starting with <code>.</code> (default: <code>true</code>).</p></td>
 </tr>
 </tbody>
 </table>
@@ -1051,9 +1075,12 @@ consume.</p>
   "name": "ingest",
   "config": {
     "provider": "filesystem",
-    "connection_params": {
+    "provider_config": {
       "paths": ["./documents", "/data/reports"],
-      "recursive": true
+      "recursive": true,
+      "exclude_patterns": ["*.tmp", "__pycache__/*"],
+      "max_file_size_mb": 100,
+      "follow_symlinks": false
     },
     "include_filter": "pdf,docx"
   }
@@ -1084,8 +1111,50 @@ consume.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Traverse subdirectories recursively.</p></td>
 </tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>exclude_patterns</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>[]</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Glob patterns to skip (e.g. <code>["<strong>.tmp", "<em>pycache</em>/</strong>"]</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_file_size_mb</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Skip files larger than this size in megabytes.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>follow_symlinks</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Follow symbolic links during directory traversal.</p></td>
+</tr>
 </tbody>
 </table>
+<div class="sect4">
+<h5 id="_archive_expansion"><a class="anchor" href="#_archive_expansion"></a>Archive Expansion</h5>
+<div class="paragraph">
+<p>The <code>filesystem</code> provider automatically expands top-level archive files (<code>.zip</code>, <code>.tar</code>, <code>.tar.gz</code>,
+<code>.tgz</code>, and <code>.gz</code>). Each regular member file inside the archive is emitted as an independent row with
+a synthetic <code>zip://&#8230;&#8203;#entry</code> URI.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Archive rows carry <code>archive_depth=1</code>, <code>source_archive</code>, and <code>archive_entry</code> in their <code>metadata</code>.</p>
+</li>
+<li>
+<p>Regular files carry <code>archive_depth=0</code>.</p>
+</li>
+<li>
+<p>Archive expansion is strictly limited to depth 1: nested archives are emitted as opaque rows and are not opened recursively.</p>
+</li>
+<li>
+<p>Member bytes are read lazily in memory when downstream operators request them; no temporary files are written to disk.</p>
+</li>
+<li>
+<p>When specifying an explicit <code>include_filter</code>, include the archive extension (e.g. <code>"zip,pdf,docx"</code>).</p>
+</li>
+</ul>
+</div>
+</div>
 </div>
 <div class="sect3">
 <h4 id="_amazon_s3_and_s3_compatible_storage"><a class="anchor" href="#_amazon_s3_and_s3_compatible_storage"></a>1.4.2. Amazon S3 and S3-Compatible Storage</h4>
@@ -1096,15 +1165,19 @@ consume.</p>
   "name": "ingest",
   "config": {
     "provider": "s3",
-    "connection_params": {
-      "bucket_name": "my-documents-bucket",
-      "prefix": "reports/2024/",
-      "endpoint_url": "https://s3.amazonaws.com"
-    },
-    "credentials": {
-      "access_key_id": "${AWS_ACCESS_KEY_ID}",
-      "secret_access_key": "${AWS_SECRET_ACCESS_KEY}",
-      "region": "us-east-1"
+    "provider_config": {
+      "bucket": "my-documents-bucket",
+      "prefix": "reports/2026/",
+      "endpoint_url": "https://s3.amazonaws.com",
+      "region": "us-east-1",
+      "access_key": "${AWS_ACCESS_KEY_ID}",
+      "secret_key": "${AWS_SECRET_ACCESS_KEY}",
+      "recursive": true,
+      "exclude_patterns": ["*.tmp", ".DS_Store"],
+      "max_file_size_mb": 100,
+      "skip_hidden_files": true,
+      "skip_empty_files": true,
+      "verify_expected_bucket_owner": false
     },
     "include_filter": "pdf"
   }
@@ -1112,8 +1185,7 @@ consume.</p>
 </div>
 </div>
 <div class="paragraph">
-<p>For IBM Cloud Object Storage (COS), set <code>endpoint_url</code> to your COS endpoint and use
-<code>hmac_keys</code> credentials.</p>
+<p>For IBM Cloud Object Storage (COS), set <code>provider</code> to <code>"ibm_cos"</code> (or <code>"s3"</code>), set <code>endpoint_url</code> to your COS endpoint URL (e.g. <code>https://s3.us-south.cloud-object-storage.appdomain.cloud</code>), and supply HMAC credentials in <code>access_key</code> and <code>secret_key</code>.</p>
 </div>
 </div>
 <div class="sect3">
@@ -1125,20 +1197,21 @@ consume.</p>
   "name": "ingest",
   "config": {
     "provider": "sharepoint",
-    "connection_params": {
-      "document_library_id": "b!...",
+    "provider_config": {
+      "document_library_id": "b!abc123...",
       "folder_path": "/Shared Documents/Reports",
-      "recursive": true
-    },
-    "credentials": {
       "client_id": "${SP_CLIENT_ID}",
       "client_secret": "${SP_CLIENT_SECRET}",
-      "tenant_id": "${SP_TENANT_ID}"
+      "tenant_id": "${SP_TENANT_ID}",
+      "recursive": true
     },
     "include_filter": "pdf,docx"
   }
 }</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>To ingest a single file instead of a folder, specify <code>file_path</code> with a Graph drive item ID or SharePoint file URL.</p>
 </div>
 <div class="admonitionblock tip">
 <table>
@@ -1147,8 +1220,7 @@ consume.</p>
 <i class="fa icon-tip" title="Tip"></i>
 </td>
 <td class="content">
-To extract ACL permissions from SharePoint, add an <code>acl_operator</code> node immediately
-after <code>ingest_source</code>. See <a href="#_acl_based_access_control">ACL-Based Access Control</a>.
+To extract ACL permissions from SharePoint documents for access-controlled retrieval, add an <code>acl_operator</code> immediately after <code>ingest_source</code>. See <a href="07_vector_storage_and_retrieval.html#_acl_based_retrieval" class="xref page">ACL-Based Retrieval</a> in <a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a>.
 </td>
 </tr>
 </table>
@@ -1163,18 +1235,20 @@ after <code>ingest_source</code>. See <a href="#_acl_based_access_control">ACL-B
   "name": "ingest",
   "config": {
     "provider": "onedrive",
-    "connection_params": {
-      "folder_id": "root:/Documents/Reports:",
-      "recursive": true
-    },
-    "credentials": {
+    "provider_config": {
+      "drive_id": "b!abc123...",
+      "folder_path": "/Documents/Reports",
       "client_id": "${OD_CLIENT_ID}",
       "client_secret": "${OD_CLIENT_SECRET}",
-      "tenant_id": "${OD_TENANT_ID}"
+      "tenant_id": "${OD_TENANT_ID}",
+      "recursive": true
     }
   }
 }</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>To ingest a single file, set <code>file_path</code> with a Graph drive item ID or OneDrive URL.</p>
 </div>
 </div>
 <div class="sect3">
@@ -1185,17 +1259,20 @@ after <code>ingest_source</code>. See <a href="#_acl_based_access_control">ACL-B
   "type": "ingest_source",
   "name": "ingest",
   "config": {
-    "provider": "googledrive",
-    "connection_params": {
+    "provider": "google_drive",
+    "provider_config": {
       "folder_id": "1ABC...",
-      "recursive": true
-    },
-    "credentials": {
-      "service_account_json": "${GOOGLE_SA_JSON_PATH}"
+      "recursive": true,
+      "credentials_path": "${GOOGLE_CREDENTIALS_PATH}",
+      "token_path": "${GOOGLE_TOKEN_PATH}",
+      "scopes": ["https://www.googleapis.com/auth/drive.readonly"]
     }
   }
 }</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>For server-to-server authentication using a Google Service Account, supply <code>service_account_json_path</code> (or inline <code>service_account_json</code>) instead of <code>credentials_path</code>. To ingest a single file, provide <code>file_id</code>.</p>
 </div>
 </div>
 <div class="sect3">
@@ -1206,19 +1283,20 @@ after <code>ingest_source</code>. See <a href="#_acl_based_access_control">ACL-B
   "type": "ingest_source",
   "name": "ingest",
   "config": {
-    "provider": "box",
-    "connection_params": {
+    "provider": "box_driver",
+    "provider_config": {
       "folder_id": "0",
-      "recursive": true
-    },
-    "credentials": {
-      "client_id": "${BOX_CLIENT_ID}",
-      "client_secret": "${BOX_CLIENT_SECRET}",
-      "jwt_config_path": "${BOX_JWT_CONFIG_PATH}"
+      "recursive": true,
+      "credentials_path": "${BOX_JWT_CONFIG_PATH}",
+      "max_file_size_mb": 50,
+      "exclude_patterns": ["*.tmp", "Trash/*"]
     }
   }
 }</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>Set <code>folder_id</code> to <code>"0"</code> to ingest from the root folder, or supply a specific folder ID or <code>file_id</code>. Credentials can be passed as a file path (<code>credentials_path</code>) or inline JSON (<code>credentials_json</code>).</p>
 </div>
 </div>
 <div class="sect3">
@@ -1230,52 +1308,40 @@ after <code>ingest_source</code>. See <a href="#_acl_based_access_control">ACL-B
   "name": "ingest",
   "config": {
     "provider": "dropbox",
-    "connection_params": {
-      "path": "/Documents",
-      "recursive": true
-    },
-    "credentials": {
-      "access_token": "${DROPBOX_ACCESS_TOKEN}"
+    "provider_config": {
+      "folder_path": "/Reports",
+      "recursive": true,
+      "access_token": "${DROPBOX_ACCESS_TOKEN}",
+      "max_file_size_mb": 50,
+      "exclude_patterns": ["*.tmp", "*/Archive/*"]
     }
   }
 }</code></pre>
 </div>
 </div>
-</div>
-</div>
-<div class="sect2">
-<h3 id="_file_filtering"><a class="anchor" href="#_file_filtering"></a>1.5. File Filtering</h3>
-<div class="sect3">
-<h4 id="_extension_based_filtering"><a class="anchor" href="#_extension_based_filtering"></a>1.5.1. Extension-based filtering</h4>
 <div class="paragraph">
-<p>Use <code>include_filter</code> with a comma-separated list of extensions (without leading dots):</p>
-</div>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"include_filter": "pdf,docx,xlsx,pptx,txt,md"</code></pre>
-</div>
-</div>
-<div class="paragraph">
-<p>Leave <code>include_filter</code> out (or set it to an empty string) to include all file types.</p>
+<p>For long-lived authorization in scheduled pipelines, provide <code>refresh_token</code>, <code>app_key</code>, and <code>app_secret</code> instead of <code>access_token</code>. To ingest a single file, provide <code>file_path</code>.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_maximum_file_count"><a class="anchor" href="#_maximum_file_count"></a>1.5.2. Maximum file count</h4>
-<div class="paragraph">
-<p>Use <code>max_files</code> to cap the ingest size during development or testing:</p>
-</div>
+<h4 id="_web_pages"><a class="anchor" href="#_web_pages"></a>1.4.8. Web Pages</h4>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"max_files": 100</code></pre>
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "ingest_source",
+  "name": "ingest",
+  "config": {
+    "provider": "web",
+    "provider_config": {
+      "urls": ["https://docs.example.com", "https://wiki.example.com/start"],
+      "max_depth": 2,
+      "prevent_outside": true,
+      "exclude_patterns": ["/admin", "/login", "/api/*"],
+      "timeout": 30
+    }
+  }
+}</code></pre>
 </div>
-</div>
-</div>
-</div>
-<div class="sect2">
-<h3 id="_incremental_processing"><a class="anchor" href="#_incremental_processing"></a>1.6. Incremental Processing</h3>
-<div class="paragraph">
-<p>By default, the operator tracks which documents have been processed in previous runs and
-skips them. This behaviour is controlled by:</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -1285,77 +1351,118 @@ skips them. This behaviour is controlled by:</p>
 </colgroup>
 <thead>
 <tr>
-<th class="tableblock halign-left valign-top"><code>global_config</code> field</th>
+<th class="tableblock halign-left valign-top">Field</th>
 <th class="tableblock halign-left valign-top">Default</th>
-<th class="tableblock halign-left valign-top">Effect</th>
+<th class="tableblock halign-left valign-top">Description</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>force_ingest</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">When <code>true</code>, all documents are re-ingested regardless of prior state.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>urls</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">List of starting URLs to crawl or scrape.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>retain_deleted_docs</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">When <code>true</code>, documents removed from the source are kept in downstream output.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_depth</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>2</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum recursion depth for link crawling (<code>0</code> for single-page scraping without following links).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>prevent_outside</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Prevent following links to external domains (only crawl within the starting domain).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>exclude_patterns</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>[]</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">URL patterns or substrings to exclude from crawling.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>timeout</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>30</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HTTP request timeout in seconds.</p></td>
 </tr>
 </tbody>
 </table>
+</div>
+<div class="sect3">
+<h4 id="_custom_loaders"><a class="anchor" href="#_custom_loaders"></a>1.4.9. Custom Loaders</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "ingest_source",
+  "name": "ingest",
+  "config": {
+    "provider": "custom",
+    "provider_config": {
+      "loader_class_path": "my_package.loaders.CustomLoader",
+      "api_endpoint": "https://api.example.com",
+      "api_key": "${CUSTOM_API_KEY}"
+    }
+  }
+}</code></pre>
+</div>
+</div>
 <div class="paragraph">
-<p>Incremental metadata is stored in the backend configured by <code>incremental_metadata</code> in
-<code>docling-pipelines-config.yaml</code>. See <a href="#_production_deployment_and_observability">[_production_deployment_and_observability]</a> for
-storage backend options.</p>
+<p>The <code>loader_class_path</code> must be an importable Python class implementing LangChain&#8217;s <code>load()</code> method returning a list of <code>Document</code> objects. For creating reusable custom operators and connectors, see <a href="10_extending_docling_pipelines.html#_extending_docling_pipelines" class="xref page">Extending Docling-pipelines</a>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_document_libraries"><a class="anchor" href="#_document_libraries"></a>1.7. Document Libraries</h3>
+<h3 id="_file_filtering"><a class="anchor" href="#_file_filtering"></a>1.5. File Filtering</h3>
+<div class="sect3">
+<h4 id="_extension_based_filtering"><a class="anchor" href="#_extension_based_filtering"></a>1.5.1. Extension-based filtering</h4>
 <div class="paragraph">
-<p>Document libraries provide a managed collection abstraction backed by the REST API. They
-group document sets, enforce ACL policies, and expose search endpoints.</p>
+<p>Use <code>include_filter</code> and <code>exclude_filter</code> with comma-separated lists of file extensions (without leading dots):</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"include_filter": "pdf,docx,xlsx,pptx,txt,md",
+"exclude_filter": "tmp,log,bak"</code></pre>
+</div>
 </div>
 <div class="paragraph">
-<p>A document library can be created and managed through:</p>
+<p>The operator validates file extensions against supported formats:</p>
 </div>
 <div class="ulist">
 <ul>
 <li>
-<p>The REST API (<code>POST /api/v1/document-libraries</code>)</p>
+<p><strong>Documents</strong>: <code>pdf</code>, <code>docx</code>, <code>pptx</code>, <code>xlsx</code>, <code>csv</code>, <code>epub</code>, <code>eml</code>, <code>msg</code>, <code>pptm</code>, <code>xlsm</code>, <code>xltx</code>, <code>xltm</code></p>
 </li>
 <li>
-<p>The Python API (via <code>DocpipeFlowManager</code> or direct service calls)</p>
+<p><strong>Text</strong>: <code>md</code>, <code>txt</code>, <code>html</code>, <code>htm</code>, <code>xhtml</code>, <code>mhtml</code>, <code>mht</code>, <code>markdown</code>, <code>text</code>, <code>qmd</code>, <code>rmd</code>, <code>tex</code>, <code>latex</code>, <code>adoc</code>, <code>asciidoc</code>, <code>asc</code>, <code>vtt</code></p>
+</li>
+<li>
+<p><strong>Images</strong>: <code>png</code>, <code>jpeg</code>, <code>jpg</code>, <code>tiff</code>, <code>tif</code>, <code>bmp</code>, <code>webp</code>, <code>gif</code>, <code>jfif</code></p>
+</li>
+<li>
+<p><strong>Audio</strong>: <code>wav</code>, <code>mp3</code>, <code>m4a</code>, <code>aac</code>, <code>ogg</code>, <code>flac</code></p>
+</li>
+<li>
+<p><strong>Video</strong>: <code>mp4</code>, <code>avi</code>, <code>mov</code>, <code>mkv</code>, <code>webm</code></p>
 </li>
 </ul>
 </div>
 <div class="paragraph">
-<p>To associate processed documents with a document library, add a <code>document_set</code> operator to
-your flow and then link the resulting document set to the library via the REST API.</p>
+<p>If <code>include_filter</code> is omitted or empty, all supported extensions are ingested. Specify an explicit <code>include_filter</code> to ingest a narrower subset of document formats.</p>
 </div>
+</div>
+<div class="sect3">
+<h4 id="_file_count_limits"><a class="anchor" href="#_file_count_limits"></a>1.5.2. File count limits</h4>
 <div class="paragraph">
-<p>See <a href="#_vector_storage_and_retrieval">[_vector_storage_and_retrieval]</a> for the full ACL-based retrieval flow.</p>
+<p>Use <code>max_files</code> to cap the total number of processed files (default: <code>100</code>):</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"max_files": 500</code></pre>
+</div>
+</div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_acl_based_access_control"><a class="anchor" href="#_acl_based_access_control"></a>1.8. ACL-Based Access Control</h3>
+<h3 id="_incremental_processing"><a class="anchor" href="#_incremental_processing"></a>1.6. Incremental Processing</h3>
 <div class="paragraph">
-<p><code>ACLOperator</code> (<code>acl_operator</code>) reads per-document permissions from the upstream cloud
-provider and writes them as an <code>allowed_users</code> column — a JSON array of email addresses or
-UPNs.</p>
-</div>
-<div class="sect3">
-<h4 id="_configuration"><a class="anchor" href="#_configuration"></a>1.8.1. Configuration</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
-  "type": "acl_operator",
-  "name": "extract_permissions",
-  "config": {
-    "fail_on_error": true
-  },
-  "depends_on": ["ingest"]
-}</code></pre>
-</div>
+<p>By default, <code>IngestSourceOperator</code> tracks which documents have been processed in previous runs and skips unchanged files based on <code>doc_id</code> and <code>modified_time</code>:</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -1367,78 +1474,121 @@ UPNs.</p>
 <tr>
 <th class="tableblock halign-left valign-top">Parameter</th>
 <th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>force_ingest</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">When <code>true</code>, all documents are re-ingested regardless of prior processing state.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Incremental state metadata is persisted in the backend configured by <code>incremental_metadata</code> in <code>docling-pipelines-config.yaml</code> (DuckDB or PostgreSQL). See <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a> for storage backend options.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_document_libraries"><a class="anchor" href="#_document_libraries"></a>1.7. Document Libraries</h3>
+<div class="paragraph">
+<p>Document Libraries provide a managed collection abstraction exposed through the REST API (<code>/api/v1/document-libraries</code>). A Document Library is a metadata container that groups related Document Sets together for discovery and organization:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Reference-Based</strong>: Document Libraries store references to Document Set IDs, not copies of document data.</p>
+</li>
+<li>
+<p><strong>Many-to-Many</strong>: A Document Library can group multiple Document Sets, and a Document Set can belong to multiple Document Libraries.</p>
+</li>
+<li>
+<p><strong>Aggregate Metrics</strong>: Libraries compute and expose summary statistics across their member Document Sets (total document sets, total documents, and total size in bytes).</p>
+</li>
+<li>
+<p><strong>Storage Architecture</strong>: Each library is stored as a single JSON record in the <code>document_libraries</code> asset collection via <code>KeyValueStoragePort</code> (<code>DuckDBAssetRepository[DocumentLibrary]</code>).</p>
+</li>
+</ul>
+</div>
+<div class="sect3">
+<h4 id="_rest_api_operations"><a class="anchor" href="#_rest_api_operations"></a>1.7.1. REST API Operations</h4>
+<div class="paragraph">
+<p>Document Libraries are managed through the REST API:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 16.6666%;">
+<col style="width: 33.3333%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Method</th>
+<th class="tableblock halign-left valign-top">Endpoint</th>
 <th class="tableblock halign-left valign-top">Description</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fail_on_error</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code> — abort the flow if any document fails ACL extraction.
-<code>false</code> — skip failed documents and continue.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/document-libraries</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Create a new document library.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/document-libraries</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">List all document libraries with pagination and filtering.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/document-libraries/{id}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Retrieve details and aggregate metrics for a document library.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PUT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/document-libraries/{id}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Update library metadata (name, description, tags).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DELETE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/document-libraries/{id}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Delete a document library (does not delete underlying Document Sets).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/document-libraries/{id}/document-sets</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Associate one or more Document Sets with the library.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DELETE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/document-libraries/{id}/document-sets/{set_id}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Remove a Document Set from the library.</p></td>
 </tr>
 </tbody>
 </table>
-<div class="admonitionblock note">
-<table>
-<tr>
-<td class="icon">
-<i class="fa icon-note" title="Note"></i>
-</td>
-<td class="content">
-Provider credentials come automatically from the upstream <code>ingest_source</code> node&#8217;s
-metadata. Do not repeat them in the <code>acl_operator</code> config.
-</td>
-</tr>
-</table>
-</div>
-</div>
-<div class="sect3">
-<h4 id="_typical_pipeline_with_acl"><a class="anchor" href="#_typical_pipeline_with_acl"></a>1.8.2. Typical pipeline with ACL</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">[
-  { "type": "ingest_source",  "name": "ingest", ... },
-  { "type": "acl_operator",   "name": "acl",     "depends_on": ["ingest"],  "config": { "fail_on_error": true } },
-  { "type": "extract_operator","name": "extract", "depends_on": ["acl"],     "config": { ... } },
-  { "type": "chunker",         "name": "chunk",   "depends_on": ["extract"], "config": { ... } },
-  { "type": "embeddings",      "name": "embed",   "depends_on": ["chunk"],   "config": { ... } },
-  { "type": "vectordb",        "name": "index",   "depends_on": ["embed"],   "config": { ... } }
-]</code></pre>
-</div>
-</div>
 <div class="paragraph">
-<p>The <code>allowed_users</code> column flows through all downstream operators and is stored in the vector
-index. At retrieval time, the REST API&#8217;s <code>ACLQueryBuilder</code> filters search results to only
-documents where the authenticated user appears in <code>allowed_users</code>.</p>
-</div>
-<div class="paragraph">
-<p>See <a href="#_vector_storage_and_retrieval">[_vector_storage_and_retrieval]</a> for the retrieval architecture.</p>
+<p>To store pipeline outputs as persistent Document Sets, add a <code>document_set</code> operator to your flow. See <a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a> for Document Sets and vector indexing.</p>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_security_best_practices"><a class="anchor" href="#_security_best_practices"></a>1.9. Security Best Practices</h3>
+<h3 id="_security_best_practices"><a class="anchor" href="#_security_best_practices"></a>1.8. Security Best Practices</h3>
 <div class="ulist">
 <ul>
 <li>
-<p>Store all credentials in environment variables or a secrets manager — never hardcode them in
-flow JSON files that are committed to version control.</p>
+<p><strong>Environment Variables</strong>: Store all credentials in environment variables and reference them using <code>${VAR_NAME}</code> syntax — never commit raw secrets into flow JSON files.</p>
 </li>
 <li>
-<p>For HashiCorp Vault integration, see <code>docs/integrations/vault/README.md</code>.</p>
+<p><strong>HashiCorp Vault</strong>: Cloud providers (<code>s3</code>, <code>ibm_cos</code>, <code>sharepoint</code>, <code>onedrive</code>, <code>google_drive</code>, <code>box_driver</code>, <code>dropbox</code>) support secret resolution using <code>vault://</code> URIs (e.g. <code>vault://hashicorp/docpipe/s3#access_key</code>). See <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a> for Vault configuration.</p>
 </li>
 <li>
-<p>Use <code>fail_on_error: true</code> in production ACL extraction to detect permission misconfigurations.</p>
-</li>
-<li>
-<p>Rotate cloud credentials regularly; <code>ACLOperator</code> always fetches fresh ACLs at run time.</p>
+<p><strong>Principle of Least Privilege</strong>: Grant read-only scopes to storage credentials (e.g. <code><a href="https://www.googleapis.com/auth/drive.readonly" class="bare">https://www.googleapis.com/auth/drive.readonly</a></code> for Google Drive or <code>Sites.Read.All</code> for SharePoint).</p>
 </li>
 </ul>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_troubleshooting"><a class="anchor" href="#_troubleshooting"></a>1.10. Troubleshooting</h3>
+<h3 id="_troubleshooting"><a class="anchor" href="#_troubleshooting"></a>1.9. Troubleshooting</h3>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1453,26 +1603,33 @@ flow JSON files that are committed to version control.</p>
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>FileNotFoundError: path does not exist</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Check that <code>connection_params.paths</code> exists and the virtual environment has read access.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Check that <code>provider_config.paths</code> contains valid paths and the process has read permissions.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">S3 <code>NoCredentialsError</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Verify <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> environment variables are set, or check <code>credentials</code> in the flow config.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">S3 <code>NoCredentialsError</code> or Access Denied</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify <code>access_key</code> and <code>secret_key</code> in <code>provider_config</code> or ensure <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> are exported.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">SharePoint <code>401 Unauthorized</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Confirm <code>client_id</code>, <code>client_secret</code>, and <code>tenant_id</code> are correct; ensure the app has <code>Sites.Read.All</code> permission.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">SharePoint / OneDrive <code>401 Unauthorized</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Confirm <code>client_id</code>, <code>client_secret</code>, and <code>tenant_id</code> are correct; ensure the Azure AD application has <code>Sites.Read.All</code> or <code>Files.Read.All</code> permissions.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ACL extraction completed: 0 processed, N failed</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Credentials may be valid but lack ACL read permissions. Set <code>fail_on_error: false</code> to identify which documents fail.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Google Drive <code>RefreshError</code> or Scope Mismatch</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ensure <code>credentials_path</code> points to valid OAuth client secret JSON. If you change <code>scopes</code>, delete the cached <code>token_path</code> file and re-authenticate.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Box <code>BoxAPIException</code> (401 / 404)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify that <code>credentials_path</code> points to a valid Box JWT config JSON file and that the application has been authorized by the Box enterprise admin.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Zero documents ingested</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Check <code>include_filter</code> — ensure the extensions match files in the source directory.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Check <code>include_filter</code> and <code>exclude_filter</code>. Ensure extensions match files in the source, and check whether <code>max_files</code> or <code>exclude_patterns</code> are filtering out results.</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/ingest/ingest_source_readme.md</code>.</p>
+</div>
 </div>
 </div>
 </div>

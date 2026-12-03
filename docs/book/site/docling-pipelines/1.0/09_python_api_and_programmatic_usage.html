@@ -866,7 +866,11 @@ html.light .hljs-meta                                     { color: #b45309; }
 <p><code>DocpipeFlowManager</code> is the primary Python interface for embedding docling-pipelines
 in application code, automation scripts, and Jupyter notebooks. It accepts the same
 flow JSON that the CLI uses and exposes methods for execution, validation, metadata
-retrieval, and log inspection.</p>
+retrieval, and log inspection. The same flows can also be driven from the command line
+or over HTTP through the REST API, both covered at the end of this chapter.</p>
+</div>
+<div class="paragraph">
+<p>Flow JSON structure and <code>global_config</code> options are described in <a href="03_authoring_flows.html#_authoring_flows" class="xref page">Authoring Flows</a>.</p>
 </div>
 <div class="sect2">
 <h3 id="_setup"><a class="anchor" href="#_setup"></a>1.1. Setup</h3>
@@ -877,13 +881,17 @@ export PYTHONPATH="$(pwd)/src:${PYTHONPATH}"</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Verify the import:</p>
+<p>Verify the import (it can take a few seconds while dependencies load):</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
 print("Import OK")</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>Ollama and OpenSearch must be running if your flow uses them; see
+<a href="02_installation_and_quick_start.html#_installation_and_quick_start" class="xref page">Installation and Quick Start</a>.</p>
 </div>
 </div>
 <div class="sect2">
@@ -893,22 +901,75 @@ print("Import OK")</code></pre>
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
 
 manager = DocpipeFlowManager(flow_file="my_flow.json")
-result = manager.execute()
-
-print(result)          # execution status dict</code></pre>
+result = manager.execute()</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>The constructor also accepts:</p>
+<p><code>execute()</code> returns whatever the flow executor produces (the data access result of the
+final node, or <code>None</code>); it is not a status dictionary. Use <code>get_execution_metadata()</code> and
+<code>get_execution_logs()</code> to inspect the run.</p>
+</div>
+<div class="paragraph">
+<p>Exactly one of <code>flow_file</code> or <code>flow_def</code> must be given; passing neither or both raises
+<code>DocpipeException</code>. The full constructor is:</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">manager = DocpipeFlowManager(
-    flow_file="my_flow.json",
-    job_id="my-stable-job-id",       # optional; derived from flow_name if omitted
-    job_run_id="run-001",             # optional; generated if omitted
+    flow_file="my_flow.json",          # or flow_def={...}
+    job_id="my-stable-job-id",         # optional
+    job_run_id="run-001",              # optional; a UUID is generated if omitted
+    flow_id="prod-document-pipeline",  # optional
+    enable_custom_operators=None,      # None = follow DOCPIPE_ENABLE_CUSTOM_OPERATORS, else off
+    enable_execution_reporter=True,    # console progress output
+    configure_logging=True,            # install docpipe log handlers
 )</code></pre>
 </div>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 66.6667%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Parameter</th>
+<th class="tableblock halign-left valign-top">Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>job_id</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Priority: argument, then the <code>flow_id</code> stored in the flow definition, then a new UUID.
+ Incremental-processing state is keyed by this value.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>job_run_id</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Identifies one run. A new UUID is generated if omitted.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>flow_id</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Priority: argument, then the flow definition, then <code>job_id</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>enable_custom_operators</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>None</code> resolves to <code>DOCPIPE_ENABLE_CUSTOM_OPERATORS</code>, otherwise custom operators are
+ disabled.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>enable_execution_reporter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Prints user-friendly progress to the console. Set to <code>False</code> for quiet scripts.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>configure_logging</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">When <code>True</code>, installs handlers on the <code>docpipe</code> root logger. Set to <code>False</code> when the
+ host application owns logging.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>When the flow does not set <code>global_config.enable_micro_batching</code>, <code>execute()</code> enables
+micro-batching by default, matching the CLI and REST job runs.</p>
 </div>
 </div>
 <div class="sect2">
@@ -953,35 +1014,73 @@ manager = DocpipeFlowManager(flow_def=flow_definition)
 result = manager.execute()</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>Building the dictionary in a function is the usual pattern for dynamic flow generation,
+for example one flow per tenant or dataset with a different input folder and index name.</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+The manager compiles the authoring format in place and stamps the dictionary with
+<code>flow_source: programmatic</code>. Pass a copy if you reuse the dictionary elsewhere.
+</td>
+</tr>
+</table>
+</div>
 </div>
 <div class="sect2">
 <h3 id="_validation"><a class="anchor" href="#_validation"></a>1.4. Validation</h3>
 <div class="paragraph">
-<p>Validate a flow without executing it:</p>
+<p><code>validate()</code> checks a flow without executing it. It does not raise on an invalid flow;
+it returns a dictionary:</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
-from docpipe.exceptions.exceptions import FlowValidationException
 
 manager = DocpipeFlowManager(flow_file="my_flow.json")
 
-try:
-    manager.validate()
-    print("Flow is valid")
-except FlowValidationException as exc:
-    print(f"Validation failed: {exc}")
-    for error in exc.errors:
-        print(f"  ERROR: {error}")
-    for warning in exc.warnings:
-        print(f"  WARNING: {warning}")</code></pre>
+validation = manager.validate()
+print(validation["valid"])        # True when there are no errors (warnings are allowed)
+
+for error in validation["errors"]:
+    print(f"  ERROR: {error}")
+for warning in validation["warnings"]:
+    print(f"  WARNING: {warning}")
+
+if validation["valid"]:
+    manager.execute()</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>The result has the keys <code>valid</code> (bool), <code>errors</code> (list of strings) and <code>warnings</code> (list of
+strings). The checks are the same as the CLI <code>--validate</code> flag and the REST validation
+endpoint: operator configuration, DAG connectivity, required fields, and feature
+propagation between operators (see <a href="03_authoring_flows.html#_dag_validation_rules" class="xref page">DAG validation rules</a>).</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+Problems in the authoring format itself (for example a malformed <code>flow</code> array)
+are detected earlier, when the <code>DocpipeFlowManager</code> is constructed, and raise
+<code>FlowInvalidDataException</code>.
+</td>
+</tr>
+</table>
 </div>
 </div>
 <div class="sect2">
 <h3 id="_execution_metadata"><a class="anchor" href="#_execution_metadata"></a>1.5. Execution Metadata</h3>
 <div class="paragraph">
-<p>After <code>execute()</code>, retrieve per-node statistics:</p>
+<p><code>get_execution_metadata()</code> returns identifying information about the run:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -989,25 +1088,32 @@ except FlowValidationException as exc:
 manager.execute()
 
 metadata = manager.get_execution_metadata()
-for node_name, node_meta in metadata.items():
-    print(f"{node_name}: {node_meta}")</code></pre>
+print(metadata["job_id"], metadata["job_run_id"], metadata["flow_id"])
+print(metadata["flow_name"], metadata["flow_description"])
+print(metadata["num_operators"], metadata["flow_file"])</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>The metadata dict contains fields such as <code>total_docs_count</code>, <code>failed_docs_count</code>,
-<code>skipped_docs_count</code>, and any operator-specific metrics.</p>
+<p>The dictionary contains exactly: <code>job_id</code>, <code>job_run_id</code>, <code>flow_id</code>, <code>flow_name</code>,
+<code>flow_description</code>, <code>num_operators</code>, and <code>flow_file</code> (<code>None</code> for dict-based flows).
+Per-node document counts and timings are not part of this dictionary; they are written to
+the job stats store and returned by the REST job run status endpoint (see
+<a href="11_production_deployment_and_observability.html#_job_stats_storage_backends" class="xref page">Job Stats Storage Backends</a>).</p>
 </div>
 </div>
 <div class="sect2">
 <h3 id="_execution_logs"><a class="anchor" href="#_execution_logs"></a>1.6. Execution Logs</h3>
 <div class="paragraph">
-<p>Retrieve structured execution logs:</p>
+<p><code>get_execution_logs()</code> returns a <code>list[str]</code> with one log string per node, in execution
+order. It returns an empty list when <code>execute()</code> has not run or no logs are available.</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">logs = manager.get_execution_logs()
-for entry in logs:
-    print(entry)</code></pre>
+for node_log in logs:
+    print(node_log)
+
+errors = [line for node_log in logs for line in node_log.splitlines() if "ERROR" in line]</code></pre>
 </div>
 </div>
 </div>
@@ -1017,57 +1123,88 @@ for entry in logs:
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
 
-# Summary table
-DocpipeFlowManager.list_operators()
+# Summary table (Owner, Attributes, Features), sorted by category
+print(DocpipeFlowManager.list_operators())
 
-# Verbose — include full parameter specs
-DocpipeFlowManager.list_operators(verbose=True)</code></pre>
+# Verbose: full parameter specs and descriptions
+print(DocpipeFlowManager.list_operators(verbose=True))</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p><code>list_operators()</code> is a static method; no flow definition is required.</p>
+<p><code>list_operators()</code> is a static method that returns a formatted string; no flow definition is
+required. The catalog it prints is the same one used by <code>docling-pipelines --list-operators</code>.
+The operator reference table is in <a href="01_introduction_and_architecture.html#_introduction_and_architecture" class="xref page">Introduction and Architecture</a>.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_error_handling"><a class="anchor" href="#_error_handling"></a>1.8. Error Handling</h3>
+<h3 id="_registering_custom_operator_packages"><a class="anchor" href="#_registering_custom_operator_packages"></a>1.8. Registering Custom Operator Packages</h3>
+<div class="paragraph">
+<p>Register custom operator packages before calling <code>execute()</code> or <code>validate()</code>:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">manager = DocpipeFlowManager(flow_file="my_flow.json")
+manager.register_custom_operators(package_names=["my_company.operators"])
+manager.execute()</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>package_names</code> must be a list of strings. Writing and packaging operators is covered in
+<a href="10_extending_docling_pipelines.html#_custom_operators" class="xref page">Custom Operators</a>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_error_handling"><a class="anchor" href="#_error_handling"></a>1.9. Error Handling</h3>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
-from docpipe.exceptions.exceptions import (
-    FlowValidationException,
-    FlowExecutionFailedException,
+from docpipe.exceptions.docpipe_exceptions import (
     DocpipeException,
+    FlowExecutionFailedException,
+    FlowInvalidDataException,
 )
-import logging
 
-logging.basicConfig(level=logging.INFO)
-
-manager = DocpipeFlowManager(flow_file="my_flow.json")
-
+manager = None
 try:
-    manager.validate()
+    manager = DocpipeFlowManager(flow_file="my_flow.json")
+
+    validation = manager.validate()
+    if not validation["valid"]:
+        raise SystemExit(f"Flow is invalid: {validation['errors']}")
+
     result = manager.execute()
     print(f"Pipeline completed: {result}")
 
-except FlowValidationException as exc:
-    print(f"Flow is invalid: {exc}")
+except FileNotFoundError as exc:
+    print(f"Flow file not found: {exc}")
+
+except FlowInvalidDataException as exc:
+    print(f"Flow definition is malformed: {exc}")
 
 except FlowExecutionFailedException as exc:
     print(f"Execution failed: {exc}")
-    metadata = manager.get_execution_metadata()
-    print(f"Partial metadata: {metadata}")
+    print(manager.get_execution_logs())
 
 except DocpipeException as exc:
-    print(f"Unexpected error: {exc}")</code></pre>
+    print(f"Docpipe error: {exc}")</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>Invalid JSON in <code>flow_file</code> raises <code>json.JSONDecodeError</code>. For symptoms and fixes, see
+<a href="12_troubleshooting_and_contributing.html#_troubleshooting_and_contributing" class="xref page">Troubleshooting and Contributing</a>.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_log_level_configuration"><a class="anchor" href="#_log_level_configuration"></a>1.9. Log Level Configuration</h3>
+<h3 id="_log_level_configuration"><a class="anchor" href="#_log_level_configuration"></a>1.10. Log Level Configuration</h3>
+<div class="paragraph">
+<p>Logging is controlled by the <code>DS_LOG_LEVEL</code> environment variable (<code>DEBUG</code>, <code>INFO</code>, <code>WARNING</code>,
+<code>ERROR</code>, <code>CRITICAL</code>). Set it before creating the manager; there is no <code>log_level</code>
+constructor argument.</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">import os
-os.environ["DS_LOG_LEVEL"] = "DEBUG"    # DEBUG | INFO | WARNING | ERROR
+os.environ["DS_LOG_LEVEL"] = "DEBUG"
 
 from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
 manager = DocpipeFlowManager(flow_file="my_flow.json")
@@ -1075,37 +1212,48 @@ manager.execute()</code></pre>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_suppressing_docpipe_log_configuration_in_embedded_usage"><a class="anchor" href="#_suppressing_docpipe_log_configuration_in_embedded_usage"></a>1.9.1. Suppressing docpipe Log Configuration in Embedded Usage</h4>
+<h4 id="_embedded_usage_leaving_logging_to_the_host_application"><a class="anchor" href="#_embedded_usage_leaving_logging_to_the_host_application"></a>1.10.1. Embedded Usage: Leaving Logging to the Host Application</h4>
 <div class="paragraph">
-<p>When embedding docling-pipelines in an application that manages its own logging, disable
-docpipe&#8217;s log setup to avoid conflicts:</p>
+<p>When embedding docling-pipelines in an application that manages its own logging, pass
+<code>configure_logging=False</code> so no handlers are installed on the <code>docpipe</code> logger. All records
+then propagate to the application&#8217;s root logger.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">import os
-os.environ["DOCPIPE_DISABLE_LOG_CONFIG"] = "true"
-
-from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager</code></pre>
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">manager = DocpipeFlowManager(
+    flow_file="flow.json",
+    configure_logging=False,
+    enable_execution_reporter=False,
+)</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>To rename the logger prefix in your output, attach a <code>logging.Filter</code> to the handler that
+receives docpipe records and rewrite <code>record.name</code>.</p>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_jupyter_notebook_integration"><a class="anchor" href="#_jupyter_notebook_integration"></a>1.10. Jupyter Notebook Integration</h3>
+<h3 id="_jupyter_notebook_integration"><a class="anchor" href="#_jupyter_notebook_integration"></a>1.11. Jupyter Notebook Integration</h3>
+<div class="paragraph">
+<p>Run validation, execution, and analysis in separate notebook cells so you can inspect
+results, metadata, and logs interactively.</p>
+</div>
 <div class="sect3">
-<h4 id="_install_in_a_notebook_environment"><a class="anchor" href="#_install_in_a_notebook_environment"></a>1.10.1. Install in a notebook environment</h4>
+<h4 id="_install_in_a_notebook_environment"><a class="anchor" href="#_install_in_a_notebook_environment"></a>1.11.1. Install in a notebook environment</h4>
+<div class="paragraph">
+<p>Build a wheel from the repository root and install it into the environment used by the
+notebook kernel:</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">import subprocess, sys
-
-subprocess.check_call([
-    sys.executable, "-m", "pip", "install",
-    "-e", "/path/to/docling-pipelines[dev]"
-])</code></pre>
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">uv build --wheel
+uv pip install dist/docling_pipelines-&lt;version&gt;-py3-none-any.whl
+uv pip install jupyter</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Or, if running from the repository:</p>
+<p>Or, when working from a checkout, install in editable mode or extend the path:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1115,12 +1263,10 @@ sys.path.insert(0, "/path/to/docling-pipelines/src")</code></pre>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_interactive_progress_display"><a class="anchor" href="#_interactive_progress_display"></a>1.10.2. Interactive progress display</h4>
+<h4 id="_interactive_example"><a class="anchor" href="#_interactive_example"></a>1.11.2. Interactive example</h4>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
-from IPython.display import display
-import json
 
 flow = {
     "flow_name": "notebook-demo",
@@ -1141,29 +1287,139 @@ flow = {
 }
 
 manager = DocpipeFlowManager(flow_def=flow)
-manager.validate()
-result = manager.execute()
 
-display(json.dumps(result, indent=2))
-metadata = manager.get_execution_metadata()
-display(metadata)</code></pre>
+validation = manager.validate()
+display(validation)                  # `display` is provided by IPython/Jupyter
+
+if validation["valid"]:
+    manager.execute()
+    display(manager.get_execution_metadata())
+    for node_log in manager.get_execution_logs():
+        print(node_log)</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>Start the bundled sample notebook from the repository root (use absolute paths for flow
+files when the notebook server starts in a different directory):</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">jupyter notebook examples/docpipe_flow_manager/sample_jupyter_notebook.ipynb</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>More notebooks (quick start, operator showcase, RAG pipeline, flow authoring) are in
+<code>examples/notebooks/</code>, and runnable scripts for every pattern in this chapter are in
+<code>examples/docpipe_flow_manager/</code>.</p>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_rest_api"><a class="anchor" href="#_rest_api"></a>1.11. REST API</h3>
+<h3 id="_command_line_interface"><a class="anchor" href="#_command_line_interface"></a>1.12. Command-Line Interface</h3>
 <div class="paragraph">
-<p>The FastAPI server exposes HTTP endpoints for all pipeline operations. Start it with:</p>
+<p>The <code>docling-pipelines</code> console script runs or validates the same flow JSON without
+writing Python.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docling-pipelines --flow-file ./my_flow.json                  # execute
+docling-pipelines --flow-file ./my_flow.json --validate       # validate only
+docling-pipelines validate-flow ./my_flow.json                # validate only (subcommand)
+docling-pipelines --list-operators                            # summary table
+docling-pipelines --list-operators --verbose                  # detailed view
+docling-pipelines --list-global-config --verbose              # global_config parameters
+docling-pipelines list-global-config --category "Execution Control"
+DS_LOG_LEVEL=DEBUG docling-pipelines --flow-file ./my_flow.json</code></pre>
+</div>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 14.2857%;">
+<col style="width: 57.1429%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Flag or subcommand</th>
+<th class="tableblock halign-left valign-top">Short</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--flow-file</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>-f</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Path to the flow JSON. Required unless a list option or subcommand is used.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--validate</code></p></td>
+<td class="tableblock halign-left valign-top"></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Validate the flow instead of executing it.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>validate-flow &lt;file&gt;</code></p></td>
+<td class="tableblock halign-left valign-top"></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Subcommand equivalent of <code>--flow-file &lt;file&gt; --validate</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--list-operators</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>-lo</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Print the operator catalog and exit.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--list-global-config</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>-lgc</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Print all <code>global_config</code> parameters and exit. The <code>list-global-config</code> subcommand does
+ the same.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--category</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>-c</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Filter <code>global_config</code> parameters by category (use with the list option).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>--verbose</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>-v</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Detailed output for the list options.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Validation exits with code <code>0</code> on success (warnings do not fail it) and <code>1</code> on errors, a
+missing file, or invalid JSON. A failed execution also exits with <code>1</code>, which makes the
+commands suitable for CI pipelines. Micro-batching defaults to on when the flow does not
+set <code>enable_micro_batching</code>. Full parameter reference: <code>docs/reference/OPERATORS.md</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_rest_api"><a class="anchor" href="#_rest_api"></a>1.13. REST API</h3>
+<div class="paragraph">
+<p>The FastAPI server exposes HTTP endpoints for flows, job runs, validation, operator
+metadata, and document libraries. Start it with:</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">source .venv/bin/activate
+export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
 docling-pipelines-api
 
 # Or directly via uvicorn:
 uvicorn docpipe.api.main:app --reload --host 0.0.0.0 --port 8080</code></pre>
 </div>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+Authentication is on by default and the server refuses to start until
+<code>JWT_SECRET_KEY</code> is set (at least 32 random characters). For a local, trusted machine only,
+set <code>DOCPIPE_AUTH_ENABLED=false</code> to run without authentication.
+</td>
+</tr>
+</table>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -1183,7 +1439,8 @@ uvicorn docpipe.api.main:app --reload --host 0.0.0.0 --port 8080</code></pre>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code><a href="http://localhost:8080/api/v1/docs" class="bare">http://localhost:8080/api/v1/docs</a></code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Swagger UI — interactive API documentation.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Swagger UI, interactive API documentation. It is the authoritative source for request and
+ response schemas.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code><a href="http://localhost:8080/api/v1/redoc" class="bare">http://localhost:8080/api/v1/redoc</a></code></p></td>
@@ -1196,27 +1453,41 @@ uvicorn docpipe.api.main:app --reload --host 0.0.0.0 --port 8080</code></pre>
 </tbody>
 </table>
 <div class="sect3">
-<h4 id="_authentication"><a class="anchor" href="#_authentication"></a>1.11.1. Authentication</h4>
+<h4 id="_authentication"><a class="anchor" href="#_authentication"></a>1.13.1. Authentication</h4>
+<div class="paragraph">
+<p>All <code>/api/v1/*</code> endpoints require a session when auth is enabled. Scripts obtain a JWT and
+send it as a bearer token:</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Obtain a JWT token via LDAP login
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># LDAP or bootstrap administrator login; script clients receive access_token in the body
 curl -X POST http://localhost:8080/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username": "alice", "password": "${USER_PASSWORD}"}'
+  -d '{"username": "alice", "password": "&lt;your-password&gt;"}'
 
 # Use the token on subsequent requests
 curl http://localhost:8080/api/v1/flows \
   -H "Authorization: Bearer &lt;token&gt;"</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>Roles are viewer, editor and admin; creating flows, creating job runs, and cancelling or
+deleting job runs require at least the editor role. Browsers use the
+<code>docpipe_access_token</code> session cookie instead of the header. OAuth2/OIDC setup, role
+mapping, the bootstrap administrator, and security hardening are covered in
+<a href="11_production_deployment_and_observability.html#_authentication_and_authorization" class="xref page">Authentication and Authorization</a> and <code>docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.md</code>.</p>
+</div>
 </div>
 <div class="sect3">
-<h4 id="_key_api_endpoints"><a class="anchor" href="#_key_api_endpoints"></a>1.11.2. Key API Endpoints</h4>
+<h4 id="_key_api_endpoints"><a class="anchor" href="#_key_api_endpoints"></a>1.13.2. Key API Endpoints</h4>
+<div class="paragraph">
+<p>All data endpoints are prefixed with <code>/api/v1</code>.</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
-<col style="width: 16.6666%;">
-<col style="width: 33.3333%;">
-<col style="width: 50.0001%;">
+<col style="width: 14.2857%;">
+<col style="width: 42.8571%;">
+<col style="width: 42.8572%;">
 </colgroup>
 <thead>
 <tr>
@@ -1228,119 +1499,204 @@ curl http://localhost:8080/api/v1/flows \
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/flows</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Create a flow definition.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/flows</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Create a flow from the authoring format (<code>flow_name</code>, <code>flow</code>, optional <code>global_config</code>);
+ pass <code>is_elyra=true</code> for the UI format.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/flows</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">List flows (paginated).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/flows</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">List flows (paginated, filterable by name and tags).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/flows/{flow_id}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Read, replace, update, or delete one flow.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/job_runs</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Create and start a job run.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/job_runs</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Create and start a job run. Returns <code>job_run_id</code> and status <code>Starting</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/job_runs/{id}</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Get job run status and metadata.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/job_runs/{id}/cancel</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Cancel a running job.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/job_runs</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">List job runs; filter by <code>job_id</code> and <code>status</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/operators/metadata</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">List all operators with metadata.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/job_runs/{job_run_id}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Job run status, job stats, and per-node metadata. Add <code>include_logs=true</code> for node logs.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/validation/validate_flow</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Validate a flow definition.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/job_runs/{job_run_id}/cancel</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Cancel a running job run.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DELETE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/job_runs/{job_run_id}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Delete a job run.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/document-libraries</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">List document libraries.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/job_runs/{job_run_id}/report</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Download a CSV report of per-document processing results.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/job_runs/{job_run_id}/flow_definition</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Flow definition snapshot used for that run.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/api/v1/documents/search</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Search documents (ACL-filtered).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/validation/validate_flow</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Validate a flow definition without storing it.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/operators/metadata</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">All operators with metadata and attribute schemas.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/providers/{provider}/models</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Models available for <code>ollama</code> or <code>watsonx</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/document_classes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bundled document class definitions.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET</code>, <code>POST</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/document-libraries</code>, <code>/document-sets</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Manage document libraries and sets (see <a href="04_ingesting_data.html#_ingesting_data" class="xref page">Ingesting Data</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/documents/search</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ACL-filtered document search (see <a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a>).</p></td>
 </tr>
 </tbody>
 </table>
 <div class="paragraph">
-<p>For the complete endpoint reference, see <code>docs/api/REST_API_SERVER.md</code>.</p>
+<p>The server also exposes <code>/projects</code>, <code>/custom_operators</code>, and <code>/event_mappings</code> resources.
+Full endpoint reference: <code>docs/api/REST_API_SERVER.md</code>.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_running_a_job_via_rest"><a class="anchor" href="#_running_a_job_via_rest"></a>1.11.3. Running a Job via REST</h4>
+<h4 id="_validating_a_flow_via_rest"><a class="anchor" href="#_validating_a_flow_via_rest"></a>1.13.3. Validating a Flow via REST</h4>
+<div class="paragraph">
+<p><code>POST /api/v1/validation/validate_flow</code> accepts the same authoring JSON as the manager.
+It always returns HTTP 200 for a well-formed request; read the <code>status</code> field, which is
+<code>SUCCEEDED</code>, <code>SUCCEEDED_WITH_WARNINGS</code>, or <code>FAILED</code>, together with the <code>errors</code> and
+<code>warnings</code> lists.</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">import requests
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">curl -X POST http://localhost:8080/api/v1/validation/validate_flow \
+  -H "Authorization: Bearer &lt;token&gt;" \
+  -H "Content-Type: application/json" \
+  -d @my_flow.json</code></pre>
+</div>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_running_a_job_via_rest"><a class="anchor" href="#_running_a_job_via_rest"></a>1.13.4. Running a Job via REST</h4>
+<div class="paragraph">
+<p>A job run executes a stored flow. Reference the flow by its <code>flow_id</code> in
+<code>entity.job.asset_ref</code>; the server runs it in a background thread and returns immediately.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">import time
+import requests
 
 BASE = "http://localhost:8080"
 
-# 1. Authenticate
+# 1. Authenticate (skip when DOCPIPE_AUTH_ENABLED=false)
 token = requests.post(f"{BASE}/auth/login",
-                      json={"username": "user", "password": "pass"}).json()["access_token"]  # pragma: allowlist secret
+                      json={"username": "user", "password": "&lt;your-password&gt;"}).json()["access_token"]
 headers = {"Authorization": f"Bearer {token}"}
 
 # 2. Create a flow
-flow_id = requests.post(f"{BASE}/api/v1/flows", json={
+flow = requests.post(f"{BASE}/api/v1/flows", headers=headers, json={
     "flow_name": "my-pipeline",
-    "flow": [...]
-}, headers=headers).json()["id"]
+    "flow": [
+        {
+            "type": "ingest_source",
+            "name": "ingest",
+            "config": {"provider": "filesystem", "connection_params": {"paths": ["./data"]}}
+        }
+    ],
+}).json()
+flow_id = flow["flow_id"]
 
 # 3. Start a job run
-job_run = requests.post(f"{BASE}/api/v1/job_runs",
-                        json={"flow_id": flow_id}, headers=headers).json()
+job_run = requests.post(f"{BASE}/api/v1/job_runs", headers=headers, json={
+    "entity": {"job": {"asset_ref": flow_id, "asset_ref_type": "ibm_udp_flow"}}
+}).json()
+job_run_id = job_run["job_run_id"]
 
 # 4. Poll for completion
-import time
 while True:
-    status = requests.get(f"{BASE}/api/v1/job_runs/{job_run['id']}", headers=headers).json()
-    if status["status"] in ("COMPLETED", "FAILED"):
-        print(f"Job finished: {status['status']}")
+    run = requests.get(f"{BASE}/api/v1/job_runs/{job_run_id}", headers=headers).json()
+    status = run["job_stats"]["status"]
+    if status in ("Completed", "CompletedWithErrors", "Failed", "Canceled"):
+        print(f"Job finished: {status}")
         break
     time.sleep(2)</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>The legacy top-level payload <code>{"flow_id": "&lt;id&gt;"}</code> is also accepted by <code>POST /job_runs</code>.
+Status values include <code>Queued</code>, <code>Pending</code>, <code>Starting</code>, <code>Running</code>, <code>Canceling</code>, <code>Canceled</code>,
+<code>Failed</code>, <code>Completed</code>, and <code>CompletedWithErrors</code>. When the stored flow does not set
+<code>global_config.enable_micro_batching</code>, job runs default it to <code>true</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_production_considerations"><a class="anchor" href="#_production_considerations"></a>1.12. Production Considerations</h3>
+<h3 id="_production_considerations"><a class="anchor" href="#_production_considerations"></a>1.14. Production Considerations</h3>
 <div class="ulist">
 <ul>
 <li>
-<p><strong>Stable job IDs</strong> — always provide an explicit <code>job_id</code> when using <code>DocpipeFlowManager</code>
-in production to ensure correct incremental-processing state across runs.</p>
+<p><strong>Stable job IDs</strong>&#8201;&#8212;&#8201;incremental-processing state is keyed by <code>job_id</code>, which defaults to
+the flow&#8217;s <code>flow_id</code>. When that is not set in the flow JSON a new UUID is generated on every
+load, so set a top-level <code>flow_id</code> in the flow JSON or pass an explicit <code>job_id</code> to
+<code>DocpipeFlowManager</code> to keep state across runs.</p>
 </li>
 <li>
-<p><strong>Error handling</strong> — catch <code>FlowValidationException</code> and <code>FlowExecutionFailedException</code>
-separately; the former means the flow config is invalid, the latter means a run-time error.</p>
+<p><strong>Error handling</strong>&#8201;&#8212;&#8201;check the <code>valid</code> flag from <code>validate()</code> before executing, and catch
+<code>FlowExecutionFailedException</code> separately from configuration errors raised at construction
+time.</p>
 </li>
 <li>
-<p><strong>Logging</strong> — use <code>DS_LOG_LEVEL=INFO</code> in production; <code>DEBUG</code> generates verbose output
-that can be useful during development but may impact performance.</p>
+<p><strong>Logging</strong>&#8201;&#8212;&#8201;use <code>DS_LOG_LEVEL=INFO</code> in production; <code>DEBUG</code> is verbose and can affect
+performance. Pass <code>configure_logging=False</code> when embedding.</p>
 </li>
 <li>
-<p><strong>Thread safety</strong> — <code>DocpipeFlowManager</code> instances are not thread-safe; create one
-instance per execution thread.</p>
+<p><strong>Thread safety</strong>&#8201;&#8212;&#8201;<code>DocpipeFlowManager</code> instances are not thread-safe; create one instance
+per execution thread.</p>
 </li>
 <li>
-<p><strong>Micro-batching</strong> — for large document sets, enable <code>enable_micro_batching: true</code> in
-<code>global_config</code> and tune <code>micro_batch_size</code> and <code>max_concurrent_batches</code>.</p>
+<p><strong>Micro-batching</strong>&#8201;&#8212;&#8201;for large document sets, tune <code>micro_batch_size</code> and
+<code>max_concurrent_batches</code> in <code>global_config</code> (see <a href="03_authoring_flows.html#_global_configuration" class="xref page">Global Configuration</a>); distributed
+execution is covered in <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>.</p>
+</li>
+<li>
+<p><strong>Credentials</strong>&#8201;&#8212;&#8201;never hardcode passwords in flows or scripts; use secret references or
+environment variables.</p>
 </li>
 </ul>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_exception_reference"><a class="anchor" href="#_exception_reference"></a>1.13. Exception Reference</h3>
+<h3 id="_exception_reference"><a class="anchor" href="#_exception_reference"></a>1.15. Exception Reference</h3>
+<div class="paragraph">
+<p>Exceptions live in <code>docpipe.exceptions.docpipe_exceptions</code>.</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1354,16 +1710,21 @@ instance per execution thread.</p>
 </thead>
 <tbody>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>FlowInvalidDataException</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The authoring format is malformed when the manager is constructed.</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>FlowValidationException</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Flow JSON fails structural or semantic validation.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Flow validation finds errors or warnings. Carries <code>errors</code> and <code>warnings</code>. <code>validate()</code> catches
+ it and returns the dictionary form; the CLI and REST job runs log it.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>FlowExecutionFailedException</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">A fatal error occurs during operator execution.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A fatal error occurs during operator or orchestrator execution.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>DocpipeException</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Base class for all docpipe exceptions.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Base class for all docpipe exceptions. Also raised for invalid constructor arguments.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ConfigurationError</code></p></td>
@@ -1379,6 +1740,9 @@ instance per execution thread.</p>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>Full guide: <code>docs/guides/PYTHON_API_GUIDE.md</code>.</p>
+</div>
 </div>
 </div>
 </div>

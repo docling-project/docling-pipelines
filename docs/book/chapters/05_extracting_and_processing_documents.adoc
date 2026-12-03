@@ -2,8 +2,10 @@
 
 After ingestion, documents pass through a chain of functional operators that extract text
 and entities, split content into chunks, and generate embeddings ready for vector storage.
-This chapter covers `ExtractOperator`, `ChunkerOperator`, `EmbeddingsOperator`, and the
-`DocumentClassifierOperator`.
+This chapter covers `ExtractOperator`, `ChunkerOperator`, `EmbeddingsOperator`, the internal
+`DocIdHashOperator`, and the `DocumentClassifierOperator`. Indexing the results is covered in
+xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval]; entity curation and the entity store are covered in
+xref:{chapter-path}08_llm_integration.adoc#_llm_integration[LLM Integration].
 
 === ExtractOperator
 
@@ -11,17 +13,39 @@ This chapter covers `ExtractOperator`, `ChunkerOperator`, `EmbeddingsOperator`, 
 * **Category:** Extract
 
 `ExtractOperator` converts the raw binary document bytes produced by `IngestSourceOperator`
-into structured text and optionally structured entities.
+(see xref:{chapter-path}04_ingesting_data.adoc#_ingesting_data[Ingesting Data]) into Markdown text and optionally structured entities. It has two
+independent parts: a *text extraction* provider and an *entity extraction* provider.
 
 ==== Key Features
 
-* Multi-format support: PDF, DOCX, XLSX, PPTX, HTML, images, audio, video
-* Two text-extraction providers: `docling_library` (local) and `docling_serve` (remote)
+* Two text-extraction providers: `docling_library` (local, in-process) and `docling_serve`
+  (remote HTTP service)
+* Optional VLM (vision-language model) pipeline and ASR (speech recognition) pipeline on the
+  local provider
 * Four entity-extraction providers: `none`, `docling` (VLM), `litellm`, `watsonx`
-* OCR support for scanned documents (EasyOCR, Tesseract, RapidOCR)
-* ASR (Automatic Speech Recognition) for audio and video files
+* OCR for scanned documents (RapidOCR by default; EasyOCR, Tesseract and others optional)
+* Streaming pipeline: when entity extraction is enabled, each document is submitted for entity
+  extraction as soon as its text extraction completes, so both stages run concurrently
+* Process-wide pooling of Docling converters, so model weights are loaded once and reused
+
+==== Supported Formats
+
+The local `docling_library` provider handles PDF, DOCX, PPTX, XLSX, HTML, Markdown, plain text
+and images, plus CSV, EPUB, EML, MSG, LaTeX (`tex`, `latex`), AsciiDoc (`adoc`, `asciidoc`,
+`asc`), WebVTT, HTML variants (`htm`, `xhtml`, `mhtml`, `mht`), Markdown/text variants
+(`markdown`, `text`, `qmd`, `rmd`) and the Office variants `pptm`, `xlsm`, `xltx` and `xltm`.
+Audio and video are supported through the ASR pipeline (see <<_asr_audio_and_video_transcription>>).
+
+* Extensionless EML and MHTML cannot be identified reliably from the bytes; supply a filename
+  extension or a `document_format`.
+* The Word variants `.dotx`, `.docm`, `.dotm` and the PowerPoint variants `.potx`, `.ppsx`,
+  `.potm`, `.ppsm` are not supported.
+* `docling_serve` keeps only the original PDF, DOCX, PPTX, XLSX, MD, TXT, HTML and image
+  extensions. The additional document formats and all audio/video formats are local-only.
 
 ==== Output Columns
+
+All input columns are preserved. The operator appends:
 
 [cols="2,1,3",options="header"]
 |===
@@ -29,24 +53,32 @@ into structured text and optionally structured entities.
 
 |`content`
 |`string`
-|Extracted text in Markdown format.
+|Extracted text in Markdown format. The name comes from `text_extraction.doc_column`.
 
 |`doc_id_hash`
 |`string`
-|SHA-256 hash of the document content; used as the primary key downstream.
+|Hash of the extracted content; the primary key downstream (see <<_docidhashoperator>>).
+
+|`pages_processed`
+|`integer`
+|Estimated page count (about 3000 characters per page) or the native page count when Docling
+provides one.
 
 |`entities`
 |`string`
-|JSON string of extracted key-value pairs (empty `"{}"` when entity extraction is disabled).
+|JSON string of extracted entities. Present when entity extraction is enabled.
 
-|`document_type`
+|`extracted_data`
 |`string`
-|Classified document type (when entity extraction is enabled).
-
-|`pages_processed`
-|`int64`
-|Number of pages processed.
+|Structured data from template-based extraction, when applicable.
 |===
+
+When `entity_extraction.expand_extracted_data` is `true`, entity fields are expanded into
+individual columns. Execution metadata includes `page_type_stats` (estimated pages per source
+format) and `total_pages_converted`.
+
+An optional `document_type` input column (for example written by `DocumentClassifierOperator`)
+selects the template for template-based entity extraction.
 
 ==== Configuration
 
@@ -57,8 +89,11 @@ into structured text and optionally structured entities.
   "name": "extract",
   "depends_on": ["ingest"],
   "config": {
+    "max_workers": 4,
     "text_extraction": {
-      "provider": "docling_library"
+      "provider": "docling_library",
+      "doc_column": "content",
+      "provider_config": {}
     },
     "entity_extraction": {
       "provider": "none"
@@ -67,96 +102,328 @@ into structured text and optionally structured entities.
 }
 ----
 
+[cols="2,1,3",options="header"]
+|===
+|Parameter |Default |Description
+
+|`text_extraction.provider`
+|`"docling_library"`
+|`docling_library` or `docling_serve`.
+
+|`text_extraction.doc_column`
+|`"content"`
+|Column that receives the extracted text.
+
+|`text_extraction.provider_config.additional_formats`
+|`[]`
+|Extra output formats: `markdown`, `html`, `json`, `text`, `doctags`, `doclang`.
+
+|`entity_extraction.provider`
+|`"none"`
+|`none`, `docling`, `litellm` or `watsonx`.
+
+|`entity_extraction.custom_schema`
+|`+{}+`
+|Schema describing the fields to extract.
+
+|`entity_extraction.expand_extracted_data`
+|`false`
+|Expand entity JSON into individual columns.
+
+|`max_workers`
+|auto
+|Parallel workers, auto-detected from the CPU count.
+
+|`use_processes`
+|`false`
+|Use a process pool instead of a thread pool.
+|===
+
 ==== Text Extraction Providers
 
 ===== docling_library (default)
 
-Runs the Docling library in-process. No external service required.
+Runs the Docling library in-process; no external service is required. The `provider_config`
+block can enable a VLM pipeline, an ASR pipeline, GPU acceleration and OCR settings. Omit
+`provider_config` entirely for default Docling behaviour.
 
+[cols="2,1,3",options="header"]
+|===
+|Field |Default |Description
+
+|`vlm_pipeline`
+|`null`
+|VLM pipeline. Provide `+{}+` to enable with defaults, or omit to disable.
+
+|`vlm_pipeline.preset`
+|`"granite_docling"`
+|Preset such as `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`,
+`got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`,
+`lightonocr` or `falcon_ocr`.
+
+|`vlm_pipeline.engine`
+|see note
+|`transformers`, `mlx` (macOS), `api`, `api_ollama`, `api_openai`, `api_watsonx` or
+`api_lmstudio`.
+
+|`vlm_pipeline.engine_options`
+|`+{}+`
+|Engine-specific options such as `api_base`, `model_id`, `api_key`.
+
+|`asr_pipeline`
+|`null`
+|ASR pipeline. Provide `+{}+` to enable with defaults, or omit to disable.
+
+|`asr_pipeline.model_id`
+|`"whisper_turbo"`
+|Whisper model name (see <<_asr_audio_and_video_transcription>>).
+
+|`standard_pipeline.accelerator`
+|`null`
+|GPU accelerator options (see below).
+
+|`ocr`
+|`null`
+|OCR block (see <<_ocr_configuration>>).
+|===
+
+NOTE: Set `vlm_pipeline.engine` explicitly in your flows. The source documentation and the
+configuration model disagree on its default, so do not rely on it. OCR is not applied while
+`vlm_pipeline` is active, because the VLM replaces it.
+
+.VLM pipeline using a local Ollama server
 [source,json]
 ----
 "text_extraction": {
   "provider": "docling_library",
-  "options": {
-    "do_ocr": false,
-    "do_table_structure": true,
-    "generate_page_images": false
+  "provider_config": {
+    "vlm_pipeline": {
+      "preset": "granite_docling",
+      "engine": "api_ollama",
+      "engine_options": {
+        "api_base": "http://localhost:11434",
+        "model_id": "ibm/granite-docling:258m"
+      }
+    }
   }
 }
 ----
 
-[cols="2,1,3",options="header"]
-|===
-|Option |Default |Description
+Use `max_workers: 1` with VLM extraction because of its memory requirements.
 
-|`do_ocr`
-|`false`
-|Enable OCR for scanned documents.
+.GPU acceleration for PDFs and images
+[source,json]
+----
+{
+  "max_workers": 1,
+  "use_processes": false,
+  "text_extraction": {
+    "provider": "docling_library",
+    "provider_config": {
+      "standard_pipeline": {
+        "accelerator": { "device": "cuda", "num_threads": 6 }
+      }
+    }
+  }
+}
+----
 
-|`do_table_structure`
-|`true`
-|Extract table structure.
-
-|`generate_page_images`
-|`false`
-|Render page images (increases memory usage).
-|===
+`device` accepts `mps`, `cuda`, `cuda:<index>` or `xpu`; when omitted, the best available
+device is detected through torch (CUDA, then MPS, then XPU). `num_threads` defaults to `4`.
+GPU acceleration requires `max_workers: 1` and `use_processes: false` and cannot be combined
+with `vlm_pipeline`.
 
 ===== docling_serve (remote)
 
-Delegates extraction to a remote `docling-serve` HTTP service.
-Use this when you want to offload GPU-intensive extraction to a separate host.
+Delegates extraction to a remote `docling-serve` HTTP service. Use it for production
+deployments, high document volumes, horizontal scaling, or to offload GPU-intensive work to a
+separate host.
 
 [source,json]
 ----
 "text_extraction": {
   "provider": "docling_serve",
   "provider_config": {
-    "api_base": "https://docling-serve.example.com",
+    "base_url": "http://localhost:5001",
     "api_key": "${DOCLING_SERVE_API_KEY}",
     "timeout": 300,
-    "verify_ssl": true
+    "poll_interval": 2,
+    "max_retries": 3,
+    "verify_ssl": true,
+    "ocr": { "enabled": true, "engine": "easyocr", "engine_options": { "lang": ["en"] } },
+    "table_mode": "accurate"
   }
 }
 ----
+
+[cols="2,1,3",options="header"]
+|===
+|Field |Default |Description
+
+|`base_url`
+|`http://0.0.0.0:5001`
+|Docling Serve endpoint. Set it explicitly.
+
+|`api_key`
+|`null`
+|Optional API key.
+
+|`timeout`
+|`300`
+|Request timeout in seconds.
+
+|`poll_interval`
+|`2`
+|Polling interval in seconds for asynchronous results.
+
+|`max_retries`
+|`3`
+|Maximum retries on transient failures.
+
+|`verify_ssl`
+|`true`
+|Verify the server certificate.
+
+|`ocr`
+|`null`
+|OCR block (see <<_ocr_configuration>>).
+
+|`pdf_backend`
+|`"dlparse_v2"`
+|PDF parsing backend; `pypdfium2` is the alternative.
+
+|`table_mode`
+|unset
+|`accurate` or `fast`. When unset, the Docling Serve instance uses its own default.
+
+|`image_export_mode`
+|`"placeholder"`
+|How images are exported; `embedded` embeds them in the output.
+
+|`additional_formats`
+|`[]`
+|Extra output formats beyond Markdown.
+|===
+
+`.txt` files are processed locally and are not sent to Docling Serve. Start a local service
+with `docker run -p 5001:5001 ds4sd/docling-serve:latest` and check `/health` on port 5001.
+
+NOTE: The older `do_ocr`, `ocr_engine` and `ocr_languages` fields are deprecated in favour of the
+`ocr` block.
 
 ==== OCR Configuration
 
-OCR is disabled by default. Enable it for scanned PDFs and image-based documents.
+Both providers accept an `ocr` block inside `provider_config`. Omitting the block uses the
+docling-pipelines defaults: OCR enabled with the RapidOCR engine, which is included in the
+default install.
 
 [source,json]
 ----
-"text_extraction": {
-  "provider": "docling_library",
+"provider_config": {
   "ocr": {
     "enabled": true,
     "engine": "easyocr",
-    "lang": ["en", "fr"]
+    "mode": "pdf_aware_layout_regions",
+    "engine_options": { "lang": ["en", "fr"], "use_gpu": false }
   }
 }
 ----
+
+[cols="1,1,3",options="header"]
+|===
+|Field |Default |Description
+
+|`enabled`
+|`true`
+|Set `false` to skip OCR entirely.
+
+|`engine`
+|`"rapidocr"`
+|`auto`, `easyocr`, `tesserocr`, `tesseract`, `rapidocr`, `ocrmac`, `kserve_v2_ocr` or
+`nemotron-ocr`.
+
+|`mode`
+|`"default"`
+|`default`, `full_page`, `layout_regions` or `pdf_aware_layout_regions`. The last skips regions
+that already have a PDF text layer and is the most efficient choice for mixed PDFs.
+
+|`engine_options`
+|`null`
+|Engine-specific parameters (see below).
+|===
 
 [cols="1,3",options="header"]
 |===
 |Engine |Notes
 
-|`easyocr`
-|Default OCR engine. GPU-accelerated when CUDA is available. Supports 80+ languages.
-
-|`tesseract`
-|Requires the `tesseract-ocr` system package to be installed.
-
 |`rapidocr`
-|Lightweight, CPU-only alternative.
+|Default and installed with the base package. Options: `lang`, `backend` (`onnxruntime`,
+`openvino`, `paddle`, `torch`), `text_score`.
+
+|`easyocr`
+|Cross-platform, 80+ languages. Options: `lang` (ISO 639-1 codes), `use_gpu` (`null` = auto),
+`confidence_threshold`. Install the `easyocr` extra.
+
+|`tesserocr` / `tesseract`
+|Tesseract through Python bindings or the CLI. Options: `lang` (3-letter ISO 639-2 codes such as
+`eng`), `psm` (0 to 13), `path`. Install the `tesserocr` extra or the `tesseract` binary.
+
+|`ocrmac`
+|Apple Vision, macOS only. Options: `lang` (for example `en-US`), `recognition`
+(`accurate` or `fast`).
+
+|`kserve_v2_ocr`, `nemotron-ocr`
+|Remote or NVIDIA-hosted OCR back ends that need custom setup.
 |===
+
+==== ASR (Audio and Video Transcription)
+
+The local provider transcribes audio and video with Whisper models through the `asr_pipeline`
+block.
+
+[source,json]
+----
+{
+  "type": "extract_operator",
+  "name": "transcribe",
+  "depends_on": ["ingest"],
+  "config": {
+    "max_workers": 2,
+    "text_extraction": {
+      "provider": "docling_library",
+      "provider_config": {
+        "asr_pipeline": { "model_id": "whisper_turbo" }
+      }
+    },
+    "entity_extraction": { "provider": "none" }
+  }
+}
+----
+
+`model_id` accepts `whisper_tiny`, `whisper_base`, `whisper_small`, `whisper_medium`,
+`whisper_large` and `whisper_turbo` (default), plus their `_mlx` and `_native` variants. The
+selected model applies to both audio and video input.
+
+Requirements:
+
+* Install the optional group with `uv pip install -e '.[vlm_asr]'`.
+* Audio: WAV, MP3, M4A, AAC, OGG and FLAC. Video: MP4, AVI, MOV, MKV and WebM, which need the
+  video dependencies, an ASR model and `ffmpeg` on the `PATH`.
+* `ffmpeg` is required for M4A, AAC, OGG, FLAC and every video format; WAV and MP3 do not need
+  it. Install it with `brew install ffmpeg` or `sudo apt install ffmpeg`, and verify it with
+  `ffmpeg -version`.
+* Missing conversion dependencies are reported as document failures; they do not disable
+  audio processing. Available video codecs depend on your `ffmpeg` build.
 
 ==== Entity Extraction Providers
 
-Entity extraction augments text extraction with structured key-value pairs.
+Entity extraction augments text extraction with structured key-value pairs and works with
+either text provider. The fields to extract are described by `entity_extraction.custom_schema`.
 
 ===== none (default)
 
-Disables entity extraction. Recommended unless you specifically need structured fields.
+Disables entity extraction. Use it when you only need text or plan to extract entities in a
+separate step.
 
 [source,json]
 ----
@@ -165,23 +432,97 @@ Disables entity extraction. Recommended unless you specifically need structured 
 
 ===== docling (VLM-based)
 
-Uses Docling's visual language model for document-type-aware entity extraction.
-Best for structured forms, invoices, and receipts.
+Uses a Docling vision-language model for schema-driven extraction from forms, invoices and
+receipts. It runs locally; only inline HuggingFace models are supported. For API-based
+extraction use `litellm` instead.
 
 [source,json]
 ----
 "entity_extraction": {
   "provider": "docling",
   "provider_config": {
-    "document_type": "invoice",
-    "template_path": "./templates/invoice.json"
+    "vlm_pipeline": {
+      "model_type": "inline",
+      "inline_model": {
+        "repo_id": "numind/NuExtract-2.0-2B",
+        "inference_framework": "transformers",
+        "max_new_tokens": 4096
+      }
+    }
+  },
+  "custom_schema": {
+    "invoice_number": "string",
+    "total_amount": "number"
   }
 }
 ----
 
+The adapter starts from built-in defaults preset for `numind/NuExtract-2.0-2B` and applies
+only the `inline_model` fields you supply, so only `repo_id` is required. Unrecognised keys
+are dropped with a warning in the log.
+
+[cols="2,1,3",options="header"]
+|===
+|`inline_model` field |Default |Description
+
+|`repo_id`
+|required
+|HuggingFace repository ID.
+
+|`inference_framework`
+|`"transformers"`
+|`transformers`, `vllm` or `mlx`.
+
+|`transformers_model_type`, `transformers_prompt_style`
+|preset
+|Transformers model class and prompt style, for example `automodel-imagetexttotext` and `chat`.
+
+|`scale`, `max_size`
+|`2.0`, `1920`
+|Image scale factor and maximum image dimension in pixels.
+
+|`temperature`, `max_new_tokens`
+|`0.0`, `4096`
+|Sampling temperature and generation limit.
+
+|`load_in_8bit`, `llm_int8_threshold`, `quantized`
+|`true`, `6.0`, `false`
+|Quantization controls.
+
+|`use_kv_cache`
+|`true`
+|Key-value cache for faster generation.
+
+|`revision`
+|`"main"` for other repos
+|Branch, tag or commit. The preset repository uses a pinned commit hash.
+
+|`trust_remote_code`
+|`false`
+|Executes code from the model repository and logs a warning; enable only for trusted sources.
+
+|`torch_dtype`
+|`"bfloat16"`
+|`bfloat16`, `float16` or `float32`.
+
+|`prompt`
+|`""`
+|Prompt override; empty uses the model default.
+
+|`response_format`
+|`"plaintext"`
+|`plaintext` or `markdown`.
+
+|`stop_strings`, `extra_generation_config`, `extra_processor_kwargs`
+|preset, `+{}+`, `+{}+`
+|Stop tokens and extra keyword arguments passed to generation and the processor.
+|===
+
 ===== litellm
 
-Prompt-based entity extraction via any LiteLLM-compatible provider (Ollama, OpenAI, etc.).
+Prompt-based extraction through any LiteLLM-compatible provider (Ollama, OpenAI, Anthropic,
+Azure, Bedrock and more). The `model_id` must carry the provider prefix; Ollama uses the
+`openai/` prefix with its OpenAI-compatible endpoint.
 
 [source,json]
 ----
@@ -191,16 +532,56 @@ Prompt-based entity extraction via any LiteLLM-compatible provider (Ollama, Open
     "model_id": "openai/llama3.2",
     "api_base": "http://localhost:11434/v1",
     "api_key": "<ollama>",
-    "document_types": {
-      "invoice": "Extract: invoice_number, date, total_amount, vendor_name"
-    }
+    "temperature": 0.0,
+    "max_tokens": 4096
+  },
+  "custom_schema": {
+    "invoice_number": "string",
+    "vendor_name": "string",
+    "total_amount": "number"
   }
 }
 ----
 
+[cols="2,1,3",options="header"]
+|===
+|`provider_config` field |Default |Description
+
+|`model_id`
+|`"gpt-3.5-turbo"`
+|Model identifier with provider prefix.
+
+|`api_base`, `api_key`
+|`null`
+|Endpoint and key. For Ollama use `\http://localhost:11434/v1` and any key value.
+
+|`temperature`
+|`0.0`
+|Sampling temperature.
+
+|`max_tokens`
+|`2000`
+|Maximum response tokens.
+
+|`stream`
+|`false`
+|Use HTTP chunked transfer to keep connections alive.
+
+|`timeout`
+|`60`
+|HTTP read timeout in seconds.
+|===
+
+TIP: For remote vLLM clusters processing large documents under high concurrency, set
+`stream: true` and `timeout: 1800`. Load balancers often reset idle connections after about
+100 seconds, which drops requests whose generation takes longer.
+
+Lower `max_workers` to 1 or 2 when an LLM is the bottleneck, and use
+`entity_extraction.entity_max_doc_chars` (default 8000) to cap the text sent to the model.
+
 ===== watsonx
 
-Uses IBM WatsonX.ai for entity extraction.
+Uses IBM WatsonX.ai for entity extraction. `container_kind` is `project` (default) or `space`.
 
 [source,json]
 ----
@@ -209,50 +590,77 @@ Uses IBM WatsonX.ai for entity extraction.
   "provider_config": {
     "model_id": "ibm/granite-13b-chat-v2",
     "api_key": "${WATSONX_API_KEY}",
-    "api_base": "${WATSONX_API_BASE}",
+    "container_id": "${WATSONX_CONTAINER_ID}",
+    "api_base": "https://us-south.ml.cloud.ibm.com",
     "container_kind": "project",
-    "container_id": "${WATSONX_PROJECT_ID}",
-    "document_types": {
-      "invoice": "Extract: invoice_number, date, total"
-    }
+    "temperature": 0.0,
+    "max_tokens": 2000
+  },
+  "custom_schema": {
+    "invoice_number": "string",
+    "total_amount": "number"
   }
 }
 ----
 
-==== ASR (Audio and Video Transcription)
+The credentials can also come from the environment variables `WATSONX_API_KEY`,
+`WATSONX_CONTAINER_ID`, `WATSONX_API_BASE_URL` and `WATSONX_CONTAINER_KIND`. The default model is
+`ibm/granite-13b-chat-v2`. The adapters behind these providers are described in
+xref:{chapter-path}08_llm_integration.adoc#_llm_integration[LLM Integration].
 
-`ExtractOperator` can transcribe audio and video files using Whisper-compatible ASR.
+==== Converter Pool
 
-[source,json]
+The `docling_library` text provider and the `docling` entity provider lease Docling converters
+from a process-wide pool instead of building new ones per worker and micro-batch. Each pooled
+instance keeps its loaded models (layout, TableFormer, OCR, VLM), so models load once per
+configuration. An instance serves one worker at a time, and configurations that differ in any
+option never share an instance.
+
+Because the pool is shared by every flow and job in the process (CLI, Python and REST API alike),
+its limits are runtime settings rather than flow parameters. Set them in the
+`docling.converter_pool` section of `docling-pipelines-config.yaml` (path override:
+`DOCPIPE_CONFIG_PATH`) or with environment variables. An environment variable overrides the
+config file, which overrides the default. Settings are read when the pool is first used, so
+restart the process after changing them.
+
+[source,yaml]
 ----
-{
-  "type": "extract_operator",
-  "name": "transcribe",
-  "depends_on": ["ingest"],
-  "config": {
-    "text_extraction": {
-      "provider": "docling_library",
-      "asr": {
-        "enabled": true,
-        "model": "openai/whisper-large-v3",
-        "language": "en"
-      }
-    },
-    "entity_extraction": { "provider": "none" }
-  }
-}
+docling:
+  converter_pool:
+    size: 8                 # default: min(2 x CPU count, 16)
+    idle_ttl_seconds: 600   # 0 = keep idle converters until the process exits
 ----
 
-Requirements: `ffmpeg` must be installed on the host; install ASR dependencies with
-`uv pip install -e ".[asr]"`.
+[cols="2,2,3",options="header"]
+|===
+|Environment variable |Config key |Description
+
+|`DOCPIPE_DOCLING_CONVERTER_POOL_SIZE`
+|`docling.converter_pool.size`
+|Maximum live converters in the process; default `min(2 x CPU count, 16)`, minimum `1`. When all
+are busy, workers wait instead of loading more models.
+
+|`DOCPIPE_DOCLING_CONVERTER_IDLE_TTL_SECONDS`
+|`docling.converter_pool.idle_ttl_seconds`
+|Idle converters are released after this many seconds (default `600`); `0` keeps them until exit.
+|===
+
+* If `max_workers` exceeds the pool size, the extra workers wait; raise both together if you
+  have the memory.
+* Each converter uses Docling's own thread count (`num_threads`, default `4`, overridable with
+  `DOCLING_NUM_THREADS` or `OMP_NUM_THREADS`). Up to pool size times `num_threads` inference
+  threads can run at once, so lower one of them if the CPU is oversubscribed.
+
+Full parameter reference: `docs/operators/extract/extract_operator_readme.md`.
 
 === ChunkerOperator
 
 * **Short name:** `chunker`
 * **Category:** Functional
 
-`ChunkerOperator` splits the extracted `content` column into overlapping text chunks
-sized for embedding models.
+`ChunkerOperator` splits the extracted `content` column into overlapping text chunks sized for
+embedding models. Chunking runs locally by default or can be offloaded to a remote
+`docling-serve` instance.
 
 ==== Chunking Strategies
 
@@ -285,11 +693,16 @@ sized for embedding models.
 
 |`chunk_size`
 |`2048`
-|Max chunk size — characters for `simple`, tokens for `hybrid`.
+|Max chunk size: characters for `simple`, tokens for `hybrid`; ignored by `semantic`.
 
 |`chunk_overlap`
 |`200`
-|Overlap between consecutive chunks. Maximum 512.
+|Overlap between consecutive chunks (characters or tokens). Maximum 512.
+
+|`chunk_overlap_percentage`
+|`20`
+|Overlap as a percentage of `chunk_size` (0-40), validated for `simple` and `hybrid` only.
+Values above 20 produce a warning.
 
 |`doc_column`
 |`"content"`
@@ -301,10 +714,46 @@ sized for embedding models.
 
 |`docling_tokenizer`
 |`"sentence-transformers/all-MiniLM-L6-v2"`
-|HuggingFace tokenizer for `hybrid` chunking.
+|HuggingFace tokenizer for `hybrid` chunking only.
 |===
 
+Semantic chunking adds `semantic_embeddings_model` (required, an Ollama model such as
+`nomic-embed-text`), `breakpoint_threshold_type` (`percentile` by default, or
+`standard_deviation`, `interquartile`, `gradient`) and `breakpoint_threshold_amount`
+(for example `95.0` for percentile).
+
+==== Remote Chunking with docling-serve
+
+Set `provider` to `docling_serve` to chunk on a remote service; `docling_library` (or no
+provider) chunks locally.
+
+[source,json]
+----
+{
+  "type": "chunker",
+  "name": "chunk",
+  "depends_on": ["extract"],
+  "config": {
+    "chunk_type": "hybrid",
+    "chunk_size": 512,
+    "chunk_overlap": 128,
+    "provider": "docling_serve",
+    "provider_config": {
+      "api_base": "https://docling-serve.example.com",
+      "timeout": 120,
+      "max_retries": 3,
+      "verify_ssl": true
+    }
+  }
+}
+----
+
+`provider_config` accepts `api_base` (required), `api_key`, `timeout` (300), `poll_interval` (2),
+`max_retries` (3) and `verify_ssl` (`true`; set `false` only for self-signed test certificates).
+
 ==== Output Columns
+
+All original columns are preserved, except `content` when `retain_original_content` is `false`.
 
 [cols="2,1,3",options="header"]
 |===
@@ -312,7 +761,7 @@ sized for embedding models.
 
 |`chunked_content`
 |`list<struct<chunk: string, start_index: int64, summary: string?>>`
-|Array of chunk objects.
+|Array of chunk objects; `summary` is present only when summarisation is enabled.
 
 |`chunk_sequence_number`
 |`int64`
@@ -374,25 +823,35 @@ sized for embedding models.
         "api_base": "http://localhost:11434/v1",
         "api_key": "<ollama>"
       },
-      "summary_sentences": 2
+      "summary_sentences": 2,
+      "summary_max_words": 30
     }
   }
 }
 ----
 
+The `summarization` object takes `provider` (`litellm` by default, or `watsonx`),
+`provider_config` (required, including `model_id`), `summary_sentences` (default 2, range 1-5),
+`summary_max_words` (default 20, range 10-100) and `max_input_tokens` (default 8000, range
+1000-32000).
+
 ==== Chunk Size Guidance
 
-* **512–1024 tokens** — better for precise retrieval; use for Q&A and exact-match search.
-* **1024–2048 tokens** — better for preserving context; use for summarisation and RAG.
-* **Overlap** — recommend 10–25% of chunk size (e.g. 128 for a 512-token chunk).
+* **512-1024 tokens** -- better for precise retrieval; use for Q&A and exact-match search.
+* **1024-2048 tokens** -- better for preserving context; use for summarisation and RAG.
+* **Overlap** -- recommend 10-25% of chunk size (e.g. 128 for a 512-token chunk).
+
+Full parameter reference: `docs/operators/functional/chunker_readme.md`.
 
 === EmbeddingsOperator
 
 * **Short name:** `embeddings`
 * **Category:** Functional
 
-`EmbeddingsOperator` converts text (or pre-chunked content) into dense float vectors
-for similarity search and RAG pipelines.
+`EmbeddingsOperator` converts text (or pre-chunked content) into dense float vectors for
+similarity search and RAG pipelines. Text longer than the model limit is split automatically
+and the vectors are averaged. Documents that fail are logged and skipped. The operator works
+with both `content` and `chunked_content` inputs.
 
 ==== Providers
 
@@ -405,7 +864,7 @@ for similarity search and RAG pipelines.
 |Privacy-sensitive, offline, high-concurrency workloads.
 
 |`litellm`
-|100+ providers via LiteLLM proxy (Ollama, OpenAI, Azure, Cohere, AWS Bedrock).
+|100+ providers via LiteLLM (Ollama, OpenAI, Azure, Cohere, AWS Bedrock).
 |Flexible, cloud-friendly deployments.
 
 |`watsonx`
@@ -423,6 +882,10 @@ for similarity search and RAG pipelines.
 |`"litellm"`
 |Provider: `huggingface`, `litellm`, or `watsonx`.
 
+|`provider_config`
+|varies
+|Provider-specific settings, including `model_id`.
+
 |`embeddings_column`
 |`"embeddings"`
 |Output column name.
@@ -437,7 +900,36 @@ for similarity search and RAG pipelines.
 
 |`overlap_ratio`
 |`0.2`
-|Overlap ratio when auto-chunking long text (0.0–0.5).
+|Overlap ratio when auto-chunking long text (0.0-0.5).
+
+|`quantization`
+|`"none"`
+|`none`, `binary` or `ubinary` (see <<_binary_quantization>>).
+|===
+
+==== Provider Settings
+
+[cols="1,2,3",options="header"]
+|===
+|Provider |Field (default) |Notes
+
+|`huggingface`
+|`use_local` (`true`), `device` (`cpu`; or `cuda`, `mps`), `api_token`, `batch_size` (32)
+|`api_token` is required when `use_local` is `false`. Local inference needs
+`sentence-transformers`, which the full distribution includes; on the slim distribution install
+`pip install "docling-pipelines-slim[huggingface]"`.
+
+|`litellm`
+|`model_id` (required), `api_key`, `api_base`, `batch_size` (32), `max_concurrent_requests` (4),
+`timeout` (120)
+|The model id carries a provider prefix such as `openai/` for Ollama. See
+xref:{chapter-path}08_llm_integration.adoc#_litellm_model_prefix_reference[LiteLLM Model Prefix Reference].
+
+|`watsonx`
+|`model_id`, `api_key`, `api_base`, `container_id` (all required), `container_kind` (`project`),
+`batch_size` (800), `max_concurrent_requests` (1), `enable_rate_limiting` (`false`)
+|WatsonX.ai allows 8 requests per second per instance; rate limiting caps requests at 7 per
+second.
 |===
 
 ==== Provider Examples
@@ -489,7 +981,7 @@ for similarity search and RAG pipelines.
     "provider_config": {
       "model_id": "ibm/slate-125m-english-rtrvr",
       "api_key": "${WATSONX_API_KEY}",
-      "api_base": "${WATSONX_API_BASE}",
+      "api_base": "${WATSONX_API_BASE_URL}",
       "container_id": "${WATSONX_PROJECT_ID}",
       "container_kind": "project"
     }
@@ -497,27 +989,84 @@ for similarity search and RAG pipelines.
 }
 ----
 
-==== LiteLLM Model Prefix Reference
+==== Request Batching
 
-[cols="1,1,2",options="header"]
-|===
-|Provider |Prefix |Example
+The operator flattens the texts of all input documents (chunks for `chunked_content`, one text
+per document for `content`) into one stream. It sends them in requests of `batch_size` texts,
+with up to `max_concurrent_requests` requests in flight, and maps the vectors back to their
+documents in the original order. Whitespace-only texts receive zero vectors and are not sent.
+For example, 100 documents with 5 chunks each need 16 requests of 32 texts instead of 100
+requests.
 
-|Ollama |`openai/` |`openai/nomic-embed-text`
-|OpenAI |`openai/` |`openai/text-embedding-3-small`
-|Azure OpenAI |`azure/` |`azure/text-embedding-ada-002`
-|Cohere |`cohere/` |`cohere/embed-english-v3.0`
-|AWS Bedrock |`bedrock/` |`bedrock/amazon.titan-embed-text-v1`
-|WatsonX via LiteLLM |`watsonx/` |`watsonx/ibm/slate-125m-english-rtrvr`
-|===
+* If a request is rejected because of its input (HTTP 400, 413 or 422, or a context-length
+  error), each document in that shared request is re-embedded on its own, so only the offending
+  document fails.
+* Any other failure (rate limit, timeout, connection error, 5xx, authentication) is treated as
+  provider-wide: all documents of that request are recorded as failed and nothing is re-sent, so
+  an outage is not amplified.
+* When micro-batching runs several batches at once, up to `max_concurrent_batches` times
+  `max_concurrent_requests` requests can be in flight (see xref:{chapter-path}03_authoring_flows.adoc#_global_configuration[Global Configuration]). Lower
+  one of them when the provider enforces a tight rate limit.
+
+==== Binary Quantization
+
+With `quantization: "binary"` (or the equivalent `ubinary`), the float embeddings are reduced to
+packed 1-bit vectors (`value > 0`, eight dimensions per byte) for compact storage in Milvus
+binary indexes. It works best with zero-centred (for example normalised) embeddings. The output
+column becomes a `binary` vector of `ceil(dimension / 8)` bytes, or a list of byte strings for
+chunked input, and its dimension is counted in bits, zero-padded to a multiple of 8.
+
+[source,json]
+----
+{
+  "type": "embeddings",
+  "name": "embed",
+  "depends_on": ["chunk"],
+  "config": {
+    "provider": "huggingface",
+    "provider_config": { "model_id": "sentence-transformers/all-MiniLM-L6-v2", "use_local": true },
+    "quantization": "binary"
+  }
+}
+----
+
+Set `quantization` on the embeddings node, not in `global_config`, because flow validation reads
+only the node configuration. Binary vectors are supported by the Milvus adapter only; pair the
+node with a Milvus node using a `BIN_FLAT` or `BIN_IVF_FLAT` index and a `HAMMING` or `JACCARD`
+metric (see xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval]). OpenSearch and Milvus Lite reject binary
+vectors.
+
+Full parameter reference: `docs/operators/functional/embeddings_readme.md`.
+
+=== DocIdHashOperator
+
+* **Short name:** `doc_id_hash`
+* **Category:** Functional
+
+`DocIdHashOperator` writes a deterministic SHA-256 hash of each document's content into the
+`doc_id_hash` column, using `dpk_doc_id.DocIDTransform`. The column is the primary key for
+`VectorDBOperator` and is required by `EdedupOperator` (see xref:{chapter-path}06_data_quality_and_enrichment.adoc#_data_quality_and_enrichment[Data Quality and Enrichment]).
+
+This is an internal operator and cannot be used as a node in a flow. `ExtractOperator`,
+`ChunkerOperator` and `EmbeddingsOperator` invoke it automatically whenever the column is
+needed, so no configuration is required. When called from Python, it accepts `doc_column`
+(default `"content"`) and `doc_id_hash_column` (default `"doc_id_hash"`).
+
+The digest is a lowercase hex string: 64 characters for string content, and a 16-character
+truncated digest for list-typed content. Size any storage column for up to 64 characters.
+Identical content always produces the same hash; use `ededup` to remove such duplicates.
+
+Full parameter reference: `docs/operators/functional/doc_id_hash_readme.md`.
 
 === DocumentClassifierOperator
 
 * **Short name:** `document_classifier`
 * **Category:** Quality
 
-`DocumentClassifierOperator` uses an LLM to assign each document to one of a
-user-defined set of document types. It works with any LiteLLM or WatsonX provider.
+`DocumentClassifierOperator` uses an LLM to assign each document one of a user-defined set of
+document types, with a confidence score and optional reasoning. It works with LiteLLM
+(including Ollama) and WatsonX. The operator depends only on a classification port; a custom
+adapter can be registered and selected through `provider`.
 
 ==== Configuration
 
@@ -530,7 +1079,7 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
   "config": {
     "provider": "litellm",
     "provider_config": {
-      "model_id": "openai/llama3.2",
+      "model_id": "openai/granite3.1-dense:8b",
       "api_base": "http://localhost:11434/v1",
       "api_key": "<ollama>"
     },
@@ -539,12 +1088,64 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
       "contract": "A legal agreement between two parties",
       "report": "A periodic business or technical report"
     },
-    "confidence_threshold": 0.7
+    "confidence_threshold": 7.0,
+    "include_reasoning": true
   }
 }
 ----
 
-==== Output Columns
+`provider_config` is required for `litellm`; for `watsonx` it may be omitted when the
+`WATSONX_*` environment variables are set. `document_types` can be a plain list of names or, as
+shown above, a dictionary with descriptions, which improves accuracy on ambiguous documents.
+
+[cols="2,1,3",options="header"]
+|===
+|Parameter |Default |Description
+
+|`confidence_threshold`
+|`7.0`
+|Minimum confidence on a 1-10 scale (not 0-1).
+
+|`doc_column`
+|`"content"`
+|Column containing document text.
+
+|`output_column`
+|`"document_type"`
+|Name of the classification column.
+
+|`include_confidence`
+|`true`
+|Add the confidence column.
+
+|`include_reasoning`
+|`false`
+|Add the reasoning column.
+
+|`max_content_length`
+|`2000`
+|Maximum characters sent to the LLM.
+
+|`strict_label_matching`
+|`false`
+|See below.
+
+|`max_workers`, `use_processes`
+|auto, `false`
+|Parallelism; threads suit API-bound work, so tune `max_workers` to the provider rate limit.
+|===
+
+By default the label returned by the model is written lower-cased with spaces replaced by
+underscores, and any label is accepted. With `strict_label_matching: true`, the label is matched
+against your configured types ignoring case, spaces and underscores, and written exactly as you
+spelled it; a label that matches none yields `None`.
+
+==== Input and Output
+
+The operator needs a `name` column (used for extension validation). Only `.pdf`, `.docx`,
+`.doc`, `.pptx` and `.ppt` are classified; other files are skipped, not failed, remain in the
+table with `None` classification values and are counted in the `skipped_docs` metadata. If no
+`content` column exists, the adapter extracts text from the raw bytes with Docling.
 
 [cols="2,1,3",options="header"]
 |===
@@ -552,18 +1153,24 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
 
 |`document_type`
 |`string`
-|Predicted document type (one of the keys in `document_types`).
+|Classified type (the name follows `output_column`).
 
-|`classification_confidence`
+|`document_type_confidence`
 |`float32`
-|Confidence score (0.0–1.0).
+|Confidence score (1-10); present when `include_confidence` is `true`.
 
-|`classification_reasoning`
+|`document_type_reasoning`
 |`string`
-|LLM-generated reasoning string.
+|LLM-generated explanation; present when `include_reasoning` is `true`.
+
+|`_temp_content_for_extract`, `_temp_pages_processed`
+|`string`, `int`
+|Internal columns that let a downstream `ExtractOperator` skip a second Docling pass. Added only
+when no `content` column was supplied and every document was extracted.
 |===
 
-After classification, use `sql_filter` or `branching` to route documents by type:
+After classification, use `sql_filter` or `branching` to route documents by type (see
+xref:{chapter-path}06_data_quality_and_enrichment.adoc#_data_quality_and_enrichment[Data Quality and Enrichment]):
 
 [source,json]
 ----
@@ -576,6 +1183,8 @@ After classification, use `sql_filter` or `branching` to route documents by type
   }
 }
 ----
+
+Full parameter reference: `docs/operators/quality/document_classifier_readme.md`.
 
 === Typical Processing Pipeline
 
@@ -597,9 +1206,9 @@ IngestSourceOperator
                             └── VectorDBOperator
 ----
 
-See <<_llm_integration>> for the LLM adapter architecture used by `ExtractOperator`,
+See xref:{chapter-path}08_llm_integration.adoc#_llm_integration[LLM Integration] for the LLM adapter architecture used by `ExtractOperator`,
 `ChunkerOperator`, `EmbeddingsOperator`, `DocumentClassifierOperator`, and
-`PIIAndHAPAnnotator`.
+`PIIAndHAPAnnotator`, and for `EntityCurationOperator`.
 
 === Troubleshooting
 
@@ -608,7 +1217,21 @@ See <<_llm_integration>> for the LLM adapter architecture used by `ExtractOperat
 |Symptom |Fix
 
 |`content` column is empty after extract
-|Verify the input file is not password-protected; enable OCR if the file is a scanned image.
+|Verify the input file is not password-protected; check that OCR has not been disabled
+(`ocr.enabled: false`) for scanned images.
+
+|Extraction workers stall, or memory stays high after a job
+|Workers wait when every pooled converter is busy (the log shows `Docling converter pool is at
+capacity`). Raise `DOCPIPE_DOCLING_CONVERTER_POOL_SIZE` or lower `max_workers`. Lower
+`DOCPIPE_DOCLING_CONVERTER_IDLE_TTL_SECONDS` to free model memory sooner.
+
+|Docling Serve timeout
+|Increase `timeout`, check `\http://localhost:5001/health`, and verify network access to
+`base_url`.
+
+|Entity extraction returns empty results
+|Check that the text is not empty after extraction, that `entity_extraction.entity_max_doc_chars`
+is not too restrictive, and that the schema matches the document structure.
 
 |`chunked_content column not found` error in embeddings
 |Ensure `ChunkerOperator` runs before `EmbeddingsOperator` in the flow.
@@ -616,9 +1239,34 @@ See <<_llm_integration>> for the LLM adapter architecture used by `ExtractOperat
 |Semantic chunking hangs
 |Ollama is not running. Start it: `ollama serve && ollama pull <model>`.
 
-|Vector dimension mismatch in VectorDB
-|Remove the `vector_dimension` field from the VectorDB config to enable auto-detection.
+|`sentence_transformers package not installed`
+|Local HuggingFace embeddings need `sentence-transformers`. On the slim distribution install
+`docling-pipelines-slim[huggingface]`.
 
-|ASR transcription produces no output
-|Verify `ffmpeg` is installed and on the `PATH`; check audio codec support.
+|HTTP 429 errors from an embeddings provider
+|Lower `provider_config.max_concurrent_requests`.
+
+|Embeddings log `A shared embedding request failed`
+|Expected fallback or provider-wide failure; read the per-document failure reasons and rerun
+after fixing the provider problem.
+
+|`Invalid quantization` or binary-vector errors
+|Use `none`, `binary` or `ubinary`; binary vectors need a Milvus (not Lite, not OpenSearch)
+VectorDB node with a `BIN_*` index.
+
+|Vector dimension mismatch in VectorDB
+|Remove the `vector_dimension` field from the VectorDB config to enable auto-detection (see
+xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval]).
+
+|ASR or audio/video transcription produces no output
+|Verify `ffmpeg` is installed and on the `PATH` (`ffmpeg -version`), that
+`uv pip install -e '.[vlm_asr]'` was run, and that the codec is supported by your `ffmpeg`.
+
+|`doc_id_hash` column missing
+|Make sure `ExtractOperator` or `ChunkerOperator` runs before any operator that needs it, such
+as `ededup` or `vectordb`.
+
+|Classifier output is `None` for some documents
+|The file extension is unsupported (skipped), or `strict_label_matching` rejected a label that
+matches none of the configured `document_types`.
 |===

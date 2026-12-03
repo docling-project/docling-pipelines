@@ -865,8 +865,10 @@ html.light .hljs-meta                                     { color: #b45309; }
 <div class="paragraph">
 <p>After ingestion, documents pass through a chain of functional operators that extract text
 and entities, split content into chunks, and generate embeddings ready for vector storage.
-This chapter covers <code>ExtractOperator</code>, <code>ChunkerOperator</code>, <code>EmbeddingsOperator</code>, and the
-<code>DocumentClassifierOperator</code>.</p>
+This chapter covers <code>ExtractOperator</code>, <code>ChunkerOperator</code>, <code>EmbeddingsOperator</code>, the internal
+<code>DocIdHashOperator</code>, and the <code>DocumentClassifierOperator</code>. Indexing the results is covered in
+<a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a>; entity curation and the entity store are covered in
+<a href="08_llm_integration.html#_llm_integration" class="xref page">LLM Integration</a>.</p>
 </div>
 <div class="sect2">
 <h3 id="_extractoperator"><a class="anchor" href="#_extractoperator"></a>1.1. ExtractOperator</h3>
@@ -882,32 +884,68 @@ This chapter covers <code>ExtractOperator</code>, <code>ChunkerOperator</code>, 
 </div>
 <div class="paragraph">
 <p><code>ExtractOperator</code> converts the raw binary document bytes produced by <code>IngestSourceOperator</code>
-into structured text and optionally structured entities.</p>
+(see <a href="04_ingesting_data.html#_ingesting_data" class="xref page">Ingesting Data</a>) into Markdown text and optionally structured entities. It has two
+independent parts: a <strong>text extraction</strong> provider and an <strong>entity extraction</strong> provider.</p>
 </div>
 <div class="sect3">
 <h4 id="_key_features"><a class="anchor" href="#_key_features"></a>1.1.1. Key Features</h4>
 <div class="ulist">
 <ul>
 <li>
-<p>Multi-format support: PDF, DOCX, XLSX, PPTX, HTML, images, audio, video</p>
+<p>Two text-extraction providers: <code>docling_library</code> (local, in-process) and <code>docling_serve</code>
+(remote HTTP service)</p>
 </li>
 <li>
-<p>Two text-extraction providers: <code>docling_library</code> (local) and <code>docling_serve</code> (remote)</p>
+<p>Optional VLM (vision-language model) pipeline and ASR (speech recognition) pipeline on the
+local provider</p>
 </li>
 <li>
 <p>Four entity-extraction providers: <code>none</code>, <code>docling</code> (VLM), <code>litellm</code>, <code>watsonx</code></p>
 </li>
 <li>
-<p>OCR support for scanned documents (EasyOCR, Tesseract, RapidOCR)</p>
+<p>OCR for scanned documents (RapidOCR by default; EasyOCR, Tesseract and others optional)</p>
 </li>
 <li>
-<p>ASR (Automatic Speech Recognition) for audio and video files</p>
+<p>Streaming pipeline: when entity extraction is enabled, each document is submitted for entity
+extraction as soon as its text extraction completes, so both stages run concurrently</p>
+</li>
+<li>
+<p>Process-wide pooling of Docling converters, so model weights are loaded once and reused</p>
 </li>
 </ul>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_output_columns"><a class="anchor" href="#_output_columns"></a>1.1.2. Output Columns</h4>
+<h4 id="_supported_formats"><a class="anchor" href="#_supported_formats"></a>1.1.2. Supported Formats</h4>
+<div class="paragraph">
+<p>The local <code>docling_library</code> provider handles PDF, DOCX, PPTX, XLSX, HTML, Markdown, plain text
+and images, plus CSV, EPUB, EML, MSG, LaTeX (<code>tex</code>, <code>latex</code>), AsciiDoc (<code>adoc</code>, <code>asciidoc</code>,
+<code>asc</code>), WebVTT, HTML variants (<code>htm</code>, <code>xhtml</code>, <code>mhtml</code>, <code>mht</code>), Markdown/text variants
+(<code>markdown</code>, <code>text</code>, <code>qmd</code>, <code>rmd</code>) and the Office variants <code>pptm</code>, <code>xlsm</code>, <code>xltx</code> and <code>xltm</code>.
+Audio and video are supported through the ASR pipeline (see <a href="#_asr_audio_and_video_transcription">ASR (Audio and Video Transcription)</a>).</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Extensionless EML and MHTML cannot be identified reliably from the bytes; supply a filename
+extension or a <code>document_format</code>.</p>
+</li>
+<li>
+<p>The Word variants <code>.dotx</code>, <code>.docm</code>, <code>.dotm</code> and the PowerPoint variants <code>.potx</code>, <code>.ppsx</code>,
+<code>.potm</code>, <code>.ppsm</code> are not supported.</p>
+</li>
+<li>
+<p><code>docling_serve</code> keeps only the original PDF, DOCX, PPTX, XLSX, MD, TXT, HTML and image
+extensions. The additional document formats and all audio/video formats are local-only.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_output_columns"><a class="anchor" href="#_output_columns"></a>1.1.3. Output Columns</h4>
+<div class="paragraph">
+<p>All input columns are preserved. The operator appends:</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 33.3333%;">
@@ -925,33 +963,43 @@ into structured text and optionally structured entities.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>content</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Extracted text in Markdown format.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extracted text in Markdown format. The name comes from <code>text_extraction.doc_column</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>doc_id_hash</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">SHA-256 hash of the document content; used as the primary key downstream.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Hash of the extracted content; the primary key downstream (see <a href="#_docidhashoperator">DocIdHashOperator</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>pages_processed</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>integer</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Estimated page count (about 3000 characters per page) or the native page count when Docling
+provides one.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>entities</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">JSON string of extracted key-value pairs (empty <code>"{}"</code> when entity extraction is disabled).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JSON string of extracted entities. Present when entity extraction is enabled.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>document_type</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>extracted_data</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Classified document type (when entity extraction is enabled).</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>pages_processed</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>int64</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Number of pages processed.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Structured data from template-based extraction, when applicable.</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>When <code>entity_extraction.expand_extracted_data</code> is <code>true</code>, entity fields are expanded into
+individual columns. Execution metadata includes <code>page_type_stats</code> (estimated pages per source
+format) and <code>total_pages_converted</code>.</p>
+</div>
+<div class="paragraph">
+<p>An optional <code>document_type</code> input column (for example written by <code>DocumentClassifierOperator</code>)
+selects the template for template-based entity extraction.</p>
+</div>
 </div>
 <div class="sect3">
-<h4 id="_configuration"><a class="anchor" href="#_configuration"></a>1.1.3. Configuration</h4>
+<h4 id="_configuration"><a class="anchor" href="#_configuration"></a>1.1.4. Configuration</h4>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -959,32 +1007,15 @@ into structured text and optionally structured entities.</p>
   "name": "extract",
   "depends_on": ["ingest"],
   "config": {
+    "max_workers": 4,
     "text_extraction": {
-      "provider": "docling_library"
+      "provider": "docling_library",
+      "doc_column": "content",
+      "provider_config": {}
     },
     "entity_extraction": {
       "provider": "none"
     }
-  }
-}</code></pre>
-</div>
-</div>
-</div>
-<div class="sect3">
-<h4 id="_text_extraction_providers"><a class="anchor" href="#_text_extraction_providers"></a>1.1.4. Text Extraction Providers</h4>
-<div class="sect4">
-<h5 id="_docling_library_default"><a class="anchor" href="#_docling_library_default"></a>docling_library (default)</h5>
-<div class="paragraph">
-<p>Runs the Docling library in-process. No external service required.</p>
-</div>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"text_extraction": {
-  "provider": "docling_library",
-  "options": {
-    "do_ocr": false,
-    "do_table_structure": true,
-    "generate_page_images": false
   }
 }</code></pre>
 </div>
@@ -997,68 +1028,353 @@ into structured text and optionally structured entities.</p>
 </colgroup>
 <thead>
 <tr>
-<th class="tableblock halign-left valign-top">Option</th>
+<th class="tableblock halign-left valign-top">Parameter</th>
 <th class="tableblock halign-left valign-top">Default</th>
 <th class="tableblock halign-left valign-top">Description</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>do_ocr</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Enable OCR for scanned documents.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>text_extraction.provider</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"docling_library"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docling_library</code> or <code>docling_serve</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>do_table_structure</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Extract table structure.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>text_extraction.doc_column</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"content"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Column that receives the extracted text.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>generate_page_images</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>text_extraction.provider_config.additional_formats</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>[]</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extra output formats: <code>markdown</code>, <code>html</code>, <code>json</code>, <code>text</code>, <code>doctags</code>, <code>doclang</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>entity_extraction.provider</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"none"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>none</code>, <code>docling</code>, <code>litellm</code> or <code>watsonx</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>entity_extraction.custom_schema</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>{}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Schema describing the fields to extract.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>entity_extraction.expand_extracted_data</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Render page images (increases memory usage).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Expand entity JSON into individual columns.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_workers</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">auto</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Parallel workers, auto-detected from the CPU count.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>use_processes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Use a process pool instead of a thread pool.</p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<div class="sect3">
+<h4 id="_text_extraction_providers"><a class="anchor" href="#_text_extraction_providers"></a>1.1.5. Text Extraction Providers</h4>
+<div class="sect4">
+<h5 id="_docling_library_default"><a class="anchor" href="#_docling_library_default"></a>docling_library (default)</h5>
+<div class="paragraph">
+<p>Runs the Docling library in-process; no external service is required. The <code>provider_config</code>
+block can enable a VLM pipeline, an ASR pipeline, GPU acceleration and OCR settings. Omit
+<code>provider_config</code> entirely for default Docling behaviour.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Field</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>vlm_pipeline</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">VLM pipeline. Provide <code>{}</code> to enable with defaults, or omit to disable.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>vlm_pipeline.preset</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"granite_docling"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Preset such as <code>smoldocling</code>, <code>granite_docling</code>, <code>deepseek_ocr</code>, <code>granite_vision</code>, <code>pixtral</code>,
+<code>got_ocr</code>, <code>phi4</code>, <code>qwen</code>, <code>nanonets_ocr2</code>, <code>gemma_12b</code>, <code>gemma_27b</code>, <code>dolphin</code>, <code>glm_ocr</code>,
+<code>lightonocr</code> or <code>falcon_ocr</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>vlm_pipeline.engine</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">see note</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>transformers</code>, <code>mlx</code> (macOS), <code>api</code>, <code>api_ollama</code>, <code>api_openai</code>, <code>api_watsonx</code> or
+<code>api_lmstudio</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>vlm_pipeline.engine_options</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>{}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Engine-specific options such as <code>api_base</code>, <code>model_id</code>, <code>api_key</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>asr_pipeline</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ASR pipeline. Provide <code>{}</code> to enable with defaults, or omit to disable.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>asr_pipeline.model_id</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"whisper_turbo"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Whisper model name (see <a href="#_asr_audio_and_video_transcription">ASR (Audio and Video Transcription)</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>standard_pipeline.accelerator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">GPU accelerator options (see below).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ocr</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OCR block (see <a href="#_ocr_configuration">OCR Configuration</a>).</p></td>
+</tr>
+</tbody>
+</table>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+Set <code>vlm_pipeline.engine</code> explicitly in your flows. The source documentation and the
+configuration model disagree on its default, so do not rely on it. OCR is not applied while
+<code>vlm_pipeline</code> is active, because the VLM replaces it.
+</td>
+</tr>
+</table>
+</div>
+<div class="listingblock">
+<div class="title">VLM pipeline using a local Ollama server</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"text_extraction": {
+  "provider": "docling_library",
+  "provider_config": {
+    "vlm_pipeline": {
+      "preset": "granite_docling",
+      "engine": "api_ollama",
+      "engine_options": {
+        "api_base": "http://localhost:11434",
+        "model_id": "ibm/granite-docling:258m"
+      }
+    }
+  }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Use <code>max_workers: 1</code> with VLM extraction because of its memory requirements.</p>
+</div>
+<div class="listingblock">
+<div class="title">GPU acceleration for PDFs and images</div>
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "max_workers": 1,
+  "use_processes": false,
+  "text_extraction": {
+    "provider": "docling_library",
+    "provider_config": {
+      "standard_pipeline": {
+        "accelerator": { "device": "cuda", "num_threads": 6 }
+      }
+    }
+  }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>device</code> accepts <code>mps</code>, <code>cuda</code>, <code>cuda:&lt;index&gt;</code> or <code>xpu</code>; when omitted, the best available
+device is detected through torch (CUDA, then MPS, then XPU). <code>num_threads</code> defaults to <code>4</code>.
+GPU acceleration requires <code>max_workers: 1</code> and <code>use_processes: false</code> and cannot be combined
+with <code>vlm_pipeline</code>.</p>
+</div>
+</div>
 <div class="sect4">
 <h5 id="_docling_serve_remote"><a class="anchor" href="#_docling_serve_remote"></a>docling_serve (remote)</h5>
 <div class="paragraph">
-<p>Delegates extraction to a remote <code>docling-serve</code> HTTP service.
-Use this when you want to offload GPU-intensive extraction to a separate host.</p>
+<p>Delegates extraction to a remote <code>docling-serve</code> HTTP service. Use it for production
+deployments, high document volumes, horizontal scaling, or to offload GPU-intensive work to a
+separate host.</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"text_extraction": {
   "provider": "docling_serve",
   "provider_config": {
-    "api_base": "https://docling-serve.example.com",
+    "base_url": "http://localhost:5001",
     "api_key": "${DOCLING_SERVE_API_KEY}",
     "timeout": 300,
-    "verify_ssl": true
+    "poll_interval": 2,
+    "max_retries": 3,
+    "verify_ssl": true,
+    "ocr": { "enabled": true, "engine": "easyocr", "engine_options": { "lang": ["en"] } },
+    "table_mode": "accurate"
   }
 }</code></pre>
 </div>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Field</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>base_url</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code><a href="http://0.0.0.0:5001" class="bare">http://0.0.0.0:5001</a></code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Docling Serve endpoint. Set it explicitly.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>api_key</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Optional API key.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>timeout</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>300</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Request timeout in seconds.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>poll_interval</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>2</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Polling interval in seconds for asynchronous results.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_retries</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>3</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum retries on transient failures.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>verify_ssl</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify the server certificate.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ocr</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OCR block (see <a href="#_ocr_configuration">OCR Configuration</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>pdf_backend</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"dlparse_v2"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PDF parsing backend; <code>pypdfium2</code> is the alternative.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>table_mode</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">unset</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>accurate</code> or <code>fast</code>. When unset, the Docling Serve instance uses its own default.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>image_export_mode</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"placeholder"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">How images are exported; <code>embedded</code> embeds them in the output.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>additional_formats</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>[]</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extra output formats beyond Markdown.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><code>.txt</code> files are processed locally and are not sent to Docling Serve. Start a local service
+with <code>docker run -p 5001:5001 ds4sd/docling-serve:latest</code> and check <code>/health</code> on port 5001.</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+The older <code>do_ocr</code>, <code>ocr_engine</code> and <code>ocr_languages</code> fields are deprecated in favour of the
+<code>ocr</code> block.
+</td>
+</tr>
+</table>
 </div>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_ocr_configuration"><a class="anchor" href="#_ocr_configuration"></a>1.1.5. OCR Configuration</h4>
+<h4 id="_ocr_configuration"><a class="anchor" href="#_ocr_configuration"></a>1.1.6. OCR Configuration</h4>
 <div class="paragraph">
-<p>OCR is disabled by default. Enable it for scanned PDFs and image-based documents.</p>
+<p>Both providers accept an <code>ocr</code> block inside <code>provider_config</code>. Omitting the block uses the
+docling-pipelines defaults: OCR enabled with the RapidOCR engine, which is included in the
+default install.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"text_extraction": {
-  "provider": "docling_library",
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"provider_config": {
   "ocr": {
     "enabled": true,
     "engine": "easyocr",
-    "lang": ["en", "fr"]
+    "mode": "pdf_aware_layout_regions",
+    "engine_options": { "lang": ["en", "fr"], "use_gpu": false }
   }
 }</code></pre>
 </div>
 </div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Field</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>enabled</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>false</code> to skip OCR entirely.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>engine</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"rapidocr"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>auto</code>, <code>easyocr</code>, <code>tesserocr</code>, <code>tesseract</code>, <code>rapidocr</code>, <code>ocrmac</code>, <code>kserve_v2_ocr</code> or
+<code>nemotron-ocr</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>mode</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"default"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>default</code>, <code>full_page</code>, <code>layout_regions</code> or <code>pdf_aware_layout_regions</code>. The last skips regions
+that already have a PDF text layer and is the most efficient choice for mixed PDFs.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>engine_options</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Engine-specific parameters (see below).</p></td>
+</tr>
+</tbody>
+</table>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 25%;">
@@ -1072,29 +1388,97 @@ Use this when you want to offload GPU-intensive extraction to a separate host.</
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>easyocr</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Default OCR engine. GPU-accelerated when CUDA is available. Supports 80+ languages.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>tesseract</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Requires the <code>tesseract-ocr</code> system package to be installed.</p></td>
-</tr>
-<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>rapidocr</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Lightweight, CPU-only alternative.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Default and installed with the base package. Options: <code>lang</code>, <code>backend</code> (<code>onnxruntime</code>,
+<code>openvino</code>, <code>paddle</code>, <code>torch</code>), <code>text_score</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>easyocr</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Cross-platform, 80+ languages. Options: <code>lang</code> (ISO 639-1 codes), <code>use_gpu</code> (<code>null</code> = auto),
+<code>confidence_threshold</code>. Install the <code>easyocr</code> extra.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>tesserocr</code> / <code>tesseract</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Tesseract through Python bindings or the CLI. Options: <code>lang</code> (3-letter ISO 639-2 codes such as
+<code>eng</code>), <code>psm</code> (0 to 13), <code>path</code>. Install the <code>tesserocr</code> extra or the <code>tesseract</code> binary.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ocrmac</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Apple Vision, macOS only. Options: <code>lang</code> (for example <code>en-US</code>), <code>recognition</code>
+(<code>accurate</code> or <code>fast</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>kserve_v2_ocr</code>, <code>nemotron-ocr</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Remote or NVIDIA-hosted OCR back ends that need custom setup.</p></td>
 </tr>
 </tbody>
 </table>
 </div>
 <div class="sect3">
-<h4 id="_entity_extraction_providers"><a class="anchor" href="#_entity_extraction_providers"></a>1.1.6. Entity Extraction Providers</h4>
+<h4 id="_asr_audio_and_video_transcription"><a class="anchor" href="#_asr_audio_and_video_transcription"></a>1.1.7. ASR (Audio and Video Transcription)</h4>
 <div class="paragraph">
-<p>Entity extraction augments text extraction with structured key-value pairs.</p>
+<p>The local provider transcribes audio and video with Whisper models through the <code>asr_pipeline</code>
+block.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "extract_operator",
+  "name": "transcribe",
+  "depends_on": ["ingest"],
+  "config": {
+    "max_workers": 2,
+    "text_extraction": {
+      "provider": "docling_library",
+      "provider_config": {
+        "asr_pipeline": { "model_id": "whisper_turbo" }
+      }
+    },
+    "entity_extraction": { "provider": "none" }
+  }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>model_id</code> accepts <code>whisper_tiny</code>, <code>whisper_base</code>, <code>whisper_small</code>, <code>whisper_medium</code>,
+<code>whisper_large</code> and <code>whisper_turbo</code> (default), plus their <code>_mlx</code> and <code>_native</code> variants. The
+selected model applies to both audio and video input.</p>
+</div>
+<div class="paragraph">
+<p>Requirements:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Install the optional group with <code>uv pip install -e '.[vlm_asr]'</code>.</p>
+</li>
+<li>
+<p>Audio: WAV, MP3, M4A, AAC, OGG and FLAC. Video: MP4, AVI, MOV, MKV and WebM, which need the
+video dependencies, an ASR model and <code>ffmpeg</code> on the <code>PATH</code>.</p>
+</li>
+<li>
+<p><code>ffmpeg</code> is required for M4A, AAC, OGG, FLAC and every video format; WAV and MP3 do not need
+it. Install it with <code>brew install ffmpeg</code> or <code>sudo apt install ffmpeg</code>, and verify it with
+<code>ffmpeg -version</code>.</p>
+</li>
+<li>
+<p>Missing conversion dependencies are reported as document failures; they do not disable
+audio processing. Available video codecs depend on your <code>ffmpeg</code> build.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_entity_extraction_providers"><a class="anchor" href="#_entity_extraction_providers"></a>1.1.8. Entity Extraction Providers</h4>
+<div class="paragraph">
+<p>Entity extraction augments text extraction with structured key-value pairs and works with
+either text provider. The fields to extract are described by <code>entity_extraction.custom_schema</code>.</p>
 </div>
 <div class="sect4">
 <h5 id="_none_default"><a class="anchor" href="#_none_default"></a>none (default)</h5>
 <div class="paragraph">
-<p>Disables entity extraction. Recommended unless you specifically need structured fields.</p>
+<p>Disables entity extraction. Use it when you only need text or plan to extract entities in a
+separate step.</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1105,25 +1489,124 @@ Use this when you want to offload GPU-intensive extraction to a separate host.</
 <div class="sect4">
 <h5 id="_docling_vlm_based"><a class="anchor" href="#_docling_vlm_based"></a>docling (VLM-based)</h5>
 <div class="paragraph">
-<p>Uses Docling&#8217;s visual language model for document-type-aware entity extraction.
-Best for structured forms, invoices, and receipts.</p>
+<p>Uses a Docling vision-language model for schema-driven extraction from forms, invoices and
+receipts. It runs locally; only inline HuggingFace models are supported. For API-based
+extraction use <code>litellm</code> instead.</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"entity_extraction": {
   "provider": "docling",
   "provider_config": {
-    "document_type": "invoice",
-    "template_path": "./templates/invoice.json"
+    "vlm_pipeline": {
+      "model_type": "inline",
+      "inline_model": {
+        "repo_id": "numind/NuExtract-2.0-2B",
+        "inference_framework": "transformers",
+        "max_new_tokens": 4096
+      }
+    }
+  },
+  "custom_schema": {
+    "invoice_number": "string",
+    "total_amount": "number"
   }
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>The adapter starts from built-in defaults preset for <code>numind/NuExtract-2.0-2B</code> and applies
+only the <code>inline_model</code> fields you supply, so only <code>repo_id</code> is required. Unrecognised keys
+are dropped with a warning in the log.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>inline_model</code> field</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>repo_id</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">required</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HuggingFace repository ID.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>inference_framework</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"transformers"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>transformers</code>, <code>vllm</code> or <code>mlx</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>transformers_model_type</code>, <code>transformers_prompt_style</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">preset</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Transformers model class and prompt style, for example <code>automodel-imagetexttotext</code> and <code>chat</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>scale</code>, <code>max_size</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>2.0</code>, <code>1920</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Image scale factor and maximum image dimension in pixels.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>temperature</code>, <code>max_new_tokens</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>0.0</code>, <code>4096</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Sampling temperature and generation limit.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>load_in_8bit</code>, <code>llm_int8_threshold</code>, <code>quantized</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code>, <code>6.0</code>, <code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Quantization controls.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>use_kv_cache</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Key-value cache for faster generation.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>revision</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"main"</code> for other repos</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Branch, tag or commit. The preset repository uses a pinned commit hash.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>trust_remote_code</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Executes code from the model repository and logs a warning; enable only for trusted sources.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>torch_dtype</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"bfloat16"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>bfloat16</code>, <code>float16</code> or <code>float32</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>prompt</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>""</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Prompt override; empty uses the model default.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>response_format</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"plaintext"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>plaintext</code> or <code>markdown</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>stop_strings</code>, <code>extra_generation_config</code>, <code>extra_processor_kwargs</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">preset, <code>{}</code>, <code>{}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Stop tokens and extra keyword arguments passed to generation and the processor.</p></td>
+</tr>
+</tbody>
+</table>
 </div>
 <div class="sect4">
 <h5 id="_litellm"><a class="anchor" href="#_litellm"></a>litellm</h5>
 <div class="paragraph">
-<p>Prompt-based entity extraction via any LiteLLM-compatible provider (Ollama, OpenAI, etc.).</p>
+<p>Prompt-based extraction through any LiteLLM-compatible provider (Ollama, OpenAI, Anthropic,
+Azure, Bedrock and more). The <code>model_id</code> must carry the provider prefix; Ollama uses the
+<code>openai/</code> prefix with its OpenAI-compatible endpoint.</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1133,18 +1616,86 @@ Best for structured forms, invoices, and receipts.</p>
     "model_id": "openai/llama3.2",
     "api_base": "http://localhost:11434/v1",
     "api_key": "&lt;ollama&gt;",
-    "document_types": {
-      "invoice": "Extract: invoice_number, date, total_amount, vendor_name"
-    }
+    "temperature": 0.0,
+    "max_tokens": 4096
+  },
+  "custom_schema": {
+    "invoice_number": "string",
+    "vendor_name": "string",
+    "total_amount": "number"
   }
 }</code></pre>
 </div>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>provider_config</code> field</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>model_id</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"gpt-3.5-turbo"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Model identifier with provider prefix.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>api_base</code>, <code>api_key</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>null</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Endpoint and key. For Ollama use <code>http://localhost:11434/v1</code> and any key value.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>temperature</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>0.0</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Sampling temperature.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_tokens</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>2000</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum response tokens.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>stream</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Use HTTP chunked transfer to keep connections alive.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>timeout</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>60</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HTTP read timeout in seconds.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="admonitionblock tip">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-tip" title="Tip"></i>
+</td>
+<td class="content">
+For remote vLLM clusters processing large documents under high concurrency, set
+<code>stream: true</code> and <code>timeout: 1800</code>. Load balancers often reset idle connections after about
+100 seconds, which drops requests whose generation takes longer.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Lower <code>max_workers</code> to 1 or 2 when an LLM is the bottleneck, and use
+<code>entity_extraction.entity_max_doc_chars</code> (default 8000) to cap the text sent to the model.</p>
 </div>
 </div>
 <div class="sect4">
 <h5 id="_watsonx"><a class="anchor" href="#_watsonx"></a>watsonx</h5>
 <div class="paragraph">
-<p>Uses IBM WatsonX.ai for entity extraction.</p>
+<p>Uses IBM WatsonX.ai for entity extraction. <code>container_kind</code> is <code>project</code> (default) or <code>space</code>.</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1153,46 +1704,94 @@ Best for structured forms, invoices, and receipts.</p>
   "provider_config": {
     "model_id": "ibm/granite-13b-chat-v2",
     "api_key": "${WATSONX_API_KEY}",
-    "api_base": "${WATSONX_API_BASE}",
+    "container_id": "${WATSONX_CONTAINER_ID}",
+    "api_base": "https://us-south.ml.cloud.ibm.com",
     "container_kind": "project",
-    "container_id": "${WATSONX_PROJECT_ID}",
-    "document_types": {
-      "invoice": "Extract: invoice_number, date, total"
-    }
+    "temperature": 0.0,
+    "max_tokens": 2000
+  },
+  "custom_schema": {
+    "invoice_number": "string",
+    "total_amount": "number"
   }
 }</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>The credentials can also come from the environment variables <code>WATSONX_API_KEY</code>,
+<code>WATSONX_CONTAINER_ID</code>, <code>WATSONX_API_BASE_URL</code> and <code>WATSONX_CONTAINER_KIND</code>. The default model is
+<code>ibm/granite-13b-chat-v2</code>. The adapters behind these providers are described in
+<a href="08_llm_integration.html#_llm_integration" class="xref page">LLM Integration</a>.</p>
 </div>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_asr_audio_and_video_transcription"><a class="anchor" href="#_asr_audio_and_video_transcription"></a>1.1.7. ASR (Audio and Video Transcription)</h4>
+<h4 id="_converter_pool"><a class="anchor" href="#_converter_pool"></a>1.1.9. Converter Pool</h4>
 <div class="paragraph">
-<p><code>ExtractOperator</code> can transcribe audio and video files using Whisper-compatible ASR.</p>
+<p>The <code>docling_library</code> text provider and the <code>docling</code> entity provider lease Docling converters
+from a process-wide pool instead of building new ones per worker and micro-batch. Each pooled
+instance keeps its loaded models (layout, TableFormer, OCR, VLM), so models load once per
+configuration. An instance serves one worker at a time, and configurations that differ in any
+option never share an instance.</p>
+</div>
+<div class="paragraph">
+<p>Because the pool is shared by every flow and job in the process (CLI, Python and REST API alike),
+its limits are runtime settings rather than flow parameters. Set them in the
+<code>docling.converter_pool</code> section of <code>docling-pipelines-config.yaml</code> (path override:
+<code>DOCPIPE_CONFIG_PATH</code>) or with environment variables. An environment variable overrides the
+config file, which overrides the default. Settings are read when the pool is first used, so
+restart the process after changing them.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
-  "type": "extract_operator",
-  "name": "transcribe",
-  "depends_on": ["ingest"],
-  "config": {
-    "text_extraction": {
-      "provider": "docling_library",
-      "asr": {
-        "enabled": true,
-        "model": "openai/whisper-large-v3",
-        "language": "en"
-      }
-    },
-    "entity_extraction": { "provider": "none" }
-  }
-}</code></pre>
+<pre class="highlightjs highlight"><code class="language-yaml hljs" data-lang="yaml">docling:
+  converter_pool:
+    size: 8                 # default: min(2 x CPU count, 16)
+    idle_ttl_seconds: 600   # 0 = keep idle converters until the process exits</code></pre>
 </div>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 28.5714%;">
+<col style="width: 42.8572%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Environment variable</th>
+<th class="tableblock halign-left valign-top">Config key</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_DOCLING_CONVERTER_POOL_SIZE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docling.converter_pool.size</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum live converters in the process; default <code>min(2 x CPU count, 16)</code>, minimum <code>1</code>. When all
+are busy, workers wait instead of loading more models.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_DOCLING_CONVERTER_IDLE_TTL_SECONDS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docling.converter_pool.idle_ttl_seconds</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Idle converters are released after this many seconds (default <code>600</code>); <code>0</code> keeps them until exit.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="ulist">
+<ul>
+<li>
+<p>If <code>max_workers</code> exceeds the pool size, the extra workers wait; raise both together if you
+have the memory.</p>
+</li>
+<li>
+<p>Each converter uses Docling&#8217;s own thread count (<code>num_threads</code>, default <code>4</code>, overridable with
+<code>DOCLING_NUM_THREADS</code> or <code>OMP_NUM_THREADS</code>). Up to pool size times <code>num_threads</code> inference
+threads can run at once, so lower one of them if the CPU is oversubscribed.</p>
+</li>
+</ul>
 </div>
 <div class="paragraph">
-<p>Requirements: <code>ffmpeg</code> must be installed on the host; install ASR dependencies with
-<code>uv pip install -e ".[asr]"</code>.</p>
+<p>Full parameter reference: <code>docs/operators/extract/extract_operator_readme.md</code>.</p>
 </div>
 </div>
 </div>
@@ -1209,8 +1808,9 @@ Best for structured forms, invoices, and receipts.</p>
 </ul>
 </div>
 <div class="paragraph">
-<p><code>ChunkerOperator</code> splits the extracted <code>content</code> column into overlapping text chunks
-sized for embedding models.</p>
+<p><code>ChunkerOperator</code> splits the extracted <code>content</code> column into overlapping text chunks sized for
+embedding models. Chunking runs locally by default or can be offloaded to a remote
+<code>docling-serve</code> instance.</p>
 </div>
 <div class="sect3">
 <h4 id="_chunking_strategies"><a class="anchor" href="#_chunking_strategies"></a>1.2.1. Chunking Strategies</h4>
@@ -1270,12 +1870,18 @@ sized for embedding models.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>chunk_size</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>2048</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Max chunk size — characters for <code>simple</code>, tokens for <code>hybrid</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Max chunk size: characters for <code>simple</code>, tokens for <code>hybrid</code>; ignored by <code>semantic</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>chunk_overlap</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>200</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Overlap between consecutive chunks. Maximum 512.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Overlap between consecutive chunks (characters or tokens). Maximum 512.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>chunk_overlap_percentage</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>20</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Overlap as a percentage of <code>chunk_size</code> (0-40), validated for <code>simple</code> and <code>hybrid</code> only.
+Values above 20 produce a warning.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>doc_column</code></p></td>
@@ -1290,13 +1896,54 @@ sized for embedding models.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>docling_tokenizer</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>"sentence-transformers/all-MiniLM-L6-v2"</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">HuggingFace tokenizer for <code>hybrid</code> chunking.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HuggingFace tokenizer for <code>hybrid</code> chunking only.</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>Semantic chunking adds <code>semantic_embeddings_model</code> (required, an Ollama model such as
+<code>nomic-embed-text</code>), <code>breakpoint_threshold_type</code> (<code>percentile</code> by default, or
+<code>standard_deviation</code>, <code>interquartile</code>, <code>gradient</code>) and <code>breakpoint_threshold_amount</code>
+(for example <code>95.0</code> for percentile).</p>
+</div>
 </div>
 <div class="sect3">
-<h4 id="_output_columns_2"><a class="anchor" href="#_output_columns_2"></a>1.2.3. Output Columns</h4>
+<h4 id="_remote_chunking_with_docling_serve"><a class="anchor" href="#_remote_chunking_with_docling_serve"></a>1.2.3. Remote Chunking with docling-serve</h4>
+<div class="paragraph">
+<p>Set <code>provider</code> to <code>docling_serve</code> to chunk on a remote service; <code>docling_library</code> (or no
+provider) chunks locally.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "chunker",
+  "name": "chunk",
+  "depends_on": ["extract"],
+  "config": {
+    "chunk_type": "hybrid",
+    "chunk_size": 512,
+    "chunk_overlap": 128,
+    "provider": "docling_serve",
+    "provider_config": {
+      "api_base": "https://docling-serve.example.com",
+      "timeout": 120,
+      "max_retries": 3,
+      "verify_ssl": true
+    }
+  }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>provider_config</code> accepts <code>api_base</code> (required), <code>api_key</code>, <code>timeout</code> (300), <code>poll_interval</code> (2),
+<code>max_retries</code> (3) and <code>verify_ssl</code> (<code>true</code>; set <code>false</code> only for self-signed test certificates).</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_output_columns_2"><a class="anchor" href="#_output_columns_2"></a>1.2.4. Output Columns</h4>
+<div class="paragraph">
+<p>All original columns are preserved, except <code>content</code> when <code>retain_original_content</code> is <code>false</code>.</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 33.3333%;">
@@ -1314,7 +1961,7 @@ sized for embedding models.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>chunked_content</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>list&lt;struct&lt;chunk: string, start_index: int64, summary: string?&gt;&gt;</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Array of chunk objects.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Array of chunk objects; <code>summary</code> is present only when summarisation is enabled.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>chunk_sequence_number</code></p></td>
@@ -1330,7 +1977,7 @@ sized for embedding models.</p>
 </table>
 </div>
 <div class="sect3">
-<h4 id="_examples"><a class="anchor" href="#_examples"></a>1.2.4. Examples</h4>
+<h4 id="_examples"><a class="anchor" href="#_examples"></a>1.2.5. Examples</h4>
 <div class="listingblock">
 <div class="title">Hybrid chunking (recommended for PDFs)</div>
 <div class="content">
@@ -1380,27 +2027,37 @@ sized for embedding models.</p>
         "api_base": "http://localhost:11434/v1",
         "api_key": "&lt;ollama&gt;"
       },
-      "summary_sentences": 2
+      "summary_sentences": 2,
+      "summary_max_words": 30
     }
   }
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>The <code>summarization</code> object takes <code>provider</code> (<code>litellm</code> by default, or <code>watsonx</code>),
+<code>provider_config</code> (required, including <code>model_id</code>), <code>summary_sentences</code> (default 2, range 1-5),
+<code>summary_max_words</code> (default 20, range 10-100) and <code>max_input_tokens</code> (default 8000, range
+1000-32000).</p>
+</div>
 </div>
 <div class="sect3">
-<h4 id="_chunk_size_guidance"><a class="anchor" href="#_chunk_size_guidance"></a>1.2.5. Chunk Size Guidance</h4>
+<h4 id="_chunk_size_guidance"><a class="anchor" href="#_chunk_size_guidance"></a>1.2.6. Chunk Size Guidance</h4>
 <div class="ulist">
 <ul>
 <li>
-<p><strong>512–1024 tokens</strong> — better for precise retrieval; use for Q&amp;A and exact-match search.</p>
+<p><strong>512-1024 tokens</strong>&#8201;&#8212;&#8201;better for precise retrieval; use for Q&amp;A and exact-match search.</p>
 </li>
 <li>
-<p><strong>1024–2048 tokens</strong> — better for preserving context; use for summarisation and RAG.</p>
+<p><strong>1024-2048 tokens</strong>&#8201;&#8212;&#8201;better for preserving context; use for summarisation and RAG.</p>
 </li>
 <li>
-<p><strong>Overlap</strong> — recommend 10–25% of chunk size (e.g. 128 for a 512-token chunk).</p>
+<p><strong>Overlap</strong>&#8201;&#8212;&#8201;recommend 10-25% of chunk size (e.g. 128 for a 512-token chunk).</p>
 </li>
 </ul>
+</div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/functional/chunker_readme.md</code>.</p>
 </div>
 </div>
 </div>
@@ -1417,8 +2074,10 @@ sized for embedding models.</p>
 </ul>
 </div>
 <div class="paragraph">
-<p><code>EmbeddingsOperator</code> converts text (or pre-chunked content) into dense float vectors
-for similarity search and RAG pipelines.</p>
+<p><code>EmbeddingsOperator</code> converts text (or pre-chunked content) into dense float vectors for
+similarity search and RAG pipelines. Text longer than the model limit is split automatically
+and the vectors are averaged. Documents that fail are logged and skipped. The operator works
+with both <code>content</code> and <code>chunked_content</code> inputs.</p>
 </div>
 <div class="sect3">
 <h4 id="_providers"><a class="anchor" href="#_providers"></a>1.3.1. Providers</h4>
@@ -1443,7 +2102,7 @@ for similarity search and RAG pipelines.</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>litellm</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">100+ providers via LiteLLM proxy (Ollama, OpenAI, Azure, Cohere, AWS Bedrock).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">100+ providers via LiteLLM (Ollama, OpenAI, Azure, Cohere, AWS Bedrock).</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Flexible, cloud-friendly deployments.</p></td>
 </tr>
 <tr>
@@ -1476,6 +2135,11 @@ for similarity search and RAG pipelines.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Provider: <code>huggingface</code>, <code>litellm</code>, or <code>watsonx</code>.</p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>provider_config</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">varies</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Provider-specific settings, including <code>model_id</code>.</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>embeddings_column</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>"embeddings"</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Output column name.</p></td>
@@ -1493,13 +2157,58 @@ for similarity search and RAG pipelines.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>overlap_ratio</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>0.2</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Overlap ratio when auto-chunking long text (0.0–0.5).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Overlap ratio when auto-chunking long text (0.0-0.5).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>quantization</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"none"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>none</code>, <code>binary</code> or <code>ubinary</code> (see <a href="#_binary_quantization">Binary Quantization</a>).</p></td>
 </tr>
 </tbody>
 </table>
 </div>
 <div class="sect3">
-<h4 id="_provider_examples"><a class="anchor" href="#_provider_examples"></a>1.3.3. Provider Examples</h4>
+<h4 id="_provider_settings"><a class="anchor" href="#_provider_settings"></a>1.3.3. Provider Settings</h4>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 16.6666%;">
+<col style="width: 33.3333%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Provider</th>
+<th class="tableblock halign-left valign-top">Field (default)</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>huggingface</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>use_local</code> (<code>true</code>), <code>device</code> (<code>cpu</code>; or <code>cuda</code>, <code>mps</code>), <code>api_token</code>, <code>batch_size</code> (32)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>api_token</code> is required when <code>use_local</code> is <code>false</code>. Local inference needs
+<code>sentence-transformers</code>, which the full distribution includes; on the slim distribution install
+<code>pip install "docling-pipelines-slim[huggingface]"</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>litellm</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>model_id</code> (required), <code>api_key</code>, <code>api_base</code>, <code>batch_size</code> (32), <code>max_concurrent_requests</code> (4),
+<code>timeout</code> (120)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The model id carries a provider prefix such as <code>openai/</code> for Ollama. See
+<a href="08_llm_integration.html#_litellm_model_prefix_reference" class="xref page">LiteLLM Model Prefix Reference</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>watsonx</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>model_id</code>, <code>api_key</code>, <code>api_base</code>, <code>container_id</code> (all required), <code>container_kind</code> (<code>project</code>),
+<code>batch_size</code> (800), <code>max_concurrent_requests</code> (1), <code>enable_rate_limiting</code> (<code>false</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">WatsonX.ai allows 8 requests per second per instance; rate limiting caps requests at 7 per
+second.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect3">
+<h4 id="_provider_examples"><a class="anchor" href="#_provider_examples"></a>1.3.4. Provider Examples</h4>
 <div class="listingblock">
 <div class="title">Ollama via LiteLLM (local)</div>
 <div class="content">
@@ -1547,7 +2256,7 @@ for similarity search and RAG pipelines.</p>
     "provider_config": {
       "model_id": "ibm/slate-125m-english-rtrvr",
       "api_key": "${WATSONX_API_KEY}",
-      "api_base": "${WATSONX_API_BASE}",
+      "api_base": "${WATSONX_API_BASE_URL}",
       "container_id": "${WATSONX_PROJECT_ID}",
       "container_kind": "project"
     }
@@ -1557,57 +2266,104 @@ for similarity search and RAG pipelines.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_litellm_model_prefix_reference"><a class="anchor" href="#_litellm_model_prefix_reference"></a>1.3.4. LiteLLM Model Prefix Reference</h4>
-<table class="tableblock frame-all grid-all stretch">
-<colgroup>
-<col style="width: 25%;">
-<col style="width: 25%;">
-<col style="width: 50%;">
-</colgroup>
-<thead>
-<tr>
-<th class="tableblock halign-left valign-top">Provider</th>
-<th class="tableblock halign-left valign-top">Prefix</th>
-<th class="tableblock halign-left valign-top">Example</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Ollama</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>openai/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>openai/nomic-embed-text</code></p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">OpenAI</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>openai/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>openai/text-embedding-3-small</code></p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Azure OpenAI</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>azure/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>azure/text-embedding-ada-002</code></p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Cohere</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>cohere/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>cohere/embed-english-v3.0</code></p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">AWS Bedrock</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>bedrock/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>bedrock/amazon.titan-embed-text-v1</code></p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">WatsonX via LiteLLM</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>watsonx/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>watsonx/ibm/slate-125m-english-rtrvr</code></p></td>
-</tr>
-</tbody>
-</table>
+<h4 id="_request_batching"><a class="anchor" href="#_request_batching"></a>1.3.5. Request Batching</h4>
+<div class="paragraph">
+<p>The operator flattens the texts of all input documents (chunks for <code>chunked_content</code>, one text
+per document for <code>content</code>) into one stream. It sends them in requests of <code>batch_size</code> texts,
+with up to <code>max_concurrent_requests</code> requests in flight, and maps the vectors back to their
+documents in the original order. Whitespace-only texts receive zero vectors and are not sent.
+For example, 100 documents with 5 chunks each need 16 requests of 32 texts instead of 100
+requests.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>If a request is rejected because of its input (HTTP 400, 413 or 422, or a context-length
+error), each document in that shared request is re-embedded on its own, so only the offending
+document fails.</p>
+</li>
+<li>
+<p>Any other failure (rate limit, timeout, connection error, 5xx, authentication) is treated as
+provider-wide: all documents of that request are recorded as failed and nothing is re-sent, so
+an outage is not amplified.</p>
+</li>
+<li>
+<p>When micro-batching runs several batches at once, up to <code>max_concurrent_batches</code> times
+<code>max_concurrent_requests</code> requests can be in flight (see <a href="03_authoring_flows.html#_global_configuration" class="xref page">Global Configuration</a>). Lower
+one of them when the provider enforces a tight rate limit.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_binary_quantization"><a class="anchor" href="#_binary_quantization"></a>1.3.6. Binary Quantization</h4>
+<div class="paragraph">
+<p>With <code>quantization: "binary"</code> (or the equivalent <code>ubinary</code>), the float embeddings are reduced to
+packed 1-bit vectors (<code>value &gt; 0</code>, eight dimensions per byte) for compact storage in Milvus
+binary indexes. It works best with zero-centred (for example normalised) embeddings. The output
+column becomes a <code>binary</code> vector of <code>ceil(dimension / 8)</code> bytes, or a list of byte strings for
+chunked input, and its dimension is counted in bits, zero-padded to a multiple of 8.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "embeddings",
+  "name": "embed",
+  "depends_on": ["chunk"],
+  "config": {
+    "provider": "huggingface",
+    "provider_config": { "model_id": "sentence-transformers/all-MiniLM-L6-v2", "use_local": true },
+    "quantization": "binary"
+  }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Set <code>quantization</code> on the embeddings node, not in <code>global_config</code>, because flow validation reads
+only the node configuration. Binary vectors are supported by the Milvus adapter only; pair the
+node with a Milvus node using a <code>BIN_FLAT</code> or <code>BIN_IVF_FLAT</code> index and a <code>HAMMING</code> or <code>JACCARD</code>
+metric (see <a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a>). OpenSearch and Milvus Lite reject binary
+vectors.</p>
+</div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/functional/embeddings_readme.md</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_documentclassifieroperator"><a class="anchor" href="#_documentclassifieroperator"></a>1.4. DocumentClassifierOperator</h3>
+<h3 id="_docidhashoperator"><a class="anchor" href="#_docidhashoperator"></a>1.4. DocIdHashOperator</h3>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Short name:</strong> <code>doc_id_hash</code></p>
+</li>
+<li>
+<p><strong>Category:</strong> Functional</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><code>DocIdHashOperator</code> writes a deterministic SHA-256 hash of each document&#8217;s content into the
+<code>doc_id_hash</code> column, using <code>dpk_doc_id.DocIDTransform</code>. The column is the primary key for
+<code>VectorDBOperator</code> and is required by <code>EdedupOperator</code> (see <a href="06_data_quality_and_enrichment.html#_data_quality_and_enrichment" class="xref page">Data Quality and Enrichment</a>).</p>
+</div>
+<div class="paragraph">
+<p>This is an internal operator and cannot be used as a node in a flow. <code>ExtractOperator</code>,
+<code>ChunkerOperator</code> and <code>EmbeddingsOperator</code> invoke it automatically whenever the column is
+needed, so no configuration is required. When called from Python, it accepts <code>doc_column</code>
+(default <code>"content"</code>) and <code>doc_id_hash_column</code> (default <code>"doc_id_hash"</code>).</p>
+</div>
+<div class="paragraph">
+<p>The digest is a lowercase hex string: 64 characters for string content, and a 16-character
+truncated digest for list-typed content. Size any storage column for up to 64 characters.
+Identical content always produces the same hash; use <code>ededup</code> to remove such duplicates.</p>
+</div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/functional/doc_id_hash_readme.md</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_documentclassifieroperator"><a class="anchor" href="#_documentclassifieroperator"></a>1.5. DocumentClassifierOperator</h3>
 <div class="ulist">
 <ul>
 <li>
@@ -1619,11 +2375,13 @@ for similarity search and RAG pipelines.</p>
 </ul>
 </div>
 <div class="paragraph">
-<p><code>DocumentClassifierOperator</code> uses an LLM to assign each document to one of a
-user-defined set of document types. It works with any LiteLLM or WatsonX provider.</p>
+<p><code>DocumentClassifierOperator</code> uses an LLM to assign each document one of a user-defined set of
+document types, with a confidence score and optional reasoning. It works with LiteLLM
+(including Ollama) and WatsonX. The operator depends only on a classification port; a custom
+adapter can be registered and selected through <code>provider</code>.</p>
 </div>
 <div class="sect3">
-<h4 id="_configuration_2"><a class="anchor" href="#_configuration_2"></a>1.4.1. Configuration</h4>
+<h4 id="_configuration_2"><a class="anchor" href="#_configuration_2"></a>1.5.1. Configuration</h4>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -1633,7 +2391,7 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
   "config": {
     "provider": "litellm",
     "provider_config": {
-      "model_id": "openai/llama3.2",
+      "model_id": "openai/granite3.1-dense:8b",
       "api_base": "http://localhost:11434/v1",
       "api_key": "&lt;ollama&gt;"
     },
@@ -1642,14 +2400,88 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
       "contract": "A legal agreement between two parties",
       "report": "A periodic business or technical report"
     },
-    "confidence_threshold": 0.7
+    "confidence_threshold": 7.0,
+    "include_reasoning": true
   }
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p><code>provider_config</code> is required for <code>litellm</code>; for <code>watsonx</code> it may be omitted when the
+<code>WATSONX_*</code> environment variables are set. <code>document_types</code> can be a plain list of names or, as
+shown above, a dictionary with descriptions, which improves accuracy on ambiguous documents.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Parameter</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>confidence_threshold</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>7.0</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Minimum confidence on a 1-10 scale (not 0-1).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>doc_column</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"content"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Column containing document text.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>output_column</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"document_type"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name of the classification column.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>include_confidence</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Add the confidence column.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>include_reasoning</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Add the reasoning column.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_content_length</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>2000</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Maximum characters sent to the LLM.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>strict_label_matching</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">See below.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_workers</code>, <code>use_processes</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">auto, <code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Parallelism; threads suit API-bound work, so tune <code>max_workers</code> to the provider rate limit.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>By default the label returned by the model is written lower-cased with spaces replaced by
+underscores, and any label is accepted. With <code>strict_label_matching: true</code>, the label is matched
+against your configured types ignoring case, spaces and underscores, and written exactly as you
+spelled it; a label that matches none yields <code>None</code>.</p>
+</div>
 </div>
 <div class="sect3">
-<h4 id="_output_columns_3"><a class="anchor" href="#_output_columns_3"></a>1.4.2. Output Columns</h4>
+<h4 id="_input_and_output"><a class="anchor" href="#_input_and_output"></a>1.5.2. Input and Output</h4>
+<div class="paragraph">
+<p>The operator needs a <code>name</code> column (used for extension validation). Only <code>.pdf</code>, <code>.docx</code>,
+<code>.doc</code>, <code>.pptx</code> and <code>.ppt</code> are classified; other files are skipped, not failed, remain in the
+table with <code>None</code> classification values and are counted in the <code>skipped_docs</code> metadata. If no
+<code>content</code> column exists, the adapter extracts text from the raw bytes with Docling.</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 33.3333%;">
@@ -1667,22 +2499,29 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>document_type</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Predicted document type (one of the keys in <code>document_types</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Classified type (the name follows <code>output_column</code>).</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>classification_confidence</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>document_type_confidence</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>float32</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Confidence score (0.0–1.0).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Confidence score (1-10); present when <code>include_confidence</code> is <code>true</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>classification_reasoning</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>document_type_reasoning</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">LLM-generated reasoning string.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LLM-generated explanation; present when <code>include_reasoning</code> is <code>true</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>_temp_content_for_extract</code>, <code>_temp_pages_processed</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>string</code>, <code>int</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Internal columns that let a downstream <code>ExtractOperator</code> skip a second Docling pass. Added only
+when no <code>content</code> column was supplied and every document was extracted.</p></td>
 </tr>
 </tbody>
 </table>
 <div class="paragraph">
-<p>After classification, use <code>sql_filter</code> or <code>branching</code> to route documents by type:</p>
+<p>After classification, use <code>sql_filter</code> or <code>branching</code> to route documents by type (see
+<a href="06_data_quality_and_enrichment.html#_data_quality_and_enrichment" class="xref page">Data Quality and Enrichment</a>):</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1696,10 +2535,13 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/quality/document_classifier_readme.md</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_typical_processing_pipeline"><a class="anchor" href="#_typical_processing_pipeline"></a>1.5. Typical Processing Pipeline</h3>
+<h3 id="_typical_processing_pipeline"><a class="anchor" href="#_typical_processing_pipeline"></a>1.6. Typical Processing Pipeline</h3>
 <div class="listingblock">
 <div class="content">
 <pre>IngestSourceOperator
@@ -1722,13 +2564,13 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
 </div>
 </div>
 <div class="paragraph">
-<p>See <a href="#_llm_integration">[_llm_integration]</a> for the LLM adapter architecture used by <code>ExtractOperator</code>,
+<p>See <a href="08_llm_integration.html#_llm_integration" class="xref page">LLM Integration</a> for the LLM adapter architecture used by <code>ExtractOperator</code>,
 <code>ChunkerOperator</code>, <code>EmbeddingsOperator</code>, <code>DocumentClassifierOperator</code>, and
-<code>PIIAndHAPAnnotator</code>.</p>
+<code>PIIAndHAPAnnotator</code>, and for <code>EntityCurationOperator</code>.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_troubleshooting"><a class="anchor" href="#_troubleshooting"></a>1.6. Troubleshooting</h3>
+<h3 id="_troubleshooting"><a class="anchor" href="#_troubleshooting"></a>1.7. Troubleshooting</h3>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1743,7 +2585,24 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>content</code> column is empty after extract</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Verify the input file is not password-protected; enable OCR if the file is a scanned image.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify the input file is not password-protected; check that OCR has not been disabled
+(<code>ocr.enabled: false</code>) for scanned images.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extraction workers stall, or memory stays high after a job</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Workers wait when every pooled converter is busy (the log shows <code>Docling converter pool is at
+capacity</code>). Raise <code>DOCPIPE_DOCLING_CONVERTER_POOL_SIZE</code> or lower <code>max_workers</code>. Lower
+<code>DOCPIPE_DOCLING_CONVERTER_IDLE_TTL_SECONDS</code> to free model memory sooner.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Docling Serve timeout</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Increase <code>timeout</code>, check <code>http://localhost:5001/health</code>, and verify network access to
+<code>base_url</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Entity extraction returns empty results</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Check that the text is not empty after extraction, that <code>entity_extraction.entity_max_doc_chars</code>
+is not too restrictive, and that the schema matches the document structure.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>chunked_content column not found</code> error in embeddings</p></td>
@@ -1754,12 +2613,43 @@ user-defined set of document types. It works with any LiteLLM or WatsonX provide
 <td class="tableblock halign-left valign-top"><p class="tableblock">Ollama is not running. Start it: <code>ollama serve &amp;&amp; ollama pull &lt;model&gt;</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Vector dimension mismatch in VectorDB</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Remove the <code>vector_dimension</code> field from the VectorDB config to enable auto-detection.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>sentence_transformers package not installed</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Local HuggingFace embeddings need <code>sentence-transformers</code>. On the slim distribution install
+<code>docling-pipelines-slim[huggingface]</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">ASR transcription produces no output</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Verify <code>ffmpeg</code> is installed and on the <code>PATH</code>; check audio codec support.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HTTP 429 errors from an embeddings provider</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lower <code>provider_config.max_concurrent_requests</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Embeddings log <code>A shared embedding request failed</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Expected fallback or provider-wide failure; read the per-document failure reasons and rerun
+after fixing the provider problem.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Invalid quantization</code> or binary-vector errors</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Use <code>none</code>, <code>binary</code> or <code>ubinary</code>; binary vectors need a Milvus (not Lite, not OpenSearch)
+VectorDB node with a <code>BIN_*</code> index.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Vector dimension mismatch in VectorDB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Remove the <code>vector_dimension</code> field from the VectorDB config to enable auto-detection (see
+<a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">ASR or audio/video transcription produces no output</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify <code>ffmpeg</code> is installed and on the <code>PATH</code> (<code>ffmpeg -version</code>), that
+<code>uv pip install -e '.[vlm_asr]'</code> was run, and that the codec is supported by your <code>ffmpeg</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>doc_id_hash</code> column missing</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Make sure <code>ExtractOperator</code> or <code>ChunkerOperator</code> runs before any operator that needs it, such
+as <code>ededup</code> or <code>vectordb</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Classifier output is <code>None</code> for some documents</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The file extension is unsupported (skipped), or <code>strict_label_matching</code> rejected a label that
+matches none of the configured <code>document_types</code>.</p></td>
 </tr>
 </tbody>
 </table>

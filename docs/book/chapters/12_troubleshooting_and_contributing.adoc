@@ -1,13 +1,16 @@
 == Troubleshooting and Contributing
 
-This chapter consolidates common diagnostic steps, known issues and fixes, the code
-standards that apply to all contributions, and the PR workflow.
+This chapter consolidates diagnostic checklists, common failure modes and fixes across all
+pipeline components, coding and documentation standards, testing requirements, the pull request
+workflow, and the release and deprecation policy.
 
 === Diagnostics Checklist
 
-Run these checks whenever a flow fails or behaves unexpectedly.
+Run these diagnostic checks whenever a flow fails, behaves unexpectedly, or returns unexpected results.
 
 ==== Environment
+
+Verify the Python runtime, active virtual environment, package imports, and operator catalog:
 
 [source,bash]
 ----
@@ -17,55 +20,70 @@ python --version
 # Virtual environment active?
 which python    # should point to .venv/bin/python
 
-# Imports work?
+# Verify package imports work
 python -c "from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager; print('OK')"
 
-# List all operators
+# List all available built-in and registered custom operators
 docling-pipelines --list-operators
 ----
 
 ==== Validate Before Running
+
+Always validate flow definitions before executing them:
 
 [source,bash]
 ----
 docling-pipelines --flow-file my_flow.json --validate
 ----
 
-Validation catches:
+Flow validation checks DAG structure and node schemas before any data is processed:
 
-* Unknown operator types.
-* Missing required config fields.
-* Circular `depends_on` references.
-* DAG topology errors (no root, disjoint nodes).
-* Operator-specific config errors (via each operator's `validate()` method).
+* Unknown or unregistered operator short names.
+* Missing required configuration fields for each operator type.
+* Circular references in `depends_on`.
+* DAG topology errors (multiple roots, disjoint nodes, or missing parent nodes).
+* Operator-specific schema errors validated by each operator's `validate()` method.
+
+For flow JSON authoring guidelines and schema validation rules, see xref:{chapter-path}03_authoring_flows.adoc#_authoring_flows[Authoring Flows].
 
 ==== Enable Debug Logging
+
+Enable verbose logging to trace data flowing through each pipeline stage:
 
 [source,bash]
 ----
 DS_LOG_LEVEL=DEBUG docling-pipelines --flow-file my_flow.json 2>&1 | tee pipeline.log
 ----
 
-Look for lines containing `ERROR` or `WARNING` first:
+Filter the log output for errors and warnings:
 
 [source,bash]
 ----
 grep -E "ERROR|WARNING" pipeline.log | head -40
 ----
 
+For programmatic log configuration and log level control, see
+xref:{chapter-path}09_python_api_and_programmatic_usage.adoc#_python_api_and_programmatic_usage[Python API and Programmatic Usage].
+
 ==== Check External Services
+
+Verify connectivity and readiness of backing services before running integration flows:
 
 [source,bash]
 ----
-# Ollama
+# Ollama service and available models
 curl http://localhost:11434/api/version
 ollama list
 
-# OpenSearch
+# OpenSearch cluster health
 curl -k -u admin:Admin@12345 https://localhost:9200/_cluster/health
 
-# Milvus
-python -c "from pymilvus import connections; connections.connect(); print('Milvus OK')"
+# Milvus connectivity
+python -c "from pymilvus import connections; connections.connect(host='localhost', port=19530); print('Milvus OK')"
+
+# Weaviate readiness and gRPC port
+curl http://localhost:8080/v1/.well-known/ready
+nc -vz localhost 50051
 ----
 
 === Common Issues and Fixes
@@ -77,17 +95,22 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 |Symptom |Fix
 
 |`ModuleNotFoundError: No module named 'docpipe'`
-|Set `PYTHONPATH`: `export PYTHONPATH="$(pwd)/src:$\{PYTHONPATH}"`
+|Set `PYTHONPATH` to include the `src` directory: +export PYTHONPATH="$(pwd)/src:${PYTHONPATH}"+
 
 |`python --version` shows 3.13+
-|Install Python 3.12. With pyenv: `pyenv install 3.12 && pyenv local 3.12`
+|Install Python 3.12. With pyenv: `pyenv install 3.12 && pyenv local 3.12`. With uv: `uv python install 3.12`.
+
+|`fasttext-numpy2` build failure on macOS 15+ (Sequoia / Tahoe)
+|`fasttext-numpy2` compiles C++ from source. On macOS 15+ with clang 17, pass C++ standard library flags: +CFLAGS="-mmacosx-version-min=11.0" CXXFLAGS="-stdlib=libc++ -mmacosx-version-min=11.0" uv sync --extra dev+
 
 |`uv: command not found`
 |Install uv: `curl -LsSf https://astral.sh/uv/install.sh \| sh`
 
 |Import errors after dependency change
-|Re-run `uv pip install -e ".[dev]"` and `uv lock`
+|Re-sync environment dependencies: `uv sync --extra dev` (or `uv pip install -e ".[dev]"`)
 |===
+
+For full installation and setup instructions, see xref:{chapter-path}02_installation_and_quick_start.adoc#_installation_and_quick_start[Installation and Quick Start].
 
 ==== Flow Validation Errors
 
@@ -96,16 +119,16 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 |Symptom |Fix
 
 |`Operator type 'xxx' not found`
-|Check the short name in `--list-operators`. Custom operators: verify `DOCPIPE_CUSTOM_OPERATORS` is set.
+|Check the short name in `docling-pipelines --list-operators`. For custom operators, ensure `DOCPIPE_ENABLE_CUSTOM_OPERATORS=true` is set (defaults to `false`) and `DOCPIPE_CUSTOM_OPERATORS` contains the package path. See xref:{chapter-path}10_extending_docling_pipelines.adoc#_extending_docling_pipelines[Extending Docling-pipelines].
 
 |`Flow must have exactly one root node`
-|Exactly one node must have no `depends_on`. The root must be an ingest operator.
+|Exactly one node in the flow must have an empty `depends_on` list. The root must be an ingest operator. See xref:{chapter-path}03_authoring_flows.adoc#_authoring_flows[Authoring Flows].
 
 |`Circular dependency detected`
-|Draw the dependency graph and find the cycle. Use unique node names.
+|Draw the dependency graph and remove cycles in `depends_on`. Ensure every node has a unique `name`.
 
 |`Depends-on node 'xxx' does not exist`
-|The name in `depends_on` must exactly match a `name` field elsewhere in the flow.
+|The name in `depends_on` must match the `name` attribute of an upstream node in the flow JSON.
 |===
 
 ==== Operator Execution Errors
@@ -115,22 +138,22 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 |Symptom |Fix
 
 |`content` column is empty
-|`ExtractOperator` failed or the source file is unreadable. Enable OCR if the file is scanned.
+|`ExtractOperator` failed or the document is scanned without text layers. Enable OCR in extractor configuration (`"do_ocr": true`). See xref:{chapter-path}05_extracting_and_processing_documents.adoc#_extracting_and_processing_documents[Extracting and Processing Documents].
 
 |`KeyError: doc_id_hash`
-|`ExtractOperator` must run before any operator that requires `doc_id_hash`.
+|Ensure `doc_id_hash` or `ExtractOperator` runs upstream before operators that require document hashing.
 
 |`chunked_content column not found`
-|`ChunkerOperator` must run before `EmbeddingsOperator`.
+|`ChunkerOperator` must execute before `EmbeddingsOperator` or vector storage nodes.
 
 |All documents filtered by `sql_filter`
-|The threshold is too strict. Inspect column value distributions before setting thresholds.
+|SQL filter condition threshold is too strict. Inspect column value distributions before setting predicates. See xref:{chapter-path}06_data_quality_and_enrichment.adoc#_data_quality_and_enrichment[Data Quality and Enrichment].
 
 |`ConfigurationError: Unknown provider`
-|Check the provider name. For embeddings: `huggingface`, `litellm`, `watsonx`.
+|Verify the provider string in `provider_config`. Supported providers include `huggingface`, `litellm`, `watsonx`, and `ollama`. See xref:{chapter-path}08_llm_integration.adoc#_llm_integration[LLM Integration].
 
 |`ExternalServiceError: Model not found`
-|Verify the `model_id`. For Ollama: run `ollama pull <model>` first.
+|Verify the `model_id`. For Ollama, pull the model first using `ollama pull <model_id>`.
 |===
 
 ==== Ingest Errors
@@ -140,16 +163,16 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 |Symptom |Fix
 
 |Zero documents ingested
-|Check `include_filter` — extensions must match files in the source path.
+|Check `include_filter` patterns — file extensions and glob patterns must match files in the source path. See xref:{chapter-path}04_ingesting_data.adoc#_ingesting_data[Ingesting Data].
 
 |`FileNotFoundError`
-|Verify paths in `connection_params.paths` exist and are readable.
+|Verify paths specified in `connection_params.paths` exist and are readable by the executing process.
 
 |S3 `NoCredentialsError`
-|Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` environment variables.
+|Set `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` environment variables, or configure an IAM role.
 
 |SharePoint `401 Unauthorized`
-|Verify `client_id`, `client_secret`, `tenant_id`. Ensure the app has `Sites.Read.All`.
+|Verify `client_id`, `client_secret`, and `tenant_id`. Ensure the registered application has `Sites.Read.All` permissions.
 |===
 
 ==== Vector Database Errors
@@ -159,36 +182,52 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 |Symptom |Fix
 
 |`ConnectionError` to OpenSearch
-|Run OpenSearch and verify `host`/`port` in `provider_config`.
+|Ensure OpenSearch is running and verify `host` and `port` in `provider_config`.
 
 |`DocpipeException: index_name is required`
-|Add `"index_name"` inside `provider_config` (OpenSearch) or `"collection_name"` (Milvus).
+|Specify `"index_name"` inside `provider_config` for OpenSearch, or `"collection_name"` for Milvus and Weaviate.
 
 |Vector dimension mismatch
-|Omit `vector_dimension` for auto-detection, or set it to match the model's output size.
+|Omit `vector_dimension` for auto-detection from the embedding model, or set it to match the model's exact output dimension.
 
 |Milvus Lite lock error
-|Set `enable_micro_batching: false` in `global_config`.
+|Milvus Lite does not support concurrent multi-process writes. Set `enable_micro_batching: false` in `global_config`.
+
+|Weaviate TLS configuration rejected
+|When `auth_type` is not `'none'`, both `secure` and `grpc_secure` must be `true` to prevent transmitting credentials over plaintext connections.
+
+|Invalid Weaviate collection name
+|Weaviate collection names must start with an uppercase ASCII letter and contain only alphanumeric characters and underscores (`^[A-Z][_0-9A-Za-z]*$`).
+
+|Weaviate connection failed (gRPC)
+|The Weaviate client requires both HTTP (port 8080) and gRPC (port 50051). Ensure port 50051 is exposed or configure `grpc_host` and `grpc_port`.
+
+|Weaviate sparse-only run fails
+|Sparse-only runs require in-memory chunks. For standard file-based pipelines, configure an embeddings operator upstream for hybrid search (dense plus BM25).
 |===
 
-==== LLM / API Errors
+For complete vector database configuration details, see xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval].
+
+==== LLM and API Errors
 
 [cols="2,3",options="header"]
 |===
 |Symptom |Fix
 
 |Ollama `connection refused`
-|Run `ollama serve`. Check `OLLAMA_HOST` if using a non-default host.
+|Start Ollama with `ollama serve`. Set `OLLAMA_HOST` if using a remote or non-standard host.
 
 |`api_key client option must be set`
-|Set the API key env var (`OPENAI_API_KEY`, etc.) or in `provider_config.api_key`.
+|Set the appropriate environment variable (for example, `OPENAI_API_KEY`, `WATSONX_APIKEY`) or define `api_key` in `provider_config`.
 
-|WatsonX `401 Unauthorized`
-|Verify `api_key`, `api_base`, `container_kind`, and `container_id`.
+|Watsonx `401 Unauthorized`
+|Verify `api_key`, `api_base`, `container_kind` (`project` or `space`), and `container_id`.
 
 |Slow embedding throughput
-|Switch to HuggingFace `use_local: true` for offline workloads, or increase `batch_size`.
+|Use HuggingFace with `use_local: true` for local GPU/CPU execution, or increase `batch_size` in `provider_config`.
 |===
+
+For LLM adapter architecture and configuration reference, see xref:{chapter-path}08_llm_integration.adoc#_llm_integration[LLM Integration].
 
 ==== Performance Issues
 
@@ -197,118 +236,196 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 |Symptom |Fix
 
 |Slow extraction on large PDFs
-|Use `max_workers: 1` and GPU acceleration (`"device": "cuda"`) for heavy workloads.
+|Set `max_workers: 1` and enable GPU acceleration (`"device": "cuda"`) for compute-heavy Docling extraction.
 
 |High memory usage
-|Reduce `micro_batch_size`. Default is 100; try 20–50 for large documents.
+|Reduce `micro_batch_size` in `global_config` (default is 100; reduce to 20–50 for dense documents or large tables).
 
 |Slow OpenSearch indexing
-|Increase `batch_size` in `provider_config` (500–1000). Tune `ef_construction` and `m`.
+|Increase `batch_size` in `provider_config` (500–1000). Tune `ef_construction` and `m` index parameters.
 
 |Semantic chunking hangs
-|Ollama must be running. Verify with `curl http://localhost:11434/api/version`.
+|Verify the local LLM or embedding service is responsive with `curl http://localhost:11434/api/version`.
 |===
+
+==== Job Stats and Distributed Execution Errors
+
+[cols="2,3",options="header"]
+|===
+|Symptom |Fix
+
+|Job run exists on submitter but worker updates missing
+|Check `job_management.storage` in `docling-pipelines-config.yaml`. For distributed runs, use PostgreSQL or a shared filesystem path. Ensure workers receive `DOCPIPE_CONFIG_PATH`. (Note: `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` are forwarded to workers and do not override the configuration file).
+
+|DuckDB file lock conflict
+|DuckDB cannot be shared concurrently across distributed worker processes. Switch `job_management.storage` to `postgres`.
+|===
+
+For production storage backends and distributed execution with Prefect, see
+xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability].
 
 === Code Standards
 
-All contributions — including custom operators — must follow these standards:
+All contributions — including built-in and custom operators — must adhere to the following
+standards.
 
 ==== Python Rules
 
-* **Python version:** 3.12+. No 3.13+ features.
-* **Keyword-only arguments:** All functions/methods with 2+ parameters (excluding
-  `self`/`cls`) must use a keyword-only separator:
+* **Python version:** 3.12+. Do not use Python 3.13+ language features.
+* **Keyword-only arguments:** All functions and methods with two or more parameters (excluding
+  `self` and `cls`) must use the keyword-only parameter separator `*`:
 +
 [source,python]
 ----
 def my_method(self, *, param1: str, param2: int) -> None: ...
 ----
 
-* **Logging:** Always use `get_logger()` from
-  `docpipe.utils.infrastructure.logging`. Never `logging.getLogger()`.
-* **Log format:** No f-strings in `logger.*()` calls. Use `%s` format:
+* **Static and class method rules:**
+  ** Methods that do not access instance state (`self`) must be decorated with `@staticmethod`.
+  ** Operator `get_metadata()` must always be `@staticmethod` (no `self`).
+  ** Factory or constructor helpers that use class state must be `@classmethod`.
+  ** Methods that access or mutate `self.*` are instance methods.
+  ** Never add an unused `self` parameter to a method signature.
+
+* **Logging:**
+  ** Always use `get_logger()` from `docpipe.utils.infrastructure.logging`. Never import or call
+     `logging.getLogger()` directly.
+  ** Use `%s` lazy formatting in log statements. Never use f-strings in `logger.*()` calls:
 +
 [source,python]
 ----
 logger.info("Processing %s documents", len(table))  # correct
-logger.info(f"Processing {len(table)} documents")   # wrong
+logger.info(f"Processing {len(table)} documents")   # forbidden
 ----
+  ** Do not include emoji or non-ASCII characters in any log message.
 
-* **No emoji or non-ASCII characters** in any log message.
-* **Business logic in `transform()` only** — no orchestration logic, no direct DB calls.
-* **Port interfaces for LLM** — never import concrete adapter classes from operators.
-* **`get_metadata()` must be `@staticmethod`** — no `self`.
+* **Name prefixes:** Use single underscore `_name` for internal members accessible by convention,
+  and double underscore `__name` only for private members requiring name mangling.
+* **Separation of concerns:** Business logic belongs in `transform()` only. Do not place
+  orchestration logic or direct database connection code inside operators.
+* **Port interfaces:** Always depend on port interfaces (`LLMInferencePort`, `LLMEmbeddingPort`,
+  `TableStoragePort`) rather than importing concrete adapter classes directly into operators.
+* **Configuration loading:** Use `DocpipeConfigLoader` from
+  `docpipe.utils.infrastructure.config_utils` to read configuration keys. Never parse
+  `docling-pipelines-config.yaml` directly.
 
 ==== Documentation Rules
 
-* Every new operator needs a `<operator_name>_readme.md` in
-  `docs/operators/<category>/` with exactly 8 sections in order:
-  `Overview` → `Key Features` → `Operator Configuration` → `Parameters` →
-  `Output Columns` → `Examples` → `Troubleshooting` → `Architecture` (optional).
-* File naming: `UPPER_SNAKE_CASE.md` for guide and reference docs; lowercase
-  `<operator_name>_readme.md` for operator readmes.
-* Every change goes in `CHANGELOG.md` under `## [Unreleased]`.
-* Validate Mermaid diagrams at https://mermaid.live before committing.
-* Use relative paths in all documentation links.
+* **Operator README:** Every new operator must provide a `<operator_name>_readme.md` in
+  `docs/operators/<category>/` containing exactly eight sections in order:
+  `Overview` -> `Key Features` -> `Operator Configuration` -> `Parameters` -> `Output Columns` ->
+  `Examples` -> `Troubleshooting` -> `Architecture` (optional).
+* **File naming:** `UPPER_SNAKE_CASE.md` for guide and reference documents; lowercase
+  `<operator_name>_readme.md` for operator documentation.
+* **Relative links:** Always use relative paths for document links within the repository.
+* **Diagram validation:** Validate all Mermaid diagrams at https://mermaid.live before committing.
+  Use `graph LR` for pipeline dataflows and `graph TD` for class or component hierarchies.
+* **Changelog maintenance:** Maintainers update `CHANGELOG.md` at release time. Contributors
+  should not edit `CHANGELOG.md` during feature or bugfix PR work unless specifically instructed.
 
-==== Testing Standards
+Full documentation guidelines: `docs/guides/DOCUMENTATION_STYLE_GUIDE.md`.
 
-* Overall unit test coverage: **80% minimum** (enforced by CI).
-* Core operator `transform()` methods: **90%+ coverage**.
-* Run the full test suite before pushing:
-+
+=== Testing Standards
+
+==== Coverage Requirements
+
+Testing standards are strictly enforced in continuous integration:
+
+* **Backend (Python):** Overall unit test coverage must meet an **80% minimum** threshold
+  (enforced via `--cov-fail-under=80`). In addition, the per-PR gate (`scripts/check_pr_coverage.sh`)
+  checks every newly committed or modified `src/docpipe/**/*.py` file individually against 80% line
+  coverage.
+* **Core operators:** The `transform()` methods of core operators and critical execution paths
+  require **90%+ line coverage**.
+* **Frontend (TypeScript / React):** Global threshold of 80% lines/statements/functions and 75%
+  branches in `vite.config.ts`, with a 60% per-file PR gate (`scripts/check_pr_coverage_frontend.sh`).
+
+==== Test Organization and Naming
+
+Tests mirror the `src/docpipe/` directory structure under `tests/`:
+
+* `tests/unit/` — Auto-marked with `@pytest.mark.unit`. Tests must mock all external services,
+  HTTP endpoints, databases, Ollama, and OpenSearch. Unit tests must run fast and offline.
+* `tests/integration/` — Auto-marked with `@pytest.mark.integration`. External service connections
+  are permitted; tests must skip gracefully when services are unreachable.
+* An `e2e/` test directory does not exist and must not be created.
+
+**Test naming convention:** Use the format `test_<subject>_<condition>_<expected_result>`:
+
+[source,python]
+----
+def test_chunker_skips_empty_documents() -> None: ...
+def test_flow_validator_raises_when_dag_missing() -> None: ...
+def test_embeddings_operator_returns_vectors_for_valid_table() -> None: ...
+----
+
+==== Operator Test Requirements
+
+Unit tests for every operator must cover:
+
+1. **Happy path:** Valid input table producing expected output columns and Arrow schema.
+2. **Empty table:** `pa.Table` with 0 rows must return an empty table without raising an exception.
+3. **Invalid configuration:** Missing or invalid required config keys must raise a clear validation error.
+4. **Missing input column:** Missing `doc_column` must record a skip or raise as specified.
+5. **Error handling:** Simulated downstream failure must record appropriate error metadata.
+
+==== Mocking and Fixtures
+
+* **Shared fixtures:** Always reuse shared fixtures from `tests/conftest.py` (`sample_pyarrow_table`,
+  `empty_pyarrow_table`, `mock_ollama_client`, `basic_operator_config`, `temp_duckdb_path`,
+  `temp_dir`, `clear_singleton_caches`).
+* **Mocking:** Use `Mock()`, `MagicMock()`, `AsyncMock()`, or `mocker.patch.object(obj, "method")`.
+  Never use string-path patching like `+patch("docpipe.some.module.Class")+`.
+* **FastAPI overrides:** Clean up `app.dependency_overrides` using a fixture generator with `yield`
+  followed by `app.dependency_overrides.clear()`.
+* **Parametrization:** Always use `@pytest.mark.parametrize` for table-driven test cases instead
+  of `for` loops inside test functions.
+* **Async test markers:** Use `@pytest.mark.asyncio` for adapter and provider tests, and
+  `@pytest.mark.anyio` for middleware dispatch tests.
+
+==== Running Tests
+
 [source,bash]
 ----
+# Run all unit tests
+pytest tests/unit/ -v
+
+# Run specific operator tests
+pytest tests/unit/core/operators/ -v
+
+# Run tests with coverage report
 pytest tests/unit/ --cov=src/docpipe --cov-report=term-missing
+
+# Run integration tests (skipping slow tests)
+pytest tests/integration/ -v -m "not slow"
 ----
 
-* Run pre-commit hooks before pushing:
-+
-[source,bash]
-----
-pre-commit run --all-files
-----
+Full testing specification: `docs/guides/TESTING_STANDARDS.md`.
 
 === PR Workflow
 
-==== Before Opening a PR
-
-[source,bash]
-----
-# 1. Create a feature branch
-git checkout -b feat/my-new-operator
-
-# 2. Make changes
-
-# 3. Run tests
-pytest tests/unit/ -v
-
-# 4. Run linting and formatting
-pre-commit run --all-files
-
-# 5. Update CHANGELOG.md under ## [Unreleased]
-----
-
 ==== Branch Naming
+
+Use conventional branch prefixes:
 
 [cols="1,2",options="header"]
 |===
 |Prefix |Use for
 
 |`feat/`
-|New features and operators.
+|New features, capabilities, or operators.
 
 |`fix/`
-|Bug fixes.
+|Bug and security fixes.
 
 |`docs/`
-|Documentation changes only.
+|Documentation updates only.
 
 |`chore/`
-|Non-functional changes (deps, CI, tooling).
+|Tooling, dependencies, and CI changes.
 
 |`refactor/`
-|Code refactoring without behaviour change.
+|Code refactoring without behavioral changes.
 |===
 
 ==== Commit Message Format
@@ -327,45 +444,163 @@ Closes #123
 
 Format: `<type>(<scope>): <short description>`
 
-Types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`
+Valid types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`.
 
-==== PR Checklist
+==== Signed and Verified Commits
 
-Before requesting review, ensure:
+Every commit submitted to `docling-pipelines` must meet two distinct cryptographic and provenance
+requirements:
 
-* [ ] All new public functions have docstrings.
-* [ ] New operators are registered in `DOCPIPE_OPERATORS` frozenset.
-* [ ] Operator readme written in `docs/operators/<category>/`.
-* [ ] Unit tests added for `transform()` with `>=90%` coverage.
-* [ ] `CHANGELOG.md` updated.
-* [ ] `pre-commit run --all-files` passes with no errors.
-* [ ] `pytest tests/unit/` passes with no failures.
-* [ ] No hardcoded credentials or API keys.
+1. **Developer Certificate of Origin (DCO) sign-off:**
+   Every commit must include a `Signed-off-by` trailer confirming you have the right to submit the
+   code under the project license.
++
+[source,bash]
+----
+# Sign off individual commits
+git commit -s -m "feat(operators): add custom filter"
 
-==== Running Tests
+# Or configure git to sign off automatically
+git config --global format.signoff true
+----
+
+2. **GPG commit signature verification:**
+   Every commit merged into `main` must be GPG-signed and show the **Verified** badge on GitHub.
++
+[source,bash]
+----
+# Configure git with your GPG key
+git config --global user.signingkey YOUR_KEY_ID
+git config --global commit.gpgsign true
+----
+
+To fix unverified or unsigned commits on your branch prior to review:
 
 [source,bash]
 ----
-# All unit tests
+# Single commit: amend sign-off and signature simultaneously
+git commit --amend --no-edit -s -S
+
+# Multiple commits: interactive rebase
+git rebase -i HEAD~N
+# Mark each commit as 'edit', then run:
+git commit --amend --no-edit -s -S
+git rebase --continue
+----
+
+==== Pre-Commit Checks
+
+Pre-commit hooks format and lint code before changes are pushed.
+
+[WARNING]
+====
+Do not run pre-commit with `--all-files`. Running `--all-files` executes hooks across unmodified
+areas of the repository and can introduce noisy unrelated diffs.
+====
+
+Stage and commit your changes, then validate against the base branch:
+
+[source,bash]
+----
+# Run pre-commit on committed branch changes against origin/main
+pre-commit run --from-ref origin/main --to-ref HEAD
+----
+
+If hooks modify any files, stage the updates, amend your commit (`git commit --amend -s -S`),
+and rerun the pre-commit command until all checks pass cleanly.
+
+==== Step-by-Step PR Procedure
+
+[source,bash]
+----
+# 1. Create a feature branch from latest main
+git checkout main
+git pull origin main
+git checkout -b feat/my-feature
+
+# 2. Implement changes, write tests and documentation
+
+# 3. Run unit tests locally
 pytest tests/unit/ -v
 
-# Specific operator tests
-pytest tests/unit/core/operators/ -v
+# 4. Stage and commit changes with DCO sign-off and GPG signature
+git add .
+git commit -s -m "feat(chunker): add token window overlap option"
 
-# With coverage
-pytest --cov=src/docpipe --cov-report=html
+# 5. Run pre-commit checks on your branch commits
+pre-commit run --from-ref origin/main --to-ref HEAD
 
-# Integration tests (requires services)
-pytest tests/integration/ -v
+# 6. Push your branch and open a pull request on GitHub
+git push -u origin feat/my-feature
 ----
+
+When you open a PR, automated CI checks, DCO verification, and commit signature checks run
+automatically. An advisory AI triage bot may post an initial review and assign labels; all changes
+are reviewed and approved by project maintainers before merging.
+
+==== PR Checklist
+
+Before requesting review on a pull request, confirm:
+
+* [ ] All commits carry a `Signed-off-by` trailer (`-s`).
+* [ ] All commits are GPG-signed (`-S`) and show the Verified status.
+* [ ] `pre-commit run --from-ref origin/main --to-ref HEAD` passes with zero errors.
+* [ ] Unit test suite passes with `>=80%` overall coverage (`>=90%` on operator `transform()`).
+* [ ] All new public methods and functions use keyword-only arguments for two or more parameters.
+* [ ] Methods without instance state use `@staticmethod` (especially `get_metadata()`).
+* [ ] Logger uses `get_logger()` with `%s` formatting (no f-strings, no emoji).
+* [ ] New operators are registered in `DOCPIPE_OPERATORS` and have a `<operator_name>_readme.md`.
+* [ ] No hardcoded credentials, tokens, or API keys are committed.
+
+=== Release and Deprecation Policy
+
+==== Versioning and Release Cadence
+
+`docling-pipelines` follows Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`):
+
+* **MAJOR:** Incompatible API changes that alter flow schemas, operator interfaces, or contracts.
+* **MINOR:** Backward-compatible new capabilities, operators, or optional parameters.
+* **PATCH:** Backward-compatible bug fixes, performance improvements, and documentation corrections.
+
+The authoritative version is derived automatically from the Git tag via `hatch-vcs`. The
+`pyproject.toml` file uses dynamic versioning; never edit version numbers in `pyproject.toml`
+manually. Tags use immutable `vX.Y.Z` format.
+
+* **Cadence:** PATCH releases occur as needed for fixes; MINOR releases occur approximately monthly;
+  MAJOR releases are scheduled when breaking changes are unavoidable and announced at least four
+  weeks in advance.
+
+Full release workflow and publishing steps: `RELEASE_PROCESS.md`.
+
+==== Deprecation Lifecycle
+
+When public APIs, operators, configuration parameters, or CLI flags are slated for retirement,
+they follow a structured four-phase lifecycle:
+
+`Introduced` -> `Deprecated` -> `Removal warning` -> `Removed`
+
+* **Deprecation window:** Deprecated features remain fully functional for a minimum of **two
+  MINOR releases** (or one MAJOR release cycle, whichever is longer) before being removed in the
+  subsequent MAJOR release.
+* **Runtime warnings:** Deprecated Python methods and operator parameters emit a `DeprecationWarning`
+  at runtime indicating the replacement and target removal version.
+* **Configuration parameters:** Deprecated flow JSON keys are automatically mapped to their
+  replacements and log a deprecation warning during the deprecation window.
+* **Emergency removals:** Features may be removed before the deprecation window concludes only to
+  resolve critical security vulnerabilities (CVEs) or licensing issues.
+* **Experimental features:** Capabilities tagged `[EXPERIMENTAL]` are excluded from the deprecation
+  policy and may change or be removed in any release.
+
+Full deprecation policy: `docs/guides/DEPRECATION_POLICY.md`.
 
 === Getting Help
 
-* **GitHub Issues** — report bugs or request features at
-  https://github.com/IBM/docling-pipelines/issues.
-* **GitHub Discussions** — ask questions, share use cases, discuss design.
-* **Documentation** — the `docs/` directory contains detailed guides, reference docs, and
-  operator READMEs. Start with `docs/guides/FLOW_CONFIGURATION_GUIDE.md` for flow authoring
-  and `docs/reference/OPERATORS.md` for the full operator parameter reference.
-* **Sample Flows** — the `sample_flows/` directory contains annotated, working pipeline
-  definitions covering all major use cases.
+* **GitHub Issues:** Report bugs and submit feature requests at
+  https://github.com/docling-project/docling-pipelines/issues.
+* **GitHub Discussions:** Ask questions, share architectures, and discuss design ideas at
+  https://github.com/docling-project/docling-pipelines/discussions.
+* **Pull Requests:** Submit code, test, and documentation contributions at
+  https://github.com/docling-project/docling-pipelines/pulls.
+* **Security Reports:** Report potential vulnerabilities privately following `SECURITY.md`.
+* **Sample Flows:** Working pipeline definitions covering all major patterns are located in the
+  `sample_flows/` directory.
