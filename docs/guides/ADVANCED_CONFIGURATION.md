@@ -45,7 +45,7 @@ This allows users to configure:
 
 - the job framework type via `job_management.framework.type`
 - the job stats storage backend and its settings via `job_management.storage`
-- the flow repository via the `FLOW_REPOSITORY_BASE_DIR` environment variable
+- the flow repository via `assets_management.flow_repository` (`FLOW_REPOSITORY_BASE_DIR` is not read)
 
 Environment variables that still apply on the submitter:
 
@@ -86,7 +86,7 @@ Important requirements:
 - the job stats base directory must be writable
 - for distributed Prefect workers, the configured path must resolve to the same shared filesystem location for the submitter and workers
 - local-only paths on the submitter machine are not sufficient for distributed workers
-- when JSON storage is selected from config, worker propagation resolves `base_dir` to an absolute path before injecting it into the worker environment
+- workers read `base_dir` from the same config file (`DOCPIPE_CONFIG_PATH`); a relative `base_dir` resolves against each worker's working directory, so use an absolute path for distributed workers
 
 ### DuckDB Guidance
 
@@ -504,13 +504,15 @@ Connection settings are read from the config file only. To avoid repeating them 
 
 `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER`, `DOCPIPE_POSTGRES_PASSWORD`, `DOCPIPE_POSTGRES_SCHEMA`, `DOCPIPE_INCREMENTAL_POSTGRES_SCHEMA`, `DOCUMENTSET_REPOSITORY_TYPE` and `DOCUMENTLIBRARY_REPOSITORY_TYPE` are no longer read, and they are no longer forwarded to workers. Move their values into the `config` block of the matching storage section (`job_management`, `incremental_metadata`, `global_storage`, asset repositories). Workers read the same file through `DOCPIPE_CONFIG_PATH`. Empty values count as not set.
 
+The same applies to the asset repositories' type and directory: `FLOW_REPOSITORY_TYPE`, `FLOW_REPOSITORY_BASE_DIR` and the matching `DOCUMENTSET_*` / `DOCUMENTLIBRARY_*` variables are no longer read. Set `assets_management.<asset>_repository.type` and `.config.base_dir` in the config file. A deployment that set only `FLOW_REPOSITORY_BASE_DIR` (for example the plain Docker Compose files) now stores flows in the `base_dir` of its config file, or in `~/Documents/pipeline/assets` when none is set, so existing flows appear to be missing until you set `base_dir` to the old directory. `PROJECT_REPOSITORY_BASE_DIR` is a separate setting and is still read.
+
 Job stats tables are always created in the `docpipe_oss` schema.
 
 ### Job stats directory layout
 
 `JsonJobStatsStore` now appends `job_stats` to an explicit `base_dir` unless the path already ends in `job_stats`. Run directories are always `<base_dir>/job_stats/<job_run_id>/`. Existing run directories located directly at `<base_dir>/<job_run_id>/` (for example under `./data/job_stats_store_data/` in previous versions) are no longer listed or read by the store. Setting `base_dir: <base_dir>/job_stats` does not keep existing runs readable without moving files.
 
-The shipped `docling-pipelines-config.yaml` and the Docker and Kubernetes examples now set `base_dir` to `.../job_stats_store_data`, so the store appends `job_stats` and new installs need no move. Existing installs that kept runs directly under `job_stats_store_data/` still need the migration below.
+The shipped `docling-pipelines-config.yaml` now sets `base_dir: ./data`, and the all-in-one Docker config sets `base_dir` to `.../data/job_stats_store_data/job_stats`. In both, runs are written under a `job_stats` directory, so new installs need no move. Existing installs that kept runs directly under their old `base_dir` (for example `./data/job_stats_store_data/`) still need the migration below.
 
 The migration below is required for every configured `base_dir`. `DOCPIPE_JOB_STATS_BASE_DIR` is no longer read; set `base_dir` in the config file.
 

@@ -11,7 +11,7 @@ services:
     environment:
       BFF_URL: http://bff:3001
       DOCPIPE_DATA_PATH: /data
-      FLOW_REPOSITORY_BASE_DIR: /data/flows
+      DOCPIPE_CONFIG_PATH: /opt/app-root/src/config/docling-pipelines-config.yaml
       PROJECT_REPOSITORY_BASE_DIR: /data/projects
       HF_HOME: /data/models/huggingface
       OLLAMA_HOST: http://ollama:11434
@@ -26,6 +26,7 @@ services:
       DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ${DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH:-}
     volumes:
       - docpipe-data:/data
+      - ./docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
       - ../tests/fixtures/invoices:/documents:ro
       - ../sample_documents:/opt/app-root/src/sample_documents:ro
     depends_on:

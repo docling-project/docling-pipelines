@@ -169,7 +169,7 @@ class JobManagementFactory:
         Supports:
         - IN_MEMORY: Fast in-memory storage (testing/development)
         - FILESYSTEM: Persistent filesystem storage (restart recovery)
-        - POSTGRESQL: PostgreSQL database storage (production)
+        - POSTGRES: PostgreSQL database storage (production)
         - DUCKDB: DuckDB embedded database storage (production, no server required)
 
         Returns:

@@ -99,7 +99,8 @@ class IncrementalMetadataFactory:
             config:  Configuration dict forwarded to the store constructor.
         """
         self._storage_type = storage_type
-        self._config: dict[str, Any] = config or {}
+        # Copy: the config loader caches the parsed file, so mutating the caller's dict would leak into it.
+        self._config: dict[str, Any] = dict(config) if config else {}
         self._store: IncrementalMetadataStore | None = None
         self._service: IncrementalUpdateService | None = None
 
@@ -123,7 +124,7 @@ class IncrementalMetadataFactory:
                         else configured_base_dir_path.resolve()
                     )
                     resolved_base_dir.mkdir(parents=True, exist_ok=True)
-                    self._config["base_dir"] = resolved_base_dir
+                    self._config["base_dir"] = str(resolved_base_dir)
 
             self._store = store_class(config=self._config)  # type: ignore[call-arg]
             logger.info("Created IncrementalMetadataStore: backend=%s", normalized_type)
@@ -144,6 +145,8 @@ class IncrementalMetadataFactory:
     @classmethod
     def create_default_factory(cls) -> IncrementalMetadataFactory:
         storage_type, storage_config = DocpipeConfigLoader.get_storage(key=DocpipeConfigKeys.INCREMENTAL_METADATA)
+        if isinstance(storage_type, str):
+            storage_type = storage_type.lower()
 
         if storage_type not in IncrementalMetadataFactory._stores:
             available = ", ".join(IncrementalMetadataFactory._stores.keys()) or "none"
@@ -164,7 +167,7 @@ def register_incremental_update_store(
 
     The decorated class must define a ``STORE_BACKEND`` class attribute whose
     value is the string used in YAML config to select this store
-    (e.g. ``"filesystem"``, ``"postgresql"``).
+    (e.g. ``"filesystem"``, ``"postgres"``).
 
     Usage::
 

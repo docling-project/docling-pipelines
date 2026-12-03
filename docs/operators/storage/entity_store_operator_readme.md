@@ -27,7 +27,7 @@ The operator returns the input table unchanged.
 - Upsert by a row `id` built from the document id, so re-runs are idempotent
 - Automatic schema evolution when documents bring new fields
 - Per-document error handling: a document or table that cannot be stored fails only the affected documents
-- No credentials in the flow: the PostgreSQL connection comes from the `DOCPIPE_POSTGRES_*` environment variables
+- No credentials in the flow: the PostgreSQL connection comes from `global_storage.config` in `docling-pipelines-config.yaml`
 
 ---
 

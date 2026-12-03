@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Tests for PostgreSQL Alembic migrations.
 
@@ -156,6 +159,22 @@ class TestMigrationSetup:
         assert 'drop_index("ix_docpipe_node_stats_node_job_batch"' in downgrade_content, (
             "Downgrade missing drop for ix_docpipe_node_stats_node_job_batch"
         )
+
+    def test_migrations_use_the_fixed_job_stats_schema(self, *, migrations_dir, monkeypatch):
+        """DOCPIPE_POSTGRES_SCHEMA is not read: every migration targets docpipe_oss."""
+        import importlib.util
+
+        monkeypatch.setenv("DOCPIPE_POSTGRES_SCHEMA", "other_schema")
+        version_files = sorted((migrations_dir / "versions").glob("2*.py"))
+        assert version_files
+
+        for version_file in version_files:
+            spec = importlib.util.spec_from_file_location(f"_migration_{version_file.stem}", version_file)
+            assert spec is not None
+            assert spec.loader is not None
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            assert module.schema_name == "docpipe_oss", version_file.name
 
     def test_migration_revision_format(self, *, migrations_dir):
         """Test that migration revision follows expected format."""

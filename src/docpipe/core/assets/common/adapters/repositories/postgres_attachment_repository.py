@@ -67,7 +67,7 @@ class PostgresAttachmentRepository(AttachmentRepository):
         """Instantiate with an engine wired from config.
 
         Args:
-            config: Repository config; connection settings under ``postgres``
+            config: Repository config; connection settings as flat keys at its root,
                 with built-in defaults for missing values. Other keys
                 (e.g. ``database_path``) are ignored.
 

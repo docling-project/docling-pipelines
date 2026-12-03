@@ -79,7 +79,6 @@ Key variables configured in `.env` / `docker-compose.yml`:
 - `DOCPIPE_PORT` - Docling Pipelines API port (default: 8080)
 - `BFF_URL` - Internal Backend-For-Frontend URL (`http://bff:3001`)
 - `DOCPIPE_CONFIG_PATH` - Path to configuration file (`/opt/app-root/src/config/docling-pipelines-config.yaml`)
-- `FLOW_REPOSITORY_BASE_DIR` - Directory for flow definitions (`/opt/app-root/src/data/flows`)
 - `PROJECT_REPOSITORY_BASE_DIR` - Directory for project definitions (`/opt/app-root/src/data/projects`)
 
 ### Ollama Models

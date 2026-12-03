@@ -577,6 +577,12 @@ class TestPostgresConnectionSettings:
         assert "localhost" in url
         assert "flat-db" in url
 
+    @pytest.mark.parametrize("storage_type", ["POSTGRES", "Postgres"])
+    def test_storage_factory_matches_postgres_case_insensitively(self, engine, storage_type):
+        storage = StorageFactory.create_table_storage(storage_type=storage_type, schema="entities")
+
+        assert isinstance(storage, PostgresTableStorage)
+
     def test_storage_factory_rejects_postgresql_type(self, engine):
         with pytest.raises(ValueError, match="Unsupported table storage type"):
             StorageFactory.create_table_storage(

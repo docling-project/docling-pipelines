@@ -24,7 +24,6 @@ from docpipe.utils.infrastructure.logging import get_logger
 logger = get_logger()
 
 # Environment variable that overrides the project repository base_dir.
-# Mirrors the pattern used for FLOW_REPOSITORY_BASE_DIR in RepositoryFactory.
 ENV_PROJECT_REPOSITORY_BASE_DIR = "PROJECT_REPOSITORY_BASE_DIR"
 
 

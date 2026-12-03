@@ -66,7 +66,7 @@ class PostgresAssetRepository[T: Asset](AssetRepository[T]):
     Usage:
         repo = PostgresAssetRepository.from_config(
             asset_type=DocumentSet,
-            config={"postgres": {"host": "db", "password": "..."}},
+            config={"host": "db", "password": "..."},
         )
         saved = repo.save(asset=DocumentSet(name="my_set"))
     """
@@ -519,7 +519,7 @@ class PostgresAssetRepository[T: Asset](AssetRepository[T]):
 
         Args:
             asset_type: The asset model class (DocumentSet, DocumentLibrary, etc.)
-            config: Repository config. Connection settings live under ``postgres``
+            config: Repository config. Connection settings are flat keys at its root
                 (host, port, database, user, password, pool_size, max_overflow,
                 pool_timeout, schema); missing values use the
                 built-in defaults (the password has none). Keys meant for other

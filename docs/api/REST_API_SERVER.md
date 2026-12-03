@@ -196,7 +196,6 @@ See [ACL Document Retrieval](ACL_DOCUMENT_RETRIEVAL.md) for full details on ACL 
 > **Token validity:** Roles are embedded in the 30-minute JWT (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES`) without server-side revocation. Role changes and copied tokens remain effective until the token expires.
 | `DOCPIPE_AUTH_BOOTSTRAP_USERNAME` / `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` | — | Break-glass `admin` login; set both or neither |
 | `PROJECT_REPOSITORY_BASE_DIR` | — | Override project storage directory (takes precedence over `docling-pipelines-config.yaml`) |
-| `DOCPIPE_POSTGRES_*` | — | PostgreSQL backend for job stats (see [Environment Variables](../../USER_GUIDE_PIPELINE_SETUP.md)) |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama host used by `GET /providers/ollama/models` |
 | `WATSONX_API_BASE_URL` | — | WatsonX base URL used by `GET /providers/watsonx/models` (required — no default) |
 

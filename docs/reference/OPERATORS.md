@@ -1423,7 +1423,7 @@ unsupported. Context-free standalone instances retain an in-memory registry acro
 
 Configuration precedence is `ededup.storage` over `global_storage` over filesystem defaults; nested ededup config values
 override shared values. `incremental_metadata` settings and `DOCPIPE_INCREMENTAL_BASE_DIR` are not consulted. Invalid
-ededup backend settings fail explicitly. PostgreSQL uses common `DOCPIPE_POSTGRES_*` connection settings and creates
+ededup backend settings fail explicitly. PostgreSQL uses the flat connection settings of the resolved `config` block (see [Global Config](GLOBAL_CONFIG.md)) and creates
 only `hashes`, defaulting to the `ededup_registry` schema when no schema is configured. Filesystem uses
 `<base_dir>/ededup_registry/hashes_<scope_hash>.parquet` and matching `.lock` files, where `base_dir` is
 `ededup.storage.config.base_dir` or the common data root. The scope hash is SHA-256 of the JSON-encoded
@@ -2668,7 +2668,7 @@ For new backends, implement the `DocumentSetStorage` port and register it with `
 | `table_prefix`    | string |       No | `entity_`              | Prefix of every entity table name                                        |
 | `entities_column` | string |       No | `transformed_entities` | Column that holds the curated entities                                   |
 
-The `postgres` backend connects with the `DOCPIPE_POSTGRES_*` environment variables; connection settings in the operator configuration are rejected. See [Entity Store README](../operators/storage/entity_store_operator_readme.md).
+The `postgres` backend connects with the settings under `global_storage.config` in `docling-pipelines-config.yaml`; connection settings in the operator configuration are rejected. See [Entity Store README](../operators/storage/entity_store_operator_readme.md).
 
 ---
 

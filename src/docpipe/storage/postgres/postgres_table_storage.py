@@ -7,7 +7,8 @@
 any component that stores PyArrow tables can use it through
 ``StorageFactory.create_table_storage(storage_type="postgres", ...)``.
 
-Connection configuration (same keys as the other PostgreSQL components):
+Connection configuration (the ``postgres`` argument takes the same flat keys as the other
+PostgreSQL components):
     postgres:
       host: localhost
       port: 5432

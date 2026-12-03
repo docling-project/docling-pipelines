@@ -71,12 +71,11 @@ class AssetRepositoryFactory:
           documentset_repository:
             type: postgres
             config:
-              postgres:
-                host: localhost
-                database: docpipe
+              host: localhost
+              database: docpipe
+              password: secret
 
-    Environment Variables:
-        FLOW_REPOSITORY_BASE_DIR: Directory for local flow storage
+    No environment variable overrides the repository type or ``base_dir``.
     """
 
     @classmethod

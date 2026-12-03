@@ -300,14 +300,14 @@ global_storage:
    config:
       base_dir: "./data"
       lock_timeout: 30.0
-      # PostgreSQL configuration (only needed if type is "postgres")
-      postgres:
-         host: "localhost"
-         port: 5432
-         database: "docpipe"
-         user: "docpipe_user"
-         password: "${POSTGRES_PASSWORD}" # pragma: allowlist secret
-         schema: "incremental_metadata"
+      # PostgreSQL connection settings (flat keys; only needed if type is "postgres").
+      # Values are read literally: environment variables are not expanded.
+      host: "localhost"
+      port: 5432
+      database: "docpipe"
+      user: "docpipe_user"
+      password: "<password>" # pragma: allowlist secret
+      schema: "incremental_metadata"
 
 incremental_metadata: {} # inherit from global_storage
 ```
@@ -605,7 +605,6 @@ Required when using work pool strategies (`work-pool-*`).
     "PREFECT_MODE": "cloud",
     "PREFECT_URL": "https://api.prefect.cloud",
     "PYTHONPATH": "/app/src",
-    "FLOW_REPOSITORY_BASE_DIR": "/app/flows",
     "DOCPIPE_DATA_PATH": "/data/docpipe"
   }
 }
@@ -850,14 +849,13 @@ incremental_metadata:
       config:
          base_dir: "./incremental_data"
          lock_timeout: 60.0
-#  PostgreSQL configuration (only needed if type is "postgres")
-#        postgres:
-#        host: "localhost"
-#        port: 5432
-#        database: "docpipe"
-#        user: "docpipe_user"
-#        password: "${POSTGRES_PASSWORD}" # pragma: allowlist secret
-#        schema: "incremental_metadata"
+#  PostgreSQL connection settings (flat keys; only needed if type is "postgres")
+#         host: "localhost"
+#         port: 5432
+#         database: "docpipe"
+#         user: "docpipe_user"
+#         password: "<password>" # pragma: allowlist secret
+#         schema: "incremental_metadata"
 ```
 
 ### Execution
