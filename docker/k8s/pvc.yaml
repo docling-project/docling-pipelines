@@ -5,7 +5,7 @@
 # This directory holds:
 #   - data/duckdb/job_stats.duckdb      — job run history and node stats
 #   - data/duckdb/document_sets.duckdb  — document sets and document libraries
-#   - data/job_stats_store_data/job_stats/ — filesystem-mode job stats store
+#   - data/job_stats/                   — filesystem-mode job stats store
 #
 # Without this PVC, DuckDB files and job history are lost on every pod restart.
 #

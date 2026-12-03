@@ -7,4 +7,4 @@ assets_management:
   flow_repository:
     type: local
     config:
-      base_dir: /data/flows
+      base_dir: /data

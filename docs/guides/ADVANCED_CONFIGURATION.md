@@ -38,7 +38,7 @@ job_management:
   storage:
     type: filesystem
     config:
-      base_dir: ./data/job_stats_store_data
+      base_dir: ./data
 ```
 
 This allows users to configure:
@@ -72,7 +72,7 @@ job_management:
   storage:
     type: filesystem
     config:
-      base_dir: ./data/job_stats_store_data
+      base_dir: ./data
 ```
 
 Alternatively, set `global_storage.type`; job management uses it when it has no `job_management.storage` block. A type configured in either place always takes precedence over the in-memory default.
@@ -512,7 +512,7 @@ Job stats tables are always created in the `docpipe_oss` schema.
 
 `JsonJobStatsStore` now appends `job_stats` to an explicit `base_dir` unless the path already ends in `job_stats`. Run directories are always `<base_dir>/job_stats/<job_run_id>/`. Existing run directories located directly at `<base_dir>/<job_run_id>/` (for example under `./data/job_stats_store_data/` in previous versions) are no longer listed or read by the store. Setting `base_dir: <base_dir>/job_stats` does not keep existing runs readable without moving files.
 
-The shipped `docling-pipelines-config.yaml` now sets `base_dir: ./data`, and the all-in-one Docker config sets `base_dir` to `.../data/job_stats_store_data/job_stats`. In both, runs are written under a `job_stats` directory, so new installs need no move. Existing installs that kept runs directly under their old `base_dir` (for example `./data/job_stats_store_data/`) still need the migration below.
+The shipped `docling-pipelines-config.yaml` and all-in-one Docker config now set `base_dir: ./data` (or `/opt/app-root/src/data` in the container). In both, runs are written under a `job_stats` directory, so new installs need no move. Existing installs that kept runs directly under their old `base_dir` (for example `./data/job_stats_store_data/`) still need the migration below.
 
 The migration below is required for every configured `base_dir`. `DOCPIPE_JOB_STATS_BASE_DIR` is no longer read; set `base_dir` in the config file.
 

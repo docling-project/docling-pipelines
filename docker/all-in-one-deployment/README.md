@@ -60,7 +60,7 @@ This configuration routes all backend services and asset repositories to writabl
 - **Flows Repository (`assets_management.flow_repository`)**: Local filesystem at `/opt/app-root/src/data/flows`
 - **Projects Repository (`projects_management.project_repository`)**: Local filesystem at `/opt/app-root/src/data/projects`
 - **Document Sets & Libraries (`documentset_repository`, `documentlibrary_repository`)**: DuckDB at `/opt/app-root/src/data/duckdb/document_sets.duckdb`
-- **Job Management Storage (`job_management.storage`)**: Filesystem at `/opt/app-root/src/data/job_stats_store_data/job_stats`
+- **Job Management Storage (`job_management.storage`)**: Filesystem at `/opt/app-root/src/data/job_stats`
 - **Snapshots & Metadata (`flow_definition_snapshot`, `incremental_metadata`)**: Filesystem at `/opt/app-root/src/data`
 
 ### Environment Variables
@@ -119,7 +119,7 @@ Local directories mounted from the host (owned by UID 1000):
   - `./data/flows` - Persisted flow definitions (previously written to ephemeral `~/Documents/pipeline/assets`)
   - `./data/projects` - Persisted project definitions (previously written to ephemeral `~/Documents/pipeline/projects`)
   - `./data/duckdb` - Embedded DuckDB databases for document sets and document libraries
-  - `./data/job_stats_store_data/job_stats` - Job execution statistics and history
+  - `./data/job_stats` - Job execution statistics and history
 - `./logs` - Application logs
 
 > **Note on Behavior Change:** Flows and projects now persist in `./data/flows` and `./data/projects` on the host bind mount. In earlier configurations, these defaulted to `~/Documents/pipeline/...` in the container's unmounted home directory and were lost when containers were recreated. Data previously saved inside the unmounted container home directory is not carried over automatically.
