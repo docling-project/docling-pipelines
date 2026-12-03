@@ -9,7 +9,8 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { useDispatch } from 'react-redux';
+import { Provider, useDispatch, useStore } from 'react-redux';
+import { useIntl } from 'react-intl';
 import { useAppSelector } from '@/hooks';
 import type { PipelineFlowDef, CanvasController, CanvasConfig } from '@elyra/canvas';
 import { applyAllLinkDecorations } from '@/utils/linkDecorations';
@@ -40,14 +41,12 @@ import {
 import {
   CANVAS_ACTIONS,
   JOB_ASSET_REF_TYPE,
-  LABEL_BACK,
-  LABEL_NODE_SUMMARY,
-  LABEL_READ_ONLY_MODE,
   NODE_DECORATION_POS,
   WARNING_NODE_STATUSES,
 } from '@/constants/canvasActions';
 import type { AppDispatch } from '@/store';
 import type { JobStats } from '@/types';
+import { messages } from './ReadOnlyCanvas.messages';
 import styles from './ReadOnlyCanvas.module.scss';
 
 interface ReadOnlyCanvasProps {
@@ -69,7 +68,9 @@ export function ReadOnlyCanvas({
   onRunAgain,
   onStop,
 }: ReadOnlyCanvasProps): React.JSX.Element {
+  const intl = useIntl();
   const dispatch = useDispatch<AppDispatch>();
+  const store = useStore();
   const executionLogs = useAppSelector(selectExecutionLogs);
   const isRunning = useAppSelector(selectIsRunning);
   const logsMatchCurrentRun = executionLogs?.job_stats?.job_run_id === jobRunId;
@@ -86,6 +87,7 @@ export function ReadOnlyCanvas({
     end_time: 0,
     duration: 0,
     heartbeat_timestamp: null,
+    progress_timestamp: 0,
     total_docs: 0,
     processed_docs: 0,
     completed_docs: null,
@@ -293,7 +295,7 @@ export function ReadOnlyCanvas({
       return [
         {
           action: CANVAS_ACTIONS.TOGGLE_RIGHT_PANEL,
-          label: LABEL_NODE_SUMMARY,
+          label: intl.formatMessage(messages.nodeSummary),
           enable: true,
           toolbarItem: true,
           icon: <OpenPanelFilledRight size={32} />,
@@ -301,7 +303,7 @@ export function ReadOnlyCanvas({
       ];
     }
     return [];
-  }, []);
+  }, [intl]);
 
   const handleEditAction = useCallback((data: { editType?: string; [key: string]: unknown }) => {
     if (data.editType === CANVAS_ACTIONS.TOGGLE_RIGHT_PANEL) {
@@ -367,7 +369,7 @@ export function ReadOnlyCanvas({
           <div className={styles.toolbarBackButtonParent}>
             <div className={styles.toolbarBackButtonChildDiv} onClick={onExit}>
               <ArrowLeft size={20} />
-              <span className={styles.toolbarBackButtonChildSpan}>{LABEL_BACK}</span>
+              <span className={styles.toolbarBackButtonChildSpan}>{intl.formatMessage(messages.back)}</span>
             </div>
           </div>
         ),
@@ -378,7 +380,7 @@ export function ReadOnlyCanvas({
           <div className={styles.toolbarReadonlyParent}>
             <div className={styles.toolbarReadonlyChildDiv}>
               <EditOff />
-              <span className={styles.toolbarBackButtonChildSpan}>{LABEL_READ_ONLY_MODE}</span>
+              <span className={styles.toolbarBackButtonChildSpan}>{intl.formatMessage(messages.readOnlyMode)}</span>
             </div>
           </div>
         ),
@@ -388,22 +390,22 @@ export function ReadOnlyCanvas({
       { divider: true },
       {
         action: CANVAS_ACTIONS.ZOOM_IN,
-        label: 'Zoom In',
+        label: intl.formatMessage(messages.zoomIn),
         enable: true,
       },
       {
         action: CANVAS_ACTIONS.ZOOM_OUT,
-        label: 'Zoom Out',
+        label: intl.formatMessage(messages.zoomOut),
         enable: true,
       },
       {
         action: CANVAS_ACTIONS.ZOOM_TO_FIT,
-        label: 'Zoom to fit',
+        label: intl.formatMessage(messages.zoomToFit),
         enable: true,
       },
       {
         action: CANVAS_ACTIONS.TOGGLE_RIGHT_PANEL,
-        label: logsPanelVisible ? 'Close logs' : 'Open logs',
+        label: intl.formatMessage(logsPanelVisible ? messages.closeLogs : messages.openLogs),
         enable: true,
         iconEnabled: logsPanelVisible ? (
           <RightPanelCloseFilled size={32} />
@@ -414,7 +416,7 @@ export function ReadOnlyCanvas({
       { divider: true },
     ],
     overrideAutoEnableDisable: true,
-  }), [logsPanelVisible, onExit]);
+  }), [logsPanelVisible, onExit, intl]);
 
   return (
     <div className={styles.readOnlyCanvasContainer}>
@@ -430,16 +432,20 @@ export function ReadOnlyCanvas({
           onCanvasControllerReady={handleCanvasControllerReady}
           showTopPanel
           topPanelContent={
-            <RunStatusTopPanel
-              jobStats={displayJobStats}
-              isMinimized={isMinimized}
-              isRunning={isRunning}
-              isStopDisabled={isStopDisabled}
-              onToggleMinimize={() => { setIsMinimized((v) => !v); }}
-              onClose={onExit}
-              onStop={handleStop}
-              onRunAgain={handleRunAgain}
-            />
+            // Elyra wraps its children in its own react-redux Provider, which shares the same context key as the
+            // app store. Re-provide the app store so hooks such as useAuth() read `state.auth`, not Elyra's state.
+            <Provider store={store}>
+              <RunStatusTopPanel
+                jobStats={displayJobStats}
+                isMinimized={isMinimized}
+                isRunning={isRunning}
+                isStopDisabled={isStopDisabled}
+                onToggleMinimize={() => { setIsMinimized((v) => !v); }}
+                onClose={onExit}
+                onStop={handleStop}
+                onRunAgain={handleRunAgain}
+              />
+            </Provider>
           }
         />
       </div>

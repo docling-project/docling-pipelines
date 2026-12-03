@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -324,6 +334,7 @@
 <li><a href="#vectordboperator">VectorDBOperator</a></li>
 <li><a href="#storage-operators">Storage Operators</a></li>
 <li><a href="#documentsetoperator">DocumentSetOperator</a></li>
+<li><a href="#entitystoreoperator">EntityStoreOperator</a></li>
 <li><a href="#storageoutputoperator">StorageOutputOperator</a></li>
 </ul>
 </li>
@@ -459,6 +470,11 @@
 </tr>
 </tbody>
 </table></div>
+<h4>Secret references</h4>
+<p>An operator lists the config fields that accept a <code>vault://</code> reference in <code>get_metadata()</code>. A reference works only as the<br />
+whole value of a declared field, and only if its path matches <code>secrets.vault.allowed_paths</code>. Naming fields such as<br />
+<code>index_name</code> can never be declared. See the <a href="../guides/SECRETS_GUIDE.html">Secrets Guide</a> for the declared fields of each<br />
+operator and the validation codes.</p>
 <h4>Operator Ownership Attribute</h4>
 <p>All operators must declare an <code>owner</code> class variable to support priority-based resolution when multiple operators share the same <code>short_name</code>.</p>
 <pre><code class="language-python"># Built-in docpipe operators
@@ -756,7 +772,7 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td style="text-align: right;">No</td>
 <td><code>null</code></td>
 <td><code>docling_library</code></td>
-<td>GPU accelerator options for PDF and image processing. When present, the adapter builds one <code>DocumentConverter</code> and reuses it across all documents. <strong>Requires <code>max_workers: 1</code> and <code>use_processes: false</code>.</strong> Cannot be combined with <code>vlm_pipeline</code>.</td>
+<td>GPU accelerator options for PDF and image processing. When present, the GPU <code>DocumentConverter</code> is pooled process-wide and reused across documents and micro-batches. <strong>Requires <code>max_workers: 1</code> and <code>use_processes: false</code>.</strong> Cannot be combined with <code>vlm_pipeline</code>.</td>
 </tr>
 <tr>
 <td><code>text_extraction.provider_config.standard_pipeline.accelerator.device</code></td>
@@ -1405,7 +1421,7 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <li><strong>Docling Serve</strong> (for docling_serve text provider): Service at configured URL (default <code>http://localhost:5001</code>)</li>
 <li><strong>LiteLLM</strong> (for litellm entity provider): API keys for chosen provider (OpenAI, Anthropic, etc.)</li>
 <li><strong>WatsonX</strong> (for watsonx entity provider): Environment variables <code>WATSONX_API_KEY</code>, <code>WATSONX_CONTAINER_ID</code>, optional <code>WATSONX_API_BASE_URL</code>, <code>WATSONX_CONTAINER_KIND</code></li>
-<li><strong>ffmpeg</strong> (for audio/video processing): Required for M4A, AAC, OGG, FLAC audio formats and all video formats (MP4, AVI, MOV). Not required for WAV/MP3. Install: <code>brew install ffmpeg</code> (macOS) or <code>sudo apt install ffmpeg</code> (Linux)</li>
+<li><strong>ffmpeg</strong> (for audio/video processing): Required for M4A, AAC, OGG, FLAC audio formats and all video formats (MP4, AVI, MOV, MKV, WebM). Not required for WAV/MP3. Install: <code>brew install ffmpeg</code> (macOS) or <code>sudo apt install ffmpeg</code> (Linux)</li>
 </ul>
 <p><strong>Usage Notes</strong></p>
 <ul>
@@ -1421,17 +1437,17 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <li>Docling Serve provider supports OCR for scanned documents and multi-language processing</li>
 <li><strong>Text File Handling</strong>: <code>.txt</code> files are automatically processed locally using UTF-8/latin-1 decoding, bypassing Docling Serve even when <code>docling_serve</code> provider is configured</li>
 <li><strong>Extension Detection</strong>: Files without extensions are automatically detected using magic byte analysis (supports PDF, DOCX, XLSX, PPTX, images, HTML, and text formats)</li>
-<li>Audio/Video Support: Processes audio (WAV, MP3, M4A, AAC, OGG, FLAC) and video (MP4, AVI, MOV) files using ASR. Requires ffmpeg for M4A, AAC, OGG, FLAC, and all video formats</li>
+<li>Audio/Video Support: Processes audio (WAV, MP3, M4A, AAC, OGG, FLAC) and video (MP4, AVI, MOV, MKV, WebM) files using ASR. Requires ffmpeg for M4A, AAC, OGG, FLAC, and all video formats</li>
 <li><strong>Extension Validation</strong>: Files with unsupported extensions are automatically skipped and logged. Supported extensions vary by provider:</li>
-<li><code>docling_library</code>: PDF, DOCX, PPTX, XLSX, images, HTML, Markdown, AsciiDoc, TXT, and audio/video (with ASR)</li>
-<li><code>docling_serve</code>: Same as docling_library except NO audio/video support</li>
+<li><code>docling_library</code>: PDF, DOCX, PPTX, XLSX, images, CSV, EPUB, EML, MSG, LaTeX, AsciiDoc, WebVTT, HTML and Markdown variants, PPTM, XLSM, XLTX, XLTM, plus MP4, AVI, MOV, MKV, WebM, and audio when ASR is available; media conversion requires its dependencies</li>
+<li><code>docling_serve</code>: PDF, DOCX, PPTX, XLSX, MD, TXT, HTML and the original image formats; no added document formats or audio/video</li>
 <li><code>docling</code> entity extraction: PDF, DOCX, PPTX, HTML, images (excludes XLSX, TXT, MD, WEBP)</li>
 <li>See <a href="../operators/extract/extract_operator_readme.html">ExtractOperator</a> for complete documentation including detailed extension support</li>
 </ul>
 <hr />
 <h3 id="quality-operators">Quality Operators</h3>
 <h4>DocumentClassifierOperator</h4>
-<p><strong>Purpose:</strong> Classifies documents into predefined types using LLM-based classification with confidence scoring and reasoning. Uses simplified service-based architecture with shared LLM infrastructure supporting multiple providers (LiteLLM, Watsonx).</p>
+<p><strong>Purpose:</strong> Classifies documents into predefined types using LLM-based classification with confidence scoring and reasoning. Uses a port/adapter architecture (<code>ClassificationPort</code>) with shared LLM infrastructure supporting multiple providers (LiteLLM, Watsonx).</p>
 <p><strong>Category:</strong> Quality</p>
 <p><strong>Class:</strong> <code>core.operators.quality.classification.document_classifier.DocumentClassifierOperator</code></p>
 <div class="table-scroll"><table>
@@ -1514,6 +1530,13 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td>No</td>
 <td><code>2000</code></td>
 <td>Maximum content length to send to LLM</td>
+</tr>
+<tr>
+<td><code>strict_label_matching</code></td>
+<td>boolean</td>
+<td>No</td>
+<td><code>false</code></td>
+<td>Write the configured spelling of the matched document type and reject labels that match none (output <code>None</code>). When <code>false</code>, any label is accepted and normalised to lower-case with underscores</td>
 </tr>
 <tr>
 <td><code>max_workers</code></td>
@@ -1661,14 +1684,15 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 }
 </code></pre>
 <p><strong>Architecture</strong></p>
-<p>Uses simplified service-based architecture:</p>
+<p>Uses a hexagonal (ports and adapters) architecture:</p>
 <ul>
-<li><strong>Operator Layer</strong>: <code>DocumentClassifierOperator</code> handles PyArrow table processing and orchestration</li>
-<li><strong>Service Layer</strong>: <code>ClassificationService</code> contains business logic for document classification</li>
+<li><strong>Operator Layer</strong>: <code>DocumentClassifierOperator</code> handles PyArrow table processing and orchestration, and depends only on <code>ClassificationPort</code></li>
+<li><strong>Port</strong>: <code>ClassificationPort</code> defines <code>classify_document()</code>; <code>ClassificationAdapterFactory</code> resolves the <code>provider</code> to a concrete adapter</li>
+<li><strong>Adapter</strong>: <code>StandardLLMClassificationAdapter</code> performs prompt building, the LLM call and response parsing. It also extracts text with Docling when only binary content is available, and reports it back for reuse by the Extract operator</li>
 <li><strong>Domain Layer</strong>: Pure domain models (<code>ClassificationRequest</code>, <code>ClassificationResponse</code>) and prompt building</li>
 <li><strong>Infrastructure Layer</strong>: Leverages shared <code>LLMAdapterFactory</code> for multi-provider LLM support (LiteLLM, Watsonx)</li>
 </ul>
-<p>This simplified design removes the port/adapter overhead while maintaining clean separation of concerns and provider flexibility through the shared LLM infrastructure.</p>
+<p>See the <a href="../operators/quality/document_classifier_readme.html#architecture">Classification Operator Guide</a> for details.</p>
 <p><strong>Related Documentation</strong></p>
 <ul>
 <li><a href="../operators/quality/document_classifier_readme.html">Classification Operator Guide</a></li>
@@ -2074,7 +2098,7 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <li><strong>Docling Serve</strong> (for docling_serve text provider): Service at configured URL (default <code>http://localhost:5001</code>)</li>
 <li><strong>LiteLLM</strong> (for litellm entity provider): API keys for chosen provider (OpenAI, Anthropic, etc.)</li>
 <li><strong>WatsonX</strong> (for watsonx entity provider): Environment variables <code>WATSONX_API_KEY</code>, <code>WATSONX_CONTAINER_ID</code>, optional <code>WATSONX_API_BASE_URL</code>, <code>WATSONX_CONTAINER_KIND</code></li>
-<li><strong>ffmpeg</strong> (for audio/video processing): Required for M4A, AAC, OGG, FLAC audio formats and all video formats (MP4, AVI, MOV). Not required for WAV/MP3. Install: <code>brew install ffmpeg</code> (macOS) or <code>sudo apt install ffmpeg</code> (Linux)</li>
+<li><strong>ffmpeg</strong> (for audio/video processing): Required for M4A, AAC, OGG, FLAC audio formats and all video formats (MP4, AVI, MOV, MKV, WebM). Not required for WAV/MP3. Install: <code>brew install ffmpeg</code> (macOS) or <code>sudo apt install ffmpeg</code> (Linux)</li>
 </ul>
 <p><strong>Usage Notes</strong></p>
 <ul>
@@ -2090,10 +2114,10 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <li>Docling Serve provider supports OCR for scanned documents and multi-language processing</li>
 <li><strong>Text File Handling</strong>: <code>.txt</code> files are automatically processed locally using UTF-8/latin-1 decoding, bypassing Docling Serve even when <code>docling_serve</code> provider is configured</li>
 <li><strong>Extension Detection</strong>: Files without extensions are automatically detected using magic byte analysis (supports PDF, DOCX, XLSX, PPTX, images, HTML, and text formats)</li>
-<li>Audio/Video Support: Processes audio (WAV, MP3, M4A, AAC, OGG, FLAC) and video (MP4, AVI, MOV) files using ASR. Requires ffmpeg for M4A, AAC, OGG, FLAC, and all video formats</li>
+<li>Audio/Video Support: Processes audio (WAV, MP3, M4A, AAC, OGG, FLAC) and video (MP4, AVI, MOV, MKV, WebM) files using ASR. Requires ffmpeg for M4A, AAC, OGG, FLAC, and all video formats</li>
 <li><strong>Extension Validation</strong>: Files with unsupported extensions are automatically skipped and logged. Supported extensions vary by provider:</li>
-<li><code>docling_library</code>: PDF, DOCX, PPTX, XLSX, images, HTML, Markdown, AsciiDoc, TXT, and audio/video (with ASR)</li>
-<li><code>docling_serve</code>: Same as docling_library except NO audio/video support</li>
+<li><code>docling_library</code>: PDF, DOCX, PPTX, XLSX, images, CSV, EPUB, EML, MSG, LaTeX, AsciiDoc, WebVTT, HTML and Markdown variants, PPTM, XLSM, XLTX, XLTM, plus MP4, AVI, MOV, MKV, WebM, and audio when ASR is available; media conversion requires its dependencies</li>
+<li><code>docling_serve</code>: PDF, DOCX, PPTX, XLSX, MD, TXT, HTML and the original image formats; no added document formats or audio/video</li>
 <li><code>docling</code> entity extraction: PDF, DOCX, PPTX, HTML, images (excludes XLSX, TXT, MD, WEBP)</li>
 <li>See <a href="../operators/extract/extract_operator_readme.html">ExtractOperator</a> for complete documentation including detailed extension support</li>
 </ul>
@@ -2193,7 +2217,7 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 </ul>
 <hr />
 <h4>PIIAndHAPAnnotator</h4>
-<p><strong>Purpose:</strong> Detect Personally Identifiable Information (PII) and Hate, Abuse, and Profanity (HAP) content using LLM-based detection, with optional redaction.</p>
+<p><strong>Purpose:</strong> Detect Personally Identifiable Information (PII) and Hate, Abuse, and Profanity (HAP) content, with optional redaction. PII and HAP can use different providers: <code>litellm</code> and <code>watsonx</code> support both, <code>presidio</code> supports PII only, <code>huggingface</code> supports HAP only (local classifier).</p>
 <p><strong>Category:</strong> Quality</p>
 <p><strong>Short Name:</strong> <code>pii_and_hap</code></p>
 <p><strong>Class:</strong> <code>core.operators.quality.pii_and_hap.pii_and_hap_annotator.PIIAndHAPAnnotator</code></p>
@@ -2213,14 +2237,42 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td>string</td>
 <td>No</td>
 <td><code>litellm</code></td>
-<td>Detection provider: <code>litellm</code> or <code>watsonx</code></td>
+<td>Provider for every expected redaction without its own <code>pii_provider</code> / <code>hap_provider</code>: <code>litellm</code>, <code>watsonx</code>, <code>presidio</code> (PII only), <code>huggingface</code> (HAP only)</td>
 </tr>
 <tr>
 <td><code>provider_config</code></td>
 <td>object</td>
 <td>No</td>
 <td><code>{}</code></td>
-<td>Provider-specific configuration (see below)</td>
+<td>Provider-specific configuration (see below); shared with <code>pii_provider</code> / <code>hap_provider</code> when they name the same provider or <code>provider</code> is unset</td>
+</tr>
+<tr>
+<td><code>pii_provider</code></td>
+<td>string</td>
+<td>No</td>
+<td>—</td>
+<td>Provider for PII only: <code>litellm</code>, <code>watsonx</code>, <code>presidio</code></td>
+</tr>
+<tr>
+<td><code>pii_provider_config</code></td>
+<td>object</td>
+<td>No</td>
+<td><code>{}</code></td>
+<td>Configuration for <code>pii_provider</code> (falls back to <code>provider_config</code> as above)</td>
+</tr>
+<tr>
+<td><code>hap_provider</code></td>
+<td>string</td>
+<td>No</td>
+<td>—</td>
+<td>Provider for HAP only: <code>litellm</code>, <code>watsonx</code>, <code>huggingface</code></td>
+</tr>
+<tr>
+<td><code>hap_provider_config</code></td>
+<td>object</td>
+<td>No</td>
+<td><code>{}</code></td>
+<td>Configuration for <code>hap_provider</code> (falls back to <code>provider_config</code> as above)</td>
 </tr>
 <tr>
 <td><code>doc_column</code></td>
@@ -2357,8 +2409,8 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <tr>
 <td><code>container_kind</code></td>
 <td>string</td>
-<td>Yes</td>
-<td><code>"project"</code> or <code>"space"</code></td>
+<td>No</td>
+<td><code>"project"</code> or <code>"space"</code> (default: <code>"project"</code>)</td>
 </tr>
 <tr>
 <td><code>container_id</code></td>
@@ -2370,10 +2422,106 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td><code>timeout</code></td>
 <td>integer</td>
 <td>No</td>
-<td>Request timeout in seconds (default: <code>300</code>)</td>
+<td>Request timeout in seconds (default: <code>120</code>)</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong><code>provider_config</code> — Presidio (PII only; requires <code>pip install "docling-pipelines[presidio]"</code> and a spaCy model):</strong></p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>language</code></td>
+<td>string</td>
+<td>No</td>
+<td>Document language code (default: <code>en</code>)</td>
+</tr>
+<tr>
+<td><code>spacy_model</code></td>
+<td>string</td>
+<td>No</td>
+<td>spaCy NER model (default: <code>en_core_web_lg</code>)</td>
+</tr>
+<tr>
+<td><code>entity_mapping</code></td>
+<td>object</td>
+<td>No</td>
+<td>Presidio entity type to PII type overrides (e.g. <code>{"DATE_TIME": "DateOfBirth"}</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong><code>hap_provider_config</code> — Hugging Face (HAP only; local sequence classifier, no extra install):</strong></p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model_id</code></td>
+<td>string</td>
+<td>No</td>
+<td>Classifier on the Hugging Face Hub (default: <code>ibm-granite/granite-guardian-hap-38m</code>)</td>
+</tr>
+<tr>
+<td><code>revision</code></td>
+<td>string</td>
+<td>No</td>
+<td>Model commit, tag or branch (default: a pinned commit for the default model; the Hub default branch otherwise)</td>
+</tr>
+<tr>
+<td><code>toxic_labels</code></td>
+<td>list</td>
+<td>Required for a non-default <code>model_id</code></td>
+<td>Labels whose highest probability is a sentence's HAP score (default model: <code>["LABEL_1"]</code>)</td>
+</tr>
+<tr>
+<td><code>activation</code></td>
+<td>string</td>
+<td>No</td>
+<td><code>softmax</code>, <code>sigmoid</code> or <code>auto</code> (default: <code>auto</code>)</td>
+</tr>
+<tr>
+<td><code>max_length</code></td>
+<td>integer</td>
+<td>No</td>
+<td>Maximum model tokens per scored window (default: <code>512</code>)</td>
+</tr>
+<tr>
+<td><code>batch_size</code></td>
+<td>integer</td>
+<td>No</td>
+<td>Sentence windows per forward pass (default: <code>32</code>)</td>
+</tr>
+<tr>
+<td><code>device</code></td>
+<td>string</td>
+<td>No</td>
+<td><code>auto</code>, <code>cpu</code>, <code>cuda</code> or <code>mps</code> (default: auto)</td>
+</tr>
+<tr>
+<td><code>local_files_only</code></td>
+<td>boolean</td>
+<td>No</td>
+<td>Load only from the local Hugging Face cache (default: <code>false</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Unknown <code>huggingface</code> keys are rejected by flow validation. Detections are sentence spans with exact offsets; see the<br />
+<a href="../operators/quality/pii_and_hap_readme.html#hugging-face-provider_config">PII and HAP documentation</a> for choosing<br />
+<code>toxic_labels</code>.</p>
+<p>A provider selected for a capability it does not support (e.g. <code>hap_provider: "presidio"</code> or <code>pii_provider: "huggingface"</code>) fails validation before any document is processed.</p>
 <p><strong>Output Schema:</strong></p>
 <div class="table-scroll"><table>
 <thead>
@@ -2460,7 +2608,7 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <p><strong>See Also:</strong> <a href="../operators/quality/pii_and_hap_readme.html">PII and HAP Documentation</a></p>
 <hr />
 <h4>EdedupOperator</h4>
-<p><strong>Purpose:</strong> Remove exact duplicate documents using <code>dpk_ededup</code>.</p>
+<p><strong>Purpose:</strong> Remove repeated normalized content using atomic shared hash registration.</p>
 <p><strong>Category:</strong> Quality</p>
 <p><strong>Class:</strong> <code>core.operators.quality.ededup.EdedupOperator</code></p>
 <div class="table-scroll"><table>
@@ -2479,24 +2627,48 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td>string</td>
 <td style="text-align: right;">No</td>
 <td><code>content</code></td>
-<td>Content column to compare</td>
+<td>Content column to normalize and hash</td>
 </tr>
 <tr>
-<td><code>doc_id_hash</code></td>
+<td><code>doc_id_hash_column</code></td>
 <td>string</td>
 <td style="text-align: right;">No</td>
 <td><code>doc_id_hash</code></td>
-<td>Hash/id column</td>
-</tr>
-<tr>
-<td><code>filter</code></td>
-<td>object</td>
-<td style="text-align: right;">No</td>
-<td><code>HashFilter({})</code></td>
-<td>Hash filter state/config</td>
+<td>Required document hash/ID input column; content is hashed independently</td>
 </tr>
 </tbody>
 </table></div>
+<p>The legacy <code>filter</code> argument is unsupported. It was a backend-only argument and was not exposed as a user-configurable<br />
+field in the UI. The operator uses its dedicated <code>ededup.storage</code> backend configured in<br />
+<code>docling-pipelines-config.yaml</code>. PostgreSQL coordinates separate pods; filesystem coordinates callers sharing one local<br />
+storage directory. The orchestrator supplies job, run, and node IDs. Direct callers supplying job/run context must also<br />
+supply the node ID; partial execution context is rejected.<br />
+Call <code>transform(table)</code> when invoking the operator directly; the former <code>transform(table, file_name=...)</code> form is<br />
+unsupported. Context-free standalone instances retain an in-memory registry across calls on that instance only.</p>
+<p>Configuration precedence is <code>ededup.storage</code> over <code>global_storage</code> over filesystem defaults; nested ededup config values<br />
+override shared values. <code>incremental_metadata</code> settings and <code>DOCPIPE_INCREMENTAL_BASE_DIR</code> are not consulted. Invalid<br />
+ededup backend settings fail explicitly. PostgreSQL uses common <code>DOCPIPE_POSTGRES_*</code> connection settings and creates<br />
+only <code>hashes</code>, defaulting to the <code>ededup_registry</code> schema when no schema is configured. Filesystem uses<br />
+<code>&lt;base_dir&gt;/ededup_registry/hashes_&lt;scope_hash&gt;.parquet</code> and matching <code>.lock</code> files, where <code>base_dir</code> is<br />
+<code>ededup.storage.config.base_dir</code> or the common data root. The scope hash is SHA-256 of the JSON-encoded<br />
+<code>[job_id, node_id, job_run_id]</code>. Registry records persist across runs and source deletion.<br />
+When moving from the earlier coupled configuration, copy service-specific storage settings into <code>ededup.storage</code><br />
+before running. Data under the previous <code>dedup_registry</code> namespace and legacy <code>ededup_hashes</code> tables/folders are not automatically migrated or read. To keep using PostgreSQL data from the previous default, set the schema to <code>dedup_registry</code>; move previous filesystem registry files into the new <code>ededup_registry</code> directory under the same base directory.</p>
+<p>Registration is isolated by <code>(job_id, node_id, job_run_id, hash_value)</code>. Within each input table, the first occurrence wins;<br />
+across concurrent batches the winner depends on registration order. Hashes use the existing normalization: remove spaces,<br />
+newlines and ASCII punctuation, lowercase, then SHA-256. This is not a byte-for-byte comparison.</p>
+<p>The five stored fields are <code>job_id</code>, <code>node_id</code>, <code>job_run_id</code>, <code>hash_value</code>, and <code>doc_id</code>; document ID is not part of<br />
+uniqueness. Each branch's ededup node admits independently, while all workers for one node share its stable ID. Merging<br />
+branch outputs adds no automatic cross-branch deduplication. PostgreSQL uses bounded bulk inserts with conflict-ignore<br />
+and returns only newly inserted hashes after the whole call commits; an error rolls back every chunk.</p>
+<p>A renamed document with unchanged content is skipped if the same node/run already admitted its hash; the original<br />
+record is unchanged. A new run, or another branch's node without that hash, can admit the new document ID independently.<br />
+Reopening an existing registry preserves these memberships. A downstream failure does not remove admissions: retrying<br />
+at the same node/run skips the hash, while a new run can accept it.</p>
+<p>Records retain the accepted source <code>doc_id</code> and are not removed when source documents disappear. Historical runs never<br />
+suppress a new run, including overlapping runs. These records are admissions, not completed-processing history; they are<br />
+retained and require an operational retention policy at scale. No automatic run cleanup is performed.</p>
+<p>Deduplication does not perform rename detection, downstream filename updates, or reuse of previously generated outputs.</p>
 <hr />
 <h4>MLEnrichmentOperator</h4>
 <p><strong>Purpose:</strong> Compute text quality features using <code>dpk_enrichment</code>.</p>
@@ -3049,6 +3221,13 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td>Output vector column</td>
 </tr>
 <tr>
+<td><code>quantization</code></td>
+<td>string</td>
+<td style="text-align: right;">No</td>
+<td><code>none</code></td>
+<td>Vector quantization method: <code>"none"</code>, <code>"binary"</code> (1-bit sign thresholding packed to bytes), or <code>"ubinary"</code></td>
+</tr>
+<tr>
 <td><code>doc_column</code></td>
 <td>string</td>
 <td style="text-align: right;">No</td>
@@ -3127,7 +3306,15 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td>int</td>
 <td>No</td>
 <td><code>32</code></td>
-<td>Number of texts to process in each batch</td>
+<td>Texts per embedding request; texts from several documents are packed into the same request</td>
+</tr>
+<tr>
+<td></td>
+<td><code>max_concurrent_requests</code></td>
+<td>int</td>
+<td>No</td>
+<td><code>4</code></td>
+<td>Embedding requests kept in flight at once; lower it if the provider returns rate-limit (429) errors</td>
 </tr>
 <tr>
 <td></td>
@@ -3183,7 +3370,15 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td>int</td>
 <td>No</td>
 <td><code>800</code></td>
-<td>Number of texts to process in each batch</td>
+<td>Texts per embedding request; texts from several documents are packed into the same request</td>
+</tr>
+<tr>
+<td></td>
+<td><code>max_concurrent_requests</code></td>
+<td>int</td>
+<td>No</td>
+<td><code>1</code></td>
+<td>Embedding requests kept in flight at once (watsonx.ai allows 8 req/s per instance)</td>
 </tr>
 <tr>
 <td></td>
@@ -3239,10 +3434,11 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td>int</td>
 <td>No</td>
 <td><code>32</code></td>
-<td>Number of texts to process in each batch</td>
+<td>Texts per encode call; texts from several documents are encoded together (requests run one at a time)</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>Request batching:</strong> The operator collects the texts of all input documents (chunks for <code>chunked_content</code>, or one text per document for <code>content</code>; processed internally in slices of 2,000 rows), sends them in requests of <code>batch_size</code> texts with up to <code>max_concurrent_requests</code> requests in flight, and maps the vectors back to their documents in order. Provider retries (LiteLLM, watsonx) apply to each request on its own. If a request still fails with an error that can depend on its input (HTTP 400, 413 or 422, including context-window and content-policy errors, or a context-length error) and it carried texts of several documents, each of those documents is re-embedded on its own (only its texts from the failed request, in requests of <code>batch_size</code>), so a bad text fails only its own document; this fallback adds at most (failed shared requests + affected documents) requests. Any other failure (rate limit 429, timeouts, connection errors, 5xx, authentication or permission errors, unexpected responses) is provider-wide: every document of the failed request is marked as failed with that error and nothing is re-sent, so a full outage causes no extra requests beyond the provider client's own per-request retries (for example, 100 one-text documents with <code>batch_size</code> 32 cause 4 requests). A failed request that carried a single document fails that document directly. The <code>max_concurrent_requests</code> limit applies to each operator run: when micro-batching runs several batches at the same time, up to <code>max_concurrent_batches</code> x <code>max_concurrent_requests</code> requests can be in flight.</p>
 <p><strong>Note:</strong> For Ollama models via LiteLLM, use <code>openai/</code> prefix (e.g., <code>openai/nomic-embed-text</code>). For HuggingFace API via LiteLLM, use <code>huggingface/</code> prefix (e.g., <code>huggingface/sentence-transformers/all-MiniLM-L6-v2</code>). For native HuggingFace local inference, use <code>provider: "huggingface"</code> with the model name directly.</p>
 <p><strong>Input Schema</strong></p>
 <ul>
@@ -3602,7 +3798,7 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td>string</td>
 <td style="text-align: right;">Yes</td>
 <td>-</td>
-<td>VectorDB backend (<code>opensearch</code> or <code>milvus</code>)</td>
+<td>VectorDB backend (<code>opensearch</code>, <code>milvus</code>, or <code>weaviate</code>)</td>
 </tr>
 <tr>
 <td><code>doc_id_column</code></td>
@@ -3610,13 +3806,6 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <td style="text-align: right;">No</td>
 <td><code>doc_id_hash</code></td>
 <td>Primary document id column</td>
-</tr>
-<tr>
-<td><code>create_index</code></td>
-<td>bool</td>
-<td style="text-align: right;">No</td>
-<td><code>true</code></td>
-<td>Auto-create index/collection if it does not exist</td>
 </tr>
 <tr>
 <td><code>provider_config</code></td>
@@ -3663,6 +3852,8 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <li>Additional vector columns in the table are stored as metadata but not indexed as vectors</li>
 <li>Multi-model support planned for future update</li>
 <li>For multi-model scenarios with Milvus, use separate collections per embedding model</li>
+<li><strong>Weaviate</strong>: Full multi-model support</li>
+<li>Each dense vector column becomes its own named vector, with its dimension auto-detected from the data</li>
 </ul>
 <p><strong>Supported Vector Databases:</strong></p>
 <ol>
@@ -3678,15 +3869,18 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <li><strong>Index Types</strong>:<ul>
 <li>Dense: HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX</li>
 <li>Sparse: SPARSE_INVERTED_INDEX, SPARSE_WAND</li>
+<li>Binary: BIN_FLAT, BIN_IVF_FLAT (1-bit quantized binary vectors)</li>
 </ul>
 </li>
 <li><strong>Metric Types</strong>:<ul>
 <li>Dense: L2 (Euclidean), IP (Inner Product), COSINE</li>
 <li>Sparse: BM25 (required for sparse mode)</li>
+<li>Binary: HAMMING, JACCARD</li>
 </ul>
 </li>
 <li><strong>Vector Modes</strong>:<ul>
 <li>Dense vectors only (default)</li>
+<li>Binary vectors (1-bit quantized with <code>BIN_FLAT</code> / <code>BIN_IVF_FLAT</code>), set automatically when <code>EmbeddingsOperator</code> uses <code>quantization: binary|ubinary</code>. Not supported by Milvus Lite. See the <a href="../operators/vectordb/milvus.html">Milvus operator guide</a> for how index settings apply to each vector field</li>
 <li>Sparse + Dense vectors (dual storage with BM25 function)</li>
 </ul>
 </li>
@@ -3695,7 +3889,9 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <li>Watsonx.data Milvus (IBM Cloud, SSL-enabled)</li>
 </ul>
 </li>
-<li><strong>Features</strong>:<ul>
+<li>
+<p><strong>Features</strong>:</p>
+<ul>
 <li>Auto-detection of vector dimensions from embeddings</li>
 <li>BM25 sparse vector generation from content</li>
 <li>Configurable index parameters (M, efConstruction for HNSW)</li>
@@ -3703,13 +3899,21 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <li>SSL/TLS support for secure connections</li>
 </ul>
 </li>
+<li>
+<p><strong>Weaviate</strong> (<code>provider: "weaviate"</code>)</p>
+</li>
+<li>Self-hosted (<code>connection_type: "on-prem"</code>) or Weaviate Cloud (<code>connection_type: "cloud"</code>)</li>
+<li>Index types: <code>hnsw</code> (default), <code>flat</code>, <code>dynamic</code> (needs a server with <code>ASYNC_INDEXING=true</code>)</li>
+<li>Distance metrics: cosine (default), dot, l2-squared, manhattan, hamming</li>
+<li>Authentication: none, API key, bearer token, or client password (credentials require TLS)</li>
+<li>BM25 keyword search through <code>add_sparse_vector</code>; no stored sparse vector</li>
+<li>The primary feature is mapped to the <code>pk</code> property; access control (<code>allowed_users</code>) is not supported</li>
 </ol>
 <p><strong>OpenSearch Configuration Example:</strong></p>
 <pre><code class="language-json">{
   &quot;operator&quot;: &quot;vectordb&quot;,
   &quot;config&quot;: {
     &quot;provider&quot;: &quot;opensearch&quot;,
-    &quot;create_index&quot;: true,
     &quot;provider_config&quot;: {
       &quot;index_name&quot;: &quot;my_documents&quot;,
       &quot;host&quot;: &quot;localhost&quot;,
@@ -3727,7 +3931,6 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
   &quot;operator&quot;: &quot;vectordb&quot;,
   &quot;config&quot;: {
     &quot;provider&quot;: &quot;milvus&quot;,
-    &quot;create_index&quot;: true,
     &quot;add_sparse_vector&quot;: false,
     &quot;provider_config&quot;: {
       &quot;collection_name&quot;: &quot;my_collection&quot;,
@@ -3777,7 +3980,6 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
   &quot;config&quot;: {
     &quot;provider&quot;: &quot;milvus&quot;,
     &quot;add_sparse_vector&quot;: false,
-    &quot;create_index&quot;: true,
     &quot;provider_config&quot;: {
       &quot;collection_name&quot;: &quot;wxdata_collection&quot;,
       &quot;auth_type&quot;: &quot;grpc&quot;,
@@ -3806,7 +4008,6 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
   &quot;operator&quot;: &quot;vectordb&quot;,
   &quot;config&quot;: {
     &quot;provider&quot;: &quot;milvus&quot;,
-    &quot;create_index&quot;: true,
     &quot;add_sparse_vector&quot;: false,
     &quot;provider_config&quot;: {
       &quot;collection_name&quot;: &quot;wxdata_token_collection&quot;,
@@ -3831,6 +4032,29 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
   }
 }
 </code></pre>
+<p><strong>Weaviate Configuration Example:</strong></p>
+<pre><code class="language-json">{
+  &quot;operator&quot;: &quot;vectordb&quot;,
+  &quot;config&quot;: {
+    &quot;provider&quot;: &quot;weaviate&quot;,
+    &quot;add_sparse_vector&quot;: false,
+    &quot;provider_config&quot;: {
+      &quot;collection_name&quot;: &quot;DocpipeChunks&quot;,
+      &quot;host&quot;: &quot;localhost&quot;,
+      &quot;port&quot;: 8080,
+      &quot;grpc_port&quot;: 50051,
+      &quot;distance_metric&quot;: &quot;cosine&quot;,
+      &quot;index_type&quot;: &quot;hnsw&quot;,
+      &quot;batch_size&quot;: 100
+    },
+    &quot;feature_mappings&quot;: [
+      { &quot;feature_name&quot;: &quot;doc_id_hash&quot;, &quot;mapped_column_name&quot;: &quot;pk&quot; },
+      { &quot;feature_name&quot;: &quot;content&quot;, &quot;mapped_column_name&quot;: &quot;text&quot; },
+      { &quot;feature_name&quot;: &quot;embeddings&quot;, &quot;mapped_column_name&quot;: &quot;vector_embeddings&quot; }
+    ]
+  }
+}
+</code></pre>
 <p><strong>Provider Config Parameters:</strong></p>
 <p><strong>OpenSearch:</strong></p>
 <ul>
@@ -3852,12 +4076,25 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <li><strong>password</strong>: Authentication password/API key (optional for <code>standalone</code>, required for <code>grpc</code> - should be API key)</li>
 <li><code>database</code>: Database name (default: "default")</li>
 <li><code>secure</code> : Required for IBM watsonx.data MilvusDB for https connection and is set to true in this case.</li>
-<li><code>index_type</code>: Index algorithm (HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX for dense; SPARSE_INVERTED_INDEX, SPARSE_WAND for sparse)</li>
-<li><code>metric_type</code>: Distance metric (L2, IP, COSINE for dense; BM25 required for sparse mode)</li>
-<li><code>index_parameters</code>: Index-specific parameters (e.g., M and efConstruction for HNSW)</li>
+<li><code>vector_mode</code>: <code>dense</code> (default), <code>sparse</code>, <code>binary</code> or <code>gpu</code>. If omitted, it is <code>sparse</code> when <code>add_sparse_vector: true</code>, otherwise inferred from <code>index_type</code> (<code>BIN_*</code> gives <code>binary</code>, <code>GPU_*</code> gives <code>gpu</code>, anything else <code>dense</code>). An <code>index_type</code> that does not belong to the mode is rejected</li>
+<li><code>index_type</code>: Index algorithm (HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX for dense; GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE for <code>gpu</code> mode; SPARSE_INVERTED_INDEX, SPARSE_WAND for sparse; BIN_FLAT, BIN_IVF_FLAT for binary vectors). GPU types are sent to the Milvus server as configured. Milvus Lite supports only FLAT</li>
+<li><code>metric_type</code>: Distance metric (L2, IP, COSINE for dense; L2 and IP only for <code>gpu</code> mode; HAMMING, JACCARD for binary, required for <code>BIN_*</code> index types; BM25 required for sparse mode)</li>
+<li><code>index_parameters</code>: Index-specific parameters (e.g., M and efConstruction for HNSW). For <code>GPU_CAGRA</code>, <code>graph_degree</code> must be less than or equal to <code>intermediate_graph_degree</code></li>
+<li><code>add_sparse_vector</code>: Kept for backward compatibility. <code>true</code> is equivalent to <code>vector_mode: "sparse"</code>; combining it with another <code>vector_mode</code> is rejected</li>
 <li><code>batch_size</code>: Batch size for bulk operations (default: 100)</li>
 <li><code>primary_key_field</code>: Name of the primary key field in Milvus collection (default: "pk")</li>
 </ul>
+<p>See <a href="../operators/vectordb/milvus.html#gpu-indexes">Milvus GPU indexes</a> for setup and tuning guidance.</p>
+<p><strong>Weaviate:</strong></p>
+<ul>
+<li><code>collection_name</code>: <strong>Required</strong> - Collection name; starts with an upper-case ASCII letter</li>
+<li><code>connection_type</code>: <code>on-prem</code> (default) or <code>cloud</code>; <code>cloud</code> requires <code>cluster_url</code></li>
+<li><code>host</code>, <code>port</code>, <code>secure</code>: HTTP connection (defaults: <code>localhost</code>, 8080, <code>false</code>)</li>
+<li><code>grpc_host</code>, <code>grpc_port</code>, <code>grpc_secure</code>: gRPC connection (defaults: <code>host</code>, 50051, <code>secure</code>)</li>
+<li><code>auth_type</code>: <code>none</code> (default), <code>api_key</code>, <code>bearer_token</code>, or <code>client_password</code></li>
+<li><code>index_type</code>, <code>distance_metric</code>, <code>index_parameters</code>, <code>batch_size</code>: index and write settings</li>
+</ul>
+<p>See <a href="../operators/vectordb/vectordb_readme.html#weaviate-provider_config-fields"><code>VectorDB Operator README</code></a> for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.</p>
 <p><strong>Milvus Authentication Types:</strong></p>
 <ul>
 <li><code>standalone</code>: Local Milvus with optional username/password</li>
@@ -4111,12 +4348,12 @@ owner: str = &quot;custom&quot;  # MUST be set for all custom operators
 <p><strong>Description</strong></p>
 <p>The Document Set operator persists table rows and document-set metadata through separate port interfaces:</p>
 <ul>
-<li><code>DocumentSetMetadataRepository</code></li>
-<li><code>DocumentSetStorage</code></li>
+<li><code>AssetRepository[DocumentSet]</code> (metadata)</li>
+<li><code>DocumentSetStorage</code> (table data)</li>
 </ul>
 <p>The operator creates concrete adapters through:</p>
 <ul>
-<li><code>MetadataRepositoryFactory</code></li>
+<li><code>AssetRepositoryFactory</code></li>
 <li><code>DataStoreFactory</code></li>
 </ul>
 <p>The metadata backend is controlled by <code>global_config.metadata_storage_type</code> (default: <code>duckdb</code>). The data backend is controlled per-operator via <code>data_backend</code>. Current production support is DuckDB for both. The operator returns the input table unchanged, so it can be placed mid-pipeline without breaking downstream processing.</p>
@@ -4263,7 +4500,61 @@ export PYTHONPATH=&quot;$(pwd)/src:${PYTHONPATH}&quot;
 uv run pytest tests/integration/api/test_document_sets_api.py -v
 </code></pre>
 <p><strong>Extension</strong></p>
-<p>For new backends, implement the <code>DocumentSetStorage</code> and <code>DocumentSetMetadataRepository</code> ports, register the adapters with <code>DataStoreFactory</code> and <code>MetadataRepositoryFactory</code> respectively. Configure <code>data_backend</code> in the operator config to select the data adapter, and <code>global_config.metadata_storage_type</code> to select the metadata adapter. See <a href="../../ARCHITECTURE.html"><code>ARCHITECTURE.md</code></a>.</p>
+<p>For new backends, implement the <code>DocumentSetStorage</code> port and register it with <code>DataStoreFactory</code>. For metadata, implement <code>AssetRepository</code>, add a value to <code>RepositoryType</code> and map it in <code>AssetRepositoryFactory.get_available_repository_types()</code>. The operator and the API call <code>AssetRepositoryFactory.create_repository()</code> directly, so there is currently no registration hook for metadata backends that works without this change. Configure <code>data_backend</code> in the operator config to select the data adapter, and <code>global_config.metadata_storage_type</code> to select the metadata adapter. See <a href="../../ARCHITECTURE.html"><code>ARCHITECTURE.md</code></a>.</p>
+<hr />
+<h4>EntityStoreOperator</h4>
+<p><strong>Purpose:</strong> Store the curated entities of each document (<code>transformed_entities</code>) in one DuckDB or PostgreSQL table per entity type, and pass the data through unchanged.</p>
+<p><strong>Category:</strong> Storage</p>
+<p><strong>Class:</strong> <code>core.operators.storage.entity_store_operator.EntityStoreOperator</code></p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Type</th>
+<th style="text-align: right;">Required</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>data_backend</code></td>
+<td>string</td>
+<td style="text-align: right;">No</td>
+<td><code>duckdb</code></td>
+<td><code>duckdb</code> or <code>postgres</code></td>
+</tr>
+<tr>
+<td><code>database_path</code></td>
+<td>string</td>
+<td style="text-align: right;">No</td>
+<td><code>:memory:</code></td>
+<td>DuckDB database file, or <code>:memory:</code> (<code>duckdb</code> backend)</td>
+</tr>
+<tr>
+<td><code>schema</code></td>
+<td>string</td>
+<td style="text-align: right;">No</td>
+<td><code>docpipe_entities</code></td>
+<td>PostgreSQL schema of the entity tables (<code>postgres</code> backend)</td>
+</tr>
+<tr>
+<td><code>table_prefix</code></td>
+<td>string</td>
+<td style="text-align: right;">No</td>
+<td><code>entity_</code></td>
+<td>Prefix of every entity table name</td>
+</tr>
+<tr>
+<td><code>entities_column</code></td>
+<td>string</td>
+<td style="text-align: right;">No</td>
+<td><code>transformed_entities</code></td>
+<td>Column that holds the curated entities</td>
+</tr>
+</tbody>
+</table></div>
+<p>The <code>postgres</code> backend connects with the <code>DOCPIPE_POSTGRES_*</code> environment variables; connection settings in the operator configuration are rejected. See <a href="../operators/storage/entity_store_operator_readme.html">Entity Store README</a>.</p>
 <hr />
 <h4>StorageOutputOperator</h4>
 <p><strong>Purpose:</strong> Write pipeline documents to a pluggable storage destination, supporting three modes: <code>processed_content</code>, <code>refetch_original</code>, and <code>comprehensive_export</code>.</p>

@@ -140,6 +140,9 @@
           <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
           <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
           <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+          <a class="nav-link chapter" href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+          <a class="nav-link chapter" href="guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+          <a class="nav-link chapter" href="guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
           <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
           <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
           <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -180,6 +183,7 @@
           <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
           <span class="nav-sublabel">Storage</span>
           <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+          <a class="nav-link chapter" href="operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
           <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
           <span class="nav-sublabel">VectorDB</span>
           <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -223,6 +227,8 @@
           <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
           <span class="nav-sublabel">Vault</span>
           <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+          <span class="nav-sublabel">OpenLineage</span>
+          <a class="nav-link chapter" href="integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
 
@@ -230,6 +236,7 @@
       <div class="nav-group" id="ng-deployment">
         <button class="nav-group-toggle" data-group="ng-deployment"><span>Deployment</span><span class="chev">&#x276F;</span></button>
         <div class="nav-group-body">
+          <a class="nav-link" href="deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
           <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -250,6 +257,9 @@
         <div class="nav-group-body">
           <a class="nav-link" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
           <a class="nav-link" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+          <a class="nav-link" href="CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+          <a class="nav-link" href="MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+          <a class="nav-link" href="RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
           <a class="nav-link" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
           <a class="nav-link" href="COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -269,7 +279,7 @@
            curation pipelines and Retrieval-Augmented Generation (RAG) workflows.</p>
         <div class="chip-row">
           <span class="chip hi">Python 3.12</span>
-          <span class="chip hi">21 Operators</span>
+          <span class="chip hi">23 Operators</span>
           <span class="chip">IBM Open Source</span>
           <span class="chip">RAG Ready</span>
           <span class="chip">Docling Powered</span>
@@ -314,7 +324,7 @@
         <a class="card" href="reference/OPERATORS.html">
           <span class="card-icon">&#x1F4CB;</span>
           <span class="card-title">Operator Reference</span>
-          <span class="card-desc">All 21 operators — parameters, defaults, and examples.</span>
+          <span class="card-desc">All 23 operators — parameters, defaults, and examples.</span>
         </a>
         <a class="card" href="TROUBLESHOOTING.html">
           <span class="card-icon">&#x1F527;</span>
@@ -366,8 +376,13 @@
           <tr><td>Use the REST API</td><td><a href="api/REST_API_SERVER.html">REST API Server</a></td></tr>
           <tr><td>Create a custom operator</td><td><a href="guides/CUSTOM_OPERATORS_GUIDE.html">Custom Operators Guide</a></td></tr>
           <tr><td>Connect a new data source</td><td><a href="guides/CREATE_CONNECTOR_GUIDE.html">Create Connector Guide</a></td></tr>
+          <tr><td>Set up login and roles</td><td><a href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication &amp; Authorization</a></td></tr>
+          <tr><td>Manage secrets and credentials</td><td><a href="guides/SECRETS_GUIDE.html">Secrets Guide</a> &nbsp;·&nbsp; <a href="guides/VAULT_INTEGRATION_GUIDE.html">Vault Integration</a></td></tr>
           <tr><td>Secure my deployment</td><td><a href="guides/SECURITY_BEST_PRACTICES.html">Security Best Practices</a></td></tr>
-          <tr><td>Deploy to production</td><td><a href="guides/ADVANCED_CONFIGURATION.html">Advanced Configuration</a></td></tr>
+          <tr><td>Run with Docker Compose</td><td><a href="deployment/DOCKER_COMPOSE.html">Docker Compose Deployment</a></td></tr>
+          <tr><td>Deploy to production</td><td><a href="guides/ADVANCED_CONFIGURATION.html">Advanced Configuration</a> &nbsp;·&nbsp; <a href="deployment/OPENSHIFT.html">OpenShift</a></td></tr>
+          <tr><td>Trigger flows from events</td><td><a href="guides/EVENT_STREAMING_GUIDE.html">Event Streaming Guide</a></td></tr>
+          <tr><td>Track data lineage</td><td><a href="integrations/openlineage/OPENLINEAGE_GUIDE.html">OpenLineage Guide</a></td></tr>
           <tr><td>Read the full narrative guide</td><td><a href="book/site/docling-pipelines/1.0/index.html">Documentation Book</a></td></tr>
           <tr><td>Build visually with the UI</td><td><a href="ui-guide/">Visual UI Guide</a></td></tr>
           <tr><td>Troubleshoot an issue</td><td><a href="TROUBLESHOOTING.html">Troubleshooting Guide</a></td></tr>

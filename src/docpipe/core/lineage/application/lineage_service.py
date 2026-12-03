@@ -1,5 +1,9 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Application service that bridges execution context to OpenLineage events."""
 
+import traceback
 from datetime import datetime
 from typing import Any
 
@@ -22,6 +26,7 @@ from docpipe.core.orchestration.models.execution_event_context import (
     NodeStartContext,
     NodeTableSummary,
 )
+from docpipe.integrations.secrets.registry import scrub, scrub_value
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
@@ -89,10 +94,12 @@ class LineageService:
         inputs = []
         if context.ingested_table is not None:
             dataset_name = context.ingest_source_name or context.ingest_node_id or "ingest"
+            namespace = context.ingest_source_namespace or self._namespace
             inputs = [
                 self._build_dataset_from_summary(
                     summary=NodeTableSummary.from_table(context.ingested_table),
                     name=dataset_name,
+                    namespace=namespace,
                 )
             ]
         self._publish(event_type=LineageEventType.RUNNING, run=run, job=job, inputs=inputs)
@@ -117,15 +124,25 @@ class LineageService:
             status=context.status,
             facets=run_facets,
         )
-        base_name = context.ingest_dataset_name or context.flow_name or "output"
-        outputs = [
-            self._build_dataset_from_summary(
-                summary=NodeTableSummary.from_table(t),
-                name=f"{base_name}/output_{i}",
-            )
-            for i, t in enumerate(context.output_tables)
-            if t is not None
-        ]
+        outputs = []
+        if context.sink_datasets:
+            # Each sink carries the summary of its own output, so branching flows with
+            # different sink schemas report the right facets for every sink.
+            outputs = [
+                self._build_dataset_from_summary(summary=sink.summary, name=sink.name, namespace=sink.namespace)
+                for sink in context.sink_datasets
+            ]
+        else:
+            base_name = context.flow_name or "output"
+            outputs = [
+                self._build_dataset_from_summary(
+                    summary=NodeTableSummary.from_table(t),
+                    name=f"{base_name}.output_{i}" if len(context.output_tables) > 1 else f"{base_name}.output",
+                    namespace=LineageConstants.NAMESPACE_INMEMORY,
+                )
+                for i, t in enumerate(context.output_tables)
+                if t is not None
+            ]
         self._publish(event_type=LineageEventType.COMPLETE, run=run, job=job, outputs=outputs)
 
     def emit_flow_fail(self, *, context: FlowFailContext) -> None:
@@ -168,19 +185,23 @@ class LineageService:
         )
         inputs = []
         if context.input_summary is not None:
-            # Ingest nodes carry their source path as the input dataset name
-            # (e.g. filesystem://./tests/fixtures/customer_support_docs) so the
-            # Marquez graph shows where data originates.  All other nodes use the
-            # predecessor's output dataset name to stitch the chain together.
             if context.ingest_source_dataset_name:
                 input_name = context.ingest_source_dataset_name
+                namespace = context.ingest_source_dataset_namespace or self._namespace
             else:
                 input_name = self._build_node_input_dataset_name(
                     flow_name=context.flow_name,
                     predecessor_node_ids=context.predecessor_node_ids,
                     node_name=context.node_name,
                 )
-            inputs = [self._build_dataset_from_summary(summary=context.input_summary, name=input_name)]
+                namespace = LineageConstants.NAMESPACE_INMEMORY
+            inputs = [
+                self._build_dataset_from_summary(
+                    summary=context.input_summary,
+                    name=input_name,
+                    namespace=namespace,
+                )
+            ]
         self._publish(event_type=LineageEventType.START, run=run, job=job, inputs=inputs)
 
     def emit_node_complete(self, *, context: NodeCompleteContext) -> None:
@@ -195,20 +216,38 @@ class LineageService:
                     flow_name=context.flow_name,
                     job_run_id=context.job_run_id,
                 ),
-                **self._build_node_stats_facet(metadata=context.metadata),
+                **self._build_node_stats_facet(
+                    metadata=context.metadata, secret_field_names=context.secret_field_names
+                ),
             },
         )
-        outputs = [
-            self._build_dataset_from_summary(
-                summary=s,
-                name=self._build_node_output_dataset_name(
-                    flow_name=context.flow_name,
-                    node_name=context.node_name,
-                    index=i,
-                ),
+        outputs = []
+        if context.sink_dataset_name:
+            sink_ns = context.sink_dataset_namespace or self._namespace
+            for i, s in enumerate(context.output_summaries):
+                name = context.sink_dataset_name if i == 0 else f"{context.sink_dataset_name}_{i}"
+                outputs.append(
+                    self._build_dataset_from_summary(
+                        summary=s,
+                        name=name,
+                        namespace=sink_ns,
+                    )
+                )
+        # A sink with downstream operators passes its table onward. The downstream node's START input is
+        # the in-memory dataset named after this node, so it must also be emitted here or the edge is lost.
+        if not context.sink_dataset_name or context.has_downstream:
+            outputs.extend(
+                self._build_dataset_from_summary(
+                    summary=s,
+                    name=self._build_node_output_dataset_name(
+                        flow_name=context.flow_name,
+                        node_name=context.node_name,
+                        index=i,
+                    ),
+                    namespace=LineageConstants.NAMESPACE_INMEMORY,
+                )
+                for i, s in enumerate(context.output_summaries)
             )
-            for i, s in enumerate(context.output_summaries)
-        ]
         self._publish(event_type=LineageEventType.COMPLETE, run=run, job=job, outputs=outputs)
 
     def emit_node_fail(self, *, context: NodeFailContext) -> None:
@@ -236,7 +275,13 @@ class LineageService:
                 predecessor_node_ids=context.predecessor_node_ids,
                 node_name=context.node_name,
             )
-            inputs = [self._build_dataset_from_summary(summary=context.input_summary, name=input_name)]
+            inputs = [
+                self._build_dataset_from_summary(
+                    summary=context.input_summary,
+                    name=input_name,
+                    namespace=LineageConstants.NAMESPACE_INMEMORY,
+                )
+            ]
         self._publish(event_type=LineageEventType.FAIL, run=run, job=job, inputs=inputs)
 
     def emit_node_skip(self, *, context: NodeSkipContext) -> None:
@@ -272,6 +317,14 @@ class LineageService:
         inputs: list[LineageDataset] | None = None,
         outputs: list[LineageDataset] | None = None,
     ) -> None:
+        """Publish a scrubbed lineage event via the injected publisher."""
+        run.facets = scrub_value(run.facets)
+        job.facets = scrub_value(job.facets)
+        job.name = scrub(job.name)
+        for dataset in (*(inputs or ()), *(outputs or ())):
+            dataset.facets = scrub_value(dataset.facets)
+            dataset.name = scrub(dataset.name)
+            dataset.namespace = scrub(dataset.namespace)
         self._publisher.publish(event_type=event_type, run=run, job=job, inputs=inputs, outputs=outputs)
 
     def _build_flow_job(
@@ -281,6 +334,7 @@ class LineageService:
         flow_name: str,
         flow_def: dict[str, Any] | None = None,
     ) -> LineageJob:
+        """Build a LineageJob for a top-level flow."""
         facets: dict[str, Any] = {
             "jobType": {
                 "_producer": self._producer,
@@ -305,12 +359,12 @@ class LineageService:
     def _build_node_job(self, *, context: Any) -> LineageJob:
         """Build a LineageJob for a DAG node (operator mode).
 
-        Job name is ``{flow_name}/{node_name}`` — stable across START/COMPLETE/FAIL
+        Job name is ``{flow_name}.{node_name}`` — stable across START/COMPLETE/FAIL
         so Marquez can correlate all events for the same operator under one job entry.
         """
         flow_name = getattr(context, "flow_name", "") or getattr(context, "flow_id", "") or ""
         node_name = getattr(context, "node_name", "") or getattr(context, "node_id", "") or ""
-        job_name = f"{flow_name}/{node_name}"
+        job_name = f"{flow_name}.{node_name}"
 
         job_type_facet: dict[str, Any] = {
             "_producer": self._producer,
@@ -342,8 +396,8 @@ class LineageService:
         Falls back to the node's own name when there are no predecessors (ingest).
         """
         if predecessor_node_ids:
-            return f"{flow_name}/{predecessor_node_ids[0]}/output"
-        return f"{flow_name}/{node_name}/input"
+            return f"{flow_name}.{predecessor_node_ids[0]}.output"
+        return f"{flow_name}.{node_name}.input"
 
     def _build_node_output_dataset_name(self, *, flow_name: str, node_name: str, index: int = 0) -> str:
         """Derive the output dataset name for a node.
@@ -352,13 +406,19 @@ class LineageService:
         Marquez stitches the two jobs together with a shared dataset edge.
         """
         if index == 0:
-            return f"{flow_name}/{node_name}/output"
-        return f"{flow_name}/{node_name}/output_{index}"
+            return f"{flow_name}.{node_name}.output"
+        return f"{flow_name}.{node_name}.output_{index}"
 
-    def _build_dataset_from_summary(self, *, summary: NodeTableSummary, name: str) -> LineageDataset:
+    def _build_dataset_from_summary(
+        self,
+        *,
+        summary: NodeTableSummary,
+        name: str,
+        namespace: str | None = None,
+    ) -> LineageDataset:
         """Build a dataset from a lightweight NodeTableSummary (no live Arrow data required)."""
         return LineageDataset(
-            namespace=self._namespace,
+            namespace=namespace or self._namespace,
             name=name,
             facets={
                 "schema": {
@@ -399,7 +459,9 @@ class LineageService:
             }
         }
 
-    def _build_node_stats_facet(self, *, metadata: dict[str, Any]) -> dict[str, Any]:
+    def _build_node_stats_facet(
+        self, *, metadata: dict[str, Any], secret_field_names: frozenset[str] = frozenset()
+    ) -> dict[str, Any]:
         """Build a ``docpipeStats`` run facet from an operator's output metadata dict.
 
         Includes all scalar (int, float, str, bool) values from the metadata that
@@ -407,6 +469,9 @@ class LineageService:
         both universal metrics (processedDocs, nodeStatus) and operator-specific
         ones (totalChunks, docsBeforeFilter, chunksIndexedSuccessfully, etc.)
         without any operator needing to know lineage exists.
+
+        A key is dropped when :meth:`LineageUtils.is_secret_statistic_key` says so: declared by the node's
+        operator as secret-capable, or on the fixed credential list.
         """
         if not metadata:
             return {}
@@ -414,6 +479,9 @@ class LineageService:
         stats: dict[str, Any] = {}
         for key, value in metadata.items():
             if key in _INTERNAL_LINEAGE_KEYS:
+                continue
+            # Skip credential keys — operator metadata must not leak secrets.
+            if LineageUtils.is_secret_statistic_key(key=key, secret_field_names=secret_field_names):
                 continue
             # Only include scalar values — skip tables, lists, nested dicts.
             if not isinstance(value, (int, float, str, bool)):
@@ -434,6 +502,7 @@ class LineageService:
         }
 
     def _build_error_facet(self, *, message: str, exception: Exception | None = None) -> dict[str, Any]:
+        """Build an errorMessage run facet for a failed run."""
         facet: dict[str, Any] = {
             "errorMessage": {
                 "_producer": self._producer,
@@ -443,10 +512,13 @@ class LineageService:
             }
         }
         if exception is not None:
-            facet["errorMessage"]["stackTrace"] = str(exception)
+            facet["errorMessage"]["stackTrace"] = "".join(
+                traceback.format_exception(type(exception), exception, exception.__traceback__)
+            )
         return facet
 
     def _build_nominal_time_facet(self, *, start_time: datetime | str | None) -> dict[str, Any]:
+        """Build a nominalTime run facet from start time."""
         if start_time is None:
             return {}
         return {

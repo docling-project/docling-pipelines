@@ -863,16 +863,20 @@ html.light .hljs-meta                                     { color: #b45309; }
 <h2 id="_troubleshooting_and_contributing"><a class="anchor" href="#_troubleshooting_and_contributing"></a>1. Troubleshooting and Contributing</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>This chapter consolidates common diagnostic steps, known issues and fixes, the code
-standards that apply to all contributions, and the PR workflow.</p>
+<p>This chapter consolidates diagnostic checklists, common failure modes and fixes across all
+pipeline components, coding and documentation standards, testing requirements, the pull request
+workflow, and the release and deprecation policy.</p>
 </div>
 <div class="sect2">
 <h3 id="_diagnostics_checklist"><a class="anchor" href="#_diagnostics_checklist"></a>1.1. Diagnostics Checklist</h3>
 <div class="paragraph">
-<p>Run these checks whenever a flow fails or behaves unexpectedly.</p>
+<p>Run these diagnostic checks whenever a flow fails, behaves unexpectedly, or returns unexpected results.</p>
 </div>
 <div class="sect3">
 <h4 id="_environment"><a class="anchor" href="#_environment"></a>1.1.1. Environment</h4>
+<div class="paragraph">
+<p>Verify the Python runtime, active virtual environment, package imports, and operator catalog:</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Python version (must be 3.12.x)
@@ -881,73 +885,93 @@ python --version
 # Virtual environment active?
 which python    # should point to .venv/bin/python
 
-# Imports work?
+# Verify package imports work
 python -c "from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager; print('OK')"
 
-# List all operators
+# List all available built-in and registered custom operators
 docling-pipelines --list-operators</code></pre>
 </div>
 </div>
 </div>
 <div class="sect3">
 <h4 id="_validate_before_running"><a class="anchor" href="#_validate_before_running"></a>1.1.2. Validate Before Running</h4>
+<div class="paragraph">
+<p>Always validate flow definitions before executing them:</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docling-pipelines --flow-file my_flow.json --validate</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Validation catches:</p>
+<p>Flow validation checks DAG structure and node schemas before any data is processed:</p>
 </div>
 <div class="ulist">
 <ul>
 <li>
-<p>Unknown operator types.</p>
+<p>Unknown or unregistered operator short names.</p>
 </li>
 <li>
-<p>Missing required config fields.</p>
+<p>Missing required configuration fields for each operator type.</p>
 </li>
 <li>
-<p>Circular <code>depends_on</code> references.</p>
+<p>Circular references in <code>depends_on</code>.</p>
 </li>
 <li>
-<p>DAG topology errors (no root, disjoint nodes).</p>
+<p>DAG topology errors (multiple roots, disjoint nodes, or missing parent nodes).</p>
 </li>
 <li>
-<p>Operator-specific config errors (via each operator&#8217;s <code>validate()</code> method).</p>
+<p>Operator-specific schema errors validated by each operator&#8217;s <code>validate()</code> method.</p>
 </li>
 </ul>
+</div>
+<div class="paragraph">
+<p>For flow JSON authoring guidelines and schema validation rules, see <a href="03_authoring_flows.html#_authoring_flows" class="xref page">Authoring Flows</a>.</p>
 </div>
 </div>
 <div class="sect3">
 <h4 id="_enable_debug_logging"><a class="anchor" href="#_enable_debug_logging"></a>1.1.3. Enable Debug Logging</h4>
+<div class="paragraph">
+<p>Enable verbose logging to trace data flowing through each pipeline stage:</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">DS_LOG_LEVEL=DEBUG docling-pipelines --flow-file my_flow.json 2&gt;&amp;1 | tee pipeline.log</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Look for lines containing <code>ERROR</code> or <code>WARNING</code> first:</p>
+<p>Filter the log output for errors and warnings:</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">grep -E "ERROR|WARNING" pipeline.log | head -40</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>For programmatic log configuration and log level control, see
+<a href="09_python_api_and_programmatic_usage.html#_python_api_and_programmatic_usage" class="xref page">Python API and Programmatic Usage</a>.</p>
+</div>
 </div>
 <div class="sect3">
 <h4 id="_check_external_services"><a class="anchor" href="#_check_external_services"></a>1.1.4. Check External Services</h4>
+<div class="paragraph">
+<p>Verify connectivity and readiness of backing services before running integration flows:</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Ollama
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Ollama service and available models
 curl http://localhost:11434/api/version
 ollama list
 
-# OpenSearch
+# OpenSearch cluster health
 curl -k -u admin:Admin@12345 https://localhost:9200/_cluster/health
 
-# Milvus
-python -c "from pymilvus import connections; connections.connect(); print('Milvus OK')"</code></pre>
+# Milvus connectivity
+python -c "from pymilvus import connections; connections.connect(host='localhost', port=19530); print('Milvus OK')"
+
+# Weaviate readiness and gRPC port
+curl http://localhost:8080/v1/.well-known/ready
+nc -vz localhost 50051</code></pre>
 </div>
 </div>
 </div>
@@ -970,11 +994,15 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ModuleNotFoundError: No module named 'docpipe'</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>PYTHONPATH</code>: <code>export PYTHONPATH="$(pwd)/src:${PYTHONPATH}"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>PYTHONPATH</code> to include the <code>src</code> directory: export PYTHONPATH="$(pwd)/src:${PYTHONPATH}"</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>python --version</code> shows 3.13+</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Install Python 3.12. With pyenv: <code>pyenv install 3.12 &amp;&amp; pyenv local 3.12</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Install Python 3.12. With pyenv: <code>pyenv install 3.12 &amp;&amp; pyenv local 3.12</code>. With uv: <code>uv python install 3.12</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fasttext-numpy2</code> build failure on macOS 15+ (Sequoia / Tahoe)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fasttext-numpy2</code> compiles C from source. On macOS 15+ with clang 17, pass C standard library flags: CFLAGS="-mmacosx-version-min=11.0" CXXFLAGS="-stdlib=libc+ -mmacosx-version-min=11.0" uv sync --extra dev+</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>uv: command not found</code></p></td>
@@ -982,10 +1010,13 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Import errors after dependency change</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Re-run <code>uv pip install -e ".[dev]"</code> and <code>uv lock</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Re-sync environment dependencies: <code>uv sync --extra dev</code> (or <code>uv pip install -e ".[dev]"</code>)</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>For full installation and setup instructions, see <a href="02_installation_and_quick_start.html#_installation_and_quick_start" class="xref page">Installation and Quick Start</a>.</p>
+</div>
 </div>
 <div class="sect3">
 <h4 id="_flow_validation_errors"><a class="anchor" href="#_flow_validation_errors"></a>1.2.2. Flow Validation Errors</h4>
@@ -1003,19 +1034,19 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>Operator type 'xxx' not found</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Check the short name in <code>--list-operators</code>. Custom operators: verify <code>DOCPIPE_CUSTOM_OPERATORS</code> is set.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Check the short name in <code>docling-pipelines --list-operators</code>. For custom operators, ensure <code>DOCPIPE_ENABLE_CUSTOM_OPERATORS=true</code> is set (defaults to <code>false</code>) and <code>DOCPIPE_CUSTOM_OPERATORS</code> contains the package path. See <a href="10_extending_docling_pipelines.html#_extending_docling_pipelines" class="xref page">Extending Docling-pipelines</a>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>Flow must have exactly one root node</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Exactly one node must have no <code>depends_on</code>. The root must be an ingest operator.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Exactly one node in the flow must have an empty <code>depends_on</code> list. The root must be an ingest operator. See <a href="03_authoring_flows.html#_authoring_flows" class="xref page">Authoring Flows</a>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>Circular dependency detected</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Draw the dependency graph and find the cycle. Use unique node names.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Draw the dependency graph and remove cycles in <code>depends_on</code>. Ensure every node has a unique <code>name</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>Depends-on node 'xxx' does not exist</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The name in <code>depends_on</code> must exactly match a <code>name</code> field elsewhere in the flow.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The name in <code>depends_on</code> must match the <code>name</code> attribute of an upstream node in the flow JSON.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1036,27 +1067,27 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>content</code> column is empty</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ExtractOperator</code> failed or the source file is unreadable. Enable OCR if the file is scanned.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ExtractOperator</code> failed or the document is scanned without text layers. Enable OCR in extractor configuration (<code>"do_ocr": true</code>). See <a href="05_extracting_and_processing_documents.html#_extracting_and_processing_documents" class="xref page">Extracting and Processing Documents</a>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>KeyError: doc_id_hash</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ExtractOperator</code> must run before any operator that requires <code>doc_id_hash</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ensure <code>doc_id_hash</code> or <code>ExtractOperator</code> runs upstream before operators that require document hashing.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>chunked_content column not found</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ChunkerOperator</code> must run before <code>EmbeddingsOperator</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ChunkerOperator</code> must execute before <code>EmbeddingsOperator</code> or vector storage nodes.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">All documents filtered by <code>sql_filter</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">The threshold is too strict. Inspect column value distributions before setting thresholds.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">SQL filter condition threshold is too strict. Inspect column value distributions before setting predicates. See <a href="06_data_quality_and_enrichment.html#_data_quality_and_enrichment" class="xref page">Data Quality and Enrichment</a>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ConfigurationError: Unknown provider</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Check the provider name. For embeddings: <code>huggingface</code>, <code>litellm</code>, <code>watsonx</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify the provider string in <code>provider_config</code>. Supported providers include <code>huggingface</code>, <code>litellm</code>, <code>watsonx</code>, and <code>ollama</code>. See <a href="08_llm_integration.html#_llm_integration" class="xref page">LLM Integration</a>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ExternalServiceError: Model not found</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Verify the <code>model_id</code>. For Ollama: run <code>ollama pull &lt;model&gt;</code> first.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify the <code>model_id</code>. For Ollama, pull the model first using <code>ollama pull &lt;model_id&gt;</code>.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1077,19 +1108,19 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Zero documents ingested</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Check <code>include_filter</code> — extensions must match files in the source path.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Check <code>include_filter</code> patterns — file extensions and glob patterns must match files in the source path. See <a href="04_ingesting_data.html#_ingesting_data" class="xref page">Ingesting Data</a>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>FileNotFoundError</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Verify paths in <code>connection_params.paths</code> exist and are readable.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify paths specified in <code>connection_params.paths</code> exist and are readable by the executing process.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">S3 <code>NoCredentialsError</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> environment variables.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>AWS_ACCESS_KEY_ID</code> and <code>AWS_SECRET_ACCESS_KEY</code> environment variables, or configure an IAM role.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">SharePoint <code>401 Unauthorized</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Verify <code>client_id</code>, <code>client_secret</code>, <code>tenant_id</code>. Ensure the app has <code>Sites.Read.All</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify <code>client_id</code>, <code>client_secret</code>, and <code>tenant_id</code>. Ensure the registered application has <code>Sites.Read.All</code> permissions.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1110,25 +1141,44 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ConnectionError</code> to OpenSearch</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Run OpenSearch and verify <code>host</code>/<code>port</code> in <code>provider_config</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ensure OpenSearch is running and verify <code>host</code> and <code>port</code> in <code>provider_config</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>DocpipeException: index_name is required</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Add <code>"index_name"</code> inside <code>provider_config</code> (OpenSearch) or <code>"collection_name"</code> (Milvus).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Specify <code>"index_name"</code> inside <code>provider_config</code> for OpenSearch, or <code>"collection_name"</code> for Milvus and Weaviate.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Vector dimension mismatch</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Omit <code>vector_dimension</code> for auto-detection, or set it to match the model&#8217;s output size.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Omit <code>vector_dimension</code> for auto-detection from the embedding model, or set it to match the model&#8217;s exact output dimension.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Milvus Lite lock error</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>enable_micro_batching: false</code> in <code>global_config</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Milvus Lite does not support concurrent multi-process writes. Set <code>enable_micro_batching: false</code> in <code>global_config</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Weaviate TLS configuration rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">When <code>auth_type</code> is not <code>'none'</code>, both <code>secure</code> and <code>grpc_secure</code> must be <code>true</code> to prevent transmitting credentials over plaintext connections.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Invalid Weaviate collection name</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Weaviate collection names must start with an uppercase ASCII letter and contain only alphanumeric characters and underscores (<code>^[A-Z][_0-9A-Za-z]*$</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Weaviate connection failed (gRPC)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The Weaviate client requires both HTTP (port 8080) and gRPC (port 50051). Ensure port 50051 is exposed or configure <code>grpc_host</code> and <code>grpc_port</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Weaviate sparse-only run fails</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Sparse-only runs require in-memory chunks. For standard file-based pipelines, configure an embeddings operator upstream for hybrid search (dense plus BM25).</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>For complete vector database configuration details, see <a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a>.</p>
+</div>
 </div>
 <div class="sect3">
-<h4 id="_llm_api_errors"><a class="anchor" href="#_llm_api_errors"></a>1.2.6. LLM / API Errors</h4>
+<h4 id="_llm_and_api_errors"><a class="anchor" href="#_llm_and_api_errors"></a>1.2.6. LLM and API Errors</h4>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1143,22 +1193,25 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Ollama <code>connection refused</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Run <code>ollama serve</code>. Check <code>OLLAMA_HOST</code> if using a non-default host.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Start Ollama with <code>ollama serve</code>. Set <code>OLLAMA_HOST</code> if using a remote or non-standard host.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>api_key client option must be set</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Set the API key env var (<code>OPENAI_API_KEY</code>, etc.) or in <code>provider_config.api_key</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set the appropriate environment variable (for example, <code>OPENAI_API_KEY</code>, <code>WATSONX_APIKEY</code>) or define <code>api_key</code> in <code>provider_config</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">WatsonX <code>401 Unauthorized</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Verify <code>api_key</code>, <code>api_base</code>, <code>container_kind</code>, and <code>container_id</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Watsonx <code>401 Unauthorized</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify <code>api_key</code>, <code>api_base</code>, <code>container_kind</code> (<code>project</code> or <code>space</code>), and <code>container_id</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Slow embedding throughput</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Switch to HuggingFace <code>use_local: true</code> for offline workloads, or increase <code>batch_size</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Use HuggingFace with <code>use_local: true</code> for local GPU/CPU execution, or increase <code>batch_size</code> in <code>provider_config</code>.</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>For LLM adapter architecture and configuration reference, see <a href="08_llm_integration.html#_llm_integration" class="xref page">LLM Integration</a>.</p>
+</div>
 </div>
 <div class="sect3">
 <h4 id="_performance_issues"><a class="anchor" href="#_performance_issues"></a>1.2.7. Performance Issues</h4>
@@ -1176,39 +1229,69 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Slow extraction on large PDFs</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Use <code>max_workers: 1</code> and GPU acceleration (<code>"device": "cuda"</code>) for heavy workloads.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>max_workers: 1</code> and enable GPU acceleration (<code>"device": "cuda"</code>) for compute-heavy Docling extraction.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">High memory usage</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Reduce <code>micro_batch_size</code>. Default is 100; try 20–50 for large documents.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Reduce <code>micro_batch_size</code> in <code>global_config</code> (default is 100; reduce to 20–50 for dense documents or large tables).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Slow OpenSearch indexing</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Increase <code>batch_size</code> in <code>provider_config</code> (500–1000). Tune <code>ef_construction</code> and <code>m</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Increase <code>batch_size</code> in <code>provider_config</code> (500–1000). Tune <code>ef_construction</code> and <code>m</code> index parameters.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Semantic chunking hangs</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Ollama must be running. Verify with <code>curl <a href="http://localhost:11434/api/version" class="bare">http://localhost:11434/api/version</a></code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify the local LLM or embedding service is responsive with <code>curl <a href="http://localhost:11434/api/version" class="bare">http://localhost:11434/api/version</a></code>.</p></td>
 </tr>
 </tbody>
 </table>
+</div>
+<div class="sect3">
+<h4 id="_job_stats_and_distributed_execution_errors"><a class="anchor" href="#_job_stats_and_distributed_execution_errors"></a>1.2.8. Job Stats and Distributed Execution Errors</h4>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Symptom</th>
+<th class="tableblock halign-left valign-top">Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Job run exists on submitter but worker updates missing</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Check <code>job_management.storage</code> in <code>docling-pipelines-config.yaml</code>. For distributed runs, use PostgreSQL or a shared filesystem path. Ensure workers receive <code>DOCPIPE_CONFIG_PATH</code>. (Note: <code>DOCPIPE_STORAGE_BACKEND</code> and <code>DOCPIPE_FRAMEWORK_TYPE</code> are forwarded to workers and do not override the configuration file).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">DuckDB file lock conflict</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">DuckDB cannot be shared concurrently across distributed worker processes. Switch <code>job_management.storage</code> to <code>postgres</code>.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>For production storage backends and distributed execution with Prefect, see
+<a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
 <h3 id="_code_standards"><a class="anchor" href="#_code_standards"></a>1.3. Code Standards</h3>
 <div class="paragraph">
-<p>All contributions — including custom operators — must follow these standards:</p>
+<p>All contributions — including built-in and custom operators — must adhere to the following
+standards.</p>
 </div>
 <div class="sect3">
 <h4 id="_python_rules"><a class="anchor" href="#_python_rules"></a>1.3.1. Python Rules</h4>
 <div class="ulist">
 <ul>
 <li>
-<p><strong>Python version:</strong> 3.12+. No 3.13+ features.</p>
+<p><strong>Python version:</strong> 3.12+. Do not use Python 3.13+ language features.</p>
 </li>
 <li>
-<p><strong>Keyword-only arguments:</strong> All functions/methods with 2+ parameters (excluding
-<code>self</code>/<code>cls</code>) must use a keyword-only separator:</p>
+<p><strong>Keyword-only arguments:</strong> All functions and methods with two or more parameters (excluding
+<code>self</code> and <code>cls</code>) must use the keyword-only parameter separator <code>*</code>:</p>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">def my_method(self, *, param1: str, param2: int) -&gt; None: ...</code></pre>
@@ -1216,29 +1299,66 @@ python -c "from pymilvus import connections; connections.connect(); print('Milvu
 </div>
 </li>
 <li>
-<p><strong>Logging:</strong> Always use <code>get_logger()</code> from
-<code>docpipe.utils.infrastructure.logging</code>. Never <code>logging.getLogger()</code>.</p>
+<p><strong>Static and class method rules:</strong></p>
+<div class="ulist">
+<ul>
+<li>
+<p>Methods that do not access instance state (<code>self</code>) must be decorated with <code>@staticmethod</code>.</p>
 </li>
 <li>
-<p><strong>Log format:</strong> No f-strings in <code>logger.*()</code> calls. Use <code>%s</code> format:</p>
+<p>Operator <code>get_metadata()</code> must always be <code>@staticmethod</code> (no <code>self</code>).</p>
+</li>
+<li>
+<p>Factory or constructor helpers that use class state must be <code>@classmethod</code>.</p>
+</li>
+<li>
+<p>Methods that access or mutate <code>self.*</code> are instance methods.</p>
+</li>
+<li>
+<p>Never add an unused <code>self</code> parameter to a method signature.</p>
+</li>
+</ul>
+</div>
+</li>
+<li>
+<p><strong>Logging:</strong></p>
+<div class="ulist">
+<ul>
+<li>
+<p>Always use <code>get_logger()</code> from <code>docpipe.utils.infrastructure.logging</code>. Never import or call
+<code>logging.getLogger()</code> directly.</p>
+</li>
+<li>
+<p>Use <code>%s</code> lazy formatting in log statements. Never use f-strings in <code>logger.*()</code> calls:</p>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">logger.info("Processing %s documents", len(table))  # correct
-logger.info(f"Processing {len(table)} documents")   # wrong</code></pre>
+logger.info(f"Processing {len(table)} documents")   # forbidden</code></pre>
 </div>
 </div>
 </li>
 <li>
-<p><strong>No emoji or non-ASCII characters</strong> in any log message.</p>
+<p>Do not include emoji or non-ASCII characters in any log message.</p>
+</li>
+</ul>
+</div>
 </li>
 <li>
-<p><strong>Business logic in <code>transform()</code> only</strong> — no orchestration logic, no direct DB calls.</p>
+<p><strong>Name prefixes:</strong> Use single underscore <code>_name</code> for internal members accessible by convention,
+and double underscore <code>__name</code> only for private members requiring name mangling.</p>
 </li>
 <li>
-<p><strong>Port interfaces for LLM</strong> — never import concrete adapter classes from operators.</p>
+<p><strong>Separation of concerns:</strong> Business logic belongs in <code>transform()</code> only. Do not place
+orchestration logic or direct database connection code inside operators.</p>
 </li>
 <li>
-<p><strong><code>get_metadata()</code> must be <code>@staticmethod</code></strong> — no <code>self</code>.</p>
+<p><strong>Port interfaces:</strong> Always depend on port interfaces (<code>LLMInferencePort</code>, <code>LLMEmbeddingPort</code>,
+<code>TableStoragePort</code>) rather than importing concrete adapter classes directly into operators.</p>
+</li>
+<li>
+<p><strong>Configuration loading:</strong> Use <code>DocpipeConfigLoader</code> from
+<code>docpipe.utils.infrastructure.config_utils</code> to read configuration keys. Never parse
+<code>docling-pipelines-config.yaml</code> directly.</p>
 </li>
 </ul>
 </div>
@@ -1248,80 +1368,172 @@ logger.info(f"Processing {len(table)} documents")   # wrong</code></pre>
 <div class="ulist">
 <ul>
 <li>
-<p>Every new operator needs a <code>&lt;operator_name&gt;_readme.md</code> in
-<code>docs/operators/&lt;category&gt;/</code> with exactly 8 sections in order:
-<code>Overview</code> → <code>Key Features</code> → <code>Operator Configuration</code> → <code>Parameters</code> →
-<code>Output Columns</code> → <code>Examples</code> → <code>Troubleshooting</code> → <code>Architecture</code> (optional).</p>
+<p><strong>Operator README:</strong> Every new operator must provide a <code>&lt;operator_name&gt;_readme.md</code> in
+<code>docs/operators/&lt;category&gt;/</code> containing exactly eight sections in order:
+<code>Overview</code> &#8594; <code>Key Features</code> &#8594; <code>Operator Configuration</code> &#8594; <code>Parameters</code> &#8594; <code>Output Columns</code> &#8594;
+<code>Examples</code> &#8594; <code>Troubleshooting</code> &#8594; <code>Architecture</code> (optional).</p>
 </li>
 <li>
-<p>File naming: <code>UPPER_SNAKE_CASE.md</code> for guide and reference docs; lowercase
-<code>&lt;operator_name&gt;_readme.md</code> for operator readmes.</p>
+<p><strong>File naming:</strong> <code>UPPER_SNAKE_CASE.md</code> for guide and reference documents; lowercase
+<code>&lt;operator_name&gt;_readme.md</code> for operator documentation.</p>
 </li>
 <li>
-<p>Every change goes in <code>CHANGELOG.md</code> under <code>## [Unreleased]</code>.</p>
+<p><strong>Relative links:</strong> Always use relative paths for document links within the repository.</p>
 </li>
 <li>
-<p>Validate Mermaid diagrams at <a href="https://mermaid.live" class="bare">https://mermaid.live</a> before committing.</p>
+<p><strong>Diagram validation:</strong> Validate all Mermaid diagrams at <a href="https://mermaid.live" class="bare">https://mermaid.live</a> before committing.
+Use <code>graph LR</code> for pipeline dataflows and <code>graph TD</code> for class or component hierarchies.</p>
 </li>
 <li>
-<p>Use relative paths in all documentation links.</p>
+<p><strong>Changelog maintenance:</strong> Maintainers update <code>CHANGELOG.md</code> at release time. Contributors
+should not edit <code>CHANGELOG.md</code> during feature or bugfix PR work unless specifically instructed.</p>
 </li>
 </ul>
 </div>
-</div>
-<div class="sect3">
-<h4 id="_testing_standards"><a class="anchor" href="#_testing_standards"></a>1.3.3. Testing Standards</h4>
-<div class="ulist">
-<ul>
-<li>
-<p>Overall unit test coverage: <strong>80% minimum</strong> (enforced by CI).</p>
-</li>
-<li>
-<p>Core operator <code>transform()</code> methods: <strong>90%+ coverage</strong>.</p>
-</li>
-<li>
-<p>Run the full test suite before pushing:</p>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">pytest tests/unit/ --cov=src/docpipe --cov-report=term-missing</code></pre>
-</div>
-</div>
-</li>
-<li>
-<p>Run pre-commit hooks before pushing:</p>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">pre-commit run --all-files</code></pre>
-</div>
-</div>
-</li>
-</ul>
+<div class="paragraph">
+<p>Full documentation guidelines: <code>docs/guides/DOCUMENTATION_STYLE_GUIDE.md</code>.</p>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_pr_workflow"><a class="anchor" href="#_pr_workflow"></a>1.4. PR Workflow</h3>
+<h3 id="_testing_standards"><a class="anchor" href="#_testing_standards"></a>1.4. Testing Standards</h3>
 <div class="sect3">
-<h4 id="_before_opening_a_pr"><a class="anchor" href="#_before_opening_a_pr"></a>1.4.1. Before Opening a PR</h4>
+<h4 id="_coverage_requirements"><a class="anchor" href="#_coverage_requirements"></a>1.4.1. Coverage Requirements</h4>
+<div class="paragraph">
+<p>Testing standards are strictly enforced in continuous integration:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Backend (Python):</strong> Overall unit test coverage must meet an <strong>80% minimum</strong> threshold
+(enforced via <code>--cov-fail-under=80</code>). In addition, the per-PR gate (<code>scripts/check_pr_coverage.sh</code>)
+checks every newly committed or modified <code>src/docpipe/<strong>*/</strong>.py</code> file individually against 80% line
+coverage.</p>
+</li>
+<li>
+<p><strong>Core operators:</strong> The <code>transform()</code> methods of core operators and critical execution paths
+require <strong>90%+ line coverage</strong>.</p>
+</li>
+<li>
+<p><strong>Frontend (TypeScript / React):</strong> Global threshold of 80% lines/statements/functions and 75%
+branches in <code>vite.config.ts</code>, with a 60% per-file PR gate (<code>scripts/check_pr_coverage_frontend.sh</code>).</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_test_organization_and_naming"><a class="anchor" href="#_test_organization_and_naming"></a>1.4.2. Test Organization and Naming</h4>
+<div class="paragraph">
+<p>Tests mirror the <code>src/docpipe/</code> directory structure under <code>tests/</code>:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>tests/unit/</code> — Auto-marked with <code>@pytest.mark.unit</code>. Tests must mock all external services,
+HTTP endpoints, databases, Ollama, and OpenSearch. Unit tests must run fast and offline.</p>
+</li>
+<li>
+<p><code>tests/integration/</code> — Auto-marked with <code>@pytest.mark.integration</code>. External service connections
+are permitted; tests must skip gracefully when services are unreachable.</p>
+</li>
+<li>
+<p>An <code>e2e/</code> test directory does not exist and must not be created.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><strong>Test naming convention:</strong> Use the format <code>test_&lt;subject&gt;_&lt;condition&gt;_&lt;expected_result&gt;</code>:</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># 1. Create a feature branch
-git checkout -b feat/my-new-operator
-
-# 2. Make changes
-
-# 3. Run tests
-pytest tests/unit/ -v
-
-# 4. Run linting and formatting
-pre-commit run --all-files
-
-# 5. Update CHANGELOG.md under ## [Unreleased]</code></pre>
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">def test_chunker_skips_empty_documents() -&gt; None: ...
+def test_flow_validator_raises_when_dag_missing() -&gt; None: ...
+def test_embeddings_operator_returns_vectors_for_valid_table() -&gt; None: ...</code></pre>
 </div>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_branch_naming"><a class="anchor" href="#_branch_naming"></a>1.4.2. Branch Naming</h4>
+<h4 id="_operator_test_requirements"><a class="anchor" href="#_operator_test_requirements"></a>1.4.3. Operator Test Requirements</h4>
+<div class="paragraph">
+<p>Unit tests for every operator must cover:</p>
+</div>
+<div class="olist arabic">
+<ol class="arabic">
+<li>
+<p><strong>Happy path:</strong> Valid input table producing expected output columns and Arrow schema.</p>
+</li>
+<li>
+<p><strong>Empty table:</strong> <code>pa.Table</code> with 0 rows must return an empty table without raising an exception.</p>
+</li>
+<li>
+<p><strong>Invalid configuration:</strong> Missing or invalid required config keys must raise a clear validation error.</p>
+</li>
+<li>
+<p><strong>Missing input column:</strong> Missing <code>doc_column</code> must record a skip or raise as specified.</p>
+</li>
+<li>
+<p><strong>Error handling:</strong> Simulated downstream failure must record appropriate error metadata.</p>
+</li>
+</ol>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_mocking_and_fixtures"><a class="anchor" href="#_mocking_and_fixtures"></a>1.4.4. Mocking and Fixtures</h4>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Shared fixtures:</strong> Always reuse shared fixtures from <code>tests/conftest.py</code> (<code>sample_pyarrow_table</code>,
+<code>empty_pyarrow_table</code>, <code>mock_ollama_client</code>, <code>basic_operator_config</code>, <code>temp_duckdb_path</code>,
+<code>temp_dir</code>, <code>clear_singleton_caches</code>).</p>
+</li>
+<li>
+<p><strong>Mocking:</strong> Use <code>Mock()</code>, <code>MagicMock()</code>, <code>AsyncMock()</code>, or <code>mocker.patch.object(obj, "method")</code>.
+Never use string-path patching like <code>patch("docpipe.some.module.Class")</code>.</p>
+</li>
+<li>
+<p><strong>FastAPI overrides:</strong> Clean up <code>app.dependency_overrides</code> using a fixture generator with <code>yield</code>
+followed by <code>app.dependency_overrides.clear()</code>.</p>
+</li>
+<li>
+<p><strong>Parametrization:</strong> Always use <code>@pytest.mark.parametrize</code> for table-driven test cases instead
+of <code>for</code> loops inside test functions.</p>
+</li>
+<li>
+<p><strong>Async test markers:</strong> Use <code>@pytest.mark.asyncio</code> for adapter and provider tests, and
+<code>@pytest.mark.anyio</code> for middleware dispatch tests.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_running_tests"><a class="anchor" href="#_running_tests"></a>1.4.5. Running Tests</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Run all unit tests
+pytest tests/unit/ -v
+
+# Run specific operator tests
+pytest tests/unit/core/operators/ -v
+
+# Run tests with coverage report
+pytest tests/unit/ --cov=src/docpipe --cov-report=term-missing
+
+# Run integration tests (skipping slow tests)
+pytest tests/integration/ -v -m "not slow"</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Full testing specification: <code>docs/guides/TESTING_STANDARDS.md</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_pr_workflow"><a class="anchor" href="#_pr_workflow"></a>1.5. PR Workflow</h3>
+<div class="sect3">
+<h4 id="_branch_naming"><a class="anchor" href="#_branch_naming"></a>1.5.1. Branch Naming</h4>
+<div class="paragraph">
+<p>Use conventional branch prefixes:</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 33.3333%;">
@@ -1336,29 +1548,29 @@ pre-commit run --all-files
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>feat/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">New features and operators.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">New features, capabilities, or operators.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>fix/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Bug fixes.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bug and security fixes.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>docs/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Documentation changes only.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Documentation updates only.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>chore/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Non-functional changes (deps, CI, tooling).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Tooling, dependencies, and CI changes.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>refactor/</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Code refactoring without behaviour change.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Code refactoring without behavioral changes.</p></td>
 </tr>
 </tbody>
 </table>
 </div>
 <div class="sect3">
-<h4 id="_commit_message_format"><a class="anchor" href="#_commit_message_format"></a>1.4.3. Commit Message Format</h4>
+<h4 id="_commit_message_format"><a class="anchor" href="#_commit_message_format"></a>1.5.2. Commit Message Format</h4>
 <div class="paragraph">
 <p>Follow the Conventional Commits specification:</p>
 </div>
@@ -1376,81 +1588,262 @@ Closes #123</code></pre>
 <p>Format: <code>&lt;type&gt;(&lt;scope&gt;): &lt;short description&gt;</code></p>
 </div>
 <div class="paragraph">
-<p>Types: <code>feat</code>, <code>fix</code>, <code>docs</code>, <code>chore</code>, <code>refactor</code>, <code>test</code>, <code>perf</code></p>
+<p>Valid types: <code>feat</code>, <code>fix</code>, <code>docs</code>, <code>chore</code>, <code>refactor</code>, <code>test</code>, <code>perf</code>.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_pr_checklist"><a class="anchor" href="#_pr_checklist"></a>1.4.4. PR Checklist</h4>
+<h4 id="_signed_and_verified_commits"><a class="anchor" href="#_signed_and_verified_commits"></a>1.5.3. Signed and Verified Commits</h4>
 <div class="paragraph">
-<p>Before requesting review, ensure:</p>
+<p>Every commit submitted to <code>docling-pipelines</code> must meet two distinct cryptographic and provenance
+requirements:</p>
+</div>
+<div class="olist arabic">
+<ol class="arabic">
+<li>
+<p><strong>Developer Certificate of Origin (DCO) sign-off:</strong>
+Every commit must include a <code>Signed-off-by</code> trailer confirming you have the right to submit the
+code under the project license.</p>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Sign off individual commits
+git commit -s -m "feat(operators): add custom filter"
+
+# Or configure git to sign off automatically
+git config --global format.signoff true</code></pre>
+</div>
+</div>
+</li>
+<li>
+<p><strong>GPG commit signature verification:</strong>
+Every commit merged into <code>main</code> must be GPG-signed and show the <strong>Verified</strong> badge on GitHub.</p>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Configure git with your GPG key
+git config --global user.signingkey YOUR_KEY_ID
+git config --global commit.gpgsign true</code></pre>
+</div>
+</div>
+</li>
+</ol>
+</div>
+<div class="paragraph">
+<p>To fix unverified or unsigned commits on your branch prior to review:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Single commit: amend sign-off and signature simultaneously
+git commit --amend --no-edit -s -S
+
+# Multiple commits: interactive rebase
+git rebase -i HEAD~N
+# Mark each commit as 'edit', then run:
+git commit --amend --no-edit -s -S
+git rebase --continue</code></pre>
+</div>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_pre_commit_checks"><a class="anchor" href="#_pre_commit_checks"></a>1.5.4. Pre-Commit Checks</h4>
+<div class="paragraph">
+<p>Pre-commit hooks format and lint code before changes are pushed.</p>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+<div class="paragraph">
+<p>Do not run pre-commit with <code>--all-files</code>. Running <code>--all-files</code> executes hooks across unmodified
+areas of the repository and can introduce noisy unrelated diffs.</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Stage and commit your changes, then validate against the base branch:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Run pre-commit on committed branch changes against origin/main
+pre-commit run --from-ref origin/main --to-ref HEAD</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>If hooks modify any files, stage the updates, amend your commit (<code>git commit --amend -s -S</code>),
+and rerun the pre-commit command until all checks pass cleanly.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_step_by_step_pr_procedure"><a class="anchor" href="#_step_by_step_pr_procedure"></a>1.5.5. Step-by-Step PR Procedure</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># 1. Create a feature branch from latest main
+git checkout main
+git pull origin main
+git checkout -b feat/my-feature
+
+# 2. Implement changes, write tests and documentation
+
+# 3. Run unit tests locally
+pytest tests/unit/ -v
+
+# 4. Stage and commit changes with DCO sign-off and GPG signature
+git add .
+git commit -s -m "feat(chunker): add token window overlap option"
+
+# 5. Run pre-commit checks on your branch commits
+pre-commit run --from-ref origin/main --to-ref HEAD
+
+# 6. Push your branch and open a pull request on GitHub
+git push -u origin feat/my-feature</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>When you open a PR, automated CI checks, DCO verification, and commit signature checks run
+automatically. An advisory AI triage bot may post an initial review and assign labels; all changes
+are reviewed and approved by project maintainers before merging.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_pr_checklist"><a class="anchor" href="#_pr_checklist"></a>1.5.6. PR Checklist</h4>
+<div class="paragraph">
+<p>Before requesting review on a pull request, confirm:</p>
 </div>
 <div class="ulist checklist">
 <ul class="checklist">
 <li>
-<p><i class="fa fa-square-o"></i> All new public functions have docstrings.</p>
+<p><i class="fa fa-square-o"></i> All commits carry a <code>Signed-off-by</code> trailer (<code>-s</code>).</p>
 </li>
 <li>
-<p><i class="fa fa-square-o"></i> New operators are registered in <code>DOCPIPE_OPERATORS</code> frozenset.</p>
+<p><i class="fa fa-square-o"></i> All commits are GPG-signed (<code>-S</code>) and show the Verified status.</p>
 </li>
 <li>
-<p><i class="fa fa-square-o"></i> Operator readme written in <code>docs/operators/&lt;category&gt;/</code>.</p>
+<p><i class="fa fa-square-o"></i> <code>pre-commit run --from-ref origin/main --to-ref HEAD</code> passes with zero errors.</p>
 </li>
 <li>
-<p><i class="fa fa-square-o"></i> Unit tests added for <code>transform()</code> with <code>&gt;=90%</code> coverage.</p>
+<p><i class="fa fa-square-o"></i> Unit test suite passes with <code>&gt;=80%</code> overall coverage (<code>&gt;=90%</code> on operator <code>transform()</code>).</p>
 </li>
 <li>
-<p><i class="fa fa-square-o"></i> <code>CHANGELOG.md</code> updated.</p>
+<p><i class="fa fa-square-o"></i> All new public methods and functions use keyword-only arguments for two or more parameters.</p>
 </li>
 <li>
-<p><i class="fa fa-square-o"></i> <code>pre-commit run --all-files</code> passes with no errors.</p>
+<p><i class="fa fa-square-o"></i> Methods without instance state use <code>@staticmethod</code> (especially <code>get_metadata()</code>).</p>
 </li>
 <li>
-<p><i class="fa fa-square-o"></i> <code>pytest tests/unit/</code> passes with no failures.</p>
+<p><i class="fa fa-square-o"></i> Logger uses <code>get_logger()</code> with <code>%s</code> formatting (no f-strings, no emoji).</p>
 </li>
 <li>
-<p><i class="fa fa-square-o"></i> No hardcoded credentials or API keys.</p>
+<p><i class="fa fa-square-o"></i> New operators are registered in <code>DOCPIPE_OPERATORS</code> and have a <code>&lt;operator_name&gt;_readme.md</code>.</p>
+</li>
+<li>
+<p><i class="fa fa-square-o"></i> No hardcoded credentials, tokens, or API keys are committed.</p>
 </li>
 </ul>
 </div>
 </div>
-<div class="sect3">
-<h4 id="_running_tests"><a class="anchor" href="#_running_tests"></a>1.4.5. Running Tests</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># All unit tests
-pytest tests/unit/ -v
-
-# Specific operator tests
-pytest tests/unit/core/operators/ -v
-
-# With coverage
-pytest --cov=src/docpipe --cov-report=html
-
-# Integration tests (requires services)
-pytest tests/integration/ -v</code></pre>
 </div>
+<div class="sect2">
+<h3 id="_release_and_deprecation_policy"><a class="anchor" href="#_release_and_deprecation_policy"></a>1.6. Release and Deprecation Policy</h3>
+<div class="sect3">
+<h4 id="_versioning_and_release_cadence"><a class="anchor" href="#_versioning_and_release_cadence"></a>1.6.1. Versioning and Release Cadence</h4>
+<div class="paragraph">
+<p><code>docling-pipelines</code> follows Semantic Versioning 2.0.0 (<code>MAJOR.MINOR.PATCH</code>):</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>MAJOR:</strong> Incompatible API changes that alter flow schemas, operator interfaces, or contracts.</p>
+</li>
+<li>
+<p><strong>MINOR:</strong> Backward-compatible new capabilities, operators, or optional parameters.</p>
+</li>
+<li>
+<p><strong>PATCH:</strong> Backward-compatible bug fixes, performance improvements, and documentation corrections.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The authoritative version is derived automatically from the Git tag via <code>hatch-vcs</code>. The
+<code>pyproject.toml</code> file uses dynamic versioning; never edit version numbers in <code>pyproject.toml</code>
+manually. Tags use immutable <code>vX.Y.Z</code> format.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Cadence:</strong> PATCH releases occur as needed for fixes; MINOR releases occur approximately monthly;
+MAJOR releases are scheduled when breaking changes are unavoidable and announced at least four
+weeks in advance.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Full release workflow and publishing steps: <code>RELEASE_PROCESS.md</code>.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_deprecation_lifecycle"><a class="anchor" href="#_deprecation_lifecycle"></a>1.6.2. Deprecation Lifecycle</h4>
+<div class="paragraph">
+<p>When public APIs, operators, configuration parameters, or CLI flags are slated for retirement,
+they follow a structured four-phase lifecycle:</p>
+</div>
+<div class="paragraph">
+<p><code>Introduced</code> &#8594; <code>Deprecated</code> &#8594; <code>Removal warning</code> &#8594; <code>Removed</code></p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Deprecation window:</strong> Deprecated features remain fully functional for a minimum of <strong>two
+MINOR releases</strong> (or one MAJOR release cycle, whichever is longer) before being removed in the
+subsequent MAJOR release.</p>
+</li>
+<li>
+<p><strong>Runtime warnings:</strong> Deprecated Python methods and operator parameters emit a <code>DeprecationWarning</code>
+at runtime indicating the replacement and target removal version.</p>
+</li>
+<li>
+<p><strong>Configuration parameters:</strong> Deprecated flow JSON keys are automatically mapped to their
+replacements and log a deprecation warning during the deprecation window.</p>
+</li>
+<li>
+<p><strong>Emergency removals:</strong> Features may be removed before the deprecation window concludes only to
+resolve critical security vulnerabilities (CVEs) or licensing issues.</p>
+</li>
+<li>
+<p><strong>Experimental features:</strong> Capabilities tagged <code>[EXPERIMENTAL]</code> are excluded from the deprecation
+policy and may change or be removed in any release.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Full deprecation policy: <code>docs/guides/DEPRECATION_POLICY.md</code>.</p>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_getting_help"><a class="anchor" href="#_getting_help"></a>1.5. Getting Help</h3>
+<h3 id="_getting_help"><a class="anchor" href="#_getting_help"></a>1.7. Getting Help</h3>
 <div class="ulist">
 <ul>
 <li>
-<p><strong>GitHub Issues</strong> — report bugs or request features at
-<a href="https://github.com/IBM/docling-pipelines/issues" class="bare">https://github.com/IBM/docling-pipelines/issues</a>.</p>
+<p><strong>GitHub Issues:</strong> Report bugs and submit feature requests at
+<a href="https://github.com/docling-project/docling-pipelines/issues" class="bare">https://github.com/docling-project/docling-pipelines/issues</a>.</p>
 </li>
 <li>
-<p><strong>GitHub Discussions</strong> — ask questions, share use cases, discuss design.</p>
+<p><strong>GitHub Discussions:</strong> Ask questions, share architectures, and discuss design ideas at
+<a href="https://github.com/docling-project/docling-pipelines/discussions" class="bare">https://github.com/docling-project/docling-pipelines/discussions</a>.</p>
 </li>
 <li>
-<p><strong>Documentation</strong> — the <code>docs/</code> directory contains detailed guides, reference docs, and
-operator READMEs. Start with <code>docs/guides/FLOW_CONFIGURATION_GUIDE.md</code> for flow authoring
-and <code>docs/reference/OPERATORS.md</code> for the full operator parameter reference.</p>
+<p><strong>Pull Requests:</strong> Submit code, test, and documentation contributions at
+<a href="https://github.com/docling-project/docling-pipelines/pulls" class="bare">https://github.com/docling-project/docling-pipelines/pulls</a>.</p>
 </li>
 <li>
-<p><strong>Sample Flows</strong> — the <code>sample_flows/</code> directory contains annotated, working pipeline
-definitions covering all major use cases.</p>
+<p><strong>Security Reports:</strong> Report potential vulnerabilities privately following <code>SECURITY.md</code>.</p>
+</li>
+<li>
+<p><strong>Sample Flows:</strong> Working pipeline definitions covering all major patterns are located in the
+<code>sample_flows/</code> directory.</p>
 </li>
 </ul>
 </div>

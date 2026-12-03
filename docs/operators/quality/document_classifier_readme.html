@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -305,7 +315,7 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 <hr />
 <h2 id="key-features">Key Features</h2>
 <ul>
-<li>Multi-provider: LiteLLM (100+ providers including Ollama) and IBM WatsonX</li>
+<li>Multi-provider: LiteLLM (100+ providers including Ollama), IBM WatsonX</li>
 <li>Confidence scoring on a 1–10 scale</li>
 <li>Optional reasoning output</li>
 <li>Configurable document type lists (simple list or detailed descriptions)</li>
@@ -313,64 +323,115 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 <li>Unsupported file extensions are skipped (not failed), preserving pipeline continuity</li>
 </ul>
 <hr />
+<h2 id="breaking-changes">Breaking Changes</h2>
+<p>The classifier now sits behind <code>ClassificationPort</code>. These internal names were removed without<br />
+compatibility shims:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Removed</th>
+<th>Replacement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>docpipe.core.operators.quality.classification.classification_service.ClassificationService</code></td>
+<td>A <code>ClassificationPort</code> implementation resolved by <code>ClassificationAdapterFactory</code>, or pass <code>classification_adapter=</code> to <code>DocumentClassifierOperator</code></td>
+</tr>
+<tr>
+<td><code>DocumentClassifierOperator.classification_service</code></td>
+<td><code>DocumentClassifierOperator.adapter</code></td>
+</tr>
+<tr>
+<td><code>DocumentClassifierOperator.model_id</code> and <code>.provider_config</code></td>
+<td>Read <code>model_id</code> / <code>provider_config</code> from the operator <code>config</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Flow JSON is unaffected: default label output matches the previous behavior (see<br />
+<a href="#label-matching">Label matching</a>).</p>
+<hr />
 <h2 id="architecture">Architecture</h2>
-<h3 id="simplified-service-based-architecture">Simplified Service-Based Architecture</h3>
-<p>The operator uses a streamlined architecture that leverages shared LLM infrastructure:</p>
-<pre><code>┌─────────────────────────────────────────────────────────────┐
-│                   DocumentClassifierOperator                 │
-│                     (Main Operator)                          │
-└────────────────────────┬────────────────────────────────────┘
-                         │
-                         ▼
-┌─────────────────────────────────────────────────────────────┐
-│                  ClassificationService                       │
-│              (Business Logic Layer)                          │
-│  ┌──────────────────────────────────────────────────────┐  │
-│  │  Domain Models:                                       │  │
-│  │  - ClassificationRequest                              │  │
-│  │  - ClassificationResponse                             │  │
-│  │  - build_classification_prompt()                      │  │
-│  └──────────────────────────────────────────────────────┘  │
-└────────────────────────┬────────────────────────────────────┘
-                         │
-                         ▼
-┌─────────────────────────────────────────────────────────────┐
-│              Shared LLM Adapter Infrastructure               │
-│                  (LLMAdapterFactory)                         │
-└────────────────────────┬────────────────────────────────────┘
-                         │
-        ┌────────────────┼────────────────┐
-        ▼                ▼                ▼
-┌──────────────┐  ┌──────────────┐  ┌──────────────┐
-│   LiteLLM    │  │  Watsonx.ai  │  │ HuggingFace  │
-│   Client     │  │   Client     │  │   Client     │
-└──────────────┘  └──────────────┘  └──────────────┘
+<h3 id="hexagonal-ports-and-adapters-architecture">Hexagonal (Ports and Adapters) Architecture</h3>
+<p>The operator depends only on the <code>ClassificationPort</code> interface. A registry-based<br />
+<code>ClassificationAdapterFactory</code> resolves the flow <code>provider</code> string to a concrete adapter and<br />
+calls its <code>from_config()</code> classmethod, which validates the config and builds its own<br />
+dependencies.</p>
+<pre><code class="language-mermaid">graph TD
+    OP[DocumentClassifierOperator] --&gt;|classify_document| PORT[ClassificationPort]
+    OP --&gt;|create_adapter| FACTORY[ClassificationAdapterFactory]
+    FACTORY --&gt;|from_config| STD[StandardLLMClassificationAdapter]
+    STD -.implements.-&gt; PORT
+    STD --&gt;|uses| LLMPORT[LLMInferencePort]
+    LLMPORT --&gt; LITE[LiteLLM adapter]
+    LLMPORT --&gt; WX[WatsonX adapter]
 </code></pre>
 <h3 id="component-responsibilities">Component Responsibilities</h3>
-<h4>1. <strong>Operator Layer</strong> (<a href="../../../src/docpipe/core/operators/quality/classification/document_classifier.py"><code>document_classifier.py</code></a>)</h4>
+<h4>1. Operator (<a href="../../../src/docpipe/core/operators/quality/classification/document_classifier.py"><code>document_classifier.py</code></a>)</h4>
 <ul>
 <li>Handles PyArrow table processing and orchestration</li>
 <li>Manages parallel document classification</li>
 <li>Integrates with job tracking and progress reporting</li>
+<li>Calls only <code>ClassificationPort</code>; never imports concrete adapters</li>
+<li>Does not extract text itself: it passes <code>existing_text</code> (from the <code>content</code> column) and/or the raw <code>binary_content</code> to the adapter, which decides what it needs</li>
+<li>Writes the <code>_temp_content_for_extract</code> / <code>_temp_pages_processed</code> reuse columns only when the adapter reports <code>extracted_content</code> (see <a href="#content-reuse-by-the-extract-operator">Content reuse</a>)</li>
 </ul>
-<h4>2. <strong>Service Layer</strong> (<a href="../../../src/docpipe/core/operators/quality/classification/classification_service.py"><code>classification_service.py</code></a>)</h4>
+<h4>2. Port (<a href="../../../src/docpipe/core/operators/quality/classification/ports/outbound/classification_port.py"><code>classification_port.py</code></a>)</h4>
 <ul>
-<li>Contains business logic for document classification</li>
-<li>Validates configuration parameters</li>
-<li>Manages LLM adapter lifecycle</li>
+<li>Defines <code>classify_document()</code> and the <code>from_config()</code> classmethod contract</li>
+<li><code>ClassificationResponse</code> may carry optional <code>extracted_content</code> and <code>extraction_metadata</code> for adapters that extract text as a by-product</li>
 </ul>
-<h4>3. <strong>Domain Layer</strong> (<a href="../../../src/docpipe/core/operators/quality/classification/domain/models.py"><code>domain/models.py</code></a>)</h4>
+<h4>3. Factory (<a href="../../../src/docpipe/core/operators/quality/classification/adapters/outbound/factories/classification_adapter_factory.py"><code>classification_adapter_factory.py</code></a>)</h4>
+<ul>
+<li>Registry of adapters keyed by <code>ADAPTER_NAME</code>; custom registered names are valid providers</li>
+<li>Alias table (<code>litellm</code>, <code>watsonx</code> resolve to the <code>standard</code> adapter)</li>
+<li>Rejects deprecated providers (<code>ollama</code>) with migration guidance</li>
+</ul>
+<h4>4. Adapter (<a href="../../../src/docpipe/core/operators/quality/classification/adapters/outbound/standard_llm_adapter.py"><code>standard_llm_adapter.py</code></a>)</h4>
+<ul>
+<li><code>StandardLLMClassificationAdapter</code> builds an <code>LLMInferencePort</code> through <code>LLMAdapterFactory</code> and performs prompt building, LLM call and response parsing</li>
+<li>Classifies from text: uses <code>existing_text</code> when given, otherwise extracts text from <code>binary_content</code> with Docling and returns it as <code>extracted_content</code> / <code>extraction_metadata</code></li>
+</ul>
+<h4>5. Domain (<a href="../../../src/docpipe/core/operators/quality/classification/domain/models.py"><code>domain/models.py</code></a>)</h4>
 <ul>
 <li>Pure domain models: <code>ClassificationRequest</code>, <code>ClassificationResponse</code></li>
 <li>Provider-agnostic prompt building logic</li>
 <li>No infrastructure dependencies</li>
 </ul>
-<h4>4. <strong>Infrastructure Layer</strong> (Shared <code>LLMAdapterFactory</code>)</h4>
-<ul>
-<li>Creates provider-specific LLM adapters (LiteLLM, Watsonx)</li>
-<li>Manages adapter configuration and initialization</li>
-<li>Provides unified <code>LLMInferencePort</code> interface</li>
-</ul>
+<h3 id="adding-a-new-adapter">Adding a new adapter</h3>
+<p>Implement <code>ClassificationPort</code> (set <code>ADAPTER_NAME</code>, implement <code>from_config()</code> and<br />
+<code>classify_document()</code>) and decorate the class with <code>@register_classification_adapter</code>. The<br />
+decorator registers the adapter with <code>ClassificationAdapterFactory</code>; the module must be imported<br />
+(for example from <code>adapters/outbound/__init__.py</code>) for registration to occur. Select the adapter in a<br />
+flow with <code>"provider": "&lt;ADAPTER_NAME&gt;"</code>; no alias registration is needed.</p>
+<p>Adapters that do not need Docling text (for example, ones that classify from raw bytes) simply<br />
+leave <code>extracted_content</code> and <code>extraction_metadata</code> as <code>None</code>; the operator then never runs<br />
+Docling and does not write the reuse columns.</p>
+<h3 id="content-reuse-by-the-extract-operator">Content reuse by the Extract operator</h3>
+<p>When the input table has no <code>content</code> column and the adapter had to extract text itself (the<br />
+standard adapter does), the operator adds two temporary columns so a downstream<br />
+<a href="../extract/extract_operator_readme.html">Extract Operator</a> can skip a second Docling pass:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>_temp_content_for_extract</code></td>
+<td>Text extracted by the adapter</td>
+</tr>
+<tr>
+<td><code>_temp_pages_processed</code></td>
+<td>Native Docling <code>page_count</code>, or an estimate from character count</td>
+</tr>
+</tbody>
+</table></div>
+<p>The columns are written only when every document was extracted. If any document is skipped<br />
+(unsupported extension, blank extraction) or fails to fetch, neither column is added, so Extract<br />
+never sees mixed content.</p>
 <hr />
 <h2 id="supported-providers">Supported Providers</h2>
 <h3 id="1-litellm-100-llm-providers">1. LiteLLM (100+ LLM Providers)</h3>
@@ -451,12 +512,12 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 <tr>
 <td><code>provider</code></td>
 <td>string</td>
-<td>LLM provider: <code>"litellm"</code> or <code>"watsonx"</code></td>
+<td>LLM provider: <code>"litellm"</code> or <code>"watsonx"</code>. A custom adapter registered with <code>@register_classification_adapter</code> is selected by its <code>ADAPTER_NAME</code></td>
 </tr>
 <tr>
 <td><code>model_id</code></td>
 <td>string</td>
-<td>Model identifier in <code>&lt;provider&gt;/&lt;model_id&gt;</code> format for LiteLLM (e.g., <code>"openai/granite3.1-dense:8b"</code>, <code>"openai/gpt-4o-mini"</code>, <code>"anthropic/claude-3-sonnet"</code>), or plain format for Watsonx (e.g., <code>"ibm/granite-13b-chat-v2"</code>)</td>
+<td>Text model identifier (inside <code>provider_config</code>). For LiteLLM: <code>"openai/granite3.1-dense:8b"</code>; for WatsonX: <code>"ibm/granite-13b-chat-v2"</code></td>
 </tr>
 </tbody>
 </table></div>
@@ -512,6 +573,12 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 <td>integer</td>
 <td>2000</td>
 <td>Maximum content length to send to LLM</td>
+</tr>
+<tr>
+<td><code>strict_label_matching</code></td>
+<td>boolean</td>
+<td>false</td>
+<td>Write the configured spelling of the matched document type and reject labels that match none (output <code>None</code>). When false, any label is accepted and normalised to lower-case with underscores. See <a href="#label-matching">Label matching</a></td>
 </tr>
 <tr>
 <td><code>max_workers</code></td>
@@ -606,6 +673,15 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 - More accurate classifications<br />
 - Better handling of ambiguous documents<br />
 - Improved confidence scores</p>
+<h3 id="label-matching">Label matching</h3>
+<p>By default the label returned by the model is written as <code>label.lower().replace(" ", "_")</code> and any<br />
+label is accepted. For example, with a type named <code>"Purchase Order"</code>, a model answer of<br />
+<code>purchase_order</code> is written as <code>"purchase_order"</code>, and <code>"Expense Report"</code> is written as<br />
+<code>"expense_report"</code> even if you configured <code>"Expense Reports"</code>.</p>
+<p>Set <code>strict_label_matching</code> to <code>true</code> to match the label against your document types ignoring case,<br />
+spaces and underscores and write the type exactly as you spelled it (<code>"Purchase Order"</code> in the<br />
+example above). If the label matches none of the configured types, the output is <code>None</code> and the<br />
+reasoning column explains which label was rejected.</p>
 <hr />
 <h2 id="input-requirements">Input Requirements</h2>
 <h3 id="supported-file-extensions">Supported File Extensions</h3>
@@ -618,7 +694,7 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 <ul>
 <li>PyArrow Table with document content</li>
 <li>Required: <code>name</code> column containing filename (used for extension validation)</li>
-<li>Optional: <code>content</code> column (if not present, will be fetched from binary content)</li>
+<li>Optional: <code>content</code> column (if not present, the raw document bytes are fetched and passed to the adapter, which extracts text when it needs to)</li>
 </ul>
 <h2 id="output-columns">Output Columns</h2>
 <p>All input columns are preserved. The operator appends:</p>
@@ -647,9 +723,14 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 <td>Explanation for the classification; present when <code>include_reasoning: true</code></td>
 </tr>
 <tr>
-<td><code>content</code></td>
+<td><code>_temp_content_for_extract</code></td>
 <td><code>string</code></td>
-<td>Document text content; added only if not already in the input table</td>
+<td>Internal reuse column for the Extract operator; added only when no <code>content</code> column was supplied and the adapter extracted text for every document</td>
+</tr>
+<tr>
+<td><code>_temp_pages_processed</code></td>
+<td><code>int</code></td>
+<td>Internal reuse column; added together with <code>_temp_content_for_extract</code></td>
 </tr>
 </tbody>
 </table></div>
@@ -676,7 +757,7 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 <td><code>content</code></td>
 <td>string</td>
 <td>No</td>
-<td>Document text; fetched from binary content if absent</td>
+<td>Document text; if absent, binary content is fetched and the adapter extracts text from it</td>
 </tr>
 </tbody>
 </table></div>
@@ -712,10 +793,16 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 <td>If <code>include_reasoning=true</code></td>
 </tr>
 <tr>
-<td><code>content</code></td>
+<td><code>_temp_content_for_extract</code></td>
 <td>string</td>
-<td>Document content (if fetched)</td>
-<td>If not already present</td>
+<td>Text extracted by the adapter, for reuse by Extract</td>
+<td>Only when adapter extracted all documents</td>
+</tr>
+<tr>
+<td><code>_temp_pages_processed</code></td>
+<td>int</td>
+<td>Page count for the extracted text</td>
+<td>Only with <code>_temp_content_for_extract</code></td>
 </tr>
 </tbody>
 </table></div>
@@ -960,7 +1047,8 @@ reasoning text. Unsupported file formats are skipped, not failed.</p>
 <h3 id="issue-failed-to-initialize-classification-adapter">Issue: "Failed to initialize classification adapter"</h3>
 <p><strong>Cause</strong>: Missing or invalid provider configuration</p>
 <p><strong>Solution</strong>:<br />
-- Verify provider name is correct (<code>litellm</code>, <code>watsonx</code>)<br />
+- Verify provider name is correct (<code>litellm</code>, <code>watsonx</code>); any other value fails at construction with the list of supported providers<br />
+- <code>provider_config</code> is required for <code>litellm</code>; for <code>watsonx</code> it may be omitted when the <code>WATSONX_*</code> environment variables are set<br />
 - Check all required provider_config parameters<br />
 - Ensure API keys and endpoints are valid<br />
 - For LiteLLM, verify model ID format matches provider (e.g., <code>openai/gpt-4o-mini</code>, <code>anthropic/claude-3-sonnet-20240229</code>)<br />
@@ -1002,64 +1090,34 @@ curl http://localhost:11434/api/tags
 </ul>
 <hr />
 <h2 id="api-reference">API Reference</h2>
-<h3 id="classificationservice">ClassificationService</h3>
-<pre><code class="language-python">class ClassificationService:
-    &quot;&quot;&quot;Simplified classification service using LLM adapters directly.&quot;&quot;&quot;
+<h3 id="classificationport">ClassificationPort</h3>
+<p>Outbound port that every classification adapter implements. Adapters are resolved by<br />
+<code>ClassificationAdapterFactory</code>, which dispatches to the adapter's <code>from_config()</code> classmethod.</p>
+<pre><code class="language-python">class ClassificationPort(ABC):
+    ADAPTER_NAME: str
+    ADAPTER_DISPLAY_NAME: str
 
-    def __init__(
+    @classmethod
+    @abstractmethod
+    def from_config(cls, config: dict[str, Any]) -&gt; Self:
+        &quot;&quot;&quot;Validate config, build dependencies, and return a ready adapter.&quot;&quot;&quot;
+
+    @abstractmethod
+    def classify_document(
         self,
         *,
-        model_id: str | None = None,
-        provider_name: str,
-        provider_config: dict[str, Any] | None = None,
-        temperature: float = 0.0,
-        max_tokens: int = 500,
-    ) -&gt; None:
-        &quot;&quot;&quot;Initialize classification service.&quot;&quot;&quot;
-        pass
-
-    def classify_document(self, *, request: ClassificationRequest) -&gt; ClassificationResponse:
-        &quot;&quot;&quot;Classify a document using the LLM adapter.
-
-        Args:
-            request: Classification request with content and document types
-
-        Returns:
-            Classification response with type, confidence, and reasoning
-        &quot;&quot;&quot;
-        pass
-
-    def get_model_info(self) -&gt; dict[str, Any]:
-        &quot;&quot;&quot;Get model information.
-
-        Returns:
-            Dictionary with model_id, provider, temperature, and max_tokens
-        &quot;&quot;&quot;
-        pass
-
-    @staticmethod
-    def validate_config(
-        *,
-        provider: str | None = None,
-        model_id: str | None = None,
-        provider_config: dict[str, Any] | None = None,
-        document_types: list[str] | dict[str, str] | None = None,
-        confidence_threshold: float | None = None,
-    ) -&gt; tuple[list[str], list[str]]:
-        &quot;&quot;&quot;Validate classification configuration parameters.
-
-        Validates:
-        - Provider is 'litellm' or 'watsonx' (rejects 'ollama')
-        - provider_config is present for both litellm and watsonx providers
-        - model_id is not empty
-        - document_types is valid list or dict
-        - confidence_threshold is between 1.0 and 10.0
-
-        Returns:
-            Tuple of (errors, warnings) lists
-        &quot;&quot;&quot;
-        pass
+        doc_name: str,
+        binary_content: bytes | None,
+        existing_text: str | None,
+        document_types: list[str] | dict[str, str],
+    ) -&gt; ClassificationResponse:
+        &quot;&quot;&quot;Classify a single document and return a structured response.&quot;&quot;&quot;
 </code></pre>
+<h3 id="standardllmclassificationadapter">StandardLLMClassificationAdapter</h3>
+<p>Built-in adapter serving the <code>litellm</code> and <code>watsonx</code> providers. It<br />
+builds its <code>LLMInferencePort</code> through <code>LLMAdapterFactory</code> in <code>from_config()</code>. When it extracts text itself<br />
+it honors the flow's <code>doc_format</code> (<code>markdown</code> by default, or <code>doclang</code>). See the<br />
+<a href="#architecture">Architecture</a> section for how the operator, factory, and adapter interact.</p>
 <h3 id="domain-models">Domain Models</h3>
 <pre><code class="language-python">@dataclass
 class ClassificationRequest:
@@ -1070,11 +1128,13 @@ class ClassificationRequest:
 
 @dataclass
 class ClassificationResponse:
-    document_type: str
+    document_type: str | None  # normalised label; with strict_label_matching, None when not a configured type
     confidence: float
     reasoning: str
     success: bool
     error: str | None = None
+    extracted_content: str | None = None  # text the adapter extracted itself (e.g. via Docling)
+    extraction_metadata: dict[str, Any] | None = None  # e.g. Docling page_count
 
 @dataclass
 class ModelInfo:
@@ -1083,6 +1143,10 @@ class ModelInfo:
     supports_json_mode: bool = True
     max_tokens: int = 4096
 </code></pre>
+<p>The module <code>domain/models.py</code> also exposes the reusable pure functions <code>build_classification_prompt()</code>,<br />
+<code>parse_classification_response()</code> (raw LLM text to <code>ClassificationResponse</code>: JSON parse, required-field<br />
+check, confidence clamp), <code>normalize_label()</code> (lower-case, spaces to underscores) and<br />
+<code>resolve_document_type()</code> (maps a returned label onto the configured types, used with <code>strict_label_matching</code>).</p>
 <hr />
 <h2 id="related-documentation">Related Documentation</h2>
 <ul>
@@ -1094,11 +1158,21 @@ class ModelInfo:
 <hr />
 <h2 id="version-history">Version History</h2>
 <ul>
-<li><strong>v2.0.0</strong> : Simplified architecture</li>
-<li>Removed hexagonal architecture (ports/adapters) in favor of simplified service-based design</li>
+<li><strong>v3.0.0</strong> : Hexagonal port/adapter architecture</li>
+<li>Operator depends only on <code>ClassificationPort</code>; adapters are resolved by <code>ClassificationAdapterFactory</code></li>
+<li>Built-in <code>StandardLLMClassificationAdapter</code> serves the <code>litellm</code> and <code>watsonx</code> providers</li>
+<li>Adapters self-register via <code>@register_classification_adapter</code></li>
+<li><code>provider_config</code> is required for <code>litellm</code> and optional for <code>watsonx</code> (environment-variable credentials); its metadata flag is <code>required: false</code> and the adapter enforces the <code>litellm</code> rule</li>
+<li>Unsupported providers raise at construction instead of silently falling back to <code>litellm</code></li>
+<li>Optional <code>strict_label_matching</code> resolves the returned label against <code>document_types</code>; unmatched labels yield <code>None</code></li>
+<li>Registered <code>ADAPTER_NAME</code> values are accepted as <code>provider</code> values</li>
+<li><strong>v2.1.0</strong> : Dependency injection and pluggable document class provider</li>
+<li>The classifier accepts an optional pre-built <code>LLMInferencePort</code>, bypassing <code>LLMAdapterFactory</code></li>
+<li>Added <code>DocumentClassProvider</code> port; default <code>StaticDocumentClassProvider</code> preserves existing local-file behaviour</li>
+<li>Classification and entity extraction adapters accept <code>document_class_provider=</code> for injecting custom metadata sources</li>
+<li><strong>v2.0.0</strong> : Shared LLM infrastructure</li>
 <li>Leverages shared LLM infrastructure (<code>LLMAdapterFactory</code>)</li>
 <li>Removed standalone Ollama provider (use LiteLLM with OpenAI-compatible API instead)</li>
-<li>Added <code>validate_config()</code> static method for configuration validation</li>
 <li>Supports LiteLLM (100+ providers) and Watsonx</li>
 <li><strong>v1.1.0</strong> : LiteLLM integration</li>
 <li>Replaced OpenAI adapter with LiteLLM adapter</li>
@@ -1114,6 +1188,7 @@ class ModelInfo:
       <div class="toc-title">On this page</div>
       <a href="#overview">Overview</a>
       <a href="#key-features">Key Features</a>
+      <a href="#breaking-changes">Breaking Changes</a>
       <a href="#architecture">Architecture</a>
       <a href="#supported-providers">Supported Providers</a>
       <a href="#configuration-parameters">Configuration Parameters</a>

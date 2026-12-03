@@ -13,6 +13,7 @@ with the operator registry before the first flow execution.
 
 [source,python]
 ----
+from docpipe.core.constants.constants import DocpipeConstants
 from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
 from docpipe.utils.infrastructure.logging import get_logger
 import pyarrow as pa
@@ -22,7 +23,7 @@ logger = get_logger()
 class MyOperator(AbstractOperator):
     short_name: str = "my_operator"           # must match flow JSON "type" value
     category: OperatorCategory = OperatorCategory.Quality
-    owner: str = "docpipe"                    # "docpipe" = built-in; None = custom
+    owner: str | None = DocpipeConstants.OWNER_CUSTOM  # None or OWNER_CUSTOM for custom
 
     def __init__(self, config: dict) -> None:
         super().__init__(config)
@@ -40,8 +41,12 @@ class MyOperator(AbstractOperator):
         return {
             "short_name": "my_operator",
             "description": "My custom operator",
-            "owner": "docpipe",
+            "owner": DocpipeConstants.OWNER_CUSTOM,
         }
+
+    @staticmethod
+    def get_required_features() -> list[str]:
+        return []
 ----
 
 ==== Class Attribute Reference
@@ -70,13 +75,13 @@ Default is `None` (custom priority 100).
 |===
 |Method |Description
 
-|`self.create_base_metadata(total_docs_count=N)`
+|`self.create_base_metadata(*, total_docs_count=N)`
 |Initialise the metadata dict returned by `transform()`.
 
-|`self.record_failed_document(metadata, doc_id, doc_name, reason)`
+|`self.record_failed_document(*, metadata=m, doc_id=id, doc_name=name, reason=r)`
 |Record a per-document failure in metadata.
 
-|`self.record_skipped_document(metadata, doc_id, doc_name, reason)`
+|`self.record_skipped_document(*, metadata=m, doc_id=id, doc_name=name, reason=r)`
 |Record a per-document skip in metadata.
 
 |`self.doc_column`
@@ -84,6 +89,9 @@ Default is `None` (custom priority 100).
 
 |`self.job_id`, `self.job_run_id`
 |Current job and run IDs (from thread-local `SessionInfo`).
+
+|`self.cleanup()`
+|Release resources held by the operator on completion (no-op by default).
 |===
 
 ==== Optional Override Methods
@@ -105,19 +113,38 @@ Default is `None` (custom priority 100).
 |Return `False` if required library dependencies are not installed.
 |===
 
-==== Registering a Custom Operator
+==== Enabling and Registering Custom Operators
 
-After creating the class, register it with one of two methods:
+Custom operators are **disabled by default** because they execute arbitrary Python code.
+To enable them, set `DOCPIPE_ENABLE_CUSTOM_OPERATORS=true`.
 
-===== Method 1: Environment variable (recommended for packages)
+===== Method 1: Environment variable (recommended for files and directories)
+
+Set `DOCPIPE_CUSTOM_OPERATORS` to point to a single Python file, a local directory, multiple
+colon-separated directories, an S3 URI, or an installed Python package/module:
 
 [source,bash]
 ----
+# Required: enable custom operator loading
+export DOCPIPE_ENABLE_CUSTOM_OPERATORS=true
+
+# Single file or directory
+export DOCPIPE_CUSTOM_OPERATORS="/path/to/custom_operators"
+
+# Multiple directories (colon-separated on Unix, semicolon on Windows)
+export DOCPIPE_CUSTOM_OPERATORS="/path/to/ops1:/path/to/ops2"
+
+# S3 bucket path
+export DOCPIPE_CUSTOM_OPERATORS="s3://my-bucket/custom_operators"
+
+# Or an installed package module exposing an OPERATORS frozenset
 export DOCPIPE_CUSTOM_OPERATORS="mypackage.operators"
+
 docling-pipelines --flow-file my_flow.json
 ----
 
-The module at `mypackage.operators` must expose an `OPERATORS` frozenset:
+When pointing to a module path like `mypackage.operators`, the module's `+__init__.py+`
+must expose an `OPERATORS` frozenset:
 
 [source,python]
 ----
@@ -127,7 +154,23 @@ from mypackage.operators.my_operator import MyOperator
 OPERATORS = frozenset({MyOperator})
 ----
 
-===== Method 2: Programmatic registration
+===== Method 2: Programmatic registration via DocpipeFlowManager
+
+[source,python]
+----
+from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
+
+manager = DocpipeFlowManager(flow_file="my_flow.json")
+manager.register_custom_operators(package_names=["/path/to/custom_operators"])
+result = manager.execute()
+----
+
+The `package_names` parameter accepts filesystem directory paths, S3 URIs, and installed
+Python package names.
+
+===== Method 3: Plugin hook registration for host applications
+
+For applications integrating docling-pipelines as an installed wheel:
 
 [source,python]
 ----
@@ -137,16 +180,16 @@ from mypackage.operators import OPERATORS
 def my_provider(orchestrator=None):
     return OPERATORS
 
-# Call before any DocpipeFlowManager usage
+# Call at application startup before any DocpipeFlowManager usage
 register_operator_provider(my_provider)
 ----
 
-===== Method 3: Add to `DOCPIPE_OPERATORS` (built-in operators only)
+===== Method 4: Add to `DOCPIPE_OPERATORS` (built-in operators only)
 
-For built-in operators contributed to the project:
+For built-in operators contributed to the docling-pipelines project:
 
 1. Add the class to `src/docpipe/core/operators/operator_registry.py` — import and add to
-   the `DOCPIPE_OPERATORS` frozenset.
+   the `DOCPIPE_OPERATORS` frozenset (which contains all 23 built-in OSS operators).
 
 ==== Using a Custom Operator in a Flow
 
@@ -167,15 +210,26 @@ For built-in operators contributed to the project:
 
 ==== Verifying Registration
 
+Using the CLI:
+
 [source,bash]
 ----
 docling-pipelines --list-operators | grep my_operator
+
+# Detailed view with attributes and features
+docling-pipelines --list-operators --verbose
 ----
 
-Or in Python:
+Using Python:
 
 [source,python]
 ----
+from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
+
+# List all loaded operators (custom operators show owner="custom")
+print(DocpipeFlowManager.list_operators())
+
+# Or via operator_registry directly
 from docpipe.core.operators.operator_registry import get_docpipe_operators
 
 ops = get_docpipe_operators()
@@ -255,16 +309,18 @@ my_docpipe_operators/
 
 ==== pyproject.toml Entry Point
 
-Declare the package under the `docpipe.operators` entry-point group:
+Declare operator classes under the `docpipe.operators` entry-point group:
 
 [source,toml]
 ----
 [project.entry-points."docpipe.operators"]
-my_operators = "my_docpipe_operators.operators"
+my_operator_1 = "my_docpipe_operators.operators.custom_op1:CustomOp1"
+my_operator_2 = "my_docpipe_operators.operators.custom_op2:CustomOp2"
 ----
 
-When the package is installed, `get_docpipe_operators()` discovers it automatically
-without any manual `register_operator_provider()` call.
+Entry point values must use the full module path starting with the package name. When
+the package is installed or registered with `register_custom_operators(package_names=["my_docpipe_operators"])`,
+`PackageAdapter` discovers and loads all declared operators automatically.
 
 ==== Registration at Import Time
 
@@ -308,22 +364,100 @@ def test_registration():
 
 === Creating New Connectors (Ingest Providers)
 
-To add a new ingest source provider (e.g. a custom database or API):
+To add a new ingest source provider (e.g. an enterprise document repository, cloud bucket, or API),
+implement a data source adapter conforming to `DocumentSourcePort`. See xref:{chapter-path}04_ingesting_data.adoc#_ingesting_data[Ingesting Data] for
+configuring existing connectors.
 
-1. Create a class that extends `AbstractLoader` in
-   `src/docpipe/core/operators/ingest/loaders/`.
+==== Connector Architecture
 
-2. Implement the required methods:
-   * `load(connection_params, credentials, include_filter, max_files)` — returns an
-     iterable of `LoadedDocument` objects.
+Connectors live in `src/docpipe/core/operators/ingest/adapters/outbound/sources/<source_name>/`:
 
-3. Register the loader with `@register_loader("my_provider")`.
+* `config.py` — Pydantic `BaseModel` configuration schema.
+* `adapter.py` — `DocumentSourcePort[ConfigModel]` implementation registered with `@register_source_adapter`.
+* `+__init__.py+` — Exports the adapter and config model classes.
+* `README.md` — Authentication, dependencies, connection parameters, and test instructions.
 
-4. The new provider key (`"my_provider"`) is then available in the `ingest_source`
-   operator config.
+==== Step-by-Step Implementation
 
-See `src/docpipe/core/operators/ingest/loaders/filesystem_loader.py` for a reference
-implementation.
+1. **Define the configuration model (`config.py`):**
++
+[source,python]
+----
+from pydantic import BaseModel, Field
+
+class MyConnectorConfig(BaseModel):
+    api_endpoint: str = Field(..., description="API endpoint URL")
+    folder_path: str = Field("/", description="Folder path to ingest from")
+    access_token: str = Field(..., description="Authentication token")
+    recursive: bool = Field(True, description="Recursively list folders")
+    file_types: list[str] | None = Field(None, description="Allowed file extensions")
+----
+
+2. **Implement the adapter (`adapter.py`):**
++
+[source,python]
+----
+from collections.abc import AsyncGenerator
+from docpipe.core.operators.ingest.adapters.outbound.sources.factories.source_factory import (
+    register_source_adapter,
+)
+from docpipe.core.operators.ingest.domain.models import Document
+from docpipe.core.operators.ingest.ports.outbound.document_source import DocumentSourcePort
+from .config import MyConnectorConfig
+
+@register_source_adapter
+class MyConnectorSourceAdapter(DocumentSourcePort[MyConnectorConfig]):
+    SOURCE_NAME = "my_connector"
+    SOURCE_DISPLAY_NAME = "My Connector"
+    SOURCE_DESCRIPTION = "Ingest documents from My Connector"
+    SOURCE_VERSION = "1.0.0"
+
+    async def fetch_documents(
+        self, *, config: MyConnectorConfig
+    ) -> AsyncGenerator[Document, None]:
+        # Connect to source and yield domain Document instances
+        content_bytes = b"..."  # downloaded file content
+        yield Document(
+            id="doc-123",
+            name="report.pdf",
+            source_url="https://api.example.com/files/doc-123",
+            content=content_bytes,
+            size=len(content_bytes),
+            mimetype="application/pdf",
+            extension="pdf",
+            modified_time=None,
+            metadata={"folder": config.folder_path},
+        )
+
+    async def test_connection(self, *, config: MyConnectorConfig) -> tuple[bool, str]:
+        # Validate endpoint and credentials
+        return True, "Connection successful"
+
+    def get_config_schema(self) -> type[MyConnectorConfig]:
+        return MyConnectorConfig
+
+    def build_config_from_operator_params(
+        self,
+        *,
+        connection_params: dict,
+        credentials: dict,
+        included_extensions: list[str] | None = None,
+        max_files: int | None = None,
+    ) -> MyConnectorConfig:
+        return MyConnectorConfig(
+            api_endpoint=connection_params["api_endpoint"],
+            folder_path=connection_params.get("folder_path", "/"),
+            access_token=credentials["access_token"],
+            file_types=included_extensions,
+        )
+----
+
+3. **Use in a flow:** Set `"provider": "my_connector"` in the `ingest_source` operator config.
+
+Reference implementations: `src/docpipe/core/operators/ingest/adapters/outbound/sources/`
+(filesystem, S3, Google Drive, OneDrive, SharePoint, Box, Dropbox).
+
+Full connector development guide: `docs/guides/CREATE_CONNECTOR_GUIDE.md`.
 
 === Coding Standards for Custom Operators
 
@@ -343,6 +477,7 @@ Follow these rules to ensure custom operators work correctly with the rest of th
 
 [source,python]
 ----
+from docpipe.core.constants.constants import DocpipeConstants
 from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
 from docpipe.utils.infrastructure.logging import get_logger
 import pyarrow as pa
@@ -355,6 +490,7 @@ class WordCountFilterOperator(AbstractOperator):
 
     short_name: str = "word_count_filter"
     category: OperatorCategory = OperatorCategory.Quality
+    owner: str | None = DocpipeConstants.OWNER_CUSTOM
 
     def __init__(self, config: dict) -> None:
         super().__init__(config)
@@ -386,8 +522,12 @@ class WordCountFilterOperator(AbstractOperator):
         return {
             "short_name": "word_count_filter",
             "description": "Filters documents below a minimum word count.",
-            "owner": None,
+            "owner": DocpipeConstants.OWNER_CUSTOM,
         }
+
+    @staticmethod
+    def get_required_features() -> list[str]:
+        return ["num_words"]
 ----
 
 Use in a flow:
@@ -404,3 +544,6 @@ Use in a flow:
   }
 }
 ----
+
+Full guides and reference implementations: `docs/guides/CUSTOM_OPERATORS_GUIDE.md`,
+`docs/guides/CREATE_CONNECTOR_GUIDE.md`, and `docs/guides/EXTERNAL_OPERATOR_INTEGRATION.md`.

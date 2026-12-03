@@ -864,8 +864,10 @@ html.light .hljs-meta                                     { color: #b45309; }
 <div class="sectionbody">
 <div class="paragraph">
 <p><code>VectorDBOperator</code> indexes document embeddings into a vector database for similarity
-search, semantic retrieval, and RAG. It supports OpenSearch and Milvus through a
-ports-and-adapters design — switching providers requires only a configuration change.</p>
+search, semantic retrieval, and RAG. It supports OpenSearch, Milvus and Weaviate through a
+ports-and-adapters design — switching providers requires only a configuration change. This
+chapter also covers ACL-based retrieval and the two storage operators, <code>document_set</code> and
+<code>storage_output</code>.</p>
 </div>
 <div class="sect2">
 <h3 id="_vectordboperator_overview"><a class="anchor" href="#_vectordboperator_overview"></a>1.1. VectorDBOperator Overview</h3>
@@ -910,12 +912,14 @@ chaining with downstream operators such as <code>document_set</code>.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>provider</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Required</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Vector DB provider: <code>opensearch</code> or <code>milvus</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Vector DB provider: <code>opensearch</code>, <code>milvus</code> or <code>weaviate</code>. When omitted, the operator
+defaults to <code>opensearch</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>create_index</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Create the index/collection if it does not exist. Safe to set <code>true</code> on re-runs.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>add_sparse_vector</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Enable sparse (keyword) mode. For Milvus this adds BM25 sparse vectors; for Weaviate it
+enables BM25 over the content property. Set it at the top level of the node <code>config</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>vector_dimension</code></p></td>
@@ -940,10 +944,28 @@ chaining with downstream operators such as <code>document_set</code>.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>provider_config</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Required</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Provider-specific settings (see sections below).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Provider-specific settings, including the index or collection name (see sections below).</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>The index or collection is created automatically on the first run and its schema is validated
+on later runs, so re-running a flow is safe. The former <code>create_index</code> option has been
+removed; the operator ignores it and logs a deprecation warning.</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+Naming fields such as <code>index_name</code> and <code>collection_name</code> never accept a <code>vault://</code>
+reference. Connection and credential fields do; see <a href="#_credentials_from_vault">Credentials from Vault</a>.
+</td>
+</tr>
+</table>
+</div>
 </div>
 </div>
 <div class="sect2">
@@ -1014,28 +1036,28 @@ chaining with downstream operators such as <code>document_set</code>.</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>use_ssl</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Enable SSL/TLS.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Enable SSL/TLS. Set <code>false</code> for a plain-HTTP local container.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>verify_certs</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Verify SSL certificates.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Verify SSL certificates. Set <code>false</code> for self-signed local certificates.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>engine</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"nmslib"</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">KNN engine: <code>nmslib</code>, <code>faiss</code>, or <code>lucene</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"faiss"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">KNN engine: <code>faiss</code>, <code>lucene</code>, <code>nmslib</code>, or <code>jvector</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>algorithm</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>"hnsw"</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Index algorithm.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Index algorithm: <code>hnsw</code>, or <code>ivf</code> (<code>faiss</code> only).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>space_type</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>"l2"</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Distance metric: <code>l2</code>, <code>cosinesimil</code>, <code>innerproduct</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Distance metric: <code>l2</code>, <code>cosine</code>, <code>inner_product</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>batch_size</code></p></td>
@@ -1043,24 +1065,24 @@ chaining with downstream operators such as <code>document_set</code>.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Documents indexed per batch.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>engine_parameters.ef_construction</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>512</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Accuracy/speed tradeoff during indexing.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>engine_parameters</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Per engine</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Engine-specific KNN parameters. Defaults: <code>ef_construction: 128</code> with <code>m: 24</code> for
+<code>faiss</code>/<code>nmslib</code> HNSW, <code>m: 16</code> for <code>lucene</code>/<code>jvector</code> HNSW, and <code>nlist: 128</code> with
+<code>nprobe: 8</code> for <code>faiss</code> IVF.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>engine_parameters.m</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>16</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Number of bi-directional links per node.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>index_settings</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Shards 2, replicas 1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Index settings merged into the index creation request, for example
+<code>index_settings.number_of_shards</code>. When omitted, the operator enables KNN and creates the
+index with two shards and one replica; on a single-node cluster set
+<code>number_of_replicas</code> to <code>0</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>index_settings.number_of_shards</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>1</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Number of OpenSearch shards.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>index_settings.number_of_replicas</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>0</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Number of OpenSearch replicas.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>schema_template_path</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Path to a custom JSON schema template for index creation.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>aws_auth</code></p></td>
@@ -1072,8 +1094,17 @@ chaining with downstream operators such as <code>document_set</code>.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">AWS region (required when <code>aws_auth: true</code>).</p></td>
 </tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>jwt_token</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">JWT bearer token for authentication.</p></td>
+</tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>Use only one authentication method at a time: basic auth (<code>username</code>/<code>password</code>), AWS IAM
+(<code>aws_auth</code>), or <code>jwt_token</code>.</p>
+</div>
 </div>
 <div class="sect3">
 <h4 id="_engine_selection_guide"><a class="anchor" href="#_engine_selection_guide"></a>1.2.3. Engine Selection Guide</h4>
@@ -1090,16 +1121,20 @@ chaining with downstream operators such as <code>document_set</code>.</p>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>nmslib</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">General use, balanced accuracy/speed (default recommendation).</p></td>
-</tr>
-<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>faiss</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Large-scale datasets (millions of documents).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Production and large-scale datasets (millions of documents). Supports <code>hnsw</code> and <code>ivf</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>lucene</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Smaller datasets; no native C++ dependency.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Smaller datasets; native OpenSearch integration with no native C++ dependency.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>nmslib</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Legacy indexes only; deprecated in OpenSearch 2.13 and later.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>jvector</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Java-based HNSW implementation; requires the k-NN plugin.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1163,7 +1198,9 @@ chaining with downstream operators such as <code>document_set</code>.</p>
     "index_name": "hybrid_search",
     "host": "localhost",
     "port": 9200,
-    "engine": "nmslib"
+    "use_ssl": false,
+    "verify_certs": false,
+    "engine": "faiss"
   }
 }</code></pre>
 </div>
@@ -1196,15 +1233,15 @@ chaining with downstream operators such as <code>document_set</code>.</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>grpc</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">gRPC connection.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">IBM wx.data over gRPC (username with the <code>ibmlhapikey_</code> prefix and the API key as password).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>uri</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Pre-constructed URI string.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Pre-constructed URI string with an embedded API key.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>token</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Token-based authentication (Zilliz Cloud).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">IAM token-based authentication; the URI is built from host, port, username and token.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1219,7 +1256,6 @@ chaining with downstream operators such as <code>document_set</code>.</p>
   "depends_on": ["embed"],
   "config": {
     "provider": "milvus",
-    "create_index": true,
     "provider_config": {
       "collection_name": "local_docs",
       "auth_type": "lite",
@@ -1241,9 +1277,17 @@ chaining with downstream operators such as <code>document_set</code>.</p>
 <td class="content">
 Set <code>enable_micro_batching: false</code> in <code>global_config</code> when using Milvus Lite
 because it holds a single-process file lock that is incompatible with concurrent batches.
+Micro-batching is on by default (see <a href="03_authoring_flows.html#_global_configuration" class="xref page">Global Configuration</a>), so this must be set
+explicitly.
 </td>
 </tr>
 </table>
+</div>
+<div class="paragraph">
+<p>Relative <code>.db</code> paths resolve from the directory where <code>docling-pipelines</code> is invoked, and the
+parent directory is created automatically. Data survives restarts. To move to a server
+deployment, change <code>auth_type</code> to <code>standalone</code> and add <code>host</code> and <code>port</code>. Milvus Lite is not
+intended for production-scale workloads.</p>
 </div>
 </div>
 <div class="sect3">
@@ -1256,7 +1300,6 @@ because it holds a single-process file lock that is incompatible with concurrent
   "depends_on": ["embed"],
   "config": {
     "provider": "milvus",
-    "create_index": true,
     "provider_config": {
       "collection_name": "my_collection",
       "auth_type": "standalone",
@@ -1330,14 +1373,29 @@ because it holds a single-process file lock that is incompatible with concurrent
 <td class="tableblock halign-left valign-top"><p class="tableblock">Enable SSL/TLS.</p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>vector_mode</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Inferred</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>dense</code>, <code>sparse</code>, <code>binary</code> or <code>gpu</code>. When omitted: <code>sparse</code> if <code>add_sparse_vector</code> is true,
+otherwise inferred from <code>index_type</code> (<code>BIN_*</code> gives <code>binary</code>, <code>GPU_*</code> gives <code>gpu</code>, else
+<code>dense</code>).</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>index_type</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>"HNSW"</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>FLAT</code>, <code>HNSW</code>, <code>IVF_FLAT</code>, <code>IVF_SQ8</code>. Only <code>FLAT</code> is supported for <code>lite</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>FLAT</code>, <code>HNSW</code>, <code>IVF_FLAT</code>, <code>IVF_SQ8</code>, <code>IVF_PQ</code>, <code>DISKANN</code>, <code>AUTOINDEX</code>, the <code>GPU_*</code> and
+<code>BIN_*</code> types below, and the sparse types. Must belong to the <code>vector_mode</code>. Only <code>FLAT</code> is
+supported for <code>lite</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>metric_type</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>"L2"</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Distance metric: <code>L2</code>, <code>IP</code>, <code>COSINE</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>L2</code>, <code>IP</code>, <code>COSINE</code> for dense vectors; <code>L2</code>, <code>IP</code> for GPU indexes; <code>HAMMING</code>, <code>JACCARD</code> for
+binary vectors.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>index_parameters</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>{}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Index-specific parameters, for example <code>nlist</code> for <code>IVF_FLAT</code> or <code>BIN_IVF_FLAT</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>batch_size</code></p></td>
@@ -1347,14 +1405,321 @@ because it holds a single-process file lock that is incompatible with concurrent
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>add_sparse_vector</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Enable BM25 sparse vector hybrid search. Not supported for <code>lite</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Alias for <code>vector_mode: "sparse"</code> (BM25 sparse vectors, pure or hybrid with dense). Not
+supported for <code>lite</code>. Combining it with another <code>vector_mode</code> is rejected.</p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<div class="sect3">
+<h4 id="_binary_vectors"><a class="anchor" href="#_binary_vectors"></a>1.3.5. Binary Vectors</h4>
+<div class="paragraph">
+<p>Binary indexes store 1-bit quantized embeddings for roughly 32x lower memory and storage use.
+Use <code>index_type</code> <code>BIN_FLAT</code> (exact search) or <code>BIN_IVF_FLAT</code> (inverted index, takes <code>nlist</code>)
+with a binary <code>metric_type</code>, <code>HAMMING</code> or <code>JACCARD</code>. The default <code>L2</code> is rejected for <code>BIN_*</code>
+indexes.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Whether a field is binary is decided by the feature type (<code>vector_binary</code>), never by
+<code>index_type</code>. Setting <code>quantization</code> to <code>binary</code> (or <code>ubinary</code>, which behaves identically) on
+the <code>embeddings</code> node types its output as <code>vector_binary</code>, so the binary schema and index are
+chosen automatically. See <a href="05_extracting_and_processing_documents.html#_embeddingsoperator" class="xref page">EmbeddingsOperator</a> for the embeddings parameters.</p>
+</li>
+<li>
+<p>A <code>BIN_*</code> index on a collection with no binary field is rejected, and flow validation
+reports it when no upstream feature is binary.</p>
+</li>
+<li>
+<p>A dense <code>index_type</code> on a binary field in a mixed collection falls back to <code>BIN_FLAT</code> with
+<code>HAMMING</code>.</p>
+</li>
+<li>
+<p>Milvus Lite does not support binary vectors; use a remote server.</p>
+</li>
+<li>
+<p>1-bit quantization keeps only the sign of each dimension, so it works best with zero-centred
+(for example normalized) embedding models.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Example flow: <code>sample_flows/vectordb/milvus_binary_integration.json</code>.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_gpu_indexes"><a class="anchor" href="#_gpu_indexes"></a>1.3.6. GPU Indexes</h4>
+<div class="paragraph">
+<p>Set <code>vector_mode: "gpu"</code> (or just a <code>GPU_*</code> <code>index_type</code>) to build a GPU index on dense
+vectors. Index building runs on the Milvus server, which must be a GPU build such as the
+<code>milvusdb/milvus:&lt;version&gt;-gpu</code> image. The operator does not probe the pipeline host for a GPU;
+on a non-GPU server, index creation fails with the server error and the new collection is
+dropped.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 75%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">GPU index</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GPU_CAGRA</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Graph-based; <code>graph_degree</code> must be less than or equal to <code>intermediate_graph_degree</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GPU_IVF_FLAT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Balance of speed and recall.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GPU_IVF_PQ</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lower GPU memory through product quantization.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GPU_BRUTE_FORCE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Exact search.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "provider": "milvus",
+  "provider_config": {
+    "collection_name": "docs_gpu",
+    "auth_type": "standalone",
+    "host": "localhost",
+    "port": 19530,
+    "vector_mode": "gpu",
+    "index_type": "GPU_CAGRA",
+    "metric_type": "IP",
+    "index_parameters": { "intermediate_graph_degree": 64, "graph_degree": 32 }
+  }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>These rules are checked before connecting, so flow validation reports them even when Milvus
+is unreachable:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Metrics are <code>L2</code> and <code>IP</code> only; <code>COSINE</code> is rejected.</p>
+</li>
+<li>
+<p>GPU index types are rejected for <code>auth_type: "lite"</code>.</p>
+</li>
+<li>
+<p>A CPU index type with <code>vector_mode: "gpu"</code>, or a GPU index type with <code>vector_mode: "dense"</code>,
+is rejected.</p>
+</li>
+<li>
+<p>GPU indexes apply to dense fields only. A binary field in a mixed collection uses
+<code>BIN_FLAT</code>/<code>HAMMING</code>, and <code>vector_mode: "gpu"</code> with only binary features is rejected.</p>
+</li>
+<li>
+<p>In a hybrid collection the sparse field keeps <code>SPARSE_INVERTED_INDEX</code>/<code>BM25</code>.</p>
+</li>
+<li>
+<p>An existing collection is not recreated and its indexes are not compared with the
+configured <code>index_type</code>.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Example flow: <code>sample_flows/vectordb/milvus_gpu_integration.json</code>.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_long_text"><a class="anchor" href="#_long_text"></a>1.3.7. Long Text</h4>
+<div class="paragraph">
+<p>Milvus caps <code>VARCHAR</code> text at 65,535 UTF-8 bytes and rejects longer values instead of
+truncating them. This normally happens only when a flow has no <code>chunker</code> node. When <code>content</code>
+is mapped explicitly, or in sparse mode, the row is reported in <code>failed_docs</code> and left out of
+the collection; the other rows in its batch are still inserted. In dense mode with <code>content</code>
+unmapped, the row is inserted with an empty <code>text</code> field and a warning names the document.</p>
+</div>
+<div class="paragraph">
+<p>Full Milvus reference: <code>docs/operators/vectordb/milvus.md</code> and
+<code>docs/integrations/milvus/README.md</code>.</p>
+</div>
+</div>
 </div>
 <div class="sect2">
-<h3 id="_documentsetoperator_persistent_storage"><a class="anchor" href="#_documentsetoperator_persistent_storage"></a>1.4. DocumentSetOperator — Persistent Storage</h3>
+<h3 id="_weaviate"><a class="anchor" href="#_weaviate"></a>1.4. Weaviate</h3>
+<div class="paragraph">
+<p>Weaviate support is provided by <code>WeaviateAdapter</code> (<code>provider: "weaviate"</code>). It needs the
+<code>weaviate-client</code> package and a server of version 1.23.6 or later. Each dense embedding column
+becomes its own named vector, and object UUIDs are derived deterministically from the chunk
+key, so re-ingesting a file updates its chunks in place.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "vectordb",
+  "name": "index_documents",
+  "depends_on": ["embed"],
+  "config": {
+    "provider": "weaviate",
+    "provider_config": {
+      "collection_name": "DocpipeChunks",
+      "host": "localhost",
+      "port": 8080,
+      "grpc_port": 50051,
+      "distance_metric": "cosine"
+    },
+    "feature_mappings": [
+      { "feature_name": "doc_id_hash", "mapped_column_name": "pk" },
+      { "feature_name": "content", "mapped_column_name": "text" },
+      { "feature_name": "embeddings", "mapped_column_name": "vector_embeddings" }
+    ]
+  }
+}</code></pre>
+</div>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Field</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>collection_name</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Must start with an upper-case ASCII letter and contain only ASCII letters, digits and
+underscores.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>connection_type</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"on-prem"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>on-prem</code> (self-hosted) or <code>cloud</code> (Weaviate Cloud, which requires <code>cluster_url</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>host</code> / <code>port</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"localhost"</code> / <code>8080</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HTTP endpoint for <code>on-prem</code>. <code>secure</code> (default <code>false</code>) enables TLS.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>grpc_host</code> / <code>grpc_port</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>host</code> / <code>50051</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">gRPC endpoint; the client needs both HTTP and gRPC. <code>grpc_secure</code> defaults to <code>secure</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>auth_type</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"none"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>none</code>, <code>api_key</code>, <code>bearer_token</code> or <code>client_password</code>, each with its own credential field.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>index_type</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"hnsw"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>hnsw</code>, <code>flat</code> or <code>dynamic</code> (<code>dynamic</code> needs a server started with <code>ASYNC_INDEXING=true</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>distance_metric</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"cosine"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>cosine</code>, <code>dot</code>, <code>l2-squared</code>, <code>manhattan</code> or <code>hamming</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>batch_size</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>100</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunks written per request.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>timeout_init</code> / <code>timeout_query</code> / <code>timeout_insert</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>30</code> / <code>60</code> / <code>120</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Seconds allowed to connect, query and insert a batch.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Points to know:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>For <code>on-prem</code>, any <code>auth_type</code> other than <code>none</code> requires both <code>secure</code> and <code>grpc_secure</code> to
+be <code>true</code>, so credentials are never sent unencrypted.</p>
+</li>
+<li>
+<p>The primary feature must be mapped to <code>pk</code>, and no other feature may use that name.
+Property names must not be reserved (for example <code>id</code>) or start with an upper-case letter.</p>
+</li>
+<li>
+<p>Sparse mode is BM25 keyword search over the mapped content property; set
+<code>add_sparse_vector: true</code> at the top level of the node <code>config</code>. A sparse-only run (no
+embeddings column) currently requires in-memory chunks from upstream operators, so the
+standard extract, chunker, vectordb pipeline does not qualify. Use hybrid mode (add an
+embeddings node) instead.</p>
+</li>
+<li>
+<p><code>schema_template_path</code> is ignored with a warning, and a mapped <code>allowed_users</code> is dropped
+with a warning: ACL-enforced reads are OpenSearch-only.</p>
+</li>
+<li>
+<p>Querying is outside this operator; use the Weaviate client.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Full reference, including Weaviate Cloud and multi-model examples:
+<code>docs/operators/vectordb/vectordb_readme.md</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_credentials_from_vault"><a class="anchor" href="#_credentials_from_vault"></a>1.5. Credentials from Vault</h3>
+<div class="paragraph">
+<p>Connection fields in <code>provider_config</code> accept a <code>vault://</code> reference as the whole value:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>OpenSearch: <code>host</code>, <code>username</code>, <code>password</code>, <code>jwt_token</code>, <code>aws_region</code></p>
+</li>
+<li>
+<p>Milvus: <code>host</code>, <code>uri</code>, <code>database</code>, <code>username</code>, <code>password</code>, <code>token</code></p>
+</li>
+<li>
+<p>Weaviate: <code>api_key</code>, <code>bearer_token</code>, <code>username</code>, <code>password</code></p>
+</li>
+</ul>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "provider": "opensearch",
+  "provider_config": {
+    "index_name": "documents",
+    "host": "vault://hashicorp/opensearch/prod#host",
+    "username": "vault://hashicorp/opensearch/prod#username",
+    "password": "vault://hashicorp/opensearch/prod#password"  # pragma: allowlist secret
+  }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The platform resolves a reference only if its path matches <code>secrets.vault.allowed_paths</code>, and
+a literal <code>host</code> or <code>uri</code> next to a reference must match <code>secrets.vault.allowed_destinations</code>.
+See <code>docs/guides/SECRETS_GUIDE.md</code> and <code>sample_flows/vectordb/opensearch_vault_integration.json</code>.
+The same reference syntax applies to <code>storage_output</code> credentials below.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_documentsetoperator_persistent_storage"><a class="anchor" href="#_documentsetoperator_persistent_storage"></a>1.6. DocumentSetOperator — Persistent Storage</h3>
 <div class="ulist">
 <ul>
 <li>
@@ -1426,10 +1791,24 @@ get-or-create pattern. It is pass-through — the input table is returned unchan
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>database_path</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>data/duckdb/document_sets.duckdb</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">File path for the DuckDB database.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">File path for the DuckDB database (metadata and data share this file when the metadata
+backend is <code>duckdb</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>data_backend</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>duckdb</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Data store backend for the PyArrow table data.</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>The metadata and attachment backend is configured separately, with
+<code>assets_management.documentset_repository.type</code> (<code>duckdb</code> or <code>postgres</code>) in
+<code>docling-pipelines-config.yaml</code>. With <code>postgres</code>, the document set registry and attachment
+records move to PostgreSQL, while the table data stays in the data store. The input table
+must contain an <code>id</code> column, which is the upsert key; run <code>DocIdHashOperator</code> upstream so ids
+are stable across runs.</p>
+</div>
 <div class="paragraph">
 <p>Common placements:</p>
 </div>
@@ -1438,23 +1817,282 @@ get-or-create pattern. It is pass-through — the input table is returned unchan
 <pre class="highlightjs highlight"><code class="language-none hljs">Ingest → Extract → [DocumentSetOperator] → Quality → [DocumentSetOperator] → Chunk → Embed → VectorDB</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/storage/document_set_readme.md</code>. For the metadata
+repository settings, see <code>docs/guides/ADVANCED_CONFIGURATION.md</code>.</p>
+</div>
 </div>
 <div class="sect2">
-<h3 id="_acl_based_retrieval"><a class="anchor" href="#_acl_based_retrieval"></a>1.5. ACL-Based Retrieval</h3>
-<div class="paragraph">
-<p>When documents are indexed with an <code>allowed_users</code> column (produced by <code>ACLOperator</code>),
-the REST API enforces row-level access control at query time.</p>
+<h3 id="_storageoutputoperator_writing_to_external_destinations"><a class="anchor" href="#_storageoutputoperator_writing_to_external_destinations"></a>1.7. StorageOutputOperator — Writing to External Destinations</h3>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Short name:</strong> <code>storage_output</code></p>
+</li>
+<li>
+<p><strong>Category:</strong> Storage</p>
+</li>
+</ul>
 </div>
-<div class="sect3">
-<h4 id="_architecture"><a class="anchor" href="#_architecture"></a>1.5.1. Architecture</h4>
+<div class="paragraph">
+<p><code>StorageOutputOperator</code> writes pipeline documents as files to a pluggable destination. Unlike
+<code>document_set</code>, which persists tables to DuckDB, it produces portable, human-readable output
+on a filesystem, object store or document library. It passes all input columns through
+unchanged and appends the per-document write outcome.</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-none hljs">Client → POST /api/v1/documents/search
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "storage_output",
+  "name": "write_output",
+  "depends_on": ["extract"],
+  "config": {
+    "mode": "processed_content",
+    "destination_config": {
+      "provider": "filesystem",
+      "provider_config": { "root_path": "/output/docs", "create_dirs": true },
+      "credentials": {}
+    },
+    "output_format": { "content_format": "md", "include_metadata_sidecar": false },
+    "output_structure": {
+      "type": "flat",
+      "path_template": "{year}/{month}/{doc_id}.{ext}",
+      "overwrite_existing": true
+    }
+  }
+}</code></pre>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_write_modes"><a class="anchor" href="#_write_modes"></a>1.7.1. Write Modes</h4>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 42.8571%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>mode</code></th>
+<th class="tableblock halign-left valign-top">What it writes</th>
+<th class="tableblock halign-left valign-top">Required input columns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>processed_content</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extracted content as <code>md</code>, <code>txt</code> or <code>json</code>. No source connection needed.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>id</code>, <code>name</code>, <code>content</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>refetch_original</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The original binaries, re-fetched through the upstream ingest source.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>id</code>, <code>name</code>, <code>path</code>, <code>document_format</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>comprehensive_export</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A per-document bundle: original file, content, and optionally a <code>.meta.json</code> sidecar
+(<code>output_format.include_metadata_sidecar</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>id</code>, <code>name</code>, <code>path</code>, <code>content</code>, <code>metadata</code>, <code>document_format</code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect3">
+<h4 id="_destinations"><a class="anchor" href="#_destinations"></a>1.7.2. Destinations</h4>
+<div class="paragraph">
+<p><code>destination_config.provider</code> selects the adapter through <code>DestinationAdapterFactory</code>:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 75%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Provider</th>
+<th class="tableblock halign-left valign-top">Key <code>provider_config</code> fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>filesystem</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>root_path</code> (required, <code>~</code> expanded), <code>create_dirs</code>. No credentials.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>s3</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>bucket</code>, <code>prefix</code> (both required; writing to the bucket root is not permitted), <code>region</code>,
+<code>endpoint_url</code>, <code>create_dirs</code>, <code>verify_expected_bucket_owner</code>. Credentials: <code>access_key</code>,
+<code>secret_key</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ibm_cos</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Alias for <code>s3</code> with a required <code>endpoint_url</code> pointing at IBM Cloud Object Storage.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>sharepoint</code>, <code>onedrive</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>drive_id</code> (required), <code>folder_path</code>, <code>create_dirs</code>, <code>graph_api_version</code>. Credentials:
+<code>client_id</code>, <code>client_secret</code>, <code>tenant_id</code>. <code>onedrive</code> is an alias for the SharePoint adapter.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>box</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>credentials_path</code> (required), <code>folder_id</code> (default <code>"0"</code>), <code>create_dirs</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>google_drive</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>folder_id</code> (required), <code>drive_id</code>, <code>create_dirs</code>, and one of <code>service_account_json_path</code> or
+<code>credentials_path</code>.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Credential values may be <code>${ENV_VAR}</code> references or, for secrets, <code>vault://</code> references
+(see below).</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_output_structure_and_path_templates"><a class="anchor" href="#_output_structure_and_path_templates"></a>1.7.3. Output Structure and Path Templates</h4>
+<div class="paragraph">
+<p><code>output_structure.type</code> is <code>flat</code> (one directory) or <code>hierarchical</code> (mirrors the source tree
+through the <code>relative_path</code> metadata). <code>path_template</code> supports <code>{doc_id}</code>, <code>{name}</code>,
+<code>{ext}</code>, <code>{year}</code>, <code>{month}</code>, <code>{day}</code> (UTC, at write time) and <code>{relative_dir}</code>. The
+default template is <code>{name}.{ext}</code>. With <code>overwrite_existing: false</code>, existing files are
+skipped and recorded as <code>skipped</code>.</p>
+</div>
+<div class="paragraph">
+<p>The appended output columns are <code>write_status</code> (<code>success</code>, <code>failed</code> or <code>skipped</code>),
+<code>destination_path</code>, <code>bytes_written</code> and <code>write_error</code>.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_vault_references_for_destination_credentials"><a class="anchor" href="#_vault_references_for_destination_credentials"></a>1.7.4. Vault References for Destination Credentials</h4>
+<div class="paragraph">
+<p>Reference each key of <code>destination_config.credentials</code> separately, because a <code>vault://</code>
+reference supplies a single string:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"credentials": {
+  "access_key": "vault://hashicorp/docpipe/s3#access_key",
+  "secret_key": "vault://hashicorp/docpipe/s3#secret_key"  # pragma: allowlist secret
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The same <code>secrets.vault.allowed_paths</code> and <code>secrets.vault.allowed_destinations</code> policy applies
+as for <code>vectordb</code>; see <code>docs/guides/SECRETS_GUIDE.md</code>. For Vault setup and secrets handling in
+production, see <a href="11_production_deployment_and_observability.html#_secrets_and_vault" class="xref page">Secrets and Vault</a>.</p>
+</div>
+<div class="paragraph">
+<p>Full parameter reference and troubleshooting: <code>docs/operators/storage/storage_output_readme.md</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_acl_based_retrieval"><a class="anchor" href="#_acl_based_retrieval"></a>1.8. ACL-Based Retrieval</h3>
+<div class="paragraph">
+<p>When documents are indexed with an <code>allowed_users</code> column (produced by <code>ACLOperator</code>),
+the REST API enforces row-level access control at query time. <code>ACLOperator</code> (<code>acl_operator</code>)
+reads each document&#8217;s permissions from the source system (SharePoint, S3, Google Drive and
+similar) at run time and appends <code>allowed_users</code>, a JSON array of normalised user identities.
+Place it directly after <code>ingest_source</code>; see <a href="04_ingesting_data.html#_ingesting_data" class="xref page">Ingesting Data</a> for the connectors.</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+ACL-enforced reads are OpenSearch-only. The Weaviate adapter drops a mapped <code>allowed_users</code>
+column with a warning, so use OpenSearch when per-user access control is required.
+</td>
+</tr>
+</table>
+</div>
+<div class="sect3">
+<h4 id="_acloperator_configuration"><a class="anchor" href="#_acloperator_configuration"></a>1.8.1. ACLOperator Configuration</h4>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Parameter</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>credentials</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required (SharePoint)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Provider credentials. SharePoint needs <code>client_id</code>, <code>client_secret</code> and <code>tenant_id</code>; values
+may be <code>${ENV_VAR}</code> references.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>provider_config</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>{}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Provider-specific settings such as <code>resolve_inheritance</code> and <code>expand_groups</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>fail_on_error</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code> fails the flow if any document fails ACL extraction; <code>false</code> skips failed documents.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The provider and <code>connection_params</code> are read from the upstream <code>ingest_source</code> metadata, so
+do not set them here. Credentials are not read from upstream: ingest adapters no longer write
+them into document metadata, so configure <code>credentials</code> on the ACL node itself. A missing key
+stops the flow with an error that names the key, never its value, and an unset <code>${ENV_VAR}</code>
+reference is reported the same way. Because earlier versions of the SharePoint and OneDrive
+adapters persisted credentials in metadata and sidecar files, treat any credential found
+there as disclosed; see <code>docs/guides/VAULT_INTEGRATION_GUIDE.md</code>.</p>
+</div>
+<div class="paragraph">
+<p>Full reference: <code>docs/operators/extract/acl_readme.md</code>.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_architecture"><a class="anchor" href="#_architecture"></a>1.8.2. Architecture</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-none hljs">Client → POST /api/v1/documents/search   (JWT Bearer token required)
           └── ACLQueryBuilder
                 └── OpenSearch query with "term" filter on allowed_users
                         └── Returns only documents where current_user ∈ allowed_users</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>Two endpoints are served from the <code>documents</code> router, both authenticated:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Endpoint</th>
+<th class="tableblock halign-left valign-top">Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET /api/v1/documents/{document_id}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Retrieve one document. Returns <code>404</code> unless the caller is in the document&#8217;s <code>allowed_users</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST /api/v1/documents/search</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Full-text <code>query</code>, exact-match <code>filters</code>, <code>sort</code>, and pagination (<code>limit</code> 1–100, default 10;
+<code>offset</code> default 0). The response includes <code>total</code> and <code>has_more</code>.</p></td>
+</tr>
+</tbody>
+</table>
 <div class="paragraph">
 <p>Key security properties:</p>
 </div>
@@ -1473,11 +2111,24 @@ the REST API enforces row-level access control at query time.</p>
 <li>
 <p>ACL filtering is applied at the OpenSearch query level, not in application code.</p>
 </li>
+<li>
+<p>When authentication is disabled, the reserved local principal bypasses the filter. With
+authentication enabled, that name is never granted access.</p>
+</li>
 </ul>
+</div>
+<div class="paragraph">
+<p>The API reads from a single index, configured through environment variables:
+<code>OPENSEARCH_HOST</code>, <code>OPENSEARCH_PORT</code>, <code>OPENSEARCH_USE_SSL</code>, <code>OPENSEARCH_VERIFY_CERTS</code>,
+<code>OPENSEARCH_USERNAME</code>, <code>OPENSEARCH_PASSWORD</code>, <code>OPENSEARCH_DEFAULT_INDEX</code> (default <code>documents</code>),
+<code>OPENSEARCH_TIMEOUT</code> (default <code>30</code>) and <code>OPENSEARCH_MAX_RETRIES</code> (default <code>3</code>). The username
+and password are mandatory; the service refuses to start with empty credentials. Point the
+<code>vectordb</code> node&#8217;s <code>index_name</code> at the same index the API reads. For JWT issuance and OAuth2
+setup, see <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_index_mapping_required_for_acl"><a class="anchor" href="#_index_mapping_required_for_acl"></a>1.5.2. Index Mapping (Required for ACL)</h4>
+<h4 id="_index_mapping_required_for_acl"><a class="anchor" href="#_index_mapping_required_for_acl"></a>1.8.3. Index Mapping (Required for ACL)</h4>
 <div class="paragraph">
 <p>The <code>allowed_users</code> field must be a <code>keyword</code> type in the OpenSearch mapping to support
 exact-match filtering:</p>
@@ -1497,7 +2148,10 @@ exact-match filtering:</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_end_to_end_acl_pipeline"><a class="anchor" href="#_end_to_end_acl_pipeline"></a>1.5.3. End-to-End ACL Pipeline</h4>
+<h4 id="_end_to_end_acl_pipeline"><a class="anchor" href="#_end_to_end_acl_pipeline"></a>1.8.4. End-to-End ACL Pipeline</h4>
+<div class="paragraph">
+<p>The ACL node carries its own <code>credentials</code>, as described above.</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -1511,7 +2165,7 @@ exact-match filtering:</p>
         "credentials": { "client_id": "${SP_CLIENT_ID}", "client_secret": "${SP_CLIENT_SECRET}", "tenant_id": "${SP_TENANT_ID}" }
       }
     },
-    { "type": "acl_operator",    "name": "acl",     "depends_on": ["ingest"],  "config": { "fail_on_error": true } },
+    { "type": "acl_operator",    "name": "acl",     "depends_on": ["ingest"],  "config": { "credentials": { "client_id": "${SP_CLIENT_ID}", "client_secret": "${SP_CLIENT_SECRET}", "tenant_id": "${SP_TENANT_ID}" }, "fail_on_error": true } },
     { "type": "extract_operator","name": "extract",  "depends_on": ["acl"],    "config": { "text_extraction": { "provider": "docling_library" }, "entity_extraction": { "provider": "none" } } },
     { "type": "chunker",         "name": "chunk",    "depends_on": ["extract"], "config": { "chunk_type": "hybrid", "chunk_size": 512 } },
     { "type": "embeddings",      "name": "embed",    "depends_on": ["chunk"],   "config": { "provider": "litellm", "provider_config": { "model_id": "openai/nomic-embed-text", "api_base": "http://localhost:11434" } } },
@@ -1523,36 +2177,17 @@ exact-match filtering:</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_opensearch_setup_reference"><a class="anchor" href="#_opensearch_setup_reference"></a>1.6. OpenSearch Setup Reference</h3>
+<h3 id="_opensearch_setup_reference"><a class="anchor" href="#_opensearch_setup_reference"></a>1.9. OpenSearch Setup Reference</h3>
 <div class="paragraph">
-<p>For local development, start OpenSearch with Docker or Podman:</p>
-</div>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docker run -d --name opensearch \
-  -p 9200:9200 -p 9600:9600 \
-  -e "discovery.type=single-node" \
-  -e "OPENSEARCH_INITIAL_ADMIN_PASSWORD=Admin@12345" \
-  opensearchproject/opensearch:2.13.0</code></pre>
-</div>
-</div>
-<div class="paragraph">
-<p>Check cluster health:</p>
-</div>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">curl -k -u admin:Admin@12345 https://localhost:9200/_cluster/health</code></pre>
-</div>
-</div>
-<div class="paragraph">
-<p>For additional configuration options, schema templates, and environment setup scripts, see
-<code>docs/integrations/opensearch/</code> in the repository.</p>
+<p>Starting a local OpenSearch container and checking cluster health are covered in
+<a href="02_installation_and_quick_start.html#_setting_up_opensearch_local_vector_database" class="xref page">Setting Up OpenSearch (Local Vector Database)</a>. For additional configuration options, schema
+templates, and environment setup scripts, see <code>docs/integrations/opensearch/</code> in the repository.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_milvus_setup_reference"><a class="anchor" href="#_milvus_setup_reference"></a>1.7. Milvus Setup Reference</h3>
+<h3 id="_milvus_setup_reference"><a class="anchor" href="#_milvus_setup_reference"></a>1.10. Milvus Setup Reference</h3>
 <div class="paragraph">
-<p>For local development, start Milvus with Docker Compose:</p>
+<p>For local development, start Milvus with the standalone script:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1565,11 +2200,12 @@ bash standalone_embed.sh start</code></pre>
 local <code>.db</code> file as shown in the Milvus Lite example above.</p>
 </div>
 <div class="paragraph">
-<p>For full Milvus configuration options, see <code>docs/integrations/milvus/README.md</code>.</p>
+<p>For full Milvus configuration options, see <code>docs/integrations/milvus/README.md</code> and
+<code>docs/operators/vectordb/milvus.md</code>.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_troubleshooting"><a class="anchor" href="#_troubleshooting"></a>1.8. Troubleshooting</h3>
+<h3 id="_troubleshooting"><a class="anchor" href="#_troubleshooting"></a>1.11. Troubleshooting</h3>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1588,7 +2224,7 @@ local <code>.db</code> file as shown in the Milvus Lite example above.</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>DocpipeException: collection_name is required</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Add <code>"collection_name"</code> inside <code>provider_config</code> for Milvus.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Add <code>"collection_name"</code> inside <code>provider_config</code> for Milvus or Weaviate.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ConnectionError</code> to OpenSearch</p></td>
@@ -1596,7 +2232,12 @@ local <code>.db</code> file as shown in the Milvus Lite example above.</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>Index already exists</code> on re-run</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Safe — the operator skips creation if the index exists. <code>create_index: true</code> is idempotent.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Safe — the operator skips creation if the index exists and validates its schema instead.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>create_index</code> deprecation warning</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Remove <code>create_index</code> from the node config. It is ignored; the index or collection is
+created automatically on first run.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>KeyError: doc_id_hash</code></p></td>
@@ -1608,7 +2249,8 @@ local <code>.db</code> file as shown in the Milvus Lite example above.</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Vector dimension mismatch</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Omit <code>vector_dimension</code> for auto-detection, or set it to match your model (e.g. 384, 768, 1536).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Omit <code>vector_dimension</code> for auto-detection, or set it to match your model (e.g. 384, 768, 1536).
+For an existing Weaviate collection, use the matching model or write to a new collection.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Slow indexing</p></td>
@@ -1617,6 +2259,34 @@ local <code>.db</code> file as shown in the Milvus Lite example above.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Milvus Lite lock error</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>enable_micro_batching: false</code> in <code>global_config</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Milvus rejects a <code>BIN_*</code> index or a <code>COSINE</code> GPU metric</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Binary indexes need a binary <code>metric_type</code> (<code>HAMMING</code> or <code>JACCARD</code>) and an upstream
+embeddings node with <code>quantization</code> set to <code>binary</code>; GPU indexes accept only <code>L2</code> and <code>IP</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Milvus row missing from the collection</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VARCHAR</code> text is capped at 65,535 UTF-8 bytes and longer values are rejected, not truncated.
+Check <code>failed_docs</code> in the operator metadata and add a <code>chunker</code> node before <code>vectordb</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Weaviate credentials rejected over a plaintext connection</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>secure: true</code> (and <code>grpc_secure: true</code> if you override it) whenever <code>auth_type</code> is not
+<code>none</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Weaviate cannot connect</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The client needs both HTTP and gRPC. Publish port 50051 and set <code>grpc_host</code> and <code>grpc_port</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Weaviate collection or property name rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Collection names must start with an upper-case ASCII letter. Property names must not be
+reserved (for example <code>id</code>) or start with an upper-case letter.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Weaviate primary feature rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Map <code>doc_id_hash</code> (or your <code>doc_id_column</code>) to <code>pk</code>, and map no other feature to <code>pk</code>.</p></td>
 </tr>
 </tbody>
 </table>

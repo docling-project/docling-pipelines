@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -342,6 +352,10 @@
 <h2 id="text-extraction-providers">Text Extraction Providers</h2>
 <h3 id="1-docling-library-provider-default">1. Docling Library Provider (Default)</h3>
 <p>Standard document extraction using the Docling library locally. Supports optional VLM (Vision-Language Model) pipeline for enhanced extraction and ASR (Automatic Speech Recognition) pipeline for audio/video processing.</p>
+<p>Local extraction supports CSV, EPUB, EML, MSG, LaTeX (<code>tex</code>, <code>latex</code>), AsciiDoc (<code>adoc</code>, <code>asciidoc</code>, <code>asc</code>), WebVTT, HTML variants (<code>htm</code>, <code>xhtml</code>, <code>mhtml</code>, <code>mht</code>), Markdown/text variants (<code>markdown</code>, <code>text</code>, <code>qmd</code>, <code>rmd</code>), and Office templates and macro-enabled variants (<code>pptm</code>, <code>xlsm</code>, <code>xltx</code>, <code>xltm</code>) in addition to PDF, DOCX, PPTX, XLSX, HTML, MD, TXT, and images. Extensionless EML and MHTML cannot be reliably identified as such from text bytes; supply a filename extension or <code>document_format</code>.</p>
+<p>Word variants <code>.dotx</code>, <code>.docm</code>, <code>.dotm</code> and PowerPoint variants <code>.potx</code>, <code>.ppsx</code>, <code>.potm</code>, <code>.ppsm</code> are not supported because Docling 2.142.1's underlying readers reject their internal content types.</p>
+<p>MKV and WebM are supported for video transcription. Available codecs depend on the ffmpeg installation. Optional speaker diarization has a dependency incompatibility with the current setuptools version.</p>
+<p><code>docling_serve</code> keeps the original PDF, DOCX, PPTX, XLSX, MD, TXT, HTML and image extensions. The additional document formats and audio/video formats are local-library only.</p>
 <p><strong>Basic Configuration:</strong></p>
 <pre><code class="language-json">{
   &quot;max_workers&quot;: 4,
@@ -377,7 +391,7 @@
 }
 </code></pre>
 <p><strong>GPU Acceleration Configuration:</strong></p>
-<p>Enable GPU-accelerated standard pipeline processing for PDF and image documents. The adapter builds one <code>DocumentConverter</code> at initialization and reuses it across all documents — model weights are loaded onto the GPU once per adapter execution.</p>
+<p>Enable GPU-accelerated standard pipeline processing for PDF and image documents. The GPU <code>DocumentConverter</code> is taken from the process-wide converter pool (see <a href="#converter-reuse-and-pool-sizing">Converter Reuse and Pool Sizing</a>), so model weights are loaded onto the GPU once per configuration and reused across documents and micro-batches.</p>
 <blockquote>
 <p><strong>Note:</strong> Cannot be combined with <code>vlm_pipeline</code>. Requires <code>max_workers: 1</code> and <code>use_processes: false</code>.</p>
 </blockquote>
@@ -957,7 +971,7 @@ docker-compose -f docker-compose.docling-serve.yml up -d
 <td><code>text_extraction.provider_config.standard_pipeline.accelerator</code></td>
 <td>object</td>
 <td><code>null</code></td>
-<td>GPU accelerator options. When present, one <code>DocumentConverter</code> is built at init and reused. <strong>Requires <code>max_workers: 1</code> and <code>use_processes: false</code>. Cannot be combined with <code>vlm_pipeline</code>.</strong></td>
+<td>GPU accelerator options. When present, the GPU <code>DocumentConverter</code> is pooled process-wide and reused across documents and micro-batches. <strong>Requires <code>max_workers: 1</code> and <code>use_processes: false</code>. Cannot be combined with <code>vlm_pipeline</code>.</strong></td>
 </tr>
 <tr>
 <td><code>text_extraction.provider_config.standard_pipeline.accelerator.device</code></td>
@@ -1319,19 +1333,30 @@ docker-compose -f docker-compose.docling-serve.yml up -d
 </table></div>
 <p><strong>vlm_pipeline Structure:</strong></p>
 <p>Only <code>"inline"</code> models (HuggingFace) are supported. API model types are not supported by Docling's <code>DocumentExtractor</code>; use <code>entity_extraction.provider: "litellm"</code> for API-based extraction instead.</p>
-<p>Example (all fields shown with their defaults; only <code>repo_id</code> is required):</p>
+<p>The adapter builds <code>VlmExtractionPipelineOptions</code> starting from its built-in defaults (pre-set for <code>numind/NuExtract-2.0-2B</code>) and then applies only the fields you supply in <code>inline_model</code> on top. This means <strong>only <code>repo_id</code> is strictly required</strong> when using a different model; all other fields fall back to the preset defaults. Any <code>inline_model</code> key that is not in the recognised field list below is dropped and a <code>WARNING</code>-level log entry is emitted listing the ignored keys.</p>
+<p>When <code>repo_id</code> differs from the preset (<code>numind/NuExtract-2.0-2B</code>), <code>revision</code> defaults to <code>"main"</code> instead of the preset's pinned commit hash (which only exists in the NuExtract repository). Set <code>revision</code> explicitly to pin a branch, tag or commit. <code>trust_remote_code</code> is <code>false</code> by default; enabling it executes code from the model repository and logs a <code>WARNING</code>, so enable it only for trusted sources.</p>
+<p>Example (all recognised fields shown; only <code>repo_id</code> is required):</p>
 <pre><code class="language-json">{
   &quot;model_type&quot;: &quot;inline&quot;,
   &quot;inline_model&quot;: {
     &quot;repo_id&quot;: &quot;numind/NuExtract-2.0-2B&quot;,
     &quot;inference_framework&quot;: &quot;transformers&quot;,
+    &quot;transformers_model_type&quot;: &quot;automodel-imagetexttotext&quot;,
+    &quot;transformers_prompt_style&quot;: &quot;chat&quot;,
     &quot;scale&quot;: 2.0,
+    &quot;max_size&quot;: 1920,
     &quot;temperature&quot;: 0.0,
     &quot;max_new_tokens&quot;: 4096,
     &quot;load_in_8bit&quot;: true,
+    &quot;llm_int8_threshold&quot;: 6.0,
+    &quot;quantized&quot;: false,
+    &quot;use_kv_cache&quot;: true,
     &quot;torch_dtype&quot;: &quot;bfloat16&quot;,
     &quot;prompt&quot;: &quot;&quot;,
-    &quot;response_format&quot;: &quot;markdown&quot;
+    &quot;response_format&quot;: &quot;plaintext&quot;,
+    &quot;stop_strings&quot;: [&quot;&lt;|endoftext|&gt;&quot;, &quot;&lt;|im_end|&gt;&quot;],
+    &quot;extra_generation_config&quot;: {&quot;top_p&quot;: 0.95, &quot;repetition_penalty&quot;: 1.05},
+    &quot;extra_processor_kwargs&quot;: {&quot;do_resize&quot;: true}
   }
 }
 </code></pre>
@@ -1358,10 +1383,28 @@ docker-compose -f docker-compose.docling-serve.yml up -d
 <td>Inference backend: <code>"transformers"</code>, <code>"vllm"</code>, or <code>"mlx"</code></td>
 </tr>
 <tr>
+<td><code>transformers_model_type</code></td>
+<td>string</td>
+<td>preset default</td>
+<td>Transformers model class, e.g. <code>"automodel-imagetexttotext"</code></td>
+</tr>
+<tr>
+<td><code>transformers_prompt_style</code></td>
+<td>string</td>
+<td>preset default</td>
+<td>Prompt formatting style, e.g. <code>"chat"</code></td>
+</tr>
+<tr>
 <td><code>scale</code></td>
 <td>float</td>
 <td><code>2.0</code></td>
 <td>Image scale factor for rendering</td>
+</tr>
+<tr>
+<td><code>max_size</code></td>
+<td>integer</td>
+<td><code>1920</code></td>
+<td>Maximum image dimension (pixels) before downscaling</td>
 </tr>
 <tr>
 <td><code>temperature</code></td>
@@ -1378,8 +1421,38 @@ docker-compose -f docker-compose.docling-serve.yml up -d
 <tr>
 <td><code>load_in_8bit</code></td>
 <td>boolean</td>
-<td><code>false</code></td>
+<td><code>true</code></td>
 <td>Load model in 8-bit quantization</td>
+</tr>
+<tr>
+<td><code>llm_int8_threshold</code></td>
+<td>float</td>
+<td><code>6.0</code></td>
+<td>Threshold for LLM.int8() quantization (only used when <code>load_in_8bit</code> is <code>true</code>)</td>
+</tr>
+<tr>
+<td><code>quantized</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Use pre-quantized model weights</td>
+</tr>
+<tr>
+<td><code>use_kv_cache</code></td>
+<td>boolean</td>
+<td><code>true</code></td>
+<td>Enable key-value cache for faster autoregressive generation</td>
+</tr>
+<tr>
+<td><code>revision</code></td>
+<td>string</td>
+<td><code>"main"</code> (other <code>repo_id</code>) / preset hash (default <code>repo_id</code>)</td>
+<td>Git branch, tag or commit of the model repository</td>
+</tr>
+<tr>
+<td><code>trust_remote_code</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Allow execution of custom code from the model repository (trusted sources only)</td>
 </tr>
 <tr>
 <td><code>torch_dtype</code></td>
@@ -1396,11 +1469,32 @@ docker-compose -f docker-compose.docling-serve.yml up -d
 <tr>
 <td><code>response_format</code></td>
 <td>string</td>
-<td><code>"markdown"</code></td>
-<td>Expected response format from the model</td>
+<td><code>"plaintext"</code></td>
+<td>Expected response format from the model: <code>"plaintext"</code> or <code>"markdown"</code></td>
+</tr>
+<tr>
+<td><code>stop_strings</code></td>
+<td>list</td>
+<td>preset default</td>
+<td>Token strings that halt generation, e.g. <code>["&lt;\|endoftext\|&gt;", "&lt;\|im_end\|&gt;"]</code></td>
+</tr>
+<tr>
+<td><code>extra_generation_config</code></td>
+<td>object</td>
+<td><code>{}</code></td>
+<td>Additional generation kwargs forwarded to the model, e.g. <code>{"top_p": 0.95}</code></td>
+</tr>
+<tr>
+<td><code>extra_processor_kwargs</code></td>
+<td>object</td>
+<td><code>{}</code></td>
+<td>Additional processor kwargs, e.g. <code>{"do_resize": true}</code></td>
 </tr>
 </tbody>
 </table></div>
+<blockquote>
+<p><strong>Note:</strong> Any key not listed in the table above is unrecognised and will be dropped. A <code>WARNING</code> log entry is emitted listing the ignored key names.</p>
+</blockquote>
 <h3 id="litellm-entity-extraction-parameters">LiteLLM Entity Extraction Parameters</h3>
 <p>All parameters are nested under <code>entity_extraction.provider_config</code>:</p>
 <div class="table-scroll"><table>
@@ -1766,21 +1860,16 @@ docker-compose -f docker-compose.docling-serve.yml up -d
 </code></pre>
 <h2 id="integration-requirements">Integration Requirements</h2>
 <h3 id="asr-dependencies-for-audiovideo-processing">ASR Dependencies (for Audio/Video Processing)</h3>
-<p><strong>Requirement:</strong> ASR (Automatic Speech Recognition) dependencies must be installed to process audio and video files</p>
-<p><strong>Installation:</strong></p>
-<pre><code class="language-bash"># Install ASR dependencies
-uv pip install -e '.[asr]'
+<p>Install the optional group for audio and video processing:</p>
+<pre><code class="language-bash">uv pip install -e '.[vlm_asr]'
 </code></pre>
-<p><strong>Supported Audio/Video Formats (when ASR is installed):</strong><br />
-- Audio: MP3, WAV, M4A, FLAC, OGG<br />
-- Video: MP4, AVI, MOV, MKV</p>
-<p><strong>Note:</strong> If ASR dependencies are not installed, the operator will only support standard document formats (PDF, DOCX, PPTX, etc.) and will log a warning if <code>use_asr_pipeline=true</code> is configured.</p>
-<p><strong>Used By:</strong> Text extraction with ASR when <code>use_asr_pipeline=true</code></p>
+<p>Audio support covers WAV, MP3, M4A, AAC, OGG, and FLAC when audio dependencies are available. MP4, AVI, MOV, MKV, and WebM files are accepted by extension; processing requires the video dependencies, an ASR model, and ffmpeg on <code>PATH</code>. Missing conversion dependencies are reported as document failures and do not disable audio processing.</p>
+<p>When the ASR pipeline is enabled, the selected ASR model is applied to both Docling audio and video input formats. If the model name is explicitly empty or null, video uses Docling's default model.</p>
 <h3 id="ffmpeg-for-audiovideo-processing">ffmpeg (for Audio/Video Processing)</h3>
 <p><strong>Requirement:</strong> ffmpeg must be installed and available on your PATH for processing certain audio and video formats</p>
 <p><strong>Required For:</strong><br />
 - Audio formats: M4A, AAC, OGG, FLAC<br />
-- All video formats: MP4, AVI, MOV, etc.</p>
+- All video formats: MP4, AVI, MOV, MKV, WebM</p>
 <p><strong>Not Required For:</strong><br />
 - Audio formats: WAV, MP3<br />
 - Document formats: PDF, images, etc.</p>
@@ -2007,6 +2096,42 @@ curl http://localhost:5001/health
 <li>Set top-level <code>use_processes: true</code> for CPU-intensive tasks</li>
 <li>Use <code>use_processes: false</code> (default) for I/O-bound tasks</li>
 </ol>
+<h4>Converter Reuse and Pool Sizing</h4>
+<p>The <code>docling_library</code> text provider and the <code>docling</code> entity provider lease Docling <code>DocumentConverter</code> / <code>DocumentExtractor</code> instances from a process-wide pool instead of building new ones per worker thread and micro-batch. Each instance keeps its initialised model pipelines (layout, TableFormer, OCR, VLM), so models are loaded once per configuration and reused by later batches and operator instances. An instance is only ever used by one worker at a time, and configurations that differ in any option value never share an instance.</p>
+<p>Because the pool is shared by every flow and job in the process (CLI, Python library and REST API alike), its limits are process-wide runtime settings, not flow or operator parameters. Set them in the <code>docling.converter_pool</code> section of the runtime config file <code>docling-pipelines-config.yaml</code> (path override: <code>DOCPIPE_CONFIG_PATH</code>) or with environment variables. An environment variable takes precedence over the config file, which takes precedence over the built-in default; an invalid value is ignored with a warning and the next source is used. Settings are read when the pool is first used, so changes take effect after a restart.</p>
+<pre><code class="language-yaml">docling:
+  converter_pool:
+    size: 8                 # default: min(2 x CPU count, 16)
+    idle_ttl_seconds: 600   # 0 = keep idle converters until the process exits
+</code></pre>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Environment variable</th>
+<th>Config file key</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DOCPIPE_DOCLING_CONVERTER_POOL_SIZE</code></td>
+<td><code>docling.converter_pool.size</code></td>
+<td><code>min(2 x CPU count, 16)</code></td>
+<td>Maximum number of live converters/extractors in the process, across all configurations and concurrent micro-batches. When all are busy, workers wait for a free one instead of loading more models. Minimum <code>1</code>.</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_DOCLING_CONVERTER_IDLE_TTL_SECONDS</code></td>
+<td><code>docling.converter_pool.idle_ttl_seconds</code></td>
+<td><code>600</code></td>
+<td>Idle converters are released after this many seconds so a long-running API server frees model memory between jobs. <code>0</code> keeps them until the process exits.</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>The default pool size equals the default text-extraction worker count, so a single batch at default settings never waits. If you set <code>max_workers</code> higher than the pool size, the extra workers wait for a converter; raise the pool size together with <code>max_workers</code> if you have the memory for more converters.</li>
+<li>Each converter runs its models with Docling's own thread count (<code>AcceleratorOptions.num_threads</code>, default <code>4</code>, overridable with <code>DOCLING_NUM_THREADS</code> or <code>OMP_NUM_THREADS</code>). Up to <code>pool size x num_threads</code> inference threads can run at once (for example 16 x 4 = 64 on a 16-core host). If CPU usage is oversubscribed, lower <code>DOCLING_NUM_THREADS</code> or the pool size so that their product is close to the number of cores. These settings change throughput only, not the extracted content.</li>
+</ul>
 <h2 id="execution-metadata">Execution Metadata</h2>
 <p>The operator provides the following metadata after execution:</p>
 <ul>
@@ -2054,8 +2179,11 @@ curl http://localhost:5001/health
 - Install ffmpeg if missing:<br />
   - macOS: <code>brew install ffmpeg</code><br />
   - Linux: <code>sudo apt install ffmpeg</code> or <code>sudo dnf install ffmpeg</code><br />
-- Supported formats requiring ffmpeg: M4A, AAC, OGG, FLAC (audio), MP4, AVI, MOV (video)<br />
+- Supported formats requiring ffmpeg: M4A, AAC, OGG, FLAC (audio), MP4, AVI, MOV, MKV, WebM (video)<br />
 - WAV and MP3 audio files do not require ffmpeg</p>
+<p><strong>Issue: Extraction workers stall or memory stays high after a job</strong><br />
+- Workers wait when every pooled converter is busy; the log shows <code>Docling converter pool is at capacity</code> once. Raise <code>DOCPIPE_DOCLING_CONVERTER_POOL_SIZE</code> or lower <code>max_workers</code><br />
+- Idle converters keep model memory until the idle TTL (<code>DOCPIPE_DOCLING_CONVERTER_IDLE_TTL_SECONDS</code> or <code>docling.converter_pool.idle_ttl_seconds</code>) elapses; lower it to free memory sooner (see <a href="#converter-reuse-and-pool-sizing">Converter Reuse and Pool Sizing</a>)</p>
 <p><strong>Issue: "ffmpeg not found" error during audio/video extraction</strong><br />
 - Verify ffmpeg installation: <code>ffmpeg -version</code><br />
 - Add ffmpeg to your PATH if installed but not found<br />

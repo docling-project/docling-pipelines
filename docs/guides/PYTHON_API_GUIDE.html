@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -442,7 +452,6 @@ def build_flow_definition(input_folder: str, index_name: str) -&gt; dict:
                     &quot;doc_id_column&quot;: &quot;doc_id_hash&quot;,
                     &quot;embeddings_column&quot;: &quot;embeddings&quot;,
                     &quot;vector_dimension&quot;: 768,
-                    &quot;create_index&quot;: True,
                     &quot;provider_config&quot;: {
                         &quot;index_name&quot;: index_name,
                         &quot;host&quot;: &quot;localhost&quot;,
@@ -518,7 +527,7 @@ uv build --wheel
 uv pip install jupyter
 </code></pre>
 <p><strong>Step 2: Start Jupyter Notebook Server</strong></p>
-<p>Note: Provide the full path instead of relative path here - https://github.com/IBM/docling-pipelines/blob/main/sample_flows/quickstart/complete_pipeline_ollama.json</p>
+<p>Note: Provide the full path instead of relative path here - https://github.com/docling-project/docling-pipelines/blob/main/sample_flows/quickstart/complete_pipeline_ollama.json</p>
 <p>From the project root directory:</p>
 <pre><code class="language-bash"># Start Jupyter Notebook
 jupyter notebook examples/docpipe_flow_manager/sample_jupyter_notebook.ipynb
@@ -612,7 +621,7 @@ print(f&quot;Job ID: {metadata.get('job_id')}&quot;)
 print(f&quot;Job Run ID: {metadata.get('job_run_id')}&quot;)
 print(f&quot;Flow ID: {metadata.get('flow_id')}&quot;)
 print(f&quot;Flow Name: {metadata.get('flow_name')}&quot;)
-print(f&quot;Description: {metadata.get('description')}&quot;)
+print(f&quot;Description: {metadata.get('flow_description')}&quot;)
 print(f&quot;Number of Operators: {metadata.get('num_operators')}&quot;)
 print(f&quot;Flow File: {metadata.get('flow_file')}&quot;)
 </code></pre>

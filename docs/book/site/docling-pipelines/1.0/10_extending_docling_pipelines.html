@@ -877,7 +877,8 @@ with the operator registry before the first flow execution.</p>
 <h4 id="_minimum_required_structure"><a class="anchor" href="#_minimum_required_structure"></a>1.1.1. Minimum Required Structure</h4>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.core.constants.constants import DocpipeConstants
+from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
 from docpipe.utils.infrastructure.logging import get_logger
 import pyarrow as pa
 
@@ -886,7 +887,7 @@ logger = get_logger()
 class MyOperator(AbstractOperator):
     short_name: str = "my_operator"           # must match flow JSON "type" value
     category: OperatorCategory = OperatorCategory.Quality
-    owner: str = "docpipe"                    # "docpipe" = built-in; None = custom
+    owner: str | None = DocpipeConstants.OWNER_CUSTOM  # None or OWNER_CUSTOM for custom
 
     def __init__(self, config: dict) -&gt; None:
         super().__init__(config)
@@ -904,8 +905,12 @@ class MyOperator(AbstractOperator):
         return {
             "short_name": "my_operator",
             "description": "My custom operator",
-            "owner": "docpipe",
-        }</code></pre>
+            "owner": DocpipeConstants.OWNER_CUSTOM,
+        }
+
+    @staticmethod
+    def get_required_features() -&gt; list[str]:
+        return []</code></pre>
 </div>
 </div>
 </div>
@@ -959,15 +964,15 @@ Default is <code>None</code> (custom priority 100).</p></td>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>self.create_base_metadata(total_docs_count=N)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>self.create_base_metadata(*, total_docs_count=N)</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Initialise the metadata dict returned by <code>transform()</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>self.record_failed_document(metadata, doc_id, doc_name, reason)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>self.record_failed_document(*, metadata=m, doc_id=id, doc_name=name, reason=r)</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Record a per-document failure in metadata.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>self.record_skipped_document(metadata, doc_id, doc_name, reason)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>self.record_skipped_document(*, metadata=m, doc_id=id, doc_name=name, reason=r)</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Record a per-document skip in metadata.</p></td>
 </tr>
 <tr>
@@ -977,6 +982,10 @@ Default is <code>None</code> (custom priority 100).</p></td>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>self.job_id</code>, <code>self.job_run_id</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Current job and run IDs (from thread-local <code>SessionInfo</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>self.cleanup()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Release resources held by the operator on completion (no-op by default).</p></td>
 </tr>
 </tbody>
 </table>
@@ -1015,20 +1024,40 @@ Default is <code>None</code> (custom priority 100).</p></td>
 </table>
 </div>
 <div class="sect3">
-<h4 id="_registering_a_custom_operator"><a class="anchor" href="#_registering_a_custom_operator"></a>1.1.5. Registering a Custom Operator</h4>
+<h4 id="_enabling_and_registering_custom_operators"><a class="anchor" href="#_enabling_and_registering_custom_operators"></a>1.1.5. Enabling and Registering Custom Operators</h4>
 <div class="paragraph">
-<p>After creating the class, register it with one of two methods:</p>
+<p>Custom operators are <strong>disabled by default</strong> because they execute arbitrary Python code.
+To enable them, set <code>DOCPIPE_ENABLE_CUSTOM_OPERATORS=true</code>.</p>
 </div>
 <div class="sect4">
-<h5 id="_method_1_environment_variable_recommended_for_packages"><a class="anchor" href="#_method_1_environment_variable_recommended_for_packages"></a>Method 1: Environment variable (recommended for packages)</h5>
+<h5 id="_method_1_environment_variable_recommended_for_files_and_directories"><a class="anchor" href="#_method_1_environment_variable_recommended_for_files_and_directories"></a>Method 1: Environment variable (recommended for files and directories)</h5>
+<div class="paragraph">
+<p>Set <code>DOCPIPE_CUSTOM_OPERATORS</code> to point to a single Python file, a local directory, multiple
+colon-separated directories, an S3 URI, or an installed Python package/module:</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">export DOCPIPE_CUSTOM_OPERATORS="mypackage.operators"
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Required: enable custom operator loading
+export DOCPIPE_ENABLE_CUSTOM_OPERATORS=true
+
+# Single file or directory
+export DOCPIPE_CUSTOM_OPERATORS="/path/to/custom_operators"
+
+# Multiple directories (colon-separated on Unix, semicolon on Windows)
+export DOCPIPE_CUSTOM_OPERATORS="/path/to/ops1:/path/to/ops2"
+
+# S3 bucket path
+export DOCPIPE_CUSTOM_OPERATORS="s3://my-bucket/custom_operators"
+
+# Or an installed package module exposing an OPERATORS frozenset
+export DOCPIPE_CUSTOM_OPERATORS="mypackage.operators"
+
 docling-pipelines --flow-file my_flow.json</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>The module at <code>mypackage.operators</code> must expose an <code>OPERATORS</code> frozenset:</p>
+<p>When pointing to a module path like <code>mypackage.operators</code>, the module&#8217;s <code>__init__.py</code>
+must expose an <code>OPERATORS</code> frozenset:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1040,7 +1069,26 @@ OPERATORS = frozenset({MyOperator})</code></pre>
 </div>
 </div>
 <div class="sect4">
-<h5 id="_method_2_programmatic_registration"><a class="anchor" href="#_method_2_programmatic_registration"></a>Method 2: Programmatic registration</h5>
+<h5 id="_method_2_programmatic_registration_via_docpipeflowmanager"><a class="anchor" href="#_method_2_programmatic_registration_via_docpipeflowmanager"></a>Method 2: Programmatic registration via DocpipeFlowManager</h5>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
+
+manager = DocpipeFlowManager(flow_file="my_flow.json")
+manager.register_custom_operators(package_names=["/path/to/custom_operators"])
+result = manager.execute()</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>package_names</code> parameter accepts filesystem directory paths, S3 URIs, and installed
+Python package names.</p>
+</div>
+</div>
+<div class="sect4">
+<h5 id="_method_3_plugin_hook_registration_for_host_applications"><a class="anchor" href="#_method_3_plugin_hook_registration_for_host_applications"></a>Method 3: Plugin hook registration for host applications</h5>
+<div class="paragraph">
+<p>For applications integrating docling-pipelines as an installed wheel:</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.core.operators.operator_registry import register_operator_provider
@@ -1049,21 +1097,21 @@ from mypackage.operators import OPERATORS
 def my_provider(orchestrator=None):
     return OPERATORS
 
-# Call before any DocpipeFlowManager usage
+# Call at application startup before any DocpipeFlowManager usage
 register_operator_provider(my_provider)</code></pre>
 </div>
 </div>
 </div>
 <div class="sect4">
-<h5 id="_method_3_add_to_docpipe_operators_built_in_operators_only"><a class="anchor" href="#_method_3_add_to_docpipe_operators_built_in_operators_only"></a>Method 3: Add to <code>DOCPIPE_OPERATORS</code> (built-in operators only)</h5>
+<h5 id="_method_4_add_to_docpipe_operators_built_in_operators_only"><a class="anchor" href="#_method_4_add_to_docpipe_operators_built_in_operators_only"></a>Method 4: Add to <code>DOCPIPE_OPERATORS</code> (built-in operators only)</h5>
 <div class="paragraph">
-<p>For built-in operators contributed to the project:</p>
+<p>For built-in operators contributed to the docling-pipelines project:</p>
 </div>
 <div class="olist arabic">
 <ol class="arabic">
 <li>
 <p>Add the class to <code>src/docpipe/core/operators/operator_registry.py</code> — import and add to
-the <code>DOCPIPE_OPERATORS</code> frozenset.</p>
+the <code>DOCPIPE_OPERATORS</code> frozenset (which contains all 23 built-in OSS operators).</p>
 </li>
 </ol>
 </div>
@@ -1089,17 +1137,29 @@ the <code>DOCPIPE_OPERATORS</code> frozenset.</p>
 </div>
 <div class="sect3">
 <h4 id="_verifying_registration"><a class="anchor" href="#_verifying_registration"></a>1.1.7. Verifying Registration</h4>
+<div class="paragraph">
+<p>Using the CLI:</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docling-pipelines --list-operators | grep my_operator</code></pre>
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docling-pipelines --list-operators | grep my_operator
+
+# Detailed view with attributes and features
+docling-pipelines --list-operators --verbose</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Or in Python:</p>
+<p>Using Python:</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.core.operators.operator_registry import get_docpipe_operators
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
+
+# List all loaded operators (custom operators show owner="custom")
+print(DocpipeFlowManager.list_operators())
+
+# Or via operator_registry directly
+from docpipe.core.operators.operator_registry import get_docpipe_operators
 
 ops = get_docpipe_operators()
 names = {op.short_name for op in ops}
@@ -1201,17 +1261,19 @@ class HighPriorityOperator(AbstractOperator):
 <div class="sect3">
 <h4 id="_pyproject_toml_entry_point"><a class="anchor" href="#_pyproject_toml_entry_point"></a>1.3.2. pyproject.toml Entry Point</h4>
 <div class="paragraph">
-<p>Declare the package under the <code>docpipe.operators</code> entry-point group:</p>
+<p>Declare operator classes under the <code>docpipe.operators</code> entry-point group:</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-toml hljs" data-lang="toml">[project.entry-points."docpipe.operators"]
-my_operators = "my_docpipe_operators.operators"</code></pre>
+my_operator_1 = "my_docpipe_operators.operators.custom_op1:CustomOp1"
+my_operator_2 = "my_docpipe_operators.operators.custom_op2:CustomOp2"</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>When the package is installed, <code>get_docpipe_operators()</code> discovers it automatically
-without any manual <code>register_operator_provider()</code> call.</p>
+<p>Entry point values must use the full module path starting with the package name. When
+the package is installed or registered with <code>register_custom_operators(package_names=["my_docpipe_operators"])</code>,
+<code>PackageAdapter</code> discovers and loads all declared operators automatically.</p>
 </div>
 </div>
 <div class="sect3">
@@ -1260,37 +1322,123 @@ def test_registration():
 <div class="sect2">
 <h3 id="_creating_new_connectors_ingest_providers"><a class="anchor" href="#_creating_new_connectors_ingest_providers"></a>1.4. Creating New Connectors (Ingest Providers)</h3>
 <div class="paragraph">
-<p>To add a new ingest source provider (e.g. a custom database or API):</p>
+<p>To add a new ingest source provider (e.g. an enterprise document repository, cloud bucket, or API),
+implement a data source adapter conforming to <code>DocumentSourcePort</code>. See <a href="04_ingesting_data.html#_ingesting_data" class="xref page">Ingesting Data</a> for
+configuring existing connectors.</p>
 </div>
-<div class="olist arabic">
-<ol class="arabic">
-<li>
-<p>Create a class that extends <code>AbstractLoader</code> in
-<code>src/docpipe/core/operators/ingest/loaders/</code>.</p>
-</li>
-<li>
-<p>Implement the required methods:</p>
+<div class="sect3">
+<h4 id="_connector_architecture"><a class="anchor" href="#_connector_architecture"></a>1.4.1. Connector Architecture</h4>
+<div class="paragraph">
+<p>Connectors live in <code>src/docpipe/core/operators/ingest/adapters/outbound/sources/&lt;source_name&gt;/</code>:</p>
+</div>
 <div class="ulist">
 <ul>
 <li>
-<p><code>load(connection_params, credentials, include_filter, max_files)</code> — returns an
-iterable of <code>LoadedDocument</code> objects.</p>
+<p><code>config.py</code> — Pydantic <code>BaseModel</code> configuration schema.</p>
+</li>
+<li>
+<p><code>adapter.py</code> — <code>DocumentSourcePort[ConfigModel]</code> implementation registered with <code>@register_source_adapter</code>.</p>
+</li>
+<li>
+<p><code>__init__.py</code> — Exports the adapter and config model classes.</p>
+</li>
+<li>
+<p><code>README.md</code> — Authentication, dependencies, connection parameters, and test instructions.</p>
 </li>
 </ul>
 </div>
+</div>
+<div class="sect3">
+<h4 id="_step_by_step_implementation"><a class="anchor" href="#_step_by_step_implementation"></a>1.4.2. Step-by-Step Implementation</h4>
+<div class="olist arabic">
+<ol class="arabic">
+<li>
+<p><strong>Define the configuration model (<code>config.py</code>):</strong></p>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from pydantic import BaseModel, Field
+
+class MyConnectorConfig(BaseModel):
+    api_endpoint: str = Field(..., description="API endpoint URL")
+    folder_path: str = Field("/", description="Folder path to ingest from")
+    access_token: str = Field(..., description="Authentication token")
+    recursive: bool = Field(True, description="Recursively list folders")
+    file_types: list[str] | None = Field(None, description="Allowed file extensions")</code></pre>
+</div>
+</div>
 </li>
 <li>
-<p>Register the loader with <code>@register_loader("my_provider")</code>.</p>
+<p><strong>Implement the adapter (<code>adapter.py</code>):</strong></p>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from collections.abc import AsyncGenerator
+from docpipe.core.operators.ingest.adapters.outbound.sources.factories.source_factory import (
+    register_source_adapter,
+)
+from docpipe.core.operators.ingest.domain.models import Document
+from docpipe.core.operators.ingest.ports.outbound.document_source import DocumentSourcePort
+from .config import MyConnectorConfig
+
+@register_source_adapter
+class MyConnectorSourceAdapter(DocumentSourcePort[MyConnectorConfig]):
+    SOURCE_NAME = "my_connector"
+    SOURCE_DISPLAY_NAME = "My Connector"
+    SOURCE_DESCRIPTION = "Ingest documents from My Connector"
+    SOURCE_VERSION = "1.0.0"
+
+    async def fetch_documents(
+        self, *, config: MyConnectorConfig
+    ) -&gt; AsyncGenerator[Document, None]:
+        # Connect to source and yield domain Document instances
+        content_bytes = b"..."  # downloaded file content
+        yield Document(
+            id="doc-123",
+            name="report.pdf",
+            source_url="https://api.example.com/files/doc-123",
+            content=content_bytes,
+            size=len(content_bytes),
+            mimetype="application/pdf",
+            extension="pdf",
+            modified_time=None,
+            metadata={"folder": config.folder_path},
+        )
+
+    async def test_connection(self, *, config: MyConnectorConfig) -&gt; tuple[bool, str]:
+        # Validate endpoint and credentials
+        return True, "Connection successful"
+
+    def get_config_schema(self) -&gt; type[MyConnectorConfig]:
+        return MyConnectorConfig
+
+    def build_config_from_operator_params(
+        self,
+        *,
+        connection_params: dict,
+        credentials: dict,
+        included_extensions: list[str] | None = None,
+        max_files: int | None = None,
+    ) -&gt; MyConnectorConfig:
+        return MyConnectorConfig(
+            api_endpoint=connection_params["api_endpoint"],
+            folder_path=connection_params.get("folder_path", "/"),
+            access_token=credentials["access_token"],
+            file_types=included_extensions,
+        )</code></pre>
+</div>
+</div>
 </li>
 <li>
-<p>The new provider key (<code>"my_provider"</code>) is then available in the <code>ingest_source</code>
-operator config.</p>
+<p><strong>Use in a flow:</strong> Set <code>"provider": "my_connector"</code> in the <code>ingest_source</code> operator config.</p>
 </li>
 </ol>
 </div>
 <div class="paragraph">
-<p>See <code>src/docpipe/core/operators/ingest/loaders/filesystem_loader.py</code> for a reference
-implementation.</p>
+<p>Reference implementations: <code>src/docpipe/core/operators/ingest/adapters/outbound/sources/</code>
+(filesystem, S3, Google Drive, OneDrive, SharePoint, Box, Dropbox).</p>
+</div>
+<div class="paragraph">
+<p>Full connector development guide: <code>docs/guides/CREATE_CONNECTOR_GUIDE.md</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
@@ -1330,7 +1478,8 @@ concrete adapter classes directly.</p>
 <h3 id="_complete_custom_operator_example"><a class="anchor" href="#_complete_custom_operator_example"></a>1.6. Complete Custom Operator Example</h3>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.core.constants.constants import DocpipeConstants
+from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
 from docpipe.utils.infrastructure.logging import get_logger
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -1342,6 +1491,7 @@ class WordCountFilterOperator(AbstractOperator):
 
     short_name: str = "word_count_filter"
     category: OperatorCategory = OperatorCategory.Quality
+    owner: str | None = DocpipeConstants.OWNER_CUSTOM
 
     def __init__(self, config: dict) -&gt; None:
         super().__init__(config)
@@ -1373,8 +1523,12 @@ class WordCountFilterOperator(AbstractOperator):
         return {
             "short_name": "word_count_filter",
             "description": "Filters documents below a minimum word count.",
-            "owner": None,
-        }</code></pre>
+            "owner": DocpipeConstants.OWNER_CUSTOM,
+        }
+
+    @staticmethod
+    def get_required_features() -&gt; list[str]:
+        return ["num_words"]</code></pre>
 </div>
 </div>
 <div class="paragraph">
@@ -1392,6 +1546,10 @@ class WordCountFilterOperator(AbstractOperator):
   }
 }</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>Full guides and reference implementations: <code>docs/guides/CUSTOM_OPERATORS_GUIDE.md</code>,
+<code>docs/guides/CREATE_CONNECTOR_GUIDE.md</code>, and <code>docs/guides/EXTERNAL_OPERATOR_INTEGRATION.md</code>.</p>
 </div>
 </div>
 </div>

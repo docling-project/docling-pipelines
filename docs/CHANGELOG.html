@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link active" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -296,7 +306,69 @@
 <p>The format follows <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>.<br />
 Versioning follows <a href="https://semver.org/">Semantic Versioning 2.0.0</a>.</p>
 <hr />
-<h2 id="unreleased"><a href="https://github.com/IBM/docling-pipelines/compare/v1.0.1...HEAD">Unreleased</a></h2>
+<h2 id="unreleased"><a href="https://github.com/docling-project/docling-pipelines/compare/v2.1.0...HEAD">Unreleased</a></h2>
+<hr />
+<h2 id="210---2026-11-04"><a href="https://github.com/docling-project/docling-pipelines/compare/v2.0.1...v2.1.0">2.1.0</a> - 2026-11-04</h2>
+<h3 id="added">Added</h3>
+<ul>
+<li>File event support (<code>created</code>, <code>modified</code>, <code>deleted</code>) in the Box (#347), Dropbox (#348), SharePoint (#453), Google Drive (#398), and OneDrive (#482) ingest source adapters</li>
+<li>Kafka event streaming integration, routing-key event mapping REST API (<code>/api/v1/event_mappings</code>), persistent mapping storage, and Docker Compose deployment with Kafka (#162, #233, #234)</li>
+<li><code>EntityStoreOperator</code> (<code>entity_store</code>) for storing curated entities in DuckDB or PostgreSQL, with upserts and automatic schema evolution (#184)</li>
+<li>PostgreSQL repositories for document library and document set assets (#185)</li>
+<li>Filesystem ingestion of top-level ZIP, TAR, TAR.GZ, TGZ, and GZ archives (#217)</li>
+<li>Local Presidio PII detection provider (<code>pii_provider: "presidio"</code>) and capability-based detection port split in <code>PIIAndHAPAnnotator</code> (#187)</li>
+<li>VLM-based entity extraction from binary documents (#287)</li>
+<li><code>DocumentClassProvider</code> port and static implementation (#285)</li>
+<li>CPU and GPU Docker build support (<code>COMPUTE_BACKEND</code> build arg) (#216)</li>
+<li>OpenSpec specification files covering backend and frontend capabilities (#155)</li>
+<li>Unified <code>Commit Verification</code> workflow (<code>.github/workflows/commit-verification.yml</code>) enforcing DCO sign-off, GPG verification, and PR template completeness on every PR; replaces <code>dco-advisor.yml</code> (#188, #189, #275, #308, #332)</li>
+<li>Project <code>CODE_OF_CONDUCT.md</code> (#325) and <code>dependabot.yml</code> configuration (#206)</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li><strong>Breaking:</strong> <code>VectorDBOperator</code> manages index creation and validation automatically; the legacy <code>create_index</code> option is ignored with a warning (#328)</li>
+<li>Cross-document embedding sub-batching in <code>EmbeddingsOperator</code> for higher embedding throughput (#191)</li>
+<li>Enhanced <code>EdedupOperator</code> with persistent deduplication registry storage (#270)</li>
+<li>Reuse Docling converters across documents and batches through a bounded process-wide pool (#190)</li>
+<li>Load Vault configuration through the shared configuration loader (#247)</li>
+<li>Hoisted hot-path imports in <code>ExtractOperator</code> (#142)</li>
+<li>Migrated regular expression matching from <code>re</code> to <code>google-re2</code> across operator hot-paths for ReDoS hardening (#240)</li>
+<li>Replaced <code>TagInput</code> with explicit Add button and table for provider list fields in the frontend (#273)</li>
+<li>Migrated hard-coded user-facing strings in frontend components and pages (#208, #251)</li>
+<li>Updated repository references from <code>IBM</code> to <code>docling-project</code> (#249)</li>
+<li><code>sample_flows/README.md</code> — synchronized existing JSON flow catalog and storage output examples (#228, #237)</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li>Report missing <code>provider</code> in <code>IngestSourceOperator</code> during flow validation (#364)</li>
+<li>Retry <code>watsonx</code> embedding requests up to 3 times with jittered backoff (#350)</li>
+<li>Custom operator loader now properly loads discovered package operators (#327)</li>
+<li>Corrected OpenSearch image tag and Ollama healthcheck in the all-in-one Docker Compose file (#335)</li>
+<li><code>docling-pipelines-slim</code> packaging fixes: added <code>dropbox</code>, <code>milvus-lite</code>, and <code>python-multipart</code> to base dependencies (#281) and included parent <code>src/docpipe</code> sources in wheel builds (#235, #274)</li>
+<li>LDAP authentication security hardening (#186)</li>
+<li>Replaced non-ASCII characters in logger messages (#232) and enforced lazy formatting in language detection adapters (#245)</li>
+<li>Security and dependency updates across backend, <code>slim</code>, and <code>frontend</code> (#236, #252, #269, #310–#336)</li>
+</ul>
+<hr />
+<h2 id="201---2026-10-09"><a href="https://github.com/docling-project/docling-pipelines/compare/v2.0.0...v2.0.1">2.0.1</a> - 2026-10-09</h2>
+<h3 id="added">Added</h3>
+<ul>
+<li><code>docs/integrations/openlineage/OPENLINEAGE_GUIDE.md</code> — new integration guide covering OpenLineage support: installation, enabling, configuration reference (all env vars, HTTP and File transport), emission modes (flow vs operator), Marquez integration and architecture, event catalog by mode, custom facets reference, and a step-by-step guide for adding a custom lineage client (#178, #212)</li>
+<li>UI beta/experimental notice across the web application and documentation (#214)</li>
+<li>CI notebook validation with <code>nbQA</code> (#203)</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li>Bumped <code>docling</code> and <code>docling-slim</code> from <code>2.130.0</code> to <code>2.132.0</code> (#204, #205)</li>
+<li>Reduced cognitive complexity in flow validation and converters (#199)</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li>Flow run report generation fix (#220)</li>
+<li>Empty <code>vlm_pipeline</code> and <code>asr_pipeline</code> objects enable their respective pipelines with defaults; omitted or <code>null</code> blocks keep them disabled. The default VLM preset is <code>granite_docling</code> (#123)</li>
+</ul>
+<hr />
+<h2 id="200---2026-10-07"><a href="https://github.com/docling-project/docling-pipelines/compare/v1.0.1...v2.0.0">2.0.0</a> - 2026-10-07</h2>
 <h3 id="added">Added</h3>
 <ul>
 <li>React frontend UI with Elyra-based pipeline canvas, per-operator properties panels, project/flow management, and Node.js BFF layer; bundled into the wheel and served at <code>/ui/</code> (#58)</li>
@@ -311,11 +383,16 @@ Versioning follows <a href="https://semver.org/">Semantic Versioning 2.0.0</a>.<
 <li>Milvus Lite support (<code>auth_type: "lite"</code>) for container-free local vector storage in <code>VectorDBOperator</code> (#56)</li>
 <li>Full OCR engine exposure — <code>ocr.engine</code>, <code>ocr.mode</code>, <code>ocr.enabled</code>, and <code>ocr.engine_options</code> in <code>ExtractOperator</code> provider config (#58)</li>
 <li>GPU acceleration for <code>ExtractOperator</code> via <code>standard_pipeline.accelerator</code> in <code>provider_config</code> (#58)</li>
+<li>DocLang auto-transcoding support across extraction, redaction, and vector DB operators (#60)</li>
 <li>HashiCorp Vault integration — <code>vault://</code> URI scheme for resolving secrets in flow configs at runtime (#58)</li>
+<li>OpenLineage dependencies, domain models, port interfaces, application service, adapters, and orchestrator wiring (#62, #112)</li>
+<li>Kafka event streaming setup with JSON Schema support (#156)</li>
+<li>Cascade deletion of associated job runs when a flow is deleted (#158)</li>
+<li><code>progress_timestamp</code> field on <code>JobStats</code>, DTOs, mappers, and storage adapters (#67)</li>
 <li><code>docling-pipelines-slim</code> package variant excluding heavyweight operator dependencies (#58)</li>
+<li>Docker and Docker Compose configurations for API and UI deployment (#173, #200, #201)</li>
 <li>Comprehensive Vitest unit test suite for the frontend (149 files, 2155+ tests) (#81)</li>
 <li>Flow execution defaults <code>enable_micro_batching</code> to <code>true</code> when not set in the flow (#58)</li>
-<li>OpenLineage dependencies, domain models, and port interfaces (#62)</li>
 <li>Deprecation policy (<code>docs/guides/DEPRECATION_POLICY.md</code>) and migration guide template (#58)</li>
 <li>Release process documentation (<code>RELEASE_PROCESS.md</code>) (#58)</li>
 </ul>
@@ -328,13 +405,16 @@ Versioning follows <a href="https://semver.org/">Semantic Versioning 2.0.0</a>.<
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
-<li>Storage output now accepts cloud destination credentials and S3 <code>key_prefix</code> saved by the UI, while retaining support for the separate <code>credentials</code> field and legacy S3 <code>prefix</code>, and reads ingest source paths from the normalized <code>provider_config</code>.</li>
-<li>Updated JupyterLab to 4.6.4 in the full and slim notebooks extras to resolve the security alerts tracked in #51.</li>
+<li>Storage output now accepts cloud destination credentials and S3 <code>key_prefix</code> saved by the UI, resolves environment variables for <code>endpoint_url</code> and <code>region</code> (#176), retains support for separate <code>credentials</code> and legacy S3 <code>prefix</code>, and reads ingest source paths from normalized <code>provider_config</code></li>
+<li>Separated <code>flow_id</code> from <code>flow_name</code> in <code>JobStats</code> (#179)</li>
+<li>Exposed numeric field constraints in operator metadata and enforced them in the provider-specific config UI (#137)</li>
+<li>Auto-applied <code>provider_config</code> defaults on node drop and panel open (#90)</li>
+<li>Updated JupyterLab to 4.6.4 in the full and slim notebooks extras to resolve security alerts (#51, #168)</li>
 <li>Notification panel now propagates <code>action_type</code> from backend validation and fixes stale alert detection (#91)</li>
 <li>Markdown chunking: send extracted content with <code>.md</code> filename to preserve source name in chunk metadata (#148)</li>
 <li>Job runs list response now populates the actual flow name instead of a blank value (#118)</li>
 <li>VectorDB enrichment: hydrate connection defaults into <code>provider_config</code> before API call (#80)</li>
-<li>Milvus auth fields, advanced JSON validation, and SSL default corrected in the frontend (#80)</li>
+<li>Milvus auth fields, validation messages, <code>auth_type</code> persistence, advanced JSON validation, and SSL default corrected (#80, #175)</li>
 <li>Frontend wheel build is now mandatory; UI included in the distributed package (#125)</li>
 <li><code>PII and HAP</code> operator validates <code>provider_config</code> and <code>model_id</code> during flow validation (#105)</li>
 <li>Node execution logs aligned with DAG pipeline order; active duration calculation fixed (#107)</li>
@@ -342,7 +422,7 @@ Versioning follows <a href="https://semver.org/">Semantic Versioning 2.0.0</a>.<
 <li>S3 benchmark flows use configured prefix and <code>max_files</code> without embedding a corpus-wide exclusion list</li>
 </ul>
 <hr />
-<h2 id="101---2026-09-07"><a href="https://github.com/IBM/docling-pipelines/compare/v1.0.0...v1.0.1">1.0.1</a> - 2026-09-07</h2>
+<h2 id="101---2026-09-07"><a href="https://github.com/docling-project/docling-pipelines/compare/v1.0.0...v1.0.1">1.0.1</a> - 2026-09-07</h2>
 <h3 id="fixed">Fixed</h3>
 <ul>
 <li>
@@ -357,7 +437,7 @@ Versioning follows <a href="https://semver.org/">Semantic Versioning 2.0.0</a>.<
 <li>Bumped vulnerable dependencies flagged by Dependabot.</li>
 </ul>
 <hr />
-<h2 id="100---2026-08-28"><a href="https://github.com/IBM/docling-pipelines/releases/tag/v1.0.0">1.0.0</a> - 2026-08-28</h2>
+<h2 id="100---2026-08-28"><a href="https://github.com/docling-project/docling-pipelines/releases/tag/v1.0.0">1.0.0</a> - 2026-08-28</h2>
 <h3 id="added">Added</h3>
 <ul>
 <li>Modular operator-based data processing framework for building document curation pipelines</li>
@@ -386,6 +466,9 @@ Versioning follows <a href="https://semver.org/">Semantic Versioning 2.0.0</a>.<
     <aside class="toc" aria-label="On this page">
       <div class="toc-title">On this page</div>
       <a href="#unreleased">Unreleased</a>
+      <a href="#210---2026-11-04">2.1.0 - 2026-11-04</a>
+      <a href="#201---2026-10-09">2.0.1 - 2026-10-09</a>
+      <a href="#200---2026-10-07">2.0.0 - 2026-10-07</a>
       <a href="#101---2026-09-07">1.0.1 - 2026-09-07</a>
       <a href="#100---2026-08-28">1.0.0 - 2026-08-28</a>
     </aside>

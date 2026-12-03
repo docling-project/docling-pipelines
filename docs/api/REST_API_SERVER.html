@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -310,6 +320,7 @@ uvicorn docpipe.api.main:app --reload --host 0.0.0.0 --port 8080
 # Or via uv without activating the virtual environment
 uv run uvicorn docpipe.api.main:app --reload --host 0.0.0.0 --port 8080
 </code></pre>
+<p>Authentication is on by default: the server refuses to start until <code>JWT_SECRET_KEY</code> is set (at least 32 random characters). Set <code>DOCPIPE_AUTH_ENABLED=false</code> to run without authentication on a local, trusted machine. See the <a href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a>.</p>
 <p>Once running, the following URLs are available:</p>
 <div class="table-scroll"><table>
 <thead>
@@ -342,8 +353,10 @@ uv run uvicorn docpipe.api.main:app --reload --host 0.0.0.0 --port 8080
 </tbody>
 </table></div>
 <h2 id="authentication">Authentication</h2>
-<p>Two authentication paths are supported. Both produce a short-lived JWT that must be<br />
-included as <code>Authorization: Bearer &lt;token&gt;</code> on every protected endpoint.</p>
+<p>Two authentication paths are supported (plus an optional bootstrap administrator login). Both produce a short-lived JWT<br />
+that is sent as the <code>docpipe_access_token</code> session cookie by browsers, or as <code>Authorization: Bearer &lt;token&gt;</code> by scripts,<br />
+on every protected endpoint. See the<br />
+<a href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a>.</p>
 <div class="table-scroll"><table>
 <thead>
 <tr>
@@ -365,7 +378,9 @@ included as <code>Authorization: Bearer &lt;token&gt;</code> on every protected 
 </tr>
 </tbody>
 </table></div>
-<pre><code class="language-bash"># Obtain a JWT via LDAP login
+<p><strong>Prerequisite:</strong> set <code>JWT_SECRET_KEY</code> (at least 32 random characters, not a placeholder) before starting the server. Generate one with <code>python -c "import secrets; print(secrets.token_hex(32))"</code>.</p>
+<p><strong>Bootstrap administrator:</strong> when neither LDAP nor OIDC is configured, set <code>DOCPIPE_AUTH_BOOTSTRAP_USERNAME</code> and <code>DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH</code> (a bcrypt hash; set both or neither) to enable a local <code>admin</code> login. It uses the same <code>POST /auth/login</code> endpoint and stays active alongside LDAP or OIDC. See <a href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html#bootstrap-administrator">Bootstrap administrator</a> for how to generate the hash.</p>
+<pre><code class="language-bash"># Obtain a JWT via LDAP or bootstrap administrator login
 curl -X POST http://localhost:8080/auth/login \
   -H &quot;Content-Type: application/json&quot; \
   -d '{&quot;username&quot;: &quot;alice&quot;, &quot;password&quot;: &quot;&lt;your-password&gt;&quot;}'
@@ -725,31 +740,66 @@ curl http://localhost:8080/api/v1/flows \
 <tr>
 <td><code>CORS_ORIGINS</code></td>
 <td><code>http://localhost:3000</code></td>
-<td>Comma-separated allowed CORS origins</td>
+<td>Comma-separated allowed CORS origins; a <code>*</code> entry logs a security warning at startup</td>
 </tr>
 <tr>
-<td><code>PROJECT_REPOSITORY_BASE_DIR</code></td>
+<td><code>DOCPIPE_AUTH_ENABLED</code></td>
+<td><code>true</code></td>
+<td>Require a session on <code>/api/v1/*</code>; set <code>false</code> only for a local, trusted setup</td>
+</tr>
+<tr>
+<td><code>JWT_SECRET_KEY</code></td>
 <td>—</td>
-<td>Override project storage directory (takes precedence over <code>docling-pipelines-config.yaml</code>)</td>
+<td>JWT signing secret; required when auth is enabled (at least 32 characters, not a placeholder)</td>
 </tr>
 <tr>
-<td><code>DOCPIPE_POSTGRES_*</code></td>
+<td><code>JWT_ACCESS_TOKEN_EXPIRE_MINUTES</code></td>
+<td><code>30</code></td>
+<td>Token and session cookie lifetime in minutes</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_DEFAULT_ROLE</code></td>
+<td><code>viewer</code></td>
+<td>Role of an authenticated user that matches no mapped group</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_AUTH_ROLE_MAPPING_VIEWER</code> / <code>_EDITOR</code> / <code>_ADMIN</code></td>
 <td>—</td>
-<td>PostgreSQL backend for job stats (see <a href="../../USER_GUIDE_PIPELINE_SETUP.html">Environment Variables</a>)</td>
+<td>Groups per role, separated by <code>;</code></td>
 </tr>
 <tr>
-<td><code>OLLAMA_HOST</code></td>
-<td><code>http://localhost:11434</code></td>
-<td>Ollama host used by <code>GET /providers/ollama/models</code></td>
+<td><code>DOCPIPE_AUTH_COOKIE_NAME</code></td>
+<td><code>docpipe_access_token</code></td>
+<td>Session cookie name</td>
 </tr>
 <tr>
-<td><code>WATSONX_API_BASE_URL</code></td>
-<td>—</td>
-<td>WatsonX base URL used by <code>GET /providers/watsonx/models</code> (required — no default)</td>
+<td><code>DOCPIPE_AUTH_COOKIE_SECURE</code></td>
+<td><code>false</code></td>
+<td>Always set <code>Secure</code> on the session cookie</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_TRUST_PROXY_HEADERS</code></td>
+<td><code>false</code></td>
+<td>Trust <code>X-Forwarded-For</code> and <code>X-Forwarded-Proto</code> from trusted reverse proxies</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_TRUSTED_PROXY_COUNT</code></td>
+<td><code>1</code></td>
+<td>Number of trusted proxy hops appended to <code>X-Forwarded-For</code></td>
 </tr>
 </tbody>
 </table></div>
-<p>Authentication-specific variables are documented in <a href="OAUTH2_AUTHENTICATION.html">OAuth2 Authentication</a>.</p>
+<blockquote>
+<p><strong>Token validity:</strong> Roles are embedded in the 30-minute JWT (<code>JWT_ACCESS_TOKEN_EXPIRE_MINUTES</code>) without server-side revocation. Role changes and copied tokens remain effective until the token expires.<br />
+| <code>DOCPIPE_AUTH_BOOTSTRAP_USERNAME</code> / <code>DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH</code> | — | Break-glass <code>admin</code> login; set both or neither |<br />
+| <code>PROJECT_REPOSITORY_BASE_DIR</code> | — | Override project storage directory (takes precedence over <code>docling-pipelines-config.yaml</code>) |<br />
+| <code>DOCPIPE_POSTGRES_*</code> | — | PostgreSQL backend for job stats (see <a href="../../USER_GUIDE_PIPELINE_SETUP.html">Environment Variables</a>) |<br />
+| <code>OLLAMA_HOST</code> | <code>http://localhost:11434</code> | Ollama host used by <code>GET /providers/ollama/models</code> |<br />
+| <code>WATSONX_API_BASE_URL</code> | — | WatsonX base URL used by <code>GET /providers/watsonx/models</code> (required — no default) |</p>
+</blockquote>
+<p>Authentication variables, roles and startup validation are documented in the<br />
+<a href="../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a>. OIDC variables are<br />
+documented in <a href="OAUTH2_AUTHENTICATION.html">OAuth2 Authentication</a>.</p>
 <h2 id="security">Security</h2>
 <p>The server applies several hardening measures out of the box:</p>
 <ul>

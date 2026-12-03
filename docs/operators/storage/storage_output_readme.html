@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter active" href="storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -1048,6 +1058,23 @@ endpoint URL.</p>
 ├── report.content.md     ← extracted content
 └── report.meta.json      ← metadata sidecar
 </code></pre>
+<h2 id="credentials-from-vault">Credentials from Vault</h2>
+<p>Credential fields accept a <code>vault://</code> reference as the whole value. Reference each key of<br />
+<code>destination_config.credentials</code> separately, because a reference supplies one string:</p>
+<pre><code class="language-json">{
+  &quot;destination_type&quot;: &quot;s3&quot;,
+  &quot;destination_config&quot;: {
+    &quot;bucket_name&quot;: &quot;pipeline-results&quot;,
+    &quot;credentials&quot;: {
+      &quot;access_key&quot;: &quot;vault://hashicorp/docpipe/s3#access_key&quot;,
+      &quot;secret_key&quot;: &quot;vault://hashicorp/docpipe/s3#secret_key&quot;  # pragma: allowlist secret
+    }
+  }
+}
+</code></pre>
+<p>The platform resolves a reference only if its path matches <code>secrets.vault.allowed_paths</code>. A literal <code>endpoint_url</code> next<br />
+to a reference must match <code>secrets.vault.allowed_destinations</code>. See<br />
+<a href="../../guides/SECRETS_GUIDE.html#declared-secret-fields">Declared secret fields</a> for the fields per destination.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <p><strong><code>ValueError: 'mode' is required</code></strong> — The <code>mode</code> field is missing from the operator config. Add one<br />
 of <code>processed_content</code>, <code>refetch_original</code>, or <code>comprehensive_export</code>.</p>
@@ -1150,6 +1177,7 @@ path into a provider-specific absolute path (filesystem path or S3 object key).<
       <a href="#parameters">Parameters</a>
       <a href="#output-columns">Output Columns</a>
       <a href="#examples">Examples</a>
+      <a href="#credentials-from-vault">Credentials from Vault</a>
       <a href="#troubleshooting">Troubleshooting</a>
       <a href="#architecture">Architecture</a>
     </aside>

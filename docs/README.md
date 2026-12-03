@@ -52,6 +52,9 @@ integration, deployment, and more.
 - **[Security Best Practices](guides/SECURITY_BEST_PRACTICES.md)**
 - **[Unified LLM Architecture](guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.md)**
 - **[Document Libraries](guides/USER_GUIDE_DOCUMENT_LIBRARIES.md)**
+- **[Authentication and Authorization](guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.md)**
+- **[Secrets Guide](guides/SECRETS_GUIDE.md)**
+- **[Event Streaming Guide](guides/EVENT_STREAMING_GUIDE.md)**
 - **[Vault Integration](guides/VAULT_INTEGRATION_GUIDE.md)**
 - **[UI User Guide](guides/UI_USER_GUIDE.md)**
 - **[Logging Best Practices](guides/LOGGING_BEST_PRACTICES.md)**
@@ -64,6 +67,7 @@ integration, deployment, and more.
 - **[Embeddings](operators/functional/embeddings_readme.md)**
 - **[VectorDB](operators/vectordb/vectordb_readme.md)**
 - **[StorageOutput](operators/storage/storage_output_readme.md)**
+- **[EntityStore](operators/storage/entity_store_operator_readme.md)**
 
 Browse all operator docs in [operators/](operators/).
 
@@ -81,6 +85,7 @@ Browse all operator docs in [operators/](operators/).
 
 ## Integrations
 
+- **[OpenLineage](integrations/openlineage/OPENLINEAGE_GUIDE.md)**
 - **[OpenSearch](integrations/opensearch/OPENSEARCH_QUICKSTART.md)**
 - **[Milvus](integrations/milvus/README.md)**
 - **[Prefect](integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md)**
@@ -88,6 +93,7 @@ Browse all operator docs in [operators/](operators/).
 
 ## Deployment
 
+- **[Docker Compose Deployment](deployment/DOCKER_COMPOSE.md)**
 - **[OpenShift Deployment](deployment/OPENSHIFT.md)**
 - **[Architecture Overview](../ARCHITECTURE.md)**
 

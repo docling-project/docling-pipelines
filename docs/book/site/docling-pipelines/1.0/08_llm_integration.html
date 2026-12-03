@@ -866,12 +866,16 @@ html.light .hljs-meta                                     { color: #b45309; }
 <p>Several operators — <code>EmbeddingsOperator</code>, <code>ChunkerOperator</code> (summarisation),
 <code>DocumentClassifierOperator</code>, <code>PIIAndHAPAnnotator</code>, and <code>ExtractOperator</code> (entity
 extraction) — all share a unified LLM adapter architecture. This chapter explains that
-architecture and provides the complete provider reference.</p>
+architecture and provides the complete provider reference. It also covers the three
+operators that work on the entities and statistics around those LLM calls:
+<code>MLEnrichmentOperator</code>, <code>EntityCurationOperator</code>, and <code>EntityStoreOperator</code>.</p>
 </div>
 <div class="sect2">
 <h3 id="_unified_adapter_architecture"><a class="anchor" href="#_unified_adapter_architecture"></a>1.1. Unified Adapter Architecture</h3>
 <div class="paragraph">
-<p>The LLM layer is built around three port interfaces:</p>
+<p>The LLM layer follows the ports and adapters (hexagonal) style. Operators and services depend
+on port interfaces; provider adapters implement them; a single factory creates the adapters.
+The LLM layer is built around three port interfaces in <code>src/docpipe/core/ports/</code>:</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -887,20 +891,22 @@ architecture and provides the complete provider reference.</p>
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>LLMInferencePort</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Text generation / completion (used by classifiers, entity extraction, PII/HAP).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Text generation / completion (<code>chat</code>, <code>generate</code>). Used by classification, entity
+extraction, summarisation, and PII/HAP in LLM mode.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>LLMEmbeddingPort</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Dense vector embedding generation (used by <code>EmbeddingsOperator</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Dense vector embedding generation. Used by <code>EmbeddingsOperator</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>TextDetectionPort</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">PII and HAP detection (used by <code>PIIAndHAPAnnotator</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Specialised detection APIs (<code>detect</code>). Used by <code>PIIAndHAPAnnotator</code> for the WatsonX
+detection API and the local Hugging Face HAP classifier.</p></td>
 </tr>
 </tbody>
 </table>
 <div class="paragraph">
-<p>Two adapters implement one or more ports:</p>
+<p>Three consolidated adapters in <code>src/docpipe/core/adapters/</code> implement one or more ports:</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -917,58 +923,201 @@ architecture and provides the complete provider reference.</p>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>WatsonxAdapter</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">All three ports</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">IBM WatsonX.ai native API. Optimised for PII/HAP via the <code>/ml/v1/text/detection</code>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>WatsonXAdapter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LLMInferencePort</code>, <code>LLMEmbeddingPort</code>, <code>TextDetectionPort</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">IBM watsonx.ai native API. Optimised for PII/HAP via the <code>/ml/v1/text/detection</code>
 endpoint — no prompt engineering required.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>LiteLLMAdapter</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LLMInferencePort</code> + <code>LLMEmbeddingPort</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LLMInferencePort</code>, <code>LLMEmbeddingPort</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Proxy adapter supporting 100+ providers (Ollama, OpenAI, Azure, Cohere, AWS Bedrock,
 HuggingFace API, etc.) via LiteLLM&#8217;s unified interface.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HuggingFaceAdapter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LLMEmbeddingPort</code>, <code>TextDetectionPort</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Local sentence-transformers embeddings (or the HuggingFace Inference API) and local HAP
+detection with a sequence-classification model. Clients are created lazily per capability,
+so an adapter built for embeddings never loads the classifier, and the reverse.</p></td>
 </tr>
 </tbody>
 </table>
 <div class="paragraph">
-<p>The <code>LLMAdapterFactory</code> resolves the correct adapter from a <code>provider</code> string:</p>
+<p><code>LLMAdapterFactory</code> is the single factory. It has one creation method per capability and
+resolves the adapter from a <code>provider</code> string:</p>
 </div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 12.5%;">
+<col style="width: 12.5%;">
+<col style="width: 12.5%;">
+<col style="width: 37.5%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Provider</th>
+<th class="tableblock halign-left valign-top">Inference</th>
+<th class="tableblock halign-left valign-top">Embeddings</th>
+<th class="tableblock halign-left valign-top">Text detection</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>watsonx</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Single adapter for all WatsonX capabilities.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>litellm</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">100+ providers behind one API.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>huggingface</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Embeddings: local or API models. Detection: local HAP classifier;
+needs an explicit <code>model_id</code> and <code>toxic_labels</code> (the <code>pii_and_hap</code> operator supplies defaults).</p></td>
+</tr>
+</tbody>
+</table>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.core.adapters.llm_adapter_factory import LLMAdapterFactory
+<pre class="highlightjs highlight"><code class="language-python hljs" data-lang="python">from docpipe.core.adapters import LLMAdapterFactory
 
-adapter = LLMAdapterFactory.create_llm_adapter(
+# Inference (LLMInferencePort)
+chat_adapter = LLMAdapterFactory.create_inference_adapter(
     provider="litellm",
-    provider_config={"model_id": "openai/nomic-embed-text", "api_base": "http://localhost:11434"}
-)</code></pre>
+    model_id="openai/llama3.2",
+    provider_config={"api_base": "http://localhost:11434/v1", "api_key": "&lt;ollama&gt;"},
+)
+
+# Embeddings (LLMEmbeddingPort)
+embed_adapter = LLMAdapterFactory.create_embedding_adapter(
+    provider="litellm",
+    model_id="openai/nomic-embed-text",
+    provider_config={"api_base": "http://localhost:11434/v1", "api_key": "&lt;ollama&gt;"},
+)
+
+# Text detection (TextDetectionPort)
+detect_adapter = LLMAdapterFactory.create_text_detection_adapter(
+    provider="huggingface",
+    model_id="unitary/unbiased-toxic-roberta",
+    provider_config={"toxic_labels": ["toxicity", "severe_toxicity", "insult"]},
+)
+
+# Which providers support a capability?
+LLMAdapterFactory.get_supported_providers(capability="embedding")</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>An unsupported provider raises <code>ValueError</code> naming the capability, for example
+<code>Unsupported inference provider: huggingface. Supported providers: &#8230;&#8203;</code>.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_two_integration_patterns"><a class="anchor" href="#_two_integration_patterns"></a>1.2. Two Integration Patterns</h3>
+<h3 id="_integration_patterns"><a class="anchor" href="#_integration_patterns"></a>1.2. Integration Patterns</h3>
 <div class="sect3">
 <h4 id="_pattern_a_direct_port_most_operators"><a class="anchor" href="#_pattern_a_direct_port_most_operators"></a>1.2.1. Pattern A — Direct Port (most operators)</h4>
 <div class="paragraph">
-<p><code>EmbeddingsOperator</code>, <code>DocumentClassifierOperator</code>, <code>PIIAndHAPAnnotator</code>, and
-<code>ChunkerOperator</code> (summarisation) use the factory directly — no intermediate service layer:</p>
+<p><code>EmbeddingsOperator</code>, <code>ChunkerOperator</code> (summarisation), and <code>PIIAndHAPAnnotator</code> pass
+<code>provider_config</code> unchanged to the factory — no intermediate adapter layer of their own:</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre>Operator → LLMAdapterFactory → WatsonxAdapter | LiteLLMAdapter → Provider API</pre>
+<pre>Operator → LLMAdapterFactory → WatsonXAdapter | LiteLLMAdapter | HuggingFaceAdapter → Provider</pre>
 </div>
+</div>
+<div class="paragraph">
+<p>Where an operator has business logic, a small service sits between the two. For example,
+<code>SummarizationService</code> (used by <code>ChunkerOperator</code> when a <code>summarization</code> block is present)
+receives an <code>LLMInferencePort</code> and owns prompt building and response handling. Without a
+<code>summarization</code> block no LLM adapter is created and the chunker is a pure text chunker.</p>
+</div>
+<div class="paragraph">
+<p>Because the ports are small, a service can be tested by mocking <code>LLMInferencePort</code> or
+<code>LLMEmbeddingPort</code> without mocking HTTP calls.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_pattern_b_operator_specific_adapter_layer_entity_extraction_only"><a class="anchor" href="#_pattern_b_operator_specific_adapter_layer_entity_extraction_only"></a>1.2.2. Pattern B — Operator-Specific Adapter Layer (entity extraction only)</h4>
+<h4 id="_pattern_a_with_an_operator_port_classification_and_piihap"><a class="anchor" href="#_pattern_a_with_an_operator_port_classification_and_piihap"></a>1.2.2. Pattern A with an operator port — Classification and PII/HAP</h4>
 <div class="paragraph">
-<p><code>ExtractOperator</code> entity extraction has its own adapter layer because entity extraction
-requires richer prompt engineering and document-type-specific schema handling that does not
-fit the general <code>LLMInferencePort</code> contract:</p>
+<p><code>DocumentClassifierOperator</code> and <code>PIIAndHAPAnnotator</code> add a thin operator-level port so
+that new adapters can be registered without touching the operator:</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre>ExtractOperator → EntityExtractionPort → LiteLLMEntityAdapter | WatsonxEntityAdapter</pre>
+<pre>DocumentClassifierOperator → ClassificationPort
+    ← ClassificationAdapterFactory (registry + aliases "litellm", "watsonx" → "standard")
+    → StandardLLMClassificationAdapter → LLMAdapterFactory.create_inference_adapter()</pre>
 </div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre>PIIAndHAPAnnotator → PIIAndHAPDetectionFactory → PIIHAPService
+    WatsonxPIIAndHAPAdapter   PII + HAP   (TextDetectionPort)
+    LiteLLMPIIAndHAPAdapter   PII + HAP   (LLMInferencePort, prompt based)
+    PresidioPIIAdapter        PII only    (local, no LLM)
+    HuggingFaceHAPAdapter     HAP only    (TextDetectionPort, local classifier)</pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>PIIAndHAPAnnotator</code> selects a provider per capability (<code>pii_provider</code> and <code>hap_provider</code>);
+the legacy <code>provider</code> key selects the same provider for both. The factory rejects a provider
+that does not support a requested capability. See <a href="06_data_quality_and_enrichment.html#_data_quality_and_enrichment" class="xref page">Data Quality and Enrichment</a> for the
+operator parameters. <code>DocumentClassifierOperator</code> is documented in
+<a href="05_extracting_and_processing_documents.html#_documentclassifieroperator" class="xref page">DocumentClassifierOperator</a>.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_pattern_b_operator_specific_adapter_layer_entity_extraction_only"><a class="anchor" href="#_pattern_b_operator_specific_adapter_layer_entity_extraction_only"></a>1.2.3. Pattern B — Operator-Specific Adapter Layer (entity extraction only)</h4>
+<div class="paragraph">
+<p><code>ExtractOperator</code> entity extraction has its own adapter layer. Its <code>transform()</code> contract
+works on a full <code>pa.Table</code> with per-document parallelism, and each provider advertises its
+own Pydantic config schema, neither of which fits a plain <code>LLMInferencePort.chat()</code> call:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre>ExtractOperator → EntityExtractionAdapterFactory (registry)
+    → LiteLLMEntityAdapter | WatsonxEntityAdapter   (thin registered subclasses)
+    → LLMEntityAdapter                              (parallelism, schema building, JSON cleanup)
+    → LLMAdapterFactory.create_inference_adapter()  → LLMInferencePort</pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>docling</code> entity mode (<code>DoclingEntityAdapter</code>) is registered in the same factory but does
+not go through <code>LLMAdapterFactory</code>; it uses Docling&#8217;s own template extraction.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_adding_a_provider"><a class="anchor" href="#_adding_a_provider"></a>1.2.4. Adding a Provider</h4>
+<div class="ulist">
+<ul>
+<li>
+<p>For classification, PII/HAP, summarisation, or embeddings: implement the relevant port and
+register the new adapter in <code>LLMAdapterFactory</code>. No operator changes are needed.</p>
+</li>
+<li>
+<p>For entity extraction: also add a thin <code>LLMEntityAdapter</code> subclass with <code>ADAPTER_NAME</code>,
+<code>get_config_schema()</code>, and the <code>@register_entity_extraction_adapter</code> decorator, and add the
+provider string to <code>LLMAdapterFactory.INFERENCE_PROVIDERS</code>. The two registries are independent
+and both must know the provider.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Writing a complete operator or adapter package is covered in <a href="10_extending_docling_pipelines.html#_extending_docling_pipelines" class="xref page">Extending Docling-pipelines</a>.</p>
+</div>
+<div class="paragraph">
+<p>Full architecture reference: <code>docs/guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.md</code>.</p>
 </div>
 </div>
 </div>
@@ -977,7 +1126,7 @@ fit the general <code>LLMInferencePort</code> contract:</p>
 <div class="sect3">
 <h4 id="_watsonx"><a class="anchor" href="#_watsonx"></a>1.3.1. WatsonX</h4>
 <div class="paragraph">
-<p>WatsonX is the recommended provider for IBM enterprise workloads. It is the only adapter
+<p>WatsonX is the recommended provider for IBM enterprise workloads. It is the only provider
 that supports the native PII/HAP detection API.</p>
 </div>
 <div class="listingblock">
@@ -990,7 +1139,7 @@ that supports the native PII/HAP detection API.</p>
     "api_base": "https://us-south.ml.cloud.ibm.com",
     "container_kind": "project",
     "container_id": "${WATSONX_PROJECT_ID}",
-    "timeout": 300
+    "timeout": 120
   }
 }</code></pre>
 </div>
@@ -1017,12 +1166,13 @@ that supports the native PII/HAP detection API.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>api_key</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">IBM Cloud API key.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">IBM Cloud API key. The inference client falls back to <code>WATSONX_API_KEY</code> when omitted.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>api_base</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">WatsonX endpoint URL (e.g. <code><a href="https://us-south.ml.cloud.ibm.com" class="bare">https://us-south.ml.cloud.ibm.com</a></code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">WatsonX endpoint URL (e.g. <code><a href="https://us-south.ml.cloud.ibm.com" class="bare">https://us-south.ml.cloud.ibm.com</a></code>). <code>url</code> is accepted as an
+alias. The inference client falls back to <code>WATSONX_API_BASE_URL</code> when omitted.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>container_kind</code></p></td>
@@ -1032,18 +1182,28 @@ that supports the native PII/HAP detection API.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>container_id</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Project or space UUID.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Project or space UUID. <code>project_id</code> is accepted as an alias.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>timeout</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>300</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>120</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Request timeout in seconds.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>batch_size</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>800</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Embeddings only: texts per request. Texts from several documents are packed into one request.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_concurrent_requests</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>1</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Embeddings only: requests kept in flight at once. watsonx.ai allows 8 requests per second
+per instance.</p></td>
 </tr>
 </tbody>
 </table>
 <div class="paragraph">
-<p>For embeddings, use <code>ibm/slate-125m-english-rtrvr</code> as the model ID and set
-<code>enable_rate_limiting: true</code> for production workloads (7 req/s limit).</p>
+<p>For embeddings, use <code>ibm/slate-125m-english-rtrvr</code> as the model ID.</p>
 </div>
 </div>
 <div class="sect3">
@@ -1058,10 +1218,10 @@ Use it for Ollama (local), OpenAI, Azure, Cohere, AWS Bedrock, and many others.<
   "provider": "litellm",
   "provider_config": {
     "model_id": "openai/nomic-embed-text",
-    "api_base": "http://localhost:11434",
+    "api_base": "http://localhost:11434/v1",
     "api_key": "&lt;ollama&gt;",
-    "timeout": 120,
-    "batch_size": 32
+    "batch_size": 32,
+    "max_concurrent_requests": 4
   }
 }</code></pre>
 </div>
@@ -1075,14 +1235,14 @@ Use it for Ollama (local), OpenAI, Azure, Cohere, AWS Bedrock, and many others.<
 <thead>
 <tr>
 <th class="tableblock halign-left valign-top">Field</th>
-<th class="tableblock halign-left valign-top">Required</th>
+<th class="tableblock halign-left valign-top">Default</th>
 <th class="tableblock halign-left valign-top">Description</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>model_id</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Model with provider prefix (see table below).</p></td>
 </tr>
 <tr>
@@ -1093,17 +1253,23 @@ Use it for Ollama (local), OpenAI, Azure, Cohere, AWS Bedrock, and many others.<
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>api_base</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Depends</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Custom endpoint URL (required for Ollama, Azure, etc.).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Custom endpoint URL (required for Ollama, Azure, etc.). For Ollama use the OpenAI-compatible
+endpoint, <code><a href="http://localhost:11434/v1" class="bare">http://localhost:11434/v1</a></code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>timeout</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>120</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Request timeout in seconds.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>600</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Inference only: request timeout in seconds.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>batch_size</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>32</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Texts per batch (for embeddings).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Embeddings only: texts per request.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>max_concurrent_requests</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>4</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Embeddings only: requests kept in flight at once. Lower it if the provider returns HTTP 429.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1163,7 +1329,7 @@ Use it for Ollama (local), OpenAI, Azure, Cohere, AWS Bedrock, and many others.<
 </div>
 </div>
 <div class="sect3">
-<h4 id="_huggingface_embeddings_only"><a class="anchor" href="#_huggingface_embeddings_only"></a>1.3.3. HuggingFace (Embeddings Only)</h4>
+<h4 id="_huggingface_embeddings_and_hap_detection"><a class="anchor" href="#_huggingface_embeddings_and_hap_detection"></a>1.3.3. HuggingFace (Embeddings and HAP Detection)</h4>
 <div class="paragraph">
 <p>HuggingFace local inference runs the sentence-transformers model in-process. No API key,
 no network call, no cost. Supports CPU, CUDA, and Apple Silicon (MPS).</p>
@@ -1181,14 +1347,25 @@ no network call, no cost. Supports CPU, CUDA, and Apple Silicon (MPS).</p>
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p><code>use_local</code> defaults to <code>true</code>. Set it to <code>false</code> to call the HuggingFace Inference API
+instead; the token comes from <code>api_token</code> (or <code>api_key</code>) in <code>provider_config</code>.</p>
+</div>
+<div class="paragraph">
+<p>The same provider serves HAP detection through <code>PIIAndHAPAnnotator</code> (<code>hap_provider:
+"huggingface"</code>) with a local sequence classifier. For that capability <code>provider_config</code>
+takes <code>toxic_labels</code>, <code>revision</code>, <code>activation</code>, <code>max_length</code>, <code>batch_size</code>, <code>device</code>, and
+<code>local_files_only</code>. <code>toxic_labels</code> is mandatory for any model other than the default
+HAP model; the operator resolves the default model, pinned revision and labels itself.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
 <h3 id="_operator_specific_llm_configuration"><a class="anchor" href="#_operator_specific_llm_configuration"></a>1.4. Operator-Specific LLM Configuration</h3>
 <div class="sect3">
-<h4 id="_embeddingsoperator"><a class="anchor" href="#_embeddingsoperator"></a>1.4.1. EmbeddingsOperator</h4>
+<h4 id="_embeddings_provider_settings"><a class="anchor" href="#_embeddings_provider_settings"></a>1.4.1. Embeddings Provider Settings</h4>
 <div class="paragraph">
-<p>See <a href="#_embeddingsoperator">EmbeddingsOperator</a> for the full parameter reference. Key provider fields:</p>
+<p>See <a href="05_extracting_and_processing_documents.html#_embeddingsoperator" class="xref page">EmbeddingsOperator</a> for the full parameter reference. Key provider fields:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1206,6 +1383,11 @@ no network call, no cost. Supports CPU, CUDA, and Apple Silicon (MPS).</p>
 </div>
 <div class="sect3">
 <h4 id="_chunkeroperator_summarisation"><a class="anchor" href="#_chunkeroperator_summarisation"></a>1.4.2. ChunkerOperator (Summarisation)</h4>
+<div class="paragraph">
+<p>Summarisation is opt-in and configured inside the <code>summarization</code> sub-key, not at the
+operator root. When <code>provider_config</code> is empty the operator targets a local Ollama through
+LiteLLM, and a LiteLLM <code>model_id</code> without a provider prefix gets the <code>openai/</code> prefix.</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -1227,39 +1409,39 @@ no network call, no cost. Supports CPU, CUDA, and Apple Silicon (MPS).</p>
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>The defaults are <code>summary_sentences: 2</code>, <code>summary_max_words: 20</code>, and
+<code>max_input_tokens: 8000</code>.</p>
+</div>
 </div>
 <div class="sect3">
-<h4 id="_documentclassifieroperator"><a class="anchor" href="#_documentclassifieroperator"></a>1.4.3. DocumentClassifierOperator</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
-  "type": "document_classifier",
-  "config": {
-    "provider": "litellm",
-    "provider_config": {
-      "model_id": "openai/granite4",
-      "api_base": "http://localhost:11434/v1",
-      "api_key": "&lt;ollama&gt;"
-    },
-    "document_types": {
-      "invoice": "A supplier invoice with line items",
-      "contract": "A legal agreement between parties"
-    },
-    "confidence_threshold": 0.7
-  }
-}</code></pre>
+<h4 id="_classification_adapter_wiring"><a class="anchor" href="#_classification_adapter_wiring"></a>1.4.3. Classification Adapter Wiring</h4>
+<div class="paragraph">
+<p>The classifier is documented in <a href="05_extracting_and_processing_documents.html#_documentclassifieroperator" class="xref page">DocumentClassifierOperator</a>. It resolves its adapter
+through <code>ClassificationAdapterFactory</code> and builds an <code>LLMInferencePort</code> with
+<code>LLMAdapterFactory</code>. <code>provider_config</code> is required for <code>litellm</code>; for <code>watsonx</code> it can be
+omitted when the <code>WATSONX_*</code> environment variables are set. A custom adapter registered with
+<code>@register_classification_adapter</code> is selected by its <code>ADAPTER_NAME</code>.</p>
 </div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/quality/document_classifier_readme.md</code>.</p>
 </div>
 </div>
 <div class="sect3">
 <h4 id="_piiandhapannotator"><a class="anchor" href="#_piiandhapannotator"></a>1.4.4. PIIAndHAPAnnotator</h4>
+<div class="paragraph">
+<p>Provider selection is per capability. The legacy <code>provider</code> / <code>provider_config</code> pair sets
+both; <code>pii_provider</code> and <code>hap_provider</code> (each with its own <code>*_provider_config</code>) override it.</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
   "type": "pii_and_hap",
   "config": {
-    "provider": "litellm | watsonx",
-    "provider_config": { ... },
+    "pii_provider": "presidio",
+    "pii_provider_config": {},
+    "hap_provider": "litellm",
+    "hap_provider_config": { ... },
     "expected_redactions": ["pii", "hap"],
     "pii_threshold": 0.5,
     "hap_threshold": 0.8
@@ -1267,13 +1449,58 @@ no network call, no cost. Supports CPU, CUDA, and Apple Silicon (MPS).</p>
 }</code></pre>
 </div>
 </div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Provider</th>
+<th class="tableblock halign-left valign-top">PII</th>
+<th class="tableblock halign-left valign-top">HAP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>litellm</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>watsonx</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>presidio</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>huggingface</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+</tr>
+</tbody>
+</table>
 <div class="paragraph">
-<p>For WatsonX, the <code>provider_config</code> is the same as the general WatsonX config above.
-WatsonX uses its native <code>/ml/v1/text/detection</code> API — no prompts needed.</p>
+<p>For WatsonX, <code>provider_config</code> is the same as the general WatsonX config above. WatsonX uses
+its native <code>/ml/v1/text/detection</code> API — no prompts needed. The <code>presidio</code> and <code>huggingface</code>
+providers run in-process and need optional packages. Parameters, installation of the local
+providers, and output columns are described in <a href="06_data_quality_and_enrichment.html#_data_quality_and_enrichment" class="xref page">Data Quality and Enrichment</a>.</p>
 </div>
 </div>
 <div class="sect3">
 <h4 id="_extractoperator_entity_extraction"><a class="anchor" href="#_extractoperator_entity_extraction"></a>1.4.5. ExtractOperator (Entity Extraction)</h4>
+<div class="paragraph">
+<p>Entity extraction puts <code>temperature</code> and <code>max_tokens</code> inside <code>provider_config</code>, unlike
+classification and summarisation where they are operator-level fields. Document types come
+from a <code>document_type</code> column produced upstream (for example by <code>document_classifier</code>) or
+from a <code>custom_schema</code> in the operator config; without either, the operator reports a
+configuration error.</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -1285,31 +1512,171 @@ WatsonX uses its native <code>/ml/v1/text/detection</code> API — no prompts ne
       "provider_config": {
         "model_id": "openai/llama3.2",
         "api_base": "http://localhost:11434/v1",
-        "api_key": "&lt;ollama&gt;"
+        "api_key": "&lt;ollama&gt;",
+        "temperature": 0.0,
+        "max_tokens": 2000
       },
-      "document_types": {
-        "invoice": "Extract: invoice_number, vendor_name, total_amount, date"
-      }
+      "max_doc_chars": 8000,
+      "expand_extracted_data": false
     }
   }
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>For <code>watsonx</code>, the provider config adds <code>url</code> (or <code>api_base</code>), <code>container_kind</code>
+(<code>"project"</code> by default), and <code>container_id</code> or <code>project_id</code>. See
+<a href="05_extracting_and_processing_documents.html#_extracting_and_processing_documents" class="xref page">Extracting and Processing Documents</a> for the full ExtractOperator reference.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
 <h3 id="_mlenrichmentoperator"><a class="anchor" href="#_mlenrichmentoperator"></a>1.5. MLEnrichmentOperator</h3>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Short name:</strong> <code>ml_enrichment</code></p>
+</li>
+<li>
+<p><strong>Category:</strong> Quality</p>
+</li>
+</ul>
+</div>
 <div class="paragraph">
-<p><code>MLEnrichmentOperator</code> does not use LLM adapters — it computes statistical features
-using the Data Prep Kit library, not a language model. See <a href="#_data_quality_and_enrichment">[_data_quality_and_enrichment]</a>
-for its full parameter reference.</p>
+<p><code>MLEnrichmentOperator</code> does not use LLM adapters. It computes 30 statistical text-quality
+features with the Data Prep Kit <code>dpk_enrichment</code> package, not a language model. Use it before
+<code>sql_filter</code> to filter on statistical quality signals, or to enrich a dataset with features for
+downstream ML. All features are filterable in <code>sql_filter</code>.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "ml_enrichment",
+  "name": "enrich",
+  "depends_on": ["detect_language"],
+  "config": {
+    "lang_column": "lang_name",
+    "output_column_prefix": ""
+  }
+}</code></pre>
+</div>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Parameter</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>lang_column</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"lang_name"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Column containing the language code used for language-aware tokenisation. Run <code>lang_detect</code>
+before <code>ml_enrichment</code>, or point this at the column that holds the language.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>output_column_prefix</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>""</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Prefix applied to all output column names (e.g. <code>"ml_"</code> gives <code>ml_num_words</code>). Use it when
+running several enrichment passes or to avoid collisions with other operators.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The operator adds the feature columns to the table; the main groups are:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 66.6667%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Group</th>
+<th class="tableblock halign-left valign-top">Columns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Counts</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>num_newlines</code>, <code>num_paragraphs</code>, <code>num_words</code>, <code>num_chars</code>, <code>total_non_newline_chars</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Averages</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>avg_word_length</code>, <code>avg_paragraph_length_chars</code>, <code>avg_paragraph_length_words</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Character ratios (0.0–1.0)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>alphanumeric_char_ratio</code>, <code>control_char_ratio</code>, <code>punctuation_char_ratio</code>,
+<code>other_symbol_char_ratio</code>, <code>tabs_word_ratio</code>, <code>hashes_word_ratio</code>, <code>ellipsis_ratio</code>,
+<code>bulletpoint_ratio</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Paragraph duplication</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>dup_paragraphs_ratio</code>, <code>dup_paragraphs_char_ratio</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">N-gram statistics</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>top_2_gram_char_ratio</code>, <code>top_3_gram_char_ratio</code>, <code>top_4_gram_char_ratio</code>,
+<code>dup_5_gram_char_ratio</code> through <code>dup_10_gram_char_ratio</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Example: enrich, then filter on word count, paragraph duplication, and alphanumeric ratio:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "sql_filter",
+  "name": "filter",
+  "depends_on": ["enrich"],
+  "config": {
+    "criteria_list": [
+      "num_words &gt;= 100",
+      "dup_paragraphs_ratio &lt; 0.3",
+      "alphanumeric_char_ratio &gt;= 0.7"
+    ]
+  }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Common problems: a <code>lang_column</code> error means <code>lang_detect</code> did not run first (or the column
+has another name); all ratios at <code>0.0</code> mean the <code>content</code> column is empty, so make sure
+<code>extract_operator</code> produced text before this operator; and clashes with columns from other
+operators are fixed with <code>output_column_prefix</code>. For <code>sql_filter</code> see
+<a href="06_data_quality_and_enrichment.html#_data_quality_and_enrichment" class="xref page">Data Quality and Enrichment</a>.</p>
+</div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/quality/ml_enrichment_readme.md</code>.</p>
 </div>
 </div>
 <div class="sect2">
 <h3 id="_entitycurationoperator"><a class="anchor" href="#_entitycurationoperator"></a>1.6. EntityCurationOperator</h3>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Short name:</strong> <code>entity_curation</code></p>
+</li>
+<li>
+<p><strong>Category:</strong> Functional</p>
+</li>
+</ul>
+</div>
 <div class="paragraph">
 <p><code>EntityCurationOperator</code> applies schema-driven field filtering and type transformations
-to the raw entities produced by <code>ExtractOperator</code>. It does not call an LLM.</p>
+to the raw entities produced by <code>ExtractOperator</code>. It does not call an LLM. Only fields
+defined in the document class schema are kept; documents whose type has no registered schema
+pass through with <code>"{}"</code> in the output and a logged warning — the operator never discards a
+row.</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1324,9 +1691,55 @@ to the raw entities produced by <code>ExtractOperator</code>. It does not call a
 }</code></pre>
 </div>
 </div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Parameter</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>entities_column</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"entities"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Column containing the extracted entities (dict or JSON string).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>document_type_column</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"document_type"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Column containing the document type used for the schema lookup.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The operator appends one <code>string</code> column, <code>transformed_entities</code>, with the curated entities as
+a JSON object structured per the document class schema (or <code>"{}"</code>). All input columns are
+preserved. For example, an invoice with <code>"total_amount": "$1,234.56"</code> and
+<code>"invoice_date": "March 15, 2024"</code> is curated into:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "invoice_header": {
+    "invoice_number": "INV-001",
+    "invoice_date": "2024-03-15",
+    "total_amount": 1234.56,
+    "currency": "USD",
+    "vendor_name": "Acme Corp"
+  }
+}</code></pre>
+</div>
+</div>
 <div class="paragraph">
 <p>Four built-in transformations are applied based on field definitions in 40+ bundled
-document class schemas:</p>
+document class schemas. A transformation that fails logs a warning and keeps the original
+value:</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -1350,7 +1763,8 @@ document class schemas:</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>to_number</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Multi-language number word parsing. <code>"一千"</code> → <code>1000</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Multi-language number word parsing (English, Chinese, Japanese, Korean, Spanish, French,
+German, Portuguese, Italian, Russian). <code>"一千"</code> → <code>1000</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>weight_to_numeric</code></p></td>
@@ -1358,9 +1772,313 @@ document class schemas:</p>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>Each schema is a JSON file that maps entity fields to target table columns, with an optional
+<code>transform</code> per column. The top-level keys of the curated JSON are the <code>table_name</code> values of
+the schema; these are the entity tables that <code>EntityStoreOperator</code> writes.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "document_class": "invoice",
+  "target_tables": [
+    {
+      "table_name": "invoice_header",
+      "columns": [
+        {
+          "column_name": "invoice_date",
+          "source": "entities",
+          "field": "invoice_date",
+          "transform": "make_date_uniform"
+        }
+      ]
+    }
+  ]
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The bundled document classes cover:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Financial: <code>invoice</code>, <code>purchase_order</code>, <code>receipt</code>, <code>bank_statements</code>,
+<code>credit_card_statements</code>, <code>financial_statement</code>, <code>expense_reports</code>,
+<code>remittance_payment_advice</code></p>
+</li>
+<li>
+<p>Insurance: <code>acord_insurance_form</code>, <code>insurance_claim</code>, <code>claimant_s_statement</code>,
+<code>life_insurance_authorization_form</code></p>
+</li>
+<li>
+<p>Identity: <code>driver_license</code>, <code>passport</code>, <code>national_id_card</code></p>
+</li>
+<li>
+<p>Business: <code>bill_of_lading</code>, <code>customs_form</code>, <code>delivery_receipt</code>, <code>sales_agreements</code>,
+<code>business_licenses_permits</code></p>
+</li>
+<li>
+<p>HR: <code>i_9_form</code>, <code>w_4_form</code>, <code>tax_forms_w_9_1099_941_1120</code></p>
+</li>
+<li>
+<p>Education, healthcare, legal, and others, for example <code>transcripts</code>, <code>patient_intake_form</code>,
+<code>utility_bill</code>, <code>mortgage_lending_document</code></p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Typical placement: <code>ingest_source</code> → <code>document_classifier</code> → <code>extract_operator</code> (entity
+extraction enabled) → <code>entity_curation</code> → <code>entity_store</code>. If <code>transformed_entities</code> is always
+<code>"{}"</code>, the value in <code>document_type_column</code> does not match a bundled schema; a missing
+<code>entities</code> column means <code>entities_column</code> is wrong or <code>extract_operator</code> did not run first.
+Sample flow: <code>sample_flows/operators/entity_curation_ollama.json</code>.</p>
+</div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/functional/entity_curation_readme.md</code>.</p>
+</div>
 </div>
 <div class="sect2">
-<h3 id="_choosing_an_llm_provider"><a class="anchor" href="#_choosing_an_llm_provider"></a>1.7. Choosing an LLM Provider</h3>
+<h3 id="_entitystoreoperator"><a class="anchor" href="#_entitystoreoperator"></a>1.7. EntityStoreOperator</h3>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Short name:</strong> <code>entity_store</code></p>
+</li>
+<li>
+<p><strong>Category:</strong> Storage</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><code>EntityStoreOperator</code> stores the curated entities of each document in DuckDB or PostgreSQL
+tables and passes the input table through unchanged. It reads the <code>transformed_entities</code>
+column written by <code>EntityCurationOperator</code>. Each key of that JSON object names an entity
+table: a JSON object becomes one row of its table, and a list of objects becomes one row per
+object.</p>
+</div>
+<div class="paragraph">
+<p>Tables are created on first use and gain new columns when documents bring new fields. Rows are
+upserted by <code>id</code>, so running the same flow again updates rows instead of duplicating them.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "entity_store",
+  "name": "store_entities",
+  "config": {
+    "data_backend": "postgres",
+    "schema": "docpipe_entities",
+    "table_prefix": "entity_"
+  },
+  "depends_on": ["entity_curation"]
+}</code></pre>
+</div>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Parameter</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>data_backend</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"duckdb"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Database that stores the entities: <code>duckdb</code> or <code>postgres</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>database_path</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>":memory:"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">DuckDB database file, or <code>:memory:</code>. Used by the <code>duckdb</code> backend.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>schema</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"docpipe_entities"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PostgreSQL schema of the entity tables, created if needed. Used by the <code>postgres</code> backend.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>table_prefix</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"entity_"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Prefix of every entity table name. Letters, digits, and underscores only.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>entities_column</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"transformed_entities"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Column that holds the curated entities of each document.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The <code>postgres</code> backend takes no credentials from the flow. Connection settings in the operator
+configuration are rejected, because the flow configuration is stored with every run. They come
+from environment variables instead:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Variable</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_POSTGRES_HOST</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>localhost</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Server host.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_POSTGRES_PORT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>5432</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Server port.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_POSTGRES_DB</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docpipe</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Database name.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_POSTGRES_USER</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docpipe_user</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">User name.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_POSTGRES_PASSWORD</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">none</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Password (required).</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The input table needs an <code>id</code> column (the document id) and the entities column. Entity tables
+have these columns:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 66.6667%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Column</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>id</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Row id: <code>&lt;document id&gt;:&lt;entity table&gt;</code> for an object, or
+<code>&lt;document id&gt;:&lt;entity table&gt;:&lt;index&gt;</code> for a list item.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>entity_id</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The entity&#8217;s own <code>id</code> field, if it has one.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">other columns</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The fields of the entity.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>For example, with the curated entities <code>Invoice</code> (an object) and <code>Invoice_line_items</code> (a list
+of two objects) for document <code>doc1</code>, the DuckDB backend writes one row with <code>id</code> <code>doc1:Invoice</code>
+to <code>entity_Invoice</code>, and the rows <code>doc1:Invoice_line_items:0</code> and <code>doc1:Invoice_line_items:1</code>
+to <code>entity_Invoice_line_items</code>.</p>
+</div>
+<div class="paragraph">
+<p>Column types follow these rules:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>When documents in one batch give a field different types, integers and floats become floats,
+and any other mix becomes text (JSON text for nested values).</p>
+</li>
+<li>
+<p>Nested values are stored as JSON (<code>JSONB</code> in PostgreSQL) and read back as JSON text.</p>
+</li>
+<li>
+<p>The first batch that writes a column fixes its type. Float values written into an integer
+column widen it to a double-precision float, so <code>5.5</code> is never rounded. Other type changes,
+such as text into a number column, fail the documents of that table.</p>
+</li>
+<li>
+<p>A field that is null in every document of a batch is not added until a document has a value.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>A document or table that cannot be stored fails only the affected documents. Table names
+starting with <code>docpipe_</code> or <code>pg_</code>, and <code>document_sets</code>, are reserved. The PostgreSQL backend
+is the shared <code>TableStoragePort</code> implementation; entity tables are kept apart from other
+docpipe tables by schema and prefix. See <a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a> for
+<code>DocumentSetOperator</code> and <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a> for PostgreSQL job
+statistics storage, which uses the same <code>DOCPIPE_POSTGRES_*</code> variables.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Symptom</th>
+<th class="tableblock halign-left valign-top">Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PostgreSQL connection is not configured</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set <code>DOCPIPE_POSTGRES_PASSWORD</code> and the other <code>DOCPIPE_POSTGRES_*</code> variables.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Failed to connect to PostgreSQL storage</code> at flow start</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Check host, port, database, and user.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PostgreSQL connection settings are not accepted in the operator configuration</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Remove the <code>postgres</code> block from the operator config and use the environment variables.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Document failed with <code>Entity table name &#8230;&#8203; is reserved</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Use another <code>table_prefix</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Document failed with <code>Invalid entity table name</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The curated key has characters other than letters, digits, and underscores, or the name is
+longer than 63 characters. Fix the target table names in the document class schema.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Document failed with <code>Column &#8230;&#8203; has type &#8230;&#8203;, which cannot store values of type &#8230;&#8203;</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A field changed type after the table was created. Keep field types stable, or store the field
+under a new name.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Document skipped with <code>Column 'transformed_entities' is empty</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No entities were curated for the document. Check the upstream <code>entity_curation</code> step.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/storage/entity_store_operator_readme.md</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_choosing_an_llm_provider"><a class="anchor" href="#_choosing_an_llm_provider"></a>1.8. Choosing an LLM Provider</h3>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1393,11 +2111,15 @@ document class schemas:</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Multilingual embeddings</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">LiteLLM (Cohere <code>embed-multilingual-v3.0</code>).</p></td>
 </tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Local HAP detection without an LLM</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HuggingFace classifier through <code>hap_provider: "huggingface"</code>.</p></td>
+</tr>
 </tbody>
 </table>
 </div>
 <div class="sect2">
-<h3 id="_environment_variables_for_llm_providers"><a class="anchor" href="#_environment_variables_for_llm_providers"></a>1.8. Environment Variables for LLM Providers</h3>
+<h3 id="_environment_variables_for_llm_providers"><a class="anchor" href="#_environment_variables_for_llm_providers"></a>1.9. Environment Variables for LLM Providers</h3>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1420,15 +2142,23 @@ document class schemas:</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>WATSONX_API_KEY</code>, <code>WATSONX_API_BASE_URL</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">WatsonX native adapter.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">WatsonX native adapter (fallbacks when not set in <code>provider_config</code>).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>OLLAMA_HOST</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Ollama server base URL (default <code><a href="http://localhost:11434" class="bare">http://localhost:11434</a></code>).</p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OLLAMA_API_KEY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Placeholder key for Ollama through LiteLLM (sample flows use it for <code>api_key</code>).</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>AZURE_API_KEY</code>, <code>AZURE_API_BASE</code>, <code>AZURE_API_VERSION</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Azure OpenAI via LiteLLM.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_POSTGRES_HOST</code>, <code>_PORT</code>, <code>_DB</code>, <code>_USER</code>, <code>_PASSWORD</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PostgreSQL backend of <code>entity_store</code>.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1440,9 +2170,12 @@ document class schemas:</p>
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">"api_key": "${OPENAI_API_KEY}"</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>For Vault-backed secrets see <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>.</p>
+</div>
 </div>
 <div class="sect2">
-<h3 id="_troubleshooting"><a class="anchor" href="#_troubleshooting"></a>1.9. Troubleshooting</h3>
+<h3 id="_troubleshooting"><a class="anchor" href="#_troubleshooting"></a>1.10. Troubleshooting</h3>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1456,8 +2189,14 @@ document class schemas:</p>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ConfigurationError: Unknown provider</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Use one of: <code>huggingface</code>, <code>litellm</code>, <code>watsonx</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Unsupported inference provider</code> / <code>Unsupported embedding provider</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Use a provider that supports the capability: inference <code>litellm</code>, <code>watsonx</code>; embeddings
+<code>litellm</code>, <code>watsonx</code>, <code>huggingface</code>; text detection <code>watsonx</code>, <code>huggingface</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Failed to initialize embedding adapter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The message wraps the underlying cause: check the provider name, <code>model_id</code>, and required
+<code>provider_config</code> fields.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ExternalServiceError: Model not found</code></p></td>
@@ -1476,8 +2215,16 @@ document class schemas:</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Verify <code>api_key</code>, <code>api_base</code>, <code>container_kind</code>, and <code>container_id</code> are all set correctly.</p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>toxic_labels</code> is required for model &#8230;&#8203;</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A non-default HuggingFace HAP model needs <code>toxic_labels</code> in <code>hap_provider_config</code>.</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Slow embedding throughput</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">For local workloads, switch to HuggingFace <code>use_local: true</code>. For cloud, increase <code>batch_size</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HTTP 429 from the embedding provider</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lower <code>max_concurrent_requests</code> (and <code>batch_size</code> if needed) in <code>provider_config</code>.</p></td>
 </tr>
 </tbody>
 </table>

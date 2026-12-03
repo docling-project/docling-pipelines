@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter active" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -308,23 +318,14 @@
 <li><strong>Reference-Based</strong>: Libraries store Document Set IDs, not copies of data</li>
 </ul>
 <h3 id="storage-architecture">Storage Architecture</h3>
-<p>Document Libraries follow a hybrid storage approach aligned with Document Sets pattern:</p>
-<ol>
-<li><strong>Library Metadata (JSON Storage)</strong>:</li>
-<li>Uses <code>KeyValueStorage</code> interface for library metadata</li>
-<li>Stored as JSON in <code>data</code> column (CAMS-compatible)</li>
-<li>Schema: <code>key, data (JSON), created_at, updated_at</code></li>
-<li>
-<p>Same pattern as Document Sets and Flows</p>
-</li>
-<li>
-<p><strong>Junction Table (Relational Storage)</strong>:</p>
-</li>
-<li>Uses direct SQL for many-to-many relationships</li>
-<li>Optimized for bulk operations</li>
-<li>Table: <code>library_documentset_junction</code></li>
-</ol>
-<p>This hybrid approach balances architectural consistency (JSON for assets) with performance (SQL for relationships).</p>
+<p>Document Libraries use the same generic asset storage as Document Sets and Flows:</p>
+<ul>
+<li>Each library is one JSON record in the <code>document_libraries</code> collection, stored through the<br />
+<code>KeyValueStoragePort</code> interface (DuckDB by default).</li>
+<li>The record contains the library's <code>document_set_ids</code>, so adding or removing document sets<br />
+  updates that one record. There is no separate relationship table.</li>
+<li>The repository is <code>DuckDBAssetRepository[DocumentLibrary]</code>, created by <code>AssetRepositoryFactory</code>.</li>
+</ul>
 <h2 id="prerequisites">Prerequisites</h2>
 <h3 id="environment-setup">Environment Setup</h3>
 <pre><code class="language-bash"># 1. Navigate to project root directory
@@ -743,45 +744,41 @@ except requests.exceptions.RequestException as e:
 3. Check firewall settings</p>
 <h2 id="advanced-topics">Advanced Topics</h2>
 <h3 id="database-schema">Database Schema</h3>
-<p>The Document Library feature uses a hybrid storage approach:</p>
-<p><strong>1. Library Metadata (KeyValueStorage - JSON)</strong>:</p>
+<p>The Document Library feature stores each library as one JSON record:</p>
+<p><strong>Library records (<code>KeyValueStoragePort</code>, JSON)</strong>:</p>
 <pre><code class="language-sql">CREATE TABLE document_libraries (
-    key VARCHAR PRIMARY KEY,           -- library id
-    data JSON NOT NULL,                -- Full library metadata as JSON
-    created_at TIMESTAMP NOT NULL,
-    updated_at TIMESTAMP NOT NULL
+    key VARCHAR PRIMARY KEY,                         -- library id
+    data JSON NOT NULL,                              -- Full library record as JSON
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 </code></pre>
 <p><strong>JSON Structure in <code>data</code> column</strong>:</p>
 <pre><code class="language-json">{
   &quot;library_id&quot;: &quot;uuid&quot;,
+  &quot;asset_id&quot;: &quot;uuid&quot;,
   &quot;name&quot;: &quot;Library Name&quot;,
   &quot;description&quot;: &quot;Description&quot;,
   &quot;purpose&quot;: &quot;Purpose&quot;,
+  &quot;original_size&quot;: 1024,
+  &quot;final_size&quot;: 512,
   &quot;tags&quot;: [&quot;tag1&quot;, &quot;tag2&quot;],
   &quot;created_by&quot;: &quot;user@example.com&quot;,
-  &quot;href&quot;: &quot;https://...&quot;
+  &quot;href&quot;: &quot;https://...&quot;,
+  &quot;document_set_ids&quot;: [&quot;docset-uuid-1&quot;, &quot;docset-uuid-2&quot;]
 }
 </code></pre>
-<p><strong>2. Junction Table (Relational Storage)</strong>:</p>
-<pre><code class="language-sql">CREATE TABLE library_documentset_junction (
-    library_id VARCHAR NOT NULL,
-    document_set_id VARCHAR NOT NULL,
-    added_at TIMESTAMP NOT NULL,
-    PRIMARY KEY (library_id, document_set_id)
-);
-</code></pre>
+<p><code>document_set_ids</code> is stored inside <code>data</code>, in the order the document sets were added.</p>
 <p><strong>Architecture Notes</strong>:<br />
-- Library metadata uses <code>KeyValueStorage</code> interface (same as Document Sets)<br />
-- JSON storage enables flexible schema and CAMS compatibility<br />
-- Junction table uses relational storage for performance<br />
-- Follows Document Sets pattern: JSON for assets, SQL for relationships</p>
+- Library records use the <code>KeyValueStoragePort</code> interface, like Document Sets and Flows<br />
+- JSON storage enables a flexible schema<br />
+- Databases created by older versions may still contain an unused <code>library_documentset_junction</code> table; it can be dropped</p>
 <h3 id="hexagonal-architecture">Hexagonal Architecture</h3>
 <p>The Document Library implementation follows hexagonal architecture (ports &amp; adapters):</p>
 <ul>
 <li><strong>Domain Layer</strong>: Pure Python business logic (DocumentLibrary model)</li>
-<li><strong>Ports</strong>: Repository interface (DocumentLibraryRepositoryPort)</li>
-<li><strong>Adapters</strong>: DuckDB implementation (DuckDBDocumentLibraryRepository)</li>
+<li><strong>Ports</strong>: Generic repository interface (<code>AssetRepository[DocumentLibrary]</code>)</li>
+<li><strong>Adapters</strong>: Generic DuckDB implementation (<code>DuckDBAssetRepository[DocumentLibrary]</code>), created by <code>AssetRepositoryFactory</code></li>
 <li><strong>Application Layer</strong>: Service orchestration (DocumentLibraryService)</li>
 <li><strong>API Layer</strong>: FastAPI routes and DTOs</li>
 </ul>

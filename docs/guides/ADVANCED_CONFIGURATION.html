@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -305,41 +315,46 @@
 <li><strong>PostgreSQL</strong> - durable storage for concurrent and distributed execution</li>
 </ul>
 <h3 id="backend-selection">Backend Selection</h3>
-<p>Job-management components are wired through <a href="../../src/docpipe/core/job_management/adapters/config/job_management_factory.py"><code>JobManagementFactory</code></a>. Backend selection is controlled by environment variables and defaults.</p>
-<p>The main user-facing configuration is controlled via environment variables:</p>
+<p>Job-management components are wired through <a href="../../src/docpipe/core/job_management/adapters/config/job_management_factory.py"><code>JobManagementFactory</code></a>. The backend is selected from the central config file (<code>docling-pipelines-config.yaml</code>, or the path in <code>DOCPIPE_CONFIG_PATH</code>), which is read by <code>DocpipeConfigLoader</code>.</p>
 <pre><code class="language-yaml">job_management:
   framework:
     type: default
     config: {}
-  store:
+  storage:
     type: filesystem
     config:
       base_dir: ./data/job_stats_store_data
 </code></pre>
 <p>This allows users to configure:</p>
 <ul>
-<li>the job framework type via <code>DOCPIPE_FRAMEWORK_TYPE</code> environment variable</li>
-<li>the job stats store backend via <code>DOCPIPE_STORAGE_BACKEND</code> environment variable</li>
-<li>the job stats store runtime config via backend-specific environment variables</li>
-<li>the flow repository via <code>LOCAL_FLOWS_DIR</code> environment variable</li>
+<li>the job framework type via <code>job_management.framework.type</code></li>
+<li>the job stats storage backend and its settings via <code>job_management.storage</code></li>
+<li>the flow repository via the <code>FLOW_REPOSITORY_BASE_DIR</code> environment variable</li>
 </ul>
-<p>Common overrides include:</p>
+<p>Environment variables that still apply on the submitter:</p>
 <ul>
-<li><code>DOCPIPE_CONFIG_PATH</code></li>
-<li><code>DOCPIPE_STORAGE_BACKEND</code></li>
-<li><code>DOCPIPE_FRAMEWORK_TYPE</code></li>
-<li><code>DOCPIPE_JOB_STATS_BASE_DIR</code></li>
-<li><code>DOCPIPE_POSTGRES_HOST</code></li>
-<li><code>DOCPIPE_POSTGRES_PORT</code></li>
-<li><code>DOCPIPE_POSTGRES_DB</code></li>
-<li><code>DOCPIPE_POSTGRES_USER</code></li>
-<li><code>DOCPIPE_POSTGRES_PASSWORD</code></li>
+<li><code>DOCPIPE_CONFIG_PATH</code> (location of the config file)</li>
+<li><code>DOCPIPE_JOB_STATS_BASE_DIR</code> (honoured by the filesystem store)</li>
+<li><code>DOCPIPE_POSTGRES_HOST</code>, <code>DOCPIPE_POSTGRES_PORT</code>, <code>DOCPIPE_POSTGRES_DB</code>, <code>DOCPIPE_POSTGRES_USER</code>, <code>DOCPIPE_POSTGRES_PASSWORD</code>, <code>DOCPIPE_POSTGRES_SCHEMA</code></li>
 </ul>
+<p><code>DOCPIPE_STORAGE_BACKEND</code> and <code>DOCPIPE_FRAMEWORK_TYPE</code> <strong>no longer override the config file</strong> when the submitter selects a backend. They are still written into worker environments by <code>JobManagementFactory.resolve_worker_env()</code> so that distributed workers use the same backend as the submitter. See <a href="#breaking-changes-from-the-central-config-loader">Breaking changes</a>.</p>
 <p>Effective precedence for job-management runtime selection is:</p>
 <ol>
-<li>explicit environment variables</li>
-<li>built-in defaults in <a href="../../src/docpipe/core/job_management/adapters/config/job_management_factory.py"><code>JobManagementFactory</code></a></li>
+<li><code>job_management.storage</code> in the config file</li>
+<li><code>global_storage</code> in the config file</li>
+<li>built-in default (see <a href="#default-backend">Default backend</a>)</li>
 </ol>
+<p>The config file is read once per process and cached. Changes to <code>DOCPIPE_CONFIG_PATH</code> or to the file made after the first read are ignored until the process restarts (or <code>DocpipeConfigLoader.reset()</code> is called, which is intended for tests).</p>
+<h4>Default backend</h4>
+<p>When the config file is absent, or neither <code>job_management.storage</code> nor <code>global_storage</code> sets a type, job stats use the <strong>in-memory</strong> backend. Nothing is written to disk, and run history is lost when the process exits. This differs from the other storage-backed services (incremental metadata, job run reports, flow definition snapshots), which default to <strong>filesystem</strong>.</p>
+<p>To persist job stats, configure a backend explicitly:</p>
+<pre><code class="language-yaml">job_management:
+  storage:
+    type: filesystem
+    config:
+      base_dir: ./data/job_stats_store_data
+</code></pre>
+<p>Alternatively, set <code>global_storage.type</code>; job management uses it when it has no <code>job_management.storage</code> block. A type configured in either place always takes precedence over the in-memory default.</p>
 <h3 id="filesystem-storage-guidance">Filesystem Storage Guidance</h3>
 <p>Filesystem storage is useful for single-host execution and simple local testing.</p>
 <p>Important requirements:</p>
@@ -360,11 +375,21 @@
 </ul>
 <p>Configuration example:</p>
 <pre><code class="language-yaml">job_management:
-  store:
+  storage:
     type: duckdb
     config:
       database_path: ./data/duckdb/job_stats.duckdb
 </code></pre>
+<p>DuckDB defaults to <code>&lt;DOCPIPE_DATA_PATH&gt;/duckdb</code>, or <code>&lt;project-root&gt;/data/duckdb</code> when unset, resolved at startup.<br />
+Job stats use <code>job_stats.duckdb</code>; document sets and libraries share the default <code>document_sets.duckdb</code> file.<br />
+Explicit <code>database_path</code> settings take precedence over <code>DOCPIPE_DATA_PATH</code>, including the YAML example above.</p>
+<p>The shipped root <a href="../../docling-pipelines-config.yaml"><code>docling-pipelines-config.yaml</code></a> explicitly sets the document-set<br />
+<code>database_path</code> to <code>data/duckdb/document_sets.duckdb</code>. Setting <code>DOCPIPE_DATA_PATH</code> alone does not move the document-set<br />
+database used by the API. The environment-based default applies only when no <code>database_path</code> is configured.</p>
+<p><strong>Compatibility limitation:</strong> With the shipped YAML and <code>DOCPIPE_DATA_PATH</code> pointing to a different data root, a flow<br />
+with a <code>document_set</code> node that has no explicit <code>database_path</code> uses the environment-based default, while the API keeps<br />
+the YAML path. These consumers previously used the same file when launched from the project root. To share a database,<br />
+set the same absolute <code>database_path</code> in the API's document-set repository configuration and the operator's configuration.</p>
 <p>Important notes:</p>
 <ul>
 <li>DuckDB stores all data in a single file</li>
@@ -396,6 +421,74 @@
 </ul>
 <p>This makes it possible to configure job management via environment variables per environment or per deployment.</p>
 <p>For full distributed execution examples and work-pool-specific configuration, see <a href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><code>DISTRIBUTED_EXECUTION_GUIDE.md</code></a>.</p>
+<hr />
+<h2 id="asset-metadata-storage-configuration">Asset Metadata Storage Configuration</h2>
+<p>Document sets and document libraries store their metadata (name, description, statistics, library membership) and the document set attachment references through a pluggable asset repository. The backend is selected per asset type under <code>assets_management</code> in <code>docling-pipelines-config.yaml</code>.</p>
+<h3 id="available-backends">Available Backends</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th><code>type</code></th>
+<th>Repository</th>
+<th>Use when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>duckdb</code> (default in the shipped config)</td>
+<td><code>DuckDBAssetRepository</code></td>
+<td>Single process, local development. DuckDB is an embedded single-writer file, so only one process can write to it at a time.</td>
+</tr>
+<tr>
+<td><code>postgres</code></td>
+<td><code>PostgresAssetRepository</code></td>
+<td>More than one API replica or worker reads and writes the same document sets and libraries.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The repositories are created by <a href="../../src/docpipe/core/assets/common/factories/repository_factory.py"><code>AssetRepositoryFactory</code></a>. Both the REST API and the <code>document_set</code> operator resolve the backend from the same configuration, so flow runs and API requests always see the same records.</p>
+<h3 id="postgresql-configuration">PostgreSQL Configuration</h3>
+<pre><code class="language-yaml">assets_management:
+  documentset_repository:
+    type: postgres
+    config:
+      database_path: data/duckdb/document_sets.duckdb  # document set data tables (DuckDB)
+      postgres:
+        host: localhost
+        port: 5432
+        database: docpipe
+        user: docpipe_user
+        # password: prefer the DOCPIPE_POSTGRES_PASSWORD environment variable
+        schema: docpipe_assets
+        pool_size: 5
+        max_overflow: 10
+        pool_timeout: 30
+
+  documentlibrary_repository:
+    type: postgres
+    config:
+      postgres:
+        host: localhost
+        database: docpipe
+        user: docpipe_user
+</code></pre>
+<p>Configuration rules:</p>
+<ul>
+<li>Connection keys use the same names as the PostgreSQL job stats store. Any key that is not set falls back to <code>DOCPIPE_POSTGRES_HOST</code>, <code>DOCPIPE_POSTGRES_PORT</code>, <code>DOCPIPE_POSTGRES_DB</code>, <code>DOCPIPE_POSTGRES_USER</code> and <code>DOCPIPE_POSTGRES_PASSWORD</code>, so one set of environment variables can serve job stats and asset metadata.</li>
+<li>A password is required (YAML or <code>DOCPIPE_POSTGRES_PASSWORD</code>). Without one, startup fails with a <code>RepositoryConfigurationException</code> that names the missing setting.</li>
+<li>The backend type can be overridden per asset type with <code>DOCUMENTSET_REPOSITORY_TYPE=postgres</code> and <code>DOCUMENTLIBRARY_REPOSITORY_TYPE=postgres</code>.</li>
+<li><code>schema</code> is optional (default <code>docpipe_assets</code>) and must be a lowercase PostgreSQL identifier.</li>
+</ul>
+<h3 id="schema-and-concurrency">Schema and Concurrency</h3>
+<ul>
+<li>The tables <code>&lt;schema&gt;.asset_records</code> and <code>&lt;schema&gt;.asset_attachments</code> are created automatically on first use. Creation runs inside one transaction guarded by a PostgreSQL advisory lock, so several replicas can start at the same time.</li>
+<li>Each asset is stored as one JSONB row keyed by collection (<code>document_sets</code>, <code>document_libraries</code>, <code>document_set_attachments</code>) and asset ID.</li>
+<li>Asset names are unique per collection, enforced by a database constraint. When two replicas create the same document set at the same moment, one insert wins and the other receives a <code>409</code> conflict, which the document set service resolves by returning the existing set.</li>
+<li>Every write runs in its own transaction. Updates lock the target row (<code>SELECT ... FOR UPDATE</code>).</li>
+<li>The asset tables live in their own schema, separate from the job stats tables and their Alembic migrations.</li>
+</ul>
+<h3 id="scope">Scope</h3>
+<p>The <code>postgres</code> backend covers asset metadata and attachment references. The document set data tables (the stored PyArrow rows) are still written by the data store selected with the <code>document_set</code> operator option <code>data_backend</code> (DuckDB by default) at <code>database_path</code>. DuckDB lets only one process open a database file for writing, so in multi-replica deployments plan which process writes each data store file.</p>
 <hr />
 <h2 id="incremental-metadata-configuration">Incremental Metadata Configuration</h2>
 <p>Docling Pipelines supports incremental processing to avoid reprocessing unchanged input data. Incremental metadata stores processing state such as file identity and modification information so ingest operators can determine whether an item is new, changed, or already processed.</p>
@@ -448,35 +541,39 @@
     config:
       base_dir: &quot;./data&quot;
       lock_timeout: 30.0
-  postgres:
-    host: &quot;${POSTGRES_HOST:-localhost}&quot;
-    port: 5432
-    database: &quot;${POSTGRES_DB:-docpipe}&quot;
-    user: &quot;${POSTGRES_USER:-docpipe_user}&quot;
-    password: &quot;${POSTGRES_PASSWORD}&quot;
-    schema: &quot;incremental_metadata&quot;
-</code></pre>
-<p>Use PostgreSQL when:</p>
-<ul>
-<li>multiple workers need to access incremental metadata concurrently</li>
-<li>submitters and workers do not share a reliable local filesystem path</li>
-<li>you need durable centralized state for distributed or production execution</li>
-</ul>
-<h3 id="environment-variables-for-sensitive-data">Environment Variables for Sensitive Data</h3>
-<p>Use environment variable substitution in <code>docling-pipelines-config.yaml</code> for credentials and deployment-specific values.</p>
-<pre><code class="language-yaml">incremental_metadata:
+      postgres:
+        host: &quot;${POSTGRES_HOST:-localhost}&quot;
+        port: 5432
+        database: &quot;${POSTGRES_DB:-docpipe}&quot;
+        user: &quot;${POSTGRES_USER:-docpipe_user}&quot;
+        password: &quot;${POSTGRES_PASSWORD}&quot;
+        schema: &quot;incremental_metadata&quot;
+  ```
+
+Use PostgreSQL when:
+
+- multiple workers need to access incremental metadata concurrently
+- submitters and workers do not share a reliable local filesystem path
+- you need durable centralized state for distributed or production execution
+
+### Environment Variables for Sensitive Data
+
+Use environment variable substitution in `docling-pipelines-config.yaml` for credentials and deployment-specific values.
+
+```yaml
+incremental_metadata:
   storage:
     type: &quot;postgresql&quot;
     config:
       base_dir: &quot;${DATA_DIR:-./data}&quot;
       lock_timeout: &quot;${LOCK_TIMEOUT:-30.0}&quot;
-  postgres:
-    host: &quot;${INCR_META_DB_HOST:-localhost}&quot;
-    port: &quot;${INCR_META_DB_PORT:-5432}&quot;
-    database: &quot;${INCR_META_DB_NAME:-docpipe}&quot;
-    user: &quot;${INCR_META_DB_USER:-docpipe_user}&quot;
-    password: &quot;${INCR_META_DB_PASSWORD}&quot;
-    schema: &quot;${INCR_META_DB_SCHEMA:-incremental_metadata}&quot;
+      postgres:
+        host: &quot;${INCR_META_DB_HOST:-localhost}&quot;
+        port: &quot;${INCR_META_DB_PORT:-5432}&quot;
+        database: &quot;${INCR_META_DB_NAME:-docpipe}&quot;
+        user: &quot;${INCR_META_DB_USER:-docpipe_user}&quot;
+        password: &quot;${INCR_META_DB_PASSWORD}&quot;
+        schema: &quot;${INCR_META_DB_SCHEMA:-incremental_metadata}&quot;
 </code></pre>
 <p>Guidance:</p>
 <ul>
@@ -485,6 +582,36 @@
 <li>do not commit real credentials into version control</li>
 </ul>
 <p>See <a href="../../docling-pipelines-config.yaml.example"><code>docling-pipelines-config.yaml.example</code></a> for complete backend examples and environment variable patterns.</p>
+<hr />
+<h2 id="ededup-shared-storage-guidance">Ededup Shared Storage Guidance</h2>
+<p><code>EdedupOperator</code> records admitted hashes persistently by job, flow node, and run. Configure its registry under<br />
+<code>ededup.storage</code> in <code>docling-pipelines-config.yaml</code>; this is separate from <code>incremental_metadata.storage</code> and the<br />
+flow's <code>global_config</code>.</p>
+<p>For workers on separate hosts or pods, use a shared PostgreSQL database and schema. Configure the same connection<br />
+settings and schema for every worker, and grant the database role permission to create the schema and <code>hashes</code> table<br />
+or provision those objects ahead of time. The default schema is <code>ededup_registry</code>.</p>
+<pre><code class="language-yaml">ededup:
+  storage:
+    type: postgresql
+    config:
+      postgres:
+        schema: ededup_registry
+</code></pre>
+<p>Connection settings can use the common <code>DOCPIPE_POSTGRES_HOST</code>, <code>DOCPIPE_POSTGRES_PORT</code>, <code>DOCPIPE_POSTGRES_DB</code>,<br />
+<code>DOCPIPE_POSTGRES_USER</code>, and <code>DOCPIPE_POSTGRES_PASSWORD</code> environment variables. If using filesystem storage instead,<br />
+every worker must see the same shared filesystem path and support reliable file locking and atomic replacement. A<br />
+pod-local directory does not coordinate admissions between pods; use PostgreSQL when workers cannot share a reliable<br />
+filesystem. See <a href="../reference/GLOBAL_CONFIG.html#ededup-registry-storage">Global Configuration</a> and the<br />
+<a href="../reference/OPERATORS.html#ededupoperator">operator reference</a> for precedence and path details.</p>
+<hr />
+<h2 id="docling-converter-pool-configuration">Docling Converter Pool Configuration</h2>
+<p>The <code>extract_operator</code> reuses Docling converters through a pool that is shared by every flow and job in the process, so its limits are process-wide settings in <code>docling-pipelines-config.yaml</code> rather than flow or operator parameters:</p>
+<pre><code class="language-yaml">docling:
+  converter_pool:
+    size: 8                 # default: min(2 x CPU count, 16)
+    idle_ttl_seconds: 600   # 0 = keep idle converters until the process exits
+</code></pre>
+<p>The environment variables <code>DOCPIPE_DOCLING_CONVERTER_POOL_SIZE</code> and <code>DOCPIPE_DOCLING_CONVERTER_IDLE_TTL_SECONDS</code> take precedence over the file. See <a href="../operators/extract/extract_operator_readme.html#converter-reuse-and-pool-sizing">Converter Reuse and Pool Sizing</a> for sizing guidance.</p>
 <hr />
 <h2 id="execution-models">Execution Models</h2>
 <p>Docling Pipelines uses Prefect as its orchestration engine and supports two Prefect execution modes:</p>
@@ -532,6 +659,118 @@ docling-pipelines --flow-file sample_flows/quickstart/complete_pipeline_ollama.j
 <li>Troubleshooting and performance tuning</li>
 </ul>
 <hr />
+<h2 id="breaking-changes-from-the-central-config-loader">Breaking Changes from the Central Config Loader</h2>
+<p>Reading <code>docling-pipelines-config.yaml</code> is now centralised in <code>DocpipeConfigLoader</code> (<a href="../../src/docpipe/utils/infrastructure/config_utils.py"><code>config_utils.py</code></a>), and every storage factory resolves its backend through it. The change is intentional and alters the behavior below. Review it before upgrading an existing deployment.</p>
+<h3 id="configuration-behavior">Configuration behavior</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Before</th>
+<th>Now</th>
+<th>Migration</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DOCPIPE_STORAGE_BACKEND</code>, <code>DOCPIPE_FRAMEWORK_TYPE</code></td>
+<td>Overrode <code>job_management</code> in the YAML on the submitter</td>
+<td>Ignored when selecting a backend. Still written to workers by <code>resolve_worker_env()</code></td>
+<td>Set <code>job_management.storage.type</code> and <code>job_management.framework.type</code> in the config file</td>
+</tr>
+<tr>
+<td><code>global_storage.config</code> and <code>global_storage.postgres</code></td>
+<td>Merged into job management, incremental metadata, job run reports and flow definition snapshots</td>
+<td>Used only when the service has <strong>no</strong> <code>storage</code> block, and never merged with a service block</td>
+<td>Copy the needed <code>config</code> and <code>postgres</code> values into each service's <code>storage</code> block</td>
+</tr>
+<tr>
+<td>Legacy job-management keys <code>storage_backend</code>, <code>storage_config</code></td>
+<td>Selected the backend and merged config</td>
+<td>Ignored</td>
+<td>Use <code>job_management.storage.type</code> and <code>job_management.storage.config</code></td>
+</tr>
+<tr>
+<td><code>store:</code> key under <code>job_management</code></td>
+<td>Documented form</td>
+<td><code>storage:</code> is the documented form. <code>store:</code> is still accepted when <code>storage:</code> is absent</td>
+<td>Rename <code>store:</code> to <code>storage:</code></td>
+</tr>
+<tr>
+<td><code>DOCPIPE_INCREMENTAL_BASE_DIR</code></td>
+<td>Set the filesystem incremental store directory</td>
+<td>Removed</td>
+<td>Set <code>incremental_metadata.storage.config.base_dir</code></td>
+</tr>
+<tr>
+<td>Config file lifetime</td>
+<td>Re-read by each factory call</td>
+<td>Read once per process and cached</td>
+<td>Restart the process, or call <code>DocpipeConfigLoader.reset()</code> in tests</td>
+</tr>
+</tbody>
+</table></div>
+<p>The default job-stats backend with no configuration is unchanged: <strong>in-memory</strong>.</p>
+<p>A service <code>storage</code> block that sets only <code>config</code> and no <code>type</code> takes its type from <code>global_storage.type</code>, and otherwise from the built-in default.</p>
+<h4>Global storage is no longer merged</h4>
+<p>Before, <code>global_storage.config</code> and <code>global_storage.postgres</code> were merged into the settings of job management, incremental metadata, job run reports and flow definition snapshots. Now the storage <strong>type</strong> is resolved from the service block, then <code>global_storage</code>, but the <code>config</code> and <code>postgres</code> values are never copied across.</p>
+<pre><code class="language-yaml">global_storage:
+  type: postgresql
+  config:
+    postgres:
+      host: db.internal      # Before: reached job management and incremental metadata
+      database: docpipe      # Now: ignored for connection settings, see below
+</code></pre>
+<p>Put the connection settings where each service reads them:</p>
+<pre><code class="language-yaml">job_management:
+  storage:
+    type: postgresql
+    config:
+      postgres:                # sibling of &quot;storage&quot;
+        host: db.internal
+        database: docpipe
+
+incremental_metadata:
+  storage:
+    type: postgresql
+    config:
+      postgres:            # inside &quot;config&quot;
+        host: db.internal
+        database: docpipe
+</code></pre>
+<p>Connection settings can still come from <code>DOCPIPE_POSTGRES_HOST</code>, <code>DOCPIPE_POSTGRES_PORT</code>, <code>DOCPIPE_POSTGRES_DB</code>, <code>DOCPIPE_POSTGRES_USER</code> and <code>DOCPIPE_POSTGRES_PASSWORD</code>, which apply to every service and need no per-service copy. The password should always come from <code>DOCPIPE_POSTGRES_PASSWORD</code> or a <code>${...}</code> substitution, not a literal value in the file.</p>
+<h3 id="python-api-changes">Python API changes</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Removed or renamed</th>
+<th>Replacement</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>from_config_file()</code>, <code>from_default_sources()</code>, <code>from_environment()</code> on <code>JobManagementFactory</code>, <code>IncrementalMetadataFactory</code>, <code>ContentStorageFactory</code>, <code>FlowDefinitionSnapshotStorageFactory</code></td>
+<td><code>create_default_factory()</code></td>
+</tr>
+<tr>
+<td>Constructor keyword <code>backend=</code></td>
+<td><code>storage_type=</code></td>
+</tr>
+<tr>
+<td><code>list_backends()</code> on the job run report and flow definition snapshot factories</td>
+<td><code>list_storage_types()</code></td>
+</tr>
+<tr>
+<td><code>AssetRepositoryFactory</code> (<code>common/factories/asset_repository_factory.py</code>)</td>
+<td><code>AssetRepositoryFactory</code> (<code>common/factories/asset_repository_factory.py</code>)</td>
+</tr>
+<tr>
+<td>Module constants <code>DEFAULT_CONFIG_PATH</code>, <code>ENV_CONFIG_PATH_KEY</code>, <code>ENV_INCREMENTAL_BASE_DIR_KEY</code> in the factory modules</td>
+<td><code>docpipe.utils.infrastructure.config_utils</code> (<code>ENV_INCREMENTAL_BASE_DIR_KEY</code> is removed)</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
 <h2 id="related-documentation">Related Documentation</h2>
 <ul>
 <li><strong><a href="../../USER_GUIDE_PIPELINE_SETUP.html">User Guide: Pipeline Setup</a></strong> - Basic setup and first pipeline</li>
@@ -543,8 +782,12 @@ docling-pipelines --flow-file sample_flows/quickstart/complete_pipeline_ollama.j
     <aside class="toc" aria-label="On this page">
       <div class="toc-title">On this page</div>
       <a href="#job-stats-storage-configuration">Job Stats Storage Configuration</a>
+      <a href="#asset-metadata-storage-configuration">Asset Metadata Storage Configuration</a>
       <a href="#incremental-metadata-configuration">Incremental Metadata Configuration</a>
+      <a href="#ededup-shared-storage-guidance">Ededup Shared Storage Guidance</a>
+      <a href="#docling-converter-pool-configuration">Docling Converter Pool Configuration</a>
       <a href="#execution-models">Execution Models</a>
+      <a href="#breaking-changes-from-the-central-config-loader">Breaking Changes from the Central Config Loader</a>
       <a href="#related-documentation">Related Documentation</a>
     </aside>
 

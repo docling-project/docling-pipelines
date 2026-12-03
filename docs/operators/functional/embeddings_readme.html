@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -303,7 +313,8 @@
 embeddings suitable for similarity search and RAG pipelines. It supports HuggingFace (local<br />
 and API), LiteLLM (100+ providers including Ollama, OpenAI, Azure, Cohere, AWS), and WatsonX<br />
 through a unified adapter architecture. Long text is automatically split and averaged when it<br />
-exceeds the model token limit.</p>
+exceeds the model token limit. With <code>quantization: "binary"</code>, the float embeddings are reduced<br />
+to packed 1-bit vectors for compact storage in Milvus binary indexes.</p>
 <hr />
 <h2 id="key-features">Key Features</h2>
 <ul>
@@ -311,7 +322,9 @@ exceeds the model token limit.</p>
 <li>Local inference (HuggingFace) — no API key, no cost, offline capable, tested to 600+ parallel processes</li>
 <li>Automatic chunking of text that exceeds <code>token_limit</code></li>
 <li>Per-document error handling — failed documents are logged and skipped</li>
+<li>Request batching across documents — texts from many documents share full requests of <code>batch_size</code>, with up to <code>max_concurrent_requests</code> requests in flight</li>
 <li>Configurable output column name (<code>embeddings_column</code>)</li>
+<li>Optional 1-bit binary quantization (<code>quantization</code>), supported by the Milvus VectorDB adapter only</li>
 <li>Works with both <code>content</code> (full text) and <code>chunked_content</code> (pre-chunked) inputs</li>
 </ul>
 <hr />
@@ -365,6 +378,13 @@ exceeds the model token limit.</p>
 <td>No</td>
 <td><code>"embeddings"</code></td>
 <td>Output column name for generated embeddings</td>
+</tr>
+<tr>
+<td><code>quantization</code></td>
+<td>string</td>
+<td>No</td>
+<td><code>"none"</code></td>
+<td><code>"none"</code>, <code>"binary"</code> or <code>"ubinary"</code>. <code>binary</code> and <code>ubinary</code> are equivalent: 1-bit sign thresholding (<code>value &gt; 0</code>) packed 8 dimensions per byte. Best with zero-centred (e.g. normalized) embeddings; the output feature becomes <code>vector_binary</code> and its dimension is counted in bits. Set it on the embeddings node, not in <code>global_config</code>: flow validation reads only the node configuration</td>
 </tr>
 <tr>
 <td><code>doc_column</code></td>
@@ -428,10 +448,11 @@ exceeds the model token limit.</p>
 <td><code>batch_size</code></td>
 <td>integer</td>
 <td><code>32</code></td>
-<td>Texts per batch</td>
+<td>Texts per encode call, packed across documents (calls run one at a time)</td>
 </tr>
 </tbody>
 </table></div>
+<p>Local inference (<code>use_local: true</code>) needs <code>sentence-transformers</code>. On the slim distribution, install it with <code>pip install "docling-pipelines-slim[huggingface]"</code>; the full distribution includes it. See <a href="../../guides/SLIM_VARIANT.html">docling-pipelines-slim</a>.</p>
 <h3 id="litellm-provider-config">LiteLLM <code>provider_config</code></h3>
 <div class="table-scroll"><table>
 <thead>
@@ -465,7 +486,13 @@ exceeds the model token limit.</p>
 <td><code>batch_size</code></td>
 <td>integer</td>
 <td><code>32</code></td>
-<td>Texts per batch</td>
+<td>Texts per embedding request, packed across documents</td>
+</tr>
+<tr>
+<td><code>max_concurrent_requests</code></td>
+<td>integer</td>
+<td><code>4</code></td>
+<td>Embedding requests kept in flight at once</td>
 </tr>
 <tr>
 <td><code>timeout</code></td>
@@ -520,7 +547,13 @@ exceeds the model token limit.</p>
 <td><code>batch_size</code></td>
 <td>integer</td>
 <td><code>800</code></td>
-<td>Texts per batch</td>
+<td>Texts per embedding request, packed across documents</td>
+</tr>
+<tr>
+<td><code>max_concurrent_requests</code></td>
+<td>integer</td>
+<td><code>1</code></td>
+<td>Embedding requests kept in flight at once (watsonx.ai allows 8 req/s per instance)</td>
 </tr>
 <tr>
 <td><code>enable_rate_limiting</code></td>
@@ -547,8 +580,15 @@ exceeds the model token limit.</p>
 <td><code>list&lt;float32&gt;</code></td>
 <td>Dense embedding vector. For chunked input, a list of vectors (one per chunk).</td>
 </tr>
+<tr>
+<td><code>embeddings</code> with <code>quantization: binary</code></td>
+<td><code>binary</code></td>
+<td>Packed-bit vector of <code>ceil(dimension / 8)</code> bytes. For chunked input, <code>list&lt;binary&gt;</code> (one byte string per chunk).</td>
+</tr>
 </tbody>
 </table></div>
+<p>With <code>quantization: binary</code>, <code>numpy.packbits</code> zero-pads the last byte when the model dimension is not a multiple of 8.<br />
+The vector dimension stored in Milvus is the padded bit count (<code>bytes * 8</code>).</p>
 <hr />
 <h2 id="examples">Examples</h2>
 <h3 id="example-1-ollama-via-litellm-local">Example 1 — Ollama via LiteLLM (local)</h3>
@@ -614,6 +654,25 @@ exceeds the model token limit.</p>
   &quot;depends_on&quot;: [&quot;chunk&quot;]
 }
 </code></pre>
+<h3 id="example-5-binary-quantization-for-milvus">Example 5 — Binary quantization for Milvus</h3>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;embeddings&quot;,
+  &quot;name&quot;: &quot;embed&quot;,
+  &quot;config&quot;: {
+    &quot;provider&quot;: &quot;huggingface&quot;,
+    &quot;provider_config&quot;: {
+      &quot;model_id&quot;: &quot;sentence-transformers/all-MiniLM-L6-v2&quot;,
+      &quot;use_local&quot;: true
+    },
+    &quot;quantization&quot;: &quot;binary&quot;
+  },
+  &quot;depends_on&quot;: [&quot;chunk&quot;]
+}
+</code></pre>
+<p>Pair this node with a Milvus VectorDB node that uses <code>index_type: "BIN_FLAT"</code> or <code>"BIN_IVF_FLAT"</code> and a binary<br />
+<code>metric_type</code> (<code>HAMMING</code> or <code>JACCARD</code>). See the<br />
+<a href="../vectordb/milvus.html">Milvus operator guide</a> and<br />
+<a href="../../../sample_flows/vectordb/milvus_binary_integration.json"><code>sample_flows/vectordb/milvus_binary_integration.json</code></a>.</p>
 <hr />
 <h2 id="troubleshooting">Troubleshooting</h2>
 <div class="table-scroll"><table>
@@ -651,9 +710,49 @@ exceeds the model token limit.</p>
 <td>Add <code>ChunkerOperator</code> before this step; a validation warning is also emitted</td>
 </tr>
 <tr>
+<td><code>sentence_transformers package not installed. Install with: ...</code></td>
+<td>Local HuggingFace inference on an installation without <code>sentence-transformers</code> (usually the slim distribution without the <code>huggingface</code> extra)</td>
+<td><code>pip install "docling-pipelines[huggingface]"</code> (full distribution) or <code>pip install "docling-pipelines-slim[huggingface]"</code> (slim distribution). If you do not need a GPU, install the CPU-only torch build first from <code>https://download.pytorch.org/whl/cpu</code></td>
+</tr>
+<tr>
 <td>Slow throughput with HuggingFace API</td>
 <td>Rate limits</td>
 <td>Switch to <code>use_local: true</code> for local inference</td>
+</tr>
+<tr>
+<td>Rate-limit (HTTP 429) errors from a hosted provider</td>
+<td>Too many requests in flight</td>
+<td>Lower <code>provider_config.max_concurrent_requests</code> (LiteLLM default <code>4</code>)</td>
+</tr>
+<tr>
+<td>Warning <code>A shared embedding request failed; re-embedding ... documents in isolation</code></td>
+<td>A request shared by several documents was rejected for its input (HTTP 400/413/422 or a context-length error)</td>
+<td>Expected fallback: each affected document is retried on its own and only documents that still fail are recorded as failed; check their failure reasons</td>
+</tr>
+<tr>
+<td>Warning <code>A shared embedding request failed with an error that does not depend on its texts</code></td>
+<td>Rate limit, timeout, connection error, 5xx or authentication error after the provider retries</td>
+<td>All documents of that request are recorded as failed without being re-sent; check the failure reason and the provider, then rerun the flow</td>
+</tr>
+<tr>
+<td><code>Invalid quantization '...'. Supported: ['none', 'binary', 'ubinary']</code></td>
+<td>Unsupported <code>quantization</code> value</td>
+<td>Use <code>none</code>, <code>binary</code> or <code>ubinary</code></td>
+</tr>
+<tr>
+<td><code>OpenSearch Error: Binary vector features are not supported</code></td>
+<td><code>quantization: binary</code> upstream of an OpenSearch VectorDB node</td>
+<td>Remove <code>quantization</code> or use a Milvus VectorDB node</td>
+</tr>
+<tr>
+<td><code>Binary index type '...' requires a binary vector feature, but none is available from upstream operators</code></td>
+<td>Milvus <code>BIN_*</code> <code>index_type</code> without <code>quantization: binary</code> on the embeddings node</td>
+<td>Set <code>quantization</code> to <code>binary</code> or <code>ubinary</code> on the embeddings node, or use a dense <code>index_type</code></td>
+</tr>
+<tr>
+<td><code>Binary vector features are not supported by Milvus Lite</code></td>
+<td><code>quantization: binary</code> upstream of a Milvus VectorDB node with <code>auth_type: lite</code></td>
+<td>Remove <code>quantization</code>, or use standalone Milvus or watsonx.data</td>
 </tr>
 </tbody>
 </table></div>
@@ -754,6 +853,28 @@ export HUGGINGFACE_API_KEY=hf_...
 </tr>
 </tbody>
 </table></div>
+<h3 id="request-batching">Request batching</h3>
+<p>The operator flattens the texts of all input documents (chunks for <code>chunked_content</code>, or one text per<br />
+document for <code>content</code>) into a single stream, sends it in requests of <code>batch_size</code> texts with up to<br />
+<code>max_concurrent_requests</code> requests in flight, and maps the returned vectors back to their documents in<br />
+the original order. Whitespace-only texts receive zero vectors and are not sent. Provider retries (LiteLLM,<br />
+watsonx) apply to each request on its own.</p>
+<p>If a request still fails, the operator only re-sends texts when the error could depend on one of<br />
+them: an HTTP 400, 413 or 422 response (bad request, payload too large, unprocessable input, including<br />
+context-window and content-policy errors) or a context-length error. In that case, if the request carried<br />
+texts of several documents, each of those documents is re-embedded on its own (only its texts from the<br />
+failed request, in requests of <code>batch_size</code>), so a bad text fails only its own document. This fallback<br />
+adds at most (failed shared requests + affected documents) requests.</p>
+<p>Every other failure (rate limit 429, timeouts, connection errors, 5xx responses, authentication or<br />
+permission errors, unexpected responses) is treated as provider-wide: all documents of the failed request<br />
+are recorded as failed with that error and nothing is re-sent, so an outage or rate limit is not amplified.<br />
+During a full outage the operator therefore sends no more requests than without failures (for example,<br />
+100 one-text documents with <code>batch_size</code> 32 cause 4 requests, plus the provider client's own retries of<br />
+each request). A failed request that carried a single document always fails that document directly.</p>
+<p><code>max_concurrent_requests</code> applies to each operator run. When micro-batching runs several batches at the<br />
+same time, up to <code>max_concurrent_batches</code> x <code>max_concurrent_requests</code> requests can be in flight, so lower<br />
+one of the two if the provider enforces a tight rate limit.</p>
+<p>For example, 100 documents with 5 chunks each need 16 requests of 32 texts instead of 100 requests.</p>
 <h3 id="typical-pipeline-position">Typical pipeline position</h3>
 <pre><code>Ingest → Extract → Chunker → EmbeddingsOperator → VectorDB
 </code></pre>

@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -410,17 +420,18 @@ uv venv --python python3.12
 uv sync --extra dev
 </code></pre>
 <hr />
-<h4>Issue: <code>fasttext-wheel</code> Build Failure on macOS 15+ (Sequoia / Tahoe)</h4>
+<h4>Issue: <code>fasttext-numpy2</code> Build Failure on macOS 15+ (Sequoia / Tahoe)</h4>
 <p><strong>Symptoms:</strong></p>
-<pre><code>× Failed to build `fasttext-wheel==0.9.2`
+<pre><code>× Failed to build `fasttext-numpy2==0.10.4`
 ...
 fatal error: 'istream' file not found
 error: command '/usr/bin/c++' failed with exit code 1
 </code></pre>
 <p><strong>Cause:</strong></p>
-<p><code>fasttext-wheel</code> 0.9.2 compiles a C++ extension from source. On macOS 15+ with clang 17, the<br />
-compiler no longer resolves the C++ standard library headers at the deployment target hardcoded<br />
-by <code>fasttext-wheel</code> (<code>-mmacosx-version-min=11.0</code>). No pre-built binary is available for arm64.</p>
+<p><code>fasttext-numpy2</code> 0.10.4 compiles a C++ extension from source on macOS because no pre-built<br />
+macOS or arm64 wheel is published on PyPI (only Linux <code>manylinux</code> wheels are available). On<br />
+macOS 15+ with clang 17, the compiler no longer resolves C++ standard library headers at the<br />
+deployment target hardcoded in the build (<code>-mmacosx-version-min=11.0</code>).</p>
 <p><strong>Solution:</strong></p>
 <p>Set these environment variables before running <code>uv sync</code>:</p>
 <pre><code class="language-bash">CPLUS_INCLUDE_PATH=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1:/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include \
@@ -461,11 +472,11 @@ xcrun --show-sdk-path
 - submitter and workers resolve different filesystem paths<br />
 - worker environment does not receive the same job stats backend configuration</p>
 <p><strong>Solutions:</strong><br />
-1. Check job management configuration via environment variables and confirm the selected backend matches your deployment model.<br />
+1. Check <code>job_management.storage</code> (or <code>global_storage</code>) in <code>docling-pipelines-config.yaml</code> and confirm the selected backend matches your deployment model.<br />
 2. For distributed execution, prefer PostgreSQL job stats storage.<br />
 3. If using filesystem storage, configure a shared filesystem path visible to both submitter and workers.<br />
-4. Ensure worker environments inherit the same effective backend configuration and connection settings.<br />
-5. If needed, override config explicitly with <code>DOCPIPE_STORAGE_BACKEND</code>, <code>DOCPIPE_FRAMEWORK_TYPE</code>, <code>DOCPIPE_JOB_STATS_BASE_DIR</code>, and PostgreSQL env variables.<br />
+4. Ensure workers can read the same config file (<code>DOCPIPE_CONFIG_PATH</code>) and receive the same connection settings. Without it a worker falls back to the in-memory backend.<br />
+5. Backend type and framework are set only in the config file. <code>DOCPIPE_STORAGE_BACKEND</code> and <code>DOCPIPE_FRAMEWORK_TYPE</code> no longer override it. <code>DOCPIPE_JOB_STATS_BASE_DIR</code> and the <code>DOCPIPE_POSTGRES_*</code> variables still apply.<br />
 6. Review <a href="docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><code>docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md</code></a> for distributed storage guidance.</p>
 <hr />
 <h4>Issue: Job status is stored, but aggregated node metadata looks wrong</h4>
@@ -1136,6 +1147,51 @@ docling-pipelines --flow-file sample_flows/vectordb/milvus_integration.json
 <p><strong>Reference:</strong><br />
 - <a href="https://www.ibm.com/docs/en/watsonxdata/standard/2.3.x?topic=milvus-unable-access-from-non-vm-macos-system">IBM watsonx.data Documentation</a></p>
 <hr />
+<h3 id="weaviate-issues">Weaviate Issues</h3>
+<p>For the full <code>provider_config</code> field list, see the <a href="docs/operators/vectordb/vectordb_readme.html#weaviate-provider_config-fields">VectorDB operator README</a>.</p>
+<h4>Issue: Weaviate Configuration Rejected for TLS</h4>
+<p><strong>Symptoms:</strong><br />
+- Error: <code>secure and grpc_secure must both be true when auth_type is not 'none'; credentials must not be sent over an unencrypted connection</code><br />
+- Flow validation fails before any connection is attempted</p>
+<p><strong>Cause:</strong><br />
+- An <code>on-prem</code> connection sets <code>auth_type</code> to <code>api_key</code>, <code>bearer_token</code>, or <code>client_password</code> while <code>secure</code> or <code>grpc_secure</code> is <code>false</code>. <code>grpc_secure</code> defaults to the value of <code>secure</code>.</p>
+<p><strong>Solution:</strong></p>
+<pre><code class="language-json">&quot;provider_config&quot;: {
+  &quot;connection_type&quot;: &quot;on-prem&quot;,
+  &quot;host&quot;: &quot;weaviate.example.com&quot;,
+  &quot;secure&quot;: true,
+  &quot;grpc_secure&quot;: true,
+  &quot;auth_type&quot;: &quot;api_key&quot;,
+  &quot;api_key&quot;: &quot;$WEAVIATE_API_KEY&quot;
+}
+</code></pre>
+<p>Use <code>auth_type: "none"</code> only for local, anonymous servers.</p>
+<h4>Issue: Invalid Weaviate Collection Name</h4>
+<p><strong>Symptoms:</strong><br />
+- Error: <code>collection_name must start with an uppercase ASCII letter and contain only ASCII letters, digits, and underscores</code></p>
+<p><strong>Cause:</strong><br />
+- Weaviate requires collection names to match <code>^[A-Z][_0-9A-Za-z]*$</code>.</p>
+<p><strong>Solution:</strong><br />
+- Rename the collection, for example <code>documentChunks</code> to <code>DocumentChunks</code>. Hyphens, spaces, and leading digits are not allowed.</p>
+<h4>Issue: Weaviate Connection Failed (gRPC)</h4>
+<p><strong>Symptoms:</strong><br />
+- Error: <code>Failed to connect to Weaviate at '&lt;host&gt;:&lt;port&gt;'</code>, although the HTTP port responds</p>
+<p><strong>Cause:</strong><br />
+- The Weaviate client needs both the HTTP port and the gRPC port. The gRPC port (default <code>50051</code>) is not published or is blocked.</p>
+<p><strong>Solution:</strong></p>
+<pre><code class="language-bash">curl http://localhost:8080/v1/.well-known/ready
+nc -vz localhost 50051
+</code></pre>
+<p>Publish port 50051, or set <code>grpc_host</code> and <code>grpc_port</code> in <code>provider_config</code> when gRPC is exposed on a different host or port.</p>
+<h4>Issue: Sparse-Only Run Fails Every Document</h4>
+<p><strong>Symptoms:</strong><br />
+- <code>add_sparse_vector: true</code> with no embeddings operator; all documents are recorded as failed</p>
+<p><strong>Cause:</strong><br />
+- Sparse-only runs currently require in-memory chunks. The standard extract, chunker, vectordb pipeline produces memory-mapped chunks, which are only read together with an embeddings column.</p>
+<p><strong>Solution:</strong><br />
+- Add an embeddings operator so the run is hybrid (dense plus BM25), or keep chunks in memory upstream.<br />
+- Set <code>add_sparse_vector</code> at the top level of the node <code>config</code>; setting it only inside <code>provider_config</code> does not enable sparse-only runs.</p>
+<hr />
 <h3 id="pipeline-execution">Pipeline Execution</h3>
 <h4>Issue: Flow Validation Failed</h4>
 <p><strong>Error Code:</strong> <code>FLOW_VALIDATION_FAILED</code></p>
@@ -1273,7 +1329,7 @@ grep -r &quot;flow_name&quot; sample_flows/*.json
   &quot;flow&quot;: [...]
 }
 
-// flow2.json  
+// flow2.json
 {
   &quot;flow_name&quot;: &quot;document-pipeline&quot;,
   &quot;description&quot;: &quot;Word document processing pipeline&quot;,

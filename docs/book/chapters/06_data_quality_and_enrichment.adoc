@@ -24,7 +24,7 @@ rows; they never modify downstream operator contracts.
 
 |`ml_enrichment`
 |`MLEnrichmentOperator`
-|Compute 30 statistical text features.
+|Compute 30 statistical text features (covered in xref:{chapter-path}08_llm_integration.adoc#_llm_integration[LLM Integration]).
 
 |`readability`
 |`ReadabilityOperator`
@@ -49,12 +49,14 @@ A typical quality pipeline:
 Extract → Dedup → Language → Enrich → Readability → PII/HAP → Filter → Chunk → Embed
 ----
 
-=== EdedupOperator — Exact Deduplication
+=== EdedupOperator — Content Deduplication
 
 * **Short name:** `ededup`
 
-Removes rows that share the same `doc_id_hash` value, keeping only the first occurrence.
-No configuration is required.
+Removes repeated normalized content. Each batch is reduced to one candidate per content hash, and
+a shared registry then admits only one candidate per job, flow node, run, and hash, even when
+batches execute in separate processes. The first occurrence wins; the operator filters rows
+without adding or changing columns, and skipped rows are reported in the operator metadata.
 
 [source,json]
 ----
@@ -66,8 +68,72 @@ No configuration is required.
 }
 ----
 
+Both parameters are optional:
+
+[cols="2,1,3",options="header"]
+|===
+|Parameter |Default |Description
+
+|`doc_column`
+|`"content"`
+|Content column that is normalized and hashed.
+
+|`doc_id_hash_column`
+|`"doc_id_hash"`
+|Document hash/ID column that must be present in the input table.
+|===
+
 The `doc_id_hash` column is produced automatically by `ExtractOperator` and `ChunkerOperator`.
-If it is missing, the operator raises `KeyError: doc_id_hash`.
+The content hash is computed with the existing normalization: case, spaces, newlines, and ASCII
+punctuation are ignored, so near-identical documents can match. This is not a byte-for-byte
+comparison, and fuzzy or semantic deduplication is not supported. The legacy `filter` argument is
+rejected.
+
+==== Scope and Behaviour
+
+* Admission is isolated by job, flow node, run, and hash. With branching, each branch's `ededup`
+  node admits content independently, and merging branch outputs does not remove duplicates
+  between branches.
+* Workers executing the same node must share its stable flow node ID. A later run can process the
+  same content again, and a renamed file with unchanged content is not detected as a rename.
+* Without job and run context (standalone library use), an instance keeps only its own in-memory
+  history.
+* If a batch fails after admission, its hashes stay registered for that node and run, so a
+  same-node retry skips them; a new run can admit them again.
+
+==== Registry Storage
+
+The registry backend is selected by `ededup.storage`, then `global_storage`, then the filesystem
+default. It is configured in `docling-pipelines-config.yaml` (or the file named by
+`DOCPIPE_CONFIG_PATH`), independently of incremental metadata settings.
+
+[source,yaml]
+----
+ededup:
+  storage:
+    type: postgresql
+    config:
+      postgres:
+        schema: ededup_registry
+----
+
+* *PostgreSQL* coordinates separate pods. Connection settings come from `DOCPIPE_POSTGRES_HOST`,
+  `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER`, and
+  `DOCPIPE_POSTGRES_PASSWORD`; all workers must use the same database and schema. The role needs
+  permission to create the schema and the `hashes` table (default location
+  `ededup_registry.hashes`). Candidates are inserted in bulk within one transaction.
+* *Filesystem* (the default) coordinates only callers that share one storage directory; separate
+  pod-local directories do not coordinate. Records live under
+  `<base_dir>/ededup_registry/`, where `base_dir` is `ededup.storage.config.base_dir`.
+
+WARNING: Registry records are retained across runs. Delete records only for completed runs whose
+workers have stopped; removing an active run's records can allow duplicates. If the PostgreSQL
+store is unavailable, the operator fails rather than silently accepting or discarding documents.
+
+Custom backends implement `EdedupStore` and register with `EdedupStoreFactory.register`. Full
+reference, including registry cleanup and migration from the earlier `dedup_registry` namespace:
+`docs/operators/quality/ededup_readme.md`. Sample flow:
+`sample_flows/advanced/quality_branching_merge_pipeline.json`.
 
 === LanguageDetect — Language Detection
 
@@ -134,6 +200,8 @@ Detects the language of each document's text and appends two columns.
 |Thread safety |Singleton model (thread-safe) |Stateless
 |===
 
+Full parameter reference: `docs/operators/quality/language_detection_readme.md`.
+
 === DocQuality — 11 Quality Metrics
 
 * **Short name:** `doc_quality`
@@ -175,6 +243,8 @@ Computes 11 content-quality metric columns per document in a single pass.
 |`docq_contain_common_en_words` |`float` |`1.0` if text contains common English words
 |===
 
+Full parameter reference: `docs/operators/quality/doc_quality_readme.md`.
+
 Pipe into `sql_filter` to remove low-quality documents:
 
 [source,json]
@@ -193,52 +263,14 @@ Pipe into `sql_filter` to remove low-quality documents:
 }
 ----
 
-=== MLEnrichmentOperator — 30 Statistical Features
+=== MLEnrichmentOperator — Statistical Features
 
 * **Short name:** `ml_enrichment`
 
-Appends 30 statistical text-quality feature columns. Best used before `sql_filter` for
-word-count, ratio, and n-gram-based filtering, or to enrich a dataset for downstream ML.
-
-==== Configuration
-
-[source,json]
-----
-{
-  "type": "ml_enrichment",
-  "name": "enrich",
-  "depends_on": ["detect_language"],
-  "config": {
-    "lang_column": "lang_name",
-    "output_column_prefix": ""
-  }
-}
-----
-
-The `lang_column` parameter names the column that provides ISO 639-1 codes for
-language-aware tokenisation. Run `lang_detect` before `ml_enrichment`.
-
-Selected output columns: `num_words`, `num_chars`, `alphanumeric_char_ratio`,
-`dup_paragraphs_ratio`, `top_2_gram_char_ratio` … (30 total). Use
-`output_column_prefix` to avoid name collisions when running multiple enrichment passes.
-
-Example filter after enrichment:
-
-[source,json]
-----
-{
-  "type": "sql_filter",
-  "name": "filter",
-  "depends_on": ["enrich"],
-  "config": {
-    "criteria_list": [
-      "num_words >= 100",
-      "dup_paragraphs_ratio < 0.3",
-      "alphanumeric_char_ratio >= 0.7"
-    ]
-  }
-}
-----
+`ml_enrichment` appends 30 statistical text-quality feature columns that can feed `sql_filter`
+gates alongside the metrics in this chapter. Its configuration and output columns are covered in
+xref:{chapter-path}08_llm_integration.adoc#_mlenrichmentoperator[MLEnrichmentOperator]. It reads the language column produced by `lang_detect`, so run
+`lang_detect` first.
 
 === ReadabilityOperator — Reading-Level Scores
 
@@ -302,12 +334,50 @@ Filter to readable documents:
 }
 ----
 
+Full parameter reference: `docs/operators/quality/readability_readme.md`.
+
 === PIIAndHAPAnnotator — PII and Hate/Abuse/Profanity Detection
 
 * **Short name:** `pii_and_hap`
 
-Uses an LLM (LiteLLM or WatsonX) to detect 13 PII types and HAP language.
-Can optionally redact detected spans in the content column.
+Detects 13 PII types and HAP language, and can optionally redact detected spans in the content
+column. PII and HAP detection are served by independently selectable providers, so a flow can mix
+remote LLM-based detection with fully local detection.
+
+==== Providers
+
+[cols="1,1,1,3",options="header"]
+|===
+|Provider |PII |HAP |Notes
+
+|`litellm`
+|Yes
+|Yes
+|Prompt-based detection through any LiteLLM-compatible endpoint (Ollama, vLLM, OpenAI, ...).
+
+|`watsonx`
+|Yes
+|Yes
+|WatsonX native `/ml/v1/text/detection` API.
+
+|`presidio`
+|Yes
+|No
+|Local detection with Microsoft Presidio; needs the `presidio` extra and a spaCy model wheel.
+
+|`huggingface`
+|No
+|Yes
+|Local sequence classifier run in-process; default model
+`ibm-granite/granite-guardian-hap-38m` at a pinned revision.
+|===
+
+Use `provider` / `provider_config` to configure both capabilities with one provider, or
+`pii_provider` / `pii_provider_config` and `hap_provider` / `hap_provider_config` to choose them
+separately. Only the capabilities listed in `expected_redactions` need a provider. Selecting a
+provider for a capability it does not support (for example `hap_provider: "presidio"`) is a
+validation error raised before any document is processed. LLM provider settings are covered in
+xref:{chapter-path}08_llm_integration.adoc#_llm_integration[LLM Integration].
 
 ==== Configuration
 
@@ -333,11 +403,45 @@ Can optionally redact detected spans in the content column.
 }
 ----
 
+A fully local variant that needs no remote service, with Presidio for PII and the default Hugging
+Face classifier for HAP:
+
+[source,json]
+----
+{
+  "type": "pii_and_hap",
+  "name": "detect_pii_hap_local",
+  "depends_on": ["extract"],
+  "config": {
+    "pii_provider": "presidio",
+    "pii_provider_config": { "spacy_model": "en_core_web_sm" },
+    "hap_provider": "huggingface",
+    "hap_provider_config": {},
+    "expected_redactions": ["pii", "hap"],
+    "redaction": true,
+    "hap_redaction": true,
+    "hap_threshold": 0.8
+  }
+}
+----
+
 ==== Key Parameters
 
 [cols="2,1,3",options="header"]
 |===
 |Parameter |Default |Description
+
+|`provider`
+|`"litellm"`
+|Provider for every expected redaction without its own `pii_provider` / `hap_provider`.
+
+|`pii_provider`
+|—
+|PII provider: `litellm`, `presidio`, or `watsonx`. Overrides `provider` for PII.
+
+|`hap_provider`
+|—
+|HAP provider: `huggingface`, `litellm`, or `watsonx`. Overrides `provider` for HAP.
 
 |`expected_redactions`
 |`["pii","hap"]`
@@ -368,6 +472,29 @@ Can optionally redact detected spans in the content column.
 |Add `*_info` columns with actual detected values. **Never enable in production.**
 |===
 
+==== Local Providers
+
+The `presidio` and `huggingface` providers run in-process and need optional packages. Each extra
+exists on both the `docling-pipelines` and `docling-pipelines-slim` distributions:
+
+[source,bash]
+----
+pip install "docling-pipelines-slim[presidio]"
+pip install "docling-pipelines-slim[huggingface]"
+----
+
+* *Presidio* also needs a spaCy model wheel (default `spacy_model` is `en_core_web_lg`) built for
+  the installed spaCy minor version. If the model is missing, spaCy may try to download it and can
+  end the process; install it when building the environment or image.
+* *Hugging Face* scores the text sentence by sentence, so `hap_redaction` masks exactly the flagged
+  sentence. Any classifier with a fast tokenizer works through config alone, but a model other than
+  the default must name its toxic classes in `hap_provider_config.toxic_labels`. Pin `revision` for
+  reproducible scores. Unknown keys in `hap_provider_config` are rejected by flow validation.
+* For offline images, pre-download the model into the Hugging Face cache and set
+  `HF_HUB_OFFLINE=1` (or `local_files_only: true` in `hap_provider_config`).
+* Presidio does not map `DateOfBirth` or `Address` by default; add them with `entity_mapping`
+  if broad date and place matching is acceptable.
+
 ==== Supported PII Types
 
 `BankAccountNumber`, `CreditCardNumber`, `EmailAddress`, `IPAddress`, `PhoneNumber`,
@@ -379,6 +506,14 @@ Can optionally redact detected spans in the content column.
 One `int64` count column per PII type (e.g. `pii_email_address`, `pii_phone_number`) plus
 `hap` (count of HAP instances). When `redaction: true`, the `content` column is modified
 in-place.
+
+NOTE: Documents larger than the internal chunk size are split for detection, and redaction offsets
+are relative to each chunk from the second chunk onward. This is a known limitation; for very
+large documents rely on the `hap` and `pii_*` counts rather than redaction.
+
+Full parameter reference: `docs/operators/quality/pii_and_hap_readme.md`. Sample flows:
+`sample_flows/operators/pii_hap_detection.json` and
+`sample_flows/use_cases/local_redacted_indexing.json`.
 
 === RedactionOperator — Pattern-Based Redaction
 
@@ -428,6 +563,13 @@ Chain multiple instances for different PII types:
 ]
 ----
 
+==== DocLang Content
+
+When the document format is `doclang`, the operator parses the content as XML and applies the
+pattern separately to each element's text and tail nodes, so tags, attributes, and hierarchy are
+preserved. A target split across tags (for example a name in `<text>John </text><bold>Doe</bold>`)
+cannot be matched across the tag boundary.
+
 ==== Common Patterns
 
 [cols="2,3",options="header"]
@@ -440,6 +582,8 @@ Chain multiple instances for different PII types:
 |16-digit credit card |`\\b\\d\{4}[\\s-]?\\d\{4}[\\s-]?\\d\{4}[\\s-]?\\d\{4}\\b`
 |IPv4 address |`\\b(?:\\d\{1,3}\\.)\{3}\\d\{1,3}\\b`
 |===
+
+Full parameter reference: `docs/operators/quality/redaction_readme.md`.
 
 === SQLFilterOperator — Row-Level Filtering
 
@@ -514,6 +658,8 @@ Supported operators: `=` `==` `!=` `<>` `>` `<` `>=` `<=` `LIKE` `NOT LIKE` `IN`
 NOTE: You cannot drop the `id`, `content`, `pages_processed`, `allowed_users`, or
 `chunked_content` columns via `features_to_drop`.
 
+Full parameter reference: `docs/operators/quality/sql_filter_readme.md`.
+
 === Composing a Full Quality Pipeline
 
 [source,json]
@@ -547,15 +693,30 @@ NOTE: You cannot drop the `id`, `content`, `pages_processed`, `allowed_users`, o
 |All `docq_*` columns are `0` or `null`
 |The `content` column is empty. Ensure `ExtractOperator` produced text content upstream.
 
-|`lang_column` not found in `ml_enrichment`
-|Run `lang_detect` before `ml_enrichment`, or set `lang_column` to the correct column name.
-
 |All documents filtered by `sql_filter`
 |Threshold is too strict. Start loose and tighten after inspecting column value distributions.
 
 |PII detection slow
-|LLM inference latency. For high throughput, use a locally hosted model via Ollama.
+|LLM inference latency. For high throughput, use a locally hosted model via Ollama, or switch to
+the in-process `presidio` (PII) and `huggingface` (HAP) providers.
+
+|`Provider 'presidio' ... does not support HAP detection`
+|A PII-only provider was selected for HAP. Set `hap_provider` to `huggingface`, `litellm`, or
+`watsonx`, or remove `hap` from `expected_redactions`.
+
+|`toxic_labels is required for model '...'`
+|A non-default Hugging Face `model_id` needs `toxic_labels` taken from the model's `id2label`.
 
 |`redaction_masking_character` error
 |Only single characters are accepted. Using a multi-character string raises a validation error.
+
+|`ededup` raises a missing-column error
+|The configured content column or `doc_id_hash` column is absent. Check upstream extraction and
+the column names.
+
+|`ededup` fails at start-up with a storage error
+|The PostgreSQL store is unreachable or its role cannot create the `ededup_registry` schema.
+Documents are never silently accepted or dropped when the store fails.
 |===
+
+Per-operator troubleshooting tables are in the reference files named at the end of each section.

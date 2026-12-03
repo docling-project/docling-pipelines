@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en" id="html-root">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OpenLineage Integration Guide — Docling Pipelines</title>
+  <meta name="description" content="OpenLineage Integration Guide — Docling Pipelines documentation.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2333b1ff'/><text x='16' y='22' font-family='IBM Plex Sans,system-ui,sans-serif' font-size='14' font-weight='700' fill='%230f1117' text-anchor='middle'>DP</text></svg>">
+  <link rel="stylesheet" href="../../assets/docs.css">
+  <style>
+    /* ── Markdown content overrides ── */
+    .main p  { margin: 0 0 .9em; font-size: 14px; }
+    .main ul, .main ol { padding-left: 1.5em; margin: 0 0 1em; }
+    .main li { margin: .35em 0; font-size: 14px; }
+    .main strong { color: var(--text-head); }
+    .main em { color: var(--text-dim); font-style: italic; }
+    .main blockquote {
+      border-left: 4px solid var(--accent-dim);
+      background: var(--bg-card); border-radius: 0 var(--radius) var(--radius) 0;
+      padding: 12px 18px; margin: 16px 0; color: var(--text-dim); font-size: 13.5px;
+    }
+    .main pre {
+      background: var(--code-bg); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px;
+      overflow-x: auto; font-family: var(--mono);
+      font-size: .85rem; line-height: 1.6; color: #e2e8f0;
+      margin: 16px 0; position: relative;
+    }
+    html.light .main pre { color: var(--text); }
+    .main code {
+      font-family: var(--mono); font-size: .85em;
+      background: var(--code-bg); color: var(--accent);
+      padding: 1px 5px; border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .main pre code {
+      background: none; border: none; color: inherit;
+      padding: 0; font-size: inherit;
+    }
+    .main table {
+      width: 100%; border-collapse: collapse;
+      margin: 16px 0 28px; font-size: 13.5px;
+    }
+    .main table th {
+      background: var(--surface); color: var(--text-head); font-weight: 600;
+      padding: 8px 14px; text-align: left; border: 1px solid var(--border);
+      font-size: 11px; text-transform: uppercase; letter-spacing: .4px;
+    }
+    .main table td {
+      padding: 8px 14px; border: 1px solid var(--border); vertical-align: top;
+    }
+    .main table tr:nth-child(even) td { background: var(--bg-card); }
+    .main table tr:hover td { background: var(--surface); }
+    .main hr {
+      border: none; border-top: 1px solid var(--border); margin: 2em 0;
+    }
+    /* breadcrumb */
+    .breadcrumb {
+      font-size: 12px; color: var(--text-dim);
+      display: flex; align-items: center; gap: 6px;
+      margin-bottom: 28px; flex-wrap: wrap;
+    }
+    .breadcrumb a { color: var(--text-dim); text-decoration: none; }
+    .breadcrumb a:hover { color: var(--accent); }
+    .breadcrumb .sep { color: var(--border); }
+    .breadcrumb .cur { color: var(--text); }
+    /* copy button */
+    .main pre { position: relative; }
+    .copy-btn {
+      position: absolute; top: 10px; right: 10px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--text-dim); border-radius: 4px; cursor: pointer;
+      padding: 3px 8px; font-size: 11px; font-family: var(--font);
+      display: flex; align-items: center; gap: 4px;
+      transition: color .15s, border-color .15s; opacity: 0;
+    }
+    .main pre:hover .copy-btn { opacity: 1; }
+    .copy-btn:hover { color: var(--accent); border-color: var(--accent-dim); }
+    .copy-btn.copied { color: #34d399; border-color: #34d399; opacity: 1; }
+  </style>
+</head>
+<body>
+<div class="shell">
+
+  <header class="hdr">
+    <a href="../../index.html" class="logo">
+      <div class="logo-mark">DP</div>
+      <div>
+        <div class="logo-text">Docling Pipelines</div>
+        <div class="logo-sub">Documentation</div>
+      </div>
+    </a>
+    <div class="hdr-right">
+      <span class="badge-ver">v2.0</span>
+      <a href="https://github.com/IBM/docling-pipelines" target="_blank" rel="noopener" class="gh-link">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+        IBM/docling-pipelines
+      </a>
+      <button class="theme-btn" id="theme-btn" title="Toggle light/dark mode" aria-label="Toggle theme">
+        <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <svg class="icon-sun"  width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="body">
+
+    <nav class="nav" aria-label="Site navigation">
+      <span class="nav-label">Overview</span>
+      <a class="nav-link" href="../../index.html"><span class="dot"></span>Docs Home</a>
+      <hr class="nav-divider">
+      <div class="nav-group" id="ng-getting-started">
+        <button class="nav-group-toggle" data-group="ng-getting-started">
+          <span>Getting Started</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../../QUICKSTART.html"><span class="dot"></span>Quick Start</a>
+        <a class="nav-link" href="../../USER_GUIDE_PIPELINE_SETUP.html"><span class="dot"></span>Setup Guide</a>
+        <a class="nav-link" href="../../TROUBLESHOOTING.html"><span class="dot"></span>Troubleshooting</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-book">
+        <button class="nav-group-toggle" data-group="ng-book">
+          <span>Documentation Book</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../../book/site/docling-pipelines/1.0/index.html"><span class="dot"></span>Book Home</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/01_introduction_and_architecture.html"><span class="dot"></span>1. Introduction &amp; Architecture</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/02_installation_and_quick_start.html"><span class="dot"></span>2. Installation &amp; Quick Start</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/03_authoring_flows.html"><span class="dot"></span>3. Authoring Flows</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/04_ingesting_data.html"><span class="dot"></span>4. Ingesting Data</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/05_extracting_and_processing_documents.html"><span class="dot"></span>5. Extracting &amp; Processing</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/06_data_quality_and_enrichment.html"><span class="dot"></span>6. Data Quality &amp; Enrichment</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/07_vector_storage_and_retrieval.html"><span class="dot"></span>7. Vector Storage &amp; Retrieval</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/08_llm_integration.html"><span class="dot"></span>8. LLM Integration</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/09_python_api_and_programmatic_usage.html"><span class="dot"></span>9. Python API</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/10_extending_docling_pipelines.html"><span class="dot"></span>10. Extending</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/11_production_deployment_and_observability.html"><span class="dot"></span>11. Production Deployment</a>
+        <a class="nav-link chapter" href="../../book/site/docling-pipelines/1.0/12_troubleshooting_and_contributing.html"><span class="dot"></span>12. Troubleshooting</a>
+        </div>
+      </div>
+      <hr class="nav-divider">
+      <div class="nav-group" id="ng-guides">
+        <button class="nav-group-toggle" data-group="ng-guides">
+          <span>Guides</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <span class="nav-sublabel">Core</span>
+        <a class="nav-link chapter" href="../../guides/FLOW_AUTHORING_FORMAT.html"><span class="dot"></span>Flow Authoring Format</a>
+        <a class="nav-link chapter" href="../../guides/FLOW_CONFIGURATION_GUIDE.html"><span class="dot"></span>Flow Configuration</a>
+        <a class="nav-link chapter" href="../../guides/PYTHON_API_GUIDE.html"><span class="dot"></span>Python API Guide</a>
+        <span class="nav-sublabel">Developer</span>
+        <a class="nav-link chapter" href="../../guides/CUSTOM_OPERATORS_GUIDE.html"><span class="dot"></span>Custom Operators</a>
+        <a class="nav-link chapter" href="../../guides/CREATE_CONNECTOR_GUIDE.html"><span class="dot"></span>Create Connector</a>
+        <a class="nav-link chapter" href="../../guides/EXTERNAL_OPERATOR_INTEGRATION.html"><span class="dot"></span>External Operators</a>
+        <a class="nav-link chapter" href="../../guides/TESTING_STANDARDS.html"><span class="dot"></span>Testing Standards</a>
+        <span class="nav-sublabel">Advanced</span>
+        <a class="nav-link chapter" href="../../guides/ADVANCED_CONFIGURATION.html"><span class="dot"></span>Advanced Configuration</a>
+        <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
+        <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
+        <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
+        <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
+        <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
+        <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
+        <a class="nav-link chapter" href="../../guides/SLIM_VARIANT.html"><span class="dot"></span>Slim Variant</a>
+        <span class="nav-sublabel">Best Practices</span>
+        <a class="nav-link chapter" href="../../guides/LOGGING_BEST_PRACTICES.html"><span class="dot"></span>Logging Best Practices</a>
+        <a class="nav-link chapter" href="../../guides/DOCUMENTATION_STYLE_GUIDE.html"><span class="dot"></span>Documentation Style</a>
+        <a class="nav-link chapter" href="../../guides/DEPRECATION_POLICY.html"><span class="dot"></span>Deprecation Policy</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-operators">
+        <button class="nav-group-toggle" data-group="ng-operators">
+          <span>Operators</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <span class="nav-sublabel">Ingest</span>
+        <a class="nav-link chapter" href="../../operators/ingest/ingest_source_readme.html"><span class="dot"></span>IngestSource</a>
+        <span class="nav-sublabel">Extract</span>
+        <a class="nav-link chapter" href="../../operators/extract/extract_operator_readme.html"><span class="dot"></span>Extract</a>
+        <a class="nav-link chapter" href="../../operators/extract/acl_readme.html"><span class="dot"></span>ACL Operator</a>
+        <span class="nav-sublabel">Functional</span>
+        <a class="nav-link chapter" href="../../operators/functional/chunker_readme.html"><span class="dot"></span>Chunker</a>
+        <a class="nav-link chapter" href="../../operators/functional/embeddings_readme.html"><span class="dot"></span>Embeddings</a>
+        <a class="nav-link chapter" href="../../operators/functional/branching_operator_readme.html"><span class="dot"></span>Branching</a>
+        <a class="nav-link chapter" href="../../operators/functional/merge_readme.html"><span class="dot"></span>Merge</a>
+        <a class="nav-link chapter" href="../../operators/functional/doc_id_hash_readme.html"><span class="dot"></span>Doc ID Hash</a>
+        <a class="nav-link chapter" href="../../operators/functional/entity_curation_readme.html"><span class="dot"></span>Entity Curation</a>
+        <a class="nav-link chapter" href="../../operators/functional/noop_readme.html"><span class="dot"></span>NOOP</a>
+        <span class="nav-sublabel">Quality</span>
+        <a class="nav-link chapter" href="../../operators/quality/language_detection_readme.html"><span class="dot"></span>Language Detection</a>
+        <a class="nav-link chapter" href="../../operators/quality/pii_and_hap_readme.html"><span class="dot"></span>PII &amp; HAP</a>
+        <a class="nav-link chapter" href="../../operators/quality/redaction_readme.html"><span class="dot"></span>Redaction</a>
+        <a class="nav-link chapter" href="../../operators/quality/doc_quality_readme.html"><span class="dot"></span>Doc Quality</a>
+        <a class="nav-link chapter" href="../../operators/quality/ededup_readme.html"><span class="dot"></span>Exact Deduplication</a>
+        <a class="nav-link chapter" href="../../operators/quality/sql_filter_readme.html"><span class="dot"></span>SQL Filter</a>
+        <a class="nav-link chapter" href="../../operators/quality/ml_enrichment_readme.html"><span class="dot"></span>ML Enrichment</a>
+        <a class="nav-link chapter" href="../../operators/quality/document_classifier_readme.html"><span class="dot"></span>Document Classifier</a>
+        <a class="nav-link chapter" href="../../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
+        <span class="nav-sublabel">Storage</span>
+        <a class="nav-link chapter" href="../../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
+        <a class="nav-link chapter" href="../../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
+        <span class="nav-sublabel">VectorDB</span>
+        <a class="nav-link chapter" href="../../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
+        <a class="nav-link chapter" href="../../operators/vectordb/opensearch.html"><span class="dot"></span>OpenSearch adapter</a>
+        <a class="nav-link chapter" href="../../operators/vectordb/milvus.html"><span class="dot"></span>Milvus adapter</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-reference">
+        <button class="nav-group-toggle" data-group="ng-reference">
+          <span>Reference</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../../reference/GLOBAL_CONFIG.html"><span class="dot"></span>Global Config</a>
+        <a class="nav-link" href="../../reference/OPERATORS.html"><span class="dot"></span>Operator Reference</a>
+        <a class="nav-link" href="../../reference/DOCUMENT_SCHEMAS.html"><span class="dot"></span>Document Schemas</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-restapi">
+        <button class="nav-group-toggle" data-group="ng-restapi">
+          <span>REST API</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../../api/REST_API_SERVER.html"><span class="dot"></span>REST API Server</a>
+        <a class="nav-link" href="../../api/ACL_DOCUMENT_RETRIEVAL.html"><span class="dot"></span>Document Retrieval</a>
+        <a class="nav-link" href="../../api/OAUTH2_AUTHENTICATION.html"><span class="dot"></span>OAuth2 / OIDC</a>
+        </div>
+      </div>
+      <div class="nav-group open" id="ng-integrations">
+        <button class="nav-group-toggle" data-group="ng-integrations">
+          <span>Integrations</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <span class="nav-sublabel">OpenSearch</span>
+        <a class="nav-link chapter" href="../opensearch/OPENSEARCH_QUICKSTART.html"><span class="dot"></span>Quick Start</a>
+        <a class="nav-link chapter" href="../opensearch/ENVIRONMENT_SETUP.html"><span class="dot"></span>Environment Setup</a>
+        <a class="nav-link chapter" href="../opensearch/SCHEMA_TEMPLATES.html"><span class="dot"></span>Schema Templates</a>
+        <a class="nav-link chapter" href="../opensearch/README.html"><span class="dot"></span>Overview</a>
+        <span class="nav-sublabel">Milvus</span>
+        <a class="nav-link chapter" href="../milvus/README.html"><span class="dot"></span>Milvus Overview</a>
+        <span class="nav-sublabel">Prefect</span>
+        <a class="nav-link chapter" href="../prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
+        <span class="nav-sublabel">Vault</span>
+        <a class="nav-link chapter" href="../vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter active" href="OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-deployment">
+        <button class="nav-group-toggle" data-group="ng-deployment">
+          <span>Deployment</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
+        <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-internals">
+        <button class="nav-group-toggle" data-group="ng-internals">
+          <span>Internals</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../../internals/DOCUMENT_LIBRARIES_ARCHITECTURE.html"><span class="dot"></span>Document Libraries Arch</a>
+        <a class="nav-link" href="../../internals/NODE_METADATA_AGGREGATION_STRATEGY.html"><span class="dot"></span>Metadata Aggregation</a>
+        <a class="nav-link" href="../../internals/UNIFIED_ASSET_ARCHITECTURE.html"><span class="dot"></span>Unified Asset Arch</a>
+        </div>
+      </div>
+      <div class="nav-group" id="ng-contributing">
+        <button class="nav-group-toggle" data-group="ng-contributing">
+          <span>Contributing</span>
+          <span class="chev">&#x276F;</span>
+        </button>
+        <div class="nav-group-body">
+        <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
+        <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
+        <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
+        <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
+        </div>
+      </div>
+    </nav>
+
+    <main class="main" id="top">
+      <nav class="breadcrumb" aria-label="breadcrumb">
+        <a href="../../index.html">Docs</a>
+        <span class="sep">&rsaquo;</span>
+        <span class="cur">OpenLineage Integration Guide</span>
+      </nav>
+      <h1>OpenLineage Integration Guide</h1>
+<p>Data lineage support for docling-pipelines via the <a href="https://openlineage.io">OpenLineage</a> standard.</p>
+
+<hr />
+<h2 id="1-overview">1. Overview</h2>
+<p>Data lineage tracks where data originates, what systems touch it, and how it is transformed along the way. For document processing pipelines this means recording the source of ingested documents, which operators processed them, and what the final output contained — creating an auditable, queryable record of every pipeline run.</p>
+<p><a href="https://openlineage.io">OpenLineage</a> is an open, vendor-neutral specification for capturing lineage metadata. Any backend that implements the OpenLineage API can consume events from docling-pipelines without integration changes.</p>
+<p>Docling-pipelines emits OpenLineage run events at two levels of detail: a single flow-level event sequence that summarises the entire pipeline run, and (optionally) per-operator events that capture the input and output of each individual DAG node. The feature is opt-in — no lineage events are emitted unless explicitly enabled, and there is zero performance overhead when it is disabled.</p>
+<hr />
+<h2 id="2-architecture">2. Architecture</h2>
+<p>The lineage system follows a hexagonal architecture with three distinct layers, each responsible for one concern.</p>
+<pre><code class="language-mermaid">graph TD
+    EP[&quot;Entry Points\nCLI · REST API · Library&quot;]
+    OF[&quot;Orchestrator Factory&quot;]
+    AO[&quot;Abstract Orchestrator&quot;]
+    LF[&quot;Lineage Factory&quot;]
+    OEO[&quot;OpenLineage\nExecution Observer&quot;]
+    ELOP[&quot;Execution Lifecycle\nObserver Port&quot;]
+    LS[&quot;Lineage Service&quot;]
+    OLPA[&quot;OpenLineage Publisher\nAdapter&quot;]
+    NOP[&quot;NoOp Publisher&quot;]
+    LPP[&quot;Lineage Publisher Port&quot;]
+    TR[&quot;Transport\nConsole / File / HTTP&quot;]
+
+    EP --&gt; OF
+    OF --&gt;|&quot;1. get observer&quot;| LF
+    LF --&gt;|&quot;2a. enabled=true&quot;| OEO
+    LF --&gt;|&quot;2b. enabled=false&quot;| NONE[&quot;None&quot;]
+    OLPA --&gt;|&quot;3. implements&quot;| LPP
+    NOP --&gt;|&quot;3. implements&quot;| LPP
+    LPP --&gt;|&quot;4. injected into&quot;| LS
+    LS --&gt;|&quot;5. injected into&quot;| OEO
+    OEO --&gt;|&quot;6. implements&quot;| ELOP
+    OF --&gt;|&quot;7. injects observer into&quot;| AO
+    AO --&gt;|&quot;8. notifies via _notify_observer()&quot;| ELOP
+    ELOP --&gt;|&quot;9. handled by&quot;| OEO
+    OEO --&gt;|&quot;10. calls&quot;| LS
+    LS --&gt;|&quot;11. calls&quot;| LPP
+    LPP --&gt;|&quot;12. emits&quot;| TR
+</code></pre>
+<p><strong>Observer</strong> (<code>ExecutionLifecycleObserverPort</code> / <code>OpenLineageExecutionObserver</code>) — controls <em>when</em> events are fired. It receives execution context objects from the orchestrator and decides which events to emit based on the configured mode.</p>
+<p><strong>Service</strong> (<code>LineageService</code>) — controls <em>what</em> each event contains. It translates execution context objects into the neutral domain models (<code>LineageRun</code>, <code>LineageJob</code>, <code>LineageDataset</code>) and builds all standard and custom facets. It has no knowledge of any specific backend or transport.</p>
+<p><strong>Publisher</strong> (<code>LineagePublisherPort</code> / <code>OpenLineagePublisherAdapter</code>) — controls <em>where</em> events go. It receives the neutral domain models and maps them to the target backend's wire format. The <code>OpenLineagePublisherAdapter</code> delegates entirely to the <code>openlineage-python</code> SDK, which handles transport based on environment configuration. The <code>NoOpLineagePublisherAdapter</code> discards all events silently — used as a fallback when <code>openlineage-python</code> fails to initialise, or as a development aid.</p>
+<hr />
+<h2 id="3-how-lineage-works-in-docling-pipelines">3. How lineage works in docling-pipelines</h2>
+<p>When lineage is enabled, the orchestrator calls lifecycle hooks at key execution milestones. An observer translates those hooks into OpenLineage run events using a neutral service layer, and a publisher sends the events to the configured transport.</p>
+<pre><code class="language-mermaid">graph LR
+    A[Orchestrator] --&gt;|lifecycle hooks| B[ExecutionObserver]
+    B --&gt;|delegates to| C[LineageService]
+    C --&gt;|builds events via| D[LineagePublisher]
+    D --&gt;|emits to| E[&quot;Transport\nConsole / File / HTTP&quot;]
+</code></pre>
+<h3 id="two-level-lineage-model">Two-level lineage model</h3>
+<p>Every pipeline run produces a <strong>flow job</strong> in the lineage graph — a single job named after the flow that represents the entire run from ingest to final output. In operator mode, each DAG node additionally produces its own <strong>operator job</strong> that is a child of the flow job, exposing per-operator inputs, outputs, and statistics.</p>
+<h3 id="dataset-stitching">Dataset stitching</h3>
+<p>Lineage graphs are built from dataset edges. The output dataset name of one node matches the input dataset name of the next downstream node, which is how the lineage backend draws edges between operator jobs. Ingest nodes receive a dataset name derived from the source provider and path (for example namespace <code>file</code> with name <code>./my-docs</code>, or namespace <code>s3://my-bucket</code>) so the graph shows the actual data origin.</p>
+<h3 id="dataset-naming">Dataset naming</h3>
+<p>Ingest sources and storage sinks (for example a vector database or a document set) are named by the same rules, so the same physical location gets the same dataset on either side of a flow. Names are derived from the operator's <code>provider_config</code>:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Provider</th>
+<th>Namespace</th>
+<th>Name</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>filesystem</code>, <code>local</code>, <code>file</code></td>
+<td><code>file</code></td>
+<td><code>root_path</code>, else the first entry of <code>paths</code>, else <code>path</code>, without a trailing <code>/</code></td>
+</tr>
+<tr>
+<td><code>s3</code> (also <code>ibm_cos</code>)</td>
+<td><code>s3://{bucket}</code></td>
+<td><code>prefix</code> / <code>key_prefix</code></td>
+</tr>
+<tr>
+<td><code>box</code> (also <code>box_driver</code>)</td>
+<td><code>box://app.box.com:443/default</code></td>
+<td><code>file_id</code>, else <code>folder_id</code> (default <code>0</code>)</td>
+</tr>
+<tr>
+<td><code>sharepoint</code></td>
+<td><code>mssharepoint://graph.microsoft.com:443/{drive}</code></td>
+<td><code>file_path</code>, else <code>folder_path</code></td>
+</tr>
+<tr>
+<td><code>onedrive</code></td>
+<td><code>onedrive://graph.microsoft.com:443/{drive}</code></td>
+<td><code>file_path</code>, else <code>folder_path</code></td>
+</tr>
+<tr>
+<td><code>dropbox</code></td>
+<td><code>dropbox://api.dropbox.com</code></td>
+<td><code>file_path</code>, else <code>folder_path</code></td>
+</tr>
+<tr>
+<td><code>google_drive</code></td>
+<td><code>googledrive://drive.google.com</code> (plus <code>/{drive_id}</code> when set)</td>
+<td><code>file_id</code>, <code>folder_id</code>, <code>folder_path</code>, or <code>root</code></td>
+</tr>
+<tr>
+<td><code>web</code></td>
+<td><code>{scheme}://{host}[:{port}]</code> of the first URL</td>
+<td>URL path</td>
+</tr>
+<tr>
+<td><code>opensearch</code></td>
+<td><code>opensearch://{host}:{port}</code></td>
+<td><code>index_name</code></td>
+</tr>
+<tr>
+<td><code>milvus</code></td>
+<td><code>milvus://{host}:{port}</code>, or <code>milvus://lite/{uri}</code> for Milvus Lite</td>
+<td><code>{database}.{collection}</code></td>
+</tr>
+<tr>
+<td><code>document_set</code></td>
+<td><code>docpipe://document_set</code></td>
+<td><code>document_set_name</code></td>
+</tr>
+<tr>
+<td>Any other provider</td>
+<td><code>{type}://{host}[:{port}]</code> when a host is set, otherwise <code>{type}://source</code> or <code>{type}://destination</code></td>
+<td>With a host: <code>index_name</code>, else <code>collection_name</code>, else <code>unknown</code>. Without a host: the first of <code>paths</code> or <code>path</code>, else <code>source</code> / <code>output</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Between operators, datasets live in the <code>inmemory://</code> namespace with the name <code>{flow_name}.{node_name}.output</code>. A node whose output is stored by a sink and also feeds a downstream node emits both datasets, so the graph edge to the next node is kept.</p>
+<p>How values are resolved:</p>
+<ul>
+<li><code>${VAR}</code> placeholders are resolved the same way the adapters resolve them. If a variable is not set, the text is kept as written.</li>
+<li>For <code>s3</code>, <code>sharepoint</code>, <code>onedrive</code>, <code>dropbox</code>, the Google Drive <code>folder_path</code> and the <code>web</code> path, a <code>?query</code> or <code>#fragment</code> is dropped from the name. Local <code>filesystem</code> paths are used as given.</li>
+<li><code>web</code> uses only the scheme, host, port and path of the first URL; user info in the URL is not used.</li>
+<li>Milvus URIs that embed an API key contribute only their host and port.</li>
+</ul>
+<h3 id="credential-safety">Credential safety</h3>
+<p>Flow definitions are never sent to the lineage backend as-is. Before any facet is built, the service strips all credential keys (<code>api_key</code>, <code>apikey</code>, <code>secret</code>, <code>secret_key</code>, <code>password</code>, <code>token</code>, <code>auth_token</code>, <code>access_token</code>, <code>credentials</code>, <code>connection_params</code>) from the flow definition — including keys nested inside the DAG node list. Operator output metadata passed into <code>docpipeStats</code> facets is filtered with the same credential key set before emission.</p>
+<hr />
+<h2 id="4-installation-and-enabling">4. Installation and enabling</h2>
+<h3 id="41-install-the-lineage-extra">4.1 Install the lineage extra</h3>
+<p>The OpenLineage integration is an optional dependency. Install it alongside docling-pipelines using the <code>lineage</code> extra:</p>
+<pre><code class="language-bash">pip install &quot;docling-pipelines[lineage]&quot;
+</code></pre>
+<p>Or, when working from source with <code>uv</code>:</p>
+<pre><code class="language-bash">uv pip install -e &quot;.[lineage]&quot;
+</code></pre>
+<p>This installs <code>openlineage-python==1.52.0</code>.</p>
+<p>Verify the installation:</p>
+<pre><code class="language-bash">python -c &quot;from openlineage.client import OpenLineageClient; print('ok')&quot;
+</code></pre>
+<blockquote>
+<p>[!NOTE]<br />
+If lineage is enabled but <code>openlineage-python</code> is not installed, docpipe logs a one-time WARNING<br />
+at startup and falls back to a no-op publisher that silently discards all events. The pipeline<br />
+continues to run normally.</p>
+</blockquote>
+<h3 id="42-enable-lineage">4.2 Enable lineage</h3>
+<p>Lineage emission is <strong>disabled by default</strong>. Nothing is emitted without explicitly setting <code>DOCPIPE_LINEAGE_ENABLED=true</code>.</p>
+<p>The minimum configuration to activate lineage is:</p>
+<pre><code class="language-bash">export DOCPIPE_LINEAGE_ENABLED=true
+# Optional: set a transport (defaults to console if omitted)
+export OPENLINEAGE__TRANSPORT__TYPE=console
+
+docling-pipelines --flow-file my_flow.json
+</code></pre>
+<p>The same environment variables work when using the Python library:</p>
+<pre><code class="language-python">import os
+
+os.environ[&quot;DOCPIPE_LINEAGE_ENABLED&quot;] = &quot;true&quot;
+os.environ[&quot;OPENLINEAGE__TRANSPORT__TYPE&quot;] = &quot;console&quot;
+
+from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
+
+DocpipeFlowManager(flow_file=&quot;my_flow.json&quot;).execute()
+</code></pre>
+<blockquote>
+<p>[!TIP]<br />
+If <code>OPENLINEAGE__TRANSPORT__TYPE</code> is not set, the SDK defaults to <code>ConsoleTransport</code> and prints<br />
+events to stdout. This is a safe starting point — enable lineage and run a flow to see the exact<br />
+event structure before configuring a backend.</p>
+</blockquote>
+<hr />
+<h2 id="5-configuration-reference">5. Configuration reference</h2>
+<h3 id="51-docpipe-lineage-environment-variables">5.1 Docpipe lineage environment variables</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>DOCPIPE_LINEAGE_ENABLED</code></td>
+<td><code>false</code></td>
+<td>Master switch. Must be <code>true</code> to activate emission.</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_LINEAGE_MODE</code></td>
+<td><code>flow</code></td>
+<td><code>flow</code> or <code>operator</code>. Controls event granularity — see <a href="#6-emission-modes--flow-vs-operator">Section 6</a>.</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_LINEAGE_NAMESPACE</code></td>
+<td><code>docpipe://local</code></td>
+<td>OpenLineage namespace for all jobs and datasets. Use a stable, environment-specific value in shared deployments.</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_LINEAGE_PRODUCER</code></td>
+<td><code>https://github.com/docling-project/docling-pipelines</code></td>
+<td>Producer URI embedded in all facets. Identifies the system that generated events.</td>
+</tr>
+<tr>
+<td><code>DOCPIPE_LINEAGE_STRICT</code></td>
+<td><code>false</code></td>
+<td>When <code>true</code>, observer exceptions are re-raised and halt the pipeline. Default <code>false</code> — exceptions are logged as warnings and execution continues.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="52-openlineage-sdk-transport-configuration">5.2 OpenLineage SDK transport configuration</h3>
+<p>Once <code>DOCPIPE_LINEAGE_ENABLED=true</code>, docpipe creates an <code>OpenLineageClient()</code> with no transport arguments. The SDK resolves transport entirely from its own environment variables (prefixed <code>OPENLINEAGE__</code>) or from an <code>openlineage.yml</code> config file in the working directory or <code>~/.openlineage/</code>. Docpipe does not intercept or wrap these variables.</p>
+<p>Full SDK configuration reference: <a href="https://openlineage.io/docs/client/python/configuration">openlineage.io/docs/client/python/configuration</a></p>
+<h3 id="supported-transport-types">Supported transport types</h3>
+<p>The following transports are available with <code>openlineage-python==1.52.0</code> and are supported for use with docling-pipelines:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>http</code></td>
+<td>Synchronous HTTP POST to any OpenLineage-compatible backend (Marquez or other compatible platforms). The primary transport for production use.</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td>Write events to a local JSONL file. Recommended for testing, audit trails, and offline inspection — see <a href="#54-file-transport">Section 5.4</a> for full configuration.</td>
+</tr>
+<tr>
+<td><code>console</code></td>
+<td>Print events to stdout via the Python logger. Zero configuration — the recommended transport for local development and debugging.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="53-http-transport-quick-reference">5.3 HTTP transport quick reference</h3>
+<p>Legacy shorthand (also supported for backwards compatibility):</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OPENLINEAGE_URL</code></td>
+<td>Backend URL, e.g. <code>http://localhost:5000</code>. Required for HTTP transport.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE_API_KEY</code></td>
+<td>Bearer token for authenticated backends. Optional.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE_ENDPOINT</code></td>
+<td>API path. Default: <code>api/v1/lineage</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Modern form using the <code>OPENLINEAGE__</code> prefix:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__TYPE</code></td>
+<td>—</td>
+<td>Must be <code>http</code>.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__URL</code></td>
+<td>—</td>
+<td>Base URL of the backend. Required.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__ENDPOINT</code></td>
+<td><code>api/v1/lineage</code></td>
+<td>API path appended to URL.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__AUTH__TYPE</code></td>
+<td>—</td>
+<td><code>api_key</code> or <code>jwt</code>.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__AUTH__APIKEY</code></td>
+<td>—</td>
+<td>Bearer token when <code>type=api_key</code>.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__COMPRESSION</code></td>
+<td>—</td>
+<td><code>gzip</code> to compress the request body.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__TIMEOUT</code></td>
+<td><code>5</code></td>
+<td>Connection timeout in seconds.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="54-file-transport">5.4 File transport</h3>
+<p>The file transport writes each lineage event as a JSON object to a local file. It is the recommended transport when you want to inspect the exact events docpipe emits, run integration tests offline, or maintain a local audit log without standing up a backend.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__TYPE</code></td>
+<td>—</td>
+<td>Must be <code>file</code>.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__LOG_FILE_PATH</code></td>
+<td>—</td>
+<td>Path to the output file. Required. Example: <code>/tmp/lineage/events.jsonl</code>.</td>
+</tr>
+<tr>
+<td><code>OPENLINEAGE__TRANSPORT__APPEND</code></td>
+<td><code>false</code></td>
+<td>If <code>true</code>, all events are appended to one file separated by newlines. If <code>false</code>, each event is written to a separate timestamped file named <code>{path}-{datetime}</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Example — append all events to a single JSONL file:</strong></p>
+<pre><code class="language-bash">mkdir -p /tmp/lineage
+export DOCPIPE_LINEAGE_ENABLED=true
+export OPENLINEAGE__TRANSPORT__TYPE=file
+export OPENLINEAGE__TRANSPORT__LOG_FILE_PATH=/tmp/lineage/events.jsonl
+export OPENLINEAGE__TRANSPORT__APPEND=true
+
+docling-pipelines --flow-file my_flow.json
+</code></pre>
+<blockquote>
+<p>[!TIP]<br />
+Each line in the resulting <code>.jsonl</code> file is a complete JSON event. Pipe it through <code>jq</code> to inspect<br />
+individual events and verify facets and dataset names before connecting a live backend:</p>
+<p><code>bash
+cat /tmp/lineage/events.jsonl | jq '.eventType, .job.name'</code></p>
+</blockquote>
+<hr />
+<h2 id="6-emission-modes-flow-vs-operator">6. Emission modes — flow vs operator</h2>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>Flow mode</th>
+<th>Operator mode</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Set via</strong></td>
+<td><code>DOCPIPE_LINEAGE_MODE=flow</code> (default)</td>
+<td><code>DOCPIPE_LINEAGE_MODE=operator</code></td>
+</tr>
+<tr>
+<td><strong>Flow-level events</strong></td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><strong>Per-node events</strong></td>
+<td>No</td>
+<td>Yes — one child run per DAG node</td>
+</tr>
+<tr>
+<td><strong>Event volume</strong></td>
+<td>Low</td>
+<td>Higher — proportional to node count</td>
+</tr>
+<tr>
+<td><strong>Best for</strong></td>
+<td>Production monitoring, dashboards</td>
+<td>Debugging, per-operator audit, data quality investigation</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Flow mode</strong> emits a single job per pipeline run: a START when the pipeline begins, a RUNNING after ingest completes, and a COMPLETE, FAIL, or ABORT when the run ends. The flow job carries the ingest source as its input dataset and the terminal output table(s) as its output datasets.</p>
+<p><strong>Operator mode</strong> emits all the same flow-level events, and additionally emits a START, COMPLETE, FAIL, or SKIP event for each individual DAG node. Each node run is linked back to the flow run via a <code>parent</code> run facet, so backends display operator runs nested inside their parent flow run rather than as independent jobs.</p>
+<pre><code class="language-mermaid">graph LR
+    subgraph &quot;flow mode&quot;
+        F1([Flow START]) --&gt; F2([Flow RUNNING])
+        F2 --&gt; F3([Flow COMPLETE])
+    end
+
+    subgraph &quot;operator mode — adds per-node events&quot;
+        O1([Flow START]) --&gt; O2([Flow RUNNING])
+        O2 --&gt; N1([Node START\ningest])
+        N1 --&gt; N2([Node COMPLETE\ningest])
+        N2 --&gt; N3([Node START\nextract])
+        N3 --&gt; N4([Node COMPLETE\nextract])
+        N4 --&gt; N5([...])
+        N5 --&gt; O3([Flow COMPLETE])
+    end
+
+</code></pre>
+<blockquote>
+<p>[!TIP]<br />
+Start with <code>flow</code> mode. Switch to <code>operator</code> mode when you need to identify which specific node<br />
+affected document counts or introduced a data quality issue.</p>
+</blockquote>
+<hr />
+<h2 id="7-viewing-lineage-events">7. Viewing lineage events</h2>
+<h3 id="71-console-transport-no-backend-required">7.1 Console transport — no backend required</h3>
+<p>Set <code>OPENLINEAGE__TRANSPORT__TYPE=console</code> (or omit the transport setting entirely). Events are logged to stdout at INFO level via the Python logger. This is the fastest way to verify that lineage events are being generated correctly.</p>
+<h3 id="72-file-transport-offline-inspection">7.2 File transport — offline inspection</h3>
+<p>Configure the file transport (see <a href="#54-file-transport">Section 5.4</a>) to write events to a local JSONL file. Open the file in any JSON viewer or use <code>jq</code> to inspect individual events without connecting a backend.</p>
+<h3 id="73-marquez-integration-and-visualization">7.3 Marquez integration and visualization</h3>
+<p><a href="https://marquezproject.ai">Marquez</a> is the open-source reference implementation of the OpenLineage standard (hosted by the Linux Foundation). While OpenLineage defines the metadata specification, Marquez provides the centralized metadata repository, graph stitching engine, and interactive Web UI.</p>
+<h4>Key Marquez concepts</h4>
+<p>Before viewing lineage in Marquez, understand how its data model aligns with <code>docling-pipelines</code>:</p>
+<ul>
+<li><strong>Namespaces</strong>: Logical context boundaries for jobs and datasets (e.g. <code>docpipe://dev</code>, <code>docpipe://stage</code>, <code>docpipe://prod</code>).</li>
+<li><strong>Jobs</strong>: The transformation code that executed. In <strong>flow mode</strong>, this is the pipeline flow name (e.g. <code>customer_support_rag</code>). In <strong>operator mode</strong>, each DAG node also becomes a distinct child job (e.g. <code>extract_operator</code>, <code>chunker</code>, <code>embeddings</code>).</li>
+<li><strong>Runs</strong>: A single execution instance of a job identified by a UUID. Runs transition through lifecycle states: <code>START</code> &rarr; <code>RUNNING</code> &rarr; <code>COMPLETE</code> or <code>FAIL</code>.</li>
+<li><strong>Datasets &amp; Graph Stitching</strong>: Data inputs and outputs identified by unique URIs (e.g. namespace <code>file</code> with name <code>./docs</code>, or namespace <code>opensearch://localhost:9200</code> with name <code>knowledge_base</code>). Marquez automatically stitches DAG edges whenever Job A's output dataset matches Job B's input dataset.</li>
+<li><strong>Facets</strong>: Metadata payloads attached to runs, jobs, and datasets, such as dynamic PyArrow schema definitions, execution times, document processing metrics (<code>docpipeStats</code>), and error stack traces.</li>
+</ul>
+<h4>Architecture and data flow</h4>
+<p><code>docling-pipelines</code> interacts with Marquez via the standard <code>openlineage-python</code> SDK over HTTP:</p>
+<pre><code class="language-mermaid">graph TD
+    subgraph DoclingPipelines [&quot;docling-pipelines (Client)&quot;]
+        DP[&quot;Pipeline Execution&quot;]
+        OL[&quot;openlineage-python SDK&lt;br/&gt;(HTTP Transport)&quot;]
+        DP --&gt;|&quot;Emits RunEvents&lt;br/&gt;(START, COMPLETE, FAIL)&quot;| OL
+    end
+
+    subgraph MarquezBackend [&quot;Marquez Backend&quot;]
+        MAPI[&quot;Marquez API Server&lt;br/&gt;(Port :5000)&lt;br/&gt;POST /api/v1/lineage&quot;]
+        MDB[(&quot;Marquez Postgres DB&lt;br/&gt;• Namespaces&lt;br/&gt;• Jobs &amp; Runs&lt;br/&gt;• Datasets &amp; Versions&lt;br/&gt;• Facet Blobs&quot;)]
+        MWEB[&quot;Marquez Web UI&lt;br/&gt;(Port :3000)&lt;br/&gt;React Frontend&quot;]
+
+        OL --&gt;|&quot;HTTP POST (JSON)&quot;| MAPI
+        MAPI --&gt;|&quot;Persists &amp; Indexes&quot;| MDB
+        MWEB --&gt;|&quot;Proxies REST API&quot;| MAPI
+    end
+
+    Browser[&quot;User Browser&quot;] --&gt;|&quot;Inspect Lineage DAG &amp; Facets&quot;| MWEB
+</code></pre>
+<h4>Setting up Marquez locally</h4>
+<p>Start the Marquez API, Web UI, and PostgreSQL database locally using Docker Compose:</p>
+<pre><code class="language-bash">git clone https://github.com/MarquezProject/marquez.git
+cd marquez
+./docker/up.sh
+</code></pre>
+<p>Once started:<br />
+* <strong>Marquez Web UI</strong>: <code>http://localhost:3000</code><br />
+* <strong>Marquez API Server</strong>: <code>http://localhost:5000</code></p>
+<h4>Marquez transport configuration</h4>
+<p>To direct the <code>openlineage-python</code> SDK to your Marquez API endpoint, set the target URL:</p>
+<pre><code class="language-bash">export OPENLINEAGE_URL=http://localhost:5000
+</code></pre>
+<p>Alternatively, when using structured transport variables:</p>
+<pre><code class="language-bash">export OPENLINEAGE__TRANSPORT__TYPE=http
+export OPENLINEAGE__TRANSPORT__URL=http://localhost:5000
+</code></pre>
+<h4>Viewing events in the Marquez UI</h4>
+<p>Once the setup is running and pipelines execute, navigating to <code>http://localhost:3000</code> provides full visibility into the emitted events:</p>
+<ol>
+<li><strong>Namespace Selection</strong>: Choose your configured namespace (e.g. <code>docpipe://dev</code>) from the top-left dropdown.</li>
+<li><strong>Lineage Graph</strong>: Select any pipeline job under the <strong>Jobs</strong> tab to view the stitched dataset-to-job DAG.</li>
+<li><strong>Schema Inspection</strong>: Click on any input/output dataset node to inspect the dynamically inferred PyArrow column names and data types.</li>
+<li><strong>Execution Status &amp; Metrics</strong>: Click on any run to inspect execution timestamps, lifecycle status badges (<code>COMPLETE</code> in green, <code>FAIL</code> in red), and custom facets including <strong><code>docpipeStats</code></strong> and <strong><code>docpipeFlow</code></strong>.</li>
+</ol>
+<h3 id="74-other-openlineage-compatible-backends">7.4 Other OpenLineage-compatible backends</h3>
+<p>Because <code>docling-pipelines</code> standardizes on OpenLineage, any backend implementing the OpenLineage HTTP API (such as DataHub, Atlan, Collibra, or Egeria) can consume events by setting <code>OPENLINEAGE_URL</code> to its endpoint. For a full list of compatible platforms see <a href="https://openlineage.io/ecosystem">openlineage.io/ecosystem</a>.</p>
+<hr />
+<h2 id="8-what-gets-emitted">8. What gets emitted</h2>
+<h3 id="81-flow-mode-events">8.1 Flow mode events</h3>
+<p>These events are emitted in both <code>flow</code> and <code>operator</code> mode.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Event</th>
+<th>Trigger</th>
+<th>Key facets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Flow START</strong></td>
+<td>Pipeline execution begins</td>
+<td><code>jobType</code> (FLOW/BATCH), <code>documentation</code>, <code>docpipeFlowId</code>, <code>docpipeOperators</code> (operator list + count, added on START only); <code>nominalTime</code> only when <code>start_time</code> is provided</td>
+</tr>
+<tr>
+<td><strong>Flow RUNNING</strong></td>
+<td>Ingest stage completes; active processing begins</td>
+<td>Input dataset: ingest source name with row count and column schema</td>
+</tr>
+<tr>
+<td><strong>Flow COMPLETE</strong></td>
+<td>Pipeline finishes successfully</td>
+<td>Output dataset(s) with schema and row count; <code>docpipeStats</code> (<code>totalDocs</code>, <code>completedDocs</code>, <code>failedDocs</code>, <code>skippedDocs</code>) — only present when at least one document was processed</td>
+</tr>
+<tr>
+<td><strong>Flow FAIL</strong></td>
+<td>Pipeline terminates with an error</td>
+<td><code>errorMessage</code> facet with message only; <code>stackTrace</code> is never included (orchestrator does not pass an exception object to the flow fail context)</td>
+</tr>
+<tr>
+<td><strong>Flow ABORT</strong></td>
+<td>Pipeline is cancelled or stopped</td>
+<td>End timestamp (start time is not passed by the orchestrator and will be absent)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="82-operator-mode-additional-events-per-dag-node">8.2 Operator mode — additional events per DAG node</h3>
+<p>When <code>DOCPIPE_LINEAGE_MODE=operator</code>, all five flow-level events above are still emitted. Additionally, each DAG node emits its own child run events linked back to the parent flow run via the <code>parent</code> run facet.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Event</th>
+<th>Trigger</th>
+<th>Key facets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Node START</strong></td>
+<td>A DAG node begins execution</td>
+<td><code>jobType</code> (OPERATOR/BATCH) with operator <code>short_name</code>; <code>operatorCategory</code> is not populated on START (not passed by the orchestrator); <code>parent</code> run facet; input dataset from predecessor node's output (only present when previous step produced a table)</td>
+</tr>
+<tr>
+<td><strong>Node COMPLETE</strong></td>
+<td>A DAG node finishes successfully</td>
+<td>Output dataset(s) with schema and row count; <code>docpipeStats</code> with operator-specific camelCase metrics (e.g. <code>totalChunks</code>, <code>docsBeforeFilter</code>, <code>chunksIndexedSuccessfully</code>); <code>parent</code> run facet</td>
+</tr>
+<tr>
+<td><strong>Node FAIL</strong></td>
+<td>A DAG node throws an exception</td>
+<td><code>errorMessage</code> with message and full Python stack trace (<code>Traceback (most recent call last): ...</code>); <code>parent</code> run facet; input dataset if available</td>
+</tr>
+<tr>
+<td><strong>Node SKIP (OTHER)</strong></td>
+<td>A DAG node is skipped</td>
+<td><code>docpipeSkip.reason</code> explaining why the node was skipped; <code>parent</code> run facet</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>[!TIP]<br />
+Ingest node input datasets are named from the source provider and path — for example<br />
+namespace <code>file</code> with name <code>./my-docs</code>, or namespace <code>s3://my-bucket</code> — so the lineage graph shows the actual data origin<br />
+rather than an opaque internal identifier.</p>
+</blockquote>
+<hr />
+<h2 id="9-custom-facets-reference">9. Custom facets reference</h2>
+<p>Docpipe attaches the following custom facets to events in addition to the standard OpenLineage facets.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Facet</th>
+<th>Attaches to</th>
+<th>Fields</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>docpipeFlowId</code></td>
+<td>Job (flow)</td>
+<td><code>flowId</code></td>
+<td>The flow's asset ID, or a SHA-256 hash of the credentials-stripped flow definition if no asset ID is set. Only attached when a flow definition is available (START and COMPLETE events).</td>
+</tr>
+<tr>
+<td><code>docpipeOperators</code></td>
+<td>Job (flow)</td>
+<td><code>operators</code> (list), <code>count</code></td>
+<td>The list of operator <code>short_name</code> values present in the flow. Added on Flow START only, and only when the operator list is non-empty.</td>
+</tr>
+<tr>
+<td><code>docpipeStats</code> (flow)</td>
+<td>Run — Flow COMPLETE</td>
+<td><code>totalDocs</code>, <code>completedDocs</code>, <code>failedDocs</code>, <code>skippedDocs</code></td>
+<td>Aggregated document counts for the entire pipeline run. Only present when at least one document was processed.</td>
+</tr>
+<tr>
+<td><code>docpipeStats</code> (node)</td>
+<td>Run — Node COMPLETE</td>
+<td>operator-specific scalars</td>
+<td>All scalar values from the operator's output metadata, converted from <code>snake_case</code> to <code>camelCase</code> (e.g. <code>totalChunks</code>, <code>docsBeforeFilter</code>). The four flow-level fields are not included. Only present when the metadata dict contains at least one scalar value.</td>
+</tr>
+<tr>
+<td><code>docpipeSkip</code></td>
+<td>Run (OTHER)</td>
+<td><code>reason</code></td>
+<td>The reason a node was skipped. Present only on Node SKIP (OTHER) events.</td>
+</tr>
+</tbody>
+</table></div>
+<hr />
+<h2 id="10-adding-a-custom-lineage-client">10. Adding a custom lineage client</h2>
+<p>You can send lineage events to any backend by implementing a custom publisher. The integration is designed around two port interfaces — you only need to implement the one that matches your use case.</p>
+<h3 id="101-understanding-the-two-ports">10.1 Understanding the two ports</h3>
+<p><strong><code>LineagePublisherPort</code></strong> controls what to send and where. It receives neutral domain models (<code>LineageRun</code>, <code>LineageJob</code>, <code>LineageDataset</code>) that contain only plain Python types — no PyArrow tables, no docpipe internals. This is the correct extension point for almost all custom backends.</p>
+<p><strong><code>ExecutionLifecycleObserverPort</code></strong> controls when hooks fire. The existing <code>OpenLineageExecutionObserver</code> already implements this and delegates to <code>LineageService</code>. Only override this port if you need to change event timing or payload shaping logic — not just the transport.</p>
+<h3 id="102-implementing-lineagepublisherport">10.2 Implementing LineagePublisherPort</h3>
+<p>Create a class that extends <a href="../../../src/docpipe/core/lineage/domain/ports/lineage_publisher.py"><code>LineagePublisherPort</code></a> and implement the single <code>publish()</code> method:</p>
+<pre><code class="language-python">from docpipe.core.lineage.domain.models.dataset import LineageDataset
+from docpipe.core.lineage.domain.models.event_type import LineageEventType
+from docpipe.core.lineage.domain.models.job import LineageJob
+from docpipe.core.lineage.domain.models.run import LineageRun
+from docpipe.core.lineage.domain.ports.lineage_publisher import LineagePublisherPort
+from docpipe.utils.infrastructure.logging import get_logger
+
+logger = get_logger()
+
+
+class MyCustomPublisher(LineagePublisherPort):
+    &quot;&quot;&quot;Sends lineage events to a custom REST endpoint.&quot;&quot;&quot;
+
+    def __init__(self, *, endpoint_url: str) -&gt; None:
+        self._url = endpoint_url
+
+    def publish(
+        self,
+        *,
+        event_type: LineageEventType,
+        run: LineageRun,
+        job: LineageJob,
+        inputs: list[LineageDataset] | None = None,
+        outputs: list[LineageDataset] | None = None,
+    ) -&gt; None:
+        import requests
+
+        payload = {
+            &quot;eventType&quot;: str(event_type),
+            &quot;runId&quot;: run.run_id,
+            &quot;jobName&quot;: job.name,
+            &quot;jobNamespace&quot;: job.namespace,
+            &quot;inputs&quot;: [{&quot;name&quot;: d.name, &quot;namespace&quot;: d.namespace} for d in (inputs or [])],
+            &quot;outputs&quot;: [{&quot;name&quot;: d.name, &quot;namespace&quot;: d.namespace} for d in (outputs or [])],
+        }
+        try:
+            requests.post(self._url, json=payload, timeout=5)
+        except Exception as exc:
+            logger.warning(&quot;Failed to emit lineage event to %s: %s&quot;, self._url, exc)
+</code></pre>
+<h3 id="103-domain-model-quick-reference">10.3 Domain model quick reference</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Model</th>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>LineageRun</code></td>
+<td><code>run_id</code></td>
+<td><code>str</code></td>
+<td>UUID for this run</td>
+</tr>
+<tr>
+<td></td>
+<td><code>facets</code></td>
+<td><code>dict</code></td>
+<td>Run-level facets</td>
+</tr>
+<tr>
+<td></td>
+<td><code>start_time</code></td>
+<td><code>str \| datetime \| None</code></td>
+<td>ISO-8601 start timestamp</td>
+</tr>
+<tr>
+<td></td>
+<td><code>end_time</code></td>
+<td><code>str \| datetime \| None</code></td>
+<td>ISO-8601 end timestamp</td>
+</tr>
+<tr>
+<td></td>
+<td><code>status</code></td>
+<td><code>str \| None</code></td>
+<td>Execution status string (e.g. <code>"Completed"</code>, <code>"Failed"</code>)</td>
+</tr>
+<tr>
+<td><code>LineageJob</code></td>
+<td><code>namespace</code></td>
+<td><code>str</code></td>
+<td>OpenLineage namespace</td>
+</tr>
+<tr>
+<td></td>
+<td><code>name</code></td>
+<td><code>str</code></td>
+<td>Job name, e.g. <code>my-flow</code> or <code>my-flow.chunker</code></td>
+</tr>
+<tr>
+<td></td>
+<td><code>facets</code></td>
+<td><code>dict</code></td>
+<td>Job-level facets</td>
+</tr>
+<tr>
+<td><code>LineageDataset</code></td>
+<td><code>namespace</code></td>
+<td><code>str</code></td>
+<td>OpenLineage namespace</td>
+</tr>
+<tr>
+<td></td>
+<td><code>name</code></td>
+<td><code>str</code></td>
+<td>Dataset path-style name</td>
+</tr>
+<tr>
+<td></td>
+<td><code>facets</code></td>
+<td><code>dict</code></td>
+<td>Schema and statistics facets</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="104-wiring-the-custom-publisher">10.4 Wiring the custom publisher</h3>
+<p><a href="../../../src/docpipe/core/lineage/application/lineage_factory.py"><code>lineage_factory.py</code></a> is the single wiring point where the publisher is created and injected into <code>LineageService</code>. Replace the <code>OpenLineagePublisherAdapter</code> instantiation with your own:</p>
+<pre><code class="language-python"># In src/docpipe/core/lineage/application/lineage_factory.py
+
+# Replace this:
+publisher = OpenLineagePublisherAdapter()
+
+# With this:
+from my_package.my_publisher import MyCustomPublisher
+
+publisher = MyCustomPublisher(endpoint_url=&quot;https://my-backend.example.com/lineage&quot;)
+</code></pre>
+<blockquote>
+<p>[!NOTE]<br />
+Modifying <code>lineage_factory.py</code> directly is the correct mechanism for internal use. If you need<br />
+plugin-style publisher registration without modifying source files, open a feature request on the<br />
+<a href="https://github.com/docling-project/docling-pipelines/issues">issue tracker</a>.</p>
+</blockquote>
+<h3 id="105-advanced-implementing-executionlifecycleobserverport">10.5 Advanced: implementing ExecutionLifecycleObserverPort</h3>
+<p>If you need to change <em>when</em> an event fires — not just where it goes — implement<br />
+<a href="../../../src/docpipe/core/lineage/domain/ports/execution_lifecycle_observer.py"><code>ExecutionLifecycleObserverPort</code></a> directly. The port defines nine lifecycle hooks:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Hook</th>
+<th>When called</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>on_flow_start</code></td>
+<td>Pipeline execution begins</td>
+</tr>
+<tr>
+<td><code>on_flow_running</code></td>
+<td>Ingest completes; active processing begins</td>
+</tr>
+<tr>
+<td><code>on_flow_complete</code></td>
+<td>Pipeline finishes successfully</td>
+</tr>
+<tr>
+<td><code>on_flow_fail</code></td>
+<td>Pipeline terminates with an error</td>
+</tr>
+<tr>
+<td><code>on_flow_abort</code></td>
+<td>Pipeline is cancelled</td>
+</tr>
+<tr>
+<td><code>on_node_start</code></td>
+<td>A DAG node begins execution</td>
+</tr>
+<tr>
+<td><code>on_node_complete</code></td>
+<td>A DAG node finishes successfully</td>
+</tr>
+<tr>
+<td><code>on_node_fail</code></td>
+<td>A DAG node throws an exception</td>
+</tr>
+<tr>
+<td><code>on_node_skip</code></td>
+<td>A DAG node is skipped</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p>[!TIP]<br />
+During development, pair a custom observer with<br />
+<a href="../../../src/docpipe/core/lineage/adapters/noop/publisher.py"><code>NoOpLineagePublisherAdapter</code></a><br />
+to silence actual emission while you iterate on the observer logic.</p>
+</blockquote>
+    </main>
+
+    <aside class="toc" aria-label="On this page">
+      <div class="toc-title">On this page</div>
+      <a href="#1-overview">1. Overview</a>
+      <a href="#2-architecture">2. Architecture</a>
+      <a href="#3-how-lineage-works-in-docling-pipelines">3. How lineage works in docling-pipelines</a>
+      <a href="#4-installation-and-enabling">4. Installation and enabling</a>
+      <a href="#5-configuration-reference">5. Configuration reference</a>
+      <a href="#6-emission-modes-flow-vs-operator">6. Emission modes — flow vs operator</a>
+      <a href="#7-viewing-lineage-events">7. Viewing lineage events</a>
+      <a href="#8-what-gets-emitted">8. What gets emitted</a>
+      <a href="#9-custom-facets-reference">9. Custom facets reference</a>
+      <a href="#10-adding-a-custom-lineage-client">10. Adding a custom lineage client</a>
+    </aside>
+
+  </div>
+
+  <footer>
+    <span>Docling Pipelines Documentation</span>
+    <span>&middot;</span>
+    <a href="../../index.html">Docs Home</a>
+    <span>&middot;</span>
+    <a href="https://github.com/IBM/docling-pipelines" target="_blank" rel="noopener">GitHub</a>
+    <span>&middot;</span>
+    <a href="https://github.com/IBM/docling-pipelines/blob/main/LICENSE" target="_blank" rel="noopener">Apache 2.0</a>
+  </footer>
+
+</div>
+<script>
+(function(){
+  'use strict';
+  var html=document.getElementById('html-root'),btn=document.getElementById('theme-btn'),KEY='dp-theme';
+  function apply(t){if(t==='light')html.classList.add('light');else html.classList.remove('light');try{localStorage.setItem(KEY,t);}catch(e){}}
+  var s=null;try{s=localStorage.getItem(KEY);}catch(e){}
+  if(s)apply(s);else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches)apply('light');
+  btn.addEventListener('click',function(){apply(html.classList.contains('light')?'dark':'light');});
+  // TOC scroll spy
+  var secs=document.querySelectorAll('h2[id]'),tl=document.querySelectorAll('.toc a');
+  if(secs.length&&tl.length){
+    var obs=new IntersectionObserver(function(e){e.forEach(function(x){if(x.isIntersecting){var id=x.target.id;tl.forEach(function(a){a.classList.toggle('active',a.getAttribute('href')==='#'+id);});}})},{rootMargin:'-60px 0px -70% 0px'});
+    secs.forEach(function(s){obs.observe(s);});
+  }
+  // Nav group toggles
+  document.querySelectorAll('.nav-group-toggle').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var g=btn.closest('.nav-group');
+      if(g)g.classList.toggle('open');
+    });
+  });
+  // Copy buttons
+  document.querySelectorAll('.main pre').forEach(function(pre){
+    var b=document.createElement('button');b.className='copy-btn';
+    b.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy';
+    pre.appendChild(b);
+    b.addEventListener('click',function(){
+      navigator.clipboard.writeText(pre.innerText||pre.textContent).then(function(){
+        b.classList.add('copied');b.textContent='Copied!';
+        setTimeout(function(){b.classList.remove('copied');b.innerHTML='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg> Copy';},2000);
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

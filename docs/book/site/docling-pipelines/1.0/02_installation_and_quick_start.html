@@ -881,15 +881,27 @@ html.light .hljs-meta                                     { color: #b45309; }
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Python 3.12 (exactly)</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Python 3.13+ is not yet supported. Use <code>pyenv</code> or a system package if needed.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Python 3.13+ is not yet supported. Use <code>pyenv</code> or a system package if needed
+(<code>brew install python@3.12</code>, <code>sudo apt install python3.12 python3.12-venv</code>, or
+<code>sudo dnf install python3.12</code>).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>uv</code> package manager</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Install: <code>curl -LsSf <a href="https://astral.sh/uv/install.sh" class="bare">https://astral.sh/uv/install.sh</a> | sh</code></p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Node.js 22.15.1 and npm</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The package install builds the bundled React frontend, so <code>uv sync</code> fails with <code>npm not found</code>
+if Node.js is missing. The repository pins the version in <code>frontend/.nvmrc</code>; with
+<a href="https://github.com/nvm-sh/nvm">nvm</a>, run <code>nvm install</code> and <code>nvm use</code> inside <code>frontend/</code>.</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Git</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">To clone the repository.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">About 5 GB of free disk space</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">For dependencies and the first model downloads.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Ollama (optional but recommended)</p></td>
@@ -897,8 +909,17 @@ html.light .hljs-meta                                     { color: #b45309; }
 Install from <a href="https://ollama.com" class="bare">https://ollama.com</a>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">OpenSearch or Milvus (optional)</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Required only if a <code>vectordb</code> operator is included in your flow.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Docker or Podman (optional)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Used to run OpenSearch locally or the Docker Compose stack.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OpenSearch, Milvus, or Weaviate (optional)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required only if a <code>vectordb</code> operator is included in your flow. Milvus Lite needs no container.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ffmpeg</code> (optional)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required only for audio formats other than WAV and MP3 (M4A, AAC, OGG, FLAC) and for all video
+formats (MP4, AVI, MOV, MKV, WebM) processed with Docling ASR.</p></td>
 </tr>
 </tbody>
 </table>
@@ -909,15 +930,34 @@ Install from <a href="https://ollama.com" class="bare">https://ollama.com</a>.</
 <h4 id="_from_the_repository_development"><a class="anchor" href="#_from_the_repository_development"></a>1.2.1. From the repository (development)</h4>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">git clone https://github.com/IBM/docling-pipelines.git
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">git clone https://github.com/docling-project/docling-pipelines.git
 cd docling-pipelines
 
-# Create a virtual environment and install all development dependencies
-uv pip install -e ".[dev]"
+# Create .venv and install all dependencies, including development extras
+uv sync --extra dev
 
-# Activate the environment
-source .venv/bin/activate</code></pre>
+# Activate the environment and make the sources importable
+source .venv/bin/activate
+export PYTHONPATH="$(pwd)/src:${PYTHONPATH}"
+
+# Copy the environment template; the defaults work for local development
+cp .env.example .env</code></pre>
 </div>
+</div>
+<div class="admonitionblock tip">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-tip" title="Tip"></i>
+</td>
+<td class="content">
+If you do not have <code>uv</code> yet, <code>scripts/setup_docling_pipelines_environment.sh</code> installs it and
+creates <code>.venv</code>. Pass <code>--skip-ollama --skip-opensearch</code> for a Python-only setup, or <code>--models
+nomic-embed-text</code> to also install Ollama and OpenSearch with OpenSearch Dashboards. Other flags
+are <code>--skip-python</code>, <code>--interactive</code>, and <code>--with-ldap</code>.
+</td>
+</tr>
+</table>
 </div>
 <div class="paragraph">
 <p>Verify the installation:</p>
@@ -928,26 +968,123 @@ source .venv/bin/activate</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>You should see all 21 built-in operators printed to stdout.</p>
+<p>You should see all 23 built-in operators printed to stdout.</p>
+</div>
+<div class="paragraph">
+<p>VLM-based text extraction, ASR transcription, and Docling template-based entity extraction need
+an additional dependency group, which also pulls in the separate video dependencies:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">uv sync --extra vlm_asr</code></pre>
+</div>
 </div>
 </div>
 <div class="sect3">
 <h4 id="_slim_variant_production_lightweight"><a class="anchor" href="#_slim_variant_production_lightweight"></a>1.2.2. Slim variant (production / lightweight)</h4>
 <div class="paragraph">
-<p>The <code>docling-pipelines-slim</code> package excludes the Docling library and HuggingFace
-dependencies to reduce install size. Use it when you do not need <code>extract_operator</code> or
-hybrid chunking.</p>
+<p>The <code>docling-pipelines-slim</code> package excludes the Docling library and the heavy local-model
+dependencies to reduce install size. Use it when you do not need the built-in
+<code>extract_operator</code>; you can add extraction support later with an extra.</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">pip install docling-pipelines-slim
 
-# Optionally re-add extraction support:
-pip install "docling-pipelines-slim[extract]"</code></pre>
+# Re-add extraction support (extract_operator, hybrid and docling-split chunking)
+pip install "docling-pipelines-slim[extract]"
+
+# Local PII detection with Presidio (also needs a spaCy model wheel, see below)
+pip install "docling-pipelines-slim[presidio]"
+
+# Local Hugging Face provider (HAP detection and local embeddings)
+pip install "docling-pipelines-slim[huggingface]"</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>All imports and usage are identical to the full package.</p>
+<p>All imports and usage are identical to the full package. The <code>presidio</code> and <code>huggingface</code> extras
+also exist on the full distribution, so one install command works for both; on the full
+distribution <code>huggingface</code> installs nothing extra.</p>
+</div>
+<div class="paragraph">
+<p>Presidio needs a spaCy model wheel that matches your installed spaCy minor version, taken from
+spaCy&#8217;s model releases on GitHub (or your internal mirror), for example <code>en_core_web_sm-3.8.0</code>
+for spaCy 3.8. Installing the extra can downgrade <code>numpy</code> and <code>preshed</code> in an existing
+environment because <code>presidio-analyzer</code> pins them.</p>
+</div>
+<div class="paragraph">
+<p>The <code>huggingface</code> extra installs <code>torch</code>, <code>transformers</code>, and <code>sentence-transformers</code>. On Linux
+the PyPI <code>torch</code> build is the CUDA build and pulls several GB of NVIDIA libraries. Without a GPU,
+install the CPU-only build first:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">pip install "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu
+pip install "docling-pipelines-slim[huggingface]"</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The <code>torch</code> pin is exact but accepts any <code>2.15.0</code> build, CPU-only or CUDA. A different version
+needs your installer&#8217;s override feature, for example uv&#8217;s <code>override-dependencies</code>.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 20%;">
+<col style="width: 40%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Capability</th>
+<th class="tableblock halign-left valign-top">In slim by default</th>
+<th class="tableblock halign-left valign-top">Optional group</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ingest_source</code>, <code>lang_detect</code>, <code>redaction</code>, <code>vectordb</code>, <code>acl_operator</code>, other quality operators</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>chunker</code> fixed-size and sentence modes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>extract_operator</code>, <code>chunker</code> hybrid and docling-split modes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>extract</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>embeddings</code> with <code>litellm</code>, <code>watsonx</code>, or <code>ollama</code> providers</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>embeddings</code> with the local <code>huggingface</code> provider</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>huggingface</code> (also included in <code>extract</code>)</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>pii_and_hap</code> with <code>litellm</code> or <code>watsonx</code> providers</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>pii_and_hap</code> with the <code>presidio</code> PII provider</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>presidio</code> plus a spaCy model wheel</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>pii_and_hap</code> with the <code>huggingface</code> HAP provider</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>huggingface</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Full reference: <code>docs/guides/SLIM_VARIANT.md</code>.</p>
 </div>
 </div>
 </div>
@@ -955,52 +1092,100 @@ pip install "docling-pipelines-slim[extract]"</code></pre>
 <h3 id="_setting_up_ollama_local_llm"><a class="anchor" href="#_setting_up_ollama_local_llm"></a>1.3. Setting Up Ollama (Local LLM)</h3>
 <div class="paragraph">
 <p>Ollama provides a local OpenAI-compatible inference server for models such as
-<code>nomic-embed-text</code>, <code>llama3.2</code>, and <code>granite</code>. It is used by several operators
+<code>nomic-embed-text</code>, <code>llama3.2</code>, and <code>granite4</code>. It is used by several operators
 for embeddings, entity extraction, PII detection, and classification.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># macOS / Linux — install Ollama
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># macOS
+brew install ollama
+
+# Linux
 curl -fsSL https://ollama.com/install.sh | sh
 
 # Start the server (runs on http://localhost:11434)
 ollama serve
 
 # Pull the embedding model used in the quick-start example
-ollama pull nomic-embed-text</code></pre>
+ollama pull nomic-embed-text
+
+# Optional: a general LLM for classification and entity extraction
+ollama pull llama3.2</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Verify Ollama is running:</p>
+<p>Verify Ollama is running and the model is downloaded:</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">curl http://localhost:11434/api/version</code></pre>
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">curl http://localhost:11434/api/tags
+ollama list</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>The server URL is read from the <code>OLLAMA_HOST</code> environment variable and defaults to
+<code><a href="http://localhost:11434" class="bare">http://localhost:11434</a></code>. Flows reach Ollama through its OpenAI-compatible endpoint
+(<code><a href="http://localhost:11434/v1" class="bare">http://localhost:11434/v1</a></code>) with an <code>openai/</code> model prefix; see <a href="08_llm_integration.html#_llm_integration" class="xref page">LLM Integration</a> for
+provider configuration.</p>
 </div>
 </div>
 <div class="sect2">
 <h3 id="_setting_up_opensearch_local_vector_database"><a class="anchor" href="#_setting_up_opensearch_local_vector_database"></a>1.4. Setting Up OpenSearch (Local Vector Database)</h3>
 <div class="paragraph">
-<p>OpenSearch is the recommended vector database for local development. The fastest way
-to run it is with Docker or Podman.</p>
+<p>OpenSearch is the recommended vector database for local development. The repository ships a
+Compose file that starts OpenSearch and OpenSearch Dashboards. Choose a password that satisfies
+OpenSearch&#8217;s strength rules and export it first; the Compose file reads it from the environment.</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docker run -d --name opensearch \
-  -p 9200:9200 -p 9600:9600 \
-  -e "discovery.type=single-node" \
-  -e "OPENSEARCH_INITIAL_ADMIN_PASSWORD=Admin@12345" \
-  opensearchproject/opensearch:2.13.0</code></pre>
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">export OPENSEARCH_PASSWORD='&lt;choose-a-strong-password&gt;'
+
+# Docker
+docker compose -f docker/docker-compose.opensearch.yml up -d
+
+# or Podman
+podman-compose -f docker/docker-compose.opensearch.yml up -d</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Verify OpenSearch is running:</p>
+<p>This starts OpenSearch on <code><a href="http://localhost:9200" class="bare">http://localhost:9200</a></code> and Dashboards on <code><a href="http://localhost:5601" class="bare">http://localhost:5601</a></code>
+(user <code>admin</code>, the password you exported). Startup takes 30 to 60 seconds. Verify it:</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">curl -k -u admin:Admin@12345 https://localhost:9200/_cluster/health</code></pre>
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">curl -u admin:"$OPENSEARCH_PASSWORD" "http://localhost:9200/_cluster/health?pretty"
+# Expected: "status" is "green" or "yellow"</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>Flows read the credentials from the environment, so also export the username in every shell that
+runs a flow:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">export OPENSEARCH_USERNAME=admin</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Stop the containers with <code>down</code>, or add <code>-v</code> to also delete the indexed data:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docker compose -f docker/docker-compose.opensearch.yml down</code></pre>
+</div>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+This setup is for local development only. It runs without TLS. For production, enable
+TLS and proper authentication; see <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>.
+</td>
+</tr>
+</table>
 </div>
 <div class="admonitionblock tip">
 <table>
@@ -1009,20 +1194,143 @@ to run it is with Docker or Podman.</p>
 <i class="fa icon-tip" title="Tip"></i>
 </td>
 <td class="content">
-For Milvus setup, see <a href="#_vector_storage_and_retrieval">[_vector_storage_and_retrieval]</a>.
+For Milvus (including the container-free Milvus Lite) and Weaviate setup, see
+<a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a>. OpenSearch-specific tuning such as engine, algorithm, and
+space type is documented there as well.
 </td>
 </tr>
 </table>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_your_first_pipeline"><a class="anchor" href="#_your_first_pipeline"></a>1.5. Your First Pipeline</h3>
+<h3 id="_docker_compose_quick_option"><a class="anchor" href="#_docker_compose_quick_option"></a>1.5. Docker Compose Quick Option</h3>
 <div class="paragraph">
-<p>The following end-to-end example ingests documents from a local directory, extracts
-text with Docling, generates embeddings with Ollama, and indexes them into OpenSearch.</p>
+<p>If you prefer not to install Python, Ollama, and OpenSearch separately, the Compose stack under
+<code>docker/</code> runs the API, the web UI backend, Ollama, and OpenSearch together. It needs Docker
+Engine 24.0+, Docker Compose 2.24+, and at least 6 GB of RAM for containers. Run all commands
+from the repository root.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">export OPENSEARCH_PASSWORD='&lt;choose-a-strong-password&gt;'
+export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+
+docker compose -f docker/docker-compose.yml build
+docker compose -f docker/docker-compose.yml up -d --no-build
+
+curl --fail http://localhost:8080/health
+docker compose -f docker/docker-compose.yml exec ollama ollama pull nomic-embed-text</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Open <code><a href="http://localhost:8080/ui/home" class="bare">http://localhost:8080/ui/home</a></code>, click <strong>Start</strong> on <strong>Get started with sample data</strong>, and then
+<strong>Run flow</strong> in the canvas. API documentation is at <code><a href="http://localhost:8080/api/v1/docs" class="bare">http://localhost:8080/api/v1/docs</a></code>. Stop the
+stack with <code>docker compose -f docker/docker-compose.yml down</code>; named data volumes are kept unless
+you add <code>-v</code>.</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+Authentication is on by default, so sign-in needs LDAP, an OIDC provider, or the bootstrap
+administrator. On a local, trusted machine only, set <code>DOCPIPE_AUTH_ENABLED=false</code> instead. For GPU
+or slim image builds and a hardened production start, see <a href="11_production_deployment_and_observability.html#_docker_compose_deployment" class="xref page">Docker Compose Deployment</a>; for
+authentication, see <a href="11_production_deployment_and_observability.html#_authentication_and_authorization" class="xref page">Authentication and Authorization</a>.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Full reference: <code>docs/deployment/DOCKER_COMPOSE.md</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_your_first_pipeline"><a class="anchor" href="#_your_first_pipeline"></a>1.6. Your First Pipeline</h3>
+<div class="paragraph">
+<p>The two examples below use the sample documents shipped in <code>sample_documents/</code> (<code>hello.txt</code> and
+<code>1kb_file.txt</code>). Run all commands from the repository root with the virtual environment active.
+You can drop your own PDF, DOCX, or TXT files into that directory.</p>
 </div>
 <div class="sect3">
-<h4 id="_step_1_create_the_flow_file"><a class="anchor" href="#_step_1_create_the_flow_file"></a>1.5.1. Step 1 — Create the flow file</h4>
+<h4 id="_option_a_container_free_run_with_milvus_lite"><a class="anchor" href="#_option_a_container_free_run_with_milvus_lite"></a>1.6.1. Option A — Container-free run with Milvus Lite</h4>
+<div class="paragraph">
+<p>The sample flow <code>sample_flows/quickstart/milvus_lite_integration.json</code> ingests the sample files,
+extracts text with Docling, chunks it, embeds it locally with
+<code>sentence-transformers/all-MiniLM-L6-v2</code>, and stores the vectors in a Milvus Lite <code>.db</code> file. It
+needs no Ollama and no containers.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docling-pipelines --flow-file sample_flows/quickstart/milvus_lite_integration.json</code></pre>
+</div>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+The first run downloads and caches the embedding model (about 80 MB). The flow sets
+<code>"enable_micro_batching": false</code> in <code>global_config</code> because Milvus Lite holds a single-process
+file lock on the <code>.db</code> file. See <a href="03_authoring_flows.html#_global_configuration" class="xref page">Global Configuration</a> for the setting.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>A successful run ends with a summary similar to:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre>================================================================================
+ FLOW EXECUTION SUMMARY
+================================================================================
+ Status: Completed
+ Total Duration: 11.00s
+ Documents: 2 completed, 0 failed, 0 skipped (of 2 total)
+
+ Operator Summary:
+ Operator                       Status               Duration     Docs
+ ------------------------------------------------------------------------------
+ ingest_documents               Completed            &lt; 1s         2/2
+ extract_content                Completed            &lt; 1s         2/2
+ chunk_documents                Completed            2.00s        2/2
+ generate_embeddings            Completed            &lt; 1s         2/2
+ store_in_milvus_lite           Completed            1.00s        2/2
+================================================================================</pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Confirm that the vectors were persisted:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">python -c '
+from pymilvus import MilvusClient
+
+client = MilvusClient("./data/milvus/local_documents.db")
+print("Collections:", client.list_collections())
+print("Stats:", client.get_collection_stats("local_documents"))
+client.close()
+'
+# Collections: ['local_documents']
+# Stats: {'row_count': 2}</code></pre>
+</div>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_option_b_ollama_and_opensearch"><a class="anchor" href="#_option_b_ollama_and_opensearch"></a>1.6.2. Option B — Ollama and OpenSearch</h4>
+<div class="paragraph">
+<p>This variant uses the services set up above: documents are embedded with <code>nomic-embed-text</code> on
+Ollama and indexed into OpenSearch. It is the same pipeline as
+<code>sample_flows/quickstart/complete_pipeline_ollama.json</code>, which you can run directly.</p>
+</div>
+<div class="sect4">
+<h5 id="_step_1_create_the_flow_file"><a class="anchor" href="#_step_1_create_the_flow_file"></a>Step 1 — Create the flow file</h5>
 <div class="paragraph">
 <p>Save the following as <code>quickstart_flow.json</code>:</p>
 </div>
@@ -1033,8 +1341,7 @@ text with Docling, generates embeddings with Ollama, and indexes them into OpenS
   "global_config": {
     "doc_column": "content",
     "storage": "in-memory",
-    "execute_type": "local",
-    "enable_micro_batching": false
+    "execute_type": "local"
   },
   "flow": [
     {
@@ -1042,7 +1349,7 @@ text with Docling, generates embeddings with Ollama, and indexes them into OpenS
       "name": "ingest",
       "config": {
         "provider": "filesystem",
-        "connection_params": {
+        "provider_config": {
           "paths": ["./sample_documents"]
         },
         "include_filter": "pdf,docx,txt"
@@ -1054,7 +1361,8 @@ text with Docling, generates embeddings with Ollama, and indexes them into OpenS
       "depends_on": ["ingest"],
       "config": {
         "text_extraction": {
-          "provider": "docling_library"
+          "provider": "docling_library",
+          "doc_column": "content"
         },
         "entity_extraction": {
           "provider": "none"
@@ -1068,7 +1376,8 @@ text with Docling, generates embeddings with Ollama, and indexes them into OpenS
       "config": {
         "chunk_type": "hybrid",
         "chunk_size": 512,
-        "chunk_overlap": 50
+        "chunk_overlap": 50,
+        "retain_original_content": false
       }
     },
     {
@@ -1077,9 +1386,11 @@ text with Docling, generates embeddings with Ollama, and indexes them into OpenS
       "depends_on": ["chunk"],
       "config": {
         "provider": "litellm",
+        "embeddings_column": "embeddings",
         "provider_config": {
           "model_id": "openai/nomic-embed-text",
-          "api_base": "http://localhost:11434"
+          "api_base": "http://localhost:11434/v1",
+          "api_key": "&lt;ollama-api-key&gt;"
         }
       }
     },
@@ -1089,56 +1400,42 @@ text with Docling, generates embeddings with Ollama, and indexes them into OpenS
       "depends_on": ["embed"],
       "config": {
         "provider": "opensearch",
+        "doc_id_column": "doc_id_hash",
+        "embeddings_column": "embeddings",
         "vector_dimension": 768,
         "provider_config": {
           "index_name": "quickstart_docs",
           "host": "localhost",
           "port": 9200,
+          "username": "${OPENSEARCH_USERNAME}",
+          "password": "${OPENSEARCH_PASSWORD}",
           "use_ssl": false,
           "verify_certs": false
-        }
+        },
+        "feature_mappings": [
+          { "feature_name": "doc_id_hash", "mapped_column_name": "pk" },
+          { "feature_name": "content", "mapped_column_name": "text" },
+          { "feature_name": "name", "mapped_column_name": "doc_name" },
+          { "feature_name": "path", "mapped_column_name": "file_path" },
+          { "feature_name": "embeddings", "mapped_column_name": "vector_embeddings" },
+          { "feature_name": "chunk_id", "mapped_column_name": "chunk_id" },
+          { "feature_name": "chunk_index", "mapped_column_name": "chunk_index" }
+        ]
       }
     }
   ]
 }</code></pre>
 </div>
 </div>
-</div>
-<div class="sect3">
-<h4 id="_step_2_prepare_sample_documents"><a class="anchor" href="#_step_2_prepare_sample_documents"></a>1.5.2. Step 2 — Prepare sample documents</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">mkdir -p sample_documents
-# Copy any PDF, DOCX, or TXT files you want to process
-cp /path/to/your/docs/*.pdf sample_documents/</code></pre>
-</div>
-</div>
-</div>
-<div class="sect3">
-<h4 id="_step_3_run_the_pipeline"><a class="anchor" href="#_step_3_run_the_pipeline"></a>1.5.3. Step 3 — Run the pipeline</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">source .venv/bin/activate
-docling-pipelines --flow-file quickstart_flow.json</code></pre>
-</div>
-</div>
 <div class="paragraph">
-<p>A successful run produces output similar to:</p>
-</div>
-<div class="listingblock">
-<div class="content">
-<pre>INFO  FlowExecutor       Starting flow: quickstart
-INFO  IngestSourceOperator  Ingested 5 documents
-INFO  ExtractOperator    Extracted text from 5 documents
-INFO  ChunkerOperator    Created 47 chunks
-INFO  EmbeddingsOperator Generated 47 embeddings
-INFO  VectorDBOperator   Indexed 47 documents into OpenSearch index 'quickstart_docs'
-INFO  FlowExecutor       Flow completed successfully</pre>
+<p>The <code>${OPENSEARCH_USERNAME}</code> and <code>${OPENSEARCH_PASSWORD}</code> placeholders are resolved from the
+environment, so credentials never appear in the flow file. Each node&#8217;s fields and
+<code>depends_on</code> wiring are explained in <a href="03_authoring_flows.html#_authoring_flows" class="xref page">Authoring Flows</a>; <code>feature_mappings</code> and the <code>vectordb</code>
+parameters are covered in <a href="07_vector_storage_and_retrieval.html#_vector_storage_and_retrieval" class="xref page">Vector Storage and Retrieval</a>.</p>
 </div>
 </div>
-</div>
-<div class="sect3">
-<h4 id="_step_4_validate_without_running"><a class="anchor" href="#_step_4_validate_without_running"></a>1.5.4. Step 4 — Validate without running</h4>
+<div class="sect4">
+<h5 id="_step_2_validate_without_running"><a class="anchor" href="#_step_2_validate_without_running"></a>Step 2 — Validate without running</h5>
 <div class="paragraph">
 <p>To check a flow for errors before executing:</p>
 </div>
@@ -1148,9 +1445,40 @@ INFO  FlowExecutor       Flow completed successfully</pre>
 </div>
 </div>
 </div>
+<div class="sect4">
+<h5 id="_step_3_run_the_pipeline"><a class="anchor" href="#_step_3_run_the_pipeline"></a>Step 3 — Run the pipeline</h5>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docling-pipelines --flow-file quickstart_flow.json</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The console shows each operator&#8217;s progress and ends with the same <code>FLOW EXECUTION SUMMARY</code> table
+as in Option A, with one row per operator in the flow.</p>
+</div>
+</div>
+<div class="sect4">
+<h5 id="_step_4_check_the_index"><a class="anchor" href="#_step_4_check_the_index"></a>Step 4 — Check the index</h5>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">curl -u admin:"$OPENSEARCH_PASSWORD" \
+  "http://localhost:9200/quickstart_docs/_search?pretty" \
+  -H 'Content-Type: application/json' \
+  -d '{"query": {"match_all": {}}, "size": 1}'</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>You can also browse the index in OpenSearch Dashboards at <code><a href="http://localhost:5601" class="bare">http://localhost:5601</a></code> under
+<strong>Dev Tools</strong>.</p>
+</div>
+</div>
+</div>
 </div>
 <div class="sect2">
-<h3 id="_environment_variables_reference"><a class="anchor" href="#_environment_variables_reference"></a>1.6. Environment Variables Reference</h3>
+<h3 id="_environment_variables_reference"><a class="anchor" href="#_environment_variables_reference"></a>1.7. Environment Variables Reference</h3>
+<div class="paragraph">
+<p>Configuration is read from the process environment, and <code>.env</code> is loaded automatically.</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 33.3333%;">
@@ -1176,35 +1504,37 @@ INFO  FlowExecutor       Flow completed successfully</pre>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Ollama server base URL</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_STORAGE_BACKEND</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>duckdb</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Job stats backend: <code>duckdb</code>, <code>postgres</code>, <code>filesystem</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OPENSEARCH_HOST</code> / <code>OPENSEARCH_PORT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>localhost</code> / <code>9200</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OpenSearch endpoint</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_FRAMEWORK_TYPE</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>local</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Execution framework: <code>local</code>, <code>prefect</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OPENSEARCH_USE_SSL</code> / <code>OPENSEARCH_VERIFY_CERTS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code> / <code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">TLS connection and certificate verification</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OPENSEARCH_USERNAME</code> / <code>OPENSEARCH_PASSWORD</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Basic-authentication credentials; referenced from flows as shown above</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_CONFIG_PATH</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Path to <code>docling-pipelines-config.yaml</code> for centralised configuration</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_ENABLE_CUSTOM_OPERATORS</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Whether external operator packages are loaded</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_CUSTOM_OPERATORS</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Comma-separated module paths for additional operator packages</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>The complete list of <code>OPENSEARCH_*</code> variables (engine, algorithm, space type, vector dimension,
+index name, batch size, AWS authentication) is in
+<code>docs/integrations/opensearch/ENVIRONMENT_SETUP.md</code>. Job-stats storage and execution-framework
+variables are covered in <a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a>, and the variables that load
+external operator packages in <a href="10_extending_docling_pipelines.html#_extending_docling_pipelines" class="xref page">Extending Docling-pipelines</a>.</p>
+</div>
 </div>
 <div class="sect2">
-<h3 id="_common_cli_commands"><a class="anchor" href="#_common_cli_commands"></a>1.7. Common CLI Commands</h3>
+<h3 id="_common_cli_commands"><a class="anchor" href="#_common_cli_commands"></a>1.8. Common CLI Commands</h3>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Run a flow
@@ -1219,26 +1549,32 @@ docling-pipelines --list-operators
 # List operators with full parameter details
 docling-pipelines --list-operators --verbose
 
+# List the global_config parameters
+docling-pipelines --list-global-config
+
 # Enable debug logging
 DS_LOG_LEVEL=DEBUG docling-pipelines --flow-file my_flow.json</code></pre>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_next_steps"><a class="anchor" href="#_next_steps"></a>1.8. Next Steps</h3>
+<h3 id="_next_steps"><a class="anchor" href="#_next_steps"></a>1.9. Next Steps</h3>
 <div class="ulist">
 <ul>
 <li>
-<p><a href="#_authoring_flows">[_authoring_flows]</a> — learn the complete flow JSON format and <code>global_config</code> options.</p>
+<p><a href="03_authoring_flows.html#_authoring_flows" class="xref page">Authoring Flows</a> — learn the complete flow JSON format and <code>global_config</code> options.</p>
 </li>
 <li>
-<p><a href="#_ingesting_data">[_ingesting_data]</a> — configure cloud connectors and document libraries.</p>
+<p><a href="04_ingesting_data.html#_ingesting_data" class="xref page">Ingesting Data</a> — configure cloud connectors and document libraries.</p>
 </li>
 <li>
-<p><a href="#_extracting_and_processing_documents">[_extracting_and_processing_documents]</a> — tune Docling extraction and set up ASR.</p>
+<p><a href="05_extracting_and_processing_documents.html#_extracting_and_processing_documents" class="xref page">Extracting and Processing Documents</a> — tune Docling extraction and set up ASR.</p>
 </li>
 <li>
-<p><a href="#_python_api_and_programmatic_usage">[_python_api_and_programmatic_usage]</a> — embed pipelines in your Python code or Jupyter notebooks.</p>
+<p><a href="09_python_api_and_programmatic_usage.html#_python_api_and_programmatic_usage" class="xref page">Python API and Programmatic Usage</a> — embed pipelines in your Python code or Jupyter notebooks.</p>
+</li>
+<li>
+<p><a href="11_production_deployment_and_observability.html#_production_deployment_and_observability" class="xref page">Production Deployment and Observability</a> — Docker Compose, OpenShift, authentication, and monitoring.</p>
 </li>
 </ul>
 </div>

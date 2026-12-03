@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter active" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -338,6 +348,109 @@ It is served by the FastAPI backend and is accessible at <code>/ui</code> on whi
 </tr>
 </tbody>
 </table></div>
+<hr />
+<h2 id="signing-in-and-roles">Signing in and roles</h2>
+<p>When authentication is enabled on the backend, the UI asks you to sign in before it shows any page. Administrators configure the login methods, the roles and the group mapping; see the <a href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a>.</p>
+<p>When authentication is disabled on the backend, the UI skips the login page, treats you as an administrator and does not show the profile icon in the header.</p>
+<h3 id="signing-in">Signing in</h3>
+<p>Open the UI at <code>/ui</code>. If you have no session, the UI redirects you to the <strong>Log in</strong> page at <code>/ui/login</code>. The page shows the methods that the backend offers:</p>
+<ul>
+<li><strong>Credential form</strong>: enter your username and password and click <strong>Log in</strong>. Both fields are required, and an empty field shows an error when you leave it. After a failed attempt the password is cleared and the cursor returns to the username field. The form is shown only when the backend accepts username and password login.</li>
+<li><strong>Provider buttons</strong>: one <strong>Log in with <code>&lt;provider&gt;</code></strong> button for each configured OIDC identity provider. The button leaves the UI, signs you in at the provider and returns you to the UI. When the page offers both methods, they are separated by <strong>or</strong>.</li>
+<li>If the backend has no login method configured, the page shows <strong>No login method is currently configured.</strong> Contact your administrator.</li>
+<li>If you fail too many times in a row, the page shows <strong>Too many failed attempts. Please retry later.</strong> Wait and try again.</li>
+</ul>
+<p>The session lives in an HttpOnly cookie that the browser sends automatically. The UI never stores your password or a token in the page, in browser storage or in the address bar.</p>
+<h4>Returning to the page you wanted</h4>
+<p>If you open a deep link while signed out, for example <code>/ui/projects/123</code>, the UI sends you to <code>/ui/login?return_to=%2Fprojects%2F123</code>. After a successful sign-in, with either method, you land on that page. Without a <code>return_to</code> value you land on <strong>Projects</strong>. The UI and the backend accept only paths inside the application as a return target; anything else is ignored.</p>
+<h3 id="signing-out">Signing out</h3>
+<p>When authentication is enabled, the header shows a profile icon at the right end of the bar, after the theme toggle. Select it to open a panel with your name (or username if no full name is set), your email and your roles. Choose <strong>Sign out</strong> in that panel. The session ends and the <strong>Log in</strong> page opens. Press Escape or click outside the panel to close it.</p>
+<h3 id="when-your-session-expires">When your session expires</h3>
+<p>If the backend rejects a request because your session ended (an HTTP 401 response), the UI clears your signed-in state and redirects you to <code>/ui/login?return_to=&lt;current page&gt;</code>. Sign in again to return to the page you were on. Unsaved changes on that page are lost, so save the flow before a long break.</p>
+<h3 id="roles">Roles</h3>
+<p>Your administrator assigns you one of three roles. The highest role you hold applies.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Role</th>
+<th>What you can do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Viewer</strong></td>
+<td>Read only. Browse projects, flows, run history, run metrics, logs and the canvas. You cannot create, edit, delete or run anything.</td>
+</tr>
+<tr>
+<td><strong>Editor</strong></td>
+<td>Everything a viewer can do, plus create projects and flows, edit and delete your own projects, flows and runs, and run any flow.</td>
+</tr>
+<tr>
+<td><strong>Admin</strong></td>
+<td>Everything. Admins can modify any project, flow or run regardless of who created it.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Editors work on their own assets. A project, flow or run records who created it. An editor can edit or delete an asset only if they created it. An asset without a recorded owner, such as one created before authentication was enabled or through the CLI, can be changed by any editor. Running a saved flow needs only the editor role, not ownership, so an editor can run a flow that someone else created.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Viewer</th>
+<th>Editor (own asset or no owner)</th>
+<th>Editor (asset of another user)</th>
+<th>Admin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Browse pages, run history, metrics and logs</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Create a project or a flow</td>
+<td>No</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Edit or delete a project or a flow</td>
+<td>No</td>
+<td>Yes</td>
+<td>No</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Save changes on the canvas, edit flow details</td>
+<td>No</td>
+<td>Yes</td>
+<td>No</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Run a flow, <strong>Run Again</strong></td>
+<td>No</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td>Stop a run, cancel a run, delete a run</td>
+<td>No</td>
+<td>Yes</td>
+<td>No</td>
+<td>Yes</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="disabled-buttons-and-tooltips">Disabled buttons and tooltips</h3>
+<p>The UI disables an action you are not allowed to perform instead of hiding it. Hover over or focus the disabled button to see a tooltip that explains why: either your role is too low (you need the editor role) or the asset belongs to another user (only the owner or an administrator can change it). The Home page create-project and sample project actions, the create, edit and delete actions on <strong>Projects</strong>, <strong>Project detail</strong> and <strong>Flow detail</strong>, the cancel and delete actions on job runs, the edit-details button in <strong>About flow</strong>, the editing controls and <strong>Save</strong> on the canvas, and <strong>Stop</strong> and <strong>Run Again</strong> on a run all follow this pattern. Reading stays available everywhere: you can still open any flow, inspect nodes, view run history, metrics and logs.</p>
+<p>If you ask the backend to do something your role does not allow, for example because your role changed during the session, the backend answers with HTTP 403 and the UI shows a <strong>Permission Denied</strong> notification with the text <strong>You do not have permission to perform this action</strong>. The UI gating is a convenience; the backend enforces every permission.</p>
+<p>If a button you expect to use is disabled and you believe that is wrong, ask an administrator to check your role mapping.</p>
 <hr />
 <h2 id="pages">Pages</h2>
 <h3 id="home">Home</h3>
@@ -496,12 +609,15 @@ oc get env deployment/docpipe-backend | grep BFF_URL
 <p><strong>A run stays in PENDING forever</strong></p>
 <p>The backend started the job but an operator cannot reach an external service. Check the FastAPI logs for connection errors to Ollama, OpenSearch, or other configured services.</p>
 <p><strong>Page loads but all API calls return 401 Unauthorized</strong></p>
-<p>Authentication is not yet enforced in the UI. If you are seeing 401 responses, the backend JWT configuration may be misconfigured. Check <code>JWT_SECRET_KEY</code> in your <code>.env</code> file.</p>
+<p>Your session is missing or expired. The UI normally redirects you to the sign-in page (see <a href="#when-your-session-expires">When your session expires</a>). If you are stuck in a redirect loop between <code>/ui/login</code> and a page, the browser is not sending the session cookie (<code>docpipe_access_token</code> by default). Check that you open the UI on the same origin that served the sign-in, that cookies are not blocked, and that a custom ingress routes <code>/auth</code> to the REST API. See the <a href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a> for the session and cookie settings.</p>
+<p><strong>Sign-in with a provider fails or returns to the sign-in page</strong></p>
+<p>The provider must redirect to the callback address of your deployment, for example <code>http://localhost:3000/auth/oauth2/callback</code> for the Vite development server. See "Redirect URI per topology" in the <a href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html">Authentication and Authorization Guide</a>.</p>
     </main>
 
     <aside class="toc" aria-label="On this page">
       <div class="toc-title">On this page</div>
       <a href="#navigation">Navigation</a>
+      <a href="#signing-in-and-roles">Signing in and roles</a>
       <a href="#pages">Pages</a>
       <a href="#concepts">Concepts</a>
       <a href="#typical-workflow">Typical workflow</a>

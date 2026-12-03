@@ -863,8 +863,9 @@ html.light .hljs-meta                                     { color: #b45309; }
 <h2 id="_production_deployment_and_observability"><a class="anchor" href="#_production_deployment_and_observability"></a>1. Production Deployment and Observability</h2>
 <div class="sectionbody">
 <div class="paragraph">
-<p>This chapter covers job statistics storage backends, distributed execution with Prefect,
-OpenTelemetry tracing, OpenShift deployment, and OAuth2/OIDC authentication.</p>
+<p>This chapter covers job statistics storage backends, distributed execution with Prefect, Docker
+Compose and OpenShift deployment, authentication and authorization, secrets and Vault, event
+streaming, OpenLineage, OpenTelemetry tracing, job reports, and logging.</p>
 </div>
 <div class="sect2">
 <h3 id="_job_stats_storage_backends"><a class="anchor" href="#_job_stats_storage_backends"></a>1.1. Job Stats Storage Backends</h3>
@@ -881,15 +882,15 @@ configurable backend. Choose the backend that matches your environment.</p>
 <thead>
 <tr>
 <th class="tableblock halign-left valign-top">Backend</th>
-<th class="tableblock halign-left valign-top">Env var value</th>
+<th class="tableblock halign-left valign-top"><code>type</code> value</th>
 <th class="tableblock halign-left valign-top">Best for</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">In-memory</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>memory</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Tests and development; no persistence.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>inmemory</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Tests and development; no persistence. This is the default when nothing is configured.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Filesystem (JSON)</p></td>
@@ -903,7 +904,7 @@ configurable backend. Choose the backend that matches your environment.</p>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">PostgreSQL</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>postgres</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>postgresql</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Production; multi-worker concurrent access; durable.</p></td>
 </tr>
 </tbody>
@@ -911,17 +912,56 @@ configurable backend. Choose the backend that matches your environment.</p>
 <div class="sect3">
 <h4 id="_selecting_a_backend"><a class="anchor" href="#_selecting_a_backend"></a>1.1.1. Selecting a Backend</h4>
 <div class="paragraph">
-<p>Set <code>DOCPIPE_STORAGE_BACKEND</code> before starting the process:</p>
+<p>The backend is selected in the central config file, <code>docling-pipelines-config.yaml</code> (or the path
+in <code>DOCPIPE_CONFIG_PATH</code>), under <code>job_management.storage</code>:</p>
 </div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># DuckDB (default)
-export DOCPIPE_STORAGE_BACKEND=duckdb
-export DOCPIPE_JOB_STATS_BASE_DIR=./data/job_stats
-
-# PostgreSQL
-export DOCPIPE_STORAGE_BACKEND=postgres
-export DOCPIPE_POSTGRES_HOST=db.example.com
+<pre class="highlightjs highlight"><code class="language-yaml hljs" data-lang="yaml">job_management:
+  framework:
+    type: default
+  storage:
+    type: filesystem          # inmemory | filesystem | duckdb | postgresql
+    config:
+      base_dir: ./data/job_stats_store_data</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Precedence is <code>job_management.storage</code>, then <code>global_storage</code>, then the built-in default
+(in-memory). The config file is read once per process and cached, so restart the process after
+editing it.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+<code>DOCPIPE_STORAGE_BACKEND</code> and <code>DOCPIPE_FRAMEWORK_TYPE</code> no longer select the backend on
+the submitter. They are still forwarded to Prefect workers, but the factory does not read them.
+Set <code>job_management.storage.type</code> instead, and make sure workers can read the same config file.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Backend-specific settings that are still read from the environment:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>DOCPIPE_JOB_STATS_BASE_DIR</code> for the filesystem store.</p>
+</li>
+<li>
+<p><code>DOCPIPE_POSTGRES_HOST</code>, <code>DOCPIPE_POSTGRES_PORT</code>, <code>DOCPIPE_POSTGRES_DB</code>,
+<code>DOCPIPE_POSTGRES_USER</code>, <code>DOCPIPE_POSTGRES_PASSWORD</code>, and <code>DOCPIPE_POSTGRES_SCHEMA</code>.</p>
+</li>
+</ul>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">export DOCPIPE_POSTGRES_HOST=db.example.com
 export DOCPIPE_POSTGRES_PORT=5432
 export DOCPIPE_POSTGRES_DB=docpipe
 export DOCPIPE_POSTGRES_USER=docpipe_user
@@ -934,14 +974,19 @@ export DOCPIPE_POSTGRES_PASSWORD=${DB_PASSWORD}</code></pre>
 <div class="ulist">
 <ul>
 <li>
-<p>Default backend for local development.</p>
+<p>Persistent, single-file storage with a SQL interface; no server required.</p>
 </li>
 <li>
-<p>All data in a single file at <code>DOCPIPE_JOB_STATS_BASE_DIR</code> (default:
-<code>data/duckdb/job_stats.duckdb</code>).</p>
+<p>Configure it with <code>type: duckdb</code> and <code>config.database_path</code>
+(for example <code>./data/duckdb/job_stats.duckdb</code>).</p>
 </li>
 <li>
-<p>Not recommended for distributed execution — use PostgreSQL instead.</p>
+<p>Without an explicit <code>database_path</code>, the file lives under <code>DOCPIPE_DATA_PATH/duckdb</code>
+(or <code>data/duckdb</code> in the project root when unset).</p>
+</li>
+<li>
+<p>Only one process can write to a DuckDB file at a time. Not recommended for distributed
+execution&#8201;&#8212;&#8201;use PostgreSQL instead.</p>
 </li>
 </ul>
 </div>
@@ -957,9 +1002,18 @@ export DOCPIPE_POSTGRES_PASSWORD=${DB_PASSWORD}</code></pre>
 <p>Workers do not need to share a filesystem.</p>
 </li>
 <li>
-<p>Connection parameters can also be set in <code>docling-pipelines-config.yaml</code>.</p>
+<p>Connection parameters come from <code>DOCPIPE_POSTGRES_*</code> or from the <code>postgres</code> block of the
+config file. Schema migrations run automatically when the backend initialises.</p>
+</li>
+<li>
+<p>A <code>global_storage.config</code> or <code>global_storage.postgres</code> block is no longer merged into each
+service. Put connection settings in each service block, or use the shared
+<code>DOCPIPE_POSTGRES_*</code> variables.</p>
 </li>
 </ul>
+</div>
+<div class="paragraph">
+<p>Full reference: <code>docs/guides/ADVANCED_CONFIGURATION.md</code>.</p>
 </div>
 </div>
 </div>
@@ -980,7 +1034,7 @@ the backend in <code>docling-pipelines-config.yaml</code>:</p>
 </div>
 </div>
 <div class="paragraph">
-<p>For PostgreSQL:</p>
+<p>For PostgreSQL, the connection block is nested inside <code>config</code>:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -990,17 +1044,43 @@ the backend in <code>docling-pipelines-config.yaml</code>:</p>
     config:
       base_dir: "./data"
       lock_timeout: 30.0
-  postgres:
-    host: "${INCR_META_DB_HOST:-localhost}"
-    port: "${INCR_META_DB_PORT:-5432}"
-    database: "${INCR_META_DB_NAME:-docpipe}"
-    user: "${INCR_META_DB_USER:-docpipe_user}"
-    password: "${INCR_META_DB_PASSWORD}"
-    schema: "${INCR_META_DB_SCHEMA:-incremental_metadata}"</code></pre>
+      postgres:
+        host: "${INCR_META_DB_HOST:-localhost}"
+        port: "${INCR_META_DB_PORT:-5432}"
+        database: "${INCR_META_DB_NAME:-docpipe}"
+        user: "${INCR_META_DB_USER:-docpipe_user}"
+        password: "${INCR_META_DB_PASSWORD}"
+        schema: "${INCR_META_DB_SCHEMA:-incremental_metadata}"</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>Use <code>${VAR:-default}</code> for optional values with safe defaults. Never commit credentials.</p>
+<p>Use <code>${VAR:-default}</code> for optional values with safe defaults. Never commit credentials.
+<code>DOCPIPE_INCREMENTAL_BASE_DIR</code> was removed; set <code>config.base_dir</code> instead.</p>
+</div>
+<div class="sect3">
+<h4 id="_other_shared_storage"><a class="anchor" href="#_other_shared_storage"></a>1.2.1. Other Shared Storage</h4>
+<div class="paragraph">
+<p>Two further stores need PostgreSQL when more than one replica or worker is involved:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Asset metadata</strong> (document sets and document libraries) is selected per asset type under
+<code>assets_management</code> (<code>documentset_repository</code> and <code>documentlibrary_repository</code>). The default is
+<code>duckdb</code>, which is single-writer; set <code>type: postgres</code> for several API replicas. The password
+must come from the config or <code>DOCPIPE_POSTGRES_PASSWORD</code>, and the schema defaults to
+<code>docpipe_assets</code>.</p>
+</li>
+<li>
+<p><strong>Ededup registry</strong> is configured under <code>ededup.storage</code>. Workers on separate hosts must share a
+PostgreSQL schema (default <code>ededup_registry</code>) or a reliable shared filesystem. See
+<a href="06_data_quality_and_enrichment.html#_data_quality_and_enrichment" class="xref page">Data Quality and Enrichment</a> for the operator itself.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Full reference: <code>docs/guides/ADVANCED_CONFIGURATION.md</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
@@ -1035,7 +1115,7 @@ the Prefect UI. Required for multi-machine processing.</p></td>
 <div class="sect3">
 <h4 id="_zero_setup_ephemeral_mode"><a class="anchor" href="#_zero_setup_ephemeral_mode"></a>1.3.2. Zero-Setup Ephemeral Mode</h4>
 <div class="paragraph">
-<p>The default — no configuration needed:</p>
+<p>The default&#8201;&#8212;&#8201;no configuration needed:</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -1061,43 +1141,104 @@ export PREFECT_MODE=server
 export PREFECT_API_URL=http://localhost:4200/api</code></pre>
 </div>
 </div>
+<div class="admonitionblock caution">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-caution" title="Caution"></i>
+</td>
+<td class="content">
+Without <code>PREFECT_MODE=server</code>, Docling-pipelines stays in ephemeral mode and ignores
+the work pool configuration.
+</td>
+</tr>
+</table>
+</div>
 <div class="paragraph">
-<p>Add Prefect configuration to <code>global_config</code>:</p>
+<p>Select a work pool strategy in <code>global_config.prefect.batch_execution</code>:</p>
 </div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
   "global_config": {
     "prefect": {
-      "work_pool_name": "my-pool",
-      "deployment_name": "my-deployment"
+      "batch_execution": {
+        "strategy": "work-pool-process",
+        "work_pool_name": "my-pool",
+        "batch_storage": {
+          "type": "local",
+          "path": "/shared/batches"
+        }
+      }
     }
   }
 }</code></pre>
 </div>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 75%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>strategy</code></th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>thread-pool</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Default. Local execution on a thread pool.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>work-pool-process</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Batches run as processes on workers. Requires a shared filesystem and the same Python
+environment on every machine.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>work-pool-docker</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Batches run in containers from a Docker work pool.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><code>deployment_name</code> is optional and defaults to <code>docpipe-batch-subflow</code>.</p>
 </div>
 </div>
 <div class="sect3">
 <h4 id="_batch_storage_configuration"><a class="anchor" href="#_batch_storage_configuration"></a>1.3.4. Batch Storage Configuration</h4>
 <div class="paragraph">
-<p>In distributed mode, micro-batches must be serialised so that workers can access them.
-Choose between inline (small datasets) and filesystem/S3 (large datasets):</p>
+<p>In distributed mode, micro-batches must be serialised so that workers can access them.</p>
 </div>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
-  "global_config": {
-    "prefect": {
-      "work_pool_name": "my-pool"
-    },
-    "batch_storage": {
-      "type": "local",
-      "path": "/shared/batches"
-    }
-  }
-}</code></pre>
-</div>
-</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 75%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>batch_storage.type</code></th>
+<th class="tableblock halign-left valign-top">Use when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>inline</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Small batches and testing. Data travels through the Prefect API (about 512 KB limit,
+controlled by <code>PREFECT_SERVER_API_MAX_PARAMETER_SIZE</code> on the server). Not for production.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>local</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Same machine or shared volumes. Requires <code>path</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>s3</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Large batches across machines. Requires <code>bucket</code> and S3 credentials; <code>prefix</code>,
+<code>endpoint_url</code>, and <code>region</code> are optional.</p></td>
+</tr>
+</tbody>
+</table>
 <div class="paragraph">
 <p>For S3:</p>
 </div>
@@ -1106,7 +1247,7 @@ Choose between inline (small datasets) and filesystem/S3 (large datasets):</p>
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
   "batch_storage": {
     "type": "s3",
-    "path": "s3://my-bucket/batches"
+    "bucket": "my-bucket"
   }
 }</code></pre>
 </div>
@@ -1118,49 +1259,320 @@ Choose between inline (small datasets) and filesystem/S3 (large datasets):</p>
 <i class="fa icon-important" title="Important"></i>
 </td>
 <td class="content">
-For distributed workers, <code>batch_storage.path</code> must resolve to the same
-shared path on both the submitter and all worker machines.
+For <code>local</code> storage, <code>batch_storage.path</code> must resolve to the same shared path on
+both the submitter and all worker machines.
 </td>
 </tr>
 </table>
 </div>
+</div>
+<div class="sect3">
+<h4 id="_job_stats_with_distributed_workers"><a class="anchor" href="#_job_stats_with_distributed_workers"></a>1.3.5. Job Stats with Distributed Workers</h4>
+<div class="ulist">
+<ul>
+<li>
+<p>Workers select their job stats backend from the config file at <code>DOCPIPE_CONFIG_PATH</code>; mount or
+bake that file into the worker image.</p>
+</li>
+<li>
+<p>The filesystem store works only when submitter and workers see the same absolute path. The
+submitter propagates <code>DOCPIPE_JOB_STATS_BASE_DIR</code> as an absolute path.</p>
+</li>
+<li>
+<p>For workers in different containers or machines, use PostgreSQL. <code>DOCPIPE_POSTGRES_*</code> values
+are propagated to workers unless the work pool sets its own.</p>
+</li>
+</ul>
+</div>
 <div class="paragraph">
-<p>For full Prefect configuration including Docker work pools, see
+<p>Full Prefect reference, including Docker work pools:
 <code>docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md</code>.</p>
 </div>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_opentelemetry_tracing"><a class="anchor" href="#_opentelemetry_tracing"></a>1.4. OpenTelemetry Tracing</h3>
+<h3 id="_docker_compose_deployment"><a class="anchor" href="#_docker_compose_deployment"></a>1.4. Docker Compose Deployment</h3>
 <div class="paragraph">
-<p>Docling-pipelines ships built-in OpenTelemetry instrumentation for HTTP requests
-(automatic) and operator execution spans.</p>
+<p>Docker Compose runs the API, the web UI backend (BFF), Ollama, and OpenSearch together. For a
+first local run see <a href="02_installation_and_quick_start.html#_installation_and_quick_start" class="xref page">Installation and Quick Start</a>. The steps below are for a hardened start.</p>
+</div>
+<div class="paragraph">
+<p>Requirements: Docker Engine 24.0+, Docker Compose 2.24+, and at least 6 GB of RAM for containers.
+Run all commands from the repository root.</p>
 </div>
 <div class="sect3">
-<h4 id="_quick_start_with_jaeger"><a class="anchor" href="#_quick_start_with_jaeger"></a>1.4.1. Quick Start with Jaeger</h4>
+<h4 id="_required_environment"><a class="anchor" href="#_required_environment"></a>1.4.1. Required Environment</h4>
+<div class="paragraph">
+<p>Authentication is on by default, so set an OpenSearch password and a signing secret of at least
+32 random characters before starting:</p>
+</div>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Start Jaeger (all-in-one)
-docker run -d --name jaeger \
-  -p 16686:16686 \
-  -p 4317:4317 \
-  -p 4318:4318 \
-  jaegertracing/all-in-one:latest
-
-# Configure docpipe
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
-export OTEL_SERVICE_NAME=docpipe
-export DS_OTEL_ENABLED=true
-
-docling-pipelines --flow-file my_flow.json</code></pre>
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">export OPENSEARCH_PASSWORD='&lt;choose-a-strong-password&gt;'
+export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"</code></pre>
 </div>
 </div>
 <div class="paragraph">
-<p>View traces at <code><a href="http://localhost:16686" class="bare">http://localhost:16686</a></code>.</p>
+<p>Sign-in needs at least one login method: LDAP, an OIDC provider, or the bootstrap administrator
+(see <a href="#_authentication_and_authorization">Authentication and Authorization</a>). To run without authentication on a local, trusted
+machine, set <code>DOCPIPE_AUTH_ENABLED=false</code>.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_environment_variables"><a class="anchor" href="#_environment_variables"></a>1.4.2. Environment Variables</h4>
+<h4 id="_build_and_start"><a class="anchor" href="#_build_and_start"></a>1.4.2. Build and Start</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docker compose -f docker/docker-compose.yml config --quiet
+docker compose -f docker/docker-compose.yml build
+docker compose -f docker/docker-compose.yml up -d --no-build
+
+docker compose -f docker/docker-compose.yml ps
+curl --fail http://localhost:8080/health</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Build variants use <code>--build-arg BUILD_PROFILE=gpu</code> for a GPU image, or
+<code>--build-arg BUILD_PROFILE=slim</code> for pipelines that delegate extraction and chunking to Docling
+Serve.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_run_a_sample_flow"><a class="anchor" href="#_run_a_sample_flow"></a>1.4.3. Run a Sample Flow</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">docker compose -f docker/docker-compose.yml exec ollama ollama pull nomic-embed-text
+
+FLOW_ID=$(curl --fail-with-body -sS \
+  -X POST http://localhost:8080/api/v1/flows \
+  -H 'Content-Type: application/json' \
+  --data-binary @sample_flows/quickstart/docker_e2e_ollama_opensearch.json \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["flow_id"])')
+
+curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/job_runs \
+  -H 'Content-Type: application/json' \
+  -d "{\"entity\":{\"job\":{\"asset_ref\":\"${FLOW_ID}\"}}}"</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>With authentication enabled these API calls need a session; see
+<a href="#_authentication_and_authorization">Authentication and Authorization</a> for obtaining a Bearer token. The UI is at
+<code><a href="http://localhost:8080/ui/home" class="bare">http://localhost:8080/ui/home</a></code> and the API docs at <code><a href="http://localhost:8080/api/v1/docs" class="bare">http://localhost:8080/api/v1/docs</a></code>.</p>
+</div>
+<div class="paragraph">
+<p>Follow logs with <code>docker compose -f docker/docker-compose.yml logs -f docpipe</code> (or <code>bff</code>). Stop
+the stack with <code>docker compose -f docker/docker-compose.yml down</code>; named data volumes are
+retained unless you add <code>-v</code>.</p>
+</div>
+<div class="paragraph">
+<p>Full guide: <code>docs/deployment/DOCKER_COMPOSE.md</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_openshift_deployment"><a class="anchor" href="#_openshift_deployment"></a>1.5. OpenShift Deployment</h3>
+<div class="sect3">
+<h4 id="_prerequisites"><a class="anchor" href="#_prerequisites"></a>1.5.1. Prerequisites</h4>
+<div class="ulist">
+<ul>
+<li>
+<p><code>oc</code> CLI 4.10 or later, installed and logged in.</p>
+</li>
+<li>
+<p>Permissions to create projects, builds, deployments, services, routes, and imagestreams.</p>
+</li>
+<li>
+<p>Git repository accessible from the cluster (public or with credentials).</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_quick_deployment"><a class="anchor" href="#_quick_deployment"></a>1.5.2. Quick Deployment</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">git clone https://github.com/docling-project/docling-pipelines.git
+cd docling-pipelines
+
+# For a private repository, export credentials first
+export GIT_USERNAME="your-git-username"
+export GIT_TOKEN="your-personal-access-token"
+
+# Usage: deploy-openshift.sh [project-name] [git-repo-url] [git-branch]
+./scripts/deploy-openshift.sh my-docpipe-project
+
+# Monitor the build and deployment
+oc logs -f bc/docpipe-app
+oc get deployment docpipe-backend
+
+# Get the route URL
+oc get route docpipe-route -o jsonpath='{.spec.host}'</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The script creates the project, a Git credentials secret, a Docker BuildConfig that uses
+<code>docker/Dockerfile</code>, an ImageStream, a deployment with two replicas, a ClusterIP service, and an
+edge-terminated TLS route that redirects HTTP to HTTPS.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_environment_variables_on_openshift"><a class="anchor" href="#_environment_variables_on_openshift"></a>1.5.3. Environment Variables on OpenShift</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">oc set env deployment/docpipe-backend \
+  DS_LOG_LEVEL=INFO \
+  DOCPIPE_POSTGRES_HOST=postgresql.svc.cluster.local \
+  CORS_ORIGINS=https://my-frontend.apps.cluster.example.com \
+  -n my-docpipe-project</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Authentication is enabled by default, so also provide <code>JWT_SECRET_KEY</code> from an OpenShift Secret
+rather than a literal value. Because job stats backends are chosen in the config file, mount
+<code>docling-pipelines-config.yaml</code> from a ConfigMap and point <code>DOCPIPE_CONFIG_PATH</code> at it.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_resource_limits"><a class="anchor" href="#_resource_limits"></a>1.5.4. Resource Limits</h4>
+<div class="paragraph">
+<p>The script&#8217;s defaults per pod:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Resource</th>
+<th class="tableblock halign-left valign-top">Request</th>
+<th class="tableblock halign-left valign-top">Limit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2Gi</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4Gi</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">CPU</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1 core</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2 cores</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Liveness and readiness probes both call <code>/health</code>.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_scaling"><a class="anchor" href="#_scaling"></a>1.5.5. Scaling</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Scale to 3 replicas
+oc scale deployment/docpipe-backend --replicas=3 -n my-docpipe-project
+
+# Auto-scaling
+oc autoscale deployment/docpipe-backend \
+  --min=2 --max=10 --cpu-percent=70 \
+  -n my-docpipe-project</code></pre>
+</div>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+With several replicas, configure sticky routing for <code>/auth/oauth2/</code> (see
+<a href="#_authentication_and_authorization">Authentication and Authorization</a>) and use PostgreSQL for job stats and asset metadata.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>For the full OpenShift guide including BuildConfig, ImageStream, persistent storage,
+CI/CD webhooks, and troubleshooting, see <code>docs/deployment/OPENSHIFT.md</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_authentication_and_authorization"><a class="anchor" href="#_authentication_and_authorization"></a>1.6. Authentication and Authorization</h3>
+<div class="paragraph">
+<p>When <code>DOCPIPE_AUTH_ENABLED</code> is <code>true</code> (the default), every route under <code>/api/v1/</code> requires a
+session, and the API refuses to start until <code>JWT_SECRET_KEY</code> is set. The CLI and the Python
+library are not affected by authentication, roles, or ownership.</p>
+</div>
+<div class="paragraph">
+<p>A session is either an <code>HttpOnly</code>, <code>SameSite=Lax</code> cookie named <code>docpipe_access_token</code> (browsers)
+or an <code>Authorization: Bearer &lt;token&gt;</code> header (scripts; the header wins when both are present).
+Cookie-authenticated <code>POST</code>, <code>PUT</code>, <code>PATCH</code>, and <code>DELETE</code> requests must send a non-empty
+<code>X-Requested-With</code> header.</p>
+</div>
+<div class="sect3">
+<h4 id="_login_methods"><a class="anchor" href="#_login_methods"></a>1.6.1. Login Methods</h4>
+<div class="paragraph">
+<p>Three login methods can run side by side:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 20%;">
+<col style="width: 40%;">
+<col style="width: 40%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Method</th>
+<th class="tableblock halign-left valign-top">Configured with</th>
+<th class="tableblock halign-left valign-top">Use when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LDAP</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LDAP_*</code> variables (active when <code>LDAP_SERVER</code> is set); <code>POST /auth/login</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Internal deployments with an LDAP directory.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OAuth2 / OIDC</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OAUTH2_*</code> variables; Authorization Code flow with PKCE</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">SSO providers: Google, Azure AD, Okta, Keycloak.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bootstrap administrator</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_AUTH_BOOTSTRAP_USERNAME</code> and <code>DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Break-glass local <code>admin</code> login that does not depend on LDAP or OIDC.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Quick start with the bootstrap administrator:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">python -c "import secrets; print(secrets.token_hex(32))"   # JWT_SECRET_KEY
+python -c "import bcrypt, getpass; print(bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode())"
+
+export JWT_SECRET_KEY='&lt;64-hex-character-secret&gt;'
+export DOCPIPE_AUTH_BOOTSTRAP_USERNAME=admin
+export DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH='&lt;bcrypt-hash&gt;'
+uvicorn docpipe.api.main:app --host 0.0.0.0 --port 8080
+
+curl -X POST http://localhost:8080/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "admin", "password": "&lt;your-password&gt;"}'</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Set both bootstrap variables or neither; setting only one stops startup. Unset them when the
+account is no longer needed. In a Compose <code>environment:</code> entry, double every dollar sign in the
+hash, and never ship a default hash.</p>
+</div>
+<div class="paragraph">
+<p>Core settings:</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 33.3333%;">
@@ -1176,191 +1588,136 @@ docling-pipelines --flow-file my_flow.json</code></pre>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DS_OTEL_ENABLED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_AUTH_ENABLED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Require a session on <code>/api/v1/*</code>. Set it before the process starts.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JWT_SECRET_KEY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HS256 signing secret, at least 32 characters and not a placeholder such as <code>change-this</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JWT_ACCESS_TOKEN_EXPIRE_MINUTES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>30</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Token and cookie lifetime.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_AUTH_DEFAULT_ROLE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>viewer</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Role of a user that matches no mapped group.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_TRUST_PROXY_HEADERS</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Enable OpenTelemetry instrumentation.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Trust <code>X-Forwarded-For</code> and <code>X-Forwarded-Proto</code> from a reverse proxy.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">OTLP exporter endpoint (gRPC port 4317 or HTTP port 4318).</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_SERVICE_NAME</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docpipe</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Service name shown in traces.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_TRACES_SAMPLER</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>always_on</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Sampling strategy: <code>always_on</code>, <code>always_off</code>, <code>traceidratio</code>.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_TRACES_SAMPLER_ARG</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>1.0</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Sampling ratio (0.0–1.0) for <code>traceidratio</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_AUTH_COOKIE_SECURE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Always set <code>Secure</code> on the session cookie.</p></td>
 </tr>
 </tbody>
 </table>
 </div>
 <div class="sect3">
-<h4 id="_supported_monitoring_backends"><a class="anchor" href="#_supported_monitoring_backends"></a>1.4.3. Supported Monitoring Backends</h4>
+<h4 id="_roles_and_group_mapping"><a class="anchor" href="#_roles_and_group_mapping"></a>1.6.2. Roles and Group Mapping</h4>
+<div class="paragraph">
+<p>There are three roles, ordered <code>viewer</code> &lt; <code>editor</code> &lt; <code>admin</code>; the highest role a user holds
+applies.</p>
+</div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
-<col style="width: 33.3333%;">
-<col style="width: 66.6667%;">
+<col style="width: 25%;">
+<col style="width: 75%;">
 </colgroup>
 <thead>
 <tr>
-<th class="tableblock halign-left valign-top">Backend</th>
-<th class="tableblock halign-left valign-top">Notes</th>
+<th class="tableblock halign-left valign-top">Role</th>
+<th class="tableblock halign-left valign-top">Allowed</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Jaeger</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Local development. All-in-one Docker image available.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>viewer</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Every <code>GET</code> under <code>/api/v1/</code>, plus the read-only document search and flow validation <code>POST</code>
+endpoints.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Grafana Tempo (managed)</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Grafana Cloud. Configure with <code>OTLP_ENDPOINT</code> and base64-encoded credentials.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>editor</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Everything a viewer can do, plus create, update, delete, and run flows, projects, event
+mappings, job runs, document sets, and document libraries.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Grafana Tempo (self-hosted)</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Self-hosted. Same OTLP configuration.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Datadog</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Use <code>DD_TRACE_AGENT_URL</code> with Datadog&#8217;s OTLP endpoint.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">AWS X-Ray</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Use AWS Distro for OpenTelemetry.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>admin</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Everything an editor can do, plus upload, update, and delete custom operators.</p></td>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>A request below the required role gets 403; a request without a valid session gets 401. Flows,
+projects, and job runs record their owner, and an editor can modify only what they created
+(an <code>admin</code> can modify anything; assets with no owner stay modifiable by any editor). Every 403
+and every successful create, update, or delete is written to the <code>docpipe.audit</code> log.</p>
+</div>
+<div class="paragraph">
+<p>LDAP and OIDC users receive a role from their groups. Map groups to roles with
+<code>DOCPIPE_AUTH_ROLE_MAPPING_VIEWER</code>, <code>DOCPIPE_AUTH_ROLE_MAPPING_EDITOR</code>, and
+<code>DOCPIPE_AUTH_ROLE_MAPPING_ADMIN</code> (groups separated by <code>;</code>, because LDAP DNs contain commas), or
+in the config file:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-yaml hljs" data-lang="yaml">auth:
+  role_mapping:
+    editor:
+      - cn=pipeline-editors,ou=groups,dc=example,dc=com
+    admin:
+      - cn=platform-admins,ou=groups,dc=example,dc=com</code></pre>
 </div>
 </div>
-<div class="sect2">
-<h3 id="_openshift_deployment"><a class="anchor" href="#_openshift_deployment"></a>1.5. OpenShift Deployment</h3>
+<div class="paragraph">
+<p>LDAP groups come from <code>LDAP_GROUP_ATTRIBUTE</code> (default <code>memberOf</code>); OIDC groups come from
+<code>OAUTH2_GROUP_CLAIM</code>, or <code>groups</code> then <code>roles</code> when it is empty. Providers that send no group
+claim (Google) leave every user at the default role. Roles live in the token, so a group change
+applies at the next login.</p>
+</div>
+</div>
 <div class="sect3">
-<h4 id="_prerequisites"><a class="anchor" href="#_prerequisites"></a>1.5.1. Prerequisites</h4>
+<h4 id="_sessions_logout_and_throttling"><a class="anchor" href="#_sessions_logout_and_throttling"></a>1.6.3. Sessions, Logout, and Throttling</h4>
 <div class="ulist">
 <ul>
 <li>
-<p><code>oc</code> CLI installed and logged in.</p>
+<p><code>POST /auth/login</code> sets the cookie and returns <code>access_token</code>, <code>token_type</code>, and the <code>user</code>
+with <code>roles</code>. <code>POST /auth/logout</code> clears the cookie. <code>GET /auth/me</code> returns the current user.</p>
 </li>
 <li>
-<p>Permissions to create deployments and services in the target namespace.</p>
+<p>There is no server-side token revocation: a token already issued stays valid until it expires.
+Shorten <code>JWT_ACCESS_TOKEN_EXPIRE_MINUTES</code> for high-security environments. Rotating
+<code>JWT_SECRET_KEY</code> invalidates all tokens.</p>
 </li>
 <li>
-<p>Git repository accessible from the cluster (public or with credentials).</p>
+<p>Login attempts are throttled per client address (5 failures per minute) and per address and
+username pair (5 consecutive failures lock the pair for 5 minutes). Counters are in process
+memory, so treat them as a brake on brute force, not a security boundary.</p>
+</li>
+<li>
+<p>Behind a TLS-terminating proxy, set <code>DOCPIPE_TRUST_PROXY_HEADERS=true</code> (with
+<code>DOCPIPE_TRUSTED_PROXY_COUNT</code> if you have more than one hop) or
+<code>DOCPIPE_AUTH_COOKIE_SECURE=true</code>. Never route <code>/auth</code> to the BFF; it is served by FastAPI only.</p>
 </li>
 </ul>
 </div>
-</div>
-<div class="sect3">
-<h4 id="_quick_deployment"><a class="anchor" href="#_quick_deployment"></a>1.5.2. Quick Deployment</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">git clone https://github.com/IBM/docling-pipelines.git
-cd docling-pipelines
-
-# Deploy to OpenShift
-bash scripts/deploy_openshift.sh \
-  --project my-docpipe-project \
-  --app-name docpipe-api
-
-# Monitor deployment
-oc rollout status deployment/docpipe-api -n my-docpipe-project
-
-# Get the route URL
-oc get route docpipe-api -n my-docpipe-project</code></pre>
-</div>
-</div>
-</div>
-<div class="sect3">
-<h4 id="_environment_variables_on_openshift"><a class="anchor" href="#_environment_variables_on_openshift"></a>1.5.3. Environment Variables on OpenShift</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">oc set env deployment/docpipe-api \
-  DS_LOG_LEVEL=INFO \
-  DOCPIPE_STORAGE_BACKEND=postgres \
-  DOCPIPE_POSTGRES_HOST=postgresql.svc.cluster.local \
-  CORS_ORIGINS=https://my-frontend.apps.cluster.example.com \
-  -n my-docpipe-project</code></pre>
-</div>
-</div>
-</div>
-<div class="sect3">
-<h4 id="_resource_limits"><a class="anchor" href="#_resource_limits"></a>1.5.4. Resource Limits</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-yaml hljs" data-lang="yaml">resources:
-  requests:
-    cpu: "500m"
-    memory: "1Gi"
-  limits:
-    cpu: "2000m"
-    memory: "4Gi"</code></pre>
-</div>
-</div>
-</div>
-<div class="sect3">
-<h4 id="_scaling"><a class="anchor" href="#_scaling"></a>1.5.5. Scaling</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Scale to 3 replicas
-oc scale deployment/docpipe-api --replicas=3 -n my-docpipe-project
-
-# Auto-scaling
-oc autoscale deployment/docpipe-api \
-  --min=2 --max=10 --cpu-percent=70 \
-  -n my-docpipe-project</code></pre>
-</div>
-</div>
 <div class="paragraph">
-<p>For the full OpenShift guide including BuildConfig, ImageStream, persistent storage,
-CI/CD webhooks, and troubleshooting, see <code>docs/deployment/OPENSHIFT.md</code>.</p>
+<p><code>GET /auth/config</code> is public and reports <code>auth_enabled</code>, <code>credential_login</code>, and the configured
+OIDC providers, with no secrets.</p>
 </div>
-</div>
-</div>
-<div class="sect2">
-<h3 id="_oauth2_oidc_authentication"><a class="anchor" href="#_oauth2_oidc_authentication"></a>1.6. OAuth2 / OIDC Authentication</h3>
-<div class="paragraph">
-<p>The REST API supports two authentication paths:</p>
-</div>
-<table class="tableblock frame-all grid-all stretch">
-<colgroup>
-<col style="width: 20%;">
-<col style="width: 40%;">
-<col style="width: 40%;">
-</colgroup>
-<thead>
-<tr>
-<th class="tableblock halign-left valign-top">Path</th>
-<th class="tableblock halign-left valign-top">Mechanism</th>
-<th class="tableblock halign-left valign-top">Use when</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">LDAP</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST /auth/login</code> with username/password.</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Internal deployments with an LDAP directory.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock">OAuth2 / OIDC</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Authorization Code flow with PKCE.</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">SSO providers: Google, Azure AD, Okta, Keycloak.</p></td>
-</tr>
-</tbody>
-</table>
-<div class="paragraph">
-<p>Both paths produce a short-lived JWT passed as <code>Authorization: Bearer &lt;token&gt;</code>.</p>
 </div>
 <div class="sect3">
-<h4 id="_configuring_oauth2"><a class="anchor" href="#_configuring_oauth2"></a>1.6.1. Configuring OAuth2</h4>
+<h4 id="_oauth2_oidc"><a class="anchor" href="#_oauth2_oidc"></a>1.6.4. OAuth2 / OIDC</h4>
+<div class="paragraph">
+<p>Configure a provider with <code>OAUTH2_*</code> variables:</p>
+</div>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Google
@@ -1384,23 +1741,47 @@ OIDC_ISSUER=https://your-provider.com
 OIDC_AUDIENCE=your-client-id</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>The login round trip is:</p>
 </div>
-<div class="sect3">
-<h4 id="_oauth2_flow"><a class="anchor" href="#_oauth2_flow"></a>1.6.2. OAuth2 Flow</h4>
 <div class="listingblock">
 <div class="content">
-<pre class="highlightjs highlight"><code class="language-none hljs">1. Client → GET /auth/oauth2/authorize?provider=google
-2. Server → Redirect to OAuth2 provider
-3. User authenticates with provider
-4. Provider → Redirect to /auth/oauth2/callback?code=xxx&amp;state=xxx
-5. Server exchanges code for tokens, validates ID token
-6. Server creates JWT and returns it to the client
-7. Client uses JWT for all subsequent API requests</code></pre>
+<pre class="highlightjs highlight"><code class="language-none hljs">1. Browser -&gt; GET /auth/oauth2/authorize?provider=google[&amp;return_to=/ui/projects]
+2. Server sets a short-lived nonce cookie and redirects to the provider
+3. User authenticates with the provider
+4. Provider -&gt; GET /auth/oauth2/callback?code=xxx&amp;state=xxx
+5. Server checks state and nonce, exchanges the code, validates the ID token
+6. Server sets the session cookie and redirects (302) to the validated return_to path</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>Points specific to this flow:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The token is no longer returned in the URL fragment or response body; clients rely on the
+cookie. Scripts obtain a Bearer token from <code>POST /auth/login</code> instead.</p>
+</li>
+<li>
+<p><code>return_to</code> must be a relative path; absolute, protocol-relative, and backslash values are
+ignored. The default is <code>/ui/projects</code>.</p>
+</li>
+<li>
+<p>Pending <code>state</code> values are held in the memory of one process for 10 minutes. With several
+workers or replicas, configure sticky routing for <code>/auth/oauth2/</code>, otherwise some logins fail
+with 400 "Invalid or expired state parameter".</p>
+</li>
+<li>
+<p>Register the callback that the browser reaches:
+<code>http://localhost:8080/auth/oauth2/callback</code> for local, Compose, or Kubernetes with a
+published port 8080, and <code>https://&lt;your-domain&gt;/auth/oauth2/callback</code> behind a TLS ingress.</p>
+</li>
+</ul>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_security_best_practices"><a class="anchor" href="#_security_best_practices"></a>1.6.3. Security Best Practices</h4>
+<h4 id="_security_best_practices"><a class="anchor" href="#_security_best_practices"></a>1.6.5. Security Best Practices</h4>
 <div class="ulist">
 <ul>
 <li>
@@ -1415,15 +1796,13 @@ OIDC_AUDIENCE=your-client-id</code></pre>
 values appropriate for your security policy.</p>
 </li>
 <li>
-<p>Restrict <code>CORS_ORIGINS</code> to your frontend domain only.</p>
-</li>
-<li>
-<p>For production state storage, use Redis instead of in-memory state.</p>
+<p>Restrict <code>CORS_ORIGINS</code> to your frontend domain only; a <code>*</code> entry logs a startup warning.</p>
 </li>
 </ul>
 </div>
 <div class="paragraph">
-<p>For the complete OAuth2/OIDC configuration guide, see <code>docs/api/OAUTH2_AUTHENTICATION.md</code>.</p>
+<p>Full references: <code>docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.md</code> and
+<code>docs/api/OAUTH2_AUTHENTICATION.md</code>.</p>
 </div>
 </div>
 </div>
@@ -1435,18 +1814,22 @@ values appropriate for your security policy.</p>
 <div class="ulist">
 <ul>
 <li>
-<p><strong>Security headers</strong> — <code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>,
+<p><strong>Security headers</strong>&#8201;&#8212;&#8201;<code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>,
 <code>Content-Security-Policy</code>, and <code>Referrer-Policy</code> on every response.</p>
 </li>
 <li>
-<p><strong>Payload size limit</strong> — POST/PUT/PATCH requests exceeding 5 MB are rejected (HTTP 413).</p>
+<p><strong>Payload size limit</strong>&#8201;&#8212;&#8201;POST/PUT/PATCH requests exceeding 5 MB are rejected (HTTP 413).</p>
 </li>
 <li>
-<p><strong>ACL enforcement</strong> — document endpoints filter by <code>allowed_users</code> at query time;
+<p><strong>ACL enforcement</strong>&#8201;&#8212;&#8201;document endpoints filter by <code>allowed_users</code> at query time;
 unauthorised resources return 404 (not 403) to prevent information leakage.</p>
 </li>
 <li>
-<p><strong>JWT validation</strong> — short-lived tokens validated on every protected request.</p>
+<p><strong>JWT validation</strong>&#8201;&#8212;&#8201;short-lived tokens validated on every protected request.</p>
+</li>
+<li>
+<p><strong>Custom operators</strong>&#8201;&#8212;&#8201;loading is disabled by default (<code>DOCPIPE_ENABLE_CUSTOM_OPERATORS=true</code>
+enables it), and upload is an <code>admin</code> capability. See <a href="#_secrets_and_vault">Secrets and Vault</a> for isolation.</p>
 </li>
 </ul>
 </div>
@@ -1456,22 +1839,565 @@ unauthorised resources return 404 (not 403) to prevent information leakage.</p>
 <div class="ulist">
 <ul>
 <li>
-<p>Terminate TLS at a reverse proxy (nginx, HAProxy) — never expose the uvicorn process directly.</p>
+<p>Terminate TLS at a reverse proxy (nginx, HAProxy)&#8201;&#8212;&#8201;never expose the uvicorn process directly.</p>
 </li>
 <li>
-<p>Set <code>DOCPIPE_POSTGRES_*</code> for a durable job stats backend.</p>
+<p>Use PostgreSQL for a durable job stats backend.</p>
 </li>
 <li>
-<p>Use HashiCorp Vault for secrets — see <code>docs/integrations/vault/README.md</code>.</p>
+<p>Keep credentials out of flow files with <code>vault://</code> references&#8201;&#8212;&#8201;see <a href="#_secrets_and_vault">Secrets and Vault</a>.</p>
 </li>
 <li>
-<p>Enable audit logging via the telemetry stack (OTEL + Jaeger/Grafana).</p>
+<p>Review the <code>docpipe.audit</code> log, and enable tracing with OpenTelemetry.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Full reference: <code>docs/guides/SECURITY_BEST_PRACTICES.md</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_secrets_and_vault"><a class="anchor" href="#_secrets_and_vault"></a>1.8. Secrets and Vault</h3>
+<div class="paragraph">
+<p>A flow stores a pointer such as <code>vault://hashicorp/docpipe/s3#secret_key</code> instead of a
+credential. The platform resolves it in memory when it builds the node. The value never reaches a
+log, an exception message, a database row, or an API response.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "destination_config": {
+    "credentials": {
+      "access_key": "vault://hashicorp/docpipe/s3#access_key",
+      "secret_key": "vault://hashicorp/docpipe/s3#secret_key"  # pragma: allowlist secret
+    }
+  }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Rules applied to every reference:</p>
+</div>
+<div class="olist arabic">
+<ol class="arabic">
+<li>
+<p>The reference must be the whole value of a field that the operator declares secret-capable
+(a reference in any other field, such as <code>index_name</code>, is rejected).</p>
+</li>
+<li>
+<p>The Vault path must match <code>secrets.vault.allowed_paths</code>. When the setting is unset, every
+reference is denied.</p>
+</li>
+<li>
+<p>A literal network destination next to a secret must match <code>secrets.vault.allowed_destinations</code>.</p>
+</li>
+<li>
+<p>Failures report a category and a correlation id, never the path, key, value, or Vault address.</p>
+</li>
+</ol>
+</div>
+<div class="paragraph">
+<p>A reference supplies a single string. To supply several secrets, use one reference per key; a
+reference assigned to a whole object fails with <code>value must be a string</code>. The format is
+<code>vault://&lt;provider&gt;/&lt;path&gt;[#&lt;key&gt;]</code>, at most 1024 characters, with no whitespace.</p>
+</div>
+<div class="sect3">
+<h4 id="_deployer_configuration"><a class="anchor" href="#_deployer_configuration"></a>1.8.1. Deployer Configuration</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-yaml hljs" data-lang="yaml">secrets:
+  vault:
+    enabled: true
+    provider: hashicorp
+    url: "https://vault.example.com:8200"
+    mount_point: "secret"
+    auth_method: "approle"      # approle (production) or token (development)
+    allowed_paths:
+      - "hashicorp:docpipe/*"
+      - "hashicorp:opensearch/prod@vectordb.provider_config.password"
+    allowed_destinations:
+      - "*.corp.example.com"</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>allowed_paths</code> entries use the form <code>provider:glob[@operator.field]</code>; <code><strong></code> stays within one path
+segment and <code><strong></code> crosses segments. <code></strong>:</strong></code> allows everything and should be used only on a
+development system.</p>
+</div>
+<div class="paragraph">
+<p>Environment overrides: <code>DOCPIPE_VAULT_ENABLED</code> (<code>false</code> always wins), <code>VAULT_ADDR</code> or <code>VAULT_URL</code>,
+<code>VAULT_MOUNT_POINT</code>, <code>VAULT_AUTH_METHOD</code>, <code>VAULT_ROLE_ID</code>, <code>VAULT_SECRET_ID</code>, <code>VAULT_TOKEN</code>, and
+<code>VAULT_TIMEOUT</code>. Use AppRole in production and token authentication only for local testing. The
+provider is not registered when the transport is unsafe (plaintext <code>http</code> to a non-loopback host).</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_validation_errors_and_audit"><a class="anchor" href="#_validation_errors_and_audit"></a>1.8.2. Validation, Errors, and Audit</h4>
+<div class="ulist">
+<ul>
+<li>
+<p><code>docling-pipelines --flow-file &lt;path&gt; --validate</code> checks references without contacting Vault.
+Findings include <code>VAULT_URI_MALFORMED</code>, <code>VAULT_FIELD_NOT_SECRET_CAPABLE</code>,
+<code>VAULT_PATH_NOT_PERMITTED</code>, <code>VAULT_DESTINATION_NOT_PERMITTED</code>, and
+<code>VAULT_PROVIDER_NOT_REGISTERED</code>.</p>
+</li>
+<li>
+<p>Resolution errors name one of <code>provider not registered</code>, <code>secret unavailable</code>,
+<code>vault unreachable</code> (HTTP 502), <code>malformed reference</code>, <code>not permitted</code>, or
+<code>value must be a string</code>.</p>
+</li>
+<li>
+<p>The <code>docpipe.audit</code> logger writes one JSON line per event to stdout. Set <code>audit.retention_days</code>
+to also keep a daily-rotating file (default <code>&lt;DOCPIPE_DATA_PATH&gt;/audit/docpipe-audit.log</code>).
+Records cover custom operator changes and reference resolution, and never contain values or
+Vault paths.</p>
 </li>
 </ul>
 </div>
 </div>
+<div class="sect3">
+<h4 id="_custom_operator_isolation"><a class="anchor" href="#_custom_operator_isolation"></a>1.8.3. Custom Operator Isolation</h4>
+<div class="paragraph">
+<p>Untrusted custom operators (API uploads) use <code>secrets.vault.custom_operator_allowed_paths</code>, which
+is empty by default. <code>custom_operators.isolation: process</code> runs them in a separate worker process
+that holds no secret provider or Vault token, and <code>custom_operators.allowed_uploaders</code> lists who
+may upload once a secret provider is registered. Isolation separates memory, not the operating
+system account, so run the worker under a distinct UID, keep Vault credentials unreadable by it,
+and restrict its network egress. See <a href="10_extending_docling_pipelines.html#_extending_docling_pipelines" class="xref page">Extending Docling-pipelines</a> for authoring.</p>
+</div>
+<div class="paragraph">
+<p>Credentials found in output written by earlier SharePoint or OneDrive ingest versions should be
+treated as disclosed: run <code>python scripts/find_persisted_credentials.py &lt;paths&gt;</code>, rotate, purge,
+and re-ingest.</p>
+</div>
+<div class="paragraph">
+<p>Full references: <code>docs/guides/SECRETS_GUIDE.md</code>, <code>docs/integrations/vault/README.md</code>, and
+<code>docs/guides/VAULT_INTEGRATION_GUIDE.md</code>.</p>
+</div>
+</div>
+</div>
 <div class="sect2">
-<h3 id="_monitoring_and_alerting"><a class="anchor" href="#_monitoring_and_alerting"></a>1.8. Monitoring and Alerting</h3>
+<h3 id="_event_streaming"><a class="anchor" href="#_event_streaming"></a>1.9. Event Streaming</h3>
+<div class="paragraph">
+<p>Event streaming connects file events from Kafka to saved flows. An event mapping links a routing
+key to a saved flow, and the Kafka listener submits that flow as a job run for each event.</p>
+</div>
+<div class="sect3">
+<h4 id="_event_mappings"><a class="anchor" href="#_event_mappings"></a>1.9.1. Event Mappings</h4>
+<div class="paragraph">
+<p>An event mapping has two fields: <code>key</code> (ASCII letters, digits, hyphens, and underscores;
+lookups are case-insensitive) and <code>flow_id</code> (the UUID of a saved flow). Event payloads call the
+key <code>routing_key</code>.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Endpoint</th>
+<th class="tableblock halign-left valign-top">Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POST /api/v1/event_mappings</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Register a key. Returns 201; 404 for an unknown flow, 409 for a duplicate key.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET /api/v1/event_mappings</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">List all mappings.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GET /api/v1/event_mappings/{key}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Get one mapping.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PUT /api/v1/event_mappings/{key}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Assign a different saved flow. The body contains only <code>flow_id</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DELETE /api/v1/event_mappings/{key}</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Remove the mapping (204); the saved flow is retained.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">curl --fail-with-body --request POST http://localhost:8080/api/v1/event_mappings \
+  --header 'Content-Type: application/json' \
+  --data '{"key":"invoices","flow_id":"550e8400-e29b-41d4-a716-446655440000"}'</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Request bodies over 5 MiB are rejected with 413.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_kafka_event_processing"><a class="anchor" href="#_kafka_event_processing"></a>1.9.2. Kafka Event Processing</h4>
+<div class="paragraph">
+<p>A producer publishes an event with all five required fields; additional fields are rejected:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "event_id": "550e8400-e29b-41d4-a716-446655440002",
+  "event_timestamp": "2026-10-12T12:00:00Z",
+  "routing_key": "invoices",
+  "operation": "create",
+  "file_reference": "/documents/TR-INV_001_3_2.1.pdf"
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The listener resolves <code>routing_key</code> to the mapped flow and submits it through the job-run API.
+<code>ingest_source</code> reads only the referenced file in place of the configured input paths, and the
+event id, timestamp, routing key, and operation are attached to the job as metadata. An event
+with <code>operation: "update"</code> runs the same flow again on the current file contents and forces
+reprocessing.</p>
+</div>
+<div class="paragraph">
+<p>File events support the <code>filesystem</code>, <code>box_driver</code>, <code>dropbox</code>, <code>sharepoint</code>, <code>onedrive</code>, and
+<code>google_drive</code> providers. The provider&#8217;s credentials and connection details always come from the
+flow&#8217;s <code>provider_config</code>, never from the event.</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+The listener commits the Kafka offset after each dispatch attempt, including failed ones.
+Invalid events, missing mappings, and submission failures are logged but not retried, and a later
+operator failure is reported on the job run without redelivery.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Full references: <code>docs/guides/EVENT_STREAMING_GUIDE.md</code> and <code>docker/event-streaming/README.md</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_openlineage"><a class="anchor" href="#_openlineage"></a>1.10. OpenLineage</h3>
+<div class="paragraph">
+<p>Docling-pipelines can emit OpenLineage run events so that a lineage backend such as Marquez shows
+where documents came from and which operators processed them. Emission is opt-in and has no
+overhead when disabled.</p>
+</div>
+<div class="paragraph">
+<p>Install the optional dependency and enable it:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">pip install "docling-pipelines[lineage]"
+
+export DOCPIPE_LINEAGE_ENABLED=true
+export OPENLINEAGE__TRANSPORT__TYPE=console    # console | file | http
+docling-pipelines --flow-file my_flow.json</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>If lineage is enabled but <code>openlineage-python</code> is missing, a warning is logged once and a no-op
+publisher discards events; the pipeline still runs.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Variable</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_LINEAGE_ENABLED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Master switch.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_LINEAGE_MODE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>flow</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>flow</code> emits one job per run; <code>operator</code> additionally emits a child run per DAG node.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_LINEAGE_NAMESPACE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docpipe://local</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Namespace for all jobs and datasets. Use a stable, environment-specific value.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_LINEAGE_PRODUCER</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code><a href="https://github.com/docling-project/docling-pipelines" class="bare">https://github.com/docling-project/docling-pipelines</a></code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Producer URI embedded in facets.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_LINEAGE_STRICT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">When <code>true</code>, observer exceptions halt the pipeline instead of being logged.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Transport is configured by the OpenLineage SDK through <code>OPENLINEAGE<em>*</code> variables. For an HTTP
+backend set <code>OPENLINEAGE</em>TRANSPORT<em>TYPE=http</code> and <code>OPENLINEAGE</em>TRANSPORT<em>URL</code>
+(optionally <code>OPENLINEAGE</em>TRANSPORT<em>AUTH</em>TYPE</code> and <code>OPENLINEAGE<em>TRANSPORT</em>AUTH<em>APIKEY</code>). For
+a local audit file use <code>file</code> with <code>OPENLINEAGE</em>TRANSPORT<em>LOG_FILE_PATH</code> and
+<code>OPENLINEAGE</em>TRANSPORT__APPEND=true</code>. Start with <code>flow</code> mode in production and switch to
+<code>operator</code> mode to find which node changed document counts.</p>
+</div>
+<div class="paragraph">
+<p>Flow definitions are stripped of credential keys before any facet is built. Ingest sources and
+storage sinks use the same dataset naming rules, so the same physical location maps to one dataset
+on either side of a flow. A custom backend can be added by implementing <code>LineagePublisherPort</code>.</p>
+</div>
+<div class="paragraph">
+<p>Full reference: <code>docs/integrations/openlineage/OPENLINEAGE_GUIDE.md</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_opentelemetry_tracing"><a class="anchor" href="#_opentelemetry_tracing"></a>1.11. OpenTelemetry Tracing</h3>
+<div class="paragraph">
+<p>Docling-pipelines ships built-in OpenTelemetry instrumentation for HTTP requests and operator
+execution, covering both traces and metrics.</p>
+</div>
+<div class="sect3">
+<h4 id="_quick_start_with_jaeger"><a class="anchor" href="#_quick_start_with_jaeger"></a>1.11.1. Quick Start with Jaeger</h4>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash"># Install telemetry dependencies
+uv pip install -e ".[telemetry]"
+
+# Start Jaeger (all-in-one)
+docker run -d --name jaeger \
+  -p 16686:16686 \
+  -p 4317:4317 \
+  -p 4318:4318 \
+  jaegertracing/all-in-one:latest
+
+# Configure docpipe
+export TELEMETRY_ENABLED=true
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+export OTEL_SERVICE_NAME=docling-pipelines-dev
+
+docling-pipelines --flow-file my_flow.json</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>View traces at <code><a href="http://localhost:16686" class="bare">http://localhost:16686</a></code>. The repository also ships
+<code>docker/docker-compose.telemetry.yml</code>, which starts Jaeger and the API together.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_environment_variables"><a class="anchor" href="#_environment_variables"></a>1.11.2. Environment Variables</h4>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Variable</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TELEMETRY_ENABLED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Master switch for traces and metrics.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>http://localhost:4317</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">OTLP exporter endpoint (gRPC port 4317).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_SERVICE_NAME</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>docling-pipelines</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Service name shown in traces.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_SERVICE_VERSION</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>0.1.0</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Service version.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_DEPLOYMENT_ENVIRONMENT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>development</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Environment name.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_EXPORTER_OTLP_HEADERS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Authentication headers, for example <code>Authorization=Basic &#8230;&#8203;</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_TRACES_SAMPLER_ARG</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>1.0</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Head-based sampling rate (0.0-1.0).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_METRIC_EXPORT_INTERVAL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>60000</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Metrics flush interval in milliseconds.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="sect3">
+<h4 id="_what_is_collected"><a class="anchor" href="#_what_is_collected"></a>1.11.3. What Is Collected</h4>
+<div class="ulist">
+<ul>
+<li>
+<p>HTTP requests: spans with method, URL, status code, and transaction id, plus
+<code>http.server.request.count</code> and <code>http.server.request.duration</code>.</p>
+</li>
+<li>
+<p>Operator execution: spans with operator name, category, job and job run ids, and processed and
+failed document counts, plus <code>operator.execution.count</code>, <code>operator.execution.duration</code>, and
+<code>operator.error.count</code>.</p>
+</li>
+<li>
+<p>Log-trace correlation: with <code>DS_LOG_JSON=True</code>, every log record carries <code>trace_id</code> and
+<code>span_id</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_supported_monitoring_backends"><a class="anchor" href="#_supported_monitoring_backends"></a>1.11.4. Supported Monitoring Backends</h4>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 66.6667%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Backend</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Jaeger</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Local development. All-in-one Docker image available.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Grafana Tempo (managed)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Grafana Cloud. Set the OTLP endpoint and <code>OTEL_EXPORTER_OTLP_HEADERS</code> with base64-encoded <code>instance_id:token</code> credentials.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Grafana Tempo (self-hosted)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Self-hosted. Same OTLP configuration.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Datadog</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Route through an OTEL Collector with the Datadog exporter.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">AWS X-Ray</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Route through an OTEL Collector with the X-Ray exporter.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>For production, route traces through an OTEL Collector, keep the OTLP endpoint on TLS, and lower
+<code>OTEL_TRACES_SAMPLER_ARG</code> (for example <code>0.1</code>) to reduce volume. Full reference:
+<code>docs/guides/TELEMETRY_SETUP.md</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_job_reports"><a class="anchor" href="#_job_reports"></a>1.12. Job Reports</h3>
+<div class="paragraph">
+<p>When a flow run completes, a CSV report with document-level processing details is generated
+automatically from the CLI, the Python library, and the REST API. Columns are <code>GUID</code>,
+<code>File name</code>, <code>Status</code> (<code>Ingested</code>, <code>Failed</code>, or <code>Skipped</code>), <code>Status reason</code>, <code>Time stamp</code>,
+<code>Pages</code>, and <code>Processing time (in seconds)</code>.</p>
+</div>
+<div class="paragraph">
+<p>With the default filesystem report storage, the file is written next to the job logs:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-none hljs">data/{job_id}/{job_run_id}/job_report_{job_run_id}.csv</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Download a report through the API:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-none hljs">GET /api/v1/job_runs/{job_run_id}/report</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The endpoint returns the CSV (200), 404 for an unknown job run, 425 while the job is still
+running, and 500 if generation failed. Report storage is configured under <code>job_run_report.storage</code>
+in <code>docling-pipelines-config.yaml</code>. Full reference: <code>docs/guides/JOB_REPORT_GENERATION.md</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_logging"><a class="anchor" href="#_logging"></a>1.13. Logging</h3>
+<div class="paragraph">
+<p>Logging is security-first: it provides observability without recording customer data, PII,
+secrets, or tokens.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Variable</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DS_LOG_LEVEL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>INFO</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DEBUG</code>, <code>INFO</code>, <code>WARNING</code>, <code>ERROR</code>, or <code>CRITICAL</code>. Never use <code>DEBUG</code> in production.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DS_LOG_JSON</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>False</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Set to exactly <code>True</code> for structured JSON logs (recommended for production).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NO_COLOR</code> / <code>FORCE_COLOR</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">unset</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Disable or force colored console output.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>JSON records include <code>time</code>, <code>logger</code>, <code>logLevel</code>, <code>transaction_ID</code>, <code>message</code>, and optional
+<code>job_id</code> and <code>job_run_id</code>, plus <code>trace_id</code> and <code>span_id</code> when telemetry is active. API requests
+take the transaction id from the <code>X-Global-Transaction-Id</code> header; the CLI uses
+<code>docpipe-cli-default</code>. Outbound HTTP logging redacts tokens, passwords, and authorization headers.</p>
+</div>
+<div class="paragraph">
+<p>Log identifiers, counts, and timings, not document content. Ship JSON logs to a central
+aggregator and rotate files. When docpipe is embedded with <code>configure_logging=False</code> the host
+application controls all output. Full reference: <code>docs/guides/LOGGING_BEST_PRACTICES.md</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_monitoring_and_alerting"><a class="anchor" href="#_monitoring_and_alerting"></a>1.14. Monitoring and Alerting</h3>
 <div class="paragraph">
 <p>Key metrics to monitor in production:</p>
 </div>
@@ -1511,7 +2437,7 @@ unauthorised resources return 404 (not 403) to prevent information leakage.</p>
 </table>
 </div>
 <div class="sect2">
-<h3 id="_environment_variables_production_reference"><a class="anchor" href="#_environment_variables_production_reference"></a>1.9. Environment Variables — Production Reference</h3>
+<h3 id="_environment_variablesproduction_reference"><a class="anchor" href="#_environment_variablesproduction_reference"></a>1.15. Environment Variables&#8201;&#8212;&#8201;Production Reference</h3>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 33.3333%;">
@@ -1532,19 +2458,24 @@ unauthorised resources return 404 (not 403) to prevent information leakage.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Log verbosity.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_STORAGE_BACKEND</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>duckdb</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Job stats backend.</p></td>
-</tr>
-<tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_FRAMEWORK_TYPE</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>local</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Execution framework: <code>local</code> or <code>prefect</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DS_LOG_JSON</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>False</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Structured JSON logging.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_CONFIG_PATH</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Path to <code>docling-pipelines-config.yaml</code>.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Path to <code>docling-pipelines-config.yaml</code> (selects job stats and other storage backends).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_AUTH_ENABLED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Require a session on <code>/api/v1/*</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JWT_SECRET_KEY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Signing secret, at least 32 characters. Required when authentication is enabled.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>CORS_ORIGINS</code></p></td>
@@ -1552,8 +2483,18 @@ unauthorised resources return 404 (not 403) to prevent information leakage.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Comma-separated allowed CORS origins.</p></td>
 </tr>
 <tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_POSTGRES_*</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HOST</code>, <code>PORT</code>, <code>DB</code>, <code>USER</code>, <code>PASSWORD</code>, and <code>SCHEMA</code> for PostgreSQL-backed stores.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_VAULT_ENABLED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">config value</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>true</code> or <code>false</code>; <code>false</code> always wins.</p></td>
+</tr>
+<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>PREFECT_API_URL</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">&#8201;&#8212;&#8201;</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Prefect server URL.</p></td>
 </tr>
 <tr>
@@ -1562,13 +2503,18 @@ unauthorised resources return 404 (not 403) to prevent information leakage.</p>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ephemeral</code> or <code>server</code>.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DS_OTEL_ENABLED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DOCPIPE_LINEAGE_ENABLED</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Enable OpenTelemetry tracing.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Enable OpenLineage emission.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TELEMETRY_ENABLED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>false</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Enable OpenTelemetry traces and metrics.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>OTEL_EXPORTER_OTLP_ENDPOINT</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>http://localhost:4317</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">OTLP exporter endpoint.</p></td>
 </tr>
 </tbody>

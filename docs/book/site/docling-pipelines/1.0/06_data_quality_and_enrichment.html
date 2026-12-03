@@ -901,7 +901,7 @@ rows; they never modify downstream operator contracts.</p>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>ml_enrichment</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>MLEnrichmentOperator</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Compute 30 statistical text features.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Compute 30 statistical text features (covered in <a href="08_llm_integration.html#_llm_integration" class="xref page">LLM Integration</a>).</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>readability</code></p></td>
@@ -935,7 +935,7 @@ rows; they never modify downstream operator contracts.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_ededupoperator_exact_deduplication"><a class="anchor" href="#_ededupoperator_exact_deduplication"></a>1.2. EdedupOperator — Exact Deduplication</h3>
+<h3 id="_ededupoperator_content_deduplication"><a class="anchor" href="#_ededupoperator_content_deduplication"></a>1.2. EdedupOperator — Content Deduplication</h3>
 <div class="ulist">
 <ul>
 <li>
@@ -944,8 +944,10 @@ rows; they never modify downstream operator contracts.</p>
 </ul>
 </div>
 <div class="paragraph">
-<p>Removes rows that share the same <code>doc_id_hash</code> value, keeping only the first occurrence.
-No configuration is required.</p>
+<p>Removes repeated normalized content. Each batch is reduced to one candidate per content hash, and
+a shared registry then admits only one candidate per job, flow node, run, and hash, even when
+batches execute in separate processes. The first occurrence wins; the operator filters rows
+without adding or changing columns, and skipped rows are reported in the operator metadata.</p>
 </div>
 <div class="listingblock">
 <div class="content">
@@ -958,8 +960,118 @@ No configuration is required.</p>
 </div>
 </div>
 <div class="paragraph">
+<p>Both parameters are optional:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Parameter</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>doc_column</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"content"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Content column that is normalized and hashed.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>doc_id_hash_column</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"doc_id_hash"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Document hash/ID column that must be present in the input table.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
 <p>The <code>doc_id_hash</code> column is produced automatically by <code>ExtractOperator</code> and <code>ChunkerOperator</code>.
-If it is missing, the operator raises <code>KeyError: doc_id_hash</code>.</p>
+The content hash is computed with the existing normalization: case, spaces, newlines, and ASCII
+punctuation are ignored, so near-identical documents can match. This is not a byte-for-byte
+comparison, and fuzzy or semantic deduplication is not supported. The legacy <code>filter</code> argument is
+rejected.</p>
+</div>
+<div class="sect3">
+<h4 id="_scope_and_behaviour"><a class="anchor" href="#_scope_and_behaviour"></a>1.2.1. Scope and Behaviour</h4>
+<div class="ulist">
+<ul>
+<li>
+<p>Admission is isolated by job, flow node, run, and hash. With branching, each branch&#8217;s <code>ededup</code>
+node admits content independently, and merging branch outputs does not remove duplicates
+between branches.</p>
+</li>
+<li>
+<p>Workers executing the same node must share its stable flow node ID. A later run can process the
+same content again, and a renamed file with unchanged content is not detected as a rename.</p>
+</li>
+<li>
+<p>Without job and run context (standalone library use), an instance keeps only its own in-memory
+history.</p>
+</li>
+<li>
+<p>If a batch fails after admission, its hashes stay registered for that node and run, so a
+same-node retry skips them; a new run can admit them again.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_registry_storage"><a class="anchor" href="#_registry_storage"></a>1.2.2. Registry Storage</h4>
+<div class="paragraph">
+<p>The registry backend is selected by <code>ededup.storage</code>, then <code>global_storage</code>, then the filesystem
+default. It is configured in <code>docling-pipelines-config.yaml</code> (or the file named by
+<code>DOCPIPE_CONFIG_PATH</code>), independently of incremental metadata settings.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-yaml hljs" data-lang="yaml">ededup:
+  storage:
+    type: postgresql
+    config:
+      postgres:
+        schema: ededup_registry</code></pre>
+</div>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>PostgreSQL</strong> coordinates separate pods. Connection settings come from <code>DOCPIPE_POSTGRES_HOST</code>,
+<code>DOCPIPE_POSTGRES_PORT</code>, <code>DOCPIPE_POSTGRES_DB</code>, <code>DOCPIPE_POSTGRES_USER</code>, and
+<code>DOCPIPE_POSTGRES_PASSWORD</code>; all workers must use the same database and schema. The role needs
+permission to create the schema and the <code>hashes</code> table (default location
+<code>ededup_registry.hashes</code>). Candidates are inserted in bulk within one transaction.</p>
+</li>
+<li>
+<p><strong>Filesystem</strong> (the default) coordinates only callers that share one storage directory; separate
+pod-local directories do not coordinate. Records live under
+<code>&lt;base_dir&gt;/ededup_registry/</code>, where <code>base_dir</code> is <code>ededup.storage.config.base_dir</code>.</p>
+</li>
+</ul>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+Registry records are retained across runs. Delete records only for completed runs whose
+workers have stopped; removing an active run&#8217;s records can allow duplicates. If the PostgreSQL
+store is unavailable, the operator fails rather than silently accepting or discarding documents.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Custom backends implement <code>EdedupStore</code> and register with <code>EdedupStoreFactory.register</code>. Full
+reference, including registry cleanup and migration from the earlier <code>dedup_registry</code> namespace:
+<code>docs/operators/quality/ededup_readme.md</code>. Sample flow:
+<code>sample_flows/advanced/quality_branching_merge_pipeline.json</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
@@ -1088,6 +1200,9 @@ If it is missing, the operator raises <code>KeyError: doc_id_hash</code>.</p>
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/quality/language_detection_readme.md</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
@@ -1194,6 +1309,9 @@ If it is missing, the operator raises <code>KeyError: doc_id_hash</code>.</p>
 </tbody>
 </table>
 <div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/quality/doc_quality_readme.md</code>.</p>
+</div>
+<div class="paragraph">
 <p>Pipe into <code>sql_filter</code> to remove low-quality documents:</p>
 </div>
 <div class="listingblock">
@@ -1215,7 +1333,7 @@ If it is missing, the operator raises <code>KeyError: doc_id_hash</code>.</p>
 </div>
 </div>
 <div class="sect2">
-<h3 id="_mlenrichmentoperator_30_statistical_features"><a class="anchor" href="#_mlenrichmentoperator_30_statistical_features"></a>1.5. MLEnrichmentOperator — 30 Statistical Features</h3>
+<h3 id="_mlenrichmentoperator_statistical_features"><a class="anchor" href="#_mlenrichmentoperator_statistical_features"></a>1.5. MLEnrichmentOperator — Statistical Features</h3>
 <div class="ulist">
 <ul>
 <li>
@@ -1224,52 +1342,10 @@ If it is missing, the operator raises <code>KeyError: doc_id_hash</code>.</p>
 </ul>
 </div>
 <div class="paragraph">
-<p>Appends 30 statistical text-quality feature columns. Best used before <code>sql_filter</code> for
-word-count, ratio, and n-gram-based filtering, or to enrich a dataset for downstream ML.</p>
-</div>
-<div class="sect3">
-<h4 id="_configuration_3"><a class="anchor" href="#_configuration_3"></a>1.5.1. Configuration</h4>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
-  "type": "ml_enrichment",
-  "name": "enrich",
-  "depends_on": ["detect_language"],
-  "config": {
-    "lang_column": "lang_name",
-    "output_column_prefix": ""
-  }
-}</code></pre>
-</div>
-</div>
-<div class="paragraph">
-<p>The <code>lang_column</code> parameter names the column that provides ISO 639-1 codes for
-language-aware tokenisation. Run <code>lang_detect</code> before <code>ml_enrichment</code>.</p>
-</div>
-<div class="paragraph">
-<p>Selected output columns: <code>num_words</code>, <code>num_chars</code>, <code>alphanumeric_char_ratio</code>,
-<code>dup_paragraphs_ratio</code>, <code>top_2_gram_char_ratio</code> … (30 total). Use
-<code>output_column_prefix</code> to avoid name collisions when running multiple enrichment passes.</p>
-</div>
-<div class="paragraph">
-<p>Example filter after enrichment:</p>
-</div>
-<div class="listingblock">
-<div class="content">
-<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
-  "type": "sql_filter",
-  "name": "filter",
-  "depends_on": ["enrich"],
-  "config": {
-    "criteria_list": [
-      "num_words &gt;= 100",
-      "dup_paragraphs_ratio &lt; 0.3",
-      "alphanumeric_char_ratio &gt;= 0.7"
-    ]
-  }
-}</code></pre>
-</div>
-</div>
+<p><code>ml_enrichment</code> appends 30 statistical text-quality feature columns that can feed <code>sql_filter</code>
+gates alongside the metrics in this chapter. Its configuration and output columns are covered in
+<a href="08_llm_integration.html#_mlenrichmentoperator" class="xref page">MLEnrichmentOperator</a>. It reads the language column produced by <code>lang_detect</code>, so run
+<code>lang_detect</code> first.</p>
 </div>
 </div>
 <div class="sect2">
@@ -1285,7 +1361,7 @@ language-aware tokenisation. Run <code>lang_detect</code> before <code>ml_enrich
 <p>Computes up to 13 readability scores and adds a <code>&lt;score_name&gt;_textstat</code> column for each.</p>
 </div>
 <div class="sect3">
-<h4 id="_configuration_4"><a class="anchor" href="#_configuration_4"></a>1.6.1. Configuration</h4>
+<h4 id="_configuration_3"><a class="anchor" href="#_configuration_3"></a>1.6.1. Configuration</h4>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -1404,6 +1480,9 @@ language-aware tokenisation. Run <code>lang_detect</code> before <code>ml_enrich
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/quality/readability_readme.md</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
@@ -1416,11 +1495,66 @@ language-aware tokenisation. Run <code>lang_detect</code> before <code>ml_enrich
 </ul>
 </div>
 <div class="paragraph">
-<p>Uses an LLM (LiteLLM or WatsonX) to detect 13 PII types and HAP language.
-Can optionally redact detected spans in the content column.</p>
+<p>Detects 13 PII types and HAP language, and can optionally redact detected spans in the content
+column. PII and HAP detection are served by independently selectable providers, so a flow can mix
+remote LLM-based detection with fully local detection.</p>
 </div>
 <div class="sect3">
-<h4 id="_configuration_5"><a class="anchor" href="#_configuration_5"></a>1.7.1. Configuration</h4>
+<h4 id="_providers"><a class="anchor" href="#_providers"></a>1.7.1. Providers</h4>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 16.6666%;">
+<col style="width: 16.6666%;">
+<col style="width: 16.6666%;">
+<col style="width: 50.0002%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Provider</th>
+<th class="tableblock halign-left valign-top">PII</th>
+<th class="tableblock halign-left valign-top">HAP</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>litellm</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Prompt-based detection through any LiteLLM-compatible endpoint (Ollama, vLLM, OpenAI, &#8230;&#8203;).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>watsonx</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">WatsonX native <code>/ml/v1/text/detection</code> API.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>presidio</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Local detection with Microsoft Presidio; needs the <code>presidio</code> extra and a spaCy model wheel.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>huggingface</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">No</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Yes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Local sequence classifier run in-process; default model
+<code>ibm-granite/granite-guardian-hap-38m</code> at a pinned revision.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Use <code>provider</code> / <code>provider_config</code> to configure both capabilities with one provider, or
+<code>pii_provider</code> / <code>pii_provider_config</code> and <code>hap_provider</code> / <code>hap_provider_config</code> to choose them
+separately. Only the capabilities listed in <code>expected_redactions</code> need a provider. Selecting a
+provider for a capability it does not support (for example <code>hap_provider: "presidio"</code>) is a
+validation error raised before any document is processed. LLM provider settings are covered in
+<a href="08_llm_integration.html#_llm_integration" class="xref page">LLM Integration</a>.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_configuration_4"><a class="anchor" href="#_configuration_4"></a>1.7.2. Configuration</h4>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -1443,9 +1577,32 @@ Can optionally redact detected spans in the content column.</p>
 }</code></pre>
 </div>
 </div>
+<div class="paragraph">
+<p>A fully local variant that needs no remote service, with Presidio for PII and the default Hugging
+Face classifier for HAP:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
+  "type": "pii_and_hap",
+  "name": "detect_pii_hap_local",
+  "depends_on": ["extract"],
+  "config": {
+    "pii_provider": "presidio",
+    "pii_provider_config": { "spacy_model": "en_core_web_sm" },
+    "hap_provider": "huggingface",
+    "hap_provider_config": {},
+    "expected_redactions": ["pii", "hap"],
+    "redaction": true,
+    "hap_redaction": true,
+    "hap_threshold": 0.8
+  }
+}</code></pre>
+</div>
+</div>
 </div>
 <div class="sect3">
-<h4 id="_key_parameters"><a class="anchor" href="#_key_parameters"></a>1.7.2. Key Parameters</h4>
+<h4 id="_key_parameters"><a class="anchor" href="#_key_parameters"></a>1.7.3. Key Parameters</h4>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 33.3333%;">
@@ -1460,6 +1617,21 @@ Can optionally redact detected spans in the content column.</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>provider</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>"litellm"</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Provider for every expected redaction without its own <code>pii_provider</code> / <code>hap_provider</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>pii_provider</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">PII provider: <code>litellm</code>, <code>presidio</code>, or <code>watsonx</code>. Overrides <code>provider</code> for PII.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>hap_provider</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">—</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">HAP provider: <code>huggingface</code>, <code>litellm</code>, or <code>watsonx</code>. Overrides <code>provider</code> for HAP.</p></td>
+</tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>expected_redactions</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>["pii","hap"]</code></p></td>
@@ -1499,7 +1671,43 @@ Can optionally redact detected spans in the content column.</p>
 </table>
 </div>
 <div class="sect3">
-<h4 id="_supported_pii_types"><a class="anchor" href="#_supported_pii_types"></a>1.7.3. Supported PII Types</h4>
+<h4 id="_local_providers"><a class="anchor" href="#_local_providers"></a>1.7.4. Local Providers</h4>
+<div class="paragraph">
+<p>The <code>presidio</code> and <code>huggingface</code> providers run in-process and need optional packages. Each extra
+exists on both the <code>docling-pipelines</code> and <code>docling-pipelines-slim</code> distributions:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">pip install "docling-pipelines-slim[presidio]"
+pip install "docling-pipelines-slim[huggingface]"</code></pre>
+</div>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Presidio</strong> also needs a spaCy model wheel (default <code>spacy_model</code> is <code>en_core_web_lg</code>) built for
+the installed spaCy minor version. If the model is missing, spaCy may try to download it and can
+end the process; install it when building the environment or image.</p>
+</li>
+<li>
+<p><strong>Hugging Face</strong> scores the text sentence by sentence, so <code>hap_redaction</code> masks exactly the flagged
+sentence. Any classifier with a fast tokenizer works through config alone, but a model other than
+the default must name its toxic classes in <code>hap_provider_config.toxic_labels</code>. Pin <code>revision</code> for
+reproducible scores. Unknown keys in <code>hap_provider_config</code> are rejected by flow validation.</p>
+</li>
+<li>
+<p>For offline images, pre-download the model into the Hugging Face cache and set
+<code>HF_HUB_OFFLINE=1</code> (or <code>local_files_only: true</code> in <code>hap_provider_config</code>).</p>
+</li>
+<li>
+<p>Presidio does not map <code>DateOfBirth</code> or <code>Address</code> by default; add them with <code>entity_mapping</code>
+if broad date and place matching is acceptable.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_supported_pii_types"><a class="anchor" href="#_supported_pii_types"></a>1.7.5. Supported PII Types</h4>
 <div class="paragraph">
 <p><code>BankAccountNumber</code>, <code>CreditCardNumber</code>, <code>EmailAddress</code>, <code>IPAddress</code>, <code>PhoneNumber</code>,
 <code>SocialSecurityNumber</code>, <code>PersonName</code>, <code>DateOfBirth</code>, <code>Address</code>, <code>PassportNumber</code>,
@@ -1507,11 +1715,30 @@ Can optionally redact detected spans in the content column.</p>
 </div>
 </div>
 <div class="sect3">
-<h4 id="_output_columns_3"><a class="anchor" href="#_output_columns_3"></a>1.7.4. Output Columns</h4>
+<h4 id="_output_columns_3"><a class="anchor" href="#_output_columns_3"></a>1.7.6. Output Columns</h4>
 <div class="paragraph">
 <p>One <code>int64</code> count column per PII type (e.g. <code>pii_email_address</code>, <code>pii_phone_number</code>) plus
 <code>hap</code> (count of HAP instances). When <code>redaction: true</code>, the <code>content</code> column is modified
 in-place.</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+Documents larger than the internal chunk size are split for detection, and redaction offsets
+are relative to each chunk from the second chunk onward. This is a known limitation; for very
+large documents rely on the <code>hap</code> and <code>pii_*</code> counts rather than redaction.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/quality/pii_and_hap_readme.md</code>. Sample flows:
+<code>sample_flows/operators/pii_hap_detection.json</code> and
+<code>sample_flows/use_cases/local_redacted_indexing.json</code>.</p>
 </div>
 </div>
 </div>
@@ -1530,7 +1757,7 @@ Use this as a lightweight complement to <code>pii_and_hap</code> for known struc
 (emails, phone numbers, SSNs) that do not need LLM-based detection.</p>
 </div>
 <div class="sect3">
-<h4 id="_configuration_6"><a class="anchor" href="#_configuration_6"></a>1.8.1. Configuration</h4>
+<h4 id="_configuration_5"><a class="anchor" href="#_configuration_5"></a>1.8.1. Configuration</h4>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -1572,7 +1799,16 @@ Use this as a lightweight complement to <code>pii_and_hap</code> for known struc
 </div>
 </div>
 <div class="sect3">
-<h4 id="_common_patterns"><a class="anchor" href="#_common_patterns"></a>1.8.2. Common Patterns</h4>
+<h4 id="_doclang_content"><a class="anchor" href="#_doclang_content"></a>1.8.2. DocLang Content</h4>
+<div class="paragraph">
+<p>When the document format is <code>doclang</code>, the operator parses the content as XML and applies the
+pattern separately to each element&#8217;s text and tail nodes, so tags, attributes, and hierarchy are
+preserved. A target split across tags (for example a name in <code>&lt;text&gt;John &lt;/text&gt;&lt;bold&gt;Doe&lt;/bold&gt;</code>)
+cannot be matched across the tag boundary.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_common_patterns"><a class="anchor" href="#_common_patterns"></a>1.8.3. Common Patterns</h4>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
 <col style="width: 40%;">
@@ -1607,6 +1843,9 @@ Use this as a lightweight complement to <code>pii_and_hap</code> for known struc
 </tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/quality/redaction_readme.md</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
@@ -1623,7 +1862,7 @@ Use this as a lightweight complement to <code>pii_and_hap</code> for known struc
 Works on any column present in the input table.</p>
 </div>
 <div class="sect3">
-<h4 id="_configuration_7"><a class="anchor" href="#_configuration_7"></a>1.9.1. Configuration</h4>
+<h4 id="_configuration_6"><a class="anchor" href="#_configuration_6"></a>1.9.1. Configuration</h4>
 <div class="listingblock">
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-json hljs" data-lang="json">{
@@ -1715,6 +1954,9 @@ You cannot drop the <code>id</code>, <code>content</code>, <code>pages_processed
 </tr>
 </table>
 </div>
+<div class="paragraph">
+<p>Full parameter reference: <code>docs/operators/quality/sql_filter_readme.md</code>.</p>
+</div>
 </div>
 </div>
 <div class="sect2">
@@ -1761,23 +2003,42 @@ You cannot drop the <code>id</code>, <code>content</code>, <code>pages_processed
 <td class="tableblock halign-left valign-top"><p class="tableblock">The <code>content</code> column is empty. Ensure <code>ExtractOperator</code> produced text content upstream.</p></td>
 </tr>
 <tr>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><code>lang_column</code> not found in <code>ml_enrichment</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">Run <code>lang_detect</code> before <code>ml_enrichment</code>, or set <code>lang_column</code> to the correct column name.</p></td>
-</tr>
-<tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">All documents filtered by <code>sql_filter</code></p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Threshold is too strict. Start loose and tighten after inspecting column value distributions.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock">PII detection slow</p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock">LLM inference latency. For high throughput, use a locally hosted model via Ollama.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">LLM inference latency. For high throughput, use a locally hosted model via Ollama, or switch to
+the in-process <code>presidio</code> (PII) and <code>huggingface</code> (HAP) providers.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Provider 'presidio' &#8230;&#8203; does not support HAP detection</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A PII-only provider was selected for HAP. Set <code>hap_provider</code> to <code>huggingface</code>, <code>litellm</code>, or
+<code>watsonx</code>, or remove <code>hap</code> from <code>expected_redactions</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>toxic_labels is required for model '&#8230;&#8203;'</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A non-default Hugging Face <code>model_id</code> needs <code>toxic_labels</code> taken from the model&#8217;s <code>id2label</code>.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>redaction_masking_character</code> error</p></td>
 <td class="tableblock halign-left valign-top"><p class="tableblock">Only single characters are accepted. Using a multi-character string raises a validation error.</p></td>
 </tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ededup</code> raises a missing-column error</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The configured content column or <code>doc_id_hash</code> column is absent. Check upstream extraction and
+the column names.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ededup</code> fails at start-up with a storage error</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The PostgreSQL store is unreachable or its role cannot create the <code>ededup_registry</code> schema.
+Documents are never silently accepted or dropped when the store fails.</p></td>
+</tr>
 </tbody>
 </table>
+<div class="paragraph">
+<p>Per-operator troubleshooting tables are in the reference files named at the end of each section.</p>
+</div>
 </div>
 </div>
 </div>

@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link active" href="ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -303,7 +313,7 @@
 <li><strong>PyArrow Data Format</strong>: All data flows through the pipeline as PyArrow tables, ensuring efficient memory usage and interoperability</li>
 <li><strong>DAG-Based Workflow Execution</strong>: Flows are defined as JSON configurations representing directed acyclic graphs (DAGs) of operator nodes</li>
 <li><strong>Prefect Orchestration</strong>: Workflow execution managed by Prefect with support for both ephemeral (local) and distributed execution via work pools (Docker)</li>
-<li><strong>Modern AI/ML Integrations</strong>: Native support for Ollama (LLM operations), Docling (document processing), OpenSearch (vector and scalar storage) and Milvus (vector storage)</li>
+<li><strong>Modern AI/ML Integrations</strong>: Native support for Ollama (LLM operations), Docling (document processing), OpenSearch (vector and scalar storage), Milvus (vector storage) and Weaviate (vector storage)</li>
 </ul>
 <h3 id="architectural-patterns">Architectural Patterns</h3>
 <p>Docling-pipelines intentionally employs a <strong>mixed architectural approach</strong> rather than adhering to a single dominant pattern. This diversity enables flexibility, modularity, and maintainability across different system layers:</p>
@@ -352,7 +362,7 @@
 </tr>
 <tr>
 <td><strong>Vector Storage</strong></td>
-<td>OpenSearch, Milvus, NMSLIB, Faiss</td>
+<td>OpenSearch, Milvus, Weaviate, NMSLIB, Faiss</td>
 </tr>
 <tr>
 <td><strong>Language Detection</strong></td>
@@ -2685,7 +2695,7 @@ execution_metadata = {
 <li>Only supports Hybrid chunking strategy for Chunker</li>
 </ul>
 <h3 id="8-documentclassifier-pattern">8. DocumentClassifier Pattern</h3>
-<p>The DocumentClassifier operator classifies documents into predefined categories using Large Language Models. It uses a simplified service-based architecture that leverages the shared LLM adapter infrastructure for multi-provider support.</p>
+<p>The DocumentClassifier operator classifies documents into predefined categories using Large Language Models. It uses a port/adapter architecture (<code>ClassificationPort</code>) that leverages the shared LLM adapter infrastructure for multi-provider support.</p>
 <p><strong>Typical Workflow Position:</strong></p>
 <pre><code class="language-mermaid">graph LR
     A[Ingest] --&gt; B[DocumentClassifier]
@@ -2706,11 +2716,16 @@ execution_metadata = {
 │                   DocumentClassifierOperator                │
 │                     (Main Operator)                         │
 └────────────────────────┬────────────────────────────────────┘
-                         │
+                         │ depends on
                          ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                  ClassificationService                      │
-│              (Business Logic Layer)                         │
+│                     ClassificationPort                      │
+│        (resolved by ClassificationAdapterFactory)           │
+└────────────────────────┬────────────────────────────────────┘
+                         │ implemented by
+                         ▼
+┌─────────────────────────────────────────────────────────────┐
+│              StandardLLMClassificationAdapter               │
 │  ┌─────────────────────────────────────────────────-─────┐  │
 │  │  Domain Models:                                       │  │
 │  │  - ClassificationRequest                              │  │
@@ -2736,7 +2751,7 @@ execution_metadata = {
 <ol>
 <li><strong>LLM-Based Classification</strong>: Uses Large Language Models for intelligent document classification</li>
 <li><strong>Multi-Provider Support</strong>: LiteLLM (100+ providers) and IBM watsonx.ai via shared LLM infrastructure</li>
-<li><strong>Simplified Architecture</strong>: Direct service-based design without port/adapter overhead</li>
+<li><strong>Port/Adapter Architecture</strong>: Operator depends on <code>ClassificationPort</code>; adapters self-register with <code>ClassificationAdapterFactory</code></li>
 <li><strong>Confidence Scoring</strong>: 1-10 scale confidence scores for each classification</li>
 <li><strong>Reasoning Output</strong>: Optional explanations for classification decisions</li>
 <li><strong>Shared Infrastructure</strong>: Leverages common LLM adapter factory for consistency</li>
@@ -2841,6 +2856,12 @@ execution_metadata = {
         SERVICE[PIIHAPService&lt;br/&gt;thin wrapper]
         WATSONXADAPTER[WatsonxPIIAndHAPAdapter&lt;br/&gt;wraps TextDetectionPort]
         LITELLMADAPTER[LiteLLMPIIAndHAPAdapter&lt;br/&gt;wraps LLMInferencePort]
+        HFHAPADAPTER[HuggingFaceHAPAdapter&lt;br/&gt;HAP only, wraps TextDetectionPort]
+    end
+
+    subgraph &quot;Core Adapters and Integrations&quot;
+        HFCORE[HuggingFaceAdapter&lt;br/&gt;sentences, toxic labels, threshold]
+        HFCLIENT[HuggingFaceClassificationClient&lt;br/&gt;model cache, windows, scoring]
     end
 
     subgraph &quot;External Services&quot;
@@ -2848,14 +2869,22 @@ execution_metadata = {
         WATSONXAPI[WatsonX.ai /ml/v1/text/detection&lt;br/&gt;IBM Cloud]
     end
 
+    subgraph &quot;Local Models&quot;
+        HFMODEL[Hugging Face classifier&lt;br/&gt;transformers and torch, in-process]
+    end
+
     PIIHAP --&gt; FACTORY
     FACTORY --&gt; PORT
     PORT --&gt; WATSONXADAPTER
     PORT --&gt; LITELLMADAPTER
+    PORT --&gt; HFHAPADAPTER
     PORT --&gt; SERVICE
 
     LITELLMADAPTER --&gt; LITELLMAPI
     WATSONXADAPTER --&gt; WATSONXAPI
+    HFHAPADAPTER --&gt; HFCORE
+    HFCORE --&gt; HFCLIENT
+    HFCLIENT --&gt; HFMODEL
 
     style PIIHAP fill:#ffe1e1
     style FACTORY fill:#ffe1e1
@@ -2863,6 +2892,9 @@ execution_metadata = {
     style PORT fill:#fff4e1
     style WATSONXADAPTER fill:#e1ffe1
     style LITELLMADAPTER fill:#e1ffe1
+    style HFHAPADAPTER fill:#e1ffe1
+    style HFCORE fill:#e1f0ff
+    style HFCLIENT fill:#e1f0ff
 </code></pre>
 <p><strong>Supported Providers:</strong></p>
 <ol>
@@ -2880,7 +2912,16 @@ execution_metadata = {
 <li>OpenAI (gpt-4, gpt-3.5-turbo)</li>
 <li>Anthropic (claude-3-opus, claude-3-sonnet)</li>
 <li>Azure OpenAI, Cohere, AWS Bedrock, Google Vertex AI</li>
-<li>Easy provider switching</li>
+<li>
+<p>Easy provider switching</p>
+</li>
+<li>
+<p><strong>Hugging Face</strong> (HAP only): local sequence classifier run in-process</p>
+</li>
+<li>Default model <code>ibm-granite/granite-guardian-hap-38m</code> at a pinned revision; other classifiers through config</li>
+<li>Sentence-level detections with exact offsets, so redaction masks only the flagged sentence</li>
+<li>Model loaded once per process and shared across nodes, batches and threads; runs offline from the cache</li>
+<li><code>HuggingFaceHAPConfig</code> resolves the HAP defaults before the core <code>HuggingFaceAdapter</code> is built</li>
 </ol>
 <p><strong>Configuration Examples:</strong></p>
 <p><strong>WatsonX.ai (Enterprise):</strong></p>
@@ -2913,6 +2954,19 @@ execution_metadata = {
   }
 }
 </code></pre>
+<p><strong>Fully local (Presidio PII + Hugging Face HAP):</strong></p>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;pii_and_hap&quot;,
+  &quot;name&quot;: &quot;pii_hap_local&quot;,
+  &quot;config&quot;: {
+    &quot;pii_provider&quot;: &quot;presidio&quot;,
+    &quot;pii_provider_config&quot;: {&quot;spacy_model&quot;: &quot;en_core_web_sm&quot;},
+    &quot;hap_provider&quot;: &quot;huggingface&quot;,
+    &quot;hap_provider_config&quot;: {},
+    &quot;expected_redactions&quot;: [&quot;pii&quot;, &quot;hap&quot;]
+  }
+}
+</code></pre>
 <p><strong>Key Features:</strong></p>
 <ol>
 <li><strong>Detection Types</strong>:</li>
@@ -2935,7 +2989,7 @@ execution_metadata = {
 <li>Configuration-driven provider selection</li>
 <li>Ollama can be accessed through LiteLLM via an OpenAI-compatible <code>api_base</code></li>
 <li>
-<p>Production deployment with WatsonX or LiteLLM</p>
+<p>Production deployment with WatsonX or LiteLLM, or fully local with Presidio (PII) and Hugging Face (HAP)</p>
 </li>
 <li>
 <p><strong>Extensibility</strong>:</p>
@@ -3368,7 +3422,7 @@ execution_metadata = {
 - Default <code>api_key</code> set to <code>ollama</code></p>
 <hr />
 <h3 id="9-document-set-hexagonal-architecture-pattern">9. Document Set Hexagonal Architecture Pattern</h3>
-<p>The Document Set operator follows hexagonal architecture (ports and adapters pattern) for flexible storage backend support. It uses the storage layer interfaces (KeyValueStorage and TableStorage) for persistence.</p>
+<p>The Document Set operator follows hexagonal architecture (ports and adapters pattern) for flexible storage backend support. It uses the storage layer interfaces (<code>KeyValueStoragePort</code> and <code>TableStoragePort</code>) for persistence.</p>
 <h4>Architecture Overview</h4>
 <pre><code>┌─────────────────────────────────────────────────────────────┐
 │                    DocumentSetOperator                      │
@@ -3378,10 +3432,11 @@ execution_metadata = {
    ┌───────────┼───────────────────┐
    │           │                   │
    ▼           ▼                   ▼
-┌──────────┐ ┌──────────────┐ ┌──────────────────┐
-│ Metadata │ │ Data Store   │ │ Attachment Repo  │
-│ Factory  │ │ Factory      │ │ Factory          │
-└────┬─────┘ └──────┬───────┘ └────────┬─────────┘
+┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
+│ Asset        │ │ Data Store   │ │ Attachment Repo  │
+│ Repository   │ │ Factory      │ │ Factory          │
+│ Factory      │ │              │ │                  │
+└──────┬───────┘ └──────┬───────┘ └────────┬─────────┘
      │               │                  │
      ▼               ▼                  ▼
 ┌──────────┐ ┌──────────────┐ ┌──────────────────┐
@@ -3391,16 +3446,15 @@ execution_metadata = {
      │               │                  │
      ▼               ▼                  ▼
 ┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
-│ DuckDB       │ │ DuckDB Data  │ │ DuckDB           │
-│ Metadata     │ │ Adapter      │ │ Attachment Repo  │
-│ Adapter      │ └──────┬───────┘ └────────┬─────────┘
+│ DuckDBAsset  │ │ DuckDB Data  │ │ DuckDB           │
+│ Repository   │ │ Adapter      │ │ Attachment Repo  │
+│ [DocSet]     │ └──────┬───────┘ └────────┬─────────┘
 └──────┬───────┘        │                  │
        │                ▼                  ▼
        ▼         ┌──────────────┐ ┌──────────────────┐
 ┌──────────────┐ │ TableStorage │ │ KeyValueStorage  │
-│ KeyValue     │ │ (Interface)  │ │ (Interface)      │
-│ Storage      │ └──────────────┘ └──────────────────┘
-│ (Interface)  │
+│ KeyValue     │ │ Port         │ │ Port             │
+│ StoragePort  │ └──────────────┘ └──────────────────┘
 └──────────────┘
 </code></pre>
 <h4>Components</h4>
@@ -3413,7 +3467,6 @@ execution_metadata = {
 <li><code>AssetRepository[DocumentSet]</code>: Metadata CRUD operations</li>
 <li><code>DocumentSetStorage</code>: PyArrow table data operations</li>
 <li><strong>Types</strong> (<code>types/</code>): TypedDict-based configuration types</li>
-<li><code>RepositoryConfig</code>: Metadata repository configuration</li>
 <li><code>DataStoreConfig</code>: Data store configuration</li>
 <li><code>HealthCheckResult</code>: Health check response structure</li>
 </ul>
@@ -3435,15 +3488,15 @@ execution_metadata = {
 <p><strong>3. Adapter Layer</strong></p>
 <ul>
 <li><strong>DuckDB document set adapters</strong> (<code>document_sets/adapters/duckdb/</code>):</li>
-<li><strong>DuckDBAssetRepository</strong> (<code>common/adapters/repositories/</code>): Generic metadata persistence using <code>KeyValueStorage</code>; stores in the collection returned by <code>DocumentSet.get_collection_name()</code> (i.e. <code>document_sets</code>)</li>
-<li><strong>DuckDBDocumentSetStorage</strong>: Data persistence using <code>TableStorage</code>; handles schema creation, upsert, preview, deletion; returns <code>AttachmentRef</code> from <code>store()</code></li>
+<li><strong>DuckDBAssetRepository</strong> (<code>common/adapters/repositories/</code>): Generic metadata persistence using <code>KeyValueStoragePort</code>; stores in the collection returned by <code>DocumentSet.get_collection_name()</code> (i.e. <code>document_sets</code>)</li>
+<li><strong>DuckDBDocumentSetStorage</strong>: Data persistence using <code>TableStoragePort</code>; handles schema creation, upsert, preview, deletion; returns <code>AttachmentRef</code> from <code>store()</code></li>
 <li><strong>Common adapters</strong> (<code>common/adapters/repositories/</code>):</li>
 <li><strong>DuckDBAttachmentRepository</strong>: Persists <code>AttachmentRef</code> records in the <code>document_set_attachments</code> KV collection. Registered via <code>@AttachmentRepositoryFactory.register(name="duckdb")</code> and self-wires via its <code>create(*, config)</code> classmethod.</li>
-<li><code>DuckDBAssetRepository</code> is registered in <code>RepositoryFactory.get_available_repository_types()</code> as a dict entry (not a decorator). <code>DuckDBAttachmentRepository</code> uses the <code>@AttachmentRepositoryFactory.register()</code> decorator.</li>
+<li><code>DuckDBAssetRepository</code> is registered in <code>AssetRepositoryFactory.get_available_repository_types()</code> as a dict entry (not a decorator). <code>DuckDBAttachmentRepository</code> uses the <code>@AttachmentRepositoryFactory.register()</code> decorator.</li>
 </ul>
 <p><strong>4. Factory Layer</strong></p>
 <ul>
-<li><strong>RepositoryFactory</strong> (<code>common/factories/</code>): Creates <code>AssetRepository[DocumentSet]</code> adapters; reads backend type from <code>assets_management.document_set_repository.type</code> in <code>docling-pipelines-config.yaml</code></li>
+<li><strong>AssetRepositoryFactory</strong> (<code>common/factories/asset_repository_factory.py</code>): Creates <code>AssetRepository[DocumentSet]</code> adapters; reads backend type from <code>assets_management.document_set_repository.type</code> in <code>docling-pipelines-config.yaml</code> via <code>DocpipeConfigLoader</code></li>
 <li><strong>DataStoreFactory</strong> (<code>document_sets/factories/</code>): Creates data store adapters</li>
 <li><strong>AttachmentRepositoryFactory</strong> (<code>common/factories/</code>): Decorator-registry factory for attachment repository adapters; adapter is selected by name matching <code>document_set_repository.type</code> in <code>docling-pipelines-config.yaml</code></li>
 </ul>
@@ -3476,14 +3529,14 @@ execution_metadata = {
 <ol>
 <li><strong>Implement Storage Layer Interfaces</strong> (if needed):</li>
 </ol>
-<pre><code class="language-python"># Implement KeyValueStorage for metadata
-class PostgreSQLKeyValueStorage(KeyValueStorage):
+<pre><code class="language-python"># Implement KeyValueStoragePort for metadata
+class PostgreSQLKeyValueStorage(KeyValueStoragePort):
     def save_record(self, *, collection: str, key: str, data: dict[str, Any]) -&gt; None:
         pass
     # ... other methods
 
-# Implement TableStorage for data
-class PostgreSQLTableStorage(TableStorage):
+# Implement TableStoragePort for data
+class PostgreSQLTableStorage(TableStoragePort):
     def create_table(self, *, table_name: str, schema: pa.Schema) -&gt; None:
         pass
     # ... other methods
@@ -3493,7 +3546,7 @@ class PostgreSQLTableStorage(TableStorage):
 </ol>
 <pre><code class="language-python"># In StorageFactory
 @staticmethod
-def create_key_value_storage(*, storage_type: str, **config: Any) -&gt; KeyValueStorage:
+def create_key_value_storage(*, storage_type: str, **config: Any) -&gt; KeyValueStoragePort:
     if storage_type == &quot;postgresql&quot;:
         return PostgreSQLKeyValueStorage(**config)
     # ... existing types
@@ -3501,15 +3554,14 @@ def create_key_value_storage(*, storage_type: str, **config: Any) -&gt; KeyValue
 <ol>
 <li><strong>Implement Document Set Adapters</strong>:</li>
 </ol>
-<pre><code class="language-python">@MetadataRepositoryFactory.register(name=&quot;postgresql&quot;, display_name=&quot;PostgreSQL&quot;)
-class PostgreSQLMetadataRepository(DocumentSetMetadataRepository):
-    def __init__(self, *, key_value_storage: KeyValueStorage):
-        self.storage = key_value_storage
-    # ... implement port methods
-
-@DataStoreFactory.register(name=&quot;postgresql&quot;, display_name=&quot;PostgreSQL&quot;)
-class PostgreSQLDataStore(DocumentSetDataStore):
-    def __init__(self, *, table_storage: TableStorage):
+<p>Document set metadata is stored through the generic <code>AssetRepository[DocumentSet]</code> port, which<br />
+<code>AssetRepositoryFactory</code> creates. To add a metadata backend, implement <code>AssetRepository</code>, add a value to<br />
+<code>RepositoryType</code> and map it in <code>AssetRepositoryFactory.get_available_repository_types()</code>. <code>DocumentSetOperator</code><br />
+and the API call <code>AssetRepositoryFactory.create_repository()</code> directly, so there is currently no registration<br />
+hook for metadata backends. The data plane uses its own factory:</p>
+<pre><code class="language-python">@DataStoreFactory.register(name=&quot;postgresql&quot;, display_name=&quot;PostgreSQL&quot;)
+class PostgreSQLDataStore(DocumentSetStorage):
+    def __init__(self, *, table_storage: TableStoragePort):
         self.storage = table_storage
     # ... implement port methods
 </code></pre>
@@ -3575,9 +3627,9 @@ class PostgreSQLDataStore(DocumentSetDataStore):
 <h4>Data Flow</h4>
 <pre><code>Ingest → Extract → [Other Operators] → DocumentSetOperator → [Downstream Operators]
                                               │
-                                              ├─&gt; MetadataRepositoryFactory   → DuckDB adapter → KeyValueStorage
-                                              ├─&gt; DataStoreFactory            → DuckDB adapter → TableStorage
-                                              ├─&gt; AttachmentRepositoryFactory → DuckDB adapter → KeyValueStorage
+                                              ├─&gt; AssetRepositoryFactory      → DuckDBAssetRepository → KeyValueStoragePort
+                                              ├─&gt; DataStoreFactory            → DuckDB adapter → TableStoragePort
+                                              ├─&gt; AttachmentRepositoryFactory → DuckDB adapter → KeyValueStoragePort
                                               └─&gt; Original table (pass-through)
 </code></pre>
 <p>Storage coordinates (<code>AttachmentRef</code>) are persisted separately from the metadata record.<br />
@@ -3595,6 +3647,44 @@ the backing data first, then the attachment record, then the metadata record las
 <li><strong>"duckdb"</strong> (default): Metadata and attachment coordinates stored in DuckDB key-value tables alongside the data tables.</li>
 </ul>
 <p><strong>Note</strong>: The <code>data_backend</code> parameter in the operator's flow config controls where PyArrow table data is stored, and is independent of the metadata/attachment backend in the YAML.</p>
+<h3 id="openlineage-hexagonal-architecture-pattern">OpenLineage Hexagonal Architecture Pattern</h3>
+<p>Optional data lineage lives in <code>src/docpipe/core/lineage/</code> and follows the same ports-and-adapters layout as job management. It is off unless <code>DOCPIPE_LINEAGE_ENABLED=true</code>, and it needs the <code>lineage</code> extra.</p>
+<pre><code class="language-mermaid">graph TB
+    subgraph &quot;Docling-pipelines Layer&quot;
+        ORCH[Orchestrator]
+        OBS[Execution Observer&lt;br/&gt;when to emit]
+        SVC[LineageService&lt;br/&gt;what to emit]
+    end
+
+    subgraph &quot;Adapter Layer (Hexagonal)&quot;
+        PORT[LineagePublisher Port&lt;br/&gt;Interface]
+        OLA[OpenLineage Adapter]
+        NOOP[NoOp Adapter&lt;br/&gt;fallback]
+    end
+
+    BE[Console / File / HTTP&lt;br/&gt;Marquez]
+
+    ORCH --&gt; OBS
+    OBS --&gt; SVC
+    SVC --&gt; PORT
+    PORT --&gt; OLA
+    PORT --&gt; NOOP
+    OLA --&gt; BE
+
+    style ORCH fill:#ffe1e1
+    style SVC fill:#fff4e1
+    style OLA fill:#e1ffe1
+    style BE fill:#e1f5ff
+</code></pre>
+<ul>
+<li><strong>Wiring</strong>: <code>OrchestratorFactory</code> calls <code>lineage_factory.create_lineage_observer()</code>, which returns <code>None</code> when lineage is disabled, so no observer is attached. If <code>openlineage-python</code> is missing or fails to initialise, the factory logs a warning and falls back to the no-op publisher.</li>
+<li><strong>Modes</strong>: <code>flow</code> emits one job per run. <code>operator</code> also emits a child run per DAG node, linked to the flow run through the <code>parent</code> run facet.</li>
+<li><strong>Dataset identity</strong>: <code>dataset_naming.get_dataset_info()</code> maps an adapter config to an OpenLineage <code>(namespace, name)</code>. Sources and sinks share the rules, and inter-operator tables use the <code>inmemory://</code> namespace, so a node's output matches the next node's input and the backend can draw the edge.</li>
+<li><strong>Credential safety</strong>: the service strips credential keys from flow definitions and operator metadata before building any facet.</li>
+<li><strong>Failure isolation</strong>: exceptions raised inside the observer are logged as warnings and the flow continues, unless <code>DOCPIPE_LINEAGE_STRICT=true</code>.</li>
+<li><strong>Distributed runs</strong>: Prefect batch subflows rebuild the observer from environment variables, so the <code>DOCPIPE_LINEAGE_*</code> and <code>OPENLINEAGE__*</code> variables must be set in the worker environment.</li>
+</ul>
+<p>See the <a href="docs/integrations/openlineage/OPENLINEAGE_GUIDE.html">OpenLineage Integration Guide</a> for configuration, emitted events, custom facets, and adding a custom publisher.</p>
 <h2 id="deployment-patterns">Deployment Patterns</h2>
 <p>Docling Pipelines supports multiple deployment patterns to accommodate different operational requirements, from local development to enterprise-scale production deployments.</p>
 <h3 id="1-local-development-threadpooladapter">1. Local Development (ThreadPoolAdapter)</h3>
@@ -4037,7 +4127,7 @@ volumes:
 <p>CORS is configurable via the <code>CORS_ORIGINS</code> environment variable (comma-separated origins). The default restricts to <code>http://localhost:3000</code>.</p>
 <hr />
 <h3 id="3-request-validation-and-dos-protection">3. Request Validation and DoS Protection</h3>
-<p><code>validate_payload_size</code> middleware (<a href="src/docpipe/api/middleware/payload_validation.py"><code>src/docpipe/api/middleware/payload_validation.py</code></a>) rejects <code>POST</code>/<code>PUT</code>/<code>PATCH</code> requests with a <code>Content-Length</code> exceeding <strong>5 MB</strong>, returning HTTP 413.</p>
+<p><code>PayloadValidationMiddleware</code> (<a href="src/docpipe/api/middleware/payload_validation.py"><code>src/docpipe/api/middleware/payload_validation.py</code></a>) rejects <code>POST</code>/<code>PUT</code>/<code>PATCH</code> requests whose <code>Content-Length</code> or streamed body exceeds <strong>5 MB</strong>, returning HTTP 413.</p>
 <hr />
 <h3 id="4-document-level-access-control-acl">4. Document-Level Access Control (ACL)</h3>
 <p>When the REST API serves documents from OpenSearch, the <a href="src/docpipe/api/services/acl_query_builder.py"><code>ACLQueryBuilder</code></a> enforces row-level access by injecting the authenticated username into every query as a filter on the <code>allowed_users</code> field.</p>
@@ -4508,6 +4598,16 @@ embeddings: list&lt;float&gt;  # NEW
 <li><strong>Error Codes</strong>: Standardized error code system</li>
 <li><strong>Error Messages</strong>: Centralized error message management</li>
 </ul>
+<h4>Configuration Loader (<code>utils/infrastructure/config_utils.py</code>)</h4>
+<p><a href="src/docpipe/utils/infrastructure/config_utils.py"><code>DocpipeConfigLoader</code></a> is the single entry point for reading <code>docling-pipelines-config.yaml</code>. Factories (asset repositories, job management, report storage, flow definition snapshots, incremental metadata, projects) and the Vault initializer use it instead of parsing the YAML file themselves.</p>
+<ul>
+<li><strong>Thread-safe singleton</strong>: The file is read at most once per process and cached; <code>DocpipeConfigLoader.reset()</code> clears the cache (intended for tests)</li>
+<li><strong>Path resolution</strong>: <code>DOCPIPE_CONFIG_PATH</code> environment variable, otherwise <code>&lt;project_root&gt;/docling-pipelines-config.yaml</code></li>
+<li><strong>Fault tolerant</strong>: A missing file or invalid YAML returns an empty dict (with a log message), so callers fall back to their own defaults</li>
+<li><strong>API</strong>: <code>get_config()</code> returns the full dict; <code>get(key=..., default=...)</code> returns a top-level section; <code>get_storage(key, default, *, default_type)</code> returns a <code>(storage_type, config)</code> tuple</li>
+<li><strong>Storage precedence</strong> in <code>get_storage()</code>: service-specific <code>storage</code> section, then <code>global_storage</code>, then the built-in default. The built-in default is <code>filesystem</code> unless the caller passes <code>default_type</code></li>
+<li><strong>Per-service defaults</strong>: incremental metadata, job run reports and flow definition snapshots use the <code>filesystem</code> default. Job management passes <code>default_type="inmemory"</code>, so job stats are not persisted unless <code>job_management.storage</code> or <code>global_storage</code> is configured</li>
+</ul>
 <h4>Document Classes (<code>common/document_classes/</code>)</h4>
 <h4>Constants (<code>core/constants/</code>)</h4>
 <p><strong>File Extension Constants</strong> (<a href="src/docpipe/core/constants/operator_constants.py"><code>operator_constants.py</code></a>)</p>
@@ -4552,16 +4652,16 @@ embeddings: list&lt;float&gt;  # NEW
 <h3 id="5-storage-layer-srcdocpipestorage">5. Storage Layer (<code>src/docpipe/storage/</code>)</h3>
 <p>The storage layer provides a clean, interface-based abstraction for data persistence in docpipe. It follows a port-adapter pattern with two primary interfaces for different storage needs.</p>
 <h4>Storage Interfaces</h4>
-<p><strong>KeyValueStorage Interface</strong> (<code>interfaces/key_value_storage.py</code>)</p>
+<p><strong>KeyValueStoragePort Interface</strong> (<code>interfaces/key_value_storage_port.py</code>)</p>
 <ul>
 <li>Interface for storing JSON-serializable records in logical collections</li>
 <li>Used for asset metadata (flows, document set metadata)</li>
 <li>Operations: save_record, get_record, list_records, delete_record, collection_exists, record_exists</li>
 <li>Implementations:</li>
-<li><strong>FileSystemStorage</strong>: JSON files organized by collection directories</li>
+<li><strong>KeyValueFileSystemStorage</strong>: JSON files organized by collection directories</li>
 <li><strong>DuckDBKeyValueStorage</strong>: DuckDB tables with JSON columns</li>
 </ul>
-<p><strong>TableStorage Interface</strong> (<code>interfaces/table_storage.py</code>)</p>
+<p><strong>TableStoragePort Interface</strong> (<code>interfaces/table_storage_port.py</code>)</p>
 <ul>
 <li>Interface for PyArrow table storage with SQL query capabilities</li>
 <li>Used for document set data and structured data operations</li>
@@ -4574,22 +4674,22 @@ embeddings: list&lt;float&gt;  # NEW
 <ul>
 <li>Factory pattern for creating storage instances</li>
 <li>Methods:</li>
-<li><code>create_key_value_storage(storage_type, **config)</code>: Creates KeyValueStorage instances</li>
-<li><code>create_table_storage(storage_type, **config)</code>: Creates TableStorage instances</li>
+<li><code>create_key_value_storage(storage_type, **config)</code>: Creates KeyValueStoragePort instances</li>
+<li><code>create_table_storage(storage_type, **config)</code>: Creates TableStoragePort instances</li>
 <li>Supported types:</li>
 <li>Key-value: "filesystem", "duckdb"</li>
-<li>Table: "duckdb"</li>
+<li>Table: "duckdb", "postgres"</li>
 <li>Validates storage types and provides clear error messages</li>
 </ul>
 <h4>DuckDB Implementations</h4>
-<p><strong>DuckDBKeyValueStorage</strong> (<code>duck_db/key_value_storage.py</code>)</p>
+<p><strong>DuckDBKeyValueStorage</strong> (<code>duck_db/duckdb_key_value_storage.py</code>)</p>
 <ul>
 <li>Stores records as JSON in DuckDB tables (one table per collection)</li>
 <li>Schema: <code>key TEXT PRIMARY KEY, data JSON</code></li>
 <li>Singleton pattern per database path for connection reuse</li>
 <li>Features: JSON serialization, SQL-based filtering, atomic operations</li>
 </ul>
-<p><strong>DuckDBTableStorage</strong> (<code>duck_db/table_storage.py</code>)</p>
+<p><strong>DuckDBTableStorage</strong> (<code>duck_db/duckdb_table_storage.py</code>)</p>
 <ul>
 <li>Stores PyArrow tables directly in DuckDB</li>
 <li>Features:</li>
@@ -4600,7 +4700,7 @@ embeddings: list&lt;float&gt;  # NEW
 <li>Connection pooling and singleton pattern</li>
 </ul>
 <h4>FileSystem Implementation</h4>
-<p><strong>FileSystemStorage</strong> (<code>file_system/key_value_storage.py</code>)</p>
+<p><strong>KeyValueFileSystemStorage</strong> (<code>file_system/key_value_file_system_storage.py</code>)</p>
 <ul>
 <li>Stores records as JSON files in directory structure</li>
 <li>Directory layout: <code>base_dir/collection/key.json</code></li>
@@ -4622,7 +4722,7 @@ embeddings: list&lt;float&gt;  # NEW
 <ul>
 <li><strong>Flow</strong>: Core entity representing pipeline definitions</li>
 <li><strong>FlowMetadata</strong>: Flow metadata and configuration</li>
-<li><strong>FlowRepository (Port)</strong>: Interface for flow persistence</li>
+<li>Persistence contract: the generic <code>AssetRepository[Flow]</code> port (<code>core/assets/common/</code>)</li>
 </ul>
 <p><strong>Application Layer</strong> (<code>application/services/</code>):</p>
 <ul>
@@ -4630,12 +4730,12 @@ embeddings: list&lt;float&gt;  # NEW
 <li>Flow creation, retrieval, updates, and deletion</li>
 <li>Flow validation and configuration management</li>
 </ul>
-<p><strong>Adapter Layer</strong> (<code>adapters/repositories/</code>):</p>
+<p><strong>Persistence</strong> (<code>core/assets/common/</code>):</p>
 <ul>
-<li><strong>StorageFlowRepository</strong>: Generic repository using KeyValueStorage interface</li>
-<li>Works with any storage backend (DuckDB, filesystem)</li>
-<li>Stores flows in 'flows' collection with flow_id as key</li>
-<li>Exception wrapping with FlowNotFoundException, FlowStorageException</li>
+<li>Generic asset repositories created by <code>AssetRepositoryFactory.create_repository(asset_type=Flow)</code>:</li>
+<li><strong>LocalAssetRepository[Flow]</strong>: JSON files on the local filesystem (default)</li>
+<li><strong>DuckDBAssetRepository[Flow]</strong>: DuckDB <code>flows</code> collection via <code>KeyValueStoragePort</code></li>
+<li><strong>PostgresAssetRepository[Flow]</strong>: PostgreSQL <code>&lt;schema&gt;.asset_records</code> table (<code>collection = 'flows'</code>)</li>
 </ul>
 <h4>Document Sets (<code>assets/document_sets/</code>)</h4>
 <p>Hexagonal architecture implementation for document set management:</p>
@@ -4649,10 +4749,10 @@ embeddings: list&lt;float&gt;  # NEW
 <li><strong>AttachmentRef</strong>: Backend-agnostic storage coordinate for asset attachments</li>
 <li><strong>AttachmentRepository</strong>: Port for attachment lifecycle management</li>
 </ul>
-<p><strong>Domain Ports</strong> (<code>domain/ports/</code>):</p>
+<p><strong>Domain Ports</strong>:</p>
 <ul>
-<li><strong>DocumentSetMetadataRepository</strong>: Interface for metadata persistence</li>
-<li><strong>DocumentSetDataStore</strong>: Interface for PyArrow table data operations</li>
+<li><strong>AssetRepository[DocumentSet]</strong> (<code>common/domain/ports/</code>): Interface for metadata persistence</li>
+<li><strong>DocumentSetStorage</strong> (<code>document_sets/domain/ports/</code>): Interface for PyArrow table data operations</li>
 </ul>
 <p><strong>Application Layer</strong> (<code>application/services/</code>):</p>
 <ul>
@@ -4665,13 +4765,12 @@ embeddings: list&lt;float&gt;  # NEW
 <p><strong>Adapter Layer</strong> (<code>adapters/</code>):</p>
 <ul>
 <li><strong>DuckDB Adapters</strong> (<code>adapters/duckdb/</code>):</li>
-<li><strong>DuckDBDocumentSetMetadataRepository</strong>: Metadata persistence using KeyValueStorage</li>
-<li><strong>DuckDBDocumentSetDataStore</strong>: Data persistence using TableStorage</li>
-<li>Registered via factory decorators for automatic discovery</li>
+<li><strong>DuckDBDocumentSetStorage</strong>: Data persistence using TableStoragePort</li>
+<li>Registered via factory decorator for automatic discovery</li>
+<li>Metadata is persisted by the generic <code>DuckDBAssetRepository[DocumentSet]</code> (<code>core/assets/common/</code>), created by <code>AssetRepositoryFactory</code></li>
 </ul>
 <p><strong>Factory Layer</strong> (<code>factories/</code>):</p>
 <ul>
-<li><strong>MetadataRepositoryFactory</strong>: Creates metadata repository adapters</li>
 <li><strong>DataStoreFactory</strong>: Creates data store adapters</li>
 <li>Decorator-based registration system</li>
 <li>Validates adapter configuration before instantiation</li>
@@ -4796,21 +4895,14 @@ token = token_manager.get_token()
     - Attributes: library_id, name, description, tags, document_set_ids, aggregate metrics<br />
     - Methods: create(), validate(), add_document_set(), remove_document_set(), update_aggregate_metrics()<br />
     - Validation: Name (3-100 chars), description (max 500 chars), tags (max 20, each 1-50 chars)<br />
-  - <strong>DocumentLibraryRepositoryPort</strong>: Repository interface defining persistence contract<br />
+  - Persistence contract: the generic <code>AssetRepository[DocumentLibrary]</code> port (<code>core/assets/common/</code>)<br />
   - <strong>Exceptions</strong>: DocumentLibraryNotFoundError, DocumentLibraryAlreadyExistsError, InvalidDocumentLibraryError</p>
 <ul>
-<li><strong>Adapters Layer</strong> (<code>adapters/</code>):</li>
-<li><strong>DuckDBDocumentLibraryStorage</strong>: DuckDB storage implementation (metadata only)<ul>
-<li>Tables: <code>document_libraries</code> (metadata), <code>library_documentset_junction</code> (many-to-many relationships)</li>
-<li>Schema: library_id (UUID), name, description, tags (JSON), created_at, updated_at, aggregate_metrics (JSON)</li>
-</ul>
-</li>
+<li><strong>Persistence</strong>:</li>
 <li>
-<p><strong>DuckDBDocumentLibraryMetadataRepository</strong>: Repository implementation using DuckDB storage (metadata only)</p>
+<p><code>DuckDBAssetRepository[DocumentLibrary]</code> (<code>core/assets/common/</code>), created by <code>AssetRepositoryFactory</code></p>
 <ul>
-<li>CRUD operations: create(), get_by_id(), get_by_name(), list_all(), update(), delete()</li>
-<li>Relationship management: add_document_set(), remove_document_set(), get_document_sets()</li>
-<li>Filtering: list_by_tags(), search_by_name()</li>
+<li>Stores each library as one JSON record in the <code>document_libraries</code> collection, including its <code>document_set_ids</code></li>
 </ul>
 </li>
 <li>
@@ -4854,7 +4946,7 @@ token = token_manager.get_token()
 - <strong>Ingest</strong>: Data source ingestion (local files, S3, SharePoint, etc.)<br />
 - <strong>Functional</strong>: Data transformation (chunking, embeddings, branching, merging)<br />
 - <strong>Quality</strong>: Data quality checks (deduplication, classification, PII detection)<br />
-- <strong>VectorDB</strong>: Vector storage (OpenSearch, Milvus)<br />
+- <strong>VectorDB</strong>: Vector storage (OpenSearch, Milvus, Weaviate)<br />
 - <strong>Storage</strong>: Persistent storage (DocumentSet with DuckDB) and file export to destinations (StorageOutputOperator — filesystem, S3, IBM COS, SharePoint, OneDrive, Google Drive)</p>
 <p><strong>Architecture Highlights:</strong><br />
 - Hexagonal architecture (ports &amp; adapters) for extensibility<br />

@@ -9,20 +9,37 @@ This chapter walks you from a bare machine to a running document-processing pipe
 |Requirement |Notes
 
 |Python 3.12 (exactly)
-|Python 3.13+ is not yet supported. Use `pyenv` or a system package if needed.
+|Python 3.13+ is not yet supported. Use `pyenv` or a system package if needed
+(`brew install python@3.12`, `sudo apt install python3.12 python3.12-venv`, or
+`sudo dnf install python3.12`).
 
 |`uv` package manager
 |Install: `curl -LsSf https://astral.sh/uv/install.sh \| sh`
 
+|Node.js 22.15.1 and npm
+|The package install builds the bundled React frontend, so `uv sync` fails with `npm not found`
+if Node.js is missing. The repository pins the version in `frontend/.nvmrc`; with
+https://github.com/nvm-sh/nvm[nvm], run `nvm install` and `nvm use` inside `frontend/`.
+
 |Git
 |To clone the repository.
+
+|About 5 GB of free disk space
+|For dependencies and the first model downloads.
 
 |Ollama (optional but recommended)
 |Required for local LLM-based extraction, embeddings, PII detection, and classification.
 Install from https://ollama.com.
 
-|OpenSearch or Milvus (optional)
-|Required only if a `vectordb` operator is included in your flow.
+|Docker or Podman (optional)
+|Used to run OpenSearch locally or the Docker Compose stack.
+
+|OpenSearch, Milvus, or Weaviate (optional)
+|Required only if a `vectordb` operator is included in your flow. Milvus Lite needs no container.
+
+|`ffmpeg` (optional)
+|Required only for audio formats other than WAV and MP3 (M4A, AAC, OGG, FLAC) and for all video
+formats (MP4, AVI, MOV, MKV, WebM) processed with Docling ASR.
 |===
 
 === Installing Docling-pipelines
@@ -31,15 +48,24 @@ Install from https://ollama.com.
 
 [source,bash]
 ----
-git clone https://github.com/IBM/docling-pipelines.git
+git clone https://github.com/docling-project/docling-pipelines.git
 cd docling-pipelines
 
-# Create a virtual environment and install all development dependencies
-uv pip install -e ".[dev]"
+# Create .venv and install all dependencies, including development extras
+uv sync --extra dev
 
-# Activate the environment
+# Activate the environment and make the sources importable
 source .venv/bin/activate
+export PYTHONPATH="$(pwd)/src:${PYTHONPATH}"
+
+# Copy the environment template; the defaults work for local development
+cp .env.example .env
 ----
+
+TIP: If you do not have `uv` yet, `scripts/setup_docling_pipelines_environment.sh` installs it and
+creates `.venv`. Pass `--skip-ollama --skip-opensearch` for a Python-only setup, or `--models
+nomic-embed-text` to also install Ollama and OpenSearch with OpenSearch Dashboards. Other flags
+are `--skip-python`, `--interactive`, and `--with-ldap`.
 
 Verify the installation:
 
@@ -48,33 +74,109 @@ Verify the installation:
 docling-pipelines --list-operators
 ----
 
-You should see all 21 built-in operators printed to stdout.
+You should see all 23 built-in operators printed to stdout.
+
+VLM-based text extraction, ASR transcription, and Docling template-based entity extraction need
+an additional dependency group, which also pulls in the separate video dependencies:
+
+[source,bash]
+----
+uv sync --extra vlm_asr
+----
 
 ==== Slim variant (production / lightweight)
 
-The `docling-pipelines-slim` package excludes the Docling library and HuggingFace
-dependencies to reduce install size. Use it when you do not need `extract_operator` or
-hybrid chunking.
+The `docling-pipelines-slim` package excludes the Docling library and the heavy local-model
+dependencies to reduce install size. Use it when you do not need the built-in
+`extract_operator`; you can add extraction support later with an extra.
 
 [source,bash]
 ----
 pip install docling-pipelines-slim
 
-# Optionally re-add extraction support:
+# Re-add extraction support (extract_operator, hybrid and docling-split chunking)
 pip install "docling-pipelines-slim[extract]"
+
+# Local PII detection with Presidio (also needs a spaCy model wheel, see below)
+pip install "docling-pipelines-slim[presidio]"
+
+# Local Hugging Face provider (HAP detection and local embeddings)
+pip install "docling-pipelines-slim[huggingface]"
 ----
 
-All imports and usage are identical to the full package.
+All imports and usage are identical to the full package. The `presidio` and `huggingface` extras
+also exist on the full distribution, so one install command works for both; on the full
+distribution `huggingface` installs nothing extra.
+
+Presidio needs a spaCy model wheel that matches your installed spaCy minor version, taken from
+spaCy's model releases on GitHub (or your internal mirror), for example `en_core_web_sm-3.8.0`
+for spaCy 3.8. Installing the extra can downgrade `numpy` and `preshed` in an existing
+environment because `presidio-analyzer` pins them.
+
+The `huggingface` extra installs `torch`, `transformers`, and `sentence-transformers`. On Linux
+the PyPI `torch` build is the CUDA build and pulls several GB of NVIDIA libraries. Without a GPU,
+install the CPU-only build first:
+
+[source,bash]
+----
+pip install "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu
+pip install "docling-pipelines-slim[huggingface]"
+----
+
+The `torch` pin is exact but accepts any `2.15.0` build, CPU-only or CUDA. A different version
+needs your installer's override feature, for example uv's `override-dependencies`.
+
+[cols="2,1,2",options="header"]
+|===
+|Capability |In slim by default |Optional group
+
+|`ingest_source`, `lang_detect`, `redaction`, `vectordb`, `acl_operator`, other quality operators
+|Yes
+|--
+
+|`chunker` fixed-size and sentence modes
+|Yes
+|--
+
+|`extract_operator`, `chunker` hybrid and docling-split modes
+|No
+|`extract`
+
+|`embeddings` with `litellm`, `watsonx`, or `ollama` providers
+|Yes
+|--
+
+|`embeddings` with the local `huggingface` provider
+|No
+|`huggingface` (also included in `extract`)
+
+|`pii_and_hap` with `litellm` or `watsonx` providers
+|Yes
+|--
+
+|`pii_and_hap` with the `presidio` PII provider
+|No
+|`presidio` plus a spaCy model wheel
+
+|`pii_and_hap` with the `huggingface` HAP provider
+|No
+|`huggingface`
+|===
+
+Full reference: `docs/guides/SLIM_VARIANT.md`.
 
 === Setting Up Ollama (Local LLM)
 
 Ollama provides a local OpenAI-compatible inference server for models such as
-`nomic-embed-text`, `llama3.2`, and `granite`. It is used by several operators
+`nomic-embed-text`, `llama3.2`, and `granite4`. It is used by several operators
 for embeddings, entity extraction, PII detection, and classification.
 
 [source,bash]
 ----
-# macOS / Linux — install Ollama
+# macOS
+brew install ollama
+
+# Linux
 curl -fsSL https://ollama.com/install.sh | sh
 
 # Start the server (runs on http://localhost:11434)
@@ -82,44 +184,169 @@ ollama serve
 
 # Pull the embedding model used in the quick-start example
 ollama pull nomic-embed-text
+
+# Optional: a general LLM for classification and entity extraction
+ollama pull llama3.2
 ----
 
-Verify Ollama is running:
+Verify Ollama is running and the model is downloaded:
 
 [source,bash]
 ----
-curl http://localhost:11434/api/version
+curl http://localhost:11434/api/tags
+ollama list
 ----
+
+The server URL is read from the `OLLAMA_HOST` environment variable and defaults to
+`http://localhost:11434`. Flows reach Ollama through its OpenAI-compatible endpoint
+(`http://localhost:11434/v1`) with an `openai/` model prefix; see xref:{chapter-path}08_llm_integration.adoc#_llm_integration[LLM Integration] for
+provider configuration.
 
 === Setting Up OpenSearch (Local Vector Database)
 
-OpenSearch is the recommended vector database for local development. The fastest way
-to run it is with Docker or Podman.
+OpenSearch is the recommended vector database for local development. The repository ships a
+Compose file that starts OpenSearch and OpenSearch Dashboards. Choose a password that satisfies
+OpenSearch's strength rules and export it first; the Compose file reads it from the environment.
 
 [source,bash]
 ----
-docker run -d --name opensearch \
-  -p 9200:9200 -p 9600:9600 \
-  -e "discovery.type=single-node" \
-  -e "OPENSEARCH_INITIAL_ADMIN_PASSWORD=Admin@12345" \
-  opensearchproject/opensearch:2.13.0
+export OPENSEARCH_PASSWORD='<choose-a-strong-password>'
+
+# Docker
+docker compose -f docker/docker-compose.opensearch.yml up -d
+
+# or Podman
+podman-compose -f docker/docker-compose.opensearch.yml up -d
 ----
 
-Verify OpenSearch is running:
+This starts OpenSearch on `http://localhost:9200` and Dashboards on `http://localhost:5601`
+(user `admin`, the password you exported). Startup takes 30 to 60 seconds. Verify it:
 
 [source,bash]
 ----
-curl -k -u admin:Admin@12345 https://localhost:9200/_cluster/health
+curl -u admin:"$OPENSEARCH_PASSWORD" "http://localhost:9200/_cluster/health?pretty"
+# Expected: "status" is "green" or "yellow"
 ----
 
-TIP: For Milvus setup, see <<_vector_storage_and_retrieval>>.
+Flows read the credentials from the environment, so also export the username in every shell that
+runs a flow:
+
+[source,bash]
+----
+export OPENSEARCH_USERNAME=admin
+----
+
+Stop the containers with `down`, or add `-v` to also delete the indexed data:
+
+[source,bash]
+----
+docker compose -f docker/docker-compose.opensearch.yml down
+----
+
+WARNING: This setup is for local development only. It runs without TLS. For production, enable
+TLS and proper authentication; see xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability].
+
+TIP: For Milvus (including the container-free Milvus Lite) and Weaviate setup, see
+xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval]. OpenSearch-specific tuning such as engine, algorithm, and
+space type is documented there as well.
+
+=== Docker Compose Quick Option
+
+If you prefer not to install Python, Ollama, and OpenSearch separately, the Compose stack under
+`docker/` runs the API, the web UI backend, Ollama, and OpenSearch together. It needs Docker
+Engine 24.0+, Docker Compose 2.24+, and at least 6 GB of RAM for containers. Run all commands
+from the repository root.
+
+[source,bash]
+----
+export OPENSEARCH_PASSWORD='<choose-a-strong-password>'
+export JWT_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+
+docker compose -f docker/docker-compose.yml build
+docker compose -f docker/docker-compose.yml up -d --no-build
+
+curl --fail http://localhost:8080/health
+docker compose -f docker/docker-compose.yml exec ollama ollama pull nomic-embed-text
+----
+
+Open `http://localhost:8080/ui/home`, click *Start* on *Get started with sample data*, and then
+*Run flow* in the canvas. API documentation is at `http://localhost:8080/api/v1/docs`. Stop the
+stack with `docker compose -f docker/docker-compose.yml down`; named data volumes are kept unless
+you add `-v`.
+
+NOTE: Authentication is on by default, so sign-in needs LDAP, an OIDC provider, or the bootstrap
+administrator. On a local, trusted machine only, set `DOCPIPE_AUTH_ENABLED=false` instead. For GPU
+or slim image builds and a hardened production start, see xref:{chapter-path}11_production_deployment_and_observability.adoc#_docker_compose_deployment[Docker Compose Deployment]; for
+authentication, see xref:{chapter-path}11_production_deployment_and_observability.adoc#_authentication_and_authorization[Authentication and Authorization].
+
+Full reference: `docs/deployment/DOCKER_COMPOSE.md`.
 
 === Your First Pipeline
 
-The following end-to-end example ingests documents from a local directory, extracts
-text with Docling, generates embeddings with Ollama, and indexes them into OpenSearch.
+The two examples below use the sample documents shipped in `sample_documents/` (`hello.txt` and
+`1kb_file.txt`). Run all commands from the repository root with the virtual environment active.
+You can drop your own PDF, DOCX, or TXT files into that directory.
 
-==== Step 1 — Create the flow file
+==== Option A — Container-free run with Milvus Lite
+
+The sample flow `sample_flows/quickstart/milvus_lite_integration.json` ingests the sample files,
+extracts text with Docling, chunks it, embeds it locally with
+`sentence-transformers/all-MiniLM-L6-v2`, and stores the vectors in a Milvus Lite `.db` file. It
+needs no Ollama and no containers.
+
+[source,bash]
+----
+docling-pipelines --flow-file sample_flows/quickstart/milvus_lite_integration.json
+----
+
+NOTE: The first run downloads and caches the embedding model (about 80 MB). The flow sets
+`"enable_micro_batching": false` in `global_config` because Milvus Lite holds a single-process
+file lock on the `.db` file. See xref:{chapter-path}03_authoring_flows.adoc#_global_configuration[Global Configuration] for the setting.
+
+A successful run ends with a summary similar to:
+
+----
+================================================================================
+ FLOW EXECUTION SUMMARY
+================================================================================
+ Status: Completed
+ Total Duration: 11.00s
+ Documents: 2 completed, 0 failed, 0 skipped (of 2 total)
+
+ Operator Summary:
+ Operator                       Status               Duration     Docs
+ ------------------------------------------------------------------------------
+ ingest_documents               Completed            < 1s         2/2
+ extract_content                Completed            < 1s         2/2
+ chunk_documents                Completed            2.00s        2/2
+ generate_embeddings            Completed            < 1s         2/2
+ store_in_milvus_lite           Completed            1.00s        2/2
+================================================================================
+----
+
+Confirm that the vectors were persisted:
+
+[source,bash]
+----
+python -c '
+from pymilvus import MilvusClient
+
+client = MilvusClient("./data/milvus/local_documents.db")
+print("Collections:", client.list_collections())
+print("Stats:", client.get_collection_stats("local_documents"))
+client.close()
+'
+# Collections: ['local_documents']
+# Stats: {'row_count': 2}
+----
+
+==== Option B — Ollama and OpenSearch
+
+This variant uses the services set up above: documents are embedded with `nomic-embed-text` on
+Ollama and indexed into OpenSearch. It is the same pipeline as
+`sample_flows/quickstart/complete_pipeline_ollama.json`, which you can run directly.
+
+===== Step 1 — Create the flow file
 
 Save the following as `quickstart_flow.json`:
 
@@ -130,8 +357,7 @@ Save the following as `quickstart_flow.json`:
   "global_config": {
     "doc_column": "content",
     "storage": "in-memory",
-    "execute_type": "local",
-    "enable_micro_batching": false
+    "execute_type": "local"
   },
   "flow": [
     {
@@ -139,7 +365,7 @@ Save the following as `quickstart_flow.json`:
       "name": "ingest",
       "config": {
         "provider": "filesystem",
-        "connection_params": {
+        "provider_config": {
           "paths": ["./sample_documents"]
         },
         "include_filter": "pdf,docx,txt"
@@ -151,7 +377,8 @@ Save the following as `quickstart_flow.json`:
       "depends_on": ["ingest"],
       "config": {
         "text_extraction": {
-          "provider": "docling_library"
+          "provider": "docling_library",
+          "doc_column": "content"
         },
         "entity_extraction": {
           "provider": "none"
@@ -165,7 +392,8 @@ Save the following as `quickstart_flow.json`:
       "config": {
         "chunk_type": "hybrid",
         "chunk_size": 512,
-        "chunk_overlap": 50
+        "chunk_overlap": 50,
+        "retain_original_content": false
       }
     },
     {
@@ -174,9 +402,11 @@ Save the following as `quickstart_flow.json`:
       "depends_on": ["chunk"],
       "config": {
         "provider": "litellm",
+        "embeddings_column": "embeddings",
         "provider_config": {
           "model_id": "openai/nomic-embed-text",
-          "api_base": "http://localhost:11434"
+          "api_base": "http://localhost:11434/v1",
+          "api_key": "<ollama-api-key>"
         }
       }
     },
@@ -186,50 +416,39 @@ Save the following as `quickstart_flow.json`:
       "depends_on": ["embed"],
       "config": {
         "provider": "opensearch",
+        "doc_id_column": "doc_id_hash",
+        "embeddings_column": "embeddings",
         "vector_dimension": 768,
         "provider_config": {
           "index_name": "quickstart_docs",
           "host": "localhost",
           "port": 9200,
+          "username": "${OPENSEARCH_USERNAME}",
+          "password": "${OPENSEARCH_PASSWORD}",
           "use_ssl": false,
           "verify_certs": false
-        }
+        },
+        "feature_mappings": [
+          { "feature_name": "doc_id_hash", "mapped_column_name": "pk" },
+          { "feature_name": "content", "mapped_column_name": "text" },
+          { "feature_name": "name", "mapped_column_name": "doc_name" },
+          { "feature_name": "path", "mapped_column_name": "file_path" },
+          { "feature_name": "embeddings", "mapped_column_name": "vector_embeddings" },
+          { "feature_name": "chunk_id", "mapped_column_name": "chunk_id" },
+          { "feature_name": "chunk_index", "mapped_column_name": "chunk_index" }
+        ]
       }
     }
   ]
 }
 ----
 
-==== Step 2 — Prepare sample documents
+The `+${OPENSEARCH_USERNAME}+` and `+${OPENSEARCH_PASSWORD}+` placeholders are resolved from the
+environment, so credentials never appear in the flow file. Each node's fields and
+`depends_on` wiring are explained in xref:{chapter-path}03_authoring_flows.adoc#_authoring_flows[Authoring Flows]; `feature_mappings` and the `vectordb`
+parameters are covered in xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval].
 
-[source,bash]
-----
-mkdir -p sample_documents
-# Copy any PDF, DOCX, or TXT files you want to process
-cp /path/to/your/docs/*.pdf sample_documents/
-----
-
-==== Step 3 — Run the pipeline
-
-[source,bash]
-----
-source .venv/bin/activate
-docling-pipelines --flow-file quickstart_flow.json
-----
-
-A successful run produces output similar to:
-
-----
-INFO  FlowExecutor       Starting flow: quickstart
-INFO  IngestSourceOperator  Ingested 5 documents
-INFO  ExtractOperator    Extracted text from 5 documents
-INFO  ChunkerOperator    Created 47 chunks
-INFO  EmbeddingsOperator Generated 47 embeddings
-INFO  VectorDBOperator   Indexed 47 documents into OpenSearch index 'quickstart_docs'
-INFO  FlowExecutor       Flow completed successfully
-----
-
-==== Step 4 — Validate without running
+===== Step 2 — Validate without running
 
 To check a flow for errors before executing:
 
@@ -238,7 +457,32 @@ To check a flow for errors before executing:
 docling-pipelines --flow-file quickstart_flow.json --validate
 ----
 
+===== Step 3 — Run the pipeline
+
+[source,bash]
+----
+docling-pipelines --flow-file quickstart_flow.json
+----
+
+The console shows each operator's progress and ends with the same `FLOW EXECUTION SUMMARY` table
+as in Option A, with one row per operator in the flow.
+
+===== Step 4 — Check the index
+
+[source,bash]
+----
+curl -u admin:"$OPENSEARCH_PASSWORD" \
+  "http://localhost:9200/quickstart_docs/_search?pretty" \
+  -H 'Content-Type: application/json' \
+  -d '{"query": {"match_all": {}}, "size": 1}'
+----
+
+You can also browse the index in OpenSearch Dashboards at `http://localhost:5601` under
+*Dev Tools*.
+
 === Environment Variables Reference
+
+Configuration is read from the process environment, and `.env` is loaded automatically.
 
 [cols="2,1,3",options="header"]
 |===
@@ -252,26 +496,28 @@ docling-pipelines --flow-file quickstart_flow.json --validate
 |`http://localhost:11434`
 |Ollama server base URL
 
-|`DOCPIPE_STORAGE_BACKEND`
-|`duckdb`
-|Job stats backend: `duckdb`, `postgres`, `filesystem`
+|`OPENSEARCH_HOST` / `OPENSEARCH_PORT`
+|`localhost` / `9200`
+|OpenSearch endpoint
 
-|`DOCPIPE_FRAMEWORK_TYPE`
-|`local`
-|Execution framework: `local`, `prefect`
+|`OPENSEARCH_USE_SSL` / `OPENSEARCH_VERIFY_CERTS`
+|`false` / `false`
+|TLS connection and certificate verification
+
+|`OPENSEARCH_USERNAME` / `OPENSEARCH_PASSWORD`
+|--
+|Basic-authentication credentials; referenced from flows as shown above
 
 |`DOCPIPE_CONFIG_PATH`
-|—
+|--
 |Path to `docling-pipelines-config.yaml` for centralised configuration
-
-|`DOCPIPE_ENABLE_CUSTOM_OPERATORS`
-|`true`
-|Whether external operator packages are loaded
-
-|`DOCPIPE_CUSTOM_OPERATORS`
-|—
-|Comma-separated module paths for additional operator packages
 |===
+
+The complete list of `OPENSEARCH_*` variables (engine, algorithm, space type, vector dimension,
+index name, batch size, AWS authentication) is in
+`docs/integrations/opensearch/ENVIRONMENT_SETUP.md`. Job-stats storage and execution-framework
+variables are covered in xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability], and the variables that load
+external operator packages in xref:{chapter-path}10_extending_docling_pipelines.adoc#_extending_docling_pipelines[Extending Docling-pipelines].
 
 === Common CLI Commands
 
@@ -289,13 +535,17 @@ docling-pipelines --list-operators
 # List operators with full parameter details
 docling-pipelines --list-operators --verbose
 
+# List the global_config parameters
+docling-pipelines --list-global-config
+
 # Enable debug logging
 DS_LOG_LEVEL=DEBUG docling-pipelines --flow-file my_flow.json
 ----
 
 === Next Steps
 
-* <<_authoring_flows>> — learn the complete flow JSON format and `global_config` options.
-* <<_ingesting_data>> — configure cloud connectors and document libraries.
-* <<_extracting_and_processing_documents>> — tune Docling extraction and set up ASR.
-* <<_python_api_and_programmatic_usage>> — embed pipelines in your Python code or Jupyter notebooks.
+* xref:{chapter-path}03_authoring_flows.adoc#_authoring_flows[Authoring Flows] — learn the complete flow JSON format and `global_config` options.
+* xref:{chapter-path}04_ingesting_data.adoc#_ingesting_data[Ingesting Data] — configure cloud connectors and document libraries.
+* xref:{chapter-path}05_extracting_and_processing_documents.adoc#_extracting_and_processing_documents[Extracting and Processing Documents] — tune Docling extraction and set up ASR.
+* xref:{chapter-path}09_python_api_and_programmatic_usage.adoc#_python_api_and_programmatic_usage[Python API and Programmatic Usage] — embed pipelines in your Python code or Jupyter notebooks.
+* xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability] — Docker Compose, OpenShift, authentication, and monitoring.

@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../operators/quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../operators/storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../operators/storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../operators/storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../operators/vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -343,13 +353,17 @@ export DOCPIPE_CUSTOM_OPERATORS=&quot;./examples/custom_operators/hello_operator
 cp examples/custom_operators/hello_operator.py ~/my_custom_operators/hello_operator.py
 </code></pre>
 <h3 id="step-2-register-the-operator">Step 2: Register the Operator</h3>
-<p>Point <code>DOCPIPE_CUSTOM_OPERATORS</code> at a file or a directory:</p>
-<pre><code class="language-bash"># Single file
+<p>Custom operators are <strong>disabled by default</strong>. Enable them, then point <code>DOCPIPE_CUSTOM_OPERATORS</code> at a file or a directory:</p>
+<pre><code class="language-bash"># Required: custom operators are off unless enabled
+export DOCPIPE_ENABLE_CUSTOM_OPERATORS=true
+
+# Single file
 export DOCPIPE_CUSTOM_OPERATORS=&quot;./examples/custom_operators/hello_operator.py&quot;
 
 # Directory (scans recursively for .py files)
 export DOCPIPE_CUSTOM_OPERATORS=&quot;$HOME/my_custom_operators&quot;
 </code></pre>
+<p>Custom operators run arbitrary Python inside the pipeline process, so enable them only where the operator sources are trusted. The <code>/api/v1/custom_operators</code> routes additionally require a bearer token, and every token holder can run code on the server once loading is enabled (see <a href="SECURITY_BEST_PRACTICES.html#validate-custom-operators-before-use">Security Best Practices</a>). While loading is disabled, an upload or a script replacement returns 409 and nothing is stored. For secret access, trust classes, isolation and the uploader allowlist, see the <a href="SECRETS_GUIDE.html#custom-operators">Secrets Guide</a>.</p>
 <h3 id="step-3-use-in-a-flow">Step 3: Use in a Flow</h3>
 <p>Create a flow JSON file (<code>hello_flow.json</code>):</p>
 <pre><code class="language-json">{
@@ -629,8 +643,11 @@ def get_required_features() -&gt; list[str]:
 </table></div>
 <p><strong>For most users:</strong> Use environment variable for development, Python packages for distribution.</p>
 <h3 id="method-1-environment-variable-recommended">Method 1: Environment Variable (Recommended)</h3>
-<p>Set the <code>DOCPIPE_CUSTOM_OPERATORS</code> environment variable to point to your operators directory:</p>
-<pre><code class="language-bash"># Single directory
+<p>Enable custom operators and set the <code>DOCPIPE_CUSTOM_OPERATORS</code> environment variable to point to your operators directory:</p>
+<pre><code class="language-bash"># Custom operators are disabled by default
+export DOCPIPE_ENABLE_CUSTOM_OPERATORS=true
+
+# Single directory
 export DOCPIPE_CUSTOM_OPERATORS=&quot;/path/to/custom_operators&quot;
 
 # Multiple directories (colon-separated on Unix, semicolon on Windows)
@@ -1079,7 +1096,7 @@ docling-pipelines --flow-file flow.json
 <pre><code class="language-python">from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
 
 manager = DocpipeFlowManager(flow_file=&quot;flow.json&quot;)
-manager.register_custom_operators(paths=[&quot;my_custom_operators&quot;])
+manager.register_custom_operators(package_names=[&quot;my_custom_operators&quot;])
 result = manager.execute()
 </code></pre>
 <h4>Entry Points vs Module Inspection</h4>
@@ -1175,7 +1192,7 @@ uppercase_operator = &quot;operators.uppercase_operator:UppercaseOperator&quot;
 </code></pre>
 <p><strong>Solution</strong>: Ensure entry point values use the full module path starting with your package name:</p>
 <pre><code class="language-python"># When registering with DocpipeFlowManager
-manager.register_custom_operators(packages=[&quot;my_custom_operators&quot;])
+manager.register_custom_operators(package_names=[&quot;my_custom_operators&quot;])
 
 # Entry point value must start with &quot;my_custom_operators&quot;
 </code></pre>
@@ -1234,12 +1251,11 @@ docling-pipelines --list-operators
 <p><strong>Test operator loading directly</strong>:<br />
    ```python<br />
    from docpipe.core.orchestration.operator_factory import OperatorFactory<br />
-   factory = OperatorFactory()<br />
-   factory.register_custom_operators(packages=["my_custom_operators"])</p>
+   factory = OperatorFactory("python", ["my_custom_operators"], enable_custom_operators=True)</p>
 </li>
 </ol>
-<p># Try to get your operator<br />
-   operator = factory.get_operator("my_operator_id")<br />
+<p># Try to get your operator (None if it was not loaded)<br />
+   operator = factory.get_operator(operator_name="my_operator_id")<br />
    ```</p>
 <ol>
 <li><strong>Enable debug logging</strong>:<br />
@@ -1386,6 +1402,7 @@ result = manager.execute()
 <hr />
 <h2 id="troubleshooting">Troubleshooting</h2>
 <p><strong>Operator not found:</strong><br />
+- ✅ Verify <code>DOCPIPE_ENABLE_CUSTOM_OPERATORS=true</code> is set (custom operators are disabled by default)<br />
 - ✅ Verify <code>DOCPIPE_CUSTOM_OPERATORS</code> is set correctly<br />
 - ✅ Check that the directory path exists and contains <code>.py</code> files<br />
 - ✅ Ensure the operator class inherits from <code>AbstractOperator</code><br />

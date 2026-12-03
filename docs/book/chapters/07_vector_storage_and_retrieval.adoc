@@ -1,8 +1,10 @@
 == Vector Storage and Retrieval
 
 `VectorDBOperator` indexes document embeddings into a vector database for similarity
-search, semantic retrieval, and RAG. It supports OpenSearch and Milvus through a
-ports-and-adapters design — switching providers requires only a configuration change.
+search, semantic retrieval, and RAG. It supports OpenSearch, Milvus and Weaviate through a
+ports-and-adapters design — switching providers requires only a configuration change. This
+chapter also covers ACL-based retrieval and the two storage operators, `document_set` and
+`storage_output`.
 
 === VectorDBOperator Overview
 
@@ -26,11 +28,13 @@ chaining with downstream operators such as `document_set`.
 
 |`provider`
 |Required
-|Vector DB provider: `opensearch` or `milvus`.
+|Vector DB provider: `opensearch`, `milvus` or `weaviate`. When omitted, the operator
+defaults to `opensearch`.
 
-|`create_index`
-|`true`
-|Create the index/collection if it does not exist. Safe to set `true` on re-runs.
+|`add_sparse_vector`
+|`false`
+|Enable sparse (keyword) mode. For Milvus this adds BM25 sparse vectors; for Weaviate it
+enables BM25 over the content property. Set it at the top level of the node `config`.
 
 |`vector_dimension`
 |auto
@@ -50,8 +54,15 @@ chaining with downstream operators such as `document_set`.
 
 |`provider_config`
 |Required
-|Provider-specific settings (see sections below).
+|Provider-specific settings, including the index or collection name (see sections below).
 |===
+
+The index or collection is created automatically on the first run and its schema is validated
+on later runs, so re-running a flow is safe. The former `create_index` option has been
+removed; the operator ignores it and logs a deprecation warning.
+
+NOTE: Naming fields such as `index_name` and `collection_name` never accept a `vault://`
+reference. Connection and credential fields do; see <<_credentials_from_vault>>.
 
 === OpenSearch
 
@@ -104,44 +115,45 @@ chaining with downstream operators such as `document_set`.
 |Authentication password.
 
 |`use_ssl`
-|`false`
-|Enable SSL/TLS.
+|`true`
+|Enable SSL/TLS. Set `false` for a plain-HTTP local container.
 
 |`verify_certs`
-|`false`
-|Verify SSL certificates.
+|`true`
+|Verify SSL certificates. Set `false` for self-signed local certificates.
 
 |`engine`
-|`"nmslib"`
-|KNN engine: `nmslib`, `faiss`, or `lucene`.
+|`"faiss"`
+|KNN engine: `faiss`, `lucene`, `nmslib`, or `jvector`.
 
 |`algorithm`
 |`"hnsw"`
-|Index algorithm.
+|Index algorithm: `hnsw`, or `ivf` (`faiss` only).
 
 |`space_type`
 |`"l2"`
-|Distance metric: `l2`, `cosinesimil`, `innerproduct`.
+|Distance metric: `l2`, `cosine`, `inner_product`.
 
 |`batch_size`
 |`100`
 |Documents indexed per batch.
 
-|`engine_parameters.ef_construction`
-|`512`
-|Accuracy/speed tradeoff during indexing.
+|`engine_parameters`
+|Per engine
+|Engine-specific KNN parameters. Defaults: `ef_construction: 128` with `m: 24` for
+`faiss`/`nmslib` HNSW, `m: 16` for `lucene`/`jvector` HNSW, and `nlist: 128` with
+`nprobe: 8` for `faiss` IVF.
 
-|`engine_parameters.m`
-|`16`
-|Number of bi-directional links per node.
+|`index_settings`
+|Shards 2, replicas 1
+|Index settings merged into the index creation request, for example
+`index_settings.number_of_shards`. When omitted, the operator enables KNN and creates the
+index with two shards and one replica; on a single-node cluster set
+`number_of_replicas` to `0`.
 
-|`index_settings.number_of_shards`
-|`1`
-|Number of OpenSearch shards.
-
-|`index_settings.number_of_replicas`
-|`0`
-|Number of OpenSearch replicas.
+|`schema_template_path`
+|—
+|Path to a custom JSON schema template for index creation.
 
 |`aws_auth`
 |`false`
@@ -150,7 +162,14 @@ chaining with downstream operators such as `document_set`.
 |`aws_region`
 |—
 |AWS region (required when `aws_auth: true`).
+
+|`jwt_token`
+|—
+|JWT bearer token for authentication.
 |===
+
+Use only one authentication method at a time: basic auth (`username`/`password`), AWS IAM
+(`aws_auth`), or `jwt_token`.
 
 ==== Engine Selection Guide
 
@@ -158,14 +177,17 @@ chaining with downstream operators such as `document_set`.
 |===
 |Engine |Best for
 
-|`nmslib`
-|General use, balanced accuracy/speed (default recommendation).
-
 |`faiss`
-|Large-scale datasets (millions of documents).
+|Production and large-scale datasets (millions of documents). Supports `hnsw` and `ivf`.
 
 |`lucene`
-|Smaller datasets; no native C++ dependency.
+|Smaller datasets; native OpenSearch integration with no native C++ dependency.
+
+|`nmslib`
+|Legacy indexes only; deprecated in OpenSearch 2.13 and later.
+
+|`jvector`
+|Java-based HNSW implementation; requires the k-NN plugin.
 |===
 
 ==== With Authentication
@@ -225,7 +247,9 @@ chaining with downstream operators such as `document_set`.
     "index_name": "hybrid_search",
     "host": "localhost",
     "port": 9200,
-    "engine": "nmslib"
+    "use_ssl": false,
+    "verify_certs": false,
+    "engine": "faiss"
   }
 }
 ----
@@ -245,13 +269,13 @@ chaining with downstream operators such as `document_set`.
 |Standard Milvus server. Connect by host/port.
 
 |`grpc`
-|gRPC connection.
+|IBM wx.data over gRPC (username with the `ibmlhapikey_` prefix and the API key as password).
 
 |`uri`
-|Pre-constructed URI string.
+|Pre-constructed URI string with an embedded API key.
 
 |`token`
-|Token-based authentication (Zilliz Cloud).
+|IAM token-based authentication; the URI is built from host, port, username and token.
 |===
 
 ==== Milvus Lite (Container-Free)
@@ -264,7 +288,6 @@ chaining with downstream operators such as `document_set`.
   "depends_on": ["embed"],
   "config": {
     "provider": "milvus",
-    "create_index": true,
     "provider_config": {
       "collection_name": "local_docs",
       "auth_type": "lite",
@@ -279,6 +302,13 @@ chaining with downstream operators such as `document_set`.
 
 IMPORTANT: Set `enable_micro_batching: false` in `global_config` when using Milvus Lite
 because it holds a single-process file lock that is incompatible with concurrent batches.
+Micro-batching is on by default (see xref:{chapter-path}03_authoring_flows.adoc#_global_configuration[Global Configuration]), so this must be set
+explicitly.
+
+Relative `.db` paths resolve from the directory where `docling-pipelines` is invoked, and the
+parent directory is created automatically. Data survives restarts. To move to a server
+deployment, change `auth_type` to `standalone` and add `host` and `port`. Milvus Lite is not
+intended for production-scale workloads.
 
 ==== Milvus Standalone
 
@@ -290,7 +320,6 @@ because it holds a single-process file lock that is incompatible with concurrent
   "depends_on": ["embed"],
   "config": {
     "provider": "milvus",
-    "create_index": true,
     "provider_config": {
       "collection_name": "my_collection",
       "auth_type": "standalone",
@@ -344,13 +373,26 @@ because it holds a single-process file lock that is incompatible with concurrent
 |`false`
 |Enable SSL/TLS.
 
+|`vector_mode`
+|Inferred
+|`dense`, `sparse`, `binary` or `gpu`. When omitted: `sparse` if `add_sparse_vector` is true,
+otherwise inferred from `index_type` (`BIN_*` gives `binary`, `GPU_*` gives `gpu`, else
+`dense`).
+
 |`index_type`
 |`"HNSW"`
-|`FLAT`, `HNSW`, `IVF_FLAT`, `IVF_SQ8`. Only `FLAT` is supported for `lite`.
+|`FLAT`, `HNSW`, `IVF_FLAT`, `IVF_SQ8`, `IVF_PQ`, `DISKANN`, `AUTOINDEX`, the `GPU_*` and
+`BIN_*` types below, and the sparse types. Must belong to the `vector_mode`. Only `FLAT` is
+supported for `lite`.
 
 |`metric_type`
 |`"L2"`
-|Distance metric: `L2`, `IP`, `COSINE`.
+|`L2`, `IP`, `COSINE` for dense vectors; `L2`, `IP` for GPU indexes; `HAMMING`, `JACCARD` for
+binary vectors.
+
+|`index_parameters`
+|`{}`
+|Index-specific parameters, for example `nlist` for `IVF_FLAT` or `BIN_IVF_FLAT`.
 
 |`batch_size`
 |`100`
@@ -358,8 +400,215 @@ because it holds a single-process file lock that is incompatible with concurrent
 
 |`add_sparse_vector`
 |`false`
-|Enable BM25 sparse vector hybrid search. Not supported for `lite`.
+|Alias for `vector_mode: "sparse"` (BM25 sparse vectors, pure or hybrid with dense). Not
+supported for `lite`. Combining it with another `vector_mode` is rejected.
 |===
+
+==== Binary Vectors
+
+Binary indexes store 1-bit quantized embeddings for roughly 32x lower memory and storage use.
+Use `index_type` `BIN_FLAT` (exact search) or `BIN_IVF_FLAT` (inverted index, takes `nlist`)
+with a binary `metric_type`, `HAMMING` or `JACCARD`. The default `L2` is rejected for `BIN_*`
+indexes.
+
+* Whether a field is binary is decided by the feature type (`vector_binary`), never by
+  `index_type`. Setting `quantization` to `binary` (or `ubinary`, which behaves identically) on
+  the `embeddings` node types its output as `vector_binary`, so the binary schema and index are
+  chosen automatically. See xref:{chapter-path}05_extracting_and_processing_documents.adoc#_embeddingsoperator[EmbeddingsOperator] for the embeddings parameters.
+* A `BIN_*` index on a collection with no binary field is rejected, and flow validation
+  reports it when no upstream feature is binary.
+* A dense `index_type` on a binary field in a mixed collection falls back to `BIN_FLAT` with
+  `HAMMING`.
+* Milvus Lite does not support binary vectors; use a remote server.
+* 1-bit quantization keeps only the sign of each dimension, so it works best with zero-centred
+  (for example normalized) embedding models.
+
+Example flow: `sample_flows/vectordb/milvus_binary_integration.json`.
+
+==== GPU Indexes
+
+Set `vector_mode: "gpu"` (or just a `GPU_*` `index_type`) to build a GPU index on dense
+vectors. Index building runs on the Milvus server, which must be a GPU build such as the
+`milvusdb/milvus:<version>-gpu` image. The operator does not probe the pipeline host for a GPU;
+on a non-GPU server, index creation fails with the server error and the new collection is
+dropped.
+
+[cols="1,3",options="header"]
+|===
+|GPU index |Notes
+
+|`GPU_CAGRA`
+|Graph-based; `graph_degree` must be less than or equal to `intermediate_graph_degree`.
+
+|`GPU_IVF_FLAT`
+|Balance of speed and recall.
+
+|`GPU_IVF_PQ`
+|Lower GPU memory through product quantization.
+
+|`GPU_BRUTE_FORCE`
+|Exact search.
+|===
+
+[source,json]
+----
+{
+  "provider": "milvus",
+  "provider_config": {
+    "collection_name": "docs_gpu",
+    "auth_type": "standalone",
+    "host": "localhost",
+    "port": 19530,
+    "vector_mode": "gpu",
+    "index_type": "GPU_CAGRA",
+    "metric_type": "IP",
+    "index_parameters": { "intermediate_graph_degree": 64, "graph_degree": 32 }
+  }
+}
+----
+
+These rules are checked before connecting, so flow validation reports them even when Milvus
+is unreachable:
+
+* Metrics are `L2` and `IP` only; `COSINE` is rejected.
+* GPU index types are rejected for `auth_type: "lite"`.
+* A CPU index type with `vector_mode: "gpu"`, or a GPU index type with `vector_mode: "dense"`,
+  is rejected.
+* GPU indexes apply to dense fields only. A binary field in a mixed collection uses
+  `BIN_FLAT`/`HAMMING`, and `vector_mode: "gpu"` with only binary features is rejected.
+* In a hybrid collection the sparse field keeps `SPARSE_INVERTED_INDEX`/`BM25`.
+* An existing collection is not recreated and its indexes are not compared with the
+  configured `index_type`.
+
+Example flow: `sample_flows/vectordb/milvus_gpu_integration.json`.
+
+==== Long Text
+
+Milvus caps `VARCHAR` text at 65,535 UTF-8 bytes and rejects longer values instead of
+truncating them. This normally happens only when a flow has no `chunker` node. When `content`
+is mapped explicitly, or in sparse mode, the row is reported in `failed_docs` and left out of
+the collection; the other rows in its batch are still inserted. In dense mode with `content`
+unmapped, the row is inserted with an empty `text` field and a warning names the document.
+
+Full Milvus reference: `docs/operators/vectordb/milvus.md` and
+`docs/integrations/milvus/README.md`.
+
+=== Weaviate
+
+Weaviate support is provided by `WeaviateAdapter` (`provider: "weaviate"`). It needs the
+`weaviate-client` package and a server of version 1.23.6 or later. Each dense embedding column
+becomes its own named vector, and object UUIDs are derived deterministically from the chunk
+key, so re-ingesting a file updates its chunks in place.
+
+[source,json]
+----
+{
+  "type": "vectordb",
+  "name": "index_documents",
+  "depends_on": ["embed"],
+  "config": {
+    "provider": "weaviate",
+    "provider_config": {
+      "collection_name": "DocpipeChunks",
+      "host": "localhost",
+      "port": 8080,
+      "grpc_port": 50051,
+      "distance_metric": "cosine"
+    },
+    "feature_mappings": [
+      { "feature_name": "doc_id_hash", "mapped_column_name": "pk" },
+      { "feature_name": "content", "mapped_column_name": "text" },
+      { "feature_name": "embeddings", "mapped_column_name": "vector_embeddings" }
+    ]
+  }
+}
+----
+
+[cols="2,1,3",options="header"]
+|===
+|Field |Default |Description
+
+|`collection_name`
+|Required
+|Must start with an upper-case ASCII letter and contain only ASCII letters, digits and
+underscores.
+
+|`connection_type`
+|`"on-prem"`
+|`on-prem` (self-hosted) or `cloud` (Weaviate Cloud, which requires `cluster_url`).
+
+|`host` / `port`
+|`"localhost"` / `8080`
+|HTTP endpoint for `on-prem`. `secure` (default `false`) enables TLS.
+
+|`grpc_host` / `grpc_port`
+|`host` / `50051`
+|gRPC endpoint; the client needs both HTTP and gRPC. `grpc_secure` defaults to `secure`.
+
+|`auth_type`
+|`"none"`
+|`none`, `api_key`, `bearer_token` or `client_password`, each with its own credential field.
+
+|`index_type`
+|`"hnsw"`
+|`hnsw`, `flat` or `dynamic` (`dynamic` needs a server started with `ASYNC_INDEXING=true`).
+
+|`distance_metric`
+|`"cosine"`
+|`cosine`, `dot`, `l2-squared`, `manhattan` or `hamming`.
+
+|`batch_size`
+|`100`
+|Chunks written per request.
+
+|`timeout_init` / `timeout_query` / `timeout_insert`
+|`30` / `60` / `120`
+|Seconds allowed to connect, query and insert a batch.
+|===
+
+Points to know:
+
+* For `on-prem`, any `auth_type` other than `none` requires both `secure` and `grpc_secure` to
+  be `true`, so credentials are never sent unencrypted.
+* The primary feature must be mapped to `pk`, and no other feature may use that name.
+  Property names must not be reserved (for example `id`) or start with an upper-case letter.
+* Sparse mode is BM25 keyword search over the mapped content property; set
+  `add_sparse_vector: true` at the top level of the node `config`. A sparse-only run (no
+  embeddings column) currently requires in-memory chunks from upstream operators, so the
+  standard extract, chunker, vectordb pipeline does not qualify. Use hybrid mode (add an
+  embeddings node) instead.
+* `schema_template_path` is ignored with a warning, and a mapped `allowed_users` is dropped
+  with a warning: ACL-enforced reads are OpenSearch-only.
+* Querying is outside this operator; use the Weaviate client.
+
+Full reference, including Weaviate Cloud and multi-model examples:
+`docs/operators/vectordb/vectordb_readme.md`.
+
+=== Credentials from Vault
+
+Connection fields in `provider_config` accept a `vault://` reference as the whole value:
+
+* OpenSearch: `host`, `username`, `password`, `jwt_token`, `aws_region`
+* Milvus: `host`, `uri`, `database`, `username`, `password`, `token`
+* Weaviate: `api_key`, `bearer_token`, `username`, `password`
+
+[source,json]
+----
+{
+  "provider": "opensearch",
+  "provider_config": {
+    "index_name": "documents",
+    "host": "vault://hashicorp/opensearch/prod#host",
+    "username": "vault://hashicorp/opensearch/prod#username",
+    "password": "vault://hashicorp/opensearch/prod#password"  # pragma: allowlist secret
+  }
+}
+----
+
+The platform resolves a reference only if its path matches `secrets.vault.allowed_paths`, and
+a literal `host` or `uri` next to a reference must match `secrets.vault.allowed_destinations`.
+See `docs/guides/SECRETS_GUIDE.md` and `sample_flows/vectordb/opensearch_vault_integration.json`.
+The same reference syntax applies to `storage_output` credentials below.
 
 === DocumentSetOperator — Persistent Storage
 
@@ -410,8 +659,20 @@ Use it to checkpoint processed documents at any pipeline stage before or after i
 
 |`database_path`
 |`data/duckdb/document_sets.duckdb`
-|File path for the DuckDB database.
+|File path for the DuckDB database (metadata and data share this file when the metadata
+backend is `duckdb`).
+
+|`data_backend`
+|`duckdb`
+|Data store backend for the PyArrow table data.
 |===
+
+The metadata and attachment backend is configured separately, with
+`assets_management.documentset_repository.type` (`duckdb` or `postgres`) in
+`docling-pipelines-config.yaml`. With `postgres`, the document set registry and attachment
+records move to PostgreSQL, while the table data stays in the data store. The input table
+must contain an `id` column, which is the upsert key; run `DocIdHashOperator` upstream so ids
+are stable across runs.
 
 Common placements:
 
@@ -420,20 +681,190 @@ Common placements:
 Ingest → Extract → [DocumentSetOperator] → Quality → [DocumentSetOperator] → Chunk → Embed → VectorDB
 ----
 
+Full parameter reference: `docs/operators/storage/document_set_readme.md`. For the metadata
+repository settings, see `docs/guides/ADVANCED_CONFIGURATION.md`.
+
+=== StorageOutputOperator — Writing to External Destinations
+
+* **Short name:** `storage_output`
+* **Category:** Storage
+
+`StorageOutputOperator` writes pipeline documents as files to a pluggable destination. Unlike
+`document_set`, which persists tables to DuckDB, it produces portable, human-readable output
+on a filesystem, object store or document library. It passes all input columns through
+unchanged and appends the per-document write outcome.
+
+[source,json]
+----
+{
+  "type": "storage_output",
+  "name": "write_output",
+  "depends_on": ["extract"],
+  "config": {
+    "mode": "processed_content",
+    "destination_config": {
+      "provider": "filesystem",
+      "provider_config": { "root_path": "/output/docs", "create_dirs": true },
+      "credentials": {}
+    },
+    "output_format": { "content_format": "md", "include_metadata_sidecar": false },
+    "output_structure": {
+      "type": "flat",
+      "path_template": "{year}/{month}/{doc_id}.{ext}",
+      "overwrite_existing": true
+    }
+  }
+}
+----
+
+==== Write Modes
+
+[cols="2,3,2",options="header"]
+|===
+|`mode` |What it writes |Required input columns
+
+|`processed_content`
+|Extracted content as `md`, `txt` or `json`. No source connection needed.
+|`id`, `name`, `content`
+
+|`refetch_original`
+|The original binaries, re-fetched through the upstream ingest source.
+|`id`, `name`, `path`, `document_format`
+
+|`comprehensive_export`
+|A per-document bundle: original file, content, and optionally a `.meta.json` sidecar
+(`output_format.include_metadata_sidecar`).
+|`id`, `name`, `path`, `content`, `metadata`, `document_format`
+|===
+
+==== Destinations
+
+`destination_config.provider` selects the adapter through `DestinationAdapterFactory`:
+
+[cols="1,3",options="header"]
+|===
+|Provider |Key `provider_config` fields
+
+|`filesystem`
+|`root_path` (required, `~` expanded), `create_dirs`. No credentials.
+
+|`s3`
+|`bucket`, `prefix` (both required; writing to the bucket root is not permitted), `region`,
+`endpoint_url`, `create_dirs`, `verify_expected_bucket_owner`. Credentials: `access_key`,
+`secret_key`.
+
+|`ibm_cos`
+|Alias for `s3` with a required `endpoint_url` pointing at IBM Cloud Object Storage.
+
+|`sharepoint`, `onedrive`
+|`drive_id` (required), `folder_path`, `create_dirs`, `graph_api_version`. Credentials:
+`client_id`, `client_secret`, `tenant_id`. `onedrive` is an alias for the SharePoint adapter.
+
+|`box`
+|`credentials_path` (required), `folder_id` (default `"0"`), `create_dirs`.
+
+|`google_drive`
+|`folder_id` (required), `drive_id`, `create_dirs`, and one of `service_account_json_path` or
+`credentials_path`.
+|===
+
+Credential values may be `+${ENV_VAR}+` references or, for secrets, `vault://` references
+(see below).
+
+==== Output Structure and Path Templates
+
+`output_structure.type` is `flat` (one directory) or `hierarchical` (mirrors the source tree
+through the `relative_path` metadata). `path_template` supports `+{doc_id}+`, `+{name}+`,
+`+{ext}+`, `+{year}+`, `+{month}+`, `+{day}+` (UTC, at write time) and `+{relative_dir}+`. The
+default template is `+{name}.{ext}+`. With `overwrite_existing: false`, existing files are
+skipped and recorded as `skipped`.
+
+The appended output columns are `write_status` (`success`, `failed` or `skipped`),
+`destination_path`, `bytes_written` and `write_error`.
+
+==== Vault References for Destination Credentials
+
+Reference each key of `destination_config.credentials` separately, because a `vault://`
+reference supplies a single string:
+
+[source,json]
+----
+"credentials": {
+  "access_key": "vault://hashicorp/docpipe/s3#access_key",
+  "secret_key": "vault://hashicorp/docpipe/s3#secret_key"  # pragma: allowlist secret
+}
+----
+
+The same `secrets.vault.allowed_paths` and `secrets.vault.allowed_destinations` policy applies
+as for `vectordb`; see `docs/guides/SECRETS_GUIDE.md`. For Vault setup and secrets handling in
+production, see xref:{chapter-path}11_production_deployment_and_observability.adoc#_secrets_and_vault[Secrets and Vault].
+
+Full parameter reference and troubleshooting: `docs/operators/storage/storage_output_readme.md`.
+
 === ACL-Based Retrieval
 
 When documents are indexed with an `allowed_users` column (produced by `ACLOperator`),
-the REST API enforces row-level access control at query time.
+the REST API enforces row-level access control at query time. `ACLOperator` (`acl_operator`)
+reads each document's permissions from the source system (SharePoint, S3, Google Drive and
+similar) at run time and appends `allowed_users`, a JSON array of normalised user identities.
+Place it directly after `ingest_source`; see xref:{chapter-path}04_ingesting_data.adoc#_ingesting_data[Ingesting Data] for the connectors.
+
+NOTE: ACL-enforced reads are OpenSearch-only. The Weaviate adapter drops a mapped `allowed_users`
+column with a warning, so use OpenSearch when per-user access control is required.
+
+==== ACLOperator Configuration
+
+[cols="2,1,3",options="header"]
+|===
+|Parameter |Default |Description
+
+|`credentials`
+|Required (SharePoint)
+|Provider credentials. SharePoint needs `client_id`, `client_secret` and `tenant_id`; values
+may be `+${ENV_VAR}+` references.
+
+|`provider_config`
+|`{}`
+|Provider-specific settings such as `resolve_inheritance` and `expand_groups`.
+
+|`fail_on_error`
+|`true`
+|`true` fails the flow if any document fails ACL extraction; `false` skips failed documents.
+|===
+
+The provider and `connection_params` are read from the upstream `ingest_source` metadata, so
+do not set them here. Credentials are not read from upstream: ingest adapters no longer write
+them into document metadata, so configure `credentials` on the ACL node itself. A missing key
+stops the flow with an error that names the key, never its value, and an unset `+${ENV_VAR}+`
+reference is reported the same way. Because earlier versions of the SharePoint and OneDrive
+adapters persisted credentials in metadata and sidecar files, treat any credential found
+there as disclosed; see `docs/guides/VAULT_INTEGRATION_GUIDE.md`.
+
+Full reference: `docs/operators/extract/acl_readme.md`.
 
 ==== Architecture
 
 [source]
 ----
-Client → POST /api/v1/documents/search
+Client → POST /api/v1/documents/search   (JWT Bearer token required)
           └── ACLQueryBuilder
                 └── OpenSearch query with "term" filter on allowed_users
                         └── Returns only documents where current_user ∈ allowed_users
 ----
+
+Two endpoints are served from the `documents` router, both authenticated:
+
+[cols="2,3",options="header"]
+|===
+|Endpoint |Purpose
+
+|`+GET /api/v1/documents/{document_id}+`
+|Retrieve one document. Returns `404` unless the caller is in the document's `allowed_users`.
+
+|`POST /api/v1/documents/search`
+|Full-text `query`, exact-match `filters`, `sort`, and pagination (`limit` 1–100, default 10;
+`offset` default 0). The response includes `total` and `has_more`.
+|===
 
 Key security properties:
 
@@ -442,6 +873,16 @@ Key security properties:
 * The API returns `404 Not Found` for both non-existent and unauthorised documents
   (security by obscurity — prevents document ID enumeration).
 * ACL filtering is applied at the OpenSearch query level, not in application code.
+* When authentication is disabled, the reserved local principal bypasses the filter. With
+  authentication enabled, that name is never granted access.
+
+The API reads from a single index, configured through environment variables:
+`OPENSEARCH_HOST`, `OPENSEARCH_PORT`, `OPENSEARCH_USE_SSL`, `OPENSEARCH_VERIFY_CERTS`,
+`OPENSEARCH_USERNAME`, `OPENSEARCH_PASSWORD`, `OPENSEARCH_DEFAULT_INDEX` (default `documents`),
+`OPENSEARCH_TIMEOUT` (default `30`) and `OPENSEARCH_MAX_RETRIES` (default `3`). The username
+and password are mandatory; the service refuses to start with empty credentials. Point the
+`vectordb` node's `index_name` at the same index the API reads. For JWT issuance and OAuth2
+setup, see xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability].
 
 ==== Index Mapping (Required for ACL)
 
@@ -463,6 +904,8 @@ exact-match filtering:
 
 ==== End-to-End ACL Pipeline
 
+The ACL node carries its own `credentials`, as described above.
+
 [source,json]
 ----
 {
@@ -476,7 +919,7 @@ exact-match filtering:
         "credentials": { "client_id": "${SP_CLIENT_ID}", "client_secret": "${SP_CLIENT_SECRET}", "tenant_id": "${SP_TENANT_ID}" }
       }
     },
-    { "type": "acl_operator",    "name": "acl",     "depends_on": ["ingest"],  "config": { "fail_on_error": true } },
+    { "type": "acl_operator",    "name": "acl",     "depends_on": ["ingest"],  "config": { "credentials": { "client_id": "${SP_CLIENT_ID}", "client_secret": "${SP_CLIENT_SECRET}", "tenant_id": "${SP_TENANT_ID}" }, "fail_on_error": true } },
     { "type": "extract_operator","name": "extract",  "depends_on": ["acl"],    "config": { "text_extraction": { "provider": "docling_library" }, "entity_extraction": { "provider": "none" } } },
     { "type": "chunker",         "name": "chunk",    "depends_on": ["extract"], "config": { "chunk_type": "hybrid", "chunk_size": 512 } },
     { "type": "embeddings",      "name": "embed",    "depends_on": ["chunk"],   "config": { "provider": "litellm", "provider_config": { "model_id": "openai/nomic-embed-text", "api_base": "http://localhost:11434" } } },
@@ -487,30 +930,13 @@ exact-match filtering:
 
 === OpenSearch Setup Reference
 
-For local development, start OpenSearch with Docker or Podman:
-
-[source,bash]
-----
-docker run -d --name opensearch \
-  -p 9200:9200 -p 9600:9600 \
-  -e "discovery.type=single-node" \
-  -e "OPENSEARCH_INITIAL_ADMIN_PASSWORD=Admin@12345" \
-  opensearchproject/opensearch:2.13.0
-----
-
-Check cluster health:
-
-[source,bash]
-----
-curl -k -u admin:Admin@12345 https://localhost:9200/_cluster/health
-----
-
-For additional configuration options, schema templates, and environment setup scripts, see
-`docs/integrations/opensearch/` in the repository.
+Starting a local OpenSearch container and checking cluster health are covered in
+xref:{chapter-path}02_installation_and_quick_start.adoc#_setting_up_opensearch_local_vector_database[Setting Up OpenSearch (Local Vector Database)]. For additional configuration options, schema
+templates, and environment setup scripts, see `docs/integrations/opensearch/` in the repository.
 
 === Milvus Setup Reference
 
-For local development, start Milvus with Docker Compose:
+For local development, start Milvus with the standalone script:
 
 [source,bash]
 ----
@@ -521,7 +947,8 @@ bash standalone_embed.sh start
 Or use Milvus Lite (no Docker required) — set `auth_type: "lite"` and point `uri` to a
 local `.db` file as shown in the Milvus Lite example above.
 
-For full Milvus configuration options, see `docs/integrations/milvus/README.md`.
+For full Milvus configuration options, see `docs/integrations/milvus/README.md` and
+`docs/operators/vectordb/milvus.md`.
 
 === Troubleshooting
 
@@ -533,13 +960,17 @@ For full Milvus configuration options, see `docs/integrations/milvus/README.md`.
 |Add `"index_name"` inside `provider_config` for OpenSearch.
 
 |`DocpipeException: collection_name is required`
-|Add `"collection_name"` inside `provider_config` for Milvus.
+|Add `"collection_name"` inside `provider_config` for Milvus or Weaviate.
 
 |`ConnectionError` to OpenSearch
 |Verify `host` and `port`; ensure OpenSearch is running.
 
 |`Index already exists` on re-run
-|Safe — the operator skips creation if the index exists. `create_index: true` is idempotent.
+|Safe — the operator skips creation if the index exists and validates its schema instead.
+
+|`create_index` deprecation warning
+|Remove `create_index` from the node config. It is ignored; the index or collection is
+created automatically on first run.
 
 |`KeyError: doc_id_hash`
 |Ensure `DocIdHashOperator` or `ExtractOperator` runs before `VectorDBOperator`.
@@ -549,10 +980,33 @@ For full Milvus configuration options, see `docs/integrations/milvus/README.md`.
 
 |Vector dimension mismatch
 |Omit `vector_dimension` for auto-detection, or set it to match your model (e.g. 384, 768, 1536).
+For an existing Weaviate collection, use the matching model or write to a new collection.
 
 |Slow indexing
 |Increase `batch_size` to 500–1000 in `provider_config`.
 
 |Milvus Lite lock error
 |Set `enable_micro_batching: false` in `global_config`.
+
+|Milvus rejects a `BIN_*` index or a `COSINE` GPU metric
+|Binary indexes need a binary `metric_type` (`HAMMING` or `JACCARD`) and an upstream
+embeddings node with `quantization` set to `binary`; GPU indexes accept only `L2` and `IP`.
+
+|Milvus row missing from the collection
+|`VARCHAR` text is capped at 65,535 UTF-8 bytes and longer values are rejected, not truncated.
+Check `failed_docs` in the operator metadata and add a `chunker` node before `vectordb`.
+
+|Weaviate credentials rejected over a plaintext connection
+|Set `secure: true` (and `grpc_secure: true` if you override it) whenever `auth_type` is not
+`none`.
+
+|Weaviate cannot connect
+|The client needs both HTTP and gRPC. Publish port 50051 and set `grpc_host` and `grpc_port`.
+
+|Weaviate collection or property name rejected
+|Collection names must start with an upper-case ASCII letter. Property names must not be
+reserved (for example `id`) or start with an upper-case letter.
+
+|Weaviate primary feature rejected
+|Map `doc_id_hash` (or your `doc_id_column`) to `pk`, and map no other feature to `pk`.
 |===

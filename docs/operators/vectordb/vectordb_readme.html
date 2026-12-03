@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter active" href="vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -302,15 +312,16 @@
 <p><code>VectorDBOperator</code> takes a PyArrow table containing document embeddings and indexes it into a<br />
 vector database. It uses a hexagonal architecture (ports and adapters) so that the core operator<br />
 logic is independent of the underlying database; switching providers only requires a config change.</p>
-<p>Supported providers: OpenSearch, Milvus.</p>
+<p>Supported providers: OpenSearch, Milvus, Weaviate.</p>
 <hr />
 <h2 id="key-features">Key Features</h2>
 <ul>
-<li>Multi-provider support via adapter pattern (OpenSearch, Milvus)</li>
-<li>Automatic index/collection creation on first run (<code>create_index: true</code>)</li>
+<li>Multi-provider support via adapter pattern (OpenSearch, Milvus, Weaviate)</li>
+<li>Automatic index/collection creation on first run, with schema validation on later runs</li>
 <li>Provider-specific resource name declared inside <code>provider_config</code></li>
 <li>Configurable KNN engine and algorithm (NMSLIB, Faiss, Lucene for OpenSearch)</li>
 <li>Hybrid search support (dense + sparse embeddings)</li>
+<li>Weaviate: one named vector per embedding column, deterministic object UUIDs so re-ingesting a file updates its chunks in place, and BM25 keyword search over the content property (see <a href="#sparse-bm25-mode-weaviate">Sparse (BM25) mode</a>)</li>
 <li>Batch-based indexing for throughput control</li>
 <li>Auto-detection of vector dimension from input data</li>
 </ul>
@@ -321,7 +332,6 @@ logic is independent of the underlying database; switching providers only requir
   &quot;name&quot;: &quot;index_documents&quot;,
   &quot;config&quot;: {
     &quot;provider&quot;: &quot;opensearch&quot;,
-    &quot;create_index&quot;: true,
     &quot;vector_dimension&quot;: 384,
     &quot;provider_config&quot;: {
       &quot;index_name&quot;: &quot;my_documents&quot;,
@@ -356,7 +366,14 @@ logic is independent of the underlying database; switching providers only requir
 <td>string</td>
 <td>Yes</td>
 <td>—</td>
-<td>Vector DB provider: <code>opensearch</code>, <code>milvus</code></td>
+<td>Vector DB provider: <code>opensearch</code>, <code>milvus</code>, <code>weaviate</code></td>
+</tr>
+<tr>
+<td><code>add_sparse_vector</code></td>
+<td>boolean</td>
+<td>No</td>
+<td><code>false</code></td>
+<td>Enable sparse (keyword) mode. For Weaviate this is BM25 over the content property; see <a href="#sparse-bm25-mode-weaviate">Sparse (BM25) mode</a>. This top-level flag is authoritative</td>
 </tr>
 <tr>
 <td><code>doc_id_column</code></td>
@@ -378,13 +395,6 @@ logic is independent of the underlying database; switching providers only requir
 <td>No</td>
 <td>—</td>
 <td>Column containing sparse embeddings for hybrid search</td>
-</tr>
-<tr>
-<td><code>create_index</code></td>
-<td>boolean</td>
-<td>No</td>
-<td><code>true</code></td>
-<td>Create index/collection if it does not exist</td>
 </tr>
 <tr>
 <td><code>vector_dimension</code></td>
@@ -640,6 +650,204 @@ logic is independent of the underlying database; switching providers only requir
 </tr>
 </tbody>
 </table></div>
+<h3 id="weaviate-provider-config-fields">Weaviate <code>provider_config</code> fields</h3>
+<p>Minimum supported server: Weaviate 1.23.6, the floor stated by the pinned <code>weaviate-client</code> 4.24.1.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>collection_name</code></td>
+<td>string</td>
+<td><strong>Yes</strong></td>
+<td>—</td>
+<td>Collection to write to. Must start with an upper-case ASCII letter and contain only ASCII letters, digits, and underscores</td>
+</tr>
+<tr>
+<td><code>connection_type</code></td>
+<td>string</td>
+<td>No</td>
+<td><code>"on-prem"</code></td>
+<td><code>on-prem</code> (self-hosted server) or <code>cloud</code> (Weaviate Cloud)</td>
+</tr>
+<tr>
+<td><code>host</code></td>
+<td>string</td>
+<td>No</td>
+<td><code>"localhost"</code></td>
+<td>Server host (<code>on-prem</code>)</td>
+</tr>
+<tr>
+<td><code>port</code></td>
+<td>integer</td>
+<td>No</td>
+<td><code>8080</code></td>
+<td>HTTP port (<code>on-prem</code>)</td>
+</tr>
+<tr>
+<td><code>secure</code></td>
+<td>boolean</td>
+<td>No</td>
+<td><code>false</code></td>
+<td>Use TLS for HTTP (<code>on-prem</code>)</td>
+</tr>
+<tr>
+<td><code>grpc_host</code></td>
+<td>string</td>
+<td>No</td>
+<td><code>host</code></td>
+<td>gRPC host</td>
+</tr>
+<tr>
+<td><code>grpc_port</code></td>
+<td>integer</td>
+<td>No</td>
+<td><code>50051</code></td>
+<td>gRPC port</td>
+</tr>
+<tr>
+<td><code>grpc_secure</code></td>
+<td>boolean</td>
+<td>No</td>
+<td><code>secure</code></td>
+<td>Use TLS for gRPC</td>
+</tr>
+<tr>
+<td><code>cluster_url</code></td>
+<td>string</td>
+<td>Conditional</td>
+<td>—</td>
+<td>Weaviate Cloud cluster URL; required when <code>connection_type</code> is <code>cloud</code></td>
+</tr>
+<tr>
+<td><code>auth_type</code></td>
+<td>string</td>
+<td>No</td>
+<td><code>"none"</code></td>
+<td><code>none</code>, <code>api_key</code>, <code>bearer_token</code>, or <code>client_password</code></td>
+</tr>
+<tr>
+<td><code>api_key</code></td>
+<td>string</td>
+<td>Conditional</td>
+<td>—</td>
+<td>Required for <code>api_key</code></td>
+</tr>
+<tr>
+<td><code>bearer_token</code></td>
+<td>string</td>
+<td>Conditional</td>
+<td>—</td>
+<td>Required for <code>bearer_token</code></td>
+</tr>
+<tr>
+<td><code>username</code>, <code>password</code></td>
+<td>string</td>
+<td>Conditional</td>
+<td>—</td>
+<td>Required for <code>client_password</code></td>
+</tr>
+<tr>
+<td><code>timeout_init</code></td>
+<td>integer</td>
+<td>No</td>
+<td><code>30</code></td>
+<td>Seconds allowed to connect</td>
+</tr>
+<tr>
+<td><code>timeout_query</code></td>
+<td>integer</td>
+<td>No</td>
+<td><code>60</code></td>
+<td>Seconds allowed for a query</td>
+</tr>
+<tr>
+<td><code>timeout_insert</code></td>
+<td>integer</td>
+<td>No</td>
+<td><code>120</code></td>
+<td>Seconds allowed for a batch insert</td>
+</tr>
+<tr>
+<td><code>skip_init_checks</code></td>
+<td>boolean</td>
+<td>No</td>
+<td><code>false</code></td>
+<td>Skip the connectivity and version checks on connect</td>
+</tr>
+<tr>
+<td><code>batch_size</code></td>
+<td>integer</td>
+<td>No</td>
+<td><code>100</code></td>
+<td>Chunks written per request (a batch is also split by payload size)</td>
+</tr>
+<tr>
+<td><code>index_type</code></td>
+<td>string</td>
+<td>No</td>
+<td><code>"hnsw"</code></td>
+<td><code>hnsw</code>, <code>flat</code>, or <code>dynamic</code>. <code>dynamic</code> requires a server started with <code>ASYNC_INDEXING=true</code></td>
+</tr>
+<tr>
+<td><code>distance_metric</code></td>
+<td>string</td>
+<td>No</td>
+<td><code>"cosine"</code></td>
+<td><code>cosine</code>, <code>dot</code>, <code>l2-squared</code>, <code>manhattan</code>, or <code>hamming</code></td>
+</tr>
+<tr>
+<td><code>index_parameters</code></td>
+<td>object</td>
+<td>No</td>
+<td><code>{}</code></td>
+<td>Index-specific settings passed to the collection's vector index configuration</td>
+</tr>
+<tr>
+<td><code>add_sparse_vector</code></td>
+<td>boolean</td>
+<td>No</td>
+<td><code>false</code></td>
+<td>Prefer the top-level <code>add_sparse_vector</code>; see <a href="#sparse-bm25-mode-weaviate">Sparse (BM25) mode</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>Notes:</p>
+<ul>
+<li><strong>TLS with credentials.</strong> For <code>on-prem</code> connections, any <code>auth_type</code> other than <code>none</code> requires both <code>secure</code> and <code>grpc_secure</code> (which defaults to <code>secure</code>) to be <code>true</code>, so credentials are never sent unencrypted.</li>
+<li><strong>Credential references.</strong> Credential fields accept a literal value, a <code>$VAR</code> or <code>${VAR}</code> environment reference, or a <code>vault://</code> reference; see <a href="#credentials-from-vault">Credentials from Vault</a>. A string that is all upper case and contains an underscore (for example <code>MY_TOKEN</code>) is replaced by the environment variable of the same name when one exists, so use an explicit <code>$VAR</code> reference for environment-sourced secrets.</li>
+<li><strong>Identity property.</strong> The primary feature must be mapped to <code>pk</code>. It is stored as a field-tokenized text property and is distinct from the Weaviate object UUID, which the adapter derives deterministically from the chunk key.</li>
+<li><strong>Unsupported options.</strong> <code>schema_template_path</code> is OpenSearch-only and is ignored with a warning. Access control is not supported: a mapped <code>allowed_users</code> is dropped with a warning, and ACL-enforced reads are OpenSearch-only.</li>
+</ul>
+<h4>Sparse (BM25) mode (Weaviate)</h4>
+<p>Weaviate has no stored sparse vector. "Sparse" retrieval is BM25 keyword search over the inverted index of the mapped content property, scored at query time with Weaviate's defaults (<code>k1=1.2</code>, <code>b=0.75</code>) and fusable with vector search in hybrid queries. The content property is always created <code>word</code>-tokenized and searchable, so keyword search works even with the flag off.</p>
+<ul>
+<li>Set <code>add_sparse_vector: true</code> at the top level of the node <code>config</code>. Setting it only inside <code>provider_config</code> records the BM25 parameters but does not enable sparse-only runs.</li>
+<li>The content feature must be mapped (for example <code>content</code> to <code>text</code>). A <code>sparse_embeddings</code> mapping is accepted and ignored.</li>
+<li>A sparse-only run (no dense embedding column) creates a keyword-only collection: one non-indexed named vector (named <code>keyword_only</code>) and objects written without a vector. Hybrid runs (dense plus BM25) are unaffected.</li>
+</ul>
+<blockquote>
+<p><strong>WARNING:</strong> Sparse-only runs currently require in-memory chunks from upstream operators. The standard extract, chunker, vectordb pipeline produces memory-mapped chunks and does not qualify: with no embeddings column, every affected document is recorded as failed. Add an embeddings operator (hybrid mode) or keep chunks in memory upstream.</p>
+</blockquote>
+<ul>
+<li>An existing collection must have a searchable, <code>word</code>-tokenized property in whichever column the content feature is mapped to (for example <code>text</code> or <code>body</code>); this cannot be changed after the collection is created.</li>
+<li>Querying is outside this operator. Use the Weaviate client:</li>
+</ul>
+<pre><code class="language-python">collection = client.collections.get(&quot;DocpipeChunks&quot;)
+
+# Keyword only
+collection.query.bm25(query=&quot;payment terms&quot;, limit=5)
+
+# Dense plus BM25
+collection.query.hybrid(query=&quot;payment terms&quot;, vector=query_vector, target_vector=&quot;vector_embeddings&quot;, limit=5)
+</code></pre>
 <hr />
 <h2 id="output-columns">Output Columns</h2>
 <p>The operator does not add or remove columns. The input table is returned unchanged to allow<br />
@@ -780,7 +988,6 @@ chaining with downstream operators.</p>
   &quot;name&quot;: &quot;index_documents&quot;,
   &quot;config&quot;: {
     &quot;provider&quot;: &quot;milvus&quot;,
-    &quot;create_index&quot;: true,
     &quot;provider_config&quot;: {
       &quot;collection_name&quot;: &quot;local_docs&quot;,
       &quot;auth_type&quot;: &quot;lite&quot;,
@@ -794,7 +1001,7 @@ chaining with downstream operators.</p>
 }
 </code></pre>
 <blockquote>
-<p>Set <code>enable_micro_batching: false</code> in <code>global_config</code> — Milvus Lite holds a single-process file lock. See <a href="../../sample_flows/vectordb/milvus_lite_integration.json"><code>sample_flows/vectordb/milvus_lite_integration.json</code></a> for a complete working flow.</p>
+<p>Set <code>enable_micro_batching: false</code> in <code>global_config</code> — Milvus Lite holds a single-process file lock. See <a href="../../../sample_flows/quickstart/milvus_lite_integration.json"><code>sample_flows/quickstart/milvus_lite_integration.json</code></a> for a complete working flow.</p>
 </blockquote>
 <h3 id="example-6-milvus-standalone">Example 6 — Milvus (standalone)</h3>
 <pre><code class="language-json">{
@@ -802,7 +1009,6 @@ chaining with downstream operators.</p>
   &quot;name&quot;: &quot;index_documents&quot;,
   &quot;config&quot;: {
     &quot;provider&quot;: &quot;milvus&quot;,
-    &quot;create_index&quot;: true,
     &quot;provider_config&quot;: {
       &quot;collection_name&quot;: &quot;my_collection&quot;,
       &quot;auth_type&quot;: &quot;standalone&quot;,
@@ -819,7 +1025,114 @@ chaining with downstream operators.</p>
   &quot;depends_on&quot;: [&quot;embeddings&quot;]
 }
 </code></pre>
+<h3 id="example-7-weaviate-self-hosted">Example 7 — Weaviate (self-hosted)</h3>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;vectordb&quot;,
+  &quot;name&quot;: &quot;index_documents&quot;,
+  &quot;config&quot;: {
+    &quot;provider&quot;: &quot;weaviate&quot;,
+    &quot;provider_config&quot;: {
+      &quot;collection_name&quot;: &quot;DocpipeChunks&quot;,
+      &quot;host&quot;: &quot;localhost&quot;,
+      &quot;port&quot;: 8080,
+      &quot;grpc_port&quot;: 50051,
+      &quot;distance_metric&quot;: &quot;cosine&quot;
+    },
+    &quot;feature_mappings&quot;: [
+      { &quot;feature_name&quot;: &quot;doc_id_hash&quot;, &quot;mapped_column_name&quot;: &quot;pk&quot; },
+      { &quot;feature_name&quot;: &quot;content&quot;, &quot;mapped_column_name&quot;: &quot;text&quot; },
+      { &quot;feature_name&quot;: &quot;name&quot;, &quot;mapped_column_name&quot;: &quot;doc_name&quot; },
+      { &quot;feature_name&quot;: &quot;embeddings&quot;, &quot;mapped_column_name&quot;: &quot;vector_embeddings&quot; }
+    ]
+  },
+  &quot;depends_on&quot;: [&quot;embeddings&quot;]
+}
+</code></pre>
+<h3 id="example-8-weaviate-cloud-with-an-api-key">Example 8 — Weaviate Cloud with an API key</h3>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;vectordb&quot;,
+  &quot;name&quot;: &quot;index_documents&quot;,
+  &quot;config&quot;: {
+    &quot;provider&quot;: &quot;weaviate&quot;,
+    &quot;provider_config&quot;: {
+      &quot;collection_name&quot;: &quot;DocpipeChunks&quot;,
+      &quot;connection_type&quot;: &quot;cloud&quot;,
+      &quot;cluster_url&quot;: &quot;https://my-cluster.weaviate.cloud&quot;,
+      &quot;auth_type&quot;: &quot;api_key&quot;,
+      &quot;api_key&quot;: &quot;$WEAVIATE_API_KEY&quot;
+    },
+    &quot;feature_mappings&quot;: [
+      { &quot;feature_name&quot;: &quot;doc_id_hash&quot;, &quot;mapped_column_name&quot;: &quot;pk&quot; },
+      { &quot;feature_name&quot;: &quot;content&quot;, &quot;mapped_column_name&quot;: &quot;text&quot; },
+      { &quot;feature_name&quot;: &quot;embeddings&quot;, &quot;mapped_column_name&quot;: &quot;vector_embeddings&quot; }
+    ]
+  },
+  &quot;depends_on&quot;: [&quot;embeddings&quot;]
+}
+</code></pre>
+<h3 id="example-9-weaviate-with-two-embedding-models">Example 9 — Weaviate with two embedding models</h3>
+<p>Each dense column becomes its own named vector.</p>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;vectordb&quot;,
+  &quot;name&quot;: &quot;index_documents&quot;,
+  &quot;config&quot;: {
+    &quot;provider&quot;: &quot;weaviate&quot;,
+    &quot;provider_config&quot;: {
+      &quot;collection_name&quot;: &quot;DualEmbeddings&quot;,
+      &quot;host&quot;: &quot;localhost&quot;
+    },
+    &quot;feature_mappings&quot;: [
+      { &quot;feature_name&quot;: &quot;doc_id_hash&quot;, &quot;mapped_column_name&quot;: &quot;pk&quot; },
+      { &quot;feature_name&quot;: &quot;content&quot;, &quot;mapped_column_name&quot;: &quot;text&quot; },
+      { &quot;feature_name&quot;: &quot;embeddings&quot;, &quot;mapped_column_name&quot;: &quot;vector_embeddings&quot; },
+      { &quot;feature_name&quot;: &quot;embeddings_alt&quot;, &quot;mapped_column_name&quot;: &quot;vector_embeddings_alt&quot; }
+    ]
+  },
+  &quot;depends_on&quot;: [&quot;merge_embeddings&quot;]
+}
+</code></pre>
+<h3 id="example-10-weaviate-hybrid-dense-plus-bm25">Example 10 — Weaviate hybrid (dense plus BM25)</h3>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;vectordb&quot;,
+  &quot;name&quot;: &quot;index_hybrid&quot;,
+  &quot;config&quot;: {
+    &quot;provider&quot;: &quot;weaviate&quot;,
+    &quot;add_sparse_vector&quot;: true,
+    &quot;provider_config&quot;: {
+      &quot;collection_name&quot;: &quot;HybridChunks&quot;,
+      &quot;host&quot;: &quot;localhost&quot;
+    },
+    &quot;feature_mappings&quot;: [
+      { &quot;feature_name&quot;: &quot;doc_id_hash&quot;, &quot;mapped_column_name&quot;: &quot;pk&quot; },
+      { &quot;feature_name&quot;: &quot;content&quot;, &quot;mapped_column_name&quot;: &quot;text&quot; },
+      { &quot;feature_name&quot;: &quot;embeddings&quot;, &quot;mapped_column_name&quot;: &quot;vector_embeddings&quot; }
+    ]
+  },
+  &quot;depends_on&quot;: [&quot;embeddings&quot;]
+}
+</code></pre>
+<p>For a sparse-only run, omit the embeddings feature and see the in-memory chunk requirement under <a href="#sparse-bm25-mode-weaviate">Sparse (BM25) mode</a>.</p>
 <hr />
+<h2 id="credentials-from-vault">Credentials from Vault</h2>
+<p>Connection fields under <code>provider_config</code> accept a <code>vault://</code> reference as the whole value:</p>
+<ul>
+<li>OpenSearch: <code>host</code>, <code>username</code>, <code>password</code>, <code>jwt_token</code>, <code>aws_region</code></li>
+<li>Milvus: <code>host</code>, <code>uri</code>, <code>database</code>, <code>username</code>, <code>password</code>, <code>token</code></li>
+<li>Weaviate: <code>api_key</code>, <code>bearer_token</code>, <code>username</code>, <code>password</code></li>
+</ul>
+<pre><code class="language-json">{
+  &quot;provider&quot;: &quot;opensearch&quot;,
+  &quot;provider_config&quot;: {
+    &quot;host&quot;: &quot;vault://hashicorp/opensearch/prod#host&quot;,
+    &quot;username&quot;: &quot;vault://hashicorp/opensearch/prod#username&quot;,
+    &quot;password&quot;: &quot;vault://hashicorp/opensearch/prod#password&quot;  # pragma: allowlist secret
+  }
+}
+</code></pre>
+<p>Naming fields such as <code>index_name</code> and <code>collection_name</code> never accept a reference. The platform resolves a reference<br />
+only if its path matches <code>secrets.vault.allowed_paths</code>, and a literal <code>host</code> or <code>uri</code> next to a reference must match<br />
+<code>secrets.vault.allowed_destinations</code>. See the <a href="../../guides/SECRETS_GUIDE.html#declared-secret-fields">Secrets Guide</a> and<br />
+the <a href="../../../sample_flows/vectordb/opensearch_vault_integration.json">sample flow</a>.</p>
 <h2 id="troubleshooting">Troubleshooting</h2>
 <div class="table-scroll"><table>
 <thead>
@@ -847,8 +1160,8 @@ chaining with downstream operators.</p>
 </tr>
 <tr>
 <td><code>Index already exists</code> on re-run</td>
-<td><code>create_index: true</code> but index was already created</td>
-<td>This is safe — the operator skips creation if the index exists</td>
+<td>Index was already created by a previous run</td>
+<td>This is safe — the operator skips creation if the index exists and validates its schema</td>
 </tr>
 <tr>
 <td><code>KeyError: doc_id_hash</code></td>
@@ -870,21 +1183,95 @@ chaining with downstream operators.</p>
 <td><code>batch_size</code> too small</td>
 <td>Increase <code>batch_size</code> to 500–1000 inside <code>provider_config</code></td>
 </tr>
+<tr>
+<td>Weaviate: credentials rejected over a plaintext connection</td>
+<td><code>auth_type</code> is not <code>none</code> but <code>secure</code> or <code>grpc_secure</code> is <code>false</code></td>
+<td>Set <code>secure: true</code> (and <code>grpc_secure: true</code> if you override it)</td>
+</tr>
+<tr>
+<td>Weaviate: flow validation reports configuration errors</td>
+<td>A configuration problem (bad <code>collection_name</code>, missing credential, unset <code>$VAR</code>, reserved property name, bad <code>pk</code> mapping) found by <code>validate()</code> before any connection</td>
+<td>Read the listed messages; they name the field without echoing secret values</td>
+</tr>
+<tr>
+<td>Weaviate: primary feature rejected</td>
+<td>The primary feature is mapped to a name other than <code>pk</code>, or another feature is mapped to <code>pk</code></td>
+<td>Map <code>doc_id_hash</code> (or your <code>doc_id_column</code>) to <code>pk</code></td>
+</tr>
+<tr>
+<td>Weaviate: documents with a null <code>id</code></td>
+<td>Rows without an <code>id</code></td>
+<td>Chunks are keyed by the document hash instead; no action needed</td>
+</tr>
+<tr>
+<td>Weaviate: cannot connect</td>
+<td>gRPC port unreachable (the client needs both HTTP and gRPC)</td>
+<td>Publish port 50051 and set <code>grpc_host</code> and <code>grpc_port</code></td>
+</tr>
+<tr>
+<td>Weaviate: collection name rejected</td>
+<td>Name does not start with an upper-case ASCII letter</td>
+<td>Use a name such as <code>DocpipeChunks</code>; Weaviate capitalizes the first letter</td>
+</tr>
+<tr>
+<td>Weaviate: property name rejected</td>
+<td>Name is reserved (for example <code>id</code>, <code>_additional</code>) or begins with an upper-case letter (the server lower-cases it)</td>
+<td>Map the feature to a lower-case, non-reserved name</td>
+</tr>
+<tr>
+<td>Weaviate: dimension mismatch</td>
+<td>The existing collection's named vector has a different dimension than the embeddings</td>
+<td>Use the matching model, or write to a new collection</td>
+</tr>
+<tr>
+<td>Weaviate: existing collection rejected</td>
+<td>Its <code>pk</code> property is <code>word</code>-tokenized, or the property the content feature is mapped to is not searchable or not <code>word</code>-tokenized</td>
+<td>These cannot be changed in place; create a new collection</td>
+</tr>
+<tr>
+<td>Weaviate: <code>dynamic</code> index refused</td>
+<td>The server was not started with <code>ASYNC_INDEXING=true</code></td>
+<td>Enable async indexing on the server or use <code>hnsw</code> or <code>flat</code></td>
+</tr>
+<tr>
+<td>Weaviate: unexpected quantization</td>
+<td>The server applies <code>DEFAULT_QUANTIZATION</code> to new collections</td>
+<td>Check the server's environment; this is not set by the operator</td>
+</tr>
+<tr>
+<td>Weaviate: sparse mode fails</td>
+<td>The content feature is unmapped or the existing content property is not searchable</td>
+<td>Map <code>content</code> and use a collection whose content property is searchable</td>
+</tr>
+<tr>
+<td>Weaviate: <code>allowed_users</code> ignored</td>
+<td>Access control is not supported by Weaviate</td>
+<td>Use OpenSearch when ACL-enforced reads are required</td>
+</tr>
+<tr>
+<td>Weaviate: <code>schema_template_path</code> ignored</td>
+<td>The option is OpenSearch-only</td>
+<td>Remove it for Weaviate</td>
+</tr>
 </tbody>
 </table></div>
 <hr />
 <h2 id="architecture">Architecture</h2>
 <h3 id="hexagonal-design">Hexagonal design</h3>
-<pre><code>VectorDBOperator (application layer)
+<pre><code class="language-text">VectorDBOperator (application layer)
     └── VectorStorePort (interface)
             ├── OpenSearchAdapter (outbound adapter)
             │       ├── OpenSearchClient         (connection)
             │       ├── OpenSearchIndexManager   (index ops)
             │       └── OpenSearchBatchProcessor (bulk indexing)
-            └── MilvusAdapter (outbound adapter)
-                    ├── MilvusClient             (connection)
-                    ├── MilvusIndexManager       (collection ops)
-                    └── MilvusBatchProcessor     (bulk insertion)
+            ├── MilvusAdapter (outbound adapter)
+            │       ├── MilvusClient             (connection)
+            │       ├── MilvusIndexManager       (collection ops)
+            │       └── MilvusBatchProcessor     (bulk insertion)
+            └── WeaviateAdapter (outbound adapter)
+                    ├── WeaviateClient           (connection)
+                    ├── WeaviateIndexManager     (collection ops)
+                    └── WeaviateBatchProcessor   (bulk insertion)
 </code></pre>
 <p>Adding a new provider requires only a new adapter class decorated with <code>@register_vector_store("provider_name")</code>.</p>
 <h3 id="engine-selection-guide-opensearch">Engine selection guide (OpenSearch)</h3>
@@ -911,12 +1298,19 @@ chaining with downstream operators.</p>
 </tbody>
 </table></div>
 <h3 id="typical-pipeline-position">Typical pipeline position</h3>
-<pre><code>Ingest → Extract → Chunker → Embeddings → VectorDBOperator
+<pre><code class="language-text">Ingest → Extract → Chunker → Embeddings → VectorDBOperator
 </code></pre>
+<h3 id="real-server-tests-weaviate">Real-server tests (Weaviate)</h3>
+<p>The Weaviate suite runs against a real server and is manual-only: it is not part of the default test run and is intended as a pre-release check. The server must have <code>AUTOSCHEMA_ENABLED=false</code>; the suite fails if the server accepts an undeclared property.</p>
+<pre><code class="language-bash">docker compose -f docker/docker-compose.weaviate.yml up -d
+pytest -m integration tests/integration/weaviate
+</code></pre>
+<p>The <code>dynamic</code> index scenario needs a second server with async indexing, started with <code>docker compose -f docker/docker-compose.weaviate.yml --profile async up -d weaviate-async</code>. To use an existing server instead, set <code>DOCPIPE_TEST_WEAVIATE_HOST</code> (with optional <code>DOCPIPE_TEST_WEAVIATE_PORT</code> and <code>DOCPIPE_TEST_WEAVIATE_GRPC_PORT</code>). The compose file is for tests only; do not use it to deploy Weaviate.</p>
 <h3 id="sample-flows">Sample flows</h3>
 <ul>
 <li><a href="../../../sample_flows/vectordb/opensearch_integration.json"><code>sample_flows/vectordb/opensearch_integration.json</code></a></li>
 <li><a href="../../../sample_flows/vectordb/milvus_integration.json"><code>sample_flows/vectordb/milvus_integration.json</code></a></li>
+<li><a href="../../../sample_flows/vectordb/weaviate_integration.json"><code>sample_flows/vectordb/weaviate_integration.json</code></a></li>
 <li><a href="../../../sample_flows/operators/entity_extraction_litellm.json"><code>sample_flows/operators/entity_extraction_litellm.json</code></a></li>
 </ul>
     </main>
@@ -929,6 +1323,7 @@ chaining with downstream operators.</p>
       <a href="#parameters">Parameters</a>
       <a href="#output-columns">Output Columns</a>
       <a href="#examples">Examples</a>
+      <a href="#credentials-from-vault">Credentials from Vault</a>
       <a href="#troubleshooting">Troubleshooting</a>
       <a href="#architecture">Architecture</a>
     </aside>

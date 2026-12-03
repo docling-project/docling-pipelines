@@ -1,45 +1,54 @@
 == Ingesting Data
 
-The `IngestSourceOperator` (`ingest_source`) is always the root node of a flow. It loads
-documents from a configured source and produces a PyArrow table that all downstream operators
-consume.
+The `IngestSourceOperator` (`ingest_source`) is always the root node of a flow. It discovers
+documents from a configured storage source and produces a PyArrow metadata table that all downstream
+operators consume. Content bytes are retrieved lazily by downstream operators (such as
+`ExtractOperator`) rather than loaded eagerly into memory during ingestion.
 
 === Overview
 
-`IngestSourceOperator` supports eight provider backends:
+`IngestSourceOperator` supports ten provider backends:
 
 [cols="1,2",options="header"]
 |===
 |Provider key |Description
 
 |`filesystem`
-|Local directories and files. Supports recursive traversal.
+|Local directories and files. Supports recursive traversal and single-depth archive expansion.
 
 |`s3`
-|Amazon S3 and S3-compatible stores (IBM COS, MinIO).
+|Amazon S3 and S3-compatible stores (MinIO, Ceph).
+
+|`ibm_cos`
+|IBM Cloud Object Storage (S3-compatible endpoint with HMAC credentials).
 
 |`sharepoint`
-|Microsoft SharePoint document libraries.
+|Microsoft SharePoint document libraries via Microsoft Graph API.
 
 |`onedrive`
-|Microsoft OneDrive folders.
+|Microsoft OneDrive folders via Microsoft Graph API.
 
-|`googledrive`
-|Google Drive (service account or OAuth).
+|`google_drive`
+|Google Drive (service account or OAuth 2.0).
 
-|`box`
-|Box (OAuth or JWT app credentials).
+|`box_driver`
+|Box folders via JWT service account or app credentials.
 
 |`dropbox`
-|Dropbox (OAuth or app key).
+|Dropbox folders and files via OAuth 2.0 access token or refresh token.
+
+|`web`
+|Web page crawling and scraping starting from one or more URLs.
 
 |`custom`
-|Any custom loader implementing the `AbstractLoader` interface.
+|Any custom LangChain-compatible document loader implementing `load()`.
 |===
+
+For creating entirely new connector adapters, see xref:{chapter-path}10_extending_docling_pipelines.adoc#_extending_docling_pipelines[Extending Docling-pipelines].
 
 === Output Columns
 
-Every provider produces the same base schema:
+`IngestSourceOperator` is a metadata-only operator. Every provider produces the same standard PyArrow schema:
 
 [cols="2,1,3",options="header"]
 |===
@@ -47,38 +56,36 @@ Every provider produces the same base schema:
 
 |`id`
 |`string`
-|Unique document identifier (path hash or provider item ID).
+|Unique document identifier (MD5 hash of the source path or URI).
 
 |`name`
 |`string`
-|Filename or document title.
+|Filename or source document name.
+
+|`document_format`
+|`string`
+|File format or extension (e.g. `.pdf`, `.docx`, `.html`).
+
+|`metadata`
+|`string`
+|JSON-serialized source metadata (e.g. size, mimetype, last modified timestamp, archive metadata).
+
+|`source_id`
+|`string`
+|Source identifier or file path.
 
 |`path`
 |`string`
-|Full source path or URL.
-
-|`size`
-|`int64`
-|File size in bytes.
-
-|`created_time`
-|`timestamp`
-|Creation timestamp.
+|Full source path or URL used for on-demand lazy content loading by `ExtractOperator`.
 
 |`modified_time`
-|`timestamp`
-|Last modification timestamp.
-
-|`content`
-|`binary`
-|Raw file bytes (consumed by `ExtractOperator`).
-
-|`extension`
-|`string`
-|File extension (e.g. `pdf`, `docx`).
+|`int64`
+|Last modification timestamp (Unix epoch time in milliseconds or seconds).
 |===
 
 === Configuration Reference
+
+All provider-specific connection details and credentials are consolidated into a single `provider_config` dictionary:
 
 [source,json]
 ----
@@ -87,10 +94,14 @@ Every provider produces the same base schema:
   "name": "ingest",
   "config": {
     "provider": "filesystem",
-    "connection_params": { ... },
-    "credentials": { ... },
+    "provider_config": {
+      "paths": ["./documents"]
+    },
     "include_filter": "pdf,docx,txt",
-    "max_files": 1000
+    "exclude_filter": "tmp,log",
+    "max_files": 100,
+    "force_ingest": false,
+    "ignore_hidden_files": true
   }
 }
 ----
@@ -101,23 +112,31 @@ Every provider produces the same base schema:
 
 |`provider`
 |Yes
-|One of the provider keys listed above.
+|One of the provider keys listed above (e.g. `filesystem`, `s3`, `sharepoint`).
 
-|`connection_params`
+|`provider_config`
 |Yes
-|Provider-specific connection parameters (see per-provider sections below).
-
-|`credentials`
-|Depends
-|Provider-specific authentication credentials.
+|Provider-specific parameters and credentials combined in a single object.
 
 |`include_filter`
 |No
-|Comma-separated file extensions to include (e.g. `"pdf,docx,txt"`). All files are included if omitted.
+|Comma-separated file extensions to include without leading dots (e.g. `"pdf,docx,txt"`). If omitted, all supported extensions are included.
+
+|`exclude_filter`
+|No
+|Comma-separated file extensions to exclude without leading dots (e.g. `"tmp,log"`).
 
 |`max_files`
 |No
-|Maximum number of files to ingest in one run.
+|Maximum number of files to ingest in one run (default: `100`).
+
+|`force_ingest`
+|No
+|When `true`, forces re-ingestion of previously processed files (default: `false`).
+
+|`ignore_hidden_files`
+|No
+|When `true`, skips hidden files starting with `.` (default: `true`).
 |===
 
 === Provider Configuration
@@ -131,9 +150,12 @@ Every provider produces the same base schema:
   "name": "ingest",
   "config": {
     "provider": "filesystem",
-    "connection_params": {
+    "provider_config": {
       "paths": ["./documents", "/data/reports"],
-      "recursive": true
+      "recursive": true,
+      "exclude_patterns": ["*.tmp", "__pycache__/*"],
+      "max_file_size_mb": 100,
+      "follow_symlinks": false
     },
     "include_filter": "pdf,docx"
   }
@@ -151,7 +173,31 @@ Every provider produces the same base schema:
 |`recursive`
 |`true`
 |Traverse subdirectories recursively.
+
+|`exclude_patterns`
+|`[]`
+|Glob patterns to skip (e.g. `["*.tmp", "__pycache__/*"]`).
+
+|`max_file_size_mb`
+|`null`
+|Skip files larger than this size in megabytes.
+
+|`follow_symlinks`
+|`false`
+|Follow symbolic links during directory traversal.
 |===
+
+===== Archive Expansion
+
+The `filesystem` provider automatically expands top-level archive files (`.zip`, `.tar`, `.tar.gz`,
+`.tgz`, and `.gz`). Each regular member file inside the archive is emitted as an independent row with
+a synthetic `zip://...#entry` URI.
+
+* Archive rows carry `archive_depth=1`, `source_archive`, and `archive_entry` in their `metadata`.
+* Regular files carry `archive_depth=0`.
+* Archive expansion is strictly limited to depth 1: nested archives are emitted as opaque rows and are not opened recursively.
+* Member bytes are read lazily in memory when downstream operators request them; no temporary files are written to disk.
+* When specifying an explicit `include_filter`, include the archive extension (e.g. `"zip,pdf,docx"`).
 
 ==== Amazon S3 and S3-Compatible Storage
 
@@ -162,23 +208,26 @@ Every provider produces the same base schema:
   "name": "ingest",
   "config": {
     "provider": "s3",
-    "connection_params": {
-      "bucket_name": "my-documents-bucket",
-      "prefix": "reports/2024/",
-      "endpoint_url": "https://s3.amazonaws.com"
-    },
-    "credentials": {
-      "access_key_id": "${AWS_ACCESS_KEY_ID}",
-      "secret_access_key": "${AWS_SECRET_ACCESS_KEY}",
-      "region": "us-east-1"
+    "provider_config": {
+      "bucket": "my-documents-bucket",
+      "prefix": "reports/2026/",
+      "endpoint_url": "https://s3.amazonaws.com",
+      "region": "us-east-1",
+      "access_key": "${AWS_ACCESS_KEY_ID}",
+      "secret_key": "${AWS_SECRET_ACCESS_KEY}",
+      "recursive": true,
+      "exclude_patterns": ["*.tmp", ".DS_Store"],
+      "max_file_size_mb": 100,
+      "skip_hidden_files": true,
+      "skip_empty_files": true,
+      "verify_expected_bucket_owner": false
     },
     "include_filter": "pdf"
   }
 }
 ----
 
-For IBM Cloud Object Storage (COS), set `endpoint_url` to your COS endpoint and use
-`hmac_keys` credentials.
+For IBM Cloud Object Storage (COS), set `provider` to `"ibm_cos"` (or `"s3"`), set `endpoint_url` to your COS endpoint URL (e.g. `+https://s3.us-south.cloud-object-storage.appdomain.cloud+`), and supply HMAC credentials in `access_key` and `secret_key`.
 
 ==== Microsoft SharePoint
 
@@ -189,23 +238,22 @@ For IBM Cloud Object Storage (COS), set `endpoint_url` to your COS endpoint and 
   "name": "ingest",
   "config": {
     "provider": "sharepoint",
-    "connection_params": {
-      "document_library_id": "b!...",
+    "provider_config": {
+      "document_library_id": "b!abc123...",
       "folder_path": "/Shared Documents/Reports",
-      "recursive": true
-    },
-    "credentials": {
       "client_id": "${SP_CLIENT_ID}",
       "client_secret": "${SP_CLIENT_SECRET}",
-      "tenant_id": "${SP_TENANT_ID}"
+      "tenant_id": "${SP_TENANT_ID}",
+      "recursive": true
     },
     "include_filter": "pdf,docx"
   }
 }
 ----
 
-TIP: To extract ACL permissions from SharePoint, add an `acl_operator` node immediately
-after `ingest_source`. See <<_acl_based_access_control>>.
+To ingest a single file instead of a folder, specify `file_path` with a Graph drive item ID or SharePoint file URL.
+
+TIP: To extract ACL permissions from SharePoint documents for access-controlled retrieval, add an `acl_operator` immediately after `ingest_source`. See xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_acl_based_retrieval[ACL-Based Retrieval] in xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval].
 
 ==== Microsoft OneDrive
 
@@ -216,18 +264,19 @@ after `ingest_source`. See <<_acl_based_access_control>>.
   "name": "ingest",
   "config": {
     "provider": "onedrive",
-    "connection_params": {
-      "folder_id": "root:/Documents/Reports:",
-      "recursive": true
-    },
-    "credentials": {
+    "provider_config": {
+      "drive_id": "b!abc123...",
+      "folder_path": "/Documents/Reports",
       "client_id": "${OD_CLIENT_ID}",
       "client_secret": "${OD_CLIENT_SECRET}",
-      "tenant_id": "${OD_TENANT_ID}"
+      "tenant_id": "${OD_TENANT_ID}",
+      "recursive": true
     }
   }
 }
 ----
+
+To ingest a single file, set `file_path` with a Graph drive item ID or OneDrive URL.
 
 ==== Google Drive
 
@@ -237,17 +286,19 @@ after `ingest_source`. See <<_acl_based_access_control>>.
   "type": "ingest_source",
   "name": "ingest",
   "config": {
-    "provider": "googledrive",
-    "connection_params": {
+    "provider": "google_drive",
+    "provider_config": {
       "folder_id": "1ABC...",
-      "recursive": true
-    },
-    "credentials": {
-      "service_account_json": "${GOOGLE_SA_JSON_PATH}"
+      "recursive": true,
+      "credentials_path": "${GOOGLE_CREDENTIALS_PATH}",
+      "token_path": "${GOOGLE_TOKEN_PATH}",
+      "scopes": ["https://www.googleapis.com/auth/drive.readonly"]
     }
   }
 }
 ----
+
+For server-to-server authentication using a Google Service Account, supply `service_account_json_path` (or inline `service_account_json`) instead of `credentials_path`. To ingest a single file, provide `file_id`.
 
 ==== Box
 
@@ -257,19 +308,19 @@ after `ingest_source`. See <<_acl_based_access_control>>.
   "type": "ingest_source",
   "name": "ingest",
   "config": {
-    "provider": "box",
-    "connection_params": {
+    "provider": "box_driver",
+    "provider_config": {
       "folder_id": "0",
-      "recursive": true
-    },
-    "credentials": {
-      "client_id": "${BOX_CLIENT_ID}",
-      "client_secret": "${BOX_CLIENT_SECRET}",
-      "jwt_config_path": "${BOX_JWT_CONFIG_PATH}"
+      "recursive": true,
+      "credentials_path": "${BOX_JWT_CONFIG_PATH}",
+      "max_file_size_mb": 50,
+      "exclude_patterns": ["*.tmp", "Trash/*"]
     }
   }
 }
 ----
+
+Set `folder_id` to `"0"` to ingest from the root folder, or supply a specific folder ID or `file_id`. Credentials can be passed as a file path (`credentials_path`) or inline JSON (`credentials_json`).
 
 ==== Dropbox
 
@@ -280,136 +331,183 @@ after `ingest_source`. See <<_acl_based_access_control>>.
   "name": "ingest",
   "config": {
     "provider": "dropbox",
-    "connection_params": {
-      "path": "/Documents",
-      "recursive": true
-    },
-    "credentials": {
-      "access_token": "${DROPBOX_ACCESS_TOKEN}"
+    "provider_config": {
+      "folder_path": "/Reports",
+      "recursive": true,
+      "access_token": "${DROPBOX_ACCESS_TOKEN}",
+      "max_file_size_mb": 50,
+      "exclude_patterns": ["*.tmp", "*/Archive/*"]
     }
   }
 }
 ----
 
-=== File Filtering
+For long-lived authorization in scheduled pipelines, provide `refresh_token`, `app_key`, and `app_secret` instead of `access_token`. To ingest a single file, provide `file_path`.
 
-==== Extension-based filtering
-
-Use `include_filter` with a comma-separated list of extensions (without leading dots):
-
-[source,json]
-----
-"include_filter": "pdf,docx,xlsx,pptx,txt,md"
-----
-
-Leave `include_filter` out (or set it to an empty string) to include all file types.
-
-==== Maximum file count
-
-Use `max_files` to cap the ingest size during development or testing:
-
-[source,json]
-----
-"max_files": 100
-----
-
-=== Incremental Processing
-
-By default, the operator tracks which documents have been processed in previous runs and
-skips them. This behaviour is controlled by:
-
-[cols="2,1,3",options="header"]
-|===
-|`global_config` field |Default |Effect
-
-|`force_ingest`
-|`false`
-|When `true`, all documents are re-ingested regardless of prior state.
-
-|`retain_deleted_docs`
-|`false`
-|When `true`, documents removed from the source are kept in downstream output.
-|===
-
-Incremental metadata is stored in the backend configured by `incremental_metadata` in
-`docling-pipelines-config.yaml`. See <<_production_deployment_and_observability>> for
-storage backend options.
-
-=== Document Libraries
-
-Document libraries provide a managed collection abstraction backed by the REST API. They
-group document sets, enforce ACL policies, and expose search endpoints.
-
-A document library can be created and managed through:
-
-* The REST API (`POST /api/v1/document-libraries`)
-* The Python API (via `DocpipeFlowManager` or direct service calls)
-
-To associate processed documents with a document library, add a `document_set` operator to
-your flow and then link the resulting document set to the library via the REST API.
-
-See <<_vector_storage_and_retrieval>> for the full ACL-based retrieval flow.
-
-=== ACL-Based Access Control
-
-`ACLOperator` (`acl_operator`) reads per-document permissions from the upstream cloud
-provider and writes them as an `allowed_users` column — a JSON array of email addresses or
-UPNs.
-
-==== Configuration
+==== Web Pages
 
 [source,json]
 ----
 {
-  "type": "acl_operator",
-  "name": "extract_permissions",
+  "type": "ingest_source",
+  "name": "ingest",
   "config": {
-    "fail_on_error": true
-  },
-  "depends_on": ["ingest"]
+    "provider": "web",
+    "provider_config": {
+      "urls": ["https://docs.example.com", "https://wiki.example.com/start"],
+      "max_depth": 2,
+      "prevent_outside": true,
+      "exclude_patterns": ["/admin", "/login", "/api/*"],
+      "timeout": 30
+    }
+  }
 }
 ----
 
 [cols="2,1,3",options="header"]
 |===
-|Parameter |Default |Description
+|Field |Default |Description
 
-|`fail_on_error`
+|`urls`
+|Required
+|List of starting URLs to crawl or scrape.
+
+|`max_depth`
+|`2`
+|Maximum recursion depth for link crawling (`0` for single-page scraping without following links).
+
+|`prevent_outside`
 |`true`
-|`true` — abort the flow if any document fails ACL extraction.
-`false` — skip failed documents and continue.
+|Prevent following links to external domains (only crawl within the starting domain).
+
+|`exclude_patterns`
+|`[]`
+|URL patterns or substrings to exclude from crawling.
+
+|`timeout`
+|`30`
+|HTTP request timeout in seconds.
 |===
 
-NOTE: Provider credentials come automatically from the upstream `ingest_source` node's
-metadata. Do not repeat them in the `acl_operator` config.
-
-==== Typical pipeline with ACL
+==== Custom Loaders
 
 [source,json]
 ----
-[
-  { "type": "ingest_source",  "name": "ingest", ... },
-  { "type": "acl_operator",   "name": "acl",     "depends_on": ["ingest"],  "config": { "fail_on_error": true } },
-  { "type": "extract_operator","name": "extract", "depends_on": ["acl"],     "config": { ... } },
-  { "type": "chunker",         "name": "chunk",   "depends_on": ["extract"], "config": { ... } },
-  { "type": "embeddings",      "name": "embed",   "depends_on": ["chunk"],   "config": { ... } },
-  { "type": "vectordb",        "name": "index",   "depends_on": ["embed"],   "config": { ... } }
-]
+{
+  "type": "ingest_source",
+  "name": "ingest",
+  "config": {
+    "provider": "custom",
+    "provider_config": {
+      "loader_class_path": "my_package.loaders.CustomLoader",
+      "api_endpoint": "https://api.example.com",
+      "api_key": "${CUSTOM_API_KEY}"
+    }
+  }
+}
 ----
 
-The `allowed_users` column flows through all downstream operators and is stored in the vector
-index. At retrieval time, the REST API's `ACLQueryBuilder` filters search results to only
-documents where the authenticated user appears in `allowed_users`.
+The `loader_class_path` must be an importable Python class implementing LangChain's `load()` method returning a list of `Document` objects. For creating reusable custom operators and connectors, see xref:{chapter-path}10_extending_docling_pipelines.adoc#_extending_docling_pipelines[Extending Docling-pipelines].
 
-See <<_vector_storage_and_retrieval>> for the retrieval architecture.
+=== File Filtering
+
+==== Extension-based filtering
+
+Use `include_filter` and `exclude_filter` with comma-separated lists of file extensions (without leading dots):
+
+[source,json]
+----
+"include_filter": "pdf,docx,xlsx,pptx,txt,md",
+"exclude_filter": "tmp,log,bak"
+----
+
+The operator validates file extensions against supported formats:
+
+* *Documents*: `pdf`, `docx`, `pptx`, `xlsx`, `csv`, `epub`, `eml`, `msg`, `pptm`, `xlsm`, `xltx`, `xltm`
+* *Text*: `md`, `txt`, `html`, `htm`, `xhtml`, `mhtml`, `mht`, `markdown`, `text`, `qmd`, `rmd`, `tex`, `latex`, `adoc`, `asciidoc`, `asc`, `vtt`
+* *Images*: `png`, `jpeg`, `jpg`, `tiff`, `tif`, `bmp`, `webp`, `gif`, `jfif`
+* *Audio*: `wav`, `mp3`, `m4a`, `aac`, `ogg`, `flac`
+* *Video*: `mp4`, `avi`, `mov`, `mkv`, `webm`
+
+If `include_filter` is omitted or empty, all supported extensions are ingested. Specify an explicit `include_filter` to ingest a narrower subset of document formats.
+
+==== File count limits
+
+Use `max_files` to cap the total number of processed files (default: `100`):
+
+[source,json]
+----
+"max_files": 500
+----
+
+=== Incremental Processing
+
+By default, `IngestSourceOperator` tracks which documents have been processed in previous runs and skips unchanged files based on `doc_id` and `modified_time`:
+
+[cols="2,1,3",options="header"]
+|===
+|Parameter |Default |Effect
+
+|`force_ingest`
+|`false`
+|When `true`, all documents are re-ingested regardless of prior processing state.
+|===
+
+Incremental state metadata is persisted in the backend configured by `incremental_metadata` in `docling-pipelines-config.yaml` (DuckDB or PostgreSQL). See xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability] for storage backend options.
+
+=== Document Libraries
+
+Document Libraries provide a managed collection abstraction exposed through the REST API (`/api/v1/document-libraries`). A Document Library is a metadata container that groups related Document Sets together for discovery and organization:
+
+* *Reference-Based*: Document Libraries store references to Document Set IDs, not copies of document data.
+* *Many-to-Many*: A Document Library can group multiple Document Sets, and a Document Set can belong to multiple Document Libraries.
+* *Aggregate Metrics*: Libraries compute and expose summary statistics across their member Document Sets (total document sets, total documents, and total size in bytes).
+* *Storage Architecture*: Each library is stored as a single JSON record in the `document_libraries` asset collection via `KeyValueStoragePort` (`DuckDBAssetRepository[DocumentLibrary]`).
+
+==== REST API Operations
+
+Document Libraries are managed through the REST API:
+
+[cols="1,2,3",options="header"]
+|===
+|Method |Endpoint |Description
+
+|`POST`
+|`/api/v1/document-libraries`
+|Create a new document library.
+
+|`GET`
+|`/api/v1/document-libraries`
+|List all document libraries with pagination and filtering.
+
+|`GET`
+|`+/api/v1/document-libraries/{id}+`
+|Retrieve details and aggregate metrics for a document library.
+
+|`PUT`
+|`+/api/v1/document-libraries/{id}+`
+|Update library metadata (name, description, tags).
+
+|`DELETE`
+|`+/api/v1/document-libraries/{id}+`
+|Delete a document library (does not delete underlying Document Sets).
+
+|`POST`
+|`+/api/v1/document-libraries/{id}/document-sets+`
+|Associate one or more Document Sets with the library.
+
+|`DELETE`
+|`+/api/v1/document-libraries/{id}/document-sets/{set_id}+`
+|Remove a Document Set from the library.
+|===
+
+To store pipeline outputs as persistent Document Sets, add a `document_set` operator to your flow. See xref:{chapter-path}07_vector_storage_and_retrieval.adoc#_vector_storage_and_retrieval[Vector Storage and Retrieval] for Document Sets and vector indexing.
 
 === Security Best Practices
 
-* Store all credentials in environment variables or a secrets manager — never hardcode them in
-  flow JSON files that are committed to version control.
-* For HashiCorp Vault integration, see `docs/integrations/vault/README.md`.
-* Use `fail_on_error: true` in production ACL extraction to detect permission misconfigurations.
-* Rotate cloud credentials regularly; `ACLOperator` always fetches fresh ACLs at run time.
+* *Environment Variables*: Store all credentials in environment variables and reference them using `+${VAR_NAME}+` syntax — never commit raw secrets into flow JSON files.
+* *HashiCorp Vault*: Cloud providers (`s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`) support secret resolution using `vault://` URIs (e.g. `+vault://hashicorp/docpipe/s3#access_key+`). See xref:{chapter-path}11_production_deployment_and_observability.adoc#_production_deployment_and_observability[Production Deployment and Observability] for Vault configuration.
+* *Principle of Least Privilege*: Grant read-only scopes to storage credentials (e.g. `https://www.googleapis.com/auth/drive.readonly` for Google Drive or `Sites.Read.All` for SharePoint).
 
 === Troubleshooting
 
@@ -418,17 +516,22 @@ See <<_vector_storage_and_retrieval>> for the retrieval architecture.
 |Symptom |Fix
 
 |`FileNotFoundError: path does not exist`
-|Check that `connection_params.paths` exists and the virtual environment has read access.
+|Check that `provider_config.paths` contains valid paths and the process has read permissions.
 
-|S3 `NoCredentialsError`
-|Verify `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` environment variables are set, or check `credentials` in the flow config.
+|S3 `NoCredentialsError` or Access Denied
+|Verify `access_key` and `secret_key` in `provider_config` or ensure `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are exported.
 
-|SharePoint `401 Unauthorized`
-|Confirm `client_id`, `client_secret`, and `tenant_id` are correct; ensure the app has `Sites.Read.All` permission.
+|SharePoint / OneDrive `401 Unauthorized`
+|Confirm `client_id`, `client_secret`, and `tenant_id` are correct; ensure the Azure AD application has `Sites.Read.All` or `Files.Read.All` permissions.
 
-|`ACL extraction completed: 0 processed, N failed`
-|Credentials may be valid but lack ACL read permissions. Set `fail_on_error: false` to identify which documents fail.
+|Google Drive `RefreshError` or Scope Mismatch
+|Ensure `credentials_path` points to valid OAuth client secret JSON. If you change `scopes`, delete the cached `token_path` file and re-authenticate.
+
+|Box `BoxAPIException` (401 / 404)
+|Verify that `credentials_path` points to a valid Box JWT config JSON file and that the application has been authorized by the Box enterprise admin.
 
 |Zero documents ingested
-|Check `include_filter` — ensure the extensions match files in the source directory.
+|Check `include_filter` and `exclude_filter`. Ensure extensions match files in the source, and check whether `max_files` or `exclude_patterns` are filtering out results.
 |===
+
+Full parameter reference: `docs/operators/ingest/ingest_source_readme.md`.

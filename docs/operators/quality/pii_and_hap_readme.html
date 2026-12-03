@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="../vectordb/vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -293,7 +303,7 @@
       </nav>
       <h1>PIIAndHAPAnnotator</h1>
 <p>Detects and optionally redacts Personally Identifiable Information (PII) and Hate, Abuse &amp;<br />
-Profanity (HAP) content from document text using LLM-based detection.</p>
+Profanity (HAP) content from document text.</p>
 <ul>
 <li><strong>Short Name:</strong> <code>pii_and_hap</code></li>
 <li><strong>Category:</strong> Quality</li>
@@ -301,15 +311,25 @@ Profanity (HAP) content from document text using LLM-based detection.</p>
 <hr />
 <h2 id="overview">Overview</h2>
 <p><code>PIIAndHAPAnnotator</code> scans each document's text content for PII (emails, phone numbers, credit<br />
-card numbers, etc.) and HAP language using a configurable LLM provider (LiteLLM or WatsonX).<br />
-Detected instances are counted in dedicated output columns; when redaction is enabled the<br />
-matched spans are replaced with a masking character in the original content column.</p>
+card numbers, etc.) and HAP language. PII and HAP detection are served by independently selectable<br />
+providers: multi-capability providers (LiteLLM, WatsonX) can serve both, while single-capability<br />
+providers serve one (Presidio detects PII only, Hugging Face detects HAP only). Combining Presidio and<br />
+Hugging Face gives a fully local pipeline with no remote service. Detected instances are counted in dedicated output<br />
+columns; when redaction is enabled the matched spans are replaced with a masking character in the<br />
+original content column.</p>
 <hr />
 <h2 id="key-features">Key Features</h2>
 <ul>
-<li>LLM-based detection via LiteLLM (100+ providers including Ollama) or WatsonX native API</li>
-<li>Separate detection and redaction toggles for PII and HAP</li>
-<li>Configurable confidence thresholds for both PII and HAP</li>
+<li>Independent provider per capability: <code>pii_provider</code> / <code>hap_provider</code>, each with its own config</li>
+<li>LLM-based detection via LiteLLM (100+ providers including Ollama) or the WatsonX native detection API</li>
+<li>Local, model-free PII detection via Microsoft Presidio (optional <code>presidio</code> extra on both distributions, plus a spaCy model wheel)</li>
+<li>Local HAP detection with a Hugging Face sequence classifier (<code>huggingface</code>; optional <code>huggingface</code> extra on the slim distribution; default<br />
+<code>ibm-granite/granite-guardian-hap-38m</code> at a pinned revision), scored sentence by sentence so redaction masks<br />
+  exactly the flagged sentence; any classifier with a fast tokenizer works through config alone</li>
+<li>Legacy <code>provider</code> / <code>provider_config</code> shorthand still configures both capabilities at once</li>
+<li>Fail-fast validation: a provider that lacks a required capability is rejected before any document is processed</li>
+<li>Only the capabilities listed in <code>expected_redactions</code> are configured, validated and invoked</li>
+<li>Separate detection and redaction toggles, thresholds and masking characters for PII and HAP</li>
 <li>Selectable PII types to detect (13 built-in categories)</li>
 <li>Debug mode (<code>display_pii</code>) to surface detected values in output columns</li>
 <li>Graceful per-document error handling — failed documents are logged and skipped</li>
@@ -335,6 +355,38 @@ matched spans are replaced with a masking character in the original content colu
   &quot;depends_on&quot;: [&quot;extract_documents&quot;]
 }
 </code></pre>
+<h3 id="installing-the-local-providers-including-offline-images">Installing the local providers (including offline images)</h3>
+<p>The <code>presidio</code> and <code>huggingface</code> providers run in-process and need optional packages. Each extra is named after<br />
+the provider and exists on both distributions (<code>docling-pipelines</code> and <code>docling-pipelines-slim</code>).</p>
+<p><strong>Presidio (PII).</strong> Install the extra and a spaCy model wheel built for your installed spaCy minor version, from<br />
+spaCy's model releases on GitHub, for example the <code>en_core_web_sm-3.8.0</code> wheel for spaCy 3.8:</p>
+<pre><code class="language-bash">pip install &quot;docling-pipelines-slim[presidio]&quot;
+</code></pre>
+<pre><code class="language-bash">pip install &quot;https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl&quot;
+</code></pre>
+<p><code>presidio-analyzer</code> declares <code>numpy&lt;2.5.0</code> and <code>preshed&lt;3.0.14</code>, so installing it can downgrade those packages in<br />
+an existing environment.</p>
+<p><strong>Hugging Face (HAP).</strong> On the slim distribution, install the <code>huggingface</code> extra. If you do not need a GPU,<br />
+install the CPU-only <code>torch</code> build first. On Linux, <code>torch</code> from PyPI is the CUDA build, which pulls several GB of<br />
+NVIDIA libraries:</p>
+<pre><code class="language-bash">pip install &quot;torch==2.15.0&quot; --index-url https://download.pytorch.org/whl/cpu
+</code></pre>
+<pre><code class="language-bash">pip install &quot;docling-pipelines-slim[huggingface]&quot;
+</code></pre>
+<p><strong>Offline images.</strong> Install everything while building the image, so nothing is downloaded at runtime:</p>
+<ol>
+<li>Install the spaCy model wheel as shown above. If the model is missing at startup, spaCy tries to download it<br />
+   itself, which needs network access and <code>pip</code> or <code>uv</code> in the container. When that download cannot run, spaCy<br />
+   can end the process instead of raising a normal error.</li>
+<li>Pre-download the HAP model weights into the Hugging Face cache at the pinned revision of the default model<br />
+   (<code>ServiceConstants.DEFAULT_HUGGINGFACE_HAP_REVISION</code>):</li>
+</ol>
+<p><code>bash
+   hf download ibm-granite/granite-guardian-hap-38m --revision faf9291163c7363d4a7ba7fc1dc72243214af931</code></p>
+<ol>
+<li>At runtime, set <code>HF_HUB_OFFLINE=1</code> (or <code>local_files_only: true</code> in <code>hap_provider_config</code>), so the model loads<br />
+   only from the local cache.</li>
+</ol>
 <hr />
 <h2 id="parameters">Parameters</h2>
 <div class="table-scroll"><table>
@@ -353,26 +405,54 @@ matched spans are replaced with a masking character in the original content colu
 <td>string</td>
 <td>No</td>
 <td><code>"litellm"</code></td>
-<td>Detection provider: <code>litellm</code> or <code>watsonx</code></td>
+<td>Provider for every expected redaction without its own <code>pii_provider</code> / <code>hap_provider</code>: <code>litellm</code>, <code>watsonx</code>, <code>presidio</code> (PII only) or <code>huggingface</code> (HAP only)</td>
 </tr>
 <tr>
 <td><code>provider_config</code></td>
 <td>object</td>
 <td>No</td>
 <td><code>{}</code></td>
-<td>Provider-specific config (see below)</td>
+<td>Config for <code>provider</code> (see below); also used by <code>pii_provider</code> / <code>hap_provider</code> when they name the same provider or <code>provider</code> is unset</td>
+</tr>
+<tr>
+<td><code>pii_provider</code></td>
+<td>string</td>
+<td>No</td>
+<td>—</td>
+<td>Provider for PII detection; overrides <code>provider</code> for PII. Valid: <code>litellm</code>, <code>presidio</code>, <code>watsonx</code></td>
+</tr>
+<tr>
+<td><code>pii_provider_config</code></td>
+<td>object</td>
+<td>No</td>
+<td><code>{}</code></td>
+<td>Config for <code>pii_provider</code>. When empty, <code>provider_config</code> is used if <code>provider</code> is unset or equals <code>pii_provider</code></td>
+</tr>
+<tr>
+<td><code>hap_provider</code></td>
+<td>string</td>
+<td>No</td>
+<td>—</td>
+<td>Provider for HAP detection; overrides <code>provider</code> for HAP. Valid: <code>huggingface</code>, <code>litellm</code>, <code>watsonx</code></td>
+</tr>
+<tr>
+<td><code>hap_provider_config</code></td>
+<td>object</td>
+<td>No</td>
+<td><code>{}</code></td>
+<td>Config for <code>hap_provider</code>. When empty, <code>provider_config</code> is used if <code>provider</code> is unset or equals <code>hap_provider</code></td>
 </tr>
 <tr>
 <td><code>redaction</code></td>
 <td>boolean</td>
-<td>No</td>
+<td>Yes</td>
 <td><code>false</code></td>
 <td>Replace detected PII spans with <code>redaction_character</code></td>
 </tr>
 <tr>
 <td><code>hap_redaction</code></td>
 <td>boolean</td>
-<td>No</td>
+<td>Yes</td>
 <td><code>false</code></td>
 <td>Replace detected HAP spans with <code>hap_redaction_character</code></td>
 </tr>
@@ -381,7 +461,7 @@ matched spans are replaced with a masking character in the original content colu
 <td>list</td>
 <td>No</td>
 <td><code>["pii","hap"]</code></td>
-<td>Detection types to run: any subset of <code>["pii","hap"]</code></td>
+<td>Detection types to run: any subset of <code>["pii","hap"]</code>. Only these capabilities need a provider</td>
 </tr>
 <tr>
 <td><code>pii_list</code></td>
@@ -427,6 +507,46 @@ matched spans are replaced with a masking character in the original content colu
 </tr>
 </tbody>
 </table></div>
+<h3 id="provider-capabilities">Provider capabilities</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Provider</th>
+<th>PII</th>
+<th>HAP</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>litellm</code></td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Prompt-based detection through any LiteLLM-compatible endpoint (Ollama, vLLM, OpenAI, ...)</td>
+</tr>
+<tr>
+<td><code>watsonx</code></td>
+<td>Yes</td>
+<td>Yes</td>
+<td>WatsonX native <code>/ml/v1/text/detection</code> API</td>
+</tr>
+<tr>
+<td><code>presidio</code></td>
+<td>Yes</td>
+<td>No</td>
+<td>Local detection with Microsoft Presidio; needs the <code>presidio</code> extra (<code>pip install "docling-pipelines[presidio]"</code> or <code>pip install "docling-pipelines-slim[presidio]"</code>) and a spaCy model wheel (see <a href="#installing-the-local-providers-including-offline-images">Installing the local providers</a>)</td>
+</tr>
+<tr>
+<td><code>huggingface</code></td>
+<td>No</td>
+<td>Yes</td>
+<td>Local sequence-classification model run in-process; install the <code>huggingface</code> extra (<code>pip install "docling-pipelines-slim[huggingface]"</code> on the slim distribution; on the full distribution it adds nothing, because <code>torch</code> and <code>transformers</code> are core dependencies)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Selecting a provider for a capability it does not support (for example <code>hap_provider: "presidio"</code>,<br />
+<code>pii_provider: "huggingface"</code>, or <code>provider: "presidio"</code> while <code>expected_redactions</code> contains <code>hap</code>) is a<br />
+validation error raised when the operator is created, before any document is processed.</p>
 <h3 id="litellm-provider-config">LiteLLM <code>provider_config</code></h3>
 <div class="table-scroll"><table>
 <thead>
@@ -482,7 +602,7 @@ matched spans are replaced with a masking character in the original content colu
 <td>IBM Cloud API key</td>
 </tr>
 <tr>
-<td><code>api_base</code></td>
+<td><code>url</code></td>
 <td>string</td>
 <td>Yes</td>
 <td>WatsonX endpoint URL</td>
@@ -490,8 +610,8 @@ matched spans are replaced with a masking character in the original content colu
 <tr>
 <td><code>container_kind</code></td>
 <td>string</td>
-<td>Yes</td>
-<td><code>"project"</code> or <code>"space"</code></td>
+<td>No</td>
+<td><code>"project"</code> or <code>"space"</code> (default: <code>"project"</code>)</td>
 </tr>
 <tr>
 <td><code>container_id</code></td>
@@ -503,7 +623,202 @@ matched spans are replaced with a masking character in the original content colu
 <td><code>timeout</code></td>
 <td>integer</td>
 <td>No</td>
-<td>Request timeout in seconds (default: <code>300</code>)</td>
+<td>Request timeout in seconds (default: <code>120</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="presidio-provider-config">Presidio <code>provider_config</code></h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>language</code></td>
+<td>string</td>
+<td>No</td>
+<td>Document language code passed to Presidio (default: <code>"en"</code>)</td>
+</tr>
+<tr>
+<td><code>spacy_model</code></td>
+<td>string</td>
+<td>No</td>
+<td>spaCy NER model (default: <code>"en_core_web_lg"</code>); install its model wheel beforehand from spaCy's model releases on GitHub, built for your installed spaCy minor version (for example the <code>en_core_web_sm-3.8.0</code> wheel for spaCy 3.8)</td>
+</tr>
+<tr>
+<td><code>entity_mapping</code></td>
+<td>object</td>
+<td>No</td>
+<td>Presidio entity type to PII type overrides, merged over the built-in mapping (e.g. <code>{"DATE_TIME": "DateOfBirth"}</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Presidio entity types are mapped to the <code>pii_list</code> vocabulary as follows; unmapped entities are ignored:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>PII type</th>
+<th>Presidio entity types</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>EmailAddress</code></td>
+<td><code>EMAIL_ADDRESS</code></td>
+</tr>
+<tr>
+<td><code>PhoneNumber</code></td>
+<td><code>PHONE_NUMBER</code></td>
+</tr>
+<tr>
+<td><code>SocialSecurityNumber</code></td>
+<td><code>US_SSN</code></td>
+</tr>
+<tr>
+<td><code>CreditCardNumber</code></td>
+<td><code>CREDIT_CARD</code></td>
+</tr>
+<tr>
+<td><code>BankAccountNumber</code></td>
+<td><code>US_BANK_NUMBER</code>, <code>IBAN_CODE</code></td>
+</tr>
+<tr>
+<td><code>IPAddress</code></td>
+<td><code>IP_ADDRESS</code></td>
+</tr>
+<tr>
+<td><code>PersonName</code></td>
+<td><code>PERSON</code></td>
+</tr>
+<tr>
+<td><code>PassportNumber</code></td>
+<td><code>US_PASSPORT</code>, <code>UK_PASSPORT</code>, <code>IT_PASSPORT</code></td>
+</tr>
+<tr>
+<td><code>DriverLicenseNumber</code></td>
+<td><code>US_DRIVER_LICENSE</code>, <code>IT_DRIVER_LICENSE</code></td>
+</tr>
+<tr>
+<td><code>NationalID</code></td>
+<td><code>US_ITIN</code>, <code>UK_NINO</code>, <code>ES_NIF</code>, <code>ES_NIE</code>, <code>IT_FISCAL_CODE</code>, <code>IT_IDENTITY_CARD</code>, <code>SG_NRIC_FIN</code>, <code>AU_TFN</code>, <code>IN_AADHAAR</code>, <code>IN_PAN</code>, <code>IN_VOTER</code>, <code>PL_PESEL</code>, <code>FI_PERSONAL_IDENTITY_CODE</code>, <code>KR_RRN</code></td>
+</tr>
+<tr>
+<td><code>MedicalRecordNumber</code></td>
+<td><code>UK_NHS</code>, <code>AU_MEDICARE</code></td>
+</tr>
+<tr>
+<td><code>DateOfBirth</code>, <code>Address</code></td>
+<td>Not mapped by default: Presidio's <code>DATE_TIME</code> and <code>LOCATION</code> match any date or place name. Map them via <code>entity_mapping</code> if that is acceptable</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="hugging-face-provider-config">Hugging Face <code>provider_config</code></h3>
+<p>Set under <code>hap_provider_config</code>. Every field is optional: an empty config uses the default model at a pinned,<br />
+tested revision.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>model_id</code></td>
+<td>string</td>
+<td><code>"ibm-granite/granite-guardian-hap-38m"</code></td>
+<td>Sequence-classification model on the Hugging Face Hub. It must provide a fast tokenizer and need no custom code</td>
+</tr>
+<tr>
+<td><code>revision</code></td>
+<td>string</td>
+<td>pinned commit for the default model; Hub default branch otherwise</td>
+<td>Model commit, tag or branch. Pin a commit for reproducible scores</td>
+</tr>
+<tr>
+<td><code>toxic_labels</code></td>
+<td>list</td>
+<td><code>["LABEL_1"]</code> for the default model</td>
+<td>Labels whose highest probability is a sentence's HAP score. <strong>Required for any other model</strong> (see below)</td>
+</tr>
+<tr>
+<td><code>activation</code></td>
+<td>string</td>
+<td><code>"auto"</code></td>
+<td><code>softmax</code>, <code>sigmoid</code> or <code>auto</code> (sigmoid for multi-label models, softmax otherwise)</td>
+</tr>
+<tr>
+<td><code>max_length</code></td>
+<td>integer</td>
+<td><code>512</code></td>
+<td>Maximum model tokens per scored window, capped at the model's own limit</td>
+</tr>
+<tr>
+<td><code>batch_size</code></td>
+<td>integer</td>
+<td><code>32</code></td>
+<td>Sentence windows scored per forward pass</td>
+</tr>
+<tr>
+<td><code>device</code></td>
+<td>string</td>
+<td>auto</td>
+<td><code>auto</code>, <code>cpu</code>, <code>cuda</code> or <code>mps</code>. Auto uses CUDA when available, CPU otherwise; <code>mps</code> is used only when set</td>
+</tr>
+<tr>
+<td><code>local_files_only</code></td>
+<td>boolean</td>
+<td><code>false</code></td>
+<td>Load the model only from the local Hugging Face cache, with no network access</td>
+</tr>
+</tbody>
+</table></div>
+<p>Unknown keys are rejected by flow validation rather than ignored, so a misspelled <code>local_files_only</code> cannot<br />
+silently allow a download.</p>
+<p><strong>How detections are produced.</strong> The text is split at line breaks and then into sentences (NLTK Punkt, no data<br />
+download). Each sentence is scored on its own; a sentence longer than <code>max_length</code> tokens is scored in consecutive<br />
+windows. A sentence or window whose score is at or above <code>hap_threshold</code> becomes one <code>has_HAP</code> detection whose<br />
+offsets cover exactly that span, so <code>hap_redaction</code> masks only that span and keeps line breaks. A Markdown list<br />
+item or table row is one span, including its <code>-</code> or <code>|</code> markup.</p>
+<p><strong>Model sharing.</strong> Each <code>(model_id, revision, device)</code> is loaded once per process and shared by every node,<br />
+batch and thread. Distinct configurations each keep their own copy in memory for the process lifetime.</p>
+<h4>Choosing <code>toxic_labels</code></h4>
+<p>Generic labels such as <code>LABEL_1</code> do not mean "toxic" for every model, so any model other than the default must<br />
+name its toxic labels. Find them in the model's <code>config.json</code> (<code>id2label</code>) on Hugging Face.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Model</th>
+<th><code>toxic_labels</code></th>
+<th><code>activation</code></th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ibm-granite/granite-guardian-hap-38m</code> (default)</td>
+<td>omit the field (uses <code>["LABEL_1"]</code>)</td>
+<td><code>auto</code> (softmax)</td>
+<td>English only, Apache 2.0, 4 layers; fastest</td>
+</tr>
+<tr>
+<td><code>ibm-granite/granite-guardian-hap-125m</code></td>
+<td><code>["LABEL_1"]</code></td>
+<td><code>auto</code> (softmax)</td>
+<td>English only, Apache 2.0, 12 layers; higher accuracy, slower</td>
+</tr>
+<tr>
+<td><code>unitary/unbiased-toxic-roberta</code></td>
+<td><code>["toxicity", "severe_toxicity", "obscene", "identity_attack", "insult", "threat", "sexual_explicit"]</code></td>
+<td><code>auto</code> (sigmoid)</td>
+<td>Apache 2.0, multi-label. Its other labels (<code>male</code>, <code>muslim</code>, <code>black</code>, ...) mark identity mentions, not toxicity: never list them</td>
 </tr>
 </tbody>
 </table></div>
@@ -686,7 +1001,7 @@ matched spans are replaced with a masking character in the original content colu
     &quot;provider_config&quot;: {
       &quot;model_id&quot;: &quot;ibm/granite-13b-chat-v2&quot;,
       &quot;api_key&quot;: &quot;${WATSONX_API_KEY}&quot;,
-      &quot;api_base&quot;: &quot;https://us-south.ml.cloud.ibm.com&quot;,
+      &quot;url&quot;: &quot;https://us-south.ml.cloud.ibm.com&quot;,
       &quot;container_kind&quot;: &quot;project&quot;,
       &quot;container_id&quot;: &quot;${WATSONX_PROJECT_ID}&quot;
     },
@@ -699,7 +1014,85 @@ matched spans are replaced with a masking character in the original content colu
   &quot;depends_on&quot;: [&quot;extract&quot;]
 }
 </code></pre>
-<h3 id="example-3-debug-surface-detected-pii-values-testing-only">Example 3 — Debug: surface detected PII values (testing only)</h3>
+<h3 id="example-3-local-pii-with-presidio-hap-with-litellm">Example 3 — Local PII with Presidio, HAP with LiteLLM</h3>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;pii_and_hap&quot;,
+  &quot;name&quot;: &quot;detect_pii_hap_mixed&quot;,
+  &quot;config&quot;: {
+    &quot;pii_provider&quot;: &quot;presidio&quot;,
+    &quot;pii_provider_config&quot;: {
+      &quot;language&quot;: &quot;en&quot;,
+      &quot;spacy_model&quot;: &quot;en_core_web_lg&quot;
+    },
+    &quot;hap_provider&quot;: &quot;litellm&quot;,
+    &quot;hap_provider_config&quot;: {
+      &quot;model_id&quot;: &quot;openai/granite4&quot;,
+      &quot;api_base&quot;: &quot;http://localhost:11434/v1&quot;,
+      &quot;api_key&quot;: &quot;&lt;ollama&gt;&quot;
+    },
+    &quot;expected_redactions&quot;: [&quot;pii&quot;, &quot;hap&quot;],
+    &quot;redaction&quot;: true,
+    &quot;hap_redaction&quot;: true
+  },
+  &quot;depends_on&quot;: [&quot;extract&quot;]
+}
+</code></pre>
+<h3 id="example-4-pii-only-with-presidio-no-llm">Example 4 — PII only with Presidio (no LLM)</h3>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;pii_and_hap&quot;,
+  &quot;name&quot;: &quot;detect_pii_presidio&quot;,
+  &quot;config&quot;: {
+    &quot;provider&quot;: &quot;presidio&quot;,
+    &quot;provider_config&quot;: {&quot;spacy_model&quot;: &quot;en_core_web_sm&quot;},
+    &quot;expected_redactions&quot;: [&quot;pii&quot;],
+    &quot;redaction&quot;: true,
+    &quot;pii_threshold&quot;: 0.6
+  },
+  &quot;depends_on&quot;: [&quot;extract&quot;]
+}
+</code></pre>
+<h3 id="example-5-fully-local-pii-and-hap-with-presidio-and-hugging-face">Example 5 — Fully local PII and HAP with Presidio and Hugging Face</h3>
+<p>No remote service: Presidio detects PII and the default Hugging Face classifier detects HAP. See<br />
+<a href="../../../sample_flows/use_cases/local_redacted_indexing.json"><code>local_redacted_indexing.json</code></a> for a complete flow<br />
+that redacts before chunking, embedding and indexing in Milvus Lite.</p>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;pii_and_hap&quot;,
+  &quot;name&quot;: &quot;detect_pii_hap_local&quot;,
+  &quot;config&quot;: {
+    &quot;pii_provider&quot;: &quot;presidio&quot;,
+    &quot;pii_provider_config&quot;: {&quot;spacy_model&quot;: &quot;en_core_web_sm&quot;},
+    &quot;hap_provider&quot;: &quot;huggingface&quot;,
+    &quot;hap_provider_config&quot;: {},
+    &quot;expected_redactions&quot;: [&quot;pii&quot;, &quot;hap&quot;],
+    &quot;redaction&quot;: true,
+    &quot;hap_redaction&quot;: true,
+    &quot;hap_threshold&quot;: 0.8
+  },
+  &quot;depends_on&quot;: [&quot;extract&quot;]
+}
+</code></pre>
+<h3 id="example-6-swap-the-hap-classifier-through-config">Example 6 — Swap the HAP classifier through config</h3>
+<p>Use another Hugging Face classifier without code changes. Pin <code>revision</code> to a commit from the model's<br />
+"Files and versions" page for reproducible scores, and run offline from the local cache.</p>
+<pre><code class="language-json">{
+  &quot;type&quot;: &quot;pii_and_hap&quot;,
+  &quot;name&quot;: &quot;detect_hap_roberta&quot;,
+  &quot;config&quot;: {
+    &quot;hap_provider&quot;: &quot;huggingface&quot;,
+    &quot;hap_provider_config&quot;: {
+      &quot;model_id&quot;: &quot;unitary/unbiased-toxic-roberta&quot;,
+      &quot;revision&quot;: &quot;&lt;commit-sha&gt;&quot;,
+      &quot;toxic_labels&quot;: [&quot;toxicity&quot;, &quot;severe_toxicity&quot;, &quot;obscene&quot;, &quot;identity_attack&quot;, &quot;insult&quot;, &quot;threat&quot;, &quot;sexual_explicit&quot;],
+      &quot;local_files_only&quot;: true
+    },
+    &quot;expected_redactions&quot;: [&quot;hap&quot;],
+    &quot;hap_redaction&quot;: true,
+    &quot;hap_threshold&quot;: 0.7
+  },
+  &quot;depends_on&quot;: [&quot;extract&quot;]
+}
+</code></pre>
+<h3 id="example-7-debug-surface-detected-pii-values-testing-only">Example 7 — Debug: surface detected PII values (testing only)</h3>
 <pre><code class="language-json">{
   &quot;type&quot;: &quot;pii_and_hap&quot;,
   &quot;name&quot;: &quot;debug_pii&quot;,
@@ -742,44 +1135,145 @@ matched spans are replaced with a masking character in the original content colu
 <tr>
 <td><code>ValidationError</code> for WatsonX</td>
 <td>Missing required <code>provider_config</code> fields</td>
-<td>Ensure <code>api_key</code>, <code>api_base</code>, <code>container_kind</code>, <code>container_id</code> are all set</td>
+<td>Ensure <code>api_key</code>, <code>url</code>, <code>container_id</code> are all set</td>
+</tr>
+<tr>
+<td><code>Provider 'presidio' ... does not support HAP detection</code></td>
+<td>A PII-only provider was selected for HAP (directly or via <code>provider</code>)</td>
+<td>Set <code>hap_provider</code> to <code>litellm</code> or <code>watsonx</code>, or remove <code>hap</code> from <code>expected_redactions</code></td>
+</tr>
+<tr>
+<td><code>The 'presidio' PII provider requires the optional 'presidio-analyzer' package</code></td>
+<td>Presidio is not installed</td>
+<td><code>pip install "docling-pipelines[presidio]"</code> (full distribution) or <code>pip install "docling-pipelines-slim[presidio]"</code> (slim distribution), then install a spaCy model wheel</td>
+</tr>
+<tr>
+<td><code>Failed to initialise Presidio AnalyzerEngine ...</code></td>
+<td>spaCy model in <code>spacy_model</code> is not installed (and spaCy could not download it)</td>
+<td>Install the model wheel named in the error from spaCy's model releases on GitHub, built for your installed spaCy minor version (for example the <code>en_core_web_sm-3.8.0</code> wheel for spaCy 3.8), or set <code>spacy_model</code> to an installed model</td>
+</tr>
+<tr>
+<td>The process exits during startup with a spaCy download message, without a docpipe error</td>
+<td>The spaCy model is missing and spaCy's own download could not run (no <code>pip</code> or <code>uv</code> in the environment, or the server returned an error), so spaCy ended the process</td>
+<td>Install the spaCy model wheel when building the environment or image, before the flow starts (see <a href="#installing-the-local-providers-including-offline-images">Installing the local providers</a>)</td>
+</tr>
+<tr>
+<td>Presidio misses dates of birth or addresses</td>
+<td><code>DATE_TIME</code> / <code>LOCATION</code> are not mapped by default</td>
+<td>Add them to <code>entity_mapping</code> if broad matching is acceptable</td>
 </tr>
 <tr>
 <td>Old flows using <code>provider: "ollama"</code> fail</td>
 <td>Direct Ollama provider was removed</td>
-<td>Migrate to <code>provider: "litellm"</code> with <code>openai/</code> model prefix (see Architecture section)</td>
+<td>Use <code>provider: "litellm"</code> with an <code>openai/</code> model prefix and <code>api_base: "http://localhost:11434/v1"</code></td>
+</tr>
+<tr>
+<td><code>torch package not installed. Install with: ...</code> or <code>transformers package not installed. Install with: ...</code></td>
+<td><code>hap_provider: "huggingface"</code> on an installation without <code>torch</code> or <code>transformers</code> (usually the slim distribution without the <code>huggingface</code> extra)</td>
+<td><code>pip install "docling-pipelines[huggingface]"</code> (full distribution) or <code>pip install "docling-pipelines-slim[huggingface]"</code> (slim distribution). If you do not need a GPU, install the CPU-only torch build first from <code>https://download.pytorch.org/whl/cpu</code></td>
+</tr>
+<tr>
+<td><code>Provider 'huggingface' ... does not support PII detection</code></td>
+<td><code>huggingface</code> detects HAP only; it was selected for PII (directly or via <code>provider</code> with PII in <code>expected_redactions</code>)</td>
+<td>Use <code>hap_provider: "huggingface"</code> and pick a PII provider such as <code>presidio</code></td>
+</tr>
+<tr>
+<td><code>Failed to load Hugging Face model ... Offline mode is enabled</code></td>
+<td><code>local_files_only: true</code> or <code>HF_HUB_OFFLINE=1</code>, but the model (or its weight files) is not in the local cache</td>
+<td>Pre-fetch it once: <code>hf download &lt;model_id&gt; --revision &lt;revision&gt;</code></td>
+</tr>
+<tr>
+<td><code>Failed to load Hugging Face model ...</code> (online)</td>
+<td>Wrong <code>model_id</code> or <code>revision</code>, no network, or a gated or removed repository</td>
+<td>Check the model page on Hugging Face; set <code>model_id</code> and <code>toxic_labels</code> to use another classifier</td>
+</tr>
+<tr>
+<td><code>toxic_labels is required for model '...'</code></td>
+<td>A non-default <code>model_id</code> without <code>toxic_labels</code></td>
+<td>Add the toxic class names from the model's <code>config.json</code> <code>id2label</code> (see <a href="#choosing-toxic_labels">Choosing <code>toxic_labels</code></a>)</td>
+</tr>
+<tr>
+<td><code>toxic_labels [...] are not labels of model '...'</code></td>
+<td>A name in <code>toxic_labels</code> does not exist in the model</td>
+<td>Use names from the "Available labels" list in the error</td>
+</tr>
+<tr>
+<td><code>... does not provide a fast tokenizer</code></td>
+<td>The model's tokenizer cannot map scores back to character offsets</td>
+<td>Choose a model with a <code>tokenizer.json</code>, or a BERT or RoBERTa model whose tokenizer can be converted</td>
+</tr>
+<tr>
+<td>Model load fails mentioning <code>trust_remote_code</code></td>
+<td>The model needs custom code from its repository, which is never executed</td>
+<td>Choose a model that loads with standard <code>transformers</code> classes</td>
+</tr>
+<tr>
+<td><code>hap_provider_config: unknown key '...' for provider 'huggingface'</code></td>
+<td>A misspelled or unsupported key; unknown keys are rejected, not ignored</td>
+<td>Fix the key using the "Valid keys" list in the error</td>
+</tr>
+<tr>
+<td><code>'provider_config' is shared by the capability providers ...</code></td>
+<td><code>provider</code> is unset and one <code>provider_config</code> serves two providers, with keys <code>huggingface</code> does not accept</td>
+<td>Configure <code>huggingface</code> in <code>hap_provider_config</code> and the other provider in its own <code>*_provider_config</code></td>
+</tr>
+<tr>
+<td>Few or no HAP detections in non-English text</td>
+<td>The default Granite models are English-only</td>
+<td>Set a multilingual <code>model_id</code> with its <code>toxic_labels</code>; review its license first (some multilingual classifiers use licenses such as OpenRAIL++ rather than Apache 2.0)</td>
+</tr>
+<tr>
+<td>A short insult inside a long sentence is not flagged</td>
+<td>The whole sentence is scored as one unit, so surrounding neutral text dilutes the score</td>
+<td>Lower <code>hap_threshold</code> for higher recall, at the cost of more false positives</td>
+</tr>
+<tr>
+<td>Redaction is misplaced in very large documents</td>
+<td>Documents larger than the chunk size are split for detection; offsets are relative to each chunk, which affects every provider from the second chunk onward</td>
+<td>Known limitation; keep documents below the chunk size or rely on the <code>hap</code> count instead of redaction until it is fixed</td>
+</tr>
+<tr>
+<td>Memory grows with several HAP nodes</td>
+<td>Each distinct <code>(model_id, revision, device)</code> stays loaded for the process lifetime</td>
+<td>Reuse one configuration across nodes where possible</td>
 </tr>
 </tbody>
 </table></div>
 <hr />
 <h2 id="architecture">Architecture</h2>
-<h3 id="detection-paths">Detection paths</h3>
-<p>The operator uses a decorator-based adapter registry. Each provider adapter self-registers with <code>PIIAndHAPDetectionFactory</code> via <code>@register_pii_and_hap_detection_adapter</code> and fully encapsulates its own detection path behind the unified <code>PIIAndHAPDetectionPort.detect()</code> interface:</p>
+<h3 id="capability-scoped-ports">Capability-scoped ports</h3>
+<p>Detection is split into two independent outbound ports so that single-capability providers fit:</p>
+<ul>
+<li><code>PIIDetectionPort.detect_pii(text=..., threshold=...)</code> — implemented by PII-capable adapters</li>
+<li><code>HAPDetectionPort.detect_hap(text=..., threshold=...)</code> — implemented by HAP-capable adapters</li>
+<li><code>PIIAndHAPDetectionPort</code> inherits both and derives the scoped methods from a single <code>detect(payload=...)</code> call; multi-capability adapters implement it</li>
+</ul>
+<p>Every adapter declares <code>SUPPORTS_PII</code> / <code>SUPPORTS_HAP</code>; <code>PIIAndHAPDetectionFactory</code> rejects adapters whose flags do not match the ports they implement. Registered adapters:</p>
 <ol>
-<li><strong>WatsonX</strong> (<code>WatsonxPIIAndHAPAdapter</code>): Uses the native <code>/ml/v1/text/detection</code> API — optimised for PII/HAP, no prompt engineering required.</li>
-<li><strong>LiteLLM</strong> (<code>LiteLLMPIIAndHAPAdapter</code>): Prompt-based detection via chat completion — supports 100+ providers including Ollama.</li>
+<li><strong>WatsonX</strong> (<code>WatsonxPIIAndHAPAdapter</code>, PII + HAP): native <code>/ml/v1/text/detection</code> API.</li>
+<li><strong>LiteLLM</strong> (<code>LiteLLMPIIAndHAPAdapter</code>, PII + HAP): prompt-based detection via chat completion.</li>
+<li><strong>Presidio</strong> (<code>PresidioPIIAdapter</code>, PII only): local analysis with <code>presidio-analyzer</code>, imported lazily.</li>
+<li><strong>Hugging Face</strong> (<code>HuggingFaceHAPAdapter</code>, HAP only): resolves its defaults in <code>HuggingFaceHAPConfig</code>, then<br />
+   calls the shared <code>HuggingFaceAdapter</code> through <code>TextDetectionPort</code>. That adapter splits text into sentences and<br />
+   applies <code>toxic_labels</code> and the threshold; <code>HuggingFaceClassificationClient</code> loads the model (once per process)<br />
+   and scores the sentences. <code>torch</code> and <code>transformers</code> are imported only when the model loads.</li>
 </ol>
-<p>Adding a new provider is a single-file change: create the adapter module, decorate it with <code>@register_pii_and_hap_detection_adapter</code>, and it is automatically discoverable.</p>
-<h3 id="migration-from-legacy-ollama-provider">Migration from legacy Ollama provider</h3>
-<p>Direct <code>"provider": "ollama"</code> support was removed. Migrate as follows:</p>
-<pre><code class="language-json">// Before (no longer supported)
-{ &quot;provider&quot;: &quot;ollama&quot;, &quot;model_name&quot;: &quot;granite4&quot; }
-
-// After (required)
-{
-  &quot;provider&quot;: &quot;litellm&quot;,
-  &quot;model_name&quot;: &quot;openai/granite4&quot;,
-  &quot;provider_config&quot;: {
-    &quot;api_key&quot;: &quot;ollama&quot;, // pragma: allowlist secret
-    &quot;api_base&quot;: &quot;http://localhost:11434/v1&quot;
-  }
-}
+<pre><code class="language-mermaid">graph LR
+    A[PIIAndHAPAnnotator] --&gt; B[PIIAndHAPDetectionFactory]
+    B --&gt; C[PII adapter]
+    B --&gt; D[HAP adapter]
+    C --&gt; E[PIIHAPService]
+    D --&gt; E
 </code></pre>
+<p>At start-up the operator resolves one provider per capability in <code>expected_redactions</code>, validates the capabilities against the registry (fail-fast), builds the adapters (a single instance is shared when both capabilities resolve to the same provider and config) and injects them into <code>PIIHAPService</code>, which validates each adapter. Per chunk, the service calls only the requested capabilities; when one dual-capability adapter serves both, it makes one combined call.</p>
+<p>Adding a provider is a single-module change: implement <code>PIIDetectionPort</code> and/or <code>HAPDetectionPort</code>, set the capability flags, and decorate the class with <code>@register_pii_and_hap_detection_adapter</code>. HAP adapters should label detections <code>has_HAP</code> with <code>detection_type: "hap"</code>.</p>
 <h3 id="typical-pipeline-position">Typical pipeline position</h3>
-<pre><code>Ingest → Extract → PIIAndHAPAnnotator → [Chunker → Embeddings → VectorDB]
+<pre><code class="language-text">Ingest → Extract → PIIAndHAPAnnotator → [Chunker → Embeddings → VectorDB]
 </code></pre>
 <h2 id="sample-flow">Sample Flow</h2>
 <p>See <a href="../../../sample_flows/operators/pii_hap_detection.json"><code>sample_flows/operators/pii_hap_detection.json</code></a> for a complete example using PII and HAP detection.</p>
+<p>See <a href="../../../sample_flows/use_cases/local_redacted_indexing.json"><code>sample_flows/use_cases/local_redacted_indexing.json</code></a><br />
+for a fully local flow (Presidio PII and Hugging Face HAP) that redacts before indexing.</p>
     </main>
 
     <aside class="toc" aria-label="On this page">

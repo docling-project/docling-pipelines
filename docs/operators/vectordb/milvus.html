@@ -162,6 +162,9 @@
         <a class="nav-link chapter" href="../../guides/SECURITY_BEST_PRACTICES.html"><span class="dot"></span>Security Best Practices</a>
         <a class="nav-link chapter" href="../../guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.html"><span class="dot"></span>Unified LLM Architecture</a>
         <a class="nav-link chapter" href="../../guides/USER_GUIDE_DOCUMENT_LIBRARIES.html"><span class="dot"></span>Document Libraries</a>
+        <a class="nav-link chapter" href="../../guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.html"><span class="dot"></span>Authentication &amp; Authorization</a>
+        <a class="nav-link chapter" href="../../guides/SECRETS_GUIDE.html"><span class="dot"></span>Secrets Guide</a>
+        <a class="nav-link chapter" href="../../guides/EVENT_STREAMING_GUIDE.html"><span class="dot"></span>Event Streaming</a>
         <a class="nav-link chapter" href="../../guides/VAULT_INTEGRATION_GUIDE.html"><span class="dot"></span>Vault Integration</a>
         <a class="nav-link chapter" href="../../guides/UI_USER_GUIDE.html"><span class="dot"></span>UI User Guide</a>
         <a class="nav-link chapter" href="../../guides/TELEMETRY_SETUP.html"><span class="dot"></span>Telemetry Setup</a>
@@ -203,6 +206,7 @@
         <a class="nav-link chapter" href="../quality/readability_readme.html"><span class="dot"></span>Readability</a>
         <span class="nav-sublabel">Storage</span>
         <a class="nav-link chapter" href="../storage/document_set_readme.html"><span class="dot"></span>Document Set</a>
+        <a class="nav-link chapter" href="../storage/entity_store_operator_readme.html"><span class="dot"></span>Entity Store</a>
         <a class="nav-link chapter" href="../storage/storage_output_readme.html"><span class="dot"></span>Storage Output</a>
         <span class="nav-sublabel">VectorDB</span>
         <a class="nav-link chapter" href="vectordb_readme.html"><span class="dot"></span>VectorDB</a>
@@ -249,6 +253,8 @@
         <a class="nav-link chapter" href="../../integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.html"><span class="dot"></span>Distributed Execution</a>
         <span class="nav-sublabel">Vault</span>
         <a class="nav-link chapter" href="../../integrations/vault/README.html"><span class="dot"></span>Vault Overview</a>
+        <span class="nav-sublabel">OpenLineage</span>
+        <a class="nav-link chapter" href="../../integrations/openlineage/OPENLINEAGE_GUIDE.html"><span class="dot"></span>OpenLineage Guide</a>
         </div>
       </div>
       <div class="nav-group" id="ng-deployment">
@@ -257,6 +263,7 @@
           <span class="chev">&#x276F;</span>
         </button>
         <div class="nav-group-body">
+        <a class="nav-link" href="../../deployment/DOCKER_COMPOSE.html"><span class="dot"></span>Docker Compose Deployment</a>
         <a class="nav-link" href="../../deployment/OPENSHIFT.html"><span class="dot"></span>OpenShift Deployment</a>
         </div>
       </div>
@@ -279,6 +286,9 @@
         <div class="nav-group-body">
         <a class="nav-link" href="../../ARCHITECTURE.html"><span class="dot"></span>Architecture Overview</a>
         <a class="nav-link" href="../../CONTRIBUTING.html"><span class="dot"></span>Contributing Guide</a>
+        <a class="nav-link" href="../../CODE_OF_CONDUCT.html"><span class="dot"></span>Code of Conduct</a>
+        <a class="nav-link" href="../../MAINTAINERS.html"><span class="dot"></span>Maintainers</a>
+        <a class="nav-link" href="../../RELEASE_PROCESS.html"><span class="dot"></span>Release Process</a>
         <a class="nav-link" href="../../CHANGELOG.html"><span class="dot"></span>Changelog</a>
         <a class="nav-link" href="../../COMMUNITY.html"><span class="dot"></span>Community</a>
         </div>
@@ -298,10 +308,12 @@
 <h2 id="features">Features</h2>
 <h3 id="core-capabilities">Core Capabilities</h3>
 <ul>
-<li><strong>Multiple Index Types</strong>: HNSW, IVF_FLAT, IVF_SQ8, FLAT, AUTOINDEX</li>
-<li><strong>Vector Similarity Metrics</strong>: L2, IP (Inner Product), COSINE</li>
+<li><strong>Multiple Index Types</strong>: HNSW, IVF_FLAT, IVF_SQ8, FLAT, AUTOINDEX, BIN_FLAT, BIN_IVF_FLAT</li>
+<li><strong>GPU Indexes</strong>: GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE (<code>vector_mode: "gpu"</code>)</li>
+<li><strong>Vector Similarity Metrics</strong>: L2, IP (Inner Product), COSINE, HAMMING, JACCARD</li>
+<li><strong>Binary Vector Support</strong>: 1-bit quantized compact vector embeddings (<code>BIN_FLAT</code>, <code>BIN_IVF_FLAT</code>) for 32x memory and storage savings</li>
 <li><strong>Hybrid Search</strong>: Dense + sparse vector support with BM25</li>
-<li><strong>Multi-Model Embeddings</strong>: Multiple embedding models with different dimensions in same collection</li>
+<li><strong>Multi-Model Embeddings</strong>: Multiple embedding models with different dimensions in same collection (including mixing dense float and binary vectors)</li>
 <li><strong>Batch Processing</strong>: Configurable batch sizes for optimal performance</li>
 <li><strong>Incremental Updates</strong>: Query and delete capabilities</li>
 <li><strong>Error Handling</strong>: Detailed failure tracking and retry logic</li>
@@ -312,6 +324,7 @@
 <thead>
 <tr>
 <th>Index Type</th>
+<th>Vector Type</th>
 <th>Speed</th>
 <th>Accuracy</th>
 <th>Memory</th>
@@ -321,6 +334,7 @@
 <tbody>
 <tr>
 <td>HNSW</td>
+<td>Dense Float</td>
 <td>Fast</td>
 <td>High</td>
 <td>Medium</td>
@@ -328,6 +342,7 @@
 </tr>
 <tr>
 <td>IVF_FLAT</td>
+<td>Dense Float</td>
 <td>Very Fast</td>
 <td>Medium</td>
 <td>Low</td>
@@ -335,6 +350,7 @@
 </tr>
 <tr>
 <td>IVF_SQ8</td>
+<td>Dense Float</td>
 <td>Very Fast</td>
 <td>Medium</td>
 <td>Very Low</td>
@@ -342,6 +358,7 @@
 </tr>
 <tr>
 <td>FLAT</td>
+<td>Dense Float</td>
 <td>Slow</td>
 <td>Perfect</td>
 <td>High</td>
@@ -349,18 +366,81 @@
 </tr>
 <tr>
 <td>AUTOINDEX</td>
+<td>Dense Float</td>
 <td>Varies</td>
 <td>High</td>
 <td>Varies</td>
 <td>Automatic optimization</td>
 </tr>
+<tr>
+<td>BIN_FLAT</td>
+<td>Binary</td>
+<td>Brute force</td>
+<td>Perfect</td>
+<td>Very Low</td>
+<td>Exact search for 1-bit quantized binary vectors</td>
+</tr>
+<tr>
+<td>BIN_IVF_FLAT</td>
+<td>Binary</td>
+<td>Very Fast</td>
+<td>High</td>
+<td>Very Low</td>
+<td>Inverted index for large-scale binary vector retrieval</td>
+</tr>
 </tbody>
 </table></div>
+<blockquote>
+<p>[!NOTE]<br />
+Milvus Lite (<code>auth_type: "lite"</code>) does not support binary vectors or binary index types (<code>BIN_FLAT</code>,<br />
+<code>BIN_IVF_FLAT</code>). For binary vector storage, use a remote Milvus server (<code>auth_type</code> of <code>standalone</code>, <code>grpc</code>, <code>uri</code><br />
+or <code>token</code>).</p>
+</blockquote>
+<h4>How <code>index_type</code>, <code>metric_type</code> and <code>index_parameters</code> apply to each vector field</h4>
+<p>Whether a vector field is dense (<code>FLOAT_VECTOR</code>) or binary (<code>BINARY_VECTOR</code>) is decided only by the feature's own<br />
+type (<code>vector</code> vs <code>vector_binary</code>) -- never by <code>index_type</code>. The single <code>index_type</code> / <code>metric_type</code> /<br />
+<code>index_parameters</code> configuration is applied to every vector field according to that kind:</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Configured <code>index_type</code></th>
+<th>Dense field</th>
+<th>Binary field</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dense (<code>HNSW</code>, <code>IVF_FLAT</code>, ...)</td>
+<td>Used as configured</td>
+<td><code>BIN_FLAT</code> + <code>HAMMING</code> (dense metrics and parameters are not valid for binary fields)</td>
+</tr>
+<tr>
+<td>Binary (<code>BIN_FLAT</code>, <code>BIN_IVF_FLAT</code>)</td>
+<td><code>HNSW</code> + <code>L2</code> defaults (mixed collections only)</td>
+<td>Used as configured, with a binary <code>metric_type</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>A <code>BIN_*</code> <code>index_type</code> on a collection with no binary vector field is rejected, as is a dense <code>index_type</code> paired<br />
+with a binary-only <code>metric_type</code> (<code>HAMMING</code>, <code>JACCARD</code>). The <code>BIN_*</code><br />
+check also runs during flow validation (<code>POST /api/v1/validation/validate_flow</code>): it fails when no upstream feature is<br />
+typed <code>vector_binary</code>, for example when the embeddings operator has no <code>quantization: "binary"</code> or <code>"ubinary"</code>.</p>
+<p>When <code>EmbeddingsOperator</code> runs with <code>quantization: "binary"</code> or <code>"ubinary"</code>, the flow's feature propagation types its<br />
+<code>embeddings</code> feature as <code>vector_binary</code>, so the binary schema and index are selected automatically.</p>
+<blockquote>
+<p>[!NOTE]<br />
+1-bit quantization keeps only the sign of each dimension, so it works best with zero-centred (for example<br />
+normalized) embedding models. <code>quantization: ubinary</code> behaves identically to <code>binary</code>. Set <code>quantization</code> on the<br />
+embeddings node's <code>config</code>.</p>
+</blockquote>
+<p>For a complete flow that quantizes embeddings and indexes them with <code>BIN_IVF_FLAT</code>, see<br />
+<a href="../../../sample_flows/vectordb/milvus_binary_integration.json"><code>sample_flows/vectordb/milvus_binary_integration.json</code></a>.</p>
 <h3 id="similarity-metrics">Similarity Metrics</h3>
 <div class="table-scroll"><table>
 <thead>
 <tr>
 <th>Metric</th>
+<th>Applicable Vector Type</th>
 <th>Description</th>
 <th>Use Case</th>
 </tr>
@@ -368,21 +448,41 @@
 <tbody>
 <tr>
 <td>L2</td>
+<td>Dense Float</td>
 <td>Euclidean distance</td>
 <td>General embeddings, default</td>
 </tr>
 <tr>
 <td>IP</td>
+<td>Dense Float</td>
 <td>Inner product</td>
 <td>Pre-normalized vectors</td>
 </tr>
 <tr>
 <td>COSINE</td>
+<td>Dense Float</td>
 <td>Cosine similarity</td>
 <td>Text embeddings, normalized similarity</td>
 </tr>
+<tr>
+<td>HAMMING</td>
+<td>Binary</td>
+<td>Bitwise Hamming distance</td>
+<td>General 1-bit quantized binary vector retrieval</td>
+</tr>
+<tr>
+<td>JACCARD</td>
+<td>Binary</td>
+<td>Jaccard distance</td>
+<td>Set similarity &amp; binary token overlap</td>
+</tr>
 </tbody>
 </table></div>
+<blockquote>
+<p>[!NOTE]<br />
+Milvus 2.6 supports only <code>HAMMING</code> and <code>JACCARD</code> for binary indexes. The <code>TANIMOTO</code>, <code>SUBSTRUCTURE</code> and<br />
+<code>SUPERSTRUCTURE</code> metrics were removed upstream and are rejected during validation.</p>
+</blockquote>
 <h2 id="configuration-parameters">Configuration Parameters</h2>
 <h3 id="operator-level-settings">Operator-Level Settings</h3>
 <div class="table-scroll"><table>
@@ -409,13 +509,6 @@
 <td>No</td>
 <td>"doc_id_hash"</td>
 <td>Column containing document IDs</td>
-</tr>
-<tr>
-<td><code>create_index</code></td>
-<td>boolean</td>
-<td>No</td>
-<td>true</td>
-<td>Create collection if it doesn't exist</td>
 </tr>
 <tr>
 <td><code>batch_size</code></td>
@@ -510,18 +603,25 @@
 <td>Enable TLS/SSL (not used for <code>lite</code>)</td>
 </tr>
 <tr>
+<td><code>vector_mode</code></td>
+<td>string</td>
+<td>No</td>
+<td>inferred</td>
+<td><code>dense</code>, <code>sparse</code>, <code>binary</code> or <code>gpu</code>. When omitted: <code>sparse</code> if <code>add_sparse_vector</code> is true, otherwise inferred from <code>index_type</code> (<code>BIN_*</code> gives <code>binary</code>, <code>GPU_*</code> gives <code>gpu</code>, else <code>dense</code>)</td>
+</tr>
+<tr>
 <td><code>index_type</code></td>
 <td>string</td>
 <td>No</td>
 <td><code>"HNSW"</code></td>
-<td>Index type (HNSW, IVF_FLAT, etc.; only <code>FLAT</code> is supported for <code>lite</code>)</td>
+<td>Index type (HNSW, IVF_FLAT, <code>GPU_CAGRA</code>, <code>BIN_FLAT</code>, <code>BIN_IVF_FLAT</code>, etc.; only <code>FLAT</code> is supported for <code>lite</code>). Must belong to the <code>vector_mode</code></td>
 </tr>
 <tr>
 <td><code>metric_type</code></td>
 <td>string</td>
 <td>No</td>
 <td><code>"L2"</code></td>
-<td>Similarity metric (L2, IP, COSINE)</td>
+<td>Similarity metric: L2, IP, COSINE for dense vectors; L2, IP for GPU indexes; HAMMING, JACCARD for binary vectors. A <code>BIN_*</code> <code>index_type</code> requires a binary metric, so the default <code>L2</code> is rejected</td>
 </tr>
 <tr>
 <td><code>index_parameters</code></td>
@@ -535,7 +635,7 @@
 <td>boolean</td>
 <td>No</td>
 <td>false</td>
-<td>Enable hybrid search with BM25 sparse vectors (not supported for <code>lite</code>)</td>
+<td>Backward-compatible alias for <code>vector_mode: "sparse"</code> (BM25 hybrid search, not supported for <code>lite</code>). Combining it with another <code>vector_mode</code> is rejected</td>
 </tr>
 </tbody>
 </table></div>
@@ -552,6 +652,13 @@
 }
 </code></pre>
 <h4>IVF_SQ8</h4>
+<pre><code class="language-json">{
+  &quot;nlist&quot;: 128
+}
+</code></pre>
+<h4>BIN_FLAT</h4>
+<p>No parameters (exact search over binary vectors).</p>
+<h4>BIN_IVF_FLAT</h4>
 <pre><code class="language-json">{
   &quot;nlist&quot;: 128
 }
@@ -813,6 +920,55 @@ result_tables, metadata = operator.transform(table)
     }
 }
 </code></pre>
+<h3 id="example-5-binary-vector-indexing-1-bit-quantized">Example 5: Binary Vector Indexing (1-bit Quantized)</h3>
+<p>Binary vectors store 1-bit quantized embeddings as raw byte strings (bit dimension must be a multiple of 8, e.g. 768 bits = 96 bytes).</p>
+<pre><code class="language-python">config = {
+    &quot;provider&quot;: &quot;milvus&quot;,
+    OperatorConstants.Config.PROVIDER_CONFIG: {
+        &quot;collection_name&quot;: &quot;binary_docs&quot;,
+        &quot;host&quot;: &quot;localhost&quot;,
+        &quot;port&quot;: 19530,
+        &quot;index_type&quot;: &quot;BIN_IVF_FLAT&quot;,
+        &quot;metric_type&quot;: &quot;HAMMING&quot;,
+        &quot;index_parameters&quot;: {
+            &quot;nlist&quot;: 128
+        }
+    },
+    &quot;available_features&quot;: {
+        &quot;doc_id_hash&quot;: {
+            &quot;available_for_vector_db&quot;: True,
+            &quot;mandatory_for_vector_db&quot;: True,
+            &quot;type&quot;: &quot;string&quot;,
+            &quot;is_primary&quot;: True
+        },
+        &quot;content&quot;: {
+            &quot;available_for_vector_db&quot;: True,
+            &quot;type&quot;: &quot;string&quot;
+        },
+        &quot;embeddings&quot;: {
+            &quot;available_for_vector_db&quot;: True,
+            &quot;mandatory_for_vector_db&quot;: True,
+            &quot;type&quot;: &quot;vector_binary&quot;
+        }
+    },
+    &quot;feature_mappings&quot;: [
+        {&quot;feature_name&quot;: &quot;doc_id_hash&quot;, &quot;mapped_column_name&quot;: &quot;pk&quot;},
+        {&quot;feature_name&quot;: &quot;content&quot;, &quot;mapped_column_name&quot;: &quot;text&quot;},
+        {&quot;feature_name&quot;: &quot;embeddings&quot;, &quot;mapped_column_name&quot;: &quot;binary_vector&quot;}
+    ]
+}
+
+# Ingest packed bytes (e.g. 384 bits = 48 bytes per document)
+data = {
+    &quot;doc_id_hash&quot;: [&quot;doc1&quot;, &quot;doc2&quot;],
+    &quot;content&quot;: [&quot;First document&quot;, &quot;Second document&quot;],
+    &quot;embeddings&quot;: [b&quot;\xff&quot; * 48, b&quot;\x00&quot; * 48]
+}
+
+table = pa.table(data)
+operator = VectorDBOperator(config)
+result_tables, metadata = operator.transform(table)
+</code></pre>
 <h2 id="flow-configuration">Flow Configuration</h2>
 <h3 id="complete-flow-example">Complete Flow Example</h3>
 <pre><code class="language-json">{
@@ -822,7 +978,6 @@ result_tables, metadata = operator.transform(table)
   &quot;config&quot;: {
     &quot;provider&quot;: &quot;milvus&quot;,
     &quot;doc_id_column&quot;: &quot;doc_id_hash&quot;,
-    &quot;create_index&quot;: true,
     &quot;provider_config&quot;: {
       &quot;collection_name&quot;: &quot;docpipe_documents&quot;,
       &quot;auth_type&quot;: &quot;standalone&quot;,
@@ -899,6 +1054,93 @@ result_tables, metadata = operator.transform(table)
     }
 }
 </code></pre>
+<h2 id="gpu-indexes">GPU Indexes</h2>
+<p>Large collections can use GPU-accelerated indexes to improve build and query speed. Set <code>vector_mode: "gpu"</code> (or just a <code>GPU_*</code> <code>index_type</code>, which is inferred as <code>gpu</code> mode). GPU indexes apply to dense <code>FLOAT_VECTOR</code> fields on standalone or remote Milvus; the schema and ingestion path are the same as for CPU dense vectors. Milvus Lite supports only <code>FLAT</code>, and GPU mode with <code>auth_type: "lite"</code> raises a configuration error.</p>
+<h3 id="prerequisites">Prerequisites</h3>
+<p>Per the Milvus GPU requirements:</p>
+<ol>
+<li>A Linux host with an NVIDIA GPU of compute capability 6.0, 7.0, 7.5, 8.0, 8.6 or 9.0, and NVIDIA driver 545 or newer.</li>
+<li>The NVIDIA Container Toolkit, and a GPU build of Milvus, for example the <code>milvusdb/milvus:&lt;version&gt;-gpu</code> image (such as <code>v2.6.16-gpu</code>). The regular image has no GPU index support.</li>
+<li>The GPU device assigned to the Milvus service in Docker Compose:<br />
+<code>yaml
+   milvus-standalone:
+     image: milvusdb/milvus:v2.6.16-gpu
+     deploy:
+       resources:
+         reservations:
+           devices:
+             - driver: nvidia
+               capabilities: ["gpu"]
+               device_ids: ["0"]</code></li>
+<li>GPU memory large enough for the collection. Milvus loads the data into GPU memory, so <code>maxMemSize</code> in the Milvus config must be at least the data size.</li>
+</ol>
+<p>macOS and Podman on Apple Silicon cannot run GPU indexes.</p>
+<p>Docling Pipelines does not probe the pipeline host for a GPU. Index building runs on the Milvus server, so the configured GPU index type is always sent to the server as given. If the server is not a GPU build, index creation fails with the server error.</p>
+<h3 id="gpu-index-types">GPU index types</h3>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>GPU index</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GPU_CAGRA</code></td>
+<td>Graph-based index with the highest query throughput in Milvus benchmarks</td>
+</tr>
+<tr>
+<td><code>GPU_IVF_FLAT</code></td>
+<td>Good balance of speed and recall</td>
+</tr>
+<tr>
+<td><code>GPU_IVF_PQ</code></td>
+<td>Lower GPU memory through product quantization</td>
+</tr>
+<tr>
+<td><code>GPU_BRUTE_FORCE</code></td>
+<td>Exact search with recall of 1</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="gpu-index-limits">GPU index limits</h3>
+<ul>
+<li><strong>Metrics: <code>L2</code> and <code>IP</code> only.</strong> <code>COSINE</code> is rejected with a configuration error. Normalize the vectors and use <code>IP</code>, or use <code>L2</code>. This check applies to the configured settings, independent of the hardware.</li>
+<li><strong>Index type must be a GPU type.</strong> A CPU index type such as <code>HNSW</code> with <code>vector_mode: "gpu"</code> is rejected, and a GPU index type with <code>vector_mode: "dense"</code> is rejected.</li>
+<li><strong>Dense vectors only.</strong> GPU indexes apply to <code>FLOAT_VECTOR</code> fields. In a mixed dense and binary collection the binary fields use <code>BIN_FLAT</code> with <code>HAMMING</code>. If the only vector features are binary (for example embeddings with <code>quantization: binary</code>), <code>vector_mode: "gpu"</code> is rejected during flow validation because the GPU would never be used. With <code>vector_mode: "sparse"</code> (alone or hybrid with dense vectors) the sparse field keeps <code>SPARSE_INVERTED_INDEX</code> with <code>BM25</code>; in a hybrid collection the dense field's <code>index_type</code> (CPU dense or GPU), <code>metric_type</code> and <code>GPU_CAGRA</code> parameters are validated.</li>
+<li><strong>Validated without a Milvus connection.</strong> The mode, index type, metric and <code>GPU_CAGRA</code> settings are checked before connecting, so flow validation reports them even when Milvus is unreachable.</li>
+<li><strong>Existing collections.</strong> If the collection already exists it is not recreated, and <code>vector_mode</code>/<code>index_type</code> are not compared with its existing indexes; only vector dimensions are validated.</li>
+<li><strong>No leftover collection.</strong> If index creation fails after the collection was created (for example the server has no GPU build), the collection is dropped and the original error is raised.</li>
+<li>For <code>GPU_CAGRA</code>, <code>graph_degree</code> must be less than or equal to <code>intermediate_graph_degree</code>; otherwise a configuration error is raised before the collection is created.</li>
+<li>GPU indexes do not support range search or grouping search.</li>
+<li>The maximum search <code>limit</code> is 1,024 for <code>GPU_IVF_FLAT</code>, <code>GPU_IVF_PQ</code> and <code>GPU_CAGRA</code>.</li>
+<li>A GPU index does not always lower latency compared with a CPU index. The gain is largest with heavy query load or large query batches.</li>
+</ul>
+<h3 id="example">Example</h3>
+<pre><code class="language-json">{
+  &quot;provider&quot;: &quot;milvus&quot;,
+  &quot;provider_config&quot;: {
+    &quot;collection_name&quot;: &quot;docs_gpu&quot;,
+    &quot;auth_type&quot;: &quot;standalone&quot;,
+    &quot;host&quot;: &quot;localhost&quot;,
+    &quot;vector_mode&quot;: &quot;gpu&quot;,
+    &quot;index_type&quot;: &quot;GPU_CAGRA&quot;,
+    &quot;metric_type&quot;: &quot;IP&quot;,
+    &quot;index_parameters&quot;: {
+      &quot;intermediate_graph_degree&quot;: 64,
+      &quot;graph_degree&quot;: 32
+    }
+  }
+}
+</code></pre>
+<p>A complete flow is in <a href="../../../sample_flows/vectordb/milvus_gpu_integration.json"><code>sample_flows/vectordb/milvus_gpu_integration.json</code></a>.</p>
+<h3 id="tuning-guidance">Tuning guidance</h3>
+<ul>
+<li><code>GPU_CAGRA</code>: raise <code>graph_degree</code> for recall at the cost of GPU memory and build time. <code>intermediate_graph_degree</code> must be at least <code>graph_degree</code>.</li>
+<li><code>GPU_IVF_FLAT</code> and <code>GPU_IVF_PQ</code>: <code>nlist</code> defaults to 1024. Roughly <code>sqrt(n)</code> to <code>4*sqrt(n)</code> for <code>n</code> vectors is a common starting range.</li>
+<li>For small collections, <code>HNSW</code> on CPU is often as fast as a GPU index.</li>
+<li>Search-time parameters (for example <code>ef</code> for HNSW, <code>nprobe</code> for IVF, <code>itopk_size</code> for CAGRA) are query-time settings. This operator only ingests, so pass them in the <code>search()</code> call of your query client.</li>
+</ul>
 <h2 id="error-handling">Error Handling</h2>
 <p>The operator provides detailed error tracking:</p>
 <pre><code class="language-python">result_tables, metadata = operator.transform(table)
@@ -942,7 +1184,7 @@ for failed_doc in metadata['failed_docs']:
 <ul>
 <li>Non-mandatory fields are automatically made nullable</li>
 <li>Prevents insertion failures when optional fields are missing</li>
-<li>Content field is always required (not nullable)</li>
+<li>Content field is required in sparse (BM25) mode and nullable in dense mode</li>
 </ul>
 <h3 id="6-batch-processing">6. Batch Processing</h3>
 <ul>
@@ -956,6 +1198,13 @@ for failed_doc in metadata['failed_docs']:
 # Use auto-detection by not specifying vector_dimension
 # Check that all mandatory fields are present in data
 </code></pre>
+<h3 id="text-over-the-varchar-limit">Text Over the VARCHAR Limit</h3>
+<p>Milvus stores text in <code>VARCHAR</code> fields capped at 65,535 UTF-8 bytes, and rejects longer values instead of truncating them. Multi-byte characters count more than once, so 30,000 Chinese characters (90,000 bytes) are over the limit. This usually happens only when a flow has no <code>chunker</code> node, so each row carries a whole document.</p>
+<ul>
+<li><strong>Content mapped explicitly, or sparse mode</strong>: the row is reported in <code>failed_docs</code> and left out of the collection. The other rows in its batch are still inserted.</li>
+<li><strong>Dense mode with <code>content</code> unmapped</strong>: the row is inserted with an empty <code>text</code> field, and a warning names the document.</li>
+</ul>
+<p>To store the text, add a <code>chunker</code> node before <code>vectordb</code>.</p>
 <h3 id="performance-issues">Performance Issues</h3>
 <pre><code class="language-python"># Increase batch_size for better throughput
 # Tune index parameters (M, efConstruction for HNSW)
@@ -987,6 +1236,7 @@ for failed_doc in metadata['failed_docs']:
       <a href="#usage-examples">Usage Examples</a>
       <a href="#flow-configuration">Flow Configuration</a>
       <a href="#performance-tuning">Performance Tuning</a>
+      <a href="#gpu-indexes">GPU Indexes</a>
       <a href="#error-handling">Error Handling</a>
       <a href="#best-practices">Best Practices</a>
       <a href="#troubleshooting">Troubleshooting</a>
