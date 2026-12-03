@@ -66,6 +66,7 @@ const makeController = (
       return undefined;
     }),
     updatePropertyValue,
+    setSaveButtonDisable: vi.fn(),
     getPipelineFlow: vi.fn(() => ({ pipelines: [{ nodes: [] }] })),
   };
   return { controller, updatePropertyValue };
