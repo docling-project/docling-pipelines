@@ -421,7 +421,8 @@ class LineageService:
             facets={"jobType": job_type_facet},
         )
 
-    def _build_node_input_dataset_name(self, *, flow_name: str, predecessor_node_ids: list[str], node_name: str) -> str:
+    @staticmethod
+    def _build_node_input_dataset_name(*, flow_name: str, predecessor_node_ids: list[str], node_name: str) -> str:
         """Derive the input dataset name for a node.
 
         When predecessors exist the input dataset name matches the predecessor's
@@ -432,7 +433,8 @@ class LineageService:
             return f"{flow_name}.{predecessor_node_ids[0]}.output"
         return f"{flow_name}.{node_name}.input"
 
-    def _build_node_output_dataset_name(self, *, flow_name: str, node_name: str, index: int = 0) -> str:
+    @staticmethod
+    def _build_node_output_dataset_name(*, flow_name: str, node_name: str, index: int = 0) -> str:
         """Derive the output dataset name for a node.
 
         Must match ``_build_node_input_dataset_name`` of the downstream node so
