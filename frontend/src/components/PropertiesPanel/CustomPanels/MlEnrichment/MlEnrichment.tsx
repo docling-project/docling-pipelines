@@ -14,14 +14,14 @@ import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { TextInput } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { ML_ENRICHMENT_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './MlEnrichment.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface MlEnrichmentPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 export function MlEnrichmentPanelBody({
@@ -29,14 +29,12 @@ export function MlEnrichmentPanelBody({
 }: MlEnrichmentPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
   // ── Read operator attribute metadata ──────────────────────────────────
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.ML_ENRICHMENT]?.attributes ?? {};
 
   // ── Read current saved values, falling back to backend defaults ────────
   const outputColumnPrefix: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_COLUMN_PREFIX }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.OUTPUT_COLUMN_PREFIX }) as string | undefined)
     ?? (nodeAttributes[ATTR.OUTPUT_COLUMN_PREFIX]?.default as string | undefined)
     ?? '';
 
@@ -64,8 +62,7 @@ export function MlEnrichmentPanelBody({
           hideLabel
           value={outputColumnPrefix}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.OUTPUT_COLUMN_PREFIX }, e.target.value);
+            controller.updatePropertyValue({ name: ATTR.OUTPUT_COLUMN_PREFIX }, e.target.value);
           }}
           invalid={outputColumnPrefixValidation.isInvalid}
           invalidText={outputColumnPrefixValidation.errorMessage}
