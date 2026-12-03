@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for EntityExtractionAdapterFactory — registry routing, build_adapter_config,
 create_adapter, and get_supported_modes.
 
@@ -5,6 +8,7 @@ These are factory-level tests; per-class extraction behaviour is tested in
 test_llm_entity_adapter.py and test_docling_entity_adapter.py.
 """
 
+import re
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -23,6 +27,7 @@ from docpipe.core.operators.extract.adapters.outbound.entity_extraction.watsonx_
 )
 from docpipe.core.operators.extract.adapters.outbound.factories.entity_extraction_adapter_factory import (
     EntityExtractionAdapterFactory,
+    register_entity_extraction_adapter,
 )
 from docpipe.core.operators.extract.domain import EntityExtractionMode
 
@@ -191,3 +196,35 @@ class TestCreateAdapter:
                 global_config={},
                 doc_column="content",
             )
+
+
+# ---------------------------------------------------------------------------
+# register / register_entity_extraction_adapter
+# ---------------------------------------------------------------------------
+
+
+class TestRegister:
+    """Tests for registering adapter classes through the public decorator."""
+
+    @pytest.mark.parametrize("adapter_name", [None, ""], ids=["missing", "empty"])
+    def test_rejects_adapter_without_name(self, adapter_name):
+        """A class without a (non-empty) ADAPTER_NAME raises ValueError and is not added to the registry."""
+        attrs = {} if adapter_name is None else {"ADAPTER_NAME": adapter_name}
+        nameless = type("NamelessEntityAdapter", (), attrs)
+        before = EntityExtractionAdapterFactory.list_adapters()
+
+        with pytest.raises(ValueError, match=re.escape("Adapter NamelessEntityAdapter must define ADAPTER_NAME")):
+            register_entity_extraction_adapter(nameless)
+
+        assert EntityExtractionAdapterFactory.list_adapters() == before
+
+    def test_registers_adapter_under_lowercase_name(self):
+        """The decorator returns the class unchanged and exposes it under its lower-cased ADAPTER_NAME."""
+        custom = type("CustomEntityAdapter", (), {"ADAPTER_NAME": "My_Entities"})
+
+        with patch.dict(EntityExtractionAdapterFactory._registry):
+            assert register_entity_extraction_adapter(custom) is custom
+            assert ("my_entities", custom) in EntityExtractionAdapterFactory.get_registry_items()
+            assert "my_entities" in EntityExtractionAdapterFactory.get_supported_modes()
+
+        assert "my_entities" not in EntityExtractionAdapterFactory.list_adapters()
