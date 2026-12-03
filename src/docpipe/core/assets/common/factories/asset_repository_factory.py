@@ -18,7 +18,6 @@ Architecture:
     - create_repository(): Generic factory method using registry pattern
 """
 
-import os
 from enum import Enum
 from typing import TypeVar
 
@@ -58,9 +57,10 @@ class AssetRepositoryFactory:
     configuration. Follows the Abstract Factory pattern for extensibility.
 
     Configuration precedence:
-        1. Environment variables
-        2. docling-pipelines-config.yaml
-        3. Built-in defaults
+        1. docling-pipelines-config.yaml
+        2. Built-in defaults
+
+    The repository type is read from the config only.
 
     YAML Configuration (docling-pipelines-config.yaml):
         assets_management:
@@ -71,14 +71,11 @@ class AssetRepositoryFactory:
           documentset_repository:
             type: postgres
             config:
-              postgres:            # falls back to DOCPIPE_POSTGRES_* env vars
-                host: localhost
-                database: docpipe
+              host: localhost
+              database: docpipe
+              password: secret
 
-    Environment Variables:
-        FLOW_REPOSITORY_TYPE: Repository type for flows (default: "local")
-        FLOW_REPOSITORY_BASE_DIR: Directory for local flow storage
-        DOCUMENTSET_REPOSITORY_TYPE / DOCUMENTLIBRARY_REPOSITORY_TYPE: e.g. "duckdb" or "postgres"
+    No environment variable overrides the repository type or ``base_dir``.
     """
 
     @classmethod
@@ -133,7 +130,7 @@ class AssetRepositoryFactory:
 
     @staticmethod
     def get_repository_config(*, asset_type_name: str) -> tuple[str, dict]:
-        """Get repository configuration from environment and YAML for a specific asset type.
+        """Get repository configuration from the YAML config for a specific asset type.
 
         Args:
             asset_type_name: Name of asset type (e.g., "flow", "document_set")
@@ -144,18 +141,8 @@ class AssetRepositoryFactory:
         assets_config = DocpipeConfigLoader.get(key="assets_management", default={})
         repo_config = assets_config.get(f"{asset_type_name}_repository", {})
 
-        # Environment variable pattern: FLOW_REPOSITORY_TYPE, DOCUMENT_SET_REPOSITORY_TYPE, etc.
-        env_type_key = f"{asset_type_name.upper()}_REPOSITORY_TYPE"
-        env_base_dir_key = f"{asset_type_name.upper()}_REPOSITORY_BASE_DIR"
-
-        repo_type_str = os.getenv(env_type_key, repo_config.get("type", RepositoryType.LOCAL.value))
-        # Copy: the loader caches the parsed file, so mutating this dict would leak the env override
-        # into every later lookup in the process.
+        repo_type_str = repo_config.get("type", RepositoryType.LOCAL.value)
         resolved_config = dict(repo_config.get("config", {}) or {})
-
-        # Allow environment variable to override base_dir
-        if env_base_dir_key in os.environ:
-            resolved_config["base_dir"] = os.environ[env_base_dir_key]
 
         return repo_type_str, resolved_config
 

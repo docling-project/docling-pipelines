@@ -9,7 +9,7 @@ services:
       # Auth is on by default. This sample disables it for local event-streaming testing.
       DOCPIPE_AUTH_ENABLED: "false"
       DOCPIPE_DATA_PATH: /data
-      FLOW_REPOSITORY_BASE_DIR: /data/flows
+      DOCPIPE_CONFIG_PATH: /opt/app-root/src/config/docling-pipelines-config.yaml
       HF_HOME: /data/models/huggingface
       OLLAMA_HOST: http://ollama:11434
       OPENSEARCH_HOST: opensearch
@@ -22,6 +22,7 @@ services:
       SCHEMA_REGISTRY_URL: http://schema-registry:8081
     volumes:
       - docpipe-data:/data
+      - ../docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
       - ../../tests/fixtures/invoices:/documents:ro
     depends_on:
       docling-serve:
