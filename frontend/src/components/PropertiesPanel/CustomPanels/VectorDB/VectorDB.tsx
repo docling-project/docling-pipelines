@@ -49,9 +49,11 @@ import { messages } from './VectorDB.messages';
 import { clearProviderConfigResource, mergeProviderConfig } from './vectordb-save';
 import {
   WEAVIATE_FIELD_IDS,
+  WEAVIATE_TLS_ALERT_ID,
   buildEnrichmentConfig,
   changedKeys,
   firstInvalidField,
+  hasTlsError,
   isAuthenticationField,
   validateWeaviateConfig,
   visibleErrors,
@@ -338,6 +340,19 @@ export function VectorDBPanelBody({
     [provider, parsedSavedConfig]
   );
   const shownWeaviateErrors = visibleErrors(weaviateErrors, weaviateTouched, weaviateOpenAttempted);
+  // Announce the error in Authentication if the user cannot see the Connection controls.
+  const weaviateTlsAlert = hasTlsError(shownWeaviateErrors) ? (
+    <div id={WEAVIATE_TLS_ALERT_ID} className={common.formField}>
+      <InlineNotification
+        kind="error"
+        role="alert"
+        title={intl.formatMessage(messages.weaviateTlsAlertTitle)}
+        subtitle={intl.formatMessage(messages.weaviateTlsAlert)}
+        lowContrast
+        hideCloseButton
+      />
+    </div>
+  ) : null;
 
   // Focus moves one frame after render so the error text is attached and a re-opened section is focusable.
   useEffect(() => {
@@ -642,6 +657,7 @@ export function VectorDBPanelBody({
                 onChange={handleWeaviateConfigChange}
               />
             )}
+            {connectionOpen && weaviateTlsAlert}
           </AccordionItem>
 
           {/* Authentication Accordion Item */}
@@ -849,6 +865,7 @@ export function VectorDBPanelBody({
                 onChange={handleWeaviateConfigChange}
               />
             )}
+            {!connectionOpen && weaviateTlsAlert}
           </AccordionItem>
 
           {/* Advanced JSON Accordion Item */}

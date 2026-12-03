@@ -451,6 +451,28 @@ describe('VectorDBFeatureMappingTearsheet - BM25 option', () => {
       expect(mockEnrich.mock.lastCall?.[7]).toEqual([expect.objectContaining(mapping('text'))]);
     });
 
+    it('keeps the draft if verification reports support but returns no mappings', async () => {
+      mockEnrich.mockResolvedValueOnce(incompatible)
+        .mockResolvedValueOnce(result({ feature_mappings: [] }))
+        .mockResolvedValueOnce(result({ feature_mappings: [mapping('custom_text')] }));
+      renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} savedResourceName="Docs"
+        currentFeatureMappings={[mapping('body')]} addSparseVector />);
+      await waitForControls();
+
+      fireEvent.change(contentColumn() as HTMLElement, { target: { value: 'custom_text' } });
+      fireEvent.click(saveButton());
+
+      expect(await screen.findByText(/failed to reload feature mappings/i)).toBeInTheDocument();
+      expect(contentColumn()).toHaveValue('custom_text');
+      expect(baseProps.onSave).not.toHaveBeenCalled();
+      expect(baseProps.onClose).not.toHaveBeenCalled();
+
+      fireEvent.click(saveButton());
+      await waitFor(() => { expect(baseProps.onSave).toHaveBeenCalledWith(expect.objectContaining({
+        featureMappings: [expect.objectContaining(mapping('custom_text'))],
+      })); });
+    });
+
     it('does not save the repaired mapping if the user cancels before validation returns', async () => {
       let finish: (value: VectorDBEnrichmentResult) => void = () => {};
       const pending = new Promise<VectorDBEnrichmentResult>((resolve) => { finish = resolve; });

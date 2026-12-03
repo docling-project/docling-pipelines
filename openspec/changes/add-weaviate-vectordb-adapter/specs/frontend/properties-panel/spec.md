@@ -31,6 +31,7 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch /
 - **AND** these choices write the API values `custom` and `cloud`, respectively
 - **AND WHEN** an unsupported connection value is configured
 - **THEN** the selector shows an inline error and opening feature mappings is blocked until a supported value is selected
+- **AND** a saved `on-prem` configuration is not migrated automatically; selecting Custom endpoint writes `custom` while retaining the existing HTTP and gRPC settings
 
 #### Scenario: Weaviate offered when the backend lists it
 - **WHEN** operator metadata lists `weaviate` among the `provider_config` providers
@@ -149,6 +150,7 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch /
 - **THEN** the tearsheet displays the reason and keeps the mapping editor and BM25 checkbox visible
 - **AND WHEN** the user attempts to save
 - **THEN** the tearsheet revalidates the draft and saves only if enrichment confirms the collection is supported with those mappings; cancelling discards any pending save
+- **AND** if enrichment returns no mappings, the tearsheet keeps the draft editable and shows a retryable error rather than saving defaults
 
 #### Scenario: Saved BM25 state preserved
 - **WHEN** a node was saved with BM25 enabled and the user reopens the tearsheet

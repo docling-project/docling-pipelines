@@ -9,17 +9,17 @@
 
 import React from 'react';
 import { useIntl } from 'react-intl';
-import { Dropdown, InlineNotification, TextInput, Toggle } from '@carbon/react';
+import { Dropdown, TextInput, Toggle } from '@carbon/react';
 import type { MessageDescriptor } from 'react-intl';
 import { messages, weaviateErrorMessages } from './VectorDB.messages';
 import {
   WEAVIATE_CONNECTION_TYPES,
   WEAVIATE_DEFAULTS,
   WEAVIATE_FIELD_IDS,
+  WEAVIATE_TLS_ALERT_ID,
   applyGrpcOverride,
   getConnectionType,
   getHttpSecure,
-  hasTlsError,
   switchConnectionType,
 } from './vectordb-weaviate';
 import type { WeaviateConnectionType, WeaviateErrors, WeaviateField } from './vectordb-weaviate';
@@ -49,12 +49,9 @@ const GRPC_TLS_LABELS: Record<GrpcTlsOption, MessageDescriptor> = {
   off: messages.off,
 };
 
-const TLS_ALERT_ID = 'weaviate-tls-alert';
-
-/** Port text becomes a number when numeric; anything else is kept so validation can reject it. */
+/** Only decimal digits become a number; leave other text for validation. */
 function parsePort(text: string): number | string {
-  const parsed = Number(text);
-  return text.trim() !== '' && Number.isInteger(parsed) ? parsed : text;
+  return /^\d+$/.test(text.trim()) ? Number(text) : text;
 }
 
 export function WeaviateConnectionFields({
@@ -159,18 +156,20 @@ export function WeaviateConnectionFields({
                 setField('secure', checked);
               }}
               aria-invalid={errors.secure !== undefined}
-              aria-describedby={errors.secure ? TLS_ALERT_ID : undefined}
+              aria-describedby={errors.secure ? WEAVIATE_TLS_ALERT_ID : undefined}
             />
           </div>
           <div className={common.formField}>
             <TextInput
-              id="weaviate-grpc-host"
+              id={WEAVIATE_FIELD_IDS.grpc_host}
               labelText={intl.formatMessage(messages.weaviateGrpcHost)}
               helperText={intl.formatMessage(messages.weaviateGrpcHostHelper)}
               value={typeof config['grpc_host'] === 'string' ? config['grpc_host'] : ''}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                 onChange(applyGrpcOverride(config, 'grpc_host', e.target.value));
               }}
+              invalid={errors.grpc_host !== undefined}
+              invalidText={errorText('grpc_host')}
             />
           </div>
           {renderPortInput('grpc_port', messages.weaviateGrpcPort, WEAVIATE_DEFAULTS.GRPC_PORT)}
@@ -195,18 +194,6 @@ export function WeaviateConnectionFields({
               invalidText={errorText('grpc_secure')}
             />
           </div>
-          {hasTlsError(errors) && (
-            <div id={TLS_ALERT_ID} className={common.formField}>
-              <InlineNotification
-                kind="error"
-                role="alert"
-                title={intl.formatMessage(messages.weaviateTlsAlertTitle)}
-                subtitle={intl.formatMessage(messages.weaviateTlsAlert)}
-                lowContrast
-                hideCloseButton
-              />
-            </div>
-          )}
         </>
       )}
     </div>

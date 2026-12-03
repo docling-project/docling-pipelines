@@ -641,6 +641,22 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     await waitFor(() => expect(mockEnrich).toHaveBeenCalledTimes(2));
   });
 
+  it('preserves the Milvus reopen request and restores the saved sparse checkbox', async () => {
+    const response = { ...enrichmentResult, available_resources: [] };
+    mockEnrich.mockResolvedValueOnce(response).mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(response);
+    const props = { ...baseProps, provider: 'milvus', providerCfg: getProviderConfig('milvus'), addSparseVector: false };
+    const { rerender } = renderWithProviders(<VectorDBFeatureMappingTearsheet {...props} open />);
+    const checkbox = await screen.findByRole('checkbox', { name: /compute sparse vectors/i });
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+
+    rerender(<VectorDBFeatureMappingTearsheet {...props} open={false} />);
+    rerender(<VectorDBFeatureMappingTearsheet {...props} open />);
+
+    expect(mockEnrich.mock.calls.map((call) => call[6])).toEqual([false, true, true]);
+    expect(await screen.findByRole('checkbox', { name: /compute sparse vectors/i })).not.toBeChecked();
+  });
+
   it('sparse vector checkbox re-enrichment error sets loadError', async () => {
     mockEnrich
       .mockResolvedValueOnce({ ...enrichmentResult, available_resources: [] })
