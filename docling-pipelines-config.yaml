@@ -2,8 +2,9 @@ assets_management:
   flow_repository:
     type: local
     config:
-      # Set this to the directory where your flow definitions are stored (flow repository).
-      base_dir: sample_flows
+      # Base data directory. Flow definitions are stored in <base_dir>/flows
+      # (the "flows" sub-directory is appended by the repository).
+      base_dir: ./data
 
   documentset_repository:
     type: duckdb
@@ -51,9 +52,10 @@ projects_management:
   project_repository:
     type: local
     config:
-      # Set this to the directory where project definitions are stored.
+      # Base data directory. Project definitions are stored in <base_dir>/projects
+      # (the "projects" sub-directory is appended by the factory).
       # Defaults to ~/Documents/pipeline/projects if not specified.
-      base_dir: sample_projects
+      base_dir: ./data
 
 job_management:
   framework:

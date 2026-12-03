@@ -24,7 +24,7 @@ projects_management:
   project_repository:
     type: local
     config:
-      base_dir: /opt/app-root/src/data/projects
+      base_dir: /opt/app-root/src/data
 
 job_management:
   framework:

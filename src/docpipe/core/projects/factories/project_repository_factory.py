@@ -26,6 +26,9 @@ logger = get_logger()
 # Environment variable that overrides the project repository base_dir.
 ENV_PROJECT_REPOSITORY_BASE_DIR = "PROJECT_REPOSITORY_BASE_DIR"
 
+# Sub-directory under the configured base_dir where project definitions are stored.
+PROJECTS_DIR_NAME = "projects"
+
 
 class ProjectRepositoryFactory:
     """Factory for creating ProjectRepository instances.
@@ -40,10 +43,13 @@ class ProjectRepositoryFactory:
           project_repository:
             type: local
             config:
-              base_dir: /path/to/projects
+              base_dir: /path/to/data
+
+    Projects are stored in ``<base_dir>/projects``. The ``projects`` sub-directory is appended
+    unless ``base_dir`` already ends with ``projects`` (or ``_projects``).
 
     Environment variable override:
-        PROJECT_REPOSITORY_BASE_DIR=/path/to/projects
+        PROJECT_REPOSITORY_BASE_DIR=/path/to/data
     """
 
     @staticmethod
@@ -82,6 +88,9 @@ class ProjectRepositoryFactory:
         if base_dir:
             base_dir_path = Path(base_dir)
             resolved_base_dir = base_dir_path if base_dir_path.is_absolute() else base_dir_path.resolve()
+            name = resolved_base_dir.name
+            if name != PROJECTS_DIR_NAME and not name.endswith(f"_{PROJECTS_DIR_NAME}"):
+                resolved_base_dir = resolved_base_dir / PROJECTS_DIR_NAME
             resolved_base_dir.mkdir(parents=True, exist_ok=True)
             return LocalProjectRepository(base_dir=str(resolved_base_dir))
         return LocalProjectRepository()

@@ -506,6 +506,8 @@ Connection settings are read from the config file only. To avoid repeating them 
 
 The same applies to the asset repositories' type and directory: `FLOW_REPOSITORY_TYPE`, `FLOW_REPOSITORY_BASE_DIR` and the matching `DOCUMENTSET_*` / `DOCUMENTLIBRARY_*` variables are no longer read. Set `assets_management.<asset>_repository.type` and `.config.base_dir` in the config file. A deployment that set only `FLOW_REPOSITORY_BASE_DIR` (for example the plain Docker Compose files) now stores flows in the `base_dir` of its config file, or in `~/Documents/pipeline/assets` when none is set, so existing flows appear to be missing until you set `base_dir` to the old directory. `PROJECT_REPOSITORY_BASE_DIR` is a separate setting and is still read.
 
+Local repositories take a data-level `base_dir` (for example `./data`) and add their own sub-directory: flows go to `<base_dir>/flows` and projects to `<base_dir>/projects`. The sub-directory is not added when `base_dir` already ends with it, so configs that point directly at `.../flows` or `.../projects` keep working. The shipped `docling-pipelines-config.yaml` no longer points the flow and project repositories at `sample_flows` and `sample_projects`; set `base_dir` to those directories to keep using them.
+
 Job stats tables are always created in the `docpipe_oss` schema.
 
 ### Job stats directory layout
