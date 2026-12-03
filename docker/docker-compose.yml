@@ -12,7 +12,6 @@ services:
       BFF_URL: http://bff:3001
       DOCPIPE_DATA_PATH: /data
       DOCPIPE_CONFIG_PATH: /opt/app-root/src/config/docling-pipelines-config.yaml
-      PROJECT_REPOSITORY_BASE_DIR: /data/projects
       HF_HOME: /data/models/huggingface
       OLLAMA_HOST: http://ollama:11434
       OPENSEARCH_HOST: opensearch

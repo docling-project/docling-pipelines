@@ -1,18 +1,15 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""ProjectRepositoryFactory — creates a ProjectRepository from config/env.
+"""ProjectRepositoryFactory — creates a ProjectRepository from the config file.
 
 Resolution order for base_dir (highest priority wins):
-1. ``PROJECT_REPOSITORY_BASE_DIR`` environment variable
-2. ``projects_management.project_repository.config.base_dir`` in docling-pipelines-config.yaml
-3. Built-in default inside LocalProjectRepository (~/Documents/pipeline/projects)
+1. ``projects_management.project_repository.config.base_dir`` in docling-pipelines-config.yaml
+2. Built-in default inside LocalProjectRepository (~/Documents/pipeline/projects)
 
 The config file path itself is resolved via ``DOCPIPE_CONFIG_PATH`` env var, falling back
 to ``_find_project_root() / "docling-pipelines-config.yaml"``.
 """
-
-import os
 
 from docpipe.core.projects.adapters.repositories.local.local_project_repository import (
     LocalProjectRepository,
@@ -23,9 +20,6 @@ from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
 
-# Environment variable that overrides the project repository base_dir.
-ENV_PROJECT_REPOSITORY_BASE_DIR = "PROJECT_REPOSITORY_BASE_DIR"
-
 # Sub-directory under the configured base_dir where project definitions are stored.
 PROJECTS_DIR_NAME = "projects"
 
@@ -34,8 +28,7 @@ class ProjectRepositoryFactory:
     """Factory for creating ProjectRepository instances.
 
     Reads storage configuration from the shared docling-pipelines-config.yaml
-    under the ``projects_management`` section, with environment variable override
-    support — consistent with how RepositoryFactory works for asset repositories.
+    under the ``projects_management`` section. No environment variable overrides it.
 
     YAML configuration (docling-pipelines-config.yaml):
 
@@ -47,32 +40,23 @@ class ProjectRepositoryFactory:
 
     Projects are stored in ``<base_dir>/projects``. The ``projects`` sub-directory is appended
     unless ``base_dir`` already ends with ``projects`` (or ``_projects``).
-
-    Environment variable override:
-        PROJECT_REPOSITORY_BASE_DIR=/path/to/data
     """
 
     @staticmethod
     def _resolve_base_dir() -> str | None:
-        """Resolve base_dir from env var then YAML config.
+        """Resolve base_dir from the YAML config.
 
         Returns:
             Path string if configured, None to use the adapter default.
         """
-        # 1. Environment variable wins
-        env_val = os.getenv(ENV_PROJECT_REPOSITORY_BASE_DIR)
-        if env_val:
-            logger.debug("ProjectRepositoryFactory: using base_dir from env var: %s", env_val)
-            return env_val
-
-        # 2. YAML config
+        # 1. YAML config
         cfg = DocpipeConfigLoader.get(key="projects_management", default={})
         base_dir = cfg.get("project_repository", {}).get("config", {}).get("base_dir")
         if base_dir:
             logger.debug("ProjectRepositoryFactory: using base_dir from config: %s", base_dir)
             return base_dir
 
-        # 3. Fall through — adapter uses its own default
+        # 2. Fall through — adapter uses its own default
         return None
 
     @classmethod
