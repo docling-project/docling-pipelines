@@ -1,5 +1,10 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for StandardLLMClassificationAdapter."""
 
+import logging
+import re
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -11,6 +16,8 @@ from docpipe.core.operators.quality.classification.adapters.outbound.standard_ll
 )
 from docpipe.core.operators.quality.classification.domain.models import ClassificationResponse
 from docpipe.core.ports.llm_inference_port import LLMInferencePort
+from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.exceptions.error_codes import ErrorCode
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -432,3 +439,59 @@ class TestClassifyDocumentNoContent:
         assert response.success is False
         assert response.error is not None
         assert "existing_text or binary_content" in response.error
+
+
+# ---------------------------------------------------------------------------
+# Tests — LLM port warnings and failures (real _LLMClassificationService)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def docpipe_log_propagation(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let caplog see "docpipe" records even after setup_logging() disabled propagation."""
+    monkeypatch.setattr(logging.getLogger("docpipe"), "propagate", True)
+
+
+class TestLLMPortWarningsAndFailures:
+    def test_validation_warnings_are_logged(
+        self, caplog: pytest.LogCaptureFixture, docpipe_log_propagation: None
+    ) -> None:
+        """Each warning returned by the LLM port's validate() is logged at WARNING level."""
+        mock_llm = _make_mock_llm_adapter()
+        mock_llm.validate.return_value = {"valid": True, "errors": [], "warnings": ["slow model", "no api key"]}
+
+        with caplog.at_level(logging.WARNING, logger="docpipe"):
+            StandardLLMClassificationAdapter(llm_adapter=mock_llm, config=_BASE_CONFIG)
+
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert any("slow model" in message for message in warnings)
+        assert any("no api key" in message for message in warnings)
+
+    def test_unexpected_llm_error_is_wrapped_as_external_service_error(self) -> None:
+        """A non-Docpipe error from the LLM call is raised as DocpipeException EXTERNAL_SERVICE_ERROR."""
+        mock_llm = _make_mock_llm_adapter()
+        cause = ConnectionError("gateway down")
+        mock_llm.chat.side_effect = cause
+        adapter = StandardLLMClassificationAdapter(llm_adapter=mock_llm, config=_BASE_CONFIG)
+
+        with pytest.raises(DocpipeException, match=re.escape("LLM API call failed: gateway down")) as exc_info:
+            adapter.classify_document(
+                doc_name="a.pdf", binary_content=None, existing_text="Total due", document_types=["invoice"]
+            )
+
+        assert exc_info.value.error_code == ErrorCode.EXTERNAL_SERVICE_ERROR
+        assert exc_info.value.__cause__ is cause
+
+    def test_docpipe_error_from_llm_is_not_rewrapped(self) -> None:
+        """A DocpipeException from the LLM call propagates unchanged."""
+        mock_llm = _make_mock_llm_adapter()
+        original = DocpipeException(error_code=ErrorCode.INVALID_CONFIGURATION, message="quota exceeded")
+        mock_llm.chat.side_effect = original
+        adapter = StandardLLMClassificationAdapter(llm_adapter=mock_llm, config=_BASE_CONFIG)
+
+        with pytest.raises(DocpipeException) as exc_info:
+            adapter.classify_document(
+                doc_name="a.pdf", binary_content=None, existing_text="Total due", document_types=["invoice"]
+            )
+
+        assert exc_info.value is original
