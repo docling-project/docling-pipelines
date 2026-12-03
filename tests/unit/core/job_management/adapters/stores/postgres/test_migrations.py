@@ -7,7 +7,9 @@ Tests for PostgreSQL Alembic migrations.
 These tests validate the migration setup, configuration, and execution.
 """
 
+import importlib.util
 from pathlib import Path
+from types import ModuleType
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -270,3 +272,207 @@ class TestMigrationExecution:
         calls = mock_cfg.set_main_option.call_args_list
         script_location_calls = [call for call in calls if call[0][0] == "script_location"]
         assert len(script_location_calls) == 1, "script_location should be set once"
+
+
+_VERSIONS_DIR = (
+    Path(__file__).parents[7]
+    / "src"
+    / "docpipe"
+    / "core"
+    / "job_management"
+    / "adapters"
+    / "stores"
+    / "postgres"
+    / "migrations"
+    / "versions"
+)
+
+
+def _load_migration(pattern: str) -> ModuleType:
+    """Load the single migration module matching ``pattern`` from the versions directory."""
+    matches = list(_VERSIONS_DIR.glob(pattern))
+    assert len(matches) == 1, f"Expected exactly one migration for {pattern}, found {matches}"
+    spec = importlib.util.spec_from_file_location(f"_migration_{matches[0].stem}", matches[0])
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _patch_alembic(monkeypatch: pytest.MonkeyPatch, *, module: ModuleType) -> tuple[MagicMock, MagicMock]:
+    """Replace ``op`` and ``inspect`` in ``module``; return the mocked ``op`` and inspector."""
+    op = MagicMock()
+    inspector = MagicMock()
+    monkeypatch.setattr(module, "op", op)
+    monkeypatch.setattr(module, "inspect", MagicMock(return_value=inspector))
+    return op, inspector
+
+
+class TestInitialSchemaMigration:
+    """Tests for 20260422_001_initial_schema."""
+
+    @pytest.fixture
+    def migration(self):
+        """Load the initial schema migration module."""
+        return _load_migration("*_001_initial_schema.py")
+
+    def test_revision_identifiers(self, *, migration):
+        """Revision chain starts here."""
+        assert migration.revision == "20260422_001"
+        assert migration.down_revision is None
+
+    def test_upgrade_creates_tables_and_indexes(self, *, migration, monkeypatch):
+        """Upgrade creates both tables and all four indexes when nothing exists."""
+        op, inspector = _patch_alembic(monkeypatch, module=migration)
+        inspector.get_table_names.return_value = []
+        inspector.get_indexes.return_value = []
+
+        migration.upgrade()
+
+        created_tables = [call.args[0] for call in op.create_table.call_args_list]
+        assert created_tables == ["job_run_stats", "node_stats"]
+        assert op.create_index.call_count == 4
+        op.get_bind.return_value.execute.assert_called_once()
+
+    def test_upgrade_is_idempotent_when_objects_exist(self, *, migration, monkeypatch):
+        """Upgrade creates nothing when tables and indexes already exist."""
+        op, inspector = _patch_alembic(monkeypatch, module=migration)
+        inspector.get_table_names.return_value = ["job_run_stats", "node_stats"]
+        inspector.get_indexes.side_effect = lambda table_name, schema: {
+            "job_run_stats": [{"name": "ix_docpipe_job_run_stats_job_id"}],
+            "node_stats": [
+                {"name": "ix_docpipe_node_stats_node_job_batch"},
+                {"name": "ix_docpipe_node_stats_node_job_no_batch"},
+                {"name": "ix_docpipe_node_stats_job_run_id"},
+                {"name": None},
+            ],
+        }[table_name]
+
+        migration.upgrade()
+
+        op.create_table.assert_not_called()
+        op.create_index.assert_not_called()
+
+    def test_downgrade_drops_indexes_tables_and_schema(self, *, migration, monkeypatch):
+        """Downgrade drops every index, both tables, and the schema."""
+        op, inspector = _patch_alembic(monkeypatch, module=migration)
+        inspector.get_table_names.return_value = ["job_run_stats", "node_stats"]
+        inspector.get_indexes.side_effect = lambda table_name, schema: {
+            "job_run_stats": [{"name": "ix_docpipe_job_run_stats_job_id"}],
+            "node_stats": [
+                {"name": "ix_docpipe_node_stats_node_job_batch"},
+                {"name": "ix_docpipe_node_stats_node_job_no_batch"},
+                {"name": "ix_docpipe_node_stats_job_run_id"},
+            ],
+        }[table_name]
+
+        migration.downgrade()
+
+        assert op.drop_index.call_count == 4
+        dropped_tables = [call.args[0] for call in op.drop_table.call_args_list]
+        assert dropped_tables == ["node_stats", "job_run_stats"]
+        bind = op.get_bind.return_value
+        bind.execute.assert_called_once()
+        bind.commit.assert_called_once()
+
+    def test_downgrade_without_tables_only_drops_schema(self, *, migration, monkeypatch):
+        """Downgrade skips table/index drops when they are absent."""
+        op, inspector = _patch_alembic(monkeypatch, module=migration)
+        inspector.get_table_names.return_value = []
+
+        migration.downgrade()
+
+        op.drop_index.assert_not_called()
+        op.drop_table.assert_not_called()
+        op.get_bind.return_value.execute.assert_called_once()
+
+    def test_downgrade_skips_missing_indexes(self, *, migration, monkeypatch):
+        """Downgrade drops tables even when their indexes are already gone."""
+        op, inspector = _patch_alembic(monkeypatch, module=migration)
+        inspector.get_table_names.return_value = ["job_run_stats", "node_stats"]
+        inspector.get_indexes.return_value = []
+
+        migration.downgrade()
+
+        op.drop_index.assert_not_called()
+        assert op.drop_table.call_count == 2
+
+
+class TestAddColumnMigrations:
+    """Tests for the single-column add/drop migrations."""
+
+    @pytest.fixture(
+        params=[
+            ("*_002_add_progress_timestamp.py", "20260928_002", "20260422_001", "job_run_stats", "progress_timestamp"),
+            (
+                "*_003_add_flow_name_to_job_run_stats.py",
+                "20261001_003",
+                "20260928_002",
+                "job_run_stats",
+                "flow_name",
+            ),
+            (
+                "*_004_add_deferred_execution_docs.py",
+                "20261109_004",
+                "20261001_003",
+                "node_stats",
+                "deferred_execution_docs",
+            ),
+        ],
+        ids=["progress_timestamp", "flow_name", "deferred_execution_docs"],
+    )
+    def spec(self, request):
+        """Provide the loaded migration with its expected metadata."""
+        pattern, revision, down_revision, table, column = request.param
+        return _load_migration(pattern), revision, down_revision, table, column
+
+    def test_revision_identifiers(self, *, spec):
+        """Revision chain links to the previous migration."""
+        migration, revision, down_revision, _, _ = spec
+        assert migration.revision == revision
+        assert migration.down_revision == down_revision
+        assert migration.schema_name == "docpipe_oss"
+
+    def test_upgrade_adds_missing_column(self, *, spec, monkeypatch):
+        """Upgrade adds the column when it is absent."""
+        migration, _, _, table, column = spec
+        op, inspector = _patch_alembic(monkeypatch, module=migration)
+        inspector.get_columns.return_value = [{"name": "other"}]
+
+        migration.upgrade()
+
+        op.add_column.assert_called_once()
+        assert op.add_column.call_args.args[0] == table
+        assert op.add_column.call_args.args[1].name == column
+        assert op.add_column.call_args.kwargs["schema"] == "docpipe_oss"
+
+    def test_upgrade_skips_existing_column(self, *, spec, monkeypatch):
+        """Upgrade is a no-op when the column already exists."""
+        migration, _, _, _, column = spec
+        op, inspector = _patch_alembic(monkeypatch, module=migration)
+        inspector.get_columns.return_value = [{"name": column}]
+
+        migration.upgrade()
+
+        op.add_column.assert_not_called()
+
+    def test_downgrade_drops_existing_column(self, *, spec, monkeypatch):
+        """Downgrade drops the column when it exists."""
+        migration, _, _, table, column = spec
+        op, inspector = _patch_alembic(monkeypatch, module=migration)
+        inspector.get_columns.return_value = [{"name": column}]
+
+        migration.downgrade()
+
+        op.drop_column.assert_called_once_with(table, column, schema="docpipe_oss")
+
+    def test_downgrade_skips_missing_column(self, *, spec, monkeypatch):
+        """Downgrade is a no-op when the column is absent."""
+        migration, _, _, _, _ = spec
+        op, inspector = _patch_alembic(monkeypatch, module=migration)
+        inspector.get_columns.return_value = []
+
+        migration.downgrade()
+
+        op.drop_column.assert_not_called()
