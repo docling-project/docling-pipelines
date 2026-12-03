@@ -113,7 +113,7 @@ On a user-initiated index type change with non-empty `index_parameters`, the sav
 
 ### D9. Dependency-free constants modules
 
-`MilvusVectorModes`, `MilvusMetricTypes` and `MilvusIndexTypes` live in `milvus/constants.py`, and the OpenSearch engine and algorithm types and `ENGINE_ALGORITHM_SUPPORT` live in `opensearch/constants.py`. Neither imports `pymilvus` or `opensearchpy`. The config models and the `applicability()` methods import them at module level, so config no longer depends on the index manager. The index managers import the same names, so existing imports and patches keep working, and the D6 parity tests still guard against drift.
+`MilvusVectorModes`, `MilvusMetricTypes` and `MilvusIndexTypes` live in `milvus/constants.py`, and the OpenSearch engine and algorithm types and `ENGINE_ALGORITHM_SUPPORT` live in `opensearch/constants.py`. Neither imports `pymilvus` or `opensearchpy`. The config models and the `applicability()` methods import them at module level, so config no longer depends on the index manager. The Milvus index manager imports the same names, so existing imports and patches keep working. The OpenSearch index manager keeps its own copy of these definitions (its module is left untouched to avoid pulling its pre-existing lint debt into this change), and a parity test pins the two copies together, alongside the D6 parity tests.
 
 ## Risks / Trade-offs
 
