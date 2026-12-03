@@ -154,6 +154,14 @@ class DocpipeConstants:
         OWNER_DOCPIPE: 200,
     }
 
+    # Install command for an optional local provider's extra. Each extra is named after the provider value
+    # flows use (for example "presidio", "huggingface"), and the code cannot tell which distribution is
+    # installed, so the command names both. Fill in with .format(extra=<provider name>).
+    PROVIDER_EXTRA_INSTALL_COMMAND = (
+        'pip install "docling-pipelines[{extra}]" (full distribution) or '
+        'pip install "docling-pipelines-slim[{extra}]" (slim distribution)'
+    )
+
     # Feature Flag States
     FEATURE_ENABLED = "enabled"
     FEATURE_DISABLED = "disabled"
@@ -166,6 +174,12 @@ class DocpipeConstants:
     BATCH_COUNT = "batch_count"
     CONTINUE_ON_BATCH_FAILURE = "continue_on_batch_failure"
     CONTINUE_ON_BATCH_FAILURE_DEFAULT = False
+    # Node-level failure resumption: a document is attempted 1 + MAX_RETRY_ATTEMPTS times
+    ENABLE_FAILED_DOC_RESUMPTION = "enable_failed_doc_resumption"
+    MAX_RETRY_ATTEMPTS = "max_retry_attempts"
+    DEFAULT_MAX_RETRY_ATTEMPTS = 3
+    DEFERRED_EXECUTION_DOCS = "deferred_execution_docs"
+    RESUMPTION_PLAN = "resumption_plan"
     INGEST_NODE_ID = "ingest_node_id"
     # Batch-level concurrency control
     MAX_CONCURRENT_BATCHES = "max_concurrent_batches"
@@ -382,9 +396,7 @@ class EnvironmentVariables:
     DOCPIPE_TRUSTED_PROXY_COUNT = "DOCPIPE_TRUSTED_PROXY_COUNT"
     DOCPIPE_INGEST_ALLOWED_PATHS = "DOCPIPE_INGEST_ALLOWED_PATHS"
     DOCPIPE_AUTH_BOOTSTRAP_USERNAME = "DOCPIPE_AUTH_BOOTSTRAP_USERNAME"
-    DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH = (
-        "DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH"  # pragma: allowlist secret  # nosec B105
-    )
+    DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH = "DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH"  # pragma: allowlist secret  # nosec B105
 
 
 _AUTH_TRUE_VALUES: Final[frozenset[str]] = frozenset({"1", "true", "yes", "on"})
@@ -505,6 +517,15 @@ class ServiceConstants:
     HUGGINGFACE_HAP_TOXIC_LABELS_HINT = (
         "Check the model's config.json id2label on Hugging Face for available label names."
     )
+    # Install command for the local Hugging Face provider (HAP detection and local embeddings). It follows
+    # "Install with:" in require_package's message. "huggingface" is ProviderConstants.HUGGINGFACE, written
+    # out because ProviderConstants is defined below this class. The torch version is left out on purpose,
+    # so the hint does not go stale when the pin is upgraded.
+    HUGGINGFACE_INSTALL_HINT = (
+        DocpipeConstants.PROVIDER_EXTRA_INSTALL_COMMAND.format(extra="huggingface")
+        + ". If you do not need a GPU, install the CPU-only torch build first from "
+        "https://download.pytorch.org/whl/cpu"
+    )
 
     # Local Hugging Face sequence-classification option values
     HUGGINGFACE_ACTIVATION_SOFTMAX = "softmax"
@@ -604,6 +625,8 @@ class Metrics:
         FAILED_DOCS = "failed_docs"
         SKIPPED_DOCS_COUNT = "skipped_docs_count"
         SKIPPED_DOCS = "skipped_docs"
+        DEFERRED_EXECUTION_DOCS = "deferred_execution_docs"
+        DEFERRED_EXECUTION_DOCS_COUNT = "deferred_execution_docs_count"
         DOCUMENT_URL = "document_url"
         TOTAL_PAGES_CONVERTED = "total_pages_converted"
         NODE_STATUS = "node_status"
@@ -644,6 +667,7 @@ class Metrics:
         ALL_DOC_IDS = "all_doc_ids"
         BRANCHES = "branches"
         NON_RECOVERABLE_DOCS_TABLE = "non_recoverable_docs_table"
+        DEFERRED_ENTRIES = "deferred_entries"
 
     # Metrics that require atomic aggregation to prevent race conditions
     AGGREGATION_METRICS = frozenset({External.TOTAL_PAGES_CONVERTED, External.DELETED_DOC_COUNT})
