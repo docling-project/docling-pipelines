@@ -91,7 +91,7 @@ class TestContentStorageFactoryRegister:
             pass
 
         with pytest.raises(TypeError, match="must define STORAGE_BACKEND"):
-            ContentStorageFactory.register(BadBackend)
+            ContentStorageFactory.register(BadBackend)  # type: ignore[arg-type]
 
     def test_register_returns_class_unchanged(self):
         """register() returns the same class it was given (supports decorator chaining)."""
@@ -133,7 +133,7 @@ class TestRegisterContentStorageDecorator:
     def test_decorator_registers_backend(self):
         """@register_content_storage adds the class to the registry."""
 
-        @register_content_storage
+        @register_content_storage  # type: ignore[arg-type]
         class DecoratedStorage:
             STORAGE_BACKEND = "decorated"
 
@@ -319,6 +319,27 @@ class TestGetDefaultFactory:
         assert _factory_mod._default_factory is None
         second = get_default_factory()
         assert first is not second
+
+    def test_factory_built_while_waiting_for_the_lock_is_reused(self, *, monkeypatch):
+        """If another thread builds the factory while this one waits for the lock, that factory is returned."""
+        built_by_other_thread = ContentStorageFactory(storage_type="filesystem")
+
+        class _LockWonByOtherThread:
+            """Lock stand-in: the other thread finishes creating the factory before this one gets the lock."""
+
+            def __enter__(self):
+                _factory_mod._default_factory = built_by_other_thread
+
+            def __exit__(self, *exc_info):
+                return False
+
+        create = MagicMock(side_effect=AssertionError("a second factory was built"))
+        monkeypatch.setattr(_factory_mod, "_default_factory", None)
+        monkeypatch.setattr(_factory_mod, "_default_factory_lock", _LockWonByOtherThread())
+        monkeypatch.setattr(ContentStorageFactory, "create_default_factory", create)
+
+        assert get_default_factory() is built_by_other_thread
+        create.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

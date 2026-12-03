@@ -17,6 +17,7 @@ Tests cover:
 
 import csv
 import io
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -1872,7 +1873,7 @@ class TestExtractReasonFromNodeMetadataNonDict:
         # Mix a non-dict entry with a valid one that has no matching doc
         generator = JobReportGenerator(
             job_stats=job_stats,
-            node_metadata_list=["not-a-dict", 42],
+            node_metadata_list=["not-a-dict", 42],  # type: ignore[list-item]
         )
 
         result = generator._extract_reason_from_node_metadata("doc-1", "failed_docs")
@@ -1890,6 +1891,101 @@ class TestExtractReasonFromNodeMetadataNonDict:
         result = generator._extract_reason_from_node_metadata("doc-1", "failed_docs")
 
         assert result is None
+
+
+class TestGenerateReportDataEdgeCases:
+    """generate_report_data with skip, timing and node metadata shapes the other tests do not use."""
+
+    @staticmethod
+    def _rows(generator: JobReportGenerator, parquet_returns: dict) -> dict[str, dict[str, str]]:
+        """Generate the report with mocked parquet reads and key the rows by GUID."""
+        with patch.object(generator, "_read_parquet_file", side_effect=lambda n, **_: parquet_returns.get(n, {})):
+            return {row["GUID"]: row for row in generator.generate_report_data()}
+
+    def test_ingest_skipped_doc_already_in_ingest_output_keeps_its_entry(self):
+        """A doc the ingest node skipped that is also in its parquet gets one row with the parquet name and time."""
+        ingest_stats = NodeStats(id=INGEST_NODE_ID, name="ingest_local", total_docs=["d1"], skipped_docs=["d1"])
+        job_stats = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            status=ExecutionStatus.COMPLETED,
+            node_stats={INGEST_NODE_ID: ingest_stats},
+        )
+        dag_nodes = [{"id": INGEST_NODE_ID, "name": "ingest_local", "input_edges": [], "output_edges": []}]
+        generator = JobReportGenerator(job_stats=job_stats, dag_nodes=dag_nodes)
+
+        rows = self._rows(
+            generator, {INGEST_NODE_ID: {"d1": {"id": "d1", "name": "a.pdf", "modified_time": 1704067200}}}
+        )
+
+        assert list(rows) == ["d1"]
+        assert rows["d1"]["File name"] == "a.pdf"
+        assert rows["d1"]["Status"] == "Skipped"
+        assert rows["d1"]["Time stamp"] != ""
+
+    def test_processing_time_of_docs_outside_the_report_is_not_added(self):
+        """Node-level timing for a doc that is not in the report adds no row; report docs keep their time."""
+        ingest_stats = NodeStats(id=INGEST_NODE_ID, name="ingest_local", start_time=1000)
+        extract_stats = NodeStats(id=EXTRACT_NODE_ID, name="extract", total_docs=["d1", "ghost"], end_time=1050)
+        dest_stats = NodeStats(id=DEST_NODE_ID, name="vectordb", docs_completed=["d1"], end_time=1060)
+        job_stats = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            status=ExecutionStatus.COMPLETED,
+            node_stats={INGEST_NODE_ID: ingest_stats, EXTRACT_NODE_ID: extract_stats, DEST_NODE_ID: dest_stats},
+        )
+        dag_nodes = [
+            {"id": INGEST_NODE_ID, "name": "ingest_local", "input_edges": [], "output_edges": [EXTRACT_NODE_ID]},
+            {
+                "id": EXTRACT_NODE_ID,
+                "name": "extract",
+                "input_edges": [INGEST_NODE_ID],
+                "output_edges": [DEST_NODE_ID],
+            },
+            {"id": DEST_NODE_ID, "name": "vectordb", "input_edges": [EXTRACT_NODE_ID], "output_edges": []},
+        ]
+        generator = JobReportGenerator(job_stats=job_stats, dag_nodes=dag_nodes)
+
+        rows = self._rows(
+            generator, {INGEST_NODE_ID: {"d1": {"id": "d1", "name": "a.pdf", "modified_time": 1704067200}}}
+        )
+
+        assert list(rows) == ["d1"]
+        assert rows["d1"]["Processing time (in seconds)"] == "60"
+
+    def test_flat_node_metadata_and_entries_without_id_are_ignored(self):
+        """Node metadata without a nested node_metadata dict and doc entries without an id add no rows or reasons."""
+        ingest_stats = NodeStats(id=INGEST_NODE_ID, name="ingest_local", failed_docs=["d2"])
+        job_stats = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            status=ExecutionStatus.COMPLETED_WITH_ERRORS,
+            node_stats={INGEST_NODE_ID: ingest_stats},
+        )
+        dag_nodes = [{"id": INGEST_NODE_ID, "name": "ingest_local", "input_edges": [], "output_edges": []}]
+        node_metadata_list: list[dict[str, Any]] = [
+            # Legacy flat metadata: the counters sit at the top level, there is no nested node_metadata.
+            {"id": "legacy-node", "operator": "noop", "processed_docs": 1},
+            {
+                "id": INGEST_NODE_ID,
+                "operator": "ingest_source",
+                "node_metadata": {
+                    "failed_docs": [
+                        "d2",
+                        {"name": "no-id.pdf", "reason": "lost"},
+                        {"id": "d2", "name": "bad.pdf", "reason": "Corrupt PDF"},
+                    ],
+                },
+            },
+        ]
+        generator = JobReportGenerator(job_stats=job_stats, dag_nodes=dag_nodes, node_metadata_list=node_metadata_list)
+
+        rows = self._rows(generator, {})
+
+        assert list(rows) == ["d2"]
+        assert rows["d2"]["File name"] == "bad.pdf"
+        assert rows["d2"]["Status"] == "Failed"
+        assert rows["d2"]["Status reason"] == "Corrupt PDF"
 
 
 if __name__ == "__main__":
