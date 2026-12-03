@@ -48,6 +48,8 @@ _MICROSOFT_LOGIN_URL: str = "https://login.microsoftonline.com"
 _MICROSOFT_GRAPH_API_BASE: str = "https://graph.microsoft.com/v1.0"
 _MICROSOFT_GRAPH_SCOPE: str = "https://graph.microsoft.com/.default"
 _MICROSOFT_OAUTH_TOKEN_PATH: str = "/oauth2/v2.0/token"
+# RFC 6750 section 2.1: check Bearer header syntax without interpreting the opaque token.
+_BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
 # SharePoint Permission Role Constants (module-level - SharePoint-specific)
 _SHAREPOINT_ROLE_READ: str = "read"
@@ -594,8 +596,8 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
             Access token string
 
         Raises:
-            ImportError: If msal package is not installed
-            ValueError: If token acquisition fails
+            ConfigurationError: If the msal package is not installed
+            ExternalServiceError: If token acquisition fails
         """
         # Check cache first
         cache_key = f"{config.tenant_id}:{config.client_id}"
@@ -618,34 +620,20 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
                 app.acquire_token_for_client,
                 scopes=[_MICROSOFT_GRAPH_SCOPE],
             )
+        except Exception:
+            message = "Microsoft Graph authentication failed during token acquisition"
+        else:
+            if isinstance(result, dict):
+                access_token = result.get("access_token")
+                if isinstance(access_token, str) and _BEARER_TOKEN.fullmatch(access_token):
+                    self._token_cache[cache_key] = access_token
+                    return access_token
+                message = "Failed to acquire a usable Microsoft Graph access token"
+            else:
+                message = "Microsoft Graph token acquisition returned an invalid response"
 
-            if not isinstance(result, dict):
-                raise ExternalServiceError(
-                    f"Unexpected Microsoft Graph API response type: {type(result).__name__}",
-                    error_code=ErrorCode.ACL_AUTHENTICATION_FAILED,
-                )
-
-            access_token = result.get("access_token")
-            if not access_token:
-                error = result.get("error", "unknown")
-                error_desc = result.get("error_description", "no description")
-                raise ExternalServiceError(
-                    f"Failed to acquire Microsoft Graph token: {error} - {error_desc}",
-                    error_code=ErrorCode.ACL_AUTHENTICATION_FAILED,
-                )
-        except (ConfigurationError, ExternalServiceError):
-            # Re-raise Docpipe exceptions as-is
-            raise
-        except Exception as e:
-            # Wrap authentication errors
-            raise ExternalServiceError(
-                f"Microsoft Graph authentication failed: {e!s}", error_code=ErrorCode.ACL_AUTHENTICATION_FAILED
-            ) from e
-
-        # Cache the token
-        self._token_cache[cache_key] = access_token
-
-        return access_token
+        # Do not attach the original SDK exception to the error seen by callers.
+        raise ExternalServiceError(message, error_code=ErrorCode.ACL_AUTHENTICATION_FAILED)
 
     async def _fetch_permissions(self, *, config: SharePointACLConfig, item_id: str) -> list[RawPermission]:
         """Fetch raw permissions for a SharePoint item.
