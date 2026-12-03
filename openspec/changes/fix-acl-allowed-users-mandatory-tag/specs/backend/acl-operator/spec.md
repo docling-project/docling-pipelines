@@ -3,13 +3,9 @@
 ### Requirement: allowed_users is a mandatory feature
 The ACL operator's metadata SHALL publish the `allowed_users` feature with the `mandatory` tag. The flow designer's Output tab SHALL lock the feature, and feature enrichment, validation, and execution SHALL reject attempts to drop it from downstream propagation via `output_features_to_drop`.
 
-#### Scenario: Metadata exposes the mandatory tag
+#### Scenario: Metadata adds the tag without changing other attributes
 - **WHEN** `ACLOperator.get_metadata()` is read without instantiating the operator
-- **THEN** the `allowed_users` feature's `tags` list contains `mandatory`
-
-#### Scenario: Existing feature attributes are preserved
-- **WHEN** `ACLOperator.get_metadata()` is read
-- **THEN** the `allowed_users` feature keeps type `string`, `available_for_opensearch` true, and `available_for_filter` false
+- **THEN** `allowed_users` has the `mandatory` tag and retains type `string`, `available_for_opensearch` true, and `available_for_filter` false
 
 #### Scenario: Output features tab locks the column
 - **WHEN** the properties panel lists the output features of an `acl_operator` node
