@@ -1,5 +1,5 @@
 {
-  "flow_name": "docker_full_flow",
+  "flow_name": "docker-e2e-documents",
   "description": "Local PDFs to Docling extraction, simple chunks, Ollama embeddings, and OpenSearch.",
   "global_config": {
     "doc_column": "content",

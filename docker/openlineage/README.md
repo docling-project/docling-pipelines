@@ -70,7 +70,7 @@ curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/
 ## 4. View Lineage in Marquez UI
 
 1. Open `http://localhost:3000` and go to **Jobs**.
-2. Open `docker_full_flow` in the `docpipe` namespace.
+2. Open `docker-e2e-documents` in the `docpipe` namespace.
 
 ---
 
