@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 import sys
 import unittest
 from unittest.mock import MagicMock, Mock, patch
@@ -1375,6 +1378,52 @@ class TestDoclingChunking(unittest.TestCase):
         operator.validate(errors, warnings, ["content"])
 
         self.assertGreater(len(errors), 0, "Chunk overlap >= chunk_size should produce errors")
+
+    def test_hybrid_chunk_size_below_simple_minimum_is_accepted(self):
+        """Hybrid chunk_size 100-499 tokens is valid; the 500-5000 character range is simple-only"""
+        for chunk_size in (100, 300, CHUNK_MIN_SIZE - 1):
+            config = {
+                "chunk_type": ChunkType.HYBRID.value,
+                "chunk_size": chunk_size,
+                "chunk_overlap": 0,
+                "doc_column": "content",
+            }
+            operator = ChunkerOperator(config)
+            errors: list[str] = []
+            warnings: list[str] = []
+            operator.validate(errors, warnings, ["content"])
+
+            self.assertEqual(errors, [], f"Hybrid chunk_size {chunk_size} should be valid")
+
+    def test_hybrid_chunk_size_above_docling_maximum_is_rejected(self):
+        """Hybrid chunk_size above 2048 tokens is still rejected"""
+        config = {
+            "chunk_type": ChunkType.HYBRID.value,
+            "chunk_size": 2049,
+            "chunk_overlap": 0,
+            "doc_column": "content",
+        }
+        operator = ChunkerOperator(config)
+        errors: list[str] = []
+        warnings: list[str] = []
+        operator.validate(errors, warnings, ["content"])
+
+        self.assertTrue(any("hybrid chunking must be between 100 and 2048" in str(e) for e in errors))
+
+    def test_semantic_chunk_size_outside_simple_range_is_not_range_checked(self):
+        """Semantic chunking ignores chunk_size, so the simple character range does not apply"""
+        config = {
+            "chunk_type": ChunkType.SEMANTIC.value,
+            "chunk_size": 300,
+            "chunk_overlap": 0,
+            "doc_column": "content",
+        }
+        operator = ChunkerOperator(config)
+        errors: list[str] = []
+        warnings: list[str] = []
+        operator.validate(errors, warnings, ["content"])
+
+        self.assertFalse(any("chunk_size must be between" in str(e) for e in errors))
 
     def test_docling_validation_empty_tokenizer(self):
         """Test validation rejects empty tokenizer and negative chunk_overlap for docling"""
