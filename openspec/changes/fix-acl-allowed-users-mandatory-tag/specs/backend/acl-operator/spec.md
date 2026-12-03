@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: allowed_users is a mandatory feature
-The ACL operator's metadata SHALL publish the `allowed_users` feature with the `mandatory` tag, so the flow designer's Output tab and strict `output_features_to_drop` validation treat it as a feature that cannot be dropped from downstream propagation.
+The ACL operator's metadata SHALL publish the `allowed_users` feature with the `mandatory` tag. The flow designer's Output tab SHALL lock the feature, and feature enrichment, validation, and execution SHALL reject attempts to drop it from downstream propagation via `output_features_to_drop`.
 
 #### Scenario: Metadata exposes the mandatory tag
 - **WHEN** `ACLOperator.get_metadata()` is read without instantiating the operator
@@ -15,6 +15,10 @@ The ACL operator's metadata SHALL publish the `allowed_users` feature with the `
 - **WHEN** the properties panel lists the output features of an `acl_operator` node
 - **THEN** the `allowed_users` checkbox is checked and disabled, as for other mandatory features
 
-#### Scenario: Strict validation rejects an output drop
+#### Scenario: Validation and execution reject an output drop
 - **WHEN** an `acl_operator` node is configured with `output_features_to_drop` containing `allowed_users` and the flow is validated or executed
-- **THEN** validation fails with a mandatory-feature drop error naming `allowed_users`
+- **THEN** it fails with a `MANDATORY_FEATURES_DROPPED` error naming `allowed_users`
+
+#### Scenario: Feature enrichment rejects an output drop
+- **WHEN** a flow with `allowed_users` in `output_features_to_drop` on an `acl_operator` node is submitted for feature enrichment
+- **THEN** the response is HTTP 400 with a `MANDATORY_FEATURES_DROPPED` error naming `allowed_users`

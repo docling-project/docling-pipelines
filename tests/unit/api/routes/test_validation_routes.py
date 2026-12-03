@@ -759,11 +759,6 @@ class TestValidateFlowRejectedConfigBoundary:
         assert "input_value" not in response.text
 
 
-# ---------------------------------------------------------------------------
-# Regression: enrichment tolerates a stale mandatory drop, validation does not
-# ---------------------------------------------------------------------------
-
-
 def _acl_flow(*, drop: list[str]) -> dict[str, Any]:
     """Elyra flow: SharePoint ingest -> ACL (``output_features_to_drop=drop``) -> noop."""
     return {
@@ -838,57 +833,47 @@ def _acl_flow(*, drop: list[str]) -> dict[str, Any]:
     }
 
 
-class TestStaleMandatoryDropEnrichmentVersusValidation:
-    """The same saved flow is enriched (200) but still rejected by strict validation."""
+class TestACLOutputDrops:
+    """Use the real services to verify optional and mandatory ACL output drops."""
 
-    @pytest.fixture
-    def real_services_client(self, app):
-        app.dependency_overrides[get_flow_enrichment_service] = FlowEnrichmentService
-        app.dependency_overrides[get_validation_service] = ValidationService
-        return TestClient(app, raise_server_exceptions=False)
+    @pytest.mark.parametrize(("drop", "metadata_expected"), [([], True), (["metadata"], False)])
+    def test_enrichment_propagates_acl_and_applies_optional_drop(self, client, drop, metadata_expected):
+        response = client.post("/validation/enrich_flow_features", json=_acl_flow(drop=drop))
 
-    @staticmethod
-    def _downstream_inputs(*, response) -> list[str]:
-        return response.json()["pipelines"][0]["nodes"][2]["parameters"]["input_features"]
-
-    def test_enrichment_without_drops_exposes_metadata_downstream(self, real_services_client):
-        """Baseline: ``metadata`` reaches the downstream node unless it is dropped."""
-        response = real_services_client.post("/validation/enrich_flow_features", json=_acl_flow(drop=[]))
-
-        assert response.status_code == 200
-        assert "metadata" in self._downstream_inputs(response=response)
-
-    def test_enrichment_keeps_mandatory_feature_downstream_and_applies_real_drop(self, real_services_client):
-        flow = _acl_flow(drop=["metadata", "allowed_users"])
-
-        response = real_services_client.post("/validation/enrich_flow_features", json=flow)
-
-        assert response.status_code == 200
-        nodes = response.json()["pipelines"][0]["nodes"]
-        assert nodes[1]["parameters"]["output_features_to_drop"] == ["metadata", "allowed_users"]
-        downstream_inputs = self._downstream_inputs(response=response)
+        assert response.status_code == 200, response.text
+        downstream_inputs = response.json()["pipelines"][0]["nodes"][2]["parameters"]["input_features"]
         assert "allowed_users" in downstream_inputs
-        assert "metadata" not in downstream_inputs
+        assert ("metadata" in downstream_inputs) is metadata_expected
 
-    def test_fixture_is_valid_without_the_stale_drop(self, real_services_client):
-        """Only the mandatory drop makes the flow invalid; the optional drop alone passes."""
-        response = real_services_client.post(
+    def test_enrichment_rejects_mandatory_acl_drop(self, client):
+        response = client.post(
+            "/validation/enrich_flow_features",
+            json=_acl_flow(drop=["metadata", "allowed_users"]),
+        )
+
+        assert response.status_code == 400, response.text
+        (error,) = response.json()["errors"]
+        assert error["message"].startswith("MANDATORY_FEATURES_DROPPED:")
+        assert "allowed_users" in error["message"]
+
+    def test_validation_accepts_optional_drop(self, client):
+        response = client.post(
             "/validation/validate_flow",
             params={"is_elyra": True},
             json={"name": "optional-drop", "definition": _acl_flow(drop=["metadata"])},
         )
 
-        body = response.json()
         assert response.status_code == 200, response.text
-        assert body["errors"] == []
+        assert response.json()["errors"] == []
 
-    def test_strict_validation_still_rejects_the_same_flow(self, real_services_client):
-        response = real_services_client.post(
+    def test_validation_rejects_mandatory_acl_drop(self, client):
+        response = client.post(
             "/validation/validate_flow",
             params={"is_elyra": True},
-            json={"name": "stale-drop", "definition": _acl_flow(drop=["metadata", "allowed_users"])},
+            json={"name": "mandatory-drop", "definition": _acl_flow(drop=["metadata", "allowed_users"])},
         )
 
+        assert response.status_code == 200, response.text
         body = response.json()
         assert body["status"] == "FAILED"
         assert [e["message_code"] for e in body["errors"]] == ["MANDATORY_FEATURES_DROPPED"]

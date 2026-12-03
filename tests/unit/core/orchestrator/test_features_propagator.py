@@ -416,57 +416,6 @@ class TestOutputFeaturesToDrop:
         assert {"id", "content", "metadata"} <= result.feature_metadata.keys()
 
 
-class TestTolerateMandatoryOutputDrops:
-    """tolerate_mandatory_output_drops ignores mandatory drops instead of raising."""
-
-    @pytest.fixture
-    def propagator(self):
-        with patch.object(FeaturePropagator, "__init__", lambda x: None):
-            prop = FeaturePropagator()
-            prop.operator_metadata = Mock()
-            prop.operator_metadata.get_features = Mock(return_value={})
-            return prop
-
-    _FEATURES: ClassVar[dict] = {
-        "id": _make_feature_def(tags=["mandatory"]),
-        "content": _make_feature_def(),
-        "metadata": _make_feature_def(),
-    }
-
-    def _propagate(self, propagator, *, drop: list[str], tolerate: bool):
-        return propagator.propagate_features(
-            node_id="lang-node",
-            operator_short_name="lang_detect",
-            operator_config={"output_features_to_drop": drop},
-            input_features=self._FEATURES,
-            global_config={},
-            parent_results=[],
-            tolerate_mandatory_output_drops=tolerate,
-        )
-
-    def test_strict_is_the_default_and_raises(self, propagator):
-        with pytest.raises(FlowValidationException):
-            self._propagate(propagator, drop=["id"], tolerate=False)
-
-    def test_tolerant_keeps_mandatory_feature(self, propagator):
-        result = self._propagate(propagator, drop=["id"], tolerate=True)
-
-        assert "id" in result.feature_metadata
-        assert result.get_output_features_to_drop(node_id="lang-node").get_features_to_drop() == set()
-
-    def test_tolerant_still_applies_valid_drops_in_a_mixed_list(self, propagator):
-        result = self._propagate(propagator, drop=["metadata", "id"], tolerate=True)
-
-        assert "id" in result.feature_metadata
-        assert "metadata" not in result.feature_metadata
-        assert result.get_output_features_to_drop(node_id="lang-node").get_features_to_drop() == {"metadata"}
-
-    def test_tolerant_without_mandatory_names_drops_normally(self, propagator):
-        result = self._propagate(propagator, drop=["metadata"], tolerate=True)
-
-        assert "metadata" not in result.feature_metadata
-
-
 class TestMergeOperatorSpecialCase:
     """Tests for Merge operator special case handling."""
 
