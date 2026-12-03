@@ -45,7 +45,7 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   PII_AND_HAP_ATTRIBUTE as ATTR,
@@ -57,14 +57,13 @@ import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
 interface PiiAndHapPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
   // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller?.getAppData()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.PII_AND_HAP]?.attributes ?? {};
 
   // ── Provider-specific field schema from provider_config metadata ──
@@ -75,10 +74,14 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
 
   // expected_redactions — may arrive as an array (from applyNodeDefaults) or
   // as a comma-separated string (from a previous updatePropertyValue call).
-  const expectedRedactionsRaw = controller?.getPropertyValue?.({ name: ATTR.EXPECTED_REDACTIONS }) as
+  const expectedRedactionsRaw = controller?.getPropertyValue({ name: ATTR.EXPECTED_REDACTIONS }) as
     | string[]
     | string
     | undefined;
+  // Stable dep key: serialize the raw value so the useMemo only re-runs when content changes.
+  const expectedRedactionsKey = Array.isArray(expectedRedactionsRaw)
+    ? expectedRedactionsRaw.join(',')
+    : (expectedRedactionsRaw ?? '');
 
   const selectedExpectedRedactions: string[] = useMemo(() => {
     if (Array.isArray(expectedRedactionsRaw)) { return expectedRedactionsRaw; }
@@ -88,16 +91,18 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
     const metaDefault = nodeAttributes[ATTR.EXPECTED_REDACTIONS]?.default;
     if (Array.isArray(metaDefault)) { return metaDefault as string[]; }
     return ['PII', 'HAP'];
-  }, [
-    Array.isArray(expectedRedactionsRaw) ? expectedRedactionsRaw.join(',') : (expectedRedactionsRaw ?? ''),
-    nodeAttributes,
-  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- expectedRedactionsRaw captured via expectedRedactionsKey
+  }, [expectedRedactionsKey, nodeAttributes]);
 
   // pii_list — may arrive as an array (from applyNodeDefaults) or as a string.
-  const piiListRaw = controller?.getPropertyValue?.({ name: ATTR.PII_LIST }) as
+  const piiListRaw = controller?.getPropertyValue({ name: ATTR.PII_LIST }) as
     | string[]
     | string
     | undefined;
+  // Stable dep key: serialize the raw value so the useMemo only re-runs when content changes.
+  const piiListKey = Array.isArray(piiListRaw)
+    ? piiListRaw.join(',')
+    : (piiListRaw ?? '');
 
   const selectedPiiList: string[] = useMemo(() => {
     if (Array.isArray(piiListRaw)) { return piiListRaw; }
@@ -107,51 +112,49 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
     const metaDefault = nodeAttributes[ATTR.PII_LIST]?.default;
     if (Array.isArray(metaDefault)) { return metaDefault as string[]; }
     return [...PII_LIST_OPTIONS];
-  }, [
-    Array.isArray(piiListRaw) ? piiListRaw.join(',') : (piiListRaw ?? ''),
-    nodeAttributes,
-  ]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- piiListRaw captured via piiListKey
+  }, [piiListKey, nodeAttributes]);
 
   const displayPii: boolean =
-    (controller?.getPropertyValue?.({ name: ATTR.DISPLAY_PII }) as boolean | undefined)
+    (controller?.getPropertyValue({ name: ATTR.DISPLAY_PII }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.DISPLAY_PII]?.default as boolean | undefined)
     ?? false;
 
   const redaction: boolean =
-    (controller?.getPropertyValue?.({ name: ATTR.REDACTION }) as boolean | undefined)
+    (controller?.getPropertyValue({ name: ATTR.REDACTION }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.REDACTION]?.default as boolean | undefined)
     ?? false;
 
   const redactionCharacter: string =
-    (controller?.getPropertyValue?.({ name: ATTR.REDACTION_CHARACTER }) as string | undefined)
+    (controller?.getPropertyValue({ name: ATTR.REDACTION_CHARACTER }) as string | undefined)
     ?? (nodeAttributes[ATTR.REDACTION_CHARACTER]?.default as string | undefined)
     ?? '*';
 
   const hapRedaction: boolean =
-    (controller?.getPropertyValue?.({ name: ATTR.HAP_REDACTION }) as boolean | undefined)
+    (controller?.getPropertyValue({ name: ATTR.HAP_REDACTION }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.HAP_REDACTION]?.default as boolean | undefined)
     ?? false;
 
   const hapRedactionCharacter: string =
-    (controller?.getPropertyValue?.({ name: ATTR.HAP_REDACTION_CHARACTER }) as string | undefined)
+    (controller?.getPropertyValue({ name: ATTR.HAP_REDACTION_CHARACTER }) as string | undefined)
     ?? (nodeAttributes[ATTR.HAP_REDACTION_CHARACTER]?.default as string | undefined)
     ?? '*';
 
   const piiThreshold: number =
-    (controller?.getPropertyValue?.({ name: ATTR.PII_THRESHOLD }) as number | undefined)
+    (controller?.getPropertyValue({ name: ATTR.PII_THRESHOLD }) as number | undefined)
     ?? (nodeAttributes[ATTR.PII_THRESHOLD]?.default as number | undefined)
     ?? 0.5;
 
   const hapThreshold: number =
-    (controller?.getPropertyValue?.({ name: ATTR.HAP_THRESHOLD }) as number | undefined)
+    (controller?.getPropertyValue({ name: ATTR.HAP_THRESHOLD }) as number | undefined)
     ?? (nodeAttributes[ATTR.HAP_THRESHOLD]?.default as number | undefined)
     ?? 0.8;
 
   const provider: string | undefined =
-    (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as string | undefined)
+    (controller?.getPropertyValue({ name: ATTR.PROVIDER }) as string | undefined)
     ?? (nodeAttributes[ATTR.PROVIDER]?.default as string | undefined);
 
-  const providerConfigRaw = controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG }) as
+  const providerConfigRaw = controller?.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as
     | Record<string, unknown>
     | null
     | undefined;
@@ -212,7 +215,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
           itemToString={(item: string | null) => item ?? ''}
           initialSelectedItems={selectedExpectedRedactions}
           onChange={({ selectedItems }: { selectedItems: string[] }) => {
-            controller?.updatePropertyValue?.({ name: ATTR.EXPECTED_REDACTIONS }, selectedItems);
+            controller?.updatePropertyValue({ name: ATTR.EXPECTED_REDACTIONS }, selectedItems);
           }}
           invalid={expectedRedactionsValidation.isInvalid}
           invalidText={expectedRedactionsValidation.errorMessage}
@@ -243,7 +246,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
               itemToString={(item: string | null) => item ?? ''}
               initialSelectedItems={selectedPiiList}
               onChange={({ selectedItems }: { selectedItems: string[] }) => {
-                controller?.updatePropertyValue?.({ name: ATTR.PII_LIST }, selectedItems);
+                controller?.updatePropertyValue({ name: ATTR.PII_LIST }, selectedItems);
               }}
               invalid={piiListValidation.isInvalid}
               invalidText={piiListValidation.errorMessage}
@@ -269,7 +272,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
               labelB={intl.formatMessage(messages.on)}
               toggled={redaction}
               onToggle={(checked: boolean) => {
-                controller?.updatePropertyValue?.({ name: ATTR.REDACTION }, checked);
+                controller?.updatePropertyValue({ name: ATTR.REDACTION }, checked);
               }}
             />
           </div>
@@ -294,7 +297,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                 maxLength={1}
                 value={redactionCharacter}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.REDACTION_CHARACTER }, e.target.value);
+                  controller?.updatePropertyValue({ name: ATTR.REDACTION_CHARACTER }, e.target.value);
                 }}
                 invalid={redactionCharacterValidation.isInvalid}
                 invalidText={redactionCharacterValidation.errorMessage}
@@ -322,7 +325,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
               max={1}
               step={0.05}
               onChange={(_e: unknown, { value }: { value: number | string }) => {
-                controller?.updatePropertyValue?.({ name: ATTR.PII_THRESHOLD }, Number(value));
+                controller?.updatePropertyValue({ name: ATTR.PII_THRESHOLD }, Number(value));
               }}
               invalid={piiThresholdValidation.isInvalid}
               invalidText={piiThresholdValidation.errorMessage}
@@ -349,7 +352,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
               labelB={intl.formatMessage(messages.on)}
               toggled={displayPii}
               onToggle={(checked: boolean) => {
-                controller?.updatePropertyValue?.({ name: ATTR.DISPLAY_PII }, checked);
+                controller?.updatePropertyValue({ name: ATTR.DISPLAY_PII }, checked);
               }}
             />
           </div>
@@ -378,7 +381,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
               labelB={intl.formatMessage(messages.on)}
               toggled={hapRedaction}
               onToggle={(checked: boolean) => {
-                controller?.updatePropertyValue?.({ name: ATTR.HAP_REDACTION }, checked);
+                controller?.updatePropertyValue({ name: ATTR.HAP_REDACTION }, checked);
               }}
             />
           </div>
@@ -403,7 +406,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                 maxLength={1}
                 value={hapRedactionCharacter}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.HAP_REDACTION_CHARACTER }, e.target.value);
+                  controller?.updatePropertyValue({ name: ATTR.HAP_REDACTION_CHARACTER }, e.target.value);
                 }}
                 invalid={hapRedactionCharacterValidation.isInvalid}
                 invalidText={hapRedactionCharacterValidation.errorMessage}
@@ -431,7 +434,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
               max={1}
               step={0.05}
               onChange={(_e: unknown, { value }: { value: number | string }) => {
-                controller?.updatePropertyValue?.({ name: ATTR.HAP_THRESHOLD }, Number(value));
+                controller?.updatePropertyValue({ name: ATTR.HAP_THRESHOLD }, Number(value));
               }}
               invalid={hapThresholdValidation.isInvalid}
               invalidText={hapThresholdValidation.errorMessage}
@@ -461,8 +464,8 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
           selectedItem={provider ?? null}
           onChange={({ selectedItem }: { selectedItem: string | null }) => {
             if (selectedItem) {
-              controller?.updatePropertyValue?.({ name: ATTR.PROVIDER }, selectedItem);
-              controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, null);
+              controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
+              controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
               setProviderFieldValues({});
             }
           }}
@@ -489,7 +492,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                     onChange={(fieldKey, value) => {
                       const updated = { ...providerFieldValues, [fieldKey]: value };
                       setProviderFieldValues(updated);
-                      controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, updated);
+                      controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, updated);
                     }}
                   />
                 )}
@@ -515,7 +518,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                       invalid={providerConfigValidation.isInvalid}
                       invalidText={providerConfigValidation.errorMessage}
                       onChange={(value) => {
-                        controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, value);
+                        controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
                       }}
                     />
                   </div>

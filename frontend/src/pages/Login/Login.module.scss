@@ -4,7 +4,7 @@
 @use '@carbon/react/scss/breakpoint' as *;
 @use '@carbon/react/scss/motion' as *;
 
-// Height of the fixed Carbon <Header> (48px) the split-screen is offset by
+// Height of the fixed Carbon <Header> ($spacing-09) the split-screen is offset by
 $header-height: $spacing-09;
 
 // Split-screen shell below the fixed header: stacked (compact tagline strip + form) below lg
@@ -71,27 +71,28 @@ $header-height: $spacing-09;
       overflow: hidden;
     }
 
+    // Lottie centre-crops the 1312x738 composition; size the box to the panel height
+    // (width follows from the aspect ratio) and pin it to the right edge so the circle
+    // cluster is not clipped by the panel border. lottie-web writes inline 100% width/height
+    // on the svg, so the svg fills this box rather than being overridden directly.
     :global(.clabs--animated-header__lottie-animation) {
       position: absolute;
       top: 0;
       right: 0;
-      width: 100%;
+      width: auto;
       height: 100%;
+      aspect-ratio: 1312 / 738;
       display: flex;
       justify-content: flex-end;
       align-items: flex-start;
 
-      // Lottie centre-crops the 1312x738 composition; size it to the panel height and
-      // pin it to the right edge so the circle cluster is not clipped by the panel border.
-      // !important is needed to override the inline width/height lottie-web sets on the svg.
       svg,
       canvas {
         position: absolute;
         top: 0;
         right: 0;
-        width: auto !important;
-        height: 100% !important;
-        aspect-ratio: 1312 / 738;
+        width: 100%;
+        height: 100%;
         max-width: none;
       }
     }
