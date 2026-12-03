@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator
 
 from box_sdk_gen import BoxClient
+from pydantic import ValidationError
 
 from docpipe.core.operators.ingest.adapters.outbound.sources.box.auth import get_box_client
 from docpipe.core.operators.ingest.adapters.outbound.sources.box.config import BoxSourceConfig
@@ -17,6 +18,7 @@ from docpipe.core.operators.ingest.domain.models import Document
 from docpipe.core.operators.ingest.ports.outbound.document_source import DocumentSourcePort
 from docpipe.integrations.secrets.registry import cache_key_digest
 from docpipe.integrations.secrets.secret_value import reveal_value
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
@@ -378,7 +380,8 @@ class BoxSourceAdapter(DocumentSourcePort):
             logger.error("Box credentials file not found: %s", e)
             return None
         except ValueError as e:
-            logger.error("Box authentication error: %s", e)
+            detail = sanitize_exception(exc=e, config_key="box") if isinstance(e, ValidationError) else e
+            logger.error("Box authentication error: %s", detail)
             return None
         except Exception:
             logger.exception("Unexpected error fetching binary content from Box %s", source_id)
