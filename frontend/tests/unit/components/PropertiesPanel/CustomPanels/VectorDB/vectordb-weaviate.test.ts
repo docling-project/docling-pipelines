@@ -48,6 +48,31 @@ describe('validateWeaviateConfig', () => {
     ).toEqual({});
   });
 
+  it('rejects padding on the active endpoint without rejecting inherited gRPC host', () => {
+    expect(validateWeaviateConfig({ host: ' db.example.com ', grpc_host: 'grpc.example.com\t' })).toEqual({
+      host: 'endpoint_whitespace', grpc_host: 'endpoint_whitespace',
+    });
+    expect(validateWeaviateConfig({ connection_type: 'cloud', cluster_url: ' https://x.weaviate.cloud ' })).toEqual({
+      cluster_url: 'endpoint_whitespace',
+    });
+    expect(validateWeaviateConfig({ host: 'db.example.com', grpc_host: null })).toEqual({});
+  });
+
+  it.each([
+    ['leading space', ' vault://hashicorp/p#k'],
+    ['embedded scheme', 'x-vault://a/b'],
+    ['second scheme in the key', 'vault://a/b#vault://c'],
+    ['overlength reference', 'vault://a/' + 'b'.repeat(1015)],
+  ])('rejects a vault reference with %s', (_name, value) => {
+    expect(validateWeaviateConfig({ auth_type: 'api_key', secure: true, api_key: value }).api_key)
+      .toBe('vault_reference_incomplete');
+  });
+
+  it('accepts a vault reference at the 1024-character limit even with astral characters', () => {
+    const reference = 'vault://a/' + '📄'.repeat(1014);
+    expect(validateWeaviateConfig({ auth_type: 'api_key', secure: true, api_key: reference })).toEqual({});
+  });
+
   it.each([
     ['api_key', { auth_type: 'api_key' }, ['api_key']],
     ['bearer_token', { auth_type: 'bearer_token' }, ['bearer_token']],

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { VectorDBPanelBody } from '@/components/PropertiesPanel/CustomPanels/VectorDB/VectorDB';
 import { enrichFlowFeaturesForNode } from '@/components/PropertiesPanel/CustomPanels/VectorDB/vectordb-enrichment';
@@ -301,7 +301,44 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
 
     expect(screen.queryByTestId('tearsheet')).toBeNull();
     expect(enrichFlowFeaturesForNode).not.toHaveBeenCalled();
-    expect(screen.getAllByText(/both http and grpc must use tls/i).length).toBeGreaterThan(0);
+    const tlsToggle = screen.getByRole('switch', { name: /http tls/i });
+    expect(tlsToggle).toHaveAttribute('aria-invalid', 'true');
+    expect(tlsToggle).toHaveAccessibleDescription(/both http and grpc must use tls/i);
+  });
+
+  it('announces the TLS error in Authentication when a method is selected with Connection collapsed', () => {
+    const controller = makeController({ providerConfig: { host: 'db' } });
+    const { rerender } = renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    const connection = screen.getByRole('button', { name: /^connection$/i });
+    const authentication = screen.getByRole('button', { name: /^authentication$/i });
+    fireEvent.click(connection);
+    expect(connection).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('TLS required')).not.toBeInTheDocument();
+
+    selectOption(/authentication method/i, 'API key');
+    rerender(<VectorDBPanelBody controller={makeController({ providerConfig: configWrites(controller)[0] })} />);
+
+    const alert = within(authentication.closest('li') as HTMLElement)
+      .getByText(/both http and grpc must use tls/i);
+    expect(alert.closest('[role="alert"]')).toBeInTheDocument();
+    expect(alert).toBeVisible();
+    expect(screen.getAllByText('TLS required')).toHaveLength(1);
+    expect(connection).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('blocks opening mappings for a padded gRPC host and focuses that field', async () => {
+    renderWithProviders(
+      <VectorDBPanelBody controller={makeController({ providerConfig: { grpc_host: ' grpc.example.com ' } })} />
+    );
+
+    clickAddFeatureMappings();
+
+    expect(screen.queryByTestId('tearsheet')).toBeNull();
+    expect(enrichFlowFeaturesForNode).not.toHaveBeenCalled();
+    const field = screen.getByRole('textbox', { name: /grpc host/i });
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleErrorMessage(/remove spaces before or after the address/i);
+    await waitFor(() => { expect(field).toHaveFocus(); });
   });
 
   it('blocks the open for a credential left as an empty Vault reference and marks the field invalid', async () => {
@@ -333,7 +370,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
     clickAddFeatureMappings();
 
     expect(screen.queryByTestId('tearsheet')).toBeNull();
-    expect(screen.getByText('Enter a Vault provider and path after vault://')).toBeInTheDocument();
+    expect(screen.getByText(/enter one vault reference as vault:\/\/provider\/path/i)).toBeInTheDocument();
   });
 
   it('accepts a complete Vault reference as a present credential', () => {

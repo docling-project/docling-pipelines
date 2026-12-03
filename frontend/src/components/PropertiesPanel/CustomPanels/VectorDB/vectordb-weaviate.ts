@@ -11,7 +11,7 @@
  * localized message.
  */
 
-import { VAULT_PREFIX, isVaultReference } from '@/utils/vault';
+import { VAULT_PREFIX } from '@/utils/vault';
 import { VECTORDB_PROVIDERS, getProviderConfig } from './constants';
 
 type ProviderConfigRecord = Record<string, unknown>;
@@ -42,6 +42,7 @@ export const WEAVIATE_DEFAULTS = {
 
 const MIN_PORT = 1;
 const MAX_PORT = 65535;
+const MAX_REFERENCE_LENGTH = 1024;
 
 /** Keys that only apply to a custom endpoint. */
 const CUSTOM_ENDPOINT_KEYS = ['host', 'port', 'secure', 'grpc_host', 'grpc_port', 'grpc_secure'] as const;
@@ -64,6 +65,7 @@ const WEAVIATE_FIELD_ORDER = [
   'host',
   'port',
   'secure',
+  'grpc_host',
   'grpc_port',
   'grpc_secure',
   'cluster_url',
@@ -76,6 +78,7 @@ const WEAVIATE_FIELD_ORDER = [
 export type WeaviateField = (typeof WEAVIATE_FIELD_ORDER)[number];
 
 export const WEAVIATE_AUTH_TYPE_FIELD_ID = 'weaviate-auth-type';
+export const WEAVIATE_TLS_ALERT_ID = 'weaviate-tls-alert';
 
 /** DOM id of the control behind each field, so a blocked open can move focus to it. */
 export const WEAVIATE_FIELD_IDS: Record<WeaviateField, string> = {
@@ -83,6 +86,7 @@ export const WEAVIATE_FIELD_IDS: Record<WeaviateField, string> = {
   host: 'weaviate-host',
   port: 'weaviate-port',
   secure: 'weaviate-secure',
+  grpc_host: 'weaviate-grpc-host',
   grpc_port: 'weaviate-grpc-port',
   grpc_secure: 'weaviate-grpc-secure',
   cluster_url: 'weaviate-cluster-url',
@@ -96,6 +100,7 @@ export const WEAVIATE_FIELD_IDS: Record<WeaviateField, string> = {
 export type WeaviateFieldError =
   | 'unsupported_connection_type'
   | 'required'
+  | 'endpoint_whitespace'
   | 'port_range'
   | 'vault_reference_incomplete'
   | 'tls_required';
@@ -104,6 +109,9 @@ export type WeaviateErrors = Partial<Record<WeaviateField, WeaviateFieldError>>;
 
 const isBlank = (value: unknown): boolean =>
   value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+
+const hasSurroundingWhitespace = (value: unknown): boolean =>
+  typeof value === 'string' && value.trim() !== value;
 
 export function getConnectionType(config: ProviderConfigRecord): WeaviateConnectionType | null {
   const value = config['connection_type'];
@@ -140,7 +148,7 @@ function validatePort(config: ProviderConfigRecord, key: 'port' | 'grpc_port'): 
 }
 
 /** Whitespace or a control character anywhere in a reference (the backend rejects both). */
-const UNSAFE_REFERENCE_CHAR = /[\s\p{Cc}]/u;
+const UNSAFE_REFERENCE_CHAR = /[\p{White_Space}\p{Cc}]/u;
 
 /**
  * A vault reference needs a non-empty `<provider>/<path>` after the prefix and, when a
@@ -149,7 +157,9 @@ const UNSAFE_REFERENCE_CHAR = /[\s\p{Cc}]/u;
  * are rejected everywhere (mirrors the backend `parse_reference`).
  */
 function isCompleteVaultReference(value: string): boolean {
-  if (UNSAFE_REFERENCE_CHAR.test(value)) { return false; }
+  if (!value.startsWith(VAULT_PREFIX) || value.includes(VAULT_PREFIX, VAULT_PREFIX.length)) { return false; }
+  // Count Unicode code points, as Python's len() does, rather than UTF-16 code units.
+  if (Array.from(value).length > MAX_REFERENCE_LENGTH || UNSAFE_REFERENCE_CHAR.test(value)) { return false; }
   const [body = '', ...fragments] = value.slice(VAULT_PREFIX.length).split('#');
   if (fragments.length > 1 || (fragments.length === 1 && fragments[0] === '')) { return false; }
   const separator = body.indexOf('/');
@@ -163,7 +173,9 @@ function isCompleteVaultReference(value: string): boolean {
 function validateCredential(config: ProviderConfigRecord, key: string): WeaviateFieldError | null {
   const value = config[key];
   if (isBlank(value)) { return 'required'; }
-  if (isVaultReference(value) && !isCompleteVaultReference(value)) { return 'vault_reference_incomplete'; }
+  if (typeof value === 'string' && value.includes(VAULT_PREFIX) && !isCompleteVaultReference(value)) {
+    return 'vault_reference_incomplete';
+  }
   return null;
 }
 
@@ -181,12 +193,16 @@ export function validateWeaviateConfig(config: ProviderConfigRecord): WeaviateEr
     errors.connection_type = 'unsupported_connection_type';
   } else if (connectionType === WEAVIATE_CONNECTION_TYPES.CUSTOM) {
     if (config['host'] !== undefined && isBlank(config['host'])) { errors.host = 'required'; }
+    else if (hasSurroundingWhitespace(config['host'])) { errors.host = 'endpoint_whitespace'; }
+    if (hasSurroundingWhitespace(config['grpc_host'])) { errors.grpc_host = 'endpoint_whitespace'; }
     const portError = validatePort(config, 'port');
     if (portError) { errors.port = portError; }
     const grpcPortError = validatePort(config, 'grpc_port');
     if (grpcPortError) { errors.grpc_port = grpcPortError; }
   } else if (isBlank(config['cluster_url'])) {
     errors.cluster_url = 'required';
+  } else if (hasSurroundingWhitespace(config['cluster_url'])) {
+    errors.cluster_url = 'endpoint_whitespace';
   }
 
   const authType = getAuthType(config);

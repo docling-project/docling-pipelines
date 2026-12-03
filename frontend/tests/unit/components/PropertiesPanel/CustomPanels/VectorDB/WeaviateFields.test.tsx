@@ -10,9 +10,6 @@ const openDropdown = (name: RegExp): void => {
   fireEvent.click(screen.getByRole('combobox', { name }));
 };
 
-const tlsAlert = (): HTMLElement | undefined =>
-  screen.queryAllByRole('alert').find((el) => /both http and grpc/i.test(el.textContent ?? ''));
-
 describe('WeaviateConnectionFields', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -80,12 +77,12 @@ describe('WeaviateConnectionFields', () => {
     expect(onChange).toHaveBeenCalledWith({ port: 9090 });
   });
 
-  it('keeps a non-numeric port as text so validation can reject it', () => {
+  it.each(['abc', '1e3', '0x1F90'])('keeps non-decimal port %s as text so validation can reject it', (text) => {
     renderWithProviders(<WeaviateConnectionFields config={{}} errors={{}} onChange={onChange} />);
 
-    fireEvent.change(document.getElementById('weaviate-port') as HTMLElement, { target: { value: 'abc' } });
+    fireEvent.change(document.getElementById('weaviate-port') as HTMLElement, { target: { value: text } });
 
-    expect(onChange).toHaveBeenCalledWith({ port: 'abc' });
+    expect(onChange).toHaveBeenCalledWith({ port: text });
   });
 
   it('removes the gRPC host override when the field is emptied so it inherits the HTTP host', () => {
@@ -130,26 +127,6 @@ describe('WeaviateConnectionFields', () => {
     expect(document.getElementById('weaviate-host')).toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('shows a TLS alert when authentication is configured without TLS', () => {
-    renderWithProviders(
-      <WeaviateConnectionFields
-        config={{ auth_type: 'api_key' }}
-        errors={{ secure: 'tls_required', grpc_secure: 'tls_required' }}
-        onChange={onChange}
-      />
-    );
-
-    expect(tlsAlert()).toBeDefined();
-    expect(screen.getByRole('switch', { name: /http tls/i })).toHaveAttribute('aria-invalid', 'true');
-  });
-
-  it('does not show the TLS alert for other errors', () => {
-    renderWithProviders(
-      <WeaviateConnectionFields config={{}} errors={{ host: 'required' }} onChange={onChange} />
-    );
-
-    expect(tlsAlert()).toBeUndefined();
-  });
 });
 
 describe('WeaviateAuthFields', () => {

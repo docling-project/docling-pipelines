@@ -255,13 +255,17 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateErrorRequired',
     defaultMessage: 'This field is required',
   },
+  weaviateErrorEndpointWhitespace: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateErrorEndpointWhitespace',
+    defaultMessage: 'Remove spaces before or after the address',
+  },
   weaviateErrorPortRange: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateErrorPortRange',
     defaultMessage: 'Enter a port from 1 to 65535',
   },
   weaviateErrorVaultIncomplete: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateErrorVaultIncomplete',
-    defaultMessage: 'Enter a Vault provider and path after vault://',
+    defaultMessage: 'Enter one Vault reference as vault://provider/path with an optional #key',
   },
   weaviateErrorTlsRequired: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateErrorTlsRequired',
@@ -273,6 +277,7 @@ export const messages = defineMessages({
 export const weaviateErrorMessages: Record<WeaviateFieldError, MessageDescriptor> = {
   unsupported_connection_type: messages.weaviateErrorConnectionType,
   required: messages.weaviateErrorRequired,
+  endpoint_whitespace: messages.weaviateErrorEndpointWhitespace,
   port_range: messages.weaviateErrorPortRange,
   vault_reference_incomplete: messages.weaviateErrorVaultIncomplete,
   tls_required: messages.weaviateErrorTlsRequired,

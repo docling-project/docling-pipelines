@@ -304,13 +304,13 @@ export function VectorDBFeatureMappingTearsheet({
   // Fire the enrichment API whenever the tearsheet opens.
   // The tearsheet opens immediately; the loading skeleton renders inside it.
   useEffect(() => {
-    if (!open) { return; }
+    if (!open) { return undefined; }
 
     const token = ++runRef.current;
 
     const run = async (): Promise<void> => {
       setLoading(true);
-      if (isWeaviate) { setLoadingMappings(false); }
+      setLoadingMappings(false);
       setLoadError(null);
       setRefreshError(null);
       setEnrichmentResult(null);
@@ -320,12 +320,12 @@ export function VectorDBFeatureMappingTearsheet({
         // (vector_similarity, dimension_size) for the already-saved resource.
         // Pass undefined when creating new (empty savedResourceName) so the backend
         // returns defaults instead.
-        // Always enrich with the saved sparse flag, not an unsaved toggle from an earlier open.
-        setSparseVectorEnabled(addSparseVector);
+        // Weaviate reopens with the saved BM25 flag and mappings as a pair.
+        if (isWeaviate) { setSparseVectorEnabled(addSparseVector); }
         const result = await enrichFlowFeaturesForNode(
           pipelineFlow, nodeId, provider, parsedProviderConfig, resourceNameKey,
           savedResourceName || undefined,
-          addSparseVector,
+          isWeaviate ? addSparseVector : sparseVectorEnabled,
           isWeaviate && savedResourceName ? currentFeatureMappings : undefined
         );
         if (runRef.current !== token) { return; }
@@ -347,6 +347,7 @@ export function VectorDBFeatureMappingTearsheet({
         setIndexTypeOrigin(savedIndexType ? 'saved' : 'auto');
         setSubmitted(false);
         setIsAddModalOpen(false);
+        if (!isWeaviate) { setSparseVectorEnabled(addSparseVector); }
         // Weaviate enrichment sees the saved mappings and can complete a missing BM25 row.
         const hasEnrichedSavedMappings = isWeaviate && addSparseVector && savedResourceName && result?.feature_mappings.length;
         setTableRows(buildTableRows(result, hasEnrichedSavedMappings ? [] : currentFeatureMappings));
@@ -364,7 +365,6 @@ export function VectorDBFeatureMappingTearsheet({
     };
 
     void run();
-    if (!isWeaviate) { return; }
     return () => { runRef.current += 1; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]); // re-runs only when the tearsheet opens/closes
@@ -740,7 +740,7 @@ export function VectorDBFeatureMappingTearsheet({
   };
 
   const handleClose = (): void => {
-    if (isWeaviate) { runRef.current += 1; }
+    runRef.current += 1;
     onClose();
   };
 
@@ -784,7 +784,12 @@ export function VectorDBFeatureMappingTearsheet({
         } else if (result.is_docpipe_supported_resource.error) {
           setRefreshError(result.is_docpipe_supported_resource.error);
         } else if (result.is_docpipe_supported_resource.supported) {
-          save(buildTableRows(result, []));
+          // Do not turn an empty verification response into default column mappings.
+          if (result.feature_mappings.length === 0) {
+            setLoadError(intl.formatMessage(messages.reloadMappingsError));
+          } else {
+            save(buildTableRows(result, []));
+          }
         } else {
           setEnrichmentResult(result);
         }
