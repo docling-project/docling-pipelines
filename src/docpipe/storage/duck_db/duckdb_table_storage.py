@@ -313,7 +313,7 @@ class DuckDBTableStorage(TableStoragePort):
                 if offset is not None:
                     query += f" OFFSET {offset}"
 
-                result = conn.execute(query).fetch_arrow_table()
+                result = conn.execute(query).to_arrow_table()
                 logger.debug("Read %s rows from %s (limit=%s, offset=%s)", len(result), table_name, limit, offset)
                 return result
         except duckdb.Error as e:
@@ -421,9 +421,9 @@ class DuckDBTableStorage(TableStoragePort):
             read_only = self.database_path != _IN_MEMORY_DB and first_keyword in _READ_ONLY_STATEMENTS
             with self.connection_manager.get_connection(self.database_path, read_only=read_only) as conn:
                 if params:
-                    result = conn.execute(query, params).fetch_arrow_table()
+                    result = conn.execute(query, params).to_arrow_table()
                 else:
-                    result = conn.execute(query).fetch_arrow_table()
+                    result = conn.execute(query).to_arrow_table()
                 logger.debug("Executed query, returned %s rows", len(result))
                 return result
         except duckdb.Error as e:
@@ -450,7 +450,7 @@ class DuckDBTableStorage(TableStoragePort):
             read_only = self.database_path != _IN_MEMORY_DB
             with self.connection_manager.get_connection(self.database_path, read_only=read_only) as conn:
                 query = f"SELECT * FROM {quoted_table} LIMIT 1"  # nosec B608 — table_name is validated and quoted via _quote_identifier()
-                result = conn.execute(query).fetch_arrow_table()
+                result = conn.execute(query).to_arrow_table()
                 return result.schema
         except duckdb.Error as e:
             raise StorageException(message=f"Failed to get schema for {table_name}: {e}") from e
