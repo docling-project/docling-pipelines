@@ -23,7 +23,7 @@ import asyncio
 import re
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.acl.adapters.outbound.factories.acl_adapter_factory import (
@@ -38,6 +38,7 @@ from docpipe.exceptions.docpipe_exceptions import (
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.integrations.rest_client import RestClient, RestClientConfig, RestMethod
 from docpipe.integrations.secrets.secret_value import reveal_value
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -272,6 +273,13 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
             raise ConfigurationError(
                 f"SharePoint ACL adapter requires missing dependency: {e!s}. Install with: pip install msal"
             ) from e
+        except ValidationError as e:
+            detail = sanitize_exception(exc=e, config_key=self.ADAPTER_NAME)
+            logger.error("Failed to extract ACL for SharePoint item %s: %s", request.resource_path, detail)
+            config_error = ExternalServiceError(
+                f"SharePoint ACL extraction failed for {request.resource_path}: {detail}",
+                error_code=ErrorCode.ACL_EXTRACTION_FAILED,
+            )
         except Exception as e:
             # Wrap unknown exceptions as ExternalServiceError
             logger.exception("Failed to extract ACL for SharePoint item %s: %s", request.resource_path, e)
@@ -279,6 +287,9 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
                 f"SharePoint ACL extraction failed for {request.resource_path}: {e!s}",
                 error_code=ErrorCode.ACL_EXTRACTION_FAILED,
             ) from e
+
+        # Raise outside the handler so the rejected input is not retained in __context__.
+        raise config_error
 
     async def extract_acls_batch(self, *, requests: list[ACLRequest]) -> list[ACLResponse]:
         """Extract ACLs for multiple SharePoint items in batch.
