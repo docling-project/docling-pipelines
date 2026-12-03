@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for AbstractOrchestrator to bring coverage to 80%."""
 
 # ruff: noqa: E402 — importlib.util.find_spec must be patched before docpipe imports
@@ -416,6 +419,51 @@ class TestInnerTaskSkipPaths:
         )
         assert result is None
         orchestrator._handle_node_failure.assert_called_once()
+
+
+class TestBuildNodeInputRefs:
+    @staticmethod
+    def _results(*, rows: list[int], branches: dict | None = None) -> ExecuteStepResults:
+        tables = [pa.table({"id": list(range(n))}) for n in rows]
+        meta = {Metrics.Internal.BRANCHES: branches} if branches is not None else {}
+        return ExecuteStepResults(data_accesses=[MagicMock() for _ in rows], tables=tables, internal_metadata=meta)
+
+    def test_branch_edge_reads_its_own_output_index(self, orchestrator):
+        orchestrator._node_id_to_name = {"split-id": "split"}
+        prev = self._results(
+            rows=[5, 4, 3],
+            branches={"a": {"result_index": 0}, "b": {"result_index": 1}, "c": {"result_index": 2}},
+        )
+        op_def = {"input_edges": [{"node_id_ref": "split-id", "link_name": "c"}]}
+
+        refs = orchestrator._build_node_input_refs(op_def=op_def, prev_results=prev)
+
+        assert [(r.predecessor_name, r.output_index, r.summary.row_count) for r in refs] == [("split", 2, 3)]
+
+    def test_multiple_predecessors_yield_one_ref_each(self, orchestrator):
+        orchestrator._node_id_to_name = {"a-id": "a", "b-id": "b"}
+        prev = {"a": self._results(rows=[2]), "b": self._results(rows=[7])}
+        op_def = {
+            "input_edges": [
+                {"node_id_ref": "a-id", "link_name": "a"},
+                {"node_id_ref": "b-id", "link_name": "b"},
+            ]
+        }
+
+        refs = orchestrator._build_node_input_refs(op_def=op_def, prev_results=prev)
+
+        assert [(r.predecessor_name, r.output_index, r.summary.row_count) for r in refs] == [("a", 0, 2), ("b", 0, 7)]
+
+    def test_non_branch_single_predecessor_uses_first_table(self, orchestrator):
+        orchestrator._node_id_to_name = {"x-id": "x"}
+        op_def = {"input_edges": [{"node_id_ref": "x-id", "link_name": "x"}]}
+
+        refs = orchestrator._build_node_input_refs(op_def=op_def, prev_results=self._results(rows=[4]))
+
+        assert [(r.predecessor_name, r.output_index) for r in refs] == [("x", 0)]
+
+    def test_no_edges_returns_empty(self, orchestrator):
+        assert orchestrator._build_node_input_refs(op_def={}, prev_results=self._results(rows=[1])) == []
 
 
 class TestFinalizeDagFlow:
