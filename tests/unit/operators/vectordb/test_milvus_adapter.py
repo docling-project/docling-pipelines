@@ -89,6 +89,16 @@ class TestMilvusAdapterGetConfigSchema:
         assert cfg.secure is False
         assert cfg.index_parameters == {}
 
+    def test_auth_type_defaults_to_standalone_when_missing(self):
+        assert self.Config(collection_name="col").auth_type == "standalone"
+
+    def test_auth_type_default_is_documented_in_json_schema(self):
+        assert self.Config.model_json_schema()["properties"]["auth_type"]["default"] == "standalone"
+
+    @pytest.mark.parametrize("value", ["standalone", "grpc", "uri", "token", "lite"])
+    def test_explicit_auth_type_is_preserved(self, value):
+        assert self.Config(collection_name="col", auth_type=value).auth_type == value
+
     def test_missing_collection_name_raises(self):
         from pydantic import ValidationError
 
@@ -297,6 +307,47 @@ class TestMilvusAdapterVectorMode:
         adapter, _, _ = self._build({"vector_mode": "sparse", "add_sparse_vector": True})
         assert adapter.vector_mode == "sparse"
         assert adapter.add_sparse_vector is True
+
+
+class TestMilvusAdapterAuthTypeDefault:
+    """A missing auth_type resolves to 'standalone'; explicit values are never overridden."""
+
+    @staticmethod
+    def _client_kwargs(extra_config):
+        from docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter import MilvusAdapter
+
+        base = "docpipe.core.operators.vectordb.adapters.outbound.milvus"
+        with (
+            patch(f"{base}.adapter.MilvusClient") as mock_client_cls,
+            patch(f"{base}.adapter.MilvusIndexManager"),
+            patch(f"{base}.batch_processor.MilvusBatchProcessor.__init__", return_value=None),
+        ):
+            MilvusAdapter(collection_name="c", **extra_config)
+        return mock_client_cls.call_args.kwargs
+
+    def test_missing_auth_type_defaults_to_standalone(self):
+        assert self._client_kwargs({"host": "localhost"})["auth_type"] == "standalone"
+
+    @pytest.mark.parametrize("value", ["standalone", "grpc", "uri", "token", "lite"])
+    def test_explicit_auth_type_is_forwarded_unchanged(self, value):
+        extra = {"auth_type": value}
+        if value == "lite":
+            extra["index_type"] = "FLAT"
+        assert self._client_kwargs(extra)["auth_type"] == value
+
+    @pytest.mark.parametrize("value", ["", None, "bogus"])
+    def test_explicit_invalid_or_empty_auth_type_is_not_defaulted(self, value):
+        assert self._client_kwargs({"auth_type": value})["auth_type"] == value
+
+
+class TestOpenSearchConfigUnaffectedByMilvusAuthTypeDefault:
+    """The Milvus auth_type default must not leak into the OpenSearch provider schema."""
+
+    def test_opensearch_config_has_no_auth_type_field(self):
+        from docpipe.core.operators.vectordb.adapters.outbound.opensearch.config import OpenSearchConfig
+
+        assert "auth_type" not in OpenSearchConfig.model_fields
+        assert not hasattr(OpenSearchConfig(index_name="idx"), "auth_type")
 
 
 class TestMilvusAdapterValidatesBeforeConnecting:

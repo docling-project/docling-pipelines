@@ -895,6 +895,18 @@ class TestMilvusResourceMetadata:
             )
         mock_cls.assert_called_once()
 
+    def test_missing_auth_type_defaults_to_standalone(self):
+        with patch("docpipe.core.operators.vectordb.adapters.outbound.milvus.client.MilvusClient") as mock_cls:
+            mock_cls.return_value.get_client.side_effect = Exception("stop after connect attempt")
+            self._call(provider_config={"host": "localhost"})
+        assert mock_cls.call_args.kwargs["auth_type"] == "standalone"
+
+    def test_explicit_auth_type_is_not_overridden(self):
+        with patch("docpipe.core.operators.vectordb.adapters.outbound.milvus.client.MilvusClient") as mock_cls:
+            mock_cls.return_value.get_client.side_effect = Exception("stop after connect attempt")
+            self._call(provider_config={"host": "localhost", "auth_type": "grpc"})
+        assert mock_cls.call_args.kwargs["auth_type"] == "grpc"
+
     # ------------------------------------------------------------------
     # available_resources — all collections returned
     # ------------------------------------------------------------------

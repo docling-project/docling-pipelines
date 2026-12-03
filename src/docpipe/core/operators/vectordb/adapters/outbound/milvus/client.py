@@ -63,7 +63,8 @@ class MilvusClient:
             password: Password for standalone, or API key for grpc auth_type
             database: Database name (default: "default")
             timeout: Connection timeout in seconds
-            auth_type: Authentication type (standalone, grpc, uri, token). Required.
+            auth_type: Authentication type (standalone, grpc, uri, token, lite). Required here;
+                callers apply the 'standalone' default when the config omits it.
         """
         self.host = host
         self.port = port
