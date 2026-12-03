@@ -12,6 +12,7 @@ Consolidated test suite covering:
 - DataAccess creation for batches
 """
 
+import logging
 import threading
 import time
 from unittest.mock import MagicMock, patch
@@ -58,6 +59,7 @@ class TestBatchSemaphore:
         batch_manager.initialize_batch_semaphore(max_concurrent_batches=max_concurrent)
 
         semaphore = batch_manager.get_batch_semaphore()
+        assert semaphore is not None
         concurrent_count = 0
         max_concurrent_observed = 0
         lock = threading.Lock()
@@ -98,6 +100,7 @@ class TestBatchSemaphore:
         batch_manager.initialize_batch_semaphore(max_concurrent_batches=1)
 
         semaphore = batch_manager.get_batch_semaphore()
+        assert semaphore is not None
 
         semaphore.acquire()
         semaphore.release()
@@ -111,6 +114,7 @@ class TestBatchSemaphore:
         batch_manager.initialize_batch_semaphore(max_concurrent_batches=1)
 
         semaphore = batch_manager.get_batch_semaphore()
+        assert semaphore is not None
 
         try:
             semaphore.acquire()
@@ -140,6 +144,7 @@ class TestBatchSemaphore:
         batch_manager.initialize_batch_semaphore(max_concurrent_batches=3)
 
         semaphore = batch_manager.get_batch_semaphore()
+        assert semaphore is not None
         batch_stages = {}
         stage_history = []
         lock = threading.Lock()
@@ -1041,7 +1046,7 @@ class TestPrefectEngineDrainAndHandleFailure:
             def wait(self, *, timeout):
                 pass
 
-        batch_future = BatchFuture(batch_id="b-0", batch_num=0, future=_FutureNoWrapped())
+        batch_future = BatchFuture(batch_id="b-0", batch_num=0, future=_FutureNoWrapped())  # type: ignore[arg-type]  # stub deliberately lacks _wrapped_future
 
         mock_logger = MagicMock()
         with patch.object(engine, "logger", mock_logger):
@@ -1655,6 +1660,48 @@ class TestBatchHelperMethods:
         assert sorted(batches[0].table.column("id").to_pylist()) == ["a", "d"]
         assert sorted(batches[1].table.column("id").to_pylist()) == ["b", "c"]
         assert all(b.table.schema == table.schema for b in batches)
+
+
+class TestSizeBalancedBatchingWithoutSizes:
+    """A lowercase 'size' column without any positive size falls back to round-robin distribution."""
+
+    @pytest.mark.parametrize(
+        "sizes",
+        [
+            pytest.param([0, 0, 0], id="all-zero"),
+            pytest.param([-5, None, 0], id="negative-null-zero"),
+        ],
+    )
+    def test_rows_are_distributed_round_robin(self, sizes, caplog, monkeypatch):
+        """Rows go to batches by position (0,2 and 1) and a warning names the fallback."""
+        monkeypatch.setattr(logging.getLogger("docpipe"), "propagate", True)
+        table = pa.table({"id": ["a", "b", "c"], "size": pa.array(sizes, type=pa.int64())})
+
+        with caplog.at_level(logging.WARNING, logger="docpipe"):
+            batches = BatchManager().create_batches(table=table, batch_size=2)
+
+        assert [b.batch_num for b in batches] == [0, 1]
+        assert [b.table.column("id").to_pylist() for b in batches] == [["a", "c"], ["b"]]
+        assert any("round-robin" in record.getMessage() for record in caplog.records)
+
+
+class TestPrepareBatchesEmptyTable:
+    """Micro-batching an empty ingest result still yields one batch to run the flow."""
+
+    def test_empty_table_becomes_single_empty_batch(self):
+        """An empty table produces one batch 0 holding the empty table, and batch_count 1."""
+        table = pa.table({"id": pa.array([], type=pa.string())})
+
+        batches, updated_config = BatchManager().prepare_batches(
+            ingested_table=table,
+            global_config={DocpipeConstants.ENABLE_MICRO_BATCHING: True, DocpipeConstants.MICRO_BATCH_SIZE: 10},
+        )
+
+        assert len(batches) == 1
+        assert batches[0].batch_num == 0
+        assert batches[0].table is table
+        assert batches[0].batch_id
+        assert updated_config[DocpipeConstants.BATCH_COUNT] == 1
 
 
 if __name__ == "__main__":

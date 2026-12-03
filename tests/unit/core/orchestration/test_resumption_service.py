@@ -7,6 +7,7 @@ import hashlib
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import ClassVar
+from unittest.mock import create_autospec
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -23,6 +24,7 @@ from docpipe.core.orchestration.application.services.resumption_service import (
 from docpipe.core.orchestration.models.resumption_plan import FailedNode, ResumptionRecord
 from docpipe.storage.file_system.key_value_file_system_storage import KeyValueFileSystemStorage
 from docpipe.storage.file_system.table_file_system_storage import TableFileSystemStorage
+from docpipe.storage.interfaces.table_storage_port import TableStoragePort
 
 JOB_ID = "job-1"
 RUN_ID = "run-1"
@@ -249,8 +251,11 @@ class TestMultipleFailedNodes:
         record = _existing(store, "d1")
 
         assert {n.node_id for n in record.failed_nodes} == {"branch-a", "branch-b"}
-        assert record.failed_node(node_id="branch-a").error_message == "err a"
-        assert record.failed_node(node_id="branch-b").job_run_id == "run-2"
+        branch_a, branch_b = record.failed_node(node_id="branch-a"), record.failed_node(node_id="branch-b")
+        assert branch_a is not None
+        assert branch_b is not None
+        assert branch_a.error_message == "err a"
+        assert branch_b.job_run_id == "run-2"
 
     def test_failure_at_another_node_does_not_reset_counter(self, service):
         _fail(service, node_id="branch-a", node_name="name-a")
@@ -595,6 +600,7 @@ class TestInjection:
             table=_input_table("fresh"), entries=[self._entry("d1")]
         )
 
+        assert merged is not None
         assert merged.column("id").to_pylist() == ["fresh", "d1"]
         assert (injected, unavailable) == (["d1"], [])
 
@@ -603,6 +609,7 @@ class TestInjection:
 
         merged, injected, _ = self._service(tmp_path).inject_saved_rows(table=None, entries=[self._entry("d1")])
 
+        assert merged is not None
         assert merged.column("id").to_pylist() == ["d1"]
         assert injected == ["d1"]
 
@@ -614,6 +621,7 @@ class TestInjection:
             table=None, entries=[self._entry("d1"), self._entry("d2")]
         )
 
+        assert merged is not None
         assert sorted(merged.column("id").to_pylist()) == ["d1", "d2"]
         assert (sorted(injected), unavailable) == (["d1", "d2"], [])
 
@@ -627,6 +635,7 @@ class TestInjection:
             table=None, entries=[self._entry("d2", batch_num=1)]
         )
 
+        assert merged is not None
         assert merged.column("id").to_pylist() == ["d2"]
         assert (injected, unavailable) == (["d2"], [])
 
@@ -683,6 +692,7 @@ class TestInjection:
 
         merged, injected, unavailable = self._service(tmp_path).inject_saved_rows(table=None, entries=entries)
 
+        assert merged is not None
         assert sorted(merged.column("id").to_pylist()) == ["d1", "d2"]
         assert sorted(injected) == ["d1", "d2"]
         assert unavailable == []
@@ -694,6 +704,7 @@ class TestInjection:
 
         merged, injected, unavailable = self._service(tmp_path).inject_saved_rows(table=None, entries=entries)
 
+        assert merged is not None
         assert merged.num_rows == 2
         assert injected == ["d1", "d1"]
         assert unavailable == []
@@ -744,6 +755,7 @@ class TestFactory:
             }
         )
 
+        assert service is not None
         assert service.max_retry_attempts == DocpipeConstants.DEFAULT_MAX_RETRY_ATTEMPTS
 
     def test_output_table_name_includes_batch_num(self, tmp_path, monkeypatch):
@@ -765,6 +777,7 @@ class TestFactory:
         )
         entry = {"job_run_id": failed_run, "source_node_name": "chunker", "source_output_index": 0}
 
+        assert service is not None
         merged, injected, unavailable = service.inject_saved_rows(
             table=None, entries=[{**entry, "doc_id": "d1", "batch_num": 3}]
         )
@@ -772,6 +785,7 @@ class TestFactory:
             table=None, entries=[{**entry, "doc_id": "d1", "batch_num": 0}]
         )
 
+        assert merged is not None
         assert (merged.column("id").to_pylist(), injected, unavailable) == (["d1"], ["d1"], [])
         assert other_injected == []
         assert [e["doc_id"] for e in other_unavailable] == ["d1"]
@@ -785,4 +799,173 @@ class TestFactory:
             }
         )
 
+        assert service is not None
         assert service.max_retry_attempts == 5
+
+
+def _key(doc_id: str) -> str:
+    return hashlib.sha256(doc_id.encode()).hexdigest()
+
+
+class TestInvalidStoredRecords:
+    """Records that do not match the record schema are ignored, valid ones are still processed."""
+
+    def test_discard_all_skips_invalid_record(self, service, store):
+        """discard_all() deletes the valid record and leaves the invalid one untouched."""
+        _fail(service, "d1")
+        store.save_record(collection=COLLECTION, key=_key("broken"), data={"failed_nodes": "not-a-list"})
+
+        service.discard_all(job_id=JOB_ID)
+
+        assert _stored(store, "d1") is None
+        assert store.get_record(collection=COLLECTION, key=_key("broken")) == {"failed_nodes": "not-a-list"}
+
+    @pytest.mark.parametrize("stored_modified_time", [None, 100])
+    def test_record_without_failed_nodes_is_fresh_and_deleted(self, service, store, stored_modified_time):
+        """A record with no failed node (and a source that is not newer) is discarded and the document is fresh."""
+        store.save_record(
+            collection=COLLECTION, key=_key("d1"), data={"doc_id": "d1", "modified_time": stored_modified_time}
+        )
+
+        decision, record = service.classify(job_id=JOB_ID, doc_id="d1", modified_time=100)
+
+        assert (decision, record) == (ResumptionDecision.FRESH, None)
+        assert _stored(store, "d1") is None
+
+
+class TestRecordFailureInputs:
+    """record_failure() only records documents it can find in the input table."""
+
+    def test_input_without_id_column_records_nothing(self, service, store):
+        """Without an id column there is no row to resume from: nothing is returned or stored."""
+        table = _input_table("d1").drop_columns(["id"])
+
+        record = service.record_failure(
+            job_id=JOB_ID,
+            job_run_id=RUN_ID,
+            node_id=NODE_ID,
+            node_name="chunker",
+            input_table=table,
+            doc_id="d1",
+            doc_name="",
+            reason="boom",
+        )
+
+        assert record is None
+        assert _stored_ids(store) == set()
+
+    def test_input_without_modified_time_stores_none_and_is_not_invalidated(self, service):
+        """A source without modified_time is stored as None; a later known modified_time keeps the deferral."""
+        table = _input_table("d1").drop_columns(["modified_time"])
+
+        record = service.record_failure(
+            job_id=JOB_ID,
+            job_run_id=RUN_ID,
+            node_id=NODE_ID,
+            node_name="chunker",
+            input_table=table,
+            doc_id="d1",
+            doc_name="",
+            reason="boom",
+        )
+
+        assert record.modified_time is None
+        assert record.doc_name == "d1.pdf"
+        assert service.classify(job_id=JOB_ID, doc_id="d1", modified_time=500)[0] == ResumptionDecision.DEFER
+
+
+class TestPlanningEdgeCases:
+    """Entries whose saved input cannot be located precisely."""
+
+    @staticmethod
+    def _entry(target: str) -> dict:
+        return {"doc_id": "d1", "target_node_id": target, "job_run_id": RUN_ID}
+
+    def test_input_edge_to_unknown_node_is_unresolved(self):
+        """A target whose single input edge names a node outside the flow cannot be resumed."""
+        flow = [_node("ingest"), _node("extract", parents=["ingest"]), _node("embed", parents=["removed"])]
+        entry = self._entry("embed")
+
+        plan, unresolved = ResumptionService.build_plan(entries=[entry], op_flow=flow, batch_keys=["b0"])
+
+        assert plan == {}
+        assert unresolved == [entry]
+
+    def test_branch_without_matching_link_id_reads_output_zero(self):
+        """A branching source whose criteria do not name the target's link_id falls back to output 0."""
+        flow = [
+            _node("ingest"),
+            _node(
+                "split",
+                parents=["ingest"],
+                operator="branching",
+                config={"branch_criteria": [{"link_id": "left"}, {"link_id": "right"}]},
+            ),
+            _node("after", parents=["split"], link_id="unknown"),
+        ]
+
+        plan, unresolved = ResumptionService.build_plan(entries=[self._entry("after")], op_flow=flow, batch_keys=["b0"])
+
+        assert unresolved == []
+        assert plan["b0"][0]["source_node_name"] == "split"
+        assert plan["b0"][0]["source_output_index"] == 0
+
+
+class TestInjectionFailures:
+    """Saved rows that cannot be read or merged leave the input unchanged and mark the entries unavailable."""
+
+    ENTRY: ClassVar[dict] = {
+        "doc_id": "d1",
+        "job_run_id": RUN_ID,
+        "source_node_name": "chunker",
+        "source_output_index": 0,
+        "batch_num": None,
+    }
+
+    @staticmethod
+    def _service(tmp_path, *, table_storage, output_table_name=_table_name) -> ResumptionService:
+        return ResumptionService(
+            record_storage=KeyValueFileSystemStorage(base_dir=str(tmp_path)),
+            max_retry_attempts=MAX_RETRIES,
+            table_storage=table_storage,
+            output_table_name=output_table_name,
+        )
+
+    def test_saved_rows_with_incompatible_schema_are_unavailable(self, tmp_path):
+        """Rows whose column types cannot be merged into the input are reported unavailable, input unchanged."""
+        saved = _input_table("d1").set_column(3, "content", pa.array([42], type=pa.int64()))
+        _write_node_output(tmp_path, RUN_ID, "chunker_0", saved)
+        base = _input_table("fresh")
+        service = self._service(tmp_path, table_storage=TableFileSystemStorage(base_dir=str(tmp_path)))
+
+        merged, injected, unavailable = service.inject_saved_rows(table=base, entries=[self.ENTRY])
+
+        assert merged is base
+        assert (injected, unavailable) == ([], [self.ENTRY])
+
+    def test_table_name_with_quote_is_not_queried(self, tmp_path):
+        """A resolved table name containing a double quote is never put into a query."""
+        storage = create_autospec(TableStoragePort, instance=True)
+
+        _, injected, unavailable = self._service(
+            tmp_path, table_storage=storage, output_table_name=lambda **_: 'out"; DROP TABLE x; --'
+        ).inject_saved_rows(table=None, entries=[self.ENTRY])
+
+        assert (injected, unavailable) == ([], [self.ENTRY])
+        storage.table_exists.assert_not_called()
+        storage.execute_query.assert_not_called()
+
+    def test_storage_error_makes_entries_unavailable(self, tmp_path):
+        """An exception of the table storage is caught and the entries are reported unavailable."""
+        storage = create_autospec(TableStoragePort, instance=True)
+        storage.table_exists.return_value = True
+        storage.execute_query.side_effect = OSError("disk gone")
+        base = _input_table("fresh")
+
+        merged, injected, unavailable = self._service(tmp_path, table_storage=storage).inject_saved_rows(
+            table=base, entries=[self.ENTRY]
+        )
+
+        assert merged is base
+        assert (injected, unavailable) == ([], [self.ENTRY])
+        storage.execute_query.assert_called_once()

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for empty document handling in AbstractOperatorExecutor."""
 
 from unittest.mock import Mock, patch
@@ -7,6 +10,7 @@ import pytest
 
 from docpipe.core.constants.constants import ExecutionStatus, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.abstract_operator import AbstractOperator
 from docpipe.core.orchestration.python.python_operator_executor import PythonOperatorExecutor
 
 
@@ -36,7 +40,7 @@ class TestEmptyDocumentHandling:
             },
         )
         # Mock get_operator to return our mock operator
-        executor.get_operator = Mock(return_value=mock_operator)
+        executor.get_operator = Mock(return_value=mock_operator)  # type: ignore[method-assign]  # test double
         return executor
 
     def test_add_empty_docs_to_skipped_metadata(self, executor, mock_operator):
@@ -266,7 +270,7 @@ class TestEmptyDocumentHandling:
                 "job_run_id": "test_run",
             },
         )
-        executor.get_operator = Mock(return_value=mock_operator)
+        executor.get_operator = Mock(return_value=mock_operator)  # type: ignore[method-assign]  # test double
 
         table = pa.table(
             {
@@ -281,3 +285,69 @@ class TestEmptyDocumentHandling:
 
             assert processed_tables[0].num_rows == 1
             assert processed_tables[0]["id"].to_pylist() == ["doc1"]
+
+
+class TestZeroByteDocumentHandling:
+    """Rows of zero-byte files (size column) are dropped and reported as skipped, with or without a content column."""
+
+    @pytest.fixture
+    def incremental_service(self):
+        """Incremental metadata service receiving the dropped rows."""
+        service = Mock()
+        with patch("docpipe.core.incremental_metadata.get_incremental_update_service", return_value=service):
+            yield service
+
+    @pytest.fixture
+    def executor(self):
+        """Executor whose operator records skipped documents the way AbstractOperator does."""
+        operator = Mock(doc_column=OperatorConstants.Columns.DOC_COLUMN_DEFAULT)
+        operator.record_skipped_document = AbstractOperator.record_skipped_document
+        executor = PythonOperatorExecutor(
+            name="test_executor",
+            operator="test_operator",
+            params={OperatorConstants.Columns.ID: "node_1", "job_id": "test_job", "job_run_id": "test_run"},
+        )
+        with patch.object(executor, "get_operator", return_value=operator):
+            yield executor
+
+    @staticmethod
+    def _metadata() -> dict:
+        return {
+            Metrics.External.PROCESSED_DOCS: 3,
+            Metrics.External.SKIPPED_DOCS_COUNT: 0,
+            Metrics.External.SKIPPED_DOCS: [],
+        }
+
+    @pytest.mark.parametrize(
+        ("columns", "dropped"),
+        [
+            pytest.param({}, ["doc2"], id="size-column-only"),
+            pytest.param({"content": ["text", "text", "   "]}, ["doc2", "doc3"], id="size-and-content"),
+        ],
+    )
+    def test_zero_byte_and_empty_documents_are_skipped(self, executor, incremental_service, columns, dropped):
+        """Zero-size rows (and blank content when present) are removed, skipped and saved as processed."""
+        table = pa.table({"id": ["doc1", "doc2", "doc3"], "name": ["a", "b", "c"], "size": [10, 0, 5], **columns})
+        metadata = self._metadata()
+
+        processed, _ = executor._handle_empty_documents(out_tables=[table], metadata=metadata)
+
+        kept = [doc for doc in ["doc1", "doc2", "doc3"] if doc not in dropped]
+        assert processed[0]["id"].to_pylist() == kept
+        assert [doc["id"] for doc in metadata[Metrics.External.SKIPPED_DOCS]] == dropped
+        assert metadata[Metrics.External.SKIPPED_DOCS_COUNT] == len(dropped)
+        assert metadata[Metrics.External.PROCESSED_DOCS] == 3 - len(dropped)
+        assert metadata[Metrics.External.NODE_STATUS] == ExecutionStatus.COMPLETED_WITH_WARNINGS.value
+        saved = incremental_service.save_metadata_for_incremental_update.call_args.kwargs["tables"][0]
+        assert saved["id"].to_pylist() == dropped
+
+    def test_table_without_zero_byte_files_is_unchanged(self, executor, incremental_service):
+        """With only positive sizes nothing is skipped, saved or marked as a warning."""
+        table = pa.table({"id": ["doc1", "doc2"], "size": [1, 2]})
+        metadata = self._metadata()
+
+        processed, _ = executor._handle_empty_documents(out_tables=[table], metadata=metadata)
+
+        assert processed[0] is table
+        assert metadata == self._metadata()
+        incremental_service.save_metadata_for_incremental_update.assert_not_called()

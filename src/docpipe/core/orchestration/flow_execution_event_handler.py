@@ -64,7 +64,7 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
         self.flow_id = get_session_info().flow_id
         self.job_id = job_id
         self.job_run_id = job_run_id
-        self.job_log_path = self._create_log_folders(job_id=self.job_id, type_="job")
+        self.job_log_path = self._create_log_folders(job_id=self.job_id)
         self.common_log_arguments = common_log_arguments
 
     def before_flow_execution_start(self, *, orchestrator, flow_def: dict | None = None):
@@ -78,14 +78,15 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
         if self.job_stats_service:
             # Check if job is being canceled
             if self.job_stats_service.cancel_job_run_if_cancelling(
-                job_run_id=self.job_run_id, job_log_path=self.job_log_path
+                job_run_id=self.job_run_id,  # type: ignore[arg-type]  # set by initialize() before any event
+                job_log_path=self.job_log_path,
             ):
                 return
 
             # Start tracking job
             self.job_stats_service.start_tracking_job(
-                job_id=self.job_id,
-                job_run_id=self.job_run_id,
+                job_id=self.job_id,  # type: ignore[arg-type]  # set by initialize() before any event
+                job_run_id=self.job_run_id,  # type: ignore[arg-type]  # set by initialize() before any event
                 flow_id=self.flow_id or "unknown",
                 flow_name=flow_def.get(DocpipeConstants.NAME) if flow_def else None,
             )
@@ -98,23 +99,18 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
             len(job_stats.node_stats) if job_stats.node_stats else 0,
             extra=self.common_log_arguments,
         )
-        if job_stats.node_stats:
-            for node_id, node_stat in job_stats.node_stats.items():
-                node_status_val = (
-                    node_stat.node_status
-                    if hasattr(node_stat, "node_status")
-                    else node_stat.get("node_status", "Unknown")
-                )
-                logger.debug("Node %s: status=%s", node_id, node_status_val, extra=self.common_log_arguments)
-        else:
-            logger.warning("No node stats found when determining final job status", extra=self.common_log_arguments)
+        for node_id, node_stat in job_stats.node_stats.items():
+            node_status_val = (
+                node_stat.node_status if hasattr(node_stat, "node_status") else node_stat.get("node_status", "Unknown")
+            )
+            logger.debug("Node %s: status=%s", node_id, node_status_val, extra=self.common_log_arguments)
 
     def _determine_job_status_from_stats(self, op_flow, global_config=None) -> ExecutionStatus:
         """Determine final job status from job stats."""
         if not self.job_stats_service:
             return ExecutionStatus.FAILED
 
-        job_stats = self.job_stats_service.get_job(job_run_id=self.job_run_id, include_node_stats=True)
+        job_stats = self.job_stats_service.get_job(job_run_id=self.job_run_id, include_node_stats=True)  # type: ignore[arg-type]  # set by initialize() before any event
         if job_stats and job_stats.node_stats:
             self.job_stats_service.determine_and_update_final_documents_count(job_stats=job_stats, dag_nodes=op_flow)
             self._log_node_stats_debug(job_stats)
@@ -165,7 +161,7 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
             logger.warning("Job stats service or job_run_id not available", extra=self.common_log_arguments)
             return
 
-        job_status = self._determine_final_status(op_flow, present_job_status, global_config)
+        job_status = self._determine_final_status(op_flow, present_job_status, global_config)  # type: ignore[arg-type]  # orchestrators pass an ExecutionStatus
 
         self.job_stats_service.end_job(
             job_run_id=self.job_run_id,
@@ -592,12 +588,8 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
             # Set status to GENERATING
             self._set_report_generating_status(started_at)
 
-            # Check if job_stats_service is available
-            if not self.job_stats_service:
-                logger.warning("Job stats service not available for report generation", extra=self.common_log_arguments)
-                elapsed_time = time.time() - start_time
-                self._mark_report_failed(elapsed_time, Exception("Job stats service not available"))
-                return
+            # Only submitted by after_flow_execution_complete, which returns early without a job stats service
+            assert self.job_stats_service is not None
 
             # Fetch fresh job stats
             job_stats_fresh = self.job_stats_service.get_job(
@@ -676,12 +668,6 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
             job_stats: JobStats object with complete statistics
             op_flow: Flow definition DAG nodes
         """
-        if not self.job_stats_service or not self.job_run_id:
-            logger.warning(
-                "Cannot generate report: job_stats_service or job_run_id not available", extra=self.common_log_arguments
-            )
-            return
-
         try:
             from docpipe.core.models.session_info import get_session_info
 
@@ -780,18 +766,14 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
             and node_stats.node_status in terminal_states_values
         )
 
-    def _create_log_folders(self, *, job_id, type_):
+    def _create_log_folders(self, *, job_id):
         """
-        Created folders for logs: <job_id>/<job_run_id>/docpipe_logs. The log for that job will be stored there
+        Create the log folder <job_id>/<job_run_id>/docpipe_logs and return the path of the job stats file in it.
         """
         log_location_path = get_data_path()
         log_app_location = DocpipeConstants.DOCPIPE_LOGS
 
         log_job_location = Path(log_location_path) / job_id / str(self.job_run_id) / log_app_location
         log_job_location.mkdir(parents=True, exist_ok=True)
-        if type_ == "flow":
-            log_job_run_file_name = "flow_execute.log"
-        elif type_ == "job":
-            log_job_run_file_name = "job_stats.json"
 
-        return str(log_job_location / log_job_run_file_name)
+        return str(log_job_location / "job_stats.json")
