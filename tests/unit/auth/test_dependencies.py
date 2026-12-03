@@ -518,6 +518,15 @@ class TestLocalPrincipal:
         assert exc_info.value.status_code == 503
 
     @pytest.mark.usefixtures("auth_enabled")
+    def test_enabled_auth_without_resolved_jwt_config_returns_503(self, *, alice_token):
+        """Auth switched on after the JWT config resolved to None yields 503, never a user."""
+        with pytest.raises(HTTPException) as exc_info:
+            _current_user(credentials=_bearer(alice_token), jwt_config=None)
+
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.detail == "Authentication service not configured"
+
+    @pytest.mark.usefixtures("auth_enabled")
     def test_reserved_username_in_token_is_rejected(self, *, jwt_config):
         token = create_access_token({"username": LOCAL_PRINCIPAL_USERNAME}, jwt_config)
 
