@@ -27,7 +27,7 @@ dependencies = [
     "defusedxml==0.7.1",
     "docling[rapidocr]==2.150.1",
     "dropbox==12.2.5",
-    "duckdb==1.5.6",
+    "duckdb==2.0.1",
     "fastapi==0.150.0",
     "fasttext-numpy2==0.10.4",
     "filelock==4.2.12",
@@ -112,10 +112,15 @@ lineage = [
     "openlineage-python==1.55.0",
 ]
 # Optional local PII provider for the pii_and_hap operator (pii_provider: "presidio").
-# Also requires a spaCy model, e.g. `python -m spacy download en_core_web_lg`.
+# Also requires a spaCy model wheel matching the installed spaCy minor version, from spaCy's model releases
+# on GitHub, e.g. the en_core_web_sm-3.8.0 wheel.
 presidio = [
     "presidio-analyzer==2.2.366",
 ]
+# Optional local Hugging Face provider (HAP detection in pii_and_hap, local embeddings in embeddings).
+# Empty on purpose: torch, transformers and sentence-transformers are core dependencies of this
+# distribution. It exists so `<distribution>[huggingface]` works for both this package and the slim one.
+huggingface = []
 benchmark = [
     "matplotlib==3.11.2",
     "psutil==7.2.2",

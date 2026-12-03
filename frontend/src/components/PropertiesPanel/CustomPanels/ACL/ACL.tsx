@@ -7,7 +7,7 @@
 import React from 'react';
 import { Toggle } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { ACL_ATTR as ATTR } from './constants';
 import { messages } from './ACL.messages';
@@ -16,24 +16,23 @@ import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface ACLPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 export function ACLPanelBody({ controller }: ACLPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
   // ── Operator attribute metadata ──
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.ACL_OPERATOR]?.attributes ?? {};
 
   // ── Read current saved values, falling back to backend defaults ──
   const providerConfigStored =
-    (controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG }) as Record<string, unknown> | null | undefined)
+    (controller.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as Record<string, unknown> | null | undefined)
     ?? null;
 
   const failOnError: boolean =
-    (controller?.getPropertyValue?.({ name: ATTR.FAIL_ON_ERROR }) as boolean | undefined)
+    (controller.getPropertyValue({ name: ATTR.FAIL_ON_ERROR }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.FAIL_ON_ERROR]?.default as boolean | undefined)
     ?? true;
 
@@ -63,7 +62,7 @@ export function ACLPanelBody({ controller }: ACLPanelBodyProps): React.JSX.Eleme
           invalid={providerConfigValidation.isInvalid}
           invalidText={providerConfigValidation.errorMessage}
           onChange={(value) => {
-            controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, value);
+            controller.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
           }}
         />
       </div>
@@ -87,7 +86,7 @@ export function ACLPanelBody({ controller }: ACLPanelBodyProps): React.JSX.Eleme
           labelB={intl.formatMessage(messages.on)}
           toggled={failOnError}
           onToggle={(checked: boolean) => {
-            controller?.updatePropertyValue?.({ name: ATTR.FAIL_ON_ERROR }, checked);
+            controller.updatePropertyValue({ name: ATTR.FAIL_ON_ERROR }, checked);
           }}
         />
       </div>

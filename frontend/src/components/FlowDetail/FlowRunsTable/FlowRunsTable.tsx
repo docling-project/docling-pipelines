@@ -115,13 +115,13 @@ export function FlowRunsTable({
   const intl = useIntl();
   const { getModifyReason } = usePermissionReason();
 
-  const STATUS_LABELS: Record<RunStatus, string> = {
+  const STATUS_LABELS = useMemo<Record<RunStatus, string>>(() => ({
     run:             intl.formatMessage(messages.statusCompleted),
     in_progress:     intl.formatMessage(messages.statusInProgress),
     run_with_issues: intl.formatMessage(messages.statusRunWithIssues),
     failed:          intl.formatMessage(messages.statusFailed),
     cancelled:       intl.formatMessage(messages.statusCanceled),
-  };
+  }), [intl]);
 
   const tableHeaders = [
     { key: 'start_time', header: intl.formatMessage(messages.headerStartTime), isSortable: true },
@@ -161,7 +161,7 @@ export function FlowRunsTable({
         status: STATUS_LABELS[r.status],
         duration: r.duration,
       }));
-  }, [runs, statusFilter]);
+  }, [runs, statusFilter, STATUS_LABELS]);
 
   return (
     <div className={styles.tableWrapper}>
