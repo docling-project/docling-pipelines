@@ -650,6 +650,7 @@
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.indexParametersResetNotice": "Index parameters will be reset because the {indexTypeLabel} changed.",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.indexTypeInvalid": "\"{value}\" is not available for this configuration. Select a different {indexTypeLabel} to save.",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.indexTypeLabel": "Index type",
+  "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.legacyIndexTypeRemoved": "The saved {indexTypeLabel} \"{value}\" is not supported and will be removed when you save.",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.loadNewResourceMappingsError": "Failed to load feature mappings for new resource. Try again.",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.loadResourceDetailsError": "Failed to load details for the selected resource. Try again or choose a different one.",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.loadResourcesError": "Failed to load available resources. Check your connection settings and try again.",

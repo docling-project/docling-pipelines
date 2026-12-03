@@ -105,11 +105,15 @@ Backend tests: (1) the `Literal` equals dense + GPU + binary; (2) every `(index_
 
 ### D7. Tearsheet-managed keys and saved values
 
-Remove `algorithm` / `index_type` from the exclusion filter in `VectorDB.tsx` so `tearsheetManagedKeys` equals `resourceSpecificKeys`, and update the stale comments in `VectorDB.tsx` and `constants.ts`. A saved value outside the offered options is kept in state, shown as invalid with `invalid`/`invalidText`, and blocks save until corrected; it is never overwritten silently. For an existing resource the stored value is displayed and the saved config value is left untouched.
+Remove `algorithm` / `index_type` from the exclusion filter in `VectorDB.tsx` so `tearsheetManagedKeys` equals `resourceSpecificKeys`, and update the stale comments in `VectorDB.tsx` and `constants.ts`. For an existing resource the control is read-only and never rewrites a valid saved value; the one exception is a saved value outside the backend's accepted list (for example a legacy `SPARSE_*`), which the tearsheet announces and removes on save so the flow can validate again. A saved value outside the offered options is kept in state, shown as invalid with `invalid`/`invalidText`, and blocks save until corrected; it is never overwritten silently. For an existing resource the stored value is displayed and the saved config value is left untouched.
 
 ### D8. `index_parameters` handling: clear with a notice
 
 On a user-initiated index type change with non-empty `index_parameters`, the save payload removes `index_parameters` and the tearsheet shows an inline notice. Warning-only was rejected: stale `HNSW` parameters sent to `IVF_FLAT` would fail at creation, which breaks the acceptance criterion.
+
+### D9. Dependency-free constants modules
+
+`MilvusVectorModes`, `MilvusMetricTypes` and `MilvusIndexTypes` live in `milvus/constants.py`, and the OpenSearch engine and algorithm types and `ENGINE_ALGORITHM_SUPPORT` live in `opensearch/constants.py`. Neither imports `pymilvus` or `opensearchpy`. The config models and the `applicability()` methods import them at module level, so config no longer depends on the index manager. The index managers import the same names, so existing imports and patches keep working, and the D6 parity tests still guard against drift.
 
 ## Risks / Trade-offs
 

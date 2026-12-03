@@ -414,7 +414,7 @@ def example_7_sparse_vectors():
             OperatorConstants.Config.PROVIDER_CONFIG: {
                 **config.get(OperatorConstants.Config.PROVIDER_CONFIG, {}),
                 OperatorConstants.VectorDB.ADD_SPARSE_VECTOR: True,
-                OperatorConstants.VectorDB.METRIC_TYPE: "BM25",
+                OperatorConstants.VectorDB.METRIC_TYPE: "COSINE",
             },
             OperatorConstants.Config.AVAILABLE_FEATURES: {
                 "doc_id_hash": {

@@ -381,6 +381,7 @@ export function VectorDBPanelBody({
     engine: string;
     indexType?: string;
     clearIndexParameters?: boolean;
+    removeIndexType?: boolean;
     featureMappings: FeatureMappingRow[];
     addSparseVector: boolean;
   }): void => {
@@ -398,6 +399,10 @@ export function VectorDBPanelBody({
     let mergedConfig = mergeProviderConfig(providerConfig, configPatch);
     if (data.clearIndexParameters) {
       const { index_parameters: _cleared, ...rest } = mergedConfig;
+      mergedConfig = rest;
+    }
+    if (data.removeIndexType) {
+      const { [cfg.indexTypeKey]: _removed, ...rest } = mergedConfig;
       mergedConfig = rest;
     }
     controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, mergedConfig);

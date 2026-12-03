@@ -2101,12 +2101,12 @@ graph TB
 
 **Supported Metric Types:**
 - **Dense Vectors**: L2 (Euclidean), IP (Inner Product), COSINE (Cosine similarity)
-- **Sparse Vectors**: BM25 (required for sparse mode)
+- **Sparse Vectors**: BM25, applied to the sparse field automatically; it is not set in `metric_type` for a dense field
 
 **Vector Modes:**
 - **Dense Only** (default): Stores only dense embeddings from embeddings operator
 - **Sparse + Dense**: Dual storage mode with BM25 function generating sparse vectors from content
-  - Requires `add_sparse_vector: true` and `metric_type: "BM25"`
+  - Requires `add_sparse_vector: true`; `metric_type` is the dense metric (L2, IP or COSINE) and the sparse field uses BM25 automatically
   - Still requires embeddings operator in pipeline
   - Stores both dense embeddings and BM25-generated sparse vectors
 
@@ -2160,7 +2160,7 @@ graph TB
       "port": 19530,
       "username": "root",
       "password": "<your-milvus-password>",
-      "metric_type": "BM25",
+      "metric_type": "COSINE",
       "primary_key_field": "pk"
     }
   }

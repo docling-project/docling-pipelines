@@ -7,6 +7,8 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from docpipe.core.operators.vectordb.adapters.outbound.opensearch.constants import ENGINE_ALGORITHM_SUPPORT
+
 ADAPTER_NAME = "opensearch"
 
 
@@ -103,10 +105,6 @@ class OpenSearchConfig(BaseModel):
         Built from the map the index manager validates against, so the operator
         metadata and the runtime rules cannot drift apart.
         """
-        # Imported lazily: the index manager pulls in opensearchpy, which config import should not require.
-        from docpipe.core.operators.vectordb.adapters.outbound.opensearch.index_manager import (
-            ENGINE_ALGORITHM_SUPPORT,
-        )
 
         return {
             "engine_algorithms": {engine: list(algorithms) for engine, algorithms in ENGINE_ALGORITHM_SUPPORT.items()}

@@ -440,7 +440,7 @@ See [Milvus operator documentation](../../operators/vectordb/milvus.md#gpu-index
 | `L2` | Euclidean distance | General purpose, normalized vectors | Dense only |
 | `IP` | Inner product | Cosine similarity with normalized vectors | Dense only |
 | `COSINE` | Cosine similarity | Text embeddings, semantic search | Dense only |
-| `BM25` | BM25 text scoring | Sparse vectors, keyword search | Sparse only (required) |
+| `BM25` | BM25 text scoring | Sparse vectors, keyword search | Sparse field only; set automatically, not as the dense `metric_type` |
 
 ## Deployment Scenarios
 
@@ -466,7 +466,7 @@ Docling Pipelines provides two example pipeline flows demonstrating different Mi
     "secure": false,
     "username": "root",
     "password": "<YOUR_PASSWORD>",
-    "metric_type": "BM25"
+    "metric_type": "COSINE"
   }
 }
 ```
@@ -561,7 +561,7 @@ Sparse vectors are automatically generated from text content using Milvus's buil
   },
   "provider_config": {
     "auth_type": "standalone",
-    "metric_type": "BM25"
+    "metric_type": "COSINE"
   }
 }
 ```
@@ -570,7 +570,7 @@ Sparse vectors are automatically generated from text content using Milvus's buil
 - **Embeddings operator still required** - Pipeline includes both dense and sparse vectors
 - **Content field required** - Must map content column to Milvus text field for BM25 function
 - **Fixed sparse index** - The sparse field always uses SPARSE_INVERTED_INDEX; do not set it as `index_type` (it is rejected)
-- **Required metric** - Must use BM25 (validated and enforced)
+- **Dense metric** - `metric_type` applies to the dense field (L2, IP or COSINE); BM25 is applied to the sparse field automatically and is rejected as a dense `metric_type`
 - **No dimension parameter** - Sparse vectors have variable dimensions
 - **Dual vector storage** - Stores both dense embeddings and BM25-generated sparse vectors
 
@@ -653,7 +653,7 @@ For a complete working example, see [`sample_flows/vectordb/milvus_integration.j
       "username": "root",
       "password": "<YOUR_PASSWORD>",
       "database": "default",
-      "metric_type": "BM25"
+      "metric_type": "COSINE"
     }
   }
 }

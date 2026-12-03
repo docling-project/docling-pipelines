@@ -94,6 +94,14 @@ The tearsheet SHALL derive the Milvus similarity metric options from the index f
 - **WHEN** the saved `index_type` is not among the offered options for the current context
 - **THEN** the control shows the value as invalid with an inline message, the value is not silently dropped, and the user must pick a valid option before saving
 
+#### Scenario: Saved value the backend rejects on an existing resource
+- **WHEN** an existing resource is selected and the saved `index_type` is a value the backend no longer accepts at all (for example a legacy `SPARSE_INVERTED_INDEX`)
+- **THEN** the tearsheet shows a notice that the value is unsupported and will be removed on save, and saving removes that key from `provider_config` while keeping every other key
+
+#### Scenario: Valid saved value on an existing resource is kept
+- **WHEN** an existing resource is selected and the saved `index_type` is a value the backend accepts
+- **THEN** no removal notice is shown and saving leaves the saved `index_type` unchanged
+
 #### Scenario: Unrelated Advanced JSON keys preserved
 - **WHEN** the tearsheet saves an index type selection
 - **THEN** all other `provider_config` keys, including `index_parameters`, are preserved unless cleared by the index parameters requirement

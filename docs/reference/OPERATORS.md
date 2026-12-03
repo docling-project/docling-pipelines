@@ -2098,7 +2098,7 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
      - The sparse (BM25) field always uses a fixed `SPARSE_INVERTED_INDEX` and is not configurable; `SPARSE_INVERTED_INDEX` and `SPARSE_WAND` are rejected as an `index_type`
    - **Metric Types**:
      - Dense: L2 (Euclidean), IP (Inner Product), COSINE
-     - Sparse: BM25 (required for sparse mode)
+     - Sparse: BM25, applied to the sparse field automatically (not set in `metric_type` for a dense field)
      - Binary: HAMMING, JACCARD
    - **Vector Modes**:
      - Dense vectors only (default)
@@ -2307,7 +2307,7 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 - `secure` : Required for IBM watsonx.data MilvusDB for https connection and is set to true in this case.
 - `vector_mode`: `dense` (default), `sparse`, `binary` or `gpu`. If omitted, it is `sparse` when `add_sparse_vector: true`, otherwise inferred from `index_type` (`BIN_*` gives `binary`, `GPU_*` gives `gpu`, anything else `dense`). An `index_type` that does not belong to the mode is rejected
 - `index_type`: Index algorithm (HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX for dense; GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE for `gpu` mode; BIN_FLAT, BIN_IVF_FLAT for binary vectors). Sparse index types are not accepted because the sparse field uses a fixed index. GPU types are sent to the Milvus server as configured. Milvus Lite supports only FLAT and uses it when `index_type` is not set; other deployments default to HNSW. The operator metadata (`GET /api/v1/operators/metadata`) lists which index types, metrics and feature types apply together under `providers.milvus.applicability`, and the OpenSearch `engine` to `algorithm` map under `providers.opensearch.applicability`
-- `metric_type`: Distance metric (L2, IP, COSINE for dense; L2 and IP only for `gpu` mode; HAMMING, JACCARD for binary, required for `BIN_*` index types; BM25 required for sparse mode)
+- `metric_type`: Distance metric (L2, IP, COSINE for dense; L2 and IP only for `gpu` mode; HAMMING, JACCARD for binary, required for `BIN_*` index types; `BM25` is accepted only when sparse is on and no dense field is indexed (for example binary-only plus sparse); with a dense feature it is rejected and the sparse field uses BM25 automatically)
 - `index_parameters`: Index-specific parameters (e.g., M and efConstruction for HNSW). For `GPU_CAGRA`, `graph_degree` must be less than or equal to `intermediate_graph_degree`
 - `add_sparse_vector`: Kept for backward compatibility. `true` is equivalent to `vector_mode: "sparse"`; combining it with another `vector_mode` is rejected
 - `batch_size`: Batch size for bulk operations (default: 100)
@@ -2337,7 +2337,7 @@ See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weavia
 
 When `add_sparse_vector: true` is set:
 
-- Requires `metric_type: "BM25"` (validated)
+- `metric_type` is the dense metric (L2, IP or COSINE); `BM25` is rejected for a dense field and is applied to the sparse field automatically
 - Creates BM25 function for automatic sparse vector generation from text content
 - Feature mappings must include:
   - `embeddings` → `vector` (dense embeddings)

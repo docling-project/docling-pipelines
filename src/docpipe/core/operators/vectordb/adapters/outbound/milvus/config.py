@@ -7,6 +7,9 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.vectordb.adapters.outbound.milvus.constants import MilvusIndexTypes, MilvusMetricTypes
+
 ADAPTER_NAME = "milvus"
 
 
@@ -137,13 +140,6 @@ class MilvusConfig(BaseModel):
         Built from the same constants the index manager validates against, so the
         operator metadata and the runtime rules cannot drift apart.
         """
-        # Imported lazily: the index manager pulls in pymilvus, which config import should not require.
-        from docpipe.core.constants.operator_constants import OperatorConstants
-        from docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager import (
-            MilvusIndexTypes,
-            MilvusMetricTypes,
-        )
-
         dense_feature = OperatorConstants.Types.TYPE_VECTOR
         binary_feature = OperatorConstants.Types.TYPE_VECTOR_BINARY
         return {

@@ -244,20 +244,23 @@ class MilvusResourceMetadata:
     def _stored_metadata(schema: dict[str, Any]) -> dict[str, Any]:
         """Derive vector_similarity, dimension_size and index_type from the vector field.
 
-        Scans schema for the first field that carries a 'dimension' key (set by
-        _collection_columns for FLOAT_VECTOR and BINARY_VECTOR fields) and reads
-        metric_type and index_type from its index_info. ``index_type`` is None
-        when the field has no readable index.
+        Reads the first field that carries a 'dimension' key (set by _collection_columns for FLOAT_VECTOR and
+        BINARY_VECTOR fields) and takes metric_type and index_type from its index_info. In a collection that
+        has both kinds, the dense (FLOAT_VECTOR) field is preferred, because it is the field the configured
+        index type and metric apply to; the binary fields use fixed defaults. ``index_type`` is None when the
+        chosen field has no readable index.
         """
-        for field_meta in schema.values():
-            if "dimension" in field_meta:
-                index_info = field_meta.get("index_info", {})
-                return {
-                    "vector_similarity": index_info.get("metric_type"),
-                    "dimension_size": field_meta["dimension"],
-                    "index_type": index_info.get("index_type"),
-                }
-        return {"vector_similarity": None, "dimension_size": None, "index_type": None}
+        vector_fields = [field_meta for field_meta in schema.values() if "dimension" in field_meta]
+        dense_fields = [field_meta for field_meta in vector_fields if "FLOAT_VECTOR" in str(field_meta.get("type"))]
+        chosen = (dense_fields or vector_fields or [None])[0]
+        if chosen is None:
+            return {"vector_similarity": None, "dimension_size": None, "index_type": None}
+        index_info = chosen.get("index_info", {})
+        return {
+            "vector_similarity": index_info.get("metric_type"),
+            "dimension_size": chosen["dimension"],
+            "index_type": index_info.get("index_type"),
+        }
 
     @staticmethod
     def _is_supported(

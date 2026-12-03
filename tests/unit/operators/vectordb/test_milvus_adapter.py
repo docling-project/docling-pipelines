@@ -3,6 +3,7 @@
 
 """Unit tests for MilvusAdapter."""
 
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -365,7 +366,7 @@ class TestMilvusAdapterLiteDefaultIndexType:
     """An unset index_type resolves to FLAT on Milvus Lite and stays HNSW elsewhere."""
 
     @staticmethod
-    def _build(extra_config):
+    def _build(extra_config: dict[str, Any]) -> tuple[str, str]:
         """Build the adapter with a real index manager constructor over a mocked client; return its index type."""
         from docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter import MilvusAdapter
 

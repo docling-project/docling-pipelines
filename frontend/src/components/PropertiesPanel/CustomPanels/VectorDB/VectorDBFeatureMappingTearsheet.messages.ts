@@ -188,6 +188,10 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.indexParametersResetNotice',
     defaultMessage: 'Index parameters will be reset because the {indexTypeLabel} changed.',
   },
+  legacyIndexTypeRemoved: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.legacyIndexTypeRemoved',
+    defaultMessage: 'The saved {indexTypeLabel} "{value}" is not supported and will be removed when you save.',
+  },
   mixedVectorFeaturesNotice: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.mixedVectorFeaturesNotice',
     defaultMessage:

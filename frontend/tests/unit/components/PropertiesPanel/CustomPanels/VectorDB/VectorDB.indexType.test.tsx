@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, act } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { VectorDBPanelBody } from '@/components/PropertiesPanel/CustomPanels/VectorDB/VectorDB';
 
@@ -167,6 +167,23 @@ describe('VectorDBPanelBody index type wiring', () => {
     expect(written.index_type).toBe('IVF_FLAT');
     expect(written.custom_opt).toBe('x');
     expect(written).not.toHaveProperty('index_parameters');
+  });
+
+  it('removes the saved index_type key when the tearsheet asks for it and keeps other keys', () => {
+    const { controller, updatePropertyValue } = makeController(
+      'milvus', { index_type: 'SPARSE_INVERTED_INDEX', custom_opt: 'x' }, null
+    );
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    act(() => {
+      tearsheetProps.current?.onSave({
+        resourceName: 'res', similarityMetric: 'L2', engine: '', removeIndexType: true,
+        featureMappings: [], addSparseVector: false,
+      });
+    });
+
+    const written = lastProviderConfigWrite(updatePropertyValue);
+    expect(written).not.toHaveProperty('index_type');
+    expect(written.custom_opt).toBe('x');
   });
 
   it('saves the tearsheet index type under algorithm for OpenSearch', () => {

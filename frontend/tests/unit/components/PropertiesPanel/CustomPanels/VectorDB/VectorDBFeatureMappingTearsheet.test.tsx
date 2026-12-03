@@ -2018,6 +2018,46 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     expect(payload.indexType).toBeUndefined();
   });
 
+  it('removes a saved index type the backend rejects when an existing resource is saved', async () => {
+    mockEnrich.mockResolvedValue(
+      enrichmentWith(
+        { dense_emb: feature('dense_emb', 'vector') },
+        {
+          available_resources: ['existing_col'],
+          stored_resource_metadata: { vector_similarity: 'L2', dimension_size: 4, index_type: 'HNSW' },
+        }
+      )
+    );
+    // A legacy flow saved a sparse index type, which is no longer a valid option at all.
+    renderMilvusIndex({ index_type: 'SPARSE_INVERTED_INDEX' }, { savedResourceName: 'existing_col' });
+
+    expect(await screen.findByText(/"SPARSE_INVERTED_INDEX" is not supported and will be removed/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Save'));
+
+    const payload = vi.mocked(baseProps.onSave).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.removeIndexType).toBe(true);
+    expect(payload.indexType).toBeUndefined();
+  });
+
+  it('keeps a valid saved index type on an existing resource and shows no removal notice', async () => {
+    mockEnrich.mockResolvedValue(
+      enrichmentWith(
+        { dense_emb: feature('dense_emb', 'vector') },
+        {
+          available_resources: ['existing_col'],
+          stored_resource_metadata: { vector_similarity: 'L2', dimension_size: 4, index_type: 'IVF_FLAT' },
+        }
+      )
+    );
+    renderMilvusIndex({ index_type: 'IVF_FLAT' }, { savedResourceName: 'existing_col' });
+
+    await waitFor(() => expect(document.getElementById('index-type-readonly')).toBeInTheDocument());
+    expect(screen.queryByText(/will be removed when you save/i)).toBeNull();
+    fireEvent.click(screen.getByText('Save'));
+    const payload = vi.mocked(baseProps.onSave).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.removeIndexType).toBeUndefined();
+  });
+
   it('hides the index type control for an existing resource with an unknown index type', async () => {
     mockEnrich.mockResolvedValue(
       enrichmentWith(

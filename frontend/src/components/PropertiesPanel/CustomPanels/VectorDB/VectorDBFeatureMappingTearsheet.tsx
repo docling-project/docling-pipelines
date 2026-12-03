@@ -71,6 +71,8 @@ interface VectorDBFeatureMappingTearsheetProps {
     indexType?: string;
     /** True when the index type changed and non-empty `index_parameters` must be removed. */
     clearIndexParameters?: boolean;
+    /** True when the saved index type is one the backend rejects and must be removed from the config. */
+    removeIndexType?: boolean;
     featureMappings: FeatureMappingRow[];
     addSparseVector: boolean;
   }) => void;
@@ -357,8 +359,10 @@ export function VectorDBFeatureMappingTearsheet({
     mappedFeatureTypes.has(VECTOR_FEATURE_TYPES.DENSE) &&
     mappedFeatureTypes.has(VECTOR_FEATURE_TYPES.BINARY);
 
-  const authType = parsedProviderConfig.auth_type as string | undefined;
-  const vectorMode = parsedProviderConfig.vector_mode as string | undefined;
+  const rawAuthType = parsedProviderConfig.auth_type;
+  const authType = typeof rawAuthType === 'string' ? rawAuthType : undefined;
+  const rawVectorMode = parsedProviderConfig.vector_mode;
+  const vectorMode = typeof rawVectorMode === 'string' ? rawVectorMode : undefined;
 
   const indexTypeOptions = useMemo(
     () =>
@@ -409,6 +413,11 @@ export function VectorDBFeatureMappingTearsheet({
   const baselineIndexType = savedIndexType ?? metadataIndexTypeDefault;
   const indexTypeChangedByUser =
     isCreateNew && indexTypeOrigin === 'user' && effectiveIndexType !== baselineIndexType;
+  // An existing resource keeps its real index, so a saved value the backend no longer accepts at all
+  // (for example a legacy SPARSE_* index_type) cannot be fixed with the read-only control. It is removed on
+  // save, with a visible notice, so the flow can validate again.
+  const removeLegacyIndexType =
+    !isCreateNew && savedIndexType !== undefined && !validIndexTypes.includes(savedIndexType);
   const hasIndexParameters = isNonEmptyObject(parsedProviderConfig.index_parameters);
   const clearIndexParameters = indexTypeChangedByUser && hasIndexParameters;
 
@@ -566,6 +575,55 @@ export function VectorDBFeatureMappingTearsheet({
     !isIndexTypeInvalid &&
     !isUnsupported;
 
+  /**
+   * Index type / algorithm control:
+   * - new resource: editable Dropdown (invalid state for an unoffered saved value)
+   * - existing resource with a stored value: disabled TextInput
+   * - existing resource with no stored value: hidden, the saved value is left unchanged
+   */
+  const renderIndexTypeField = (): React.JSX.Element | null => {
+    if (loadingMappings && !isCreateNew) {
+      return <TextInputSkeleton hideLabel />;
+    }
+    if (isCreateNew) {
+      return (
+        <Dropdown
+          id="index-type-select"
+          titleText={localizedIndexTypeLabel}
+          label={intl.formatMessage(messages.selectIndexType, {
+            indexTypeLabel: localizedIndexTypeLabel.toLowerCase(),
+          })}
+          items={indexTypeOptions.includes(effectiveIndexType) || effectiveIndexType === ''
+            ? indexTypeOptions
+            : [effectiveIndexType, ...indexTypeOptions]}
+          selectedItem={effectiveIndexType || null}
+          invalid={isIndexTypeInvalid}
+          invalidText={intl.formatMessage(messages.indexTypeInvalid, {
+            value: effectiveIndexType,
+            indexTypeLabel: localizedIndexTypeLabel.toLowerCase(),
+          })}
+          onChange={({ selectedItem }: { selectedItem?: string | null }) => {
+            if (selectedItem) {
+              setIndexType(selectedItem);
+              setIndexTypeOrigin('user');
+            }
+          }}
+        />
+      );
+    }
+    if (storedIndexType) {
+      return (
+        <TextInput
+          id="index-type-readonly"
+          labelText={localizedIndexTypeLabel}
+          value={storedIndexType}
+          disabled
+        />
+      );
+    }
+    return null;
+  };
+
   const handleSave = (): void => {
     setSubmitted(true);
     if (!canSave) { return; }
@@ -585,6 +643,7 @@ export function VectorDBFeatureMappingTearsheet({
       // Existing resources keep their saved value; only a new resource writes the selection.
       ...(isCreateNew && effectiveIndexType ? { indexType: effectiveIndexType } : {}),
       ...(clearIndexParameters ? { clearIndexParameters: true } : {}),
+      ...(removeLegacyIndexType ? { removeIndexType: true } : {}),
       featureMappings: mappings,
       addSparseVector: sparseVectorEnabled,
     });
@@ -646,6 +705,19 @@ export function VectorDBFeatureMappingTearsheet({
               <InlineNotification
                 kind="warning"
                 title={intl.formatMessage(messages.indexParametersResetNotice, {
+                  indexTypeLabel: localizedIndexTypeLabel.toLowerCase(),
+                })}
+                lowContrast
+                hideCloseButton
+              />
+            )}
+
+            {/* Saved index type the backend rejects: removed on save so the flow validates again */}
+            {removeLegacyIndexType && (
+              <InlineNotification
+                kind="warning"
+                title={intl.formatMessage(messages.legacyIndexTypeRemoved, {
+                  value: savedIndexType,
                   indexTypeLabel: localizedIndexTypeLabel.toLowerCase(),
                 })}
                 lowContrast
@@ -776,43 +848,7 @@ export function VectorDBFeatureMappingTearsheet({
                     </>
                   )}
 
-                  {/* Index type / algorithm:
-                      - new resource → editable Dropdown (invalid state for an unoffered saved value)
-                      - existing resource with a stored value → disabled TextInput
-                      - existing resource with no stored value → hidden, saved value left unchanged */}
-                  {loadingMappings && !isCreateNew ? (
-                    <TextInputSkeleton hideLabel />
-                  ) : isCreateNew ? (
-                    <Dropdown
-                      id="index-type-select"
-                      titleText={localizedIndexTypeLabel}
-                      label={intl.formatMessage(messages.selectIndexType, {
-                        indexTypeLabel: localizedIndexTypeLabel.toLowerCase(),
-                      })}
-                      items={indexTypeOptions.includes(effectiveIndexType) || effectiveIndexType === ''
-                        ? indexTypeOptions
-                        : [effectiveIndexType, ...indexTypeOptions]}
-                      selectedItem={effectiveIndexType || null}
-                      invalid={isIndexTypeInvalid}
-                      invalidText={intl.formatMessage(messages.indexTypeInvalid, {
-                        value: effectiveIndexType,
-                        indexTypeLabel: localizedIndexTypeLabel.toLowerCase(),
-                      })}
-                      onChange={({ selectedItem }: { selectedItem?: string | null }) => {
-                        if (selectedItem) {
-                          setIndexType(selectedItem);
-                          setIndexTypeOrigin('user');
-                        }
-                      }}
-                    />
-                  ) : storedIndexType ? (
-                    <TextInput
-                      id="index-type-readonly"
-                      labelText={localizedIndexTypeLabel}
-                      value={storedIndexType}
-                      disabled
-                    />
-                  ) : null}
+                  {renderIndexTypeField()}
                 </>
               )}
             </div>

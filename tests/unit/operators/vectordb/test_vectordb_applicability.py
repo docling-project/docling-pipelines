@@ -18,6 +18,8 @@ from docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager impo
     MilvusIndexTypes,
     MilvusMetricTypes,
 )
+from docpipe.core.operators.vectordb.adapters.outbound.opensearch import constants as opensearch_constants
+from docpipe.core.operators.vectordb.adapters.outbound.opensearch import index_manager as opensearch_index_manager
 from docpipe.core.operators.vectordb.adapters.outbound.opensearch.config import OpenSearchConfig
 from docpipe.core.operators.vectordb.adapters.outbound.opensearch.index_manager import OpenSearchIndexManager
 from docpipe.core.operators.vectordb.vectordb_operator import VectorDBOperator
@@ -189,6 +191,18 @@ class TestOpenSearchApplicabilityParity:
         for engine, algorithms in OpenSearchConfig.applicability()["engine_algorithms"].items():
             for algorithm in algorithms:
                 assert self._build(engine=engine, algorithm=algorithm) is None, f"{engine}/{algorithm}"
+
+    def test_constants_match_the_index_manager_copy(self):
+        # The index manager keeps its own copy (its module is not touched by this change); this test pins the two together.
+        assert opensearch_constants.ENGINE_ALGORITHM_SUPPORT == opensearch_index_manager.ENGINE_ALGORITHM_SUPPORT
+        assert (
+            opensearch_constants.OpenSearchEngineTypes.ALL_ENGINES
+            == opensearch_index_manager.OpenSearchEngineTypes.ALL_ENGINES
+        )
+        assert (
+            opensearch_constants.OpenSearchAlgorithmTypes.ALL_ALGORITHMS
+            == opensearch_index_manager.OpenSearchAlgorithmTypes.ALL_ALGORITHMS
+        )
 
     def test_pairs_outside_the_map_fail_validation(self):
         engine_algorithms = OpenSearchConfig.applicability()["engine_algorithms"]

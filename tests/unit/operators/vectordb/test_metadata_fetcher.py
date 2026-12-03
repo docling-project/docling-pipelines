@@ -1157,6 +1157,25 @@ class TestMilvusResourceMetadata:
         meta = MilvusResourceMetadata._stored_metadata(schema)
         assert meta == {"vector_similarity": "JACCARD", "dimension_size": 1536, "index_type": "BIN_IVF_FLAT"}
 
+    @pytest.mark.parametrize("binary_first", [True, False])
+    def test_stored_metadata_prefers_dense_field_in_mixed_collection(self, binary_first):
+        from docpipe.core.operators.vectordb.adapters.outbound.milvus.resource_metadata import MilvusResourceMetadata
+
+        binary = {
+            "type": "BINARY_VECTOR",
+            "dimension": 1536,
+            "index_info": {"index_name": "b", "index_type": "BIN_FLAT", "metric_type": "HAMMING"},
+        }
+        dense = {
+            "type": "FLOAT_VECTOR",
+            "dimension": 384,
+            "index_info": {"index_name": "d", "index_type": "IVF_FLAT", "metric_type": "COSINE"},
+        }
+        fields = [("bin_vector", binary), ("vector", dense)]
+        schema = dict(fields if binary_first else reversed(fields))
+        meta = MilvusResourceMetadata._stored_metadata(schema)
+        assert meta == {"vector_similarity": "COSINE", "dimension_size": 384, "index_type": "IVF_FLAT"}
+
     def test_stored_metadata_returns_none_when_no_vector_field(self):
         from docpipe.core.operators.vectordb.adapters.outbound.milvus.resource_metadata import MilvusResourceMetadata
 
