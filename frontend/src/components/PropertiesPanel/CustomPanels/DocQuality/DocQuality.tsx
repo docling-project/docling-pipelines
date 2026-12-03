@@ -7,10 +7,11 @@
 import React from 'react';
 import { InlineNotification } from '@carbon/react';
 import { useIntl } from 'react-intl';
+import type { ElyraController } from '@/types';
 import { messages } from './DocQuality.messages';
 
 interface DocQualityPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 export function DocQualityPanelBody({ controller: _controller }: DocQualityPanelBodyProps): React.JSX.Element {

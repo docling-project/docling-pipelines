@@ -63,7 +63,7 @@ export function FlowRunPropertiesTearsheet({
     }
   }, [open, reduxProperties]);
 
-  const handleSave = () => {
+  const handleSave = (): void => {
     // Save to Redux store
     dispatch(setFlowRunProperties(localProperties));
 
@@ -75,7 +75,7 @@ export function FlowRunPropertiesTearsheet({
     onClose();
   };
 
-  const handleCancel = () => {
+  const handleCancel = (): void => {
     // Discard local changes
     setLocalProperties(reduxProperties);
     onClose();
@@ -84,7 +84,7 @@ export function FlowRunPropertiesTearsheet({
   const updateLocalProperty = <K extends keyof FlowRunProperties>(
     key: K,
     value: FlowRunProperties[K]
-  ) => {
+  ): void => {
     setLocalProperties((prev) => ({ ...prev, [key]: value }));
   };
 

@@ -7,6 +7,7 @@ import React, { useCallback, useRef } from 'react';
 import {
   type CanvasController,
   type CommonPropertiesController,
+  type CommonPropertiesProps,
   CommonProperties,
 } from '@elyra/canvas';
 import CommonPropertiesPanelWrapper from './CommonPropertiesPanelWrapper';
@@ -106,7 +107,7 @@ export function CommonPropertiesWrapper({
 
   return (
     <CommonProperties
-      propertiesInfo={propertiesInfo as any}
+      propertiesInfo={propertiesInfo as CommonPropertiesProps['propertiesInfo']}
       propertiesConfig={{ containerType: 'Custom', rightFlyout: true, applyPropertiesWithoutEdit: true }}
       customPanels={[CommonPropertiesPanelWrapper]}
       callbacks={{
