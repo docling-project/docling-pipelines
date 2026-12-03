@@ -10,14 +10,13 @@ Adapted from enterprise models for open-source use.
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Column, ForeignKey, String
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlmodel import Field, SQLModel
 
-POSTGRES_SCHEMA = os.getenv("DOCPIPE_POSTGRES_SCHEMA", "docpipe_oss")
+POSTGRES_SCHEMA = "docpipe_oss"
 
 
 if TYPE_CHECKING:

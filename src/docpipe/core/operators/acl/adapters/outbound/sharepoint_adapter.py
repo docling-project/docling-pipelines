@@ -23,7 +23,7 @@ import asyncio
 import re
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.acl.adapters.outbound.factories.acl_adapter_factory import (
@@ -38,6 +38,7 @@ from docpipe.exceptions.docpipe_exceptions import (
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.integrations.rest_client import RestClient, RestClientConfig, RestMethod
 from docpipe.integrations.secrets.secret_value import reveal_value
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -47,6 +48,8 @@ _MICROSOFT_LOGIN_URL: str = "https://login.microsoftonline.com"
 _MICROSOFT_GRAPH_API_BASE: str = "https://graph.microsoft.com/v1.0"
 _MICROSOFT_GRAPH_SCOPE: str = "https://graph.microsoft.com/.default"
 _MICROSOFT_OAUTH_TOKEN_PATH: str = "/oauth2/v2.0/token"
+# RFC 6750 section 2.1: check Bearer header syntax without interpreting the opaque token.
+_BEARER_TOKEN = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
 # SharePoint Permission Role Constants (module-level - SharePoint-specific)
 _SHAREPOINT_ROLE_READ: str = "read"
@@ -272,6 +275,13 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
             raise ConfigurationError(
                 f"SharePoint ACL adapter requires missing dependency: {e!s}. Install with: pip install msal"
             ) from e
+        except ValidationError as e:
+            detail = sanitize_exception(exc=e, config_key=self.ADAPTER_NAME)
+            logger.error("Failed to extract ACL for SharePoint item %s: %s", request.resource_path, detail)
+            config_error = ExternalServiceError(
+                f"SharePoint ACL extraction failed for {request.resource_path}: {detail}",
+                error_code=ErrorCode.ACL_EXTRACTION_FAILED,
+            )
         except Exception as e:
             # Wrap unknown exceptions as ExternalServiceError
             logger.exception("Failed to extract ACL for SharePoint item %s: %s", request.resource_path, e)
@@ -279,6 +289,9 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
                 f"SharePoint ACL extraction failed for {request.resource_path}: {e!s}",
                 error_code=ErrorCode.ACL_EXTRACTION_FAILED,
             ) from e
+
+        # Raise outside the handler so the rejected input is not retained in __context__.
+        raise config_error
 
     async def extract_acls_batch(self, *, requests: list[ACLRequest]) -> list[ACLResponse]:
         """Extract ACLs for multiple SharePoint items in batch.
@@ -583,8 +596,8 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
             Access token string
 
         Raises:
-            ImportError: If msal package is not installed
-            ValueError: If token acquisition fails
+            ConfigurationError: If the msal package is not installed
+            ExternalServiceError: If token acquisition fails
         """
         # Check cache first
         cache_key = f"{config.tenant_id}:{config.client_id}"
@@ -607,34 +620,20 @@ class SharePointACLAdapter(ACLExtractionPort[SharePointACLConfig]):
                 app.acquire_token_for_client,
                 scopes=[_MICROSOFT_GRAPH_SCOPE],
             )
+        except Exception:
+            message = "Microsoft Graph authentication failed during token acquisition"
+        else:
+            if isinstance(result, dict):
+                access_token = result.get("access_token")
+                if isinstance(access_token, str) and _BEARER_TOKEN.fullmatch(access_token):
+                    self._token_cache[cache_key] = access_token
+                    return access_token
+                message = "Failed to acquire a usable Microsoft Graph access token"
+            else:
+                message = "Microsoft Graph token acquisition returned an invalid response"
 
-            if not isinstance(result, dict):
-                raise ExternalServiceError(
-                    f"Unexpected Microsoft Graph API response type: {type(result).__name__}",
-                    error_code=ErrorCode.ACL_AUTHENTICATION_FAILED,
-                )
-
-            access_token = result.get("access_token")
-            if not access_token:
-                error = result.get("error", "unknown")
-                error_desc = result.get("error_description", "no description")
-                raise ExternalServiceError(
-                    f"Failed to acquire Microsoft Graph token: {error} - {error_desc}",
-                    error_code=ErrorCode.ACL_AUTHENTICATION_FAILED,
-                )
-        except (ConfigurationError, ExternalServiceError):
-            # Re-raise Docpipe exceptions as-is
-            raise
-        except Exception as e:
-            # Wrap authentication errors
-            raise ExternalServiceError(
-                f"Microsoft Graph authentication failed: {e!s}", error_code=ErrorCode.ACL_AUTHENTICATION_FAILED
-            ) from e
-
-        # Cache the token
-        self._token_cache[cache_key] = access_token
-
-        return access_token
+        # Do not attach the original SDK exception to the error seen by callers.
+        raise ExternalServiceError(message, error_code=ErrorCode.ACL_AUTHENTICATION_FAILED)
 
     async def _fetch_permissions(self, *, config: SharePointACLConfig, item_id: str) -> list[RawPermission]:
         """Fetch raw permissions for a SharePoint item.
