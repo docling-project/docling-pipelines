@@ -462,8 +462,52 @@ class TestBuildNodeInputRefs:
 
         assert [(r.predecessor_name, r.output_index) for r in refs] == [("x", 0)]
 
+    def test_branch_edge_resolves_elyra_link_id_distinct_from_link_name(self, orchestrator):
+        orchestrator._node_id_to_name = {"split-id": "split"}
+        prev = self._results(
+            rows=[5, 4, 3],
+            branches={"uuid-0": {"result_index": 0}, "uuid-1": {"result_index": 1}, "uuid-2": {"result_index": 2}},
+        )
+        op_def = {
+            "link_id": "uuid-2",
+            "input_edges": [{"node_id_ref": "split-id", "link_name": "short_docs"}],
+        }
+
+        refs = orchestrator._build_node_input_refs(op_def=op_def, prev_results=prev, link_id="uuid-2")
+
+        assert [(r.predecessor_name, r.output_index, r.summary.row_count) for r in refs] == [("split", 2, 3)]
+
     def test_no_edges_returns_empty(self, orchestrator):
         assert orchestrator._build_node_input_refs(op_def={}, prev_results=self._results(rows=[1])) == []
+
+
+class TestHandleSkippedExecution:
+    def test_skipped_merge_emits_single_output_summary(self, orchestrator):
+        orchestrator.flow_execution_event_handler = MagicMock()
+        observer = MagicMock()
+        orchestrator._observer = observer
+        executor = MagicMock()
+        executor.create_data_accesses.return_value = [MagicMock(), MagicMock()]
+        empty_a = pa.table({"id": pa.array([], type=pa.string())})
+        empty_b = pa.table({"id": pa.array([], type=pa.string())})
+        prev = {
+            "branch_a": ExecuteStepResults(data_accesses=[MagicMock()], tables=[empty_a], internal_metadata={}),
+            "branch_b": ExecuteStepResults(data_accesses=[MagicMock()], tables=[empty_b], internal_metadata={}),
+        }
+        op_def = {"id": "merge-1", "name": "merge_branches", "operator": "merge"}
+
+        orchestrator._handle_skipped_execution(
+            op_def=op_def,
+            executor=executor,
+            prev_results=prev,
+            global_config={},
+            start="2026-01-01T00:00:00Z",
+        )
+
+        observer.on_node_skip.assert_called_once()
+        skip_ctx = observer.on_node_skip.call_args.kwargs["context"]
+        assert len(skip_ctx.output_summaries) == 1
+        assert skip_ctx.output_summaries[0].row_count == 0
 
 
 class TestFinalizeDagFlow:

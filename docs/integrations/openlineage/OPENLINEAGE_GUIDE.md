@@ -421,7 +421,7 @@ When `DOCPIPE_LINEAGE_MODE=operator`, all five flow-level events above are still
 
 | Event | Trigger | Key facets |
 | --- | --- | --- |
-| **Node START** | A DAG node begins execution | `jobType` (OPERATOR/BATCH) with operator `short_name`; `operatorCategory` is not populated on START (not passed by the orchestrator); `parent` run facet; input dataset from predecessor node's output (only present when previous step produced a table) |
+| **Node START** | A DAG node begins execution | `jobType` (OPERATOR/BATCH) with operator `short_name`; `operatorCategory` is not populated on START (not passed by the orchestrator); `parent` run facet; one input dataset per predecessor edge (named `<flow>.<node>.output` or `<flow>.<node>.output_N` for non-zero branch outputs; only present when previous step(s) produced table(s)) |
 | **Node COMPLETE** | A DAG node finishes successfully | Output dataset(s) with schema and row count; `docpipeStats` with operator-specific camelCase metrics (e.g. `totalChunks`, `docsBeforeFilter`, `chunksIndexedSuccessfully`); `parent` run facet |
 | **Node FAIL** | A DAG node throws an exception | `errorMessage` with message and full Python stack trace (`Traceback (most recent call last): ...`); `parent` run facet; input dataset if available |
 | **Node SKIP (COMPLETE or ABORT)** | A DAG node is skipped: COMPLETE when its empty input was passed through, ABORT when it never ran | `docpipeSkip.reason` explaining why the node was skipped; `parent` run facet; output dataset on COMPLETE |

@@ -458,6 +458,8 @@ class AbstractOrchestrator(ABC):
         )
         from docpipe.core.orchestration.models.execution_event_context import NodeSkipContext
 
+        first_table = next((t for t in tables if isinstance(t, pa.Table)), None)
+        output_summaries = [NodeTableSummary.from_table(first_table)] if first_table is not None else []
         self._notify_observer(
             "on_node_skip",
             context=NodeSkipContext(
@@ -468,7 +470,7 @@ class AbstractOrchestrator(ABC):
                 node_name=op_def.get(OperatorConstants.Columns.NAME, ""),
                 operator_type=op_def.get(OperatorConstants.Misc.OPERATOR, ""),
                 reason="Skipped - no input data to process",
-                output_summaries=[NodeTableSummary.from_table(t) for t in tables if isinstance(t, pa.Table)],
+                output_summaries=output_summaries,
                 start_time=start,
                 end_time=end_time,
             ),
@@ -514,7 +516,11 @@ class AbstractOrchestrator(ABC):
         ]
 
     def _build_node_input_refs(
-        self, *, op_def: dict, prev_results: ExecuteStepResults | dict[str, ExecuteStepResults]
+        self,
+        *,
+        op_def: dict,
+        prev_results: ExecuteStepResults | dict[str, ExecuteStepResults],
+        link_id: str | None = None,
     ) -> list[NodeInputRef]:
         """Describe each upstream output a node consumes, for lineage.
 
@@ -525,13 +531,15 @@ class AbstractOrchestrator(ABC):
         edges = [e for e in op_def.get(DocpipeConstants.INPUT_EDGES, []) if DocpipeConstants.NODE_ID_REF in e]
         if isinstance(prev_results, ExecuteStepResults) and len(edges) != 1:
             return []
+        effective_link_id = link_id if link_id is not None else op_def.get(OperatorConstants.Misc.LINK_ID)
         refs: list[NodeInputRef] = []
         for edge in edges:
             link_name = edge.get(DocpipeConstants.LINK_NAME)
             result = prev_results if isinstance(prev_results, ExecuteStepResults) else prev_results.get(link_name)
             if not isinstance(result, ExecuteStepResults):
                 continue
-            table, output_index = self._select_output_table(result=result, link_name=link_name)
+            branch_link_id = effective_link_id if isinstance(prev_results, ExecuteStepResults) else None
+            table, output_index = self._select_output_table(result=result, link_name=link_name, link_id=branch_link_id)
             if not isinstance(table, pa.Table):
                 continue
             node_ref = edge[DocpipeConstants.NODE_ID_REF]
@@ -545,14 +553,18 @@ class AbstractOrchestrator(ABC):
         return refs
 
     @staticmethod
-    def _select_output_table(*, result: ExecuteStepResults, link_name: str | None) -> tuple[Any, int]:
-        """Pick the table (and its output index) that an edge named ``link_name`` reads from ``result``."""
+    def _select_output_table(
+        *, result: ExecuteStepResults, link_name: str | None, link_id: str | None = None
+    ) -> tuple[Any, int]:
+        """Pick the table (and its output index) that an edge reads from ``result``."""
         metadata = result.internal_metadata
         branches = metadata.get(Metrics.Internal.BRANCHES) if isinstance(metadata, dict) else None
-        if isinstance(branches, dict) and link_name in branches:
-            index = branches[link_name].get("result_index")
-            if index is not None and index < len(result.tables):
-                return result.tables[index], index
+        if isinstance(branches, dict):
+            branch_entry = branches.get(link_id) if link_id in branches else branches.get(link_name)
+            if isinstance(branch_entry, dict):
+                index = branch_entry.get("result_index")
+                if isinstance(index, int) and 0 <= index < len(result.tables):
+                    return result.tables[index], index
         return (result.tables[0] if result.tables else None), 0
 
     def _execute_step(
@@ -1145,7 +1157,7 @@ class AbstractOrchestrator(ABC):
                     operator_type=op_def.get(OperatorConstants.Misc.OPERATOR, ""),
                     input_summary=input_summary,
                     predecessor_node_ids=predecessor_node_ids,
-                    inputs=self._build_node_input_refs(op_def=op_def, prev_results=prev_results),
+                    inputs=self._build_node_input_refs(op_def=op_def, prev_results=prev_results, link_id=link_id),
                     parent_run_id=self.job_run_id or "",
                     start_time=node_start_time,
                 ),
