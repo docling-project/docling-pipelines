@@ -55,7 +55,7 @@ function getElyraMessages(locale: string): Messages {
 export async function loadMessages(locale: string): Promise<Messages> {
   let appMessages: Messages;
   try {
-    const module = await import(`./messages_${locale}.json`);
+    const module = (await import(`./messages_${locale}.json`)) as { default: Messages };
     appMessages = module.default;
   } catch {
     const fallback = await import('./messages_en.json');

@@ -11,7 +11,7 @@ export const messages = defineMessages({
   },
   description: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.description',
-    defaultMessage: 'Configure the target {resourceLabel} and map pipeline features to its columns',
+    defaultMessage: 'Configure the target {resource_label} and map pipeline features to its columns',
   },
   save: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.save',
@@ -44,19 +44,19 @@ export const messages = defineMessages({
   readOnlyNotice: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.readOnlyNotice',
     defaultMessage:
-      '{similarityLabel}{hasEngine, select, true {, engine,} other {}} and dimension size are fixed by the existing {resourceLabel} and cannot be changed.',
+      '{similarity_label}{has_engine, select, true {, engine,} other {}} and dimension size are fixed by the existing {resource_label} and cannot be changed.',
   },
   searchOrSelectResource: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.searchOrSelectResource',
-    defaultMessage: 'Search or select a {resourceLabel} name',
+    defaultMessage: 'Search or select a {resource_label} name',
   },
   enterNewResourceName: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.enterNewResourceName',
-    defaultMessage: 'Enter a new {resourceLabel} name',
+    defaultMessage: 'Enter a new {resource_label} name',
   },
   newResourceNamePlaceholder: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.newResourceNamePlaceholder',
-    defaultMessage: 'e.g. my_{resourceLabel}',
+    defaultMessage: 'e.g. my_{resource_label}',
   },
   newResourceNameExamplePlaceholder: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.newResourceNameExamplePlaceholder',
@@ -76,7 +76,7 @@ export const messages = defineMessages({
   },
   selectSimilarity: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.selectSimilarity',
-    defaultMessage: 'Select {similarityLabel}',
+    defaultMessage: 'Select {similarity_label}',
   },
   sparseVectorLabel: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.sparseVectorLabel',
@@ -118,16 +118,16 @@ export const messages = defineMessages({
   },
   unsupportedTitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedTitle',
-    defaultMessage: 'Unsupported {resourceLabel}',
+    defaultMessage: 'Unsupported {resource_label}',
   },
   unsupportedCollectionSubtitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedCollectionSubtitle',
     defaultMessage:
-      'The selected {resourceLabel} is not compatible since it does not have a vector field configured. Select another {resourceLabel} or create a new one.',
+      'The selected {resource_label} is not compatible since it does not have a vector field configured. Select another {resource_label} or create a new one.',
   },
   unsupportedReasonSubtitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedReasonSubtitle',
-    defaultMessage: 'The selected {resourceLabel} cannot be used: {reason}.',
+    defaultMessage: 'The selected {resource_label} cannot be used: {reason}.',
   },
   enrichmentFailed: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.enrichmentFailed',
@@ -140,7 +140,7 @@ export const messages = defineMessages({
   unsupportedIndexSubtitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedIndexSubtitle',
     defaultMessage:
-      'The selected {resourceLabel} is not compatible since it does not have a dense vector field with indexing enabled on that field. Select another {resourceLabel} or create a new one.',
+      'The selected {resource_label} is not compatible since it does not have a dense vector field with indexing enabled on that field. Select another {resource_label} or create a new one.',
   },
   metricL2: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricL2',

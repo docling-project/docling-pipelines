@@ -14,14 +14,14 @@ import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { TextInput } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { ENTITY_CURATION_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './EntityCuration.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface EntityCurationPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 export function EntityCurationPanelBody({
@@ -30,17 +30,14 @@ export function EntityCurationPanelBody({
   const intl = useIntl();
 
   // ── Read operator attribute metadata from Redux (passed in via Canvas.tsx) ──
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.ENTITY_CURATION]?.attributes ?? {};
 
   // ── Read current saved values, falling back to backend defaults from metadata ──
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const entitiesColumn = (controller?.getPropertyValue?.({ name: ATTR.ENTITIES_COLUMN }) as string | undefined)
+  const entitiesColumn = (controller.getPropertyValue({ name: ATTR.ENTITIES_COLUMN }) as string | undefined)
     ?? (nodeAttributes[ATTR.ENTITIES_COLUMN]?.default as string | undefined);
 
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const documentTypeColumn = (controller?.getPropertyValue?.({ name: ATTR.DOCUMENT_TYPE_COLUMN }) as string | undefined)
+  const documentTypeColumn = (controller.getPropertyValue({ name: ATTR.DOCUMENT_TYPE_COLUMN }) as string | undefined)
     ?? (nodeAttributes[ATTR.DOCUMENT_TYPE_COLUMN]?.default as string | undefined);
 
   // ── Required param validation ─────────────────────────────────────────────
@@ -68,8 +65,7 @@ export function EntityCurationPanelBody({
           hideLabel
           value={entitiesColumn}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.ENTITIES_COLUMN }, e.target.value);
+            controller.updatePropertyValue({ name: ATTR.ENTITIES_COLUMN }, e.target.value);
           }}
           invalid={entitiesColumnValidation.isInvalid}
           invalidText={entitiesColumnValidation.errorMessage}
@@ -93,8 +89,7 @@ export function EntityCurationPanelBody({
           hideLabel
           value={documentTypeColumn}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.DOCUMENT_TYPE_COLUMN }, e.target.value);
+            controller.updatePropertyValue({ name: ATTR.DOCUMENT_TYPE_COLUMN }, e.target.value);
           }}
           invalid={documentTypeColumnValidation.isInvalid}
           invalidText={documentTypeColumnValidation.errorMessage}

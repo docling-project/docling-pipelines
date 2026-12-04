@@ -13,6 +13,7 @@ function makeController(overrides: Record<string, unknown> = {}) {
     getAppData: vi.fn(() => ({ operatorMetadata: {} })),
     getPropertyValue: vi.fn(() => undefined),
     updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     ...overrides,
   };
 }

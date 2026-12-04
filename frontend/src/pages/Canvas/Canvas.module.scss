@@ -58,15 +58,15 @@
 }
 
 // Status slot in the right toolbar (Saving / Validating / Last saved).
-// Must match Elyra's toolbar-jsx-item height (32px = $spacing-08) and use
+// Must match Elyra's toolbar-jsx-item height ($spacing-08) and use
 // white-space: nowrap so the text never wraps beneath the Save button.
 // No min-width — Carbon's InlineLoading has inline-size:100% and would
 // stretch to fill any explicit min-width, creating excess whitespace.
 .saveStatus {
   display: inline-flex;
   align-items: center;
-  height: $spacing-08;           // 32px — matches .toolbar-jsx-item height
-  padding: 0 $spacing-05;        // 16px horizontal breathing room on each side
+  height: $spacing-08;
+  padding: 0 $spacing-05;
   white-space: nowrap;           // never allow the text to wrap to a new line
 
   // Constrain InlineLoading to fit-content so it doesn't fill the container
@@ -80,8 +80,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: $spacing-08;            // 32px — matches toolbar button width
-  height: $spacing-08;           // 32px — matches toolbar button height
+  width: $spacing-08;
+  height: $spacing-08;
   background: none;
   border: none;
   border-bottom: $spacing-01 solid transparent;  // reserve space; filled when active

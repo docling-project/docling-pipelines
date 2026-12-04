@@ -757,3 +757,94 @@ class TestValidateFlowRejectedConfigBoundary:
         )
         assert self.SENTINEL not in response.text
         assert "input_value" not in response.text
+
+
+def _acl_flow(*, flow: dict[str, Any], drop: list[str]) -> dict[str, Any]:
+    ingest_id = "11111111-1111-4111-8111-111111111111"
+    acl_id = "22222222-2222-4222-8222-222222222222"
+    flow["pipelines"][0]["nodes"] = [
+        {
+            "id": ingest_id,
+            "type": "execution_node",
+            "op": "ingest_source",
+            "parameters": {
+                "provider": "sharepoint",
+                "provider_config": {
+                    "tenant_id": "t",
+                    "client_id": "c",
+                    "client_secret": "s",
+                    "document_library_id": "lib",
+                },
+            },
+            "outputs": [{"id": "ingest-out"}],
+        },
+        {
+            "id": acl_id,
+            "type": "execution_node",
+            "op": "acl_operator",
+            "parameters": {"output_features_to_drop": drop},
+            "inputs": [{"id": "acl-in", "links": [{"node_id_ref": ingest_id, "port_id_ref": "ingest-out"}]}],
+            "outputs": [{"id": "acl-out"}],
+        },
+        {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "type": "execution_node",
+            "op": "noop",
+            "inputs": [{"id": "noop-in", "links": [{"node_id_ref": acl_id, "port_id_ref": "acl-out"}]}],
+        },
+    ]
+    return flow
+
+
+class TestACLOutputDrops:
+    """Use the real services to verify optional and mandatory ACL output drops."""
+
+    @pytest.mark.parametrize(("drop", "metadata_expected"), [([], True), (["metadata"], False)])
+    def test_enrichment_propagates_acl_and_applies_optional_drop(
+        self, client, sample_flow_data_elyra, drop, metadata_expected
+    ):
+        flow = _acl_flow(flow=sample_flow_data_elyra, drop=drop)
+        response = client.post("/validation/enrich_flow_features", json=flow)
+
+        assert response.status_code == 200, response.text
+        nodes = response.json()["pipelines"][0]["nodes"]
+        acl_feature = nodes[1]["parameters"]["output_features"]["allowed_users"]
+        assert "mandatory" in acl_feature["tags"]
+        assert acl_feature["type"] == "string"
+        assert acl_feature["available_for_filter"] is False
+        downstream_inputs = nodes[2]["parameters"]["input_features"]
+        assert "allowed_users" in downstream_inputs
+        assert ("metadata" in downstream_inputs) is metadata_expected
+
+    def test_enrichment_rejects_mandatory_acl_drop(self, client, sample_flow_data_elyra):
+        flow = _acl_flow(flow=sample_flow_data_elyra, drop=["metadata", "allowed_users"])
+        response = client.post("/validation/enrich_flow_features", json=flow)
+
+        assert response.status_code == 400, response.text
+        (error,) = response.json()["errors"]
+        assert error["message"].startswith("MANDATORY_FEATURES_DROPPED:")
+        assert "allowed_users" in error["message"]
+
+    def test_validation_accepts_optional_drop(self, client, sample_flow_data_elyra):
+        flow = _acl_flow(flow=sample_flow_data_elyra, drop=["metadata"])
+        response = client.post(
+            "/validation/validate_flow",
+            params={"is_elyra": True},
+            json={"name": "optional-drop", "definition": flow},
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json()["errors"] == []
+
+    def test_validation_rejects_mandatory_acl_drop(self, client, sample_flow_data_elyra):
+        flow = _acl_flow(flow=sample_flow_data_elyra, drop=["metadata", "allowed_users"])
+        response = client.post(
+            "/validation/validate_flow",
+            params={"is_elyra": True},
+            json={"name": "mandatory-drop", "definition": flow},
+        )
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["status"] == "FAILED"
+        assert [e["message_code"] for e in body["errors"]] == ["MANDATORY_FEATURES_DROPPED"]
