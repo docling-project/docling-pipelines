@@ -1,6 +1,3 @@
-# SPDX-FileCopyrightText: The Docling-pipeline Contributors
-# SPDX-License-Identifier: MIT
-
 """S3 source adapter using boto3."""
 
 import asyncio
@@ -21,8 +18,6 @@ from docpipe.core.operators.ingest.domain.models import Document
 from docpipe.core.operators.ingest.ports.outbound.document_source import DocumentSourcePort
 from docpipe.core.operators.operator_utils import resolve_env_var
 from docpipe.integrations.aws.s3_utils import resolve_aws_account_id
-from docpipe.integrations.secrets.registry import cache_key_digest
-from docpipe.integrations.secrets.secret_value import reveal_value
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -112,7 +107,9 @@ class S3SourceAdapter(DocumentSourcePort):
             self._cached_account_id = self._get_aws_account_id(config)
 
             if config.object_key:
-                yield await self._fetch_single_object(s3_client=s3_client, config=config)
+                document = await self._fetch_single_object(s3_client=s3_client, config=config)
+                if document is not None:
+                    yield document
                 return
 
             logger.info(
@@ -262,7 +259,6 @@ class S3SourceAdapter(DocumentSourcePort):
         Raises:
             ValueError: If required parameters are missing or invalid
         """
-        provider_config = reveal_value(provider_config)
         access_key = resolve_env_var(provider_config.get("access_key"))
         secret_key = resolve_env_var(provider_config.get("secret_key"))
         bucket = resolve_env_var(value=provider_config.get("bucket"))
@@ -296,9 +292,10 @@ class S3SourceAdapter(DocumentSourcePort):
             "verify_expected_bucket_owner": provider_config.get("verify_expected_bucket_owner", False),
         }
 
-        # File events set object_key. Leave it unset for a normal bucket scan.
+        # File events set object_key. Leave it unset for a normal bucket scan;
+        # an explicit value, including an empty string, is validated rather than ignored.
         object_key = provider_config.get("object_key")
-        if object_key:
+        if object_key is not None:
             config_dict["object_key"] = object_key
 
         return S3SourceConfig(**config_dict)
@@ -335,7 +332,7 @@ class S3SourceAdapter(DocumentSourcePort):
         Always attempts to resolve the account ID so ExpectedBucketOwner can be injected
         into S3 API calls when possible.
 
-        When verify_expected_bucket_owner is True, any failure raises an error — the
+        When verify_expected_bucket_owner is True, any failure raises an error â€” the
         bucket owner check must be enforced. When False, failures are logged and silently
         ignored so S3 operations still proceed.
 
@@ -409,13 +406,17 @@ class S3SourceAdapter(DocumentSourcePort):
             total_yielded,
         )
 
-    def _should_skip_object(self, obj: dict[str, Any], config: S3SourceConfig) -> bool:
+    def _should_skip_object(
+        self, obj: dict[str, Any], config: S3SourceConfig, *, check_extensions: bool = True
+    ) -> bool:
         """
         Check if S3 object should be skipped based on filters.
 
         Args:
             obj: S3 object metadata
             config: S3 configuration
+            check_extensions: Apply the extension filter. Single-object fetches
+                leave this to the shared ingest layer, which reapplies it.
 
         Returns:
             True if object should be skipped, False otherwise
@@ -442,7 +443,7 @@ class S3SourceAdapter(DocumentSourcePort):
             return True
 
         # Apply file extension filter
-        if config.file_extensions:
+        if check_extensions and config.file_extensions:
             file_ext = Path(key).suffix.lower()
             if file_ext not in config.file_extensions:
                 return True
@@ -470,11 +471,13 @@ class S3SourceAdapter(DocumentSourcePort):
         path_parts = key.split("/")
         return any(part.startswith(".") and part not in [".", ".."] for part in path_parts)
 
-    async def _fetch_single_object(self, *, s3_client: Any, config: S3SourceConfig) -> Document:
+    async def _fetch_single_object(self, *, s3_client: Any, config: S3SourceConfig) -> Document | None:
         """Fetch the one object named by ``config.object_key``.
 
         HeadObject addresses that key only, so a configured prefix cannot
-        widen the result to other objects. A missing or unreadable key raises
+        widen the result to other objects. The object is subject to the same
+        hidden, empty, exclude-pattern, and size filters as a prefix scan;
+        skipped objects yield nothing. A missing or unreadable key raises
         ``ValueError``. The message and log record the key and error code,
         never credentials or the endpoint.
         """
@@ -505,6 +508,10 @@ class S3SourceAdapter(DocumentSourcePort):
             "ETag": head.get("ETag", ""),
             "StorageClass": head.get("StorageClass", "STANDARD"),
         }
+        if self._should_skip_object(s3_obj, config, check_extensions=False):
+            logger.info("Skipping single S3 object due to configured filters: key=%s", key)
+            return None
+
         document = await self._download_s3_object(s3_client, config, s3_obj)
         if document is None:
             raise ValueError(f"S3 object key is not available: {key}")
@@ -603,7 +610,6 @@ class S3SourceAdapter(DocumentSourcePort):
         Returns:
             bytes | None: Binary content of the S3 object, or None if not found or error occurred
         """
-        provider_config = reveal_value(provider_config)
         try:
             access_key = resolve_env_var(provider_config.get("access_key"))
             secret_key = resolve_env_var(provider_config.get("secret_key"))
@@ -628,13 +634,9 @@ class S3SourceAdapter(DocumentSourcePort):
             endpoint_url = resolve_env_var(provider_config.get("endpoint_url"))
             region = resolve_env_var(provider_config.get("region"))
 
-            # Reuse cached boto3 client — creating a new client per document causes
+            # Reuse cached boto3 client â€” creating a new client per document causes
             # redundant TCP handshake setup and is the main latency driver here.
-            cache_key = (
-                cache_key_digest(namespace="s3_source_client", parts=[access_key, secret_key]),
-                endpoint_url or "",
-                region or "",
-            )
+            cache_key = (access_key, endpoint_url or "", region or "")
             if cache_key not in self._client_cache:
                 client_kwargs: dict[str, Any] = {
                     "aws_access_key_id": access_key,
@@ -647,7 +649,7 @@ class S3SourceAdapter(DocumentSourcePort):
                 self._client_cache[cache_key] = boto3.client("s3", **client_kwargs)
             s3_client = self._client_cache[cache_key]
 
-            # Reuse cached account_id — STS GetCallerIdentity is a network call and
+            # Reuse cached account_id â€” STS GetCallerIdentity is a network call and
             # returns the same value for the lifetime of the adapter instance.
             if cache_key not in self._account_id_cache:
                 self._account_id_cache[cache_key] = resolve_aws_account_id(
@@ -676,6 +678,6 @@ class S3SourceAdapter(DocumentSourcePort):
         except BotoCoreError as e:
             logger.error("S3 BotoCoreError fetching %s: %s", source_id, e)
             return None
-        except Exception as e:
-            logger.exception("Unexpected error fetching binary content from S3 %s: %s", source_id, e)
+        except Exception:
+            logger.exception("Unexpected error fetching binary content from S3 %s", source_id)
             return None
