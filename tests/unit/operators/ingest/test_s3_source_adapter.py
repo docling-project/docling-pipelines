@@ -393,7 +393,7 @@ class TestResolveAwsAccountId:
 
     @pytest.fixture
     def cos_config(self):
-        """S3-compatible (IBM COS) config — STS must be skipped."""
+        """S3-compatible (IBM COS) config â€” STS must be skipped."""
         return S3SourceConfig(
             access_key="AKIAIOSFODNN7EXAMPLE",  # pragma: allowlist secret
             secret_key="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",  # pragma: allowlist secret
@@ -674,7 +674,7 @@ class TestS3CreateClient:
 
 
 # ---------------------------------------------------------------------------
-# _should_skip_object — exclude_patterns branch
+# _should_skip_object â€” exclude_patterns branch
 # ---------------------------------------------------------------------------
 
 
@@ -711,7 +711,7 @@ class TestS3ShouldSkipObjectExcludePatterns:
 
 
 # ---------------------------------------------------------------------------
-# test_connection — BotoCoreError and generic error paths
+# test_connection â€” BotoCoreError and generic error paths
 # ---------------------------------------------------------------------------
 
 
@@ -814,7 +814,7 @@ class TestS3TestConnectionErrorPaths:
 
 
 # ---------------------------------------------------------------------------
-# fetch_binary_content — error paths not yet covered
+# fetch_binary_content â€” error paths not yet covered
 # ---------------------------------------------------------------------------
 
 
@@ -1037,15 +1037,14 @@ class TestS3BindFileReference:
         assert config.bucket == "test-bucket"
         assert config.endpoint_url == "https://s3.example.com"
 
-    def test_build_config_ignores_blank_object_key(self) -> None:
-        """An empty object_key leaves the scan configuration unchanged."""
+    def test_build_config_rejects_blank_object_key(self) -> None:
+        """An explicit empty object_key fails instead of silently scanning the bucket."""
         adapter = S3SourceAdapter()
         provider_config = _s3_provider_config()
         provider_config["object_key"] = ""
 
-        config = adapter.build_config_from_operator_params(provider_config=provider_config)
-
-        assert config.object_key is None
+        with pytest.raises(ValueError, match="non-empty S3 object key"):
+            adapter.build_config_from_operator_params(provider_config=provider_config)
 
     def test_config_accepts_explicit_null_object_key(self) -> None:
         """object_key=None stays unset."""
@@ -1226,7 +1225,7 @@ class TestS3FetchSingleObject:
     async def test_fetch_documents_accepts_head_response_without_optional_metadata(self) -> None:
         """Missing head fields fall back to empty size, etag, and standard storage class."""
         adapter = S3SourceAdapter()
-        config = self._config()
+        config = self._config(skip_empty_files=False)
         mock_client = Mock()
         mock_client.head_object.return_value = {}
 
@@ -1239,6 +1238,87 @@ class TestS3FetchSingleObject:
         assert documents[0].modified_time is None
         assert documents[0].metadata["etag"] == ""
         assert documents[0].metadata["storage_class"] == "STANDARD"
+
+    @pytest.mark.asyncio
+    async def test_fetch_documents_skips_hidden_single_object(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A bound hidden key yields nothing when skip_hidden_files is on (the default)."""
+        adapter = S3SourceAdapter()
+        config = self._config(object_key=".hidden/TR-INV_001.pdf")
+        mock_client = Mock()
+        mock_client.head_object.return_value = {"ContentLength": 2048}
+
+        caplog.set_level(logging.INFO)
+        with patch.object(adapter, "_create_s3_client", return_value=mock_client):
+            with patch.object(adapter, "_get_aws_account_id", return_value=None):
+                documents = await collect_async(adapter.fetch_documents(config))
+
+        assert documents == []
+        mock_client.head_object.assert_called_once()
+        assert "Skipping single S3 object" in caplog.text
+        assert ".hidden/TR-INV_001.pdf" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_fetch_documents_skips_empty_single_object(self, caplog: pytest.LogCaptureFixture) -> None:
+        """A bound zero-byte key yields nothing when skip_empty_files is on (the default)."""
+        adapter = S3SourceAdapter()
+        config = self._config()
+        mock_client = Mock()
+        mock_client.head_object.return_value = {"ContentLength": 0}
+
+        caplog.set_level(logging.INFO)
+        with patch.object(adapter, "_create_s3_client", return_value=mock_client):
+            with patch.object(adapter, "_get_aws_account_id", return_value=None):
+                documents = await collect_async(adapter.fetch_documents(config))
+
+        assert documents == []
+        assert "Skipping single S3 object" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_fetch_documents_skips_single_object_matching_exclude_pattern(self) -> None:
+        """A bound key matching exclude_patterns yields nothing."""
+        adapter = S3SourceAdapter()
+        config = self._config(object_key="invoices/draft.tmp", exclude_patterns=["*.tmp"])
+        mock_client = Mock()
+        mock_client.head_object.return_value = {"ContentLength": 2048}
+
+        with patch.object(adapter, "_create_s3_client", return_value=mock_client):
+            with patch.object(adapter, "_get_aws_account_id", return_value=None):
+                documents = await collect_async(adapter.fetch_documents(config))
+
+        assert documents == []
+
+    @pytest.mark.asyncio
+    async def test_fetch_documents_skips_oversized_single_object(self) -> None:
+        """A bound key larger than max_file_size_mb yields nothing."""
+        adapter = S3SourceAdapter()
+        config = self._config(max_file_size_mb=1)
+        mock_client = Mock()
+        mock_client.head_object.return_value = {"ContentLength": 2 * 1024 * 1024}
+
+        with patch.object(adapter, "_create_s3_client", return_value=mock_client):
+            with patch.object(adapter, "_get_aws_account_id", return_value=None):
+                documents = await collect_async(adapter.fetch_documents(config))
+
+        assert documents == []
+
+    @pytest.mark.asyncio
+    async def test_fetch_documents_keeps_single_object_when_skips_disabled(self) -> None:
+        """A bound hidden, empty key is ingested when both skip settings are off."""
+        adapter = S3SourceAdapter()
+        config = self._config(
+            object_key=".hidden/empty.pdf",
+            skip_hidden_files=False,
+            skip_empty_files=False,
+        )
+        mock_client = Mock()
+        mock_client.head_object.return_value = {"ContentLength": 0}
+
+        with patch.object(adapter, "_create_s3_client", return_value=mock_client):
+            with patch.object(adapter, "_get_aws_account_id", return_value=None):
+                documents = await collect_async(adapter.fetch_documents(config))
+
+        assert len(documents) == 1
+        assert documents[0].id == ".hidden/empty.pdf"
 
     @pytest.mark.asyncio
     async def test_missing_object_raises_without_leaking_connection_details(
