@@ -144,8 +144,7 @@ class S3SourceConfig(BaseModel):
             raise ValueError("File reference must be a non-empty S3 object key")
 
         reference = file_reference.strip()
-        lowered = reference.lower()
-        if lowered.startswith(("s3://", "http://", "https://", "cos://")) or "://" in reference:
+        if "://" in reference:
             raise ValueError("File reference must be an S3 object key in the configured bucket, not a URI")
 
         key = reference.lstrip("/")
@@ -192,8 +191,8 @@ class S3SourceConfig(BaseModel):
 
         json_schema_extra: ClassVar[dict] = {
             "example": {
-                "access_key": "AKIAIOSFODNN7EXAMPLE",  # pragma: allowlist secret  # nosec B105 — example AWS key format in docstring, not a real credential
-                "secret_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",  # pragma: allowlist secret  # nosec B105 — example AWS key format in docstring, not a real credential
+                "access_key": "AKIAIOSFODNN7EXAMPLE",  # pragma: allowlist secret  # nosec B105 â€” example AWS key format in docstring, not a real credential
+                "secret_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",  # pragma: allowlist secret  # nosec B105 â€” example AWS key format in docstring, not a real credential
                 "bucket": "my-documents-bucket",
                 "prefix": "documents/reports/",  # Directory prefix with trailing slash, or "documents/report.pdf" for exact file
                 "endpoint_url": None,
