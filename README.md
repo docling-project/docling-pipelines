@@ -15,19 +15,18 @@ Docling pipelines is an enterprise-grade document curation pipeline for Retrieva
 
 It connects to cloud document sources (S3, OneDrive, SharePoint, Google Drive, Box, and more) and extracts content and entities from PDF, DOCX, HTML, images, and other formats using [Docling](https://github.com/docling-project/docling). Extracted content is curated for LLMs, converted into chunks and embeddings, and stored in a vector database such as Milvus or OpenSearch.
 
-## What's new in 2.1.0
+## What's new in 2.1.1
 
-- **[Event-driven pipelines](docs/guides/EVENT_STREAMING_GUIDE.md)** — route Kafka events to saved flows, with file event support for Box, Dropbox, Google Drive, OneDrive, and SharePoint.
-- **[Entity storage](docs/operators/storage/entity_store_operator_readme.md)** — store curated entities in DuckDB or PostgreSQL with upserts and automatic schema evolution.
-- **[Local PII detection](docs/operators/quality/pii_and_hap_readme.md)** — use Microsoft Presidio as a local PII detection provider.
-- **[Distributed deduplication](docs/operators/quality/ededup_readme.md)** — deduplicate content across batches and workers using a shared registry.
-- **[Local archive ingestion](docs/operators/ingest/ingest_source_readme.md)** — process files from ZIP, TAR, TAR.GZ, TGZ, and GZ archives.
-- **[PostgreSQL asset repositories](docs/guides/ADVANCED_CONFIGURATION.md)** — store document library and document set assets in PostgreSQL.
-- **Faster processing** — improve embedding throughput with [cross-document batching](docs/operators/functional/embeddings_readme.md) and reuse [Docling converters](docs/operators/extract/extract_operator_readme.md) across extraction tasks.
-- **[CPU and GPU containers](docs/deployment/DOCKER_COMPOSE.md)** — build Docker images for the desired compute backend.
-- **[Automatic vector index management](docs/operators/vectordb/vectordb_readme.md)** — create missing indexes and validate existing schemas automatically.
+- **[Authentication and RBAC](docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.md)** — enforce session-based authentication and role-based access control across the REST API and bundled UI.
+- **Hardened secrets & operator isolation** — protect `vault://` credentials with [scoped secret resolution, log/sink scrubbing, and audit logging](docs/guides/SECRETS_GUIDE.md), plus [isolated execution](docs/guides/CUSTOM_OPERATORS_GUIDE.md) for untrusted custom operators.
+- **[Weaviate vector store](docs/operators/vectordb/vectordb_readme.md)** — index and query vectors in Weaviate with projected mappable features and BM25 content mapping.
+- **[Milvus GPU and binary indexes](docs/operators/vectordb/milvus.md)** — configure GPU index acceleration, binary vector indexes, and embedding quantization.
+- **[Streaming orchestration](docs/guides/EVENT_STREAMING_GUIDE.md)** — execute event-driven pipelines via the graph execution engine and streaming orchestrator integrated with Kafka.
+- **[Additional Docling formats](docs/operators/extract/extract_operator_readme.md)** — extract content from expanded Docling-supported file formats.
+- **[Local HAP detection](docs/operators/quality/pii_and_hap_readme.md)** — run local Hugging Face HAP detection in `PIIAndHAPAnnotator` (with new `presidio` and `huggingface` extras in [`docling-pipelines-slim`](docs/guides/SLIM_VARIANT.md)).
+- **[Slim Docker builds](docs/deployment/DOCKER_COMPOSE.md)** — build lightweight Docling Serve and event-streaming images with `BUILD_PROFILE=slim`.
 
-**Upgrade note:** The VectorDB `create_index` option is ignored with a warning. Index management is now automatic. See the [changelog](CHANGELOG.md#210---2026-11-04) for more details.
+**Upgrade note:** Authentication is now enabled by default (requiring `JWT_SECRET_KEY`, or `DOCPIPE_AUTH_ENABLED=false` for local unauthenticated use), and custom operators are disabled by default (requiring `DOCPIPE_ENABLE_CUSTOM_OPERATORS=true`). See the [changelog](CHANGELOG.md#211---2026-11-30) for more details.
 
 ## Features
 

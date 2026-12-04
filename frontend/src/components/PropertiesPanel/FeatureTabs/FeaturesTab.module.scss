@@ -9,17 +9,18 @@
   // Force the entire toolbar row — search container, toolbar-content wrapper,
   // and the ghost expand button — to share the same $field background.
   // On hover, all three switch to $field-hover together.
-  // !important is required throughout to beat Carbon's own specificity.
+  // The compound .cds--btn.cds--btn--ghost selector raises specificity above
+  // Carbon's own ghost-button rules so no override flag is needed.
   :global(.cds--table-toolbar),
   :global(.cds--toolbar-content),
-  :global(.cds--btn--ghost) {
-    background-color: $field !important;
+  :global(.cds--btn.cds--btn--ghost) {
+    background-color: $field;
   }
 
   :global(.cds--table-toolbar:hover),
   :global(.cds--toolbar-content:hover),
-  :global(.cds--btn--ghost:hover) {
-    background-color: $field-hover !important;
+  :global(.cds--btn.cds--btn--ghost:hover) {
+    background-color: $field-hover;
   }
 }
 

@@ -12,6 +12,7 @@ function makeController(propValues: Record<string, unknown> = {}, metaOverride =
     getAppData: vi.fn(() => ({ operatorMetadata: metaOverride })),
     getPropertyValue: vi.fn(({ name }: { name: string }) => propValues[name]),
     updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
   };
 }
 

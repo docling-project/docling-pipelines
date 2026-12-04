@@ -25,7 +25,6 @@ class TestRepositoryFactoryDocumentSet:
         os.environ["DOCPIPE_CONFIG_PATH"] = str(tmp_path / "nonexistent.yaml")
         # Without YAML the factory falls back to DUCKDB default for documentset
         # We need to point it at a real db path — use adapter_name override + env
-        os.environ["DOCUMENTSET_REPOSITORY_TYPE"] = "duckdb"
         os.environ["DOCUMENTSET_REPOSITORY_BASE_DIR"] = str(tmp_path / "test.db")
         try:
             # Provide a valid database_path via env override mechanism
@@ -45,7 +44,6 @@ class TestRepositoryFactoryDocumentSet:
             assert hasattr(repository, "delete")
             assert repository._collection == "document_sets"
         finally:
-            os.environ.pop("DOCUMENTSET_REPOSITORY_TYPE", None)
             os.environ.pop("DOCUMENTSET_REPOSITORY_BASE_DIR", None)
             os.environ.pop("DOCPIPE_CONFIG_PATH", None)
 

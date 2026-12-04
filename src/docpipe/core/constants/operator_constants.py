@@ -491,7 +491,7 @@ class OperatorConstants:
 
         # Weaviate-specific Configuration
         CONNECTION_TYPE: Final[str] = "connection_type"
-        CONNECTION_TYPE_ON_PREM: Final[str] = "on-prem"
+        CONNECTION_TYPE_CUSTOM: Final[str] = "custom"
         CONNECTION_TYPE_CLOUD: Final[str] = "cloud"
         GRPC_HOST: Final[str] = "grpc_host"
         GRPC_PORT: Final[str] = "grpc_port"
@@ -503,6 +503,8 @@ class OperatorConstants:
         TIMEOUT_QUERY: Final[str] = "timeout_query"
         TIMEOUT_INSERT: Final[str] = "timeout_insert"
         SKIP_INIT_CHECKS: Final[str] = "skip_init_checks"
+        TRUST_ENV: Final[str] = "trust_env"
+        TRUST_ENV_DEFAULT: Final[bool] = False
 
         # Default target field names — adapter-agnostic names used in feature mappings
         DEFAULT_PRIMARY_KEY_FIELD: Final[str] = "pk"
