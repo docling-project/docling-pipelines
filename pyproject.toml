@@ -82,7 +82,7 @@ dependencies = [
     "python-dotenv==1.2.4",
     "python-ldap==3.4.8",
     "python-multipart==0.0.34",
-    "pyyaml==6.0.3",
+    "pyyaml==6.0.4",
     "requests==2.34.2",
     "sentence-transformers==6.3.0",
     "setuptools==84.2.1",
