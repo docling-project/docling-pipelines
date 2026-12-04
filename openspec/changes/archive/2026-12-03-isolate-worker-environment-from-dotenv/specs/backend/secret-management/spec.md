@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Isolation guarantee is limited to in-memory and inherited state
-The `process` mode SHALL guarantee only that the worker holds no in-memory or inherited secret state, and SHALL NOT be described as blocking same-UID reads of `/proc/<ppid>/environ`, token or AppRole files, metadata endpoints, or outbound connections. The environment supplied when spawning the worker SHALL contain only the allowlisted variables plus the variables the parent sets to operate the worker, and none of those SHALL carry a secret; variables the operating system or the Python runtime add to a started process are outside this guarantee. Documentation SHALL state a distinct worker UID, restricted token location, and egress restriction as deployment preconditions.
+The `process` mode SHALL guarantee only that the worker holds no in-memory or inherited secret state, and SHALL NOT be described as blocking same-UID reads of `/proc/<ppid>/environ`, token or AppRole files, metadata endpoints, or outbound connections. Documentation SHALL state a distinct worker UID, restricted token location, and egress restriction as deployment preconditions.
 
 #### Scenario: Claim limited in tests
 - **WHEN** the hostile custom operator suite runs under `process` isolation
@@ -13,6 +13,11 @@ The `process` mode SHALL guarantee only that the worker holds no in-memory or in
 - **WHEN** the secrets guide is read
 - **THEN** it lists the distinct UID, token-file permissions, and egress restriction as deployment preconditions for `process` isolation
 
+## ADDED Requirements
+
+### Requirement: Worker spawn environment is limited to allowlisted and control variables
+The environment supplied when spawning a custom-operator worker SHALL contain only allowlisted variables plus the variables the parent sets to operate the worker, and none of those SHALL carry a secret. Variables the operating system or the Python runtime add to a started process are outside this guarantee.
+
 #### Scenario: Spawn environment is exact
 - **WHEN** the parent builds the environment for a worker
 - **THEN** it contains only allowlisted names present in the parent environment plus the parent-set control variables
@@ -20,8 +25,6 @@ The `process` mode SHALL guarantee only that the worker holds no in-memory or in
 #### Scenario: Credential variables in the parent are still dropped
 - **WHEN** the parent environment holds credential-like variables outside the allowlist
 - **THEN** the worker's environment does not contain them
-
-## ADDED Requirements
 
 ### Requirement: Isolated worker does not auto-load a .env file
 A custom-operator worker SHALL NOT load a `.env` file, from the repository root or any other location, as a side effect of importing application modules, so no dotenv-derived variable appears in its environment.

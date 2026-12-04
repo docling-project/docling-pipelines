@@ -296,18 +296,18 @@ The incremental metadata configuration is defined in `docling-pipelines-config.y
 **Option 1: Inherit from global_storage**
 ```yaml
 global_storage:
-   type: "filesystem"  # Options: filesystem, postgresql
+   type: "filesystem"  # Options: filesystem, postgres
    config:
       base_dir: "./data"
       lock_timeout: 30.0
-      # PostgreSQL configuration (only needed if type is "postgres")
-      postgres:
-         host: "localhost"
-         port: 5432
-         database: "docpipe"
-         user: "docpipe_user"
-         password: "${POSTGRES_PASSWORD}" # pragma: allowlist secret
-         schema: "incremental_metadata"
+      # PostgreSQL connection settings (flat keys; only needed if type is "postgres").
+      # Values are read literally: environment variables are not expanded.
+      host: "localhost"
+      port: 5432
+      database: "docpipe"
+      user: "docpipe_user"
+      password: "<password>" # pragma: allowlist secret
+      schema: "incremental_metadata"
 
 incremental_metadata: {} # inherit from global_storage
 ```
@@ -357,6 +357,23 @@ docling-pipelines --flow-file my_flow.json
 ```
 
 `global_storage.config` and `global_storage.postgres` are not merged into a service block. See [Breaking Changes from the Central Config Loader](../guides/ADVANCED_CONFIGURATION.md#breaking-changes-from-the-central-config-loader).
+
+#### PostgreSQL Backend Name and Connection Settings :
+
+`postgres` is the canonical PostgreSQL backend name. `postgresql` is not accepted as an alias.
+
+PostgreSQL connection settings (`host`, `port`, `database`, `user`, `password`, `schema`, `pool_size`, `max_overflow`, `pool_timeout`) are written flat, directly under `config`. Settings absent from `config` use the built-in defaults. Settings are read from the config file only; `DOCPIPE_POSTGRES_*` environment variables are not read.
+
+```yaml
+job_management:
+  storage:
+    type: postgres
+    config:
+      host: db.internal
+      database: docpipe
+      user: docpipe_user
+      password: secret
+```
 
 #### Configuration Precedence :
 
@@ -437,10 +454,9 @@ Incremental metadata settings do not configure this registry.
 ```yaml
 ededup:
   storage:
-    type: postgresql
+    type: postgres
     config:
-      postgres:
-        schema: ededup_registry
+      schema: ededup_registry
 ```
 
 PostgreSQL is suitable for workers on separate hosts or pods. The filesystem default is suitable only when all workers
@@ -588,9 +604,7 @@ Required when using work pool strategies (`work-pool-*`).
     "LOG_LEVEL": "INFO",
     "PREFECT_MODE": "cloud",
     "PREFECT_URL": "https://api.prefect.cloud",
-    "DOCPIPE_STORAGE_BACKEND": "postgresql",
     "PYTHONPATH": "/app/src",
-    "FLOW_REPOSITORY_BASE_DIR": "/app/flows",
     "DOCPIPE_DATA_PATH": "/data/docpipe"
   }
 }
@@ -835,14 +849,13 @@ incremental_metadata:
       config:
          base_dir: "./incremental_data"
          lock_timeout: 60.0
-#  PostgreSQL configuration (only needed if type is "postgres")
-#        postgres:
-#        host: "localhost"
-#        port: 5432
-#        database: "docpipe"
-#        user: "docpipe_user"
-#        password: "${POSTGRES_PASSWORD}" # pragma: allowlist secret
-#        schema: "incremental_metadata"
+#  PostgreSQL connection settings (flat keys; only needed if type is "postgres")
+#         host: "localhost"
+#         port: 5432
+#         database: "docpipe"
+#         user: "docpipe_user"
+#         password: "<password>" # pragma: allowlist secret
+#         schema: "incremental_metadata"
 ```
 
 ### Execution
