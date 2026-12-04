@@ -6,7 +6,7 @@
  * provider are never persisted.
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Accordion,
@@ -16,7 +16,7 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip, VaultInput } from '@/components/common';
@@ -45,10 +45,9 @@ import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
 interface StorageOutputPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-call */
 export function StorageOutputPanelBody({
   controller,
 }: StorageOutputPanelBodyProps): React.JSX.Element {
@@ -99,14 +98,16 @@ export function StorageOutputPanelBody({
   const modeItems: WriteMode[] = (nodeAttributes[ATTR.MODE] as Record<string, unknown> | undefined)
     ?.valid_values as WriteMode[] ?? ['processed_content', 'refetch_original', 'comprehensive_export'];
 
-  const destinationConfig = (controller?.getPropertyValue?.({ name: ATTR.DESTINATION_CONFIG }) as Record<string, unknown> | undefined) ?? {};
+  const destinationConfig: Record<string, unknown> =
+    (controller?.getPropertyValue?.({ name: ATTR.DESTINATION_CONFIG }) as Record<string, unknown> | undefined) ?? {};
 
   const provider = (destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER] as string | undefined) ?? '';
 
   const providerItems: string[] = (destAttrs[DESTINATION_CONFIG_KEY.PROVIDER] as Record<string, unknown> | undefined)
     ?.valid_values as string[] ?? [];
 
-  const providerConfig = (destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER_CONFIG] as Record<string, unknown> | undefined) ?? {};
+  const providerConfig: Record<string, unknown> =
+    (destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER_CONFIG] as Record<string, unknown> | undefined) ?? {};
   const credentialsRaw = destinationConfig[DESTINATION_CONFIG_KEY.CREDENTIALS];
   const credentialsStored = (credentialsRaw !== undefined && credentialsRaw !== null)
     ? (typeof credentialsRaw === 'string' ? credentialsRaw : toJsonString(credentialsRaw))
@@ -114,7 +115,8 @@ export function StorageOutputPanelBody({
 
   // ── Read saved output_format values ──────────────────────────────────────
 
-  const outputFormat = (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_FORMAT }) as Record<string, unknown> | undefined) ?? {};
+  const outputFormat: Record<string, unknown> =
+    (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_FORMAT }) as Record<string, unknown> | undefined) ?? {};
 
   const contentFormat = (outputFormat[OUTPUT_FORMAT_KEY.CONTENT_FORMAT] as ContentFormat | undefined)
     ?? (outputFormatAttrs[OUTPUT_FORMAT_KEY.CONTENT_FORMAT]?.default as ContentFormat | undefined)
@@ -129,7 +131,8 @@ export function StorageOutputPanelBody({
 
   // ── Read saved output_structure values ────────────────────────────────────
 
-  const outputStructure = (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_STRUCTURE }) as Record<string, unknown> | undefined) ?? {};
+  const outputStructure: Record<string, unknown> =
+    (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_STRUCTURE }) as Record<string, unknown> | undefined) ?? {};
 
   const structureType = (outputStructure[OUTPUT_STRUCTURE_KEY.TYPE] as OutputStructureType | undefined)
     ?? (outputStructureAttrs[OUTPUT_STRUCTURE_KEY.TYPE]?.default as OutputStructureType | undefined)
@@ -224,30 +227,41 @@ export function StorageOutputPanelBody({
 
   // ── Update helpers ────────────────────────────────────────────────────────
 
+  // Stable refs so update callbacks do not re-create on every render when
+  // getPropertyValue() returns a new object identity or `?? {}` fallback.
+  const destinationConfigRef = useRef(destinationConfig);
+  destinationConfigRef.current = destinationConfig;
+  const providerConfigRef = useRef(providerConfig);
+  providerConfigRef.current = providerConfig;
+  const outputFormatRef = useRef(outputFormat);
+  outputFormatRef.current = outputFormat;
+  const outputStructureRef = useRef(outputStructure);
+  outputStructureRef.current = outputStructure;
+
   /** Merge a single key into provider_config and persist destination_config. */
   const updateProviderConfig = useCallback((key: string, value: unknown): void => {
-    controller?.updatePropertyValue?.(
+    controller.updatePropertyValue(
       { name: ATTR.DESTINATION_CONFIG },
       {
-        ...destinationConfig,
-        [DESTINATION_CONFIG_KEY.PROVIDER_CONFIG]: { ...providerConfig, [key]: value },
+        ...destinationConfigRef.current,
+        [DESTINATION_CONFIG_KEY.PROVIDER_CONFIG]: { ...providerConfigRef.current, [key]: value },
       }
     );
-  }, [controller, destinationConfig, providerConfig]);
+  }, [controller]);
 
   const updateOutputFormat = useCallback((key: string, value: unknown): void => {
-    controller?.updatePropertyValue?.(
+    controller.updatePropertyValue(
       { name: ATTR.OUTPUT_FORMAT },
-      { ...outputFormat, [key]: value }
+      { ...outputFormatRef.current, [key]: value }
     );
-  }, [controller, outputFormat]);
+  }, [controller]);
 
   const updateOutputStructure = useCallback((key: string, value: unknown): void => {
-    controller?.updatePropertyValue?.(
+    controller.updatePropertyValue(
       { name: ATTR.OUTPUT_STRUCTURE },
-      { ...outputStructure, [key]: value }
+      { ...outputStructureRef.current, [key]: value }
     );
-  }, [controller, outputStructure]);
+  }, [controller]);
 
   return (
     <div className={common.commonPropertiesPanelBody}>
@@ -275,7 +289,7 @@ export function StorageOutputPanelBody({
           invalidText={modeValidation.errorMessage}
           onChange={({ selectedItem }: { selectedItem: WriteMode | null }) => {
             if (selectedItem) {
-              controller?.updatePropertyValue?.({ name: ATTR.MODE }, selectedItem);
+              controller.updatePropertyValue({ name: ATTR.MODE }, selectedItem);
             }
           }}
         />
@@ -314,7 +328,7 @@ export function StorageOutputPanelBody({
           onChange={({ selectedItem }: { selectedItem: string | null }) => {
             if (selectedItem) {
               // Reset provider_config and credentials when provider changes.
-              controller?.updatePropertyValue?.(
+              controller.updatePropertyValue(
                 { name: ATTR.DESTINATION_CONFIG },
                 {
                   [DESTINATION_CONFIG_KEY.PROVIDER]: selectedItem,
@@ -976,7 +990,7 @@ export function StorageOutputPanelBody({
                   parsedValue = val;
                 }
               }
-              controller?.updatePropertyValue?.(
+              controller.updatePropertyValue(
                 { name: ATTR.DESTINATION_CONFIG },
                 { ...destinationConfig, [DESTINATION_CONFIG_KEY.CREDENTIALS]: parsedValue }
               );

@@ -26,60 +26,58 @@
  */
 
 import { useEffect } from 'react';
-import type { OperatorFeature } from '@/types';
+import type { ElyraAppData, ElyraController, ElyraPipelineFlowNode, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { STORAGE_OUTPUT_ATTRIBUTE } from '@/components/PropertiesPanel/CustomPanels/StorageOutput/constants';
 import { EXTRACT_ATTRIBUTE, EXTRACTION_KEY } from '@/components/PropertiesPanel/CustomPanels/Extract/constants';
 import { CHUNKER_ATTRIBUTE } from '@/components/PropertiesPanel/CustomPanels/Chunker/constants';
 
 // ── Param key constants ───────────────────────────────────────────────────────
-const PROVIDER = EXTRACTION_KEY.PROVIDER;
-const PROVIDER_CONFIG = EXTRACTION_KEY.PROVIDER_CONFIG;
-const DESTINATION_CONFIG = STORAGE_OUTPUT_ATTRIBUTE.DESTINATION_CONFIG;
-const TEXT_EXTRACTION = EXTRACT_ATTRIBUTE.TEXT_EXTRACTION;
-const ENTITY_EXTRACTION = EXTRACT_ATTRIBUTE.ENTITY_EXTRACTION;
-const SUMMARIZATION = CHUNKER_ATTRIBUTE.SUMMARIZATION;
+const { PROVIDER, PROVIDER_CONFIG } = EXTRACTION_KEY;
+const { DESTINATION_CONFIG } = STORAGE_OUTPUT_ATTRIBUTE;
+const { TEXT_EXTRACTION, ENTITY_EXTRACTION } = EXTRACT_ATTRIBUTE;
+const { SUMMARIZATION } = CHUNKER_ATTRIBUTE;
 
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
+/** Subset of {@link ElyraController} methods used by this hook. */
+type ProviderController = Pick<ElyraController, 'getAppData' | 'getPropertyValue' | 'updatePropertyValue'>;
 
 /**
  * Seeds provider-specific configuration defaults into pipeline flow
  *
- * @param controller     - Elyra properties controller (typed as `any` by Elyra)
+ * @param controller     - Elyra properties controller
  * @param nodeAttributes - Operator attribute metadata from `operatorMetadata[op].attributes`
  */
 export function useProviderConfigDefaults(
-  controller: any,
+  controller: ProviderController | null | undefined,
   nodeAttributes: Record<string, OperatorFeature>
 ): void {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-  const currentNodeId: string = controller?.getAppData?.()?.nodeId ?? '';
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-  const nodes: any[] = controller?.getAppData?.()?.pipelineFlow?.pipelines?.[0]?.nodes ?? [];
-  const nodeOp: string = (nodes.find((n: any) => n.id === currentNodeId)?.op as string | undefined) ?? '';
+  const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
+  const currentNodeId: string = appData.nodeId ?? '';
+  const nodes: ElyraPipelineFlowNode[] = appData.pipelineFlow?.pipelines?.[0]?.nodes ?? [];
+  const nodeOp: string = nodes.find((n) => n.id === currentNodeId)?.op ?? '';
 
   // Read the active provider value as effect dependencies so the effect
   // re-runs whenever the user switches provider in any of the covered panels.
   const flatProvider: string | undefined =
-    controller?.getPropertyValue?.({ name: PROVIDER }) as string | undefined;
+    controller?.getPropertyValue({ name: PROVIDER }) as string | undefined;
 
   const destinationConfigProvider: string | undefined =
-    (controller?.getPropertyValue?.({ name: DESTINATION_CONFIG }) as
+    (controller?.getPropertyValue({ name: DESTINATION_CONFIG }) as
       | Record<string, unknown>
       | undefined)?.[PROVIDER] as string | undefined;
 
   const textExtractionProvider: string | undefined =
-    (controller?.getPropertyValue?.({ name: TEXT_EXTRACTION }) as
+    (controller?.getPropertyValue({ name: TEXT_EXTRACTION }) as
       | Record<string, unknown>
       | undefined)?.[PROVIDER] as string | undefined;
 
   const entityExtractionProvider: string | undefined =
-    (controller?.getPropertyValue?.({ name: ENTITY_EXTRACTION }) as
+    (controller?.getPropertyValue({ name: ENTITY_EXTRACTION }) as
       | Record<string, unknown>
       | undefined)?.[PROVIDER] as string | undefined;
 
   const summarizationProvider: string | undefined =
-    (controller?.getPropertyValue?.({ name: SUMMARIZATION }) as
+    (controller?.getPropertyValue({ name: SUMMARIZATION }) as
       | Record<string, unknown>
       | undefined)?.[PROVIDER] as string | undefined;
 
@@ -90,13 +88,13 @@ export function useProviderConfigDefaults(
    * into `configKey` if it is currently empty.
    */
   const seedFlat = (configKey: string): void => {
-    const activeProvider = controller?.getPropertyValue?.({ name: PROVIDER }) as string | undefined;
+    const activeProvider = controller?.getPropertyValue({ name: PROVIDER }) as string | undefined;
     if (!activeProvider) { return; }
 
     const schema = nodeAttributes[configKey]?.providers?.[activeProvider];
     if (!schema?.properties) { return; }
 
-    const stored = controller?.getPropertyValue?.({ name: configKey }) as
+    const stored = controller?.getPropertyValue({ name: configKey }) as
       | Record<string, unknown>
       | null
       | undefined;
@@ -104,7 +102,7 @@ export function useProviderConfigDefaults(
 
     const defaults = buildDefaults(schema.properties);
     if (Object.keys(defaults).length > 0) {
-      controller?.updatePropertyValue?.({ name: configKey }, defaults);
+      controller?.updatePropertyValue({ name: configKey }, defaults);
     }
   };
 
@@ -116,7 +114,7 @@ export function useProviderConfigDefaults(
    * if it is currently empty.
    */
   const seedNested = (parentKey: string): void => {
-    const parent = (controller?.getPropertyValue?.({ name: parentKey }) as
+    const parent = (controller?.getPropertyValue({ name: parentKey }) as
       | Record<string, unknown>
       | undefined) ?? {};
 
@@ -133,7 +131,7 @@ export function useProviderConfigDefaults(
 
     const defaults = buildDefaults(schema.properties);
     if (Object.keys(defaults).length > 0) {
-      controller?.updatePropertyValue?.(
+      controller?.updatePropertyValue(
         { name: parentKey },
         { ...parent, [PROVIDER_CONFIG]: defaults }
       );
@@ -170,7 +168,7 @@ export function useProviderConfigDefaults(
     else if (nodeOp === NodeOperator.CHUNKER) {
       seedNested(SUMMARIZATION);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- seed helpers close over controller; provider values below are the intended triggers
   }, [
     nodeOp,
     nodeAttributes,

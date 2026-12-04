@@ -7,13 +7,14 @@
 any component that stores PyArrow tables can use it through
 ``StorageFactory.create_table_storage(storage_type="postgres", ...)``.
 
-Connection configuration (same keys as the other PostgreSQL components):
+Connection configuration (the ``postgres`` argument takes the same flat keys as the other
+PostgreSQL components):
     postgres:
-      host: localhost          # falls back to DOCPIPE_POSTGRES_HOST
-      port: 5432               # falls back to DOCPIPE_POSTGRES_PORT
-      database: docpipe        # falls back to DOCPIPE_POSTGRES_DB
-      user: docpipe_user       # falls back to DOCPIPE_POSTGRES_USER
-      password: secret         # falls back to DOCPIPE_POSTGRES_PASSWORD (required)
+      host: localhost
+      port: 5432
+      database: docpipe
+      user: docpipe_user
+      password: secret         # required
       pool_size: 5
       max_overflow: 10
       pool_timeout: 30
@@ -124,8 +125,8 @@ class PostgresTableStorage(TableStoragePort):
 
         Args:
             schema: PostgreSQL schema that holds the tables.
-            postgres: Connection settings. A setting that is not given falls back to
-                its ``DOCPIPE_POSTGRES_*`` environment variable.
+            postgres: Connection settings. A setting that is not given uses its
+                built-in default (the password has none).
 
         Raises:
             StorageValidationError: If the schema name is invalid.
@@ -144,9 +145,7 @@ class PostgresTableStorage(TableStoragePort):
             # PostgresConnectionException stays available as the cause.
             raise StorageConnectionError(message=f"Failed to connect to PostgreSQL storage: {exc}") from exc
         if engine is None:
-            raise StorageConnectionError(
-                message="PostgreSQL connection is not configured. Set the password in config or DOCPIPE_POSTGRES_PASSWORD."
-            )
+            raise StorageConnectionError(message="PostgreSQL connection is not configured. Set the password in config.")
         self.engine = engine
 
         try:
