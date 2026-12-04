@@ -1206,6 +1206,15 @@ wheels = [
 ]
 
 [[package]]
+name = "dnspython"
+version = "2.9.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/76/49/900383b471c645a3c397f47b3211d1fcecb3a540c98f683494cdf86b33de/dnspython-2.9.2.tar.gz", hash = "sha256:8d4d39a513e649d634004ce4d39ade2352efcea472a0247535a5c2d18a9d7ba9", size = 455484, upload-time = "2026-11-03T23:56:53.601Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1e/0c/5346358b3a20275d256978c35203ddc2c8617f78c1b23795b79ba22ced6d/dnspython-2.9.2-py3-none-any.whl", hash = "sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8", size = 360455, upload-time = "2026-11-03T23:56:52.088Z" },
+]
+
+[[package]]
 name = "docker"
 version = "7.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1592,7 +1601,7 @@ requires-dist = [
     { name = "pyiceberg", extras = ["glue"], specifier = "==0.12.0" },
     { name = "pyiceberg-core", specifier = "==0.11.0" },
     { name = "pyjwt", specifier = "==2.15.1" },
-    { name = "pymilvus", specifier = "==3.0.3" },
+    { name = "pymilvus", specifier = "==3.0.4" },
     { name = "pyopenssl", specifier = "==26.4.0" },
     { name = "pypdf", specifier = "==7.1.0" },
     { name = "pyphen", specifier = "==0.18.1" },
@@ -5457,10 +5466,11 @@ wheels = [
 
 [[package]]
 name = "pymilvus"
-version = "3.0.3"
+version = "3.0.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cachetools" },
+    { name = "dnspython" },
     { name = "grpcio" },
     { name = "orjson" },
     { name = "pandas" },
@@ -5468,9 +5478,9 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f5/c9/99155a94c57ba4bc7a795600657e155fb4636a1c582ccdb9956cf3c98e62/pymilvus-3.0.3.tar.gz", hash = "sha256:d439c039861e753841a0809825602cfb4f146d593f4479d83a3402b738e5968f", size = 390398, upload-time = "2026-11-10T10:06:55.973Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/81/4f/c41c45f5b968c3b0ad5eb96cbf0632b9eea918e469e5826138ad91307126/pymilvus-3.0.4.tar.gz", hash = "sha256:72bcfb5abed1bcbf6b7633bf20456435c301726c4060e014f73f84adfd76c203", size = 400734, upload-time = "2026-11-30T09:26:01.232Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/77/27/05bf52d09e86454879e3c7f2a36de00134f23b2e3efed91957606f661682/pymilvus-3.0.3-py3-none-any.whl", hash = "sha256:b487f0150be8af86e3caea53148d7ea9466650d99820a7b6e588d36de1387e42", size = 431798, upload-time = "2026-11-10T10:06:57.221Z" },
+    { url = "https://files.pythonhosted.org/packages/80/9d/b60c2786e3359fbbab804edef2698f4fd9329ec1800aabff12e5da1651ae/pymilvus-3.0.4-py3-none-any.whl", hash = "sha256:a6a79837926cac05189d3930f6c40eec217dce75def3d4d89414fd0c130ec603", size = 442141, upload-time = "2026-11-30T09:25:59.911Z" },
 ]
 
 [[package]]
