@@ -12,7 +12,6 @@ are counted in scope at upstream nodes but deferred for execution at a downstrea
 Rows written before this migration read back as NULL and are mapped to an empty list.
 """
 
-import os
 from typing import Sequence
 
 import sqlalchemy as sa
@@ -27,7 +26,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 # Schema name for opensource
-schema_name = os.getenv("DOCPIPE_POSTGRES_SCHEMA", "docpipe_oss")
+schema_name = "docpipe_oss"
 
 
 def upgrade() -> None:

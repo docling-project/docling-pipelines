@@ -3391,7 +3391,7 @@ class PostgreSQLDataStore(DocumentSetStorage):
 ```yaml
 assets_management:
   document_set_repository:
-    type: postgresql
+    type: postgres
     config:
       database_path: ./data/document_sets/extracted_docs.duckdb
 ```

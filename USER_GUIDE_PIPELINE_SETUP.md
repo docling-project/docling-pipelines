@@ -626,7 +626,7 @@ curl http://localhost:8080/v1/.well-known/ready
 # Expected: HTTP 200 with an empty body
 ```
 
-**Point a flow at it:** use `"connection_type": "on-prem"`, `"host": "localhost"`, `"port": 8080`, `"grpc_port": 50051`, `"auth_type": "none"`, and a `collection_name` that starts with an uppercase letter (for example `DocpipeChunks`). A complete flow is in [`sample_flows/vectordb/weaviate_integration.json`](sample_flows/vectordb/weaviate_integration.json):
+**Point a flow at it:** use `"connection_type": "custom"`, `"host": "localhost"`, `"port": 8080`, `"grpc_port": 50051`, `"auth_type": "none"`, and a `collection_name` that starts with an uppercase letter (for example `DocpipeChunks`). A complete flow is in [`sample_flows/vectordb/weaviate_integration.json`](sample_flows/vectordb/weaviate_integration.json):
 
 ```bash
 docling-pipelines --flow-file sample_flows/vectordb/weaviate_integration.json --validate
