@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for ReadabilityOperator using pyphen-based implementation."""
 
 import inspect
@@ -74,17 +77,16 @@ class TestReadabilityOperator(unittest.TestCase):
         self.assertEqual(len(required_features), 1)
         self.assertIn("content", required_features)
 
-    def test_readability_validation_warning(self):
+    def test_validation_rejects_empty_scores(self):
         operator = ReadabilityOperator(config={"readability_score_list": []})
         errors: list[str] = []
         warnings: list[str] = []
 
         operator.validate(errors=errors, warnings=warnings, available_features=["content"])
 
-        self.assertEqual(len(errors), 0)
-        self.assertEqual(len(warnings), 1)
-        self.assertIn("at least one readability score must be selected", warnings[0].lower())
-
+        self.assertEqual(errors, ["At least one readability score must be selected"])
+        self.assertEqual(warnings, [])
+        
     def test_readability_all_scores(self):
         config = {
             "doc_column": "content",
@@ -134,14 +136,15 @@ class TestReadabilityOperatorEdgeCases(unittest.TestCase):
         self.assertEqual(result_tables[0].num_rows, 1)
         self.assertIn("flesch_reading_ease", result_tables[0].column_names)
 
-    def test_validation_invalid_scores(self):
-        operator = ReadabilityOperator(config={"readability_score_list": ["invalid_score", "another_invalid"]})
+    def test_validation_rejects_unknown_scores(self):
+        operator = ReadabilityOperator(config={"readability_score_list": ["flesch_reading_ease", "invalid_score"]})
         errors: list[str] = []
         warnings: list[str] = []
 
         operator.validate(errors=errors, warnings=warnings, available_features=["content"])
-        self.assertEqual(len(warnings), 1)
-        self.assertIn("invalid", warnings[0].lower())
+
+        self.assertEqual(errors, ["Invalid readability scores provided."])
+        self.assertEqual(warnings, [])
 
     def test_multiple_documents_varying_complexity(self):
         content = pa.array(
