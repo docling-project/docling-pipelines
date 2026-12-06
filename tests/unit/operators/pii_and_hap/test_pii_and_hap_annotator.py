@@ -1294,6 +1294,30 @@ def test_huggingface_hap_scoring_failure_removes_only_that_document(huggingface_
     assert "secret customer sentence" not in str(failed)
 
 
+def test_huggingface_hap_scoring_failure_removes_all_rows_with_failed_id(
+    huggingface_hap_operator_factory,
+):
+    operator = huggingface_hap_operator_factory(partial_ingest=False)
+
+    failing = f"{_HF_SCORING_FAILURE_MARKER} secret customer sentence."
+    input_table = _hf_table([failing, _HF_DOCS[0], _HF_DOCS[2]])
+
+    # The first two rows belong to the same document.
+    input_table = input_table.set_column(
+        0, "id", pa.array(["same", "same", "other"])
+    )
+
+    (table,), metadata = operator.transform(input_table)
+
+    # Both rows with ID "same" should be removed.
+    assert table["id"].to_pylist() == ["other"]
+
+    # Annotation columns must contain values only for remaining rows.
+    assert table["hap"].to_pylist() == [1]
+
+    assert metadata[Metrics.External.FAILED_DOCS_COUNT] == 1
+
+
 def test_huggingface_hap_debug_logs_contain_no_document_text(huggingface_hap_operator_factory, caplog):
     operator = huggingface_hap_operator_factory(partial_ingest=True)
     contents = [_HF_DOCS[0], f"{_HF_SCORING_FAILURE_MARKER} secret customer sentence."]
