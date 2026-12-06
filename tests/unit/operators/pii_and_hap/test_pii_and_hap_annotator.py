@@ -1303,9 +1303,7 @@ def test_huggingface_hap_scoring_failure_removes_all_rows_with_failed_id(
     input_table = _hf_table([failing, _HF_DOCS[0], _HF_DOCS[2]])
 
     # The first two rows belong to the same document.
-    input_table = input_table.set_column(
-        0, "id", pa.array(["same", "same", "other"])
-    )
+    input_table = input_table.set_column(0, "id", pa.array(["same", "same", "other"]))
 
     (table,), metadata = operator.transform(input_table)
 
