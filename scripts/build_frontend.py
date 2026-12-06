@@ -9,6 +9,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+def get_npm_command():
+    if sys.platform == "win32":
+        return ["cmd", "/c", "npm"]
+    return ["npm"]
 
 def run_command(cmd: list[str], cwd: Path) -> None:
     """Run a command and handle errors."""
@@ -28,6 +32,7 @@ def main():
     bff_out = frontend_dir / "bff" / "server.cjs"
     static_target = project_root / "src" / "docpipe" / "api" / "static"
     bff_target = project_root / "src" / "docpipe" / "api" / "bff"
+    npm = get_npm_command()
 
     print("=" * 60)
     print("Building React Frontend and BFF for Python Package")
@@ -42,7 +47,7 @@ def main():
         return
 
     try:
-        subprocess.run(["npm", "--version"], capture_output=True, check=True)
+        subprocess.run([*npm, "--version"], capture_output=True, check=True)
     except (subprocess.CalledProcessError, FileNotFoundError):
         print("Error: npm not found. Cannot build frontend for wheel.")
         print("Ensure Node.js is installed and npm is on PATH before running uv build --wheel.")
@@ -50,11 +55,11 @@ def main():
 
     # Install dependencies (npm ci respects package-lock.json exactly — correct for CI)
     print("\n1. Installing frontend dependencies...")
-    run_command(["npm", "ci"], frontend_dir)
+    run_command([*npm, "ci"], frontend_dir)
 
     # Build the React frontend
     print("\n2. Building frontend for production...")
-    run_command(["npm", "run", "build"], frontend_dir)
+    run_command([*npm, "run", "build"], frontend_dir)
 
     if not frontend_dist.exists():
         print("Error: Frontend build failed - dist directory not found")
@@ -62,7 +67,7 @@ def main():
 
     # Bundle the BFF into a single self-contained CJS file (no node_modules needed at runtime)
     print("\n3. Bundling BFF server...")
-    run_command(["npm", "run", "build:bff"], frontend_dir)
+    run_command([*npm, "run", "build:bff"], frontend_dir)
 
     if not bff_out.exists():
         print("Error: BFF build failed - bff/server.cjs not found")
