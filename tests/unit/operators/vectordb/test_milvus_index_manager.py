@@ -1008,6 +1008,22 @@ class TestCreateSchemaFieldsSkipBranches:
         field_names = [f.name for f in fields]
         assert "orphan_field" not in field_names
 
+    def test_binary_vector_feature_not_in_dimension_mapping_is_skipped(self, mock_client):
+        """A feature with type=vector_binary that is NOT in dimension_mapping is skipped, not declared without dim."""
+        features = {
+            "orphan_bits": {"available_for_vector_db": True, "type": "vector_binary"},
+        }
+        mappings = [{"feature_name": "orphan_bits", "mapped_column_name": "orphan_bits_field"}]
+        manager = MilvusIndexManager(
+            client=mock_client,
+            collection_name="c",
+            available_features=features,
+            feature_mappings=mappings,
+        )
+        fields = manager._create_schema_fields(dimension_mapping={})
+        field_names = [f.name for f in fields]
+        assert "orphan_bits_field" not in field_names
+
     def test_unavailable_for_vector_db_field_is_skipped(self, mock_client):
         """A feature with available_for_vector_db=False is excluded from schema."""
         features = {"secret": {"available_for_vector_db": False, "type": "string"}}
