@@ -19,6 +19,7 @@ from docpipe.utils.operators.vectordb_utils import (
     build_mapping_dict,
     feature_mapping_items,
     is_binary_vector_feature,
+    is_dense_or_binary_vector_feature,
 )
 
 logger = get_logger()
@@ -791,10 +792,11 @@ class MilvusIndexManager:
             if not feature_config.get(OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB, True):
                 continue
 
-            # Skip vector type features (should have been in dimension_mapping)
-            feature_type = feature_config.get(OperatorConstants.Misc.TYPE, OperatorConstants.Types.TYPE_TEXT)
-            if feature_type == OperatorConstants.Types.TYPE_VECTOR:
+            # Skip dense and binary vector features (should have been in dimension_mapping)
+            if is_dense_or_binary_vector_feature(feature_config=feature_config):
                 continue
+
+            feature_type = feature_config.get(OperatorConstants.Misc.TYPE, OperatorConstants.Types.TYPE_TEXT)
 
             # Map feature type to Milvus DataType
             dtype = self._map_feature_type_to_milvus_dtype(feature_type=feature_type)

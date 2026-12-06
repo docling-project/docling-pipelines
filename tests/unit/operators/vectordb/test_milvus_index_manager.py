@@ -1004,6 +1004,28 @@ class TestCreateSchemaFieldsSkipBranches:
         field_names = [f.name for f in fields]
         assert "orphan_field" not in field_names
 
+    @pytest.mark.parametrize(
+        "feature_config",
+        [
+            {"available_for_vector_db": True, "type": "vector_binary"},
+            {"available_for_vector_db": True, "type": "vector", "vector_type": "binary"},
+            {"available_for_vector_db": True, "vector_type": "binary"},
+        ],
+    )
+    def test_binary_vector_feature_not_in_dimension_mapping_is_skipped(self, mock_client, feature_config):
+        """A binary vector feature missing from dimension_mapping is skipped instead of emitted without dim."""
+        features = {"orphan_bin_vec": feature_config}
+        mappings = [{"feature_name": "orphan_bin_vec", "mapped_column_name": "orphan_bin_field"}]
+        manager = MilvusIndexManager(
+            client=mock_client,
+            collection_name="c",
+            available_features=features,
+            feature_mappings=mappings,
+        )
+        fields = manager._create_schema_fields(dimension_mapping={})
+        field_names = [f.name for f in fields]
+        assert "orphan_bin_field" not in field_names
+
     def test_unavailable_for_vector_db_field_is_skipped(self, mock_client):
         """A feature with available_for_vector_db=False is excluded from schema."""
         features = {"secret": {"available_for_vector_db": False, "type": "string"}}
@@ -1497,6 +1519,17 @@ class TestBinaryVectorIndexSupport:
         fields = manager._create_schema_fields(dimension_mapping={"dense_embeddings": 384, "binary_embeddings": 256})
         dense_field = next(f for f in fields if f.name == "dense_vec")
         assert dense_field.dtype == DataType.FLOAT_VECTOR
+
+    def test_mixed_collection_skips_binary_vector_missing_from_dimension_mapping(self, mock_client):
+        """When only dense dimension is known, a mapped binary vector without dim is omitted from the schema."""
+        from pymilvus import DataType
+
+        manager = self._hybrid_manager(mock_client)
+        fields = manager._create_schema_fields(dimension_mapping={"dense_embeddings": 384})
+        fields_by_name = {f.name: f for f in fields}
+        assert "dense_vec" in fields_by_name
+        assert fields_by_name["dense_vec"].dtype == DataType.FLOAT_VECTOR
+        assert "binary_vec" not in fields_by_name
 
 
 class TestValidateVectorFeatureTypes:
