@@ -14,6 +14,7 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google.oauth2.service_account import Credentials as ServiceAccountCredentials
 from google_auth_oauthlib.flow import InstalledAppFlow
+from pydantic import ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.ingest.adapters.outbound.sources.factories.source_factory import register_source_adapter
@@ -23,6 +24,7 @@ from docpipe.core.operators.ingest.ports.outbound.document_source import Documen
 from docpipe.core.operators.operator_utils import resolve_env_var
 from docpipe.integrations.secrets.registry import cache_key_digest
 from docpipe.integrations.secrets.secret_value import reveal_value
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -627,7 +629,14 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
                 config_dict["credentials_path"] = credentials_path
                 config_dict["token_path"] = provider_config.get("token_path", "~/.docpipe/google_drive_token.json")
 
-            temp_config = GoogleDriveSourceConfig(**config_dict)
+            try:
+                temp_config = GoogleDriveSourceConfig(**config_dict)
+            except ValidationError as exc:
+                logger.error(
+                    "Invalid Google Drive configuration: %s",
+                    sanitize_exception(exc=exc, config_key="google_drive"),
+                )
+                return None
 
             # Reuse cached service — avoids repeated _get_credentials() + build() per document
             service = self._get_drive_service(config=temp_config)
@@ -674,8 +683,9 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
             logger.info("Successfully downloaded %s bytes from Google Drive: %s", len(content), source_id)
             return content
 
-        except Exception as e:
-            logger.exception("Error fetching binary content from Google Drive %s: %s", source_id, e)
+        except Exception:
+            # SDK error text and its traceback can include credentials or request details.
+            logger.error("Google Drive binary fetch failed")
             return None
 
     def build_config_from_operator_params(

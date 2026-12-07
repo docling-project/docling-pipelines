@@ -2,12 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { screen } from '@testing-library/react';
 import { DocQualityPanelBody } from '@/components/PropertiesPanel/CustomPanels/DocQuality/DocQuality';
+import type { ElyraController } from '@/types';
 
-function makeController() {
+function makeController(): ElyraController {
   return {
     getAppData: () => ({ operatorMetadata: {} }),
     getPropertyValue: () => undefined,
     updatePropertyValue: () => undefined,
+    setSaveButtonDisable: () => undefined,
   };
 }
 
@@ -30,7 +32,9 @@ describe('DocQualityPanelBody', () => {
   });
 
   it('renders with null controller', () => {
-    const { container } = renderWithProviders(<DocQualityPanelBody controller={null} />);
+    const { container } = renderWithProviders(
+      <DocQualityPanelBody controller={null as unknown as ElyraController} />
+    );
     expect(container).toBeInTheDocument();
   });
 

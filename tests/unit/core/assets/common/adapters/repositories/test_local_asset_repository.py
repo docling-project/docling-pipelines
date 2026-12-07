@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for LocalAssetRepository (JSON files on the local filesystem)."""
 
 import json
@@ -42,7 +45,18 @@ class TestConstruction:
 
         repo.save(asset=_flow(name="Configured"))
 
-        assert len(list((tmp_path / "configured").glob("*.json"))) == 1
+        assert len(list((tmp_path / "configured" / "flows").glob("*.json"))) == 1
+
+    def test_from_config_preserves_collection_or_sample_suffix(self, tmp_path: Path) -> None:
+        repo_flows = LocalAssetRepository.from_config(asset_type=Flow, config={"base_dir": str(tmp_path / "flows")})
+        repo_flows.save(asset=_flow(name="FlowsDirect"))
+        assert len(list((tmp_path / "flows").glob("*.json"))) == 1
+
+        repo_sample = LocalAssetRepository.from_config(
+            asset_type=Flow, config={"base_dir": str(tmp_path / "sample_flows")}
+        )
+        repo_sample.save(asset=_flow(name="SampleFlows"))
+        assert len(list((tmp_path / "sample_flows").glob("*.json"))) == 1
 
     def test_default_path_is_under_home(self, tmp_path: Path, monkeypatch) -> None:
         monkeypatch.setattr(Path, "home", lambda: tmp_path)

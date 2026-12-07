@@ -2,8 +2,9 @@ assets_management:
   flow_repository:
     type: local
     config:
-      # Set this to the directory where your flow definitions are stored (flow repository).
-      base_dir: sample_flows
+      # Base data directory. Flow definitions are stored in <base_dir>/flows
+      # (the "flows" sub-directory is appended by the repository).
+      base_dir: ./data
 
   documentset_repository:
     type: duckdb
@@ -19,55 +20,66 @@ assets_management:
 
   # To keep document set / document library metadata in PostgreSQL (needed when
   # running more than one API replica or worker against the same assets),
-  # replace the two blocks above with the following. Any connection key left out
-  # falls back to DOCPIPE_POSTGRES_HOST/PORT/DB/USER/PASSWORD; the password is
-  # required (YAML or DOCPIPE_POSTGRES_PASSWORD). Tables are created on first use
-  # in the given schema. The document set data tables themselves still live in
+  # replace the two blocks above with the following. All connection values are read from
+  # this file only (no environment variables); the password is required. Tables are created
+  # on first use in the given schema. The document set data tables themselves still live in
   # DuckDB at database_path (operator option data_backend).
-  # Env overrides: DOCUMENTSET_REPOSITORY_TYPE=postgres, DOCUMENTLIBRARY_REPOSITORY_TYPE=postgres
 #  documentset_repository:
 #    type: postgres
 #    config:
 #      database_path: data/duckdb/document_sets.duckdb  # data tables (DuckDB)
-#      postgres:
-#        host: localhost
-#        port: 5432
-#        database: docpipe
-#        user: docpipe_user
-#        # password: set DOCPIPE_POSTGRES_PASSWORD instead of committing it here
-#        schema: docpipe_assets
-#        pool_size: 5
-#        max_overflow: 10
-#        pool_timeout: 30
+#      host: localhost
+#      port: 5432
+#      database: docpipe_oss
+#      user: postgres
+#      password: password
+#      schema: docpipe_assets
+#      pool_size: 5
+#      max_overflow: 10
+#      pool_timeout: 30
 #
 #  documentlibrary_repository:
 #    type: postgres
 #    config:
-#      postgres:
-#        host: localhost
-#        port: 5432
-#        database: docpipe
-#        user: docpipe_user
-#        schema: docpipe_assets
+#      host: localhost
+#      port: 5432
+#      database: docpipe_oss
+#      user: postgres
+#      password: password
+#      schema: docpipe_assets
 
 projects_management:
   project_repository:
     type: local
     config:
-      # Set this to the directory where project definitions are stored.
+      # Base data directory. Project definitions are stored in <base_dir>/projects
+      # (the "projects" sub-directory is appended by the factory).
       # Defaults to ~/Documents/pipeline/projects if not specified.
-      base_dir: sample_projects
+      base_dir: ./data
 
 job_management:
   framework:
     type: default
     config: {}
   storage:
-    # Storage backend options: inmemory, json, duckdb, postgresql
-    # Current active: json (file-based storage)
+    # Storage backend options: inmemory, filesystem, duckdb, postgres
+    # Current active: filesystem (file-based storage)
     type: filesystem
     config:
-      base_dir: ./data/job_stats_store_data
+      # Run directories are written to <base_dir>/job_stats/<job_run_id>/
+      # ("job_stats" sub-directory is appended by the factory automatically).
+      base_dir: ./data
+    # PostgreSQL example (flat connection settings, read from this file only):
+    # type: postgres
+    # config:
+    #   host: localhost
+    #   port: 5432
+    #   database: docpipe_oss
+    #   user: postgres
+    #   password: password
+    #   pool_size: 5
+    #   max_overflow: 10
+    #   pool_timeout: 30
 
 
 job_run_report:
@@ -83,6 +95,17 @@ incremental_metadata:
     config:
       base_dir: "./data"
       lock_timeout: 30.0
+    # PostgreSQL example:
+    # type: postgres
+    # config:
+    #   host: localhost
+    #   port: 5432
+    #   database: docpipe_oss
+    #   user: postgres
+    #   password: password
+    #   pool_size: 5
+    #   max_overflow: 10
+    #   pool_timeout: 30
 
 flow_definition_snapshot:
   storage:
@@ -134,21 +157,30 @@ secrets:
 #     - alice
 #   isolation: process
 
+# Default storage for every service that has no storage block of its own
+# (job_management, incremental_metadata, ededup, ...). Uncomment to use it.
 #
-#    # To use DuckDB (embedded database, no server required), uncomment below:
-#    type: duckdb
-#    config:
-#      database_path: ./data/duckdb/job_stats.duckdb
-
-    # To use PostgreSQL (requires running PostgreSQL server), uncomment below:
-#     type: postgresql
-#     config:
-#       postgres:
-#         host: localhost
-#         port: 5432
-#         database: docpipe_oss
-#         user: postgres
-#         password: password  # From environment
-#         pool_size: 5
-#         max_overflow: 10
-#         pool_timeout: 30
+# global_storage:
+#   type: filesystem
+#   config:
+#     base_dir: ./data
+#     lock_timeout: 30.0
+#
+# PostgreSQL example (flat connection settings, read from this file only):
+# global_storage:
+#   type: postgres
+#   config:
+#     host: localhost
+#     port: 5432
+#     database: docpipe_oss
+#     user: postgres
+#     password: password
+#     pool_size: 5
+#     max_overflow: 10
+#     pool_timeout: 30
+#
+# DuckDB example:
+# global_storage:
+#   type: duckdb
+#   config:
+#     database_path: ./data/duckdb/job_stats.duckdb
