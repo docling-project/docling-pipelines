@@ -143,14 +143,14 @@
   color: $text-primary;
   width: $spacing-06;
   height: $spacing-06;
-  border-radius: 2px;
+  border-radius: $spacing-01;
 
   &:hover {
     background-color: $layer-hover-01;
   }
 
   &:focus {
-    outline: 2px solid $focus;
+    outline: $spacing-01 solid $focus;
     outline-offset: 1px;
   }
 }
@@ -184,7 +184,7 @@
   }
 
   &:focus {
-    outline: 2px solid $focus;
+    outline: $spacing-01 solid $focus;
     outline-offset: 1px;
   }
 }
@@ -215,11 +215,12 @@
 // Rendered as a <tr> immediately after the data row inside the same <tbody>
 // via SharedDataTable's renderRowExtras prop.
 
-.expandedRow td,
-.expandedCell {
-  background-color: $layer-accent-01 !important;
-  border-bottom: 1px solid $border-subtle-01 !important;
-  padding: $spacing-04 $spacing-05 !important;
+// Specificity (0,4,0) outranks the generic td, zebra, and hover rules (0,3,3)
+// in .tableContainer above without coupling to tbody/tr/td element tags.
+.tableContainer :global(.cds--data-table) .expandedRow .expandedCell {
+  background-color: $layer-accent-01;
+  border-bottom: 1px solid $border-subtle-01;
+  padding: $spacing-04 $spacing-05;
 }
 
 .expandedContent {

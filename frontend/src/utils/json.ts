@@ -15,7 +15,7 @@ export const isValidJsonObject = (value: string): boolean => {
   }
 
   try {
-    const parsed = JSON.parse(value);
+    const parsed: unknown = JSON.parse(value);
 
     return (
       typeof parsed === 'object' &&

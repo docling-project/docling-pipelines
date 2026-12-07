@@ -2,9 +2,9 @@
 @use '@carbon/react/scss/type' as *;
 @use '@carbon/react/scss/theme' as *;
 
-// Modal width — matches Figma spec (671px)
+// Modal width — matches Figma spec (41.9375rem)
 .modal {
-  inline-size: 671px;
+  inline-size: 41.9375rem;
 }
 
 .modalHeader {
@@ -12,28 +12,27 @@
 }
 
 // Strip ModalBody default padding — zones manage their own spacing.
-// !important needed because Carbon sets padding directly on .cds--modal-content
-// with higher specificity than a CSS Module class selector.
-.modalBody {
-  padding-inline: 0 !important;
-  padding-top: 0 !important;
+// Compounded with .cds--modal-content so this rule out-ranks Carbon's padding.
+.modal .modalBody:global(.cds--modal-content) {
+  padding-inline: 0;
+  padding-top: 0;
 }
 
 // ── Progress indicator ─────────────────────────────────────────────────
 // Carbon handles step state styling internally; only override spacing.
 
 .progressBar {
-  padding-inline: $spacing-05; // 16px — matches Carbon sm modal header left padding
-  padding-top: $spacing-05;    // 16px — breathing room below the modal header
-  margin-bottom: $spacing-07;  // 32px — clear gap before the form heading
+  padding-inline: $spacing-05; // matches Carbon sm modal header left padding
+  padding-top: $spacing-05;    // breathing room below the modal header
+  margin-bottom: $spacing-07;  // clear gap before the form heading
 }
 
 // ── Form content ───────────────────────────────────────────────────────
 .formContent {
   display: flex;
   flex-direction: column;
-  gap: $spacing-06; // 16px between fields
-  padding: 0 $spacing-05 $spacing-07; // 16px sides (matches header), 32px bottom
+  gap: $spacing-06; // between fields
+  padding: 0 $spacing-05 $spacing-07; // sides match header, larger bottom
 }
 
 .formHeading {
@@ -42,23 +41,24 @@
 }
 
 // ── Footer — 2-1-1 grid ────────────────────────────────────────────────
-// Carbon ModalFooter is display:flex — override to grid
-.footer {
-  display: grid !important; // Carbon ModalFooter uses display:flex — override to grid for 2-1-1 layout
+// Carbon ModalFooter is display:flex — override to grid.
+// Compounded with .cds--modal-footer so the selectors outrank Carbon's footer / .cds--btn-set rules.
+.modal .footer:global(.cds--modal-footer) {
+  display: grid; // Carbon ModalFooter uses display:flex — override to grid for 2-1-1 layout
   grid-template-columns: 2fr 1fr 1fr;
-  padding: 0 !important; // Carbon adds default padding to .cds--modal-footer; remove so buttons fill the grid
+  padding: 0; // remove default footer padding so buttons fill the grid
   border-top: 1px solid $border-subtle-01;
 
-  > * {
-    min-height: $spacing-10; // 64px — Carbon large button height ($spacing-10)
-    max-inline-size: unset !important; // Carbon caps button width at 320px via .cds--btn; remove cap so buttons fill their column
-  }
-}
+  > :global(.cds--btn) {
+    min-height: $spacing-10; // Carbon large button height
+    max-inline-size: unset; // remove Carbon's button width cap so buttons fill their column
 
-// Cancel — ghost, left cell (2fr)
-.footerCancel {
-  justify-content: flex-start;
-  padding-left: $spacing-05 !important; // 16px — matches modal header left padding
+    // Cancel — ghost, left cell (2fr)
+    &.footerCancel {
+      justify-content: flex-start;
+      padding-left: $spacing-05; // matches modal header left padding
+    }
+  }
 }
 
 // Back — secondary, middle cell (1fr)

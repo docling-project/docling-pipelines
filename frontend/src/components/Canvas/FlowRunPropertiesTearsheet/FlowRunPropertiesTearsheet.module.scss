@@ -31,11 +31,11 @@
 .nestedProperty {
   margin-left: $spacing-07;
   padding-left: $spacing-05;
-  border-left: 2px solid $border-subtle-01;
+  border-left: $spacing-01 solid $border-subtle-01;
 }
 
 .dropdownSection {
   display: flex;
   flex-direction: column;
-  max-width: 28rem; // 448px — layout constraint; no Carbon token maps to this width
+  max-width: 28rem; // layout constraint; no Carbon token maps to this width
 }

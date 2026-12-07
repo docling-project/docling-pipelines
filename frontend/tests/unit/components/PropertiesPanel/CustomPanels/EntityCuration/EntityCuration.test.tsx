@@ -1,13 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { screen, fireEvent } from '@testing-library/react';
-import { EntityCurationPanelBody } from '@/components/PropertiesPanel/CustomPanels/EntityCuration/EntityCuration';
+import { EntityCurationPanelBody } from '@/components/PropertiesPanel/CustomPanels/EntityCuration';
 
 function makeController(overrides: Record<string, unknown> = {}) {
   return {
     getAppData: vi.fn(() => ({ operatorMetadata: {} })),
     getPropertyValue: vi.fn(() => undefined),
     updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     ...overrides,
   };
 }

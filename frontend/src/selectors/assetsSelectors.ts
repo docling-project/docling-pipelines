@@ -9,19 +9,19 @@ import type { RootState } from '@/store';
 // ── Basic selectors ───────────────────────────────────────────────────────
 
 /** Selects the entire assets state slice. */
-export const selectAssetsState = (state: RootState) => state.assets;
+export const selectAssetsState = (state: RootState): RootState['assets'] => state.assets;
 
 /** Selects the flows dictionary. */
-export const selectAssetsFlows = (state: RootState) => state.assets.flows;
+export const selectAssetsFlows = (state: RootState): RootState['assets']['flows'] => state.assets.flows;
 
 /** Selects the job runs dictionary. */
-export const selectAssetsJobRuns = (state: RootState) => state.assets.jobRuns;
+export const selectAssetsJobRuns = (state: RootState): RootState['assets']['jobRuns'] => state.assets.jobRuns;
 
 /** Selects the currently selected flow ID. */
-export const selectAssetsSelectedFlowId = (state: RootState) => state.assets.selectedFlowId;
+export const selectAssetsSelectedFlowId = (state: RootState): RootState['assets']['selectedFlowId'] => state.assets.selectedFlowId;
 
 /** Selects the currently selected job run ID. */
-export const selectAssetsSelectedJobRunId = (state: RootState) => state.assets.selectedJobRunId;
+export const selectAssetsSelectedJobRunId = (state: RootState): RootState['assets']['selectedJobRunId'] => state.assets.selectedJobRunId;
 
 // ── Memoized selectors ────────────────────────────────────────────────────
 
