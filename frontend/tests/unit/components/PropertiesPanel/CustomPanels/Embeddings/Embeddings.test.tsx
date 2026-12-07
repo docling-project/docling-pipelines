@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, act, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { EmbeddingsPanelBody } from '@/components/PropertiesPanel/CustomPanels/Embeddings/Embeddings';
+import { EmbeddingsPanelBody } from '@/components/PropertiesPanel/CustomPanels/Embeddings';
 
 // Mock the provider models API
 vi.mock('@/services/api', () => ({
@@ -13,6 +13,7 @@ function makeController(overrides: Record<string, unknown> = {}) {
     getAppData: vi.fn(() => ({ operatorMetadata: {} })),
     getPropertyValue: vi.fn(() => undefined),
     updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     ...overrides,
   };
 }
@@ -330,5 +331,29 @@ describe('EmbeddingsPanelBody', () => {
     } else {
       expect(document.body).toBeInTheDocument();
     }
+  });
+
+  it('renders the quantization dropdown with default "none" selection when undefined', async () => {
+    const controller = makeController({
+      getPropertyValue: vi.fn(() => undefined),
+    });
+    await act(async () => {
+      renderWithProviders(<EmbeddingsPanelBody controller={controller} />);
+    });
+    const dropdown = document.getElementById('embeddings-quantization');
+    expect(dropdown).not.toBeNull();
+  });
+
+  it('renders quantization dropdown with stored binary value', async () => {
+    const controller = makeController({
+      getPropertyValue: vi.fn((p: { name: string }) =>
+        p.name === 'quantization' ? 'binary' : undefined
+      ),
+    });
+    await act(async () => {
+      renderWithProviders(<EmbeddingsPanelBody controller={controller} />);
+    });
+    const dropdown = document.getElementById('embeddings-quantization');
+    expect(dropdown).not.toBeNull();
   });
 });

@@ -1,0 +1,18 @@
+# Container configuration for docker/docker-compose.yml and docker/event-streaming/docker-compose.yml.
+# Mounted into the docpipe container and selected through DOCPIPE_CONFIG_PATH.
+#
+# The flow and project repositories are set here because the FLOW_REPOSITORY_BASE_DIR and
+# PROJECT_REPOSITORY_BASE_DIR environment variables are no longer read.
+# /data is the docpipe-data volume, so flows and projects survive container re-creation.
+# Flows are stored in /data/flows and projects in /data/projects.
+assets_management:
+  flow_repository:
+    type: local
+    config:
+      base_dir: /data
+
+projects_management:
+  project_repository:
+    type: local
+    config:
+      base_dir: /data

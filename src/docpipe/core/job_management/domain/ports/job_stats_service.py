@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 JobStatsService Port - Interface for job statistics service operations
 
@@ -170,6 +173,7 @@ class JobStatsService(ABC):
         node_metadata: dict[str, Any] | None = None,
         batch_id: str | None = None,
         batch_num: int | None = None,
+        deferred_execution_docs: list[str] | None = None,
     ) -> None:
         """
         Finalize node execution with completion statistics.
@@ -190,6 +194,7 @@ class JobStatsService(ABC):
             node_metadata: Optional operator-specific metadata
             batch_id: Optional batch identifier for micro-batch execution
             batch_num: Optional batch number for micro-batch execution
+            deferred_execution_docs: Documents scheduled for resumption at a downstream node
 
         Raises:
             JobRunNotFoundException: If job_run_id not found
@@ -533,6 +538,27 @@ class JobStatsService(ABC):
 
         Returns:
             List of JobStats matching filters (sorted by start_time desc)
+        """
+        ...
+
+    @abstractmethod
+    def count_job_runs(
+        self,
+        *,
+        job_id: str | None = None,
+        job_ids: list[str] | None = None,
+        status: ExecutionStatus | str | None = None,
+    ) -> int:
+        """
+        Count job runs using the same filters as list_job_runs.
+
+        Args:
+            job_id: Optional filter by a single job_id
+            job_ids: Optional filter by a set of job_ids
+            status: Optional filter by status
+
+        Returns:
+            Number of matching job runs, with no result limit
         """
         ...
 

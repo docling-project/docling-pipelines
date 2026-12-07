@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../utils/renderWithProviders';
 import React from 'react';
-import { VaultInput, type VaultInputProps } from '@/components/common/VaultInput/VaultInput';
+import { VaultInput, type VaultInputProps } from '@/components/common/VaultInput';
 
 function renderVaultInput(props: Partial<VaultInputProps> = {}) {
   const defaults: VaultInputProps = {
@@ -205,7 +205,6 @@ describe('VaultInput', () => {
   });
 
   it('empty and undefined value defaults are handled gracefully', () => {
-    // @ts-expect-error testing undefined value prop
     renderVaultInput({ value: undefined });
     const input = document.querySelector('input');
     expect(input).toBeTruthy();

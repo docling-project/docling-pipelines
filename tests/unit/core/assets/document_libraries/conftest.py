@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Pytest fixtures for document library tests."""
 
 from typing import Any
@@ -71,10 +74,6 @@ def mock_document_library_repository() -> Mock:
     mock_repo.delete.return_value = True
     mock_repo.exists.return_value = False
     mock_repo.exists_by_name.return_value = False
-    mock_repo.count.return_value = 0
-    mock_repo.add_document_set_to_library.return_value = None
-    mock_repo.remove_document_set_from_library.return_value = None
-    mock_repo.get_document_sets_for_library.return_value = []
 
     return mock_repo
 

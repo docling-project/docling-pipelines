@@ -15,7 +15,9 @@ import {
 } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
 import type { FlowRow, FlowRunStatus } from '@/types';
-import { SharedDataTable, EditDetailsModal, DeleteModal } from '@/components/common';
+import { SharedDataTable, EditDetailsModal, DeleteModal, PermissionTooltip } from '@/components/common';
+import { usePermissionReason } from '@/hooks';
+import { messages as createFlowMessages } from '../CreateFlowTearsheet/CreateFlowTearsheet.messages';
 import { messages } from './FlowsTable.messages';
 import styles from './FlowsTable.module.scss';
 
@@ -98,6 +100,7 @@ export function FlowsTable({
   onDeleteFlow,
 }: FlowsTableProps): React.JSX.Element {
   const intl = useIntl();
+  const { createReason, getModifyReason } = usePermissionReason();
   // Flow | Runs | Needs review | Tags | Last modified | Created on
   const tableHeaders = [
     { key: 'name',        header: intl.formatMessage(messages.headerFlow)         },
@@ -108,13 +111,13 @@ export function FlowsTable({
     { key: 'created_on',  header: intl.formatMessage(messages.headerCreatedOn),    isSortable: true },
     { key: 'actions',     header: ''                                              },
   ];
-  const statusOptions = [
+  const statusOptions = useMemo(() => [
     { id: 'all',      label: intl.formatMessage(messages.statusAll)      },
     { id: 'errors',   label: intl.formatMessage(messages.statusErrors)   },
     { id: 'warnings', label: intl.formatMessage(messages.statusWarnings) },
     { id: 'running',  label: intl.formatMessage(messages.statusRunning)  },
     { id: 'none',     label: intl.formatMessage(messages.statusNoRuns)   },
-  ];
+  ], [intl]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [deleteTarget, setDeleteTarget] = useState<FlowRow | null>(null);
   const [editTarget, setEditTarget] = useState<FlowRow | null>(null);
@@ -149,16 +152,19 @@ export function FlowsTable({
         onClick={onRefresh}
         disabled={isLoading}
       />
-      <Button
-        kind="primary"
-        renderIcon={Add}
-        onClick={onNewFlow}
-        className={styles.newFlowButton}
-      >
-        {intl.formatMessage(messages.newFlow)}
-      </Button>
+      <PermissionTooltip reason={createReason} align="bottom-end">
+        <Button
+          kind="primary"
+          renderIcon={Add}
+          onClick={onNewFlow}
+          disabled={createReason !== null}
+          className={styles.newFlowButton}
+        >
+          {intl.formatMessage(messages.newFlow)}
+        </Button>
+      </PermissionTooltip>
     </>
-  ), [isLoading, onNewFlow, onRefresh, intl]);
+  ), [isLoading, onNewFlow, onRefresh, intl, createReason]);
 
   // Note: `id`/`tagsSearch` are extra string fields folded in purely so
   // SharedDataTable's built-in search (which matches any string value in the
@@ -208,6 +214,7 @@ export function FlowsTable({
         renderCell={(cell, row) => {
           const original = rowMap.get(row.id);
           if (!original) { return undefined; }
+          const modifyReason = getModifyReason(original.created_by);
           switch (cell.info.header) {
             case 'name':
               return (
@@ -246,6 +253,9 @@ export function FlowsTable({
                  >
                    <OverflowMenuItem
                      itemText={intl.formatMessage(messages.actionEditDetails)}
+                     disabled={modifyReason !== null}
+                     requireTitle={modifyReason !== null}
+                     title={modifyReason ?? undefined}
                      onClick={() => { setEditTarget(original); }}
                    />
                    <OverflowMenuItem
@@ -254,6 +264,9 @@ export function FlowsTable({
                    />
                    <OverflowMenuItem
                      itemText={intl.formatMessage(messages.actionDelete)}
+                     disabled={modifyReason !== null}
+                     requireTitle={modifyReason !== null}
+                     title={modifyReason ?? undefined}
                      isDelete
                      hasDivider
                      onClick={() => { setDeleteTarget(original); }}
@@ -274,6 +287,8 @@ export function FlowsTable({
           description: editTarget?.description ?? '',
           tags: editTarget?.tags ?? [],
         }}
+        existingNames={rows.filter((r) => r.flow_id !== editTarget?.flow_id).map((r) => r.name)}
+        duplicateNameMessage={intl.formatMessage(createFlowMessages.nameDuplicate)}
         onCancel={() => { setEditTarget(null); }}
         onEdit={(updates) =>
           onEditFlow(editTarget?.flow_id ?? '', updates).then(() => {

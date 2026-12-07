@@ -27,37 +27,40 @@ import {
   IconButton,
 } from '@carbon/react';
 import { Edit } from '@carbon/icons-react';
+import { useIntl } from 'react-intl';
 import { NodeOperator } from '@/constants/operators';
 import { getOperatorLabel } from '@/constants/operatorLabels';
 import { getIconForOperator } from '@/utils/paletteEnhancer';
-import { AnnotationFilterPanelBody } from './CustomPanels/AnnotationFilter/AnnotationFilter';
-import { BranchingPanelBody } from './CustomPanels/Branching/Branching';
-import { ChunkerPanelBody } from './CustomPanels/Chunker/Chunker';
-import { DocumentClassifierPanelBody } from './CustomPanels/DocumentClassifier/DocumentClassifier';
-import { DocumentSetPanelBody } from './CustomPanels/DocumentSet/DocumentSet';
-import { EdedupPanelBody } from './CustomPanels/Ededup/Ededup';
-import { EmbeddingsPanelBody } from './CustomPanels/Embeddings/Embeddings';
-import { EntityCurationPanelBody } from './CustomPanels/EntityCuration/EntityCuration';
-import { ExtractPanelBody } from './CustomPanels/Extract/Extract';
-import { IngestSourcePanelBody } from './CustomPanels/IngestSource/IngestSource';
-import { MergingPanelBody } from './CustomPanels/Merging/Merging';
-import { MlEnrichmentPanelBody } from './CustomPanels/MlEnrichment/MlEnrichment';
-import { PiiAndHapPanelBody } from './CustomPanels/PiiAndHap/PiiAndHap';
-import { ReadabilityPanelBody } from './CustomPanels/Readability/Readability';
-import { RedactionPanelBody } from './CustomPanels/Redaction/Redaction';
-import { LanguageDetectPanelBody } from './CustomPanels/LanguageDetect/LanguageDetect';
-import { ACLPanelBody } from './CustomPanels/ACL/ACL';
-import { VectorDBPanelBody } from './CustomPanels/VectorDB/VectorDB';
-import { DocQualityPanelBody } from './CustomPanels/DocQuality/DocQuality';
-import { NoopPanelBody } from './CustomPanels/Noop/Noop';
-import { StorageOutputPanelBody } from './CustomPanels/StorageOutput/StorageOutput';
-import { InputFeaturesTab } from './FeatureTabs/InputFeaturesTab';
-import { OutputFeaturesTab } from './FeatureTabs/OutputFeaturesTab';
+import {
+  ACLPanelBody,
+  AnnotationFilterPanelBody,
+  BranchingPanelBody,
+  ChunkerPanelBody,
+  DocQualityPanelBody,
+  DocumentClassifierPanelBody,
+  DocumentSetPanelBody,
+  EdedupPanelBody,
+  EmbeddingsPanelBody,
+  EntityCurationPanelBody,
+  ExtractPanelBody,
+  IngestSourcePanelBody,
+  LanguageDetectPanelBody,
+  MergingPanelBody,
+  MlEnrichmentPanelBody,
+  NoopPanelBody,
+  PiiAndHapPanelBody,
+  ReadabilityPanelBody,
+  RedactionPanelBody,
+  StorageOutputPanelBody,
+  VectorDBPanelBody,
+} from './CustomPanels';
+import { InputFeaturesTab, OutputFeaturesTab } from './FeatureTabs';
 import type { NodeFeatureMap } from '@/utils/fetchNodeFeatures';
-import type { FeatureAttributes } from '@/types';
+import type { ElyraAppData, ElyraController, FeatureAttributes } from '@/types';
 import styles from './CommonPropertiesPanel.module.scss';
 import { PROPERTIES_PANEL_CONSTANTS } from '@/constants/propertiesPanelConstants';
 import { hasAnyRequiredParamMissing } from '@/utils/requiredParamValidation';
+import { messages } from './CommonPropertiesPanel.messages';
 import type { OperatorFeature, OperatorMetadata } from '@/types';
 
 // ---------------------------------------------------------------------------
@@ -65,7 +68,7 @@ import type { OperatorFeature, OperatorMetadata } from '@/types';
 // Add new operator panels here as they are implemented.
 // TODO: Register additional operator panels here once their metadata is confirmed.
 // ---------------------------------------------------------------------------
-const OPERATOR_PANEL_MAP: Record<string, React.ComponentType<{ controller: any }>> = {
+const OPERATOR_PANEL_MAP: Record<string, React.ComponentType<{ controller: ElyraController }>> = {
   [NodeOperator.INGEST_SOURCE]: IngestSourcePanelBody,
   [NodeOperator.EXTRACT]: ExtractPanelBody,
   [NodeOperator.CHUNKER]: ChunkerPanelBody,
@@ -91,9 +94,9 @@ const OPERATOR_PANEL_MAP: Record<string, React.ComponentType<{ controller: any }
 
 interface CommonPropertiesPanelProps {
   // Elyra customPanel props
-  parameters?: any;
-  controller?: any;
-  data?: any;
+  parameters?: unknown;
+  controller?: ElyraController;
+  data?: unknown;
 }
 
 /**
@@ -104,31 +107,27 @@ interface CommonPropertiesPanelProps {
 export function CommonPropertiesPanel({
   controller,
 }: CommonPropertiesPanelProps): React.JSX.Element {
+  const intl = useIntl();
   const [selectedTab, setSelectedTab] = useState(0);
 
   // Resolve node info from Elyra controller app data
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const currentNodeId: string = controller?.getAppData()?.nodeId ?? '';
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const nodes: any[] = controller?.getAppData()?.pipelineFlow?.pipelines?.[0]?.nodes ?? [];
-  const selectedNode = nodes.find((n: any) => n.id === currentNodeId);
+  const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
+  const currentNodeId: string = appData.nodeId ?? '';
+  const nodes = appData.pipelineFlow?.pipelines?.[0]?.nodes ?? [];
+  const selectedNode = nodes.find((n) => n.id === currentNodeId);
   const operatorName: string = selectedNode?.op ?? '';
   // Feature map and loading state passed in from Canvas.tsx via appData
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const appData = controller?.getAppData() ?? {};
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
   const nodeFeatureMap: NodeFeatureMap = appData.nodeFeatureMap ?? {};
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
   const featuresLoading: boolean = appData.featuresLoading === true;
+  const isReadOnly: boolean = appData.readOnly === true;
   const currentNodeFeatures = nodeFeatureMap[currentNodeId] ?? { input_features: {}, output_features: {} };
 
   const metadata = getOperatorLabel(operatorName);
 
   // Display label — Source of truth from controller property value if set, else fallback to metadata label
   const computedLabel: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: PROPERTIES_PANEL_CONSTANTS.DISPLAY_LABEL_PROPERTY }) as string | undefined) ??
-    (selectedNode?.app_data?.ui_data?.label as string | undefined) ??
+    (controller?.getPropertyValue({ name: PROPERTIES_PANEL_CONSTANTS.DISPLAY_LABEL_PROPERTY }) as string | undefined) ??
+    selectedNode?.app_data?.ui_data?.label ??
     metadata.label;
 
   const [isEditingLabel, setIsEditingLabel] = useState(false);
@@ -143,17 +142,15 @@ export function CommonPropertiesPanel({
 
   const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
     const newValue = e.target.value;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.updatePropertyValue?.({ name: PROPERTIES_PANEL_CONSTANTS.DISPLAY_LABEL_PROPERTY }, newValue);
+    controller?.updatePropertyValue({ name: PROPERTIES_PANEL_CONSTANTS.DISPLAY_LABEL_PROPERTY }, newValue);
   };
 
   const handleLabelBlur = (): void => {
     setIsEditingLabel(false);
   };
 
-  /* eslint-disable @typescript-eslint/no-unsafe-call */
   const operatorMetadata = useMemo(
-    () => (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>,
+    () => (controller?.getAppData().operatorMetadata as Record<string, OperatorMetadata> | undefined) ?? {},
     [controller]
   );
 
@@ -162,15 +159,14 @@ export function CommonPropertiesPanel({
     [operatorMetadata, operatorName]
   );
 
-  // Disable the Save button whenever at least one required attribute is missing a value.
+  // Disable the Save button whenever readOnly or at least one required attribute is missing a value.
   const updateSaveButton = useCallback((): void => {
-
     const propertyValues = (controller?.getPropertyValues?.() ?? {}) as Record<string, unknown>;
 
-    const shouldDisable = hasAnyRequiredParamMissing(nodeAttributes, propertyValues);
+    const shouldDisable = isReadOnly || hasAnyRequiredParamMissing(nodeAttributes, propertyValues);
 
-    controller?.setSaveButtonDisable?.(shouldDisable);
-  }, [controller, nodeAttributes]);
+    controller?.setSaveButtonDisable(shouldDisable);
+  }, [controller, nodeAttributes, isReadOnly]);
 
   useEffect(() => {
     updateSaveButton();
@@ -206,15 +202,15 @@ export function CommonPropertiesPanel({
           ref={displayLabelInputRef}
           value={computedLabel}
           size="sm"
-          labelText="Display name"
+          labelText={intl.formatMessage(messages.displayName)}
           hideLabel
           readOnly={!isEditingLabel}
           onChange={handleLabelChange}
           onBlur={handleLabelBlur}
         />
-        {!isEditingLabel && (
+        {!isEditingLabel && !isReadOnly && (
           <IconButton
-            label="Edit display name"
+            label={intl.formatMessage(messages.editDisplayName)}
             autoAlign
             size="sm"
             kind="ghost"
@@ -235,19 +231,24 @@ export function CommonPropertiesPanel({
           setSelectedTab(selectedIndex);
         }}
       >
-        <TabList aria-label="properties-panel-tabs">
-          <Tab>Configuration</Tab>
-          <Tab>Input</Tab>
-          <Tab>Output</Tab>
+        <TabList aria-label={intl.formatMessage(messages.tabsAriaLabel)}>
+          <Tab>{intl.formatMessage(messages.configurationTab)}</Tab>
+          <Tab>{intl.formatMessage(messages.inputTab)}</Tab>
+          <Tab>{intl.formatMessage(messages.outputTab)}</Tab>
         </TabList>
         <TabPanels>
           <TabPanel>
             <div className={styles.tabContent}>
-              {ConfigureComponent ? (
-                <ConfigureComponent key={currentNodeId} controller={controller} />
+              {ConfigureComponent && controller ? (
+                <fieldset
+                  disabled={isReadOnly}
+                  style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+                >
+                  <ConfigureComponent key={currentNodeId} controller={controller} />
+                </fieldset>
               ) : (
                 <p className={styles.configurationLabel}>
-                  Configuration parameters will be displayed here
+                  {intl.formatMessage(messages.configurationPlaceholder)}
                 </p>
               )}
             </div>

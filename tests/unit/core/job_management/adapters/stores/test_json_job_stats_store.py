@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for JsonJobStatsStore - Phase 5 compatibility tests
 
@@ -452,6 +455,38 @@ class TestListJobRuns:
         store._base_dir = mock_dir
         with pytest.raises(JobStatsStoreReadException, match="Failed to list jobs"):
             store.list_job_runs()
+
+
+class TestCountJobRuns:
+    """Count uses the same filters as list and ignores the list limit."""
+
+    def test_count_job_runs_empty(self, *, store):
+        assert store.count_job_runs() == 0
+
+    def test_count_job_runs_matches_filters_past_list_limit(self, *, store):
+        for index in range(6):
+            store.store_job_stats(
+                JobStats(
+                    job_id="job-a" if index < 4 else "job-b",
+                    job_run_id=str(uuid.uuid4()),
+                    status=ExecutionStatus.COMPLETED if index % 2 == 0 else ExecutionStatus.FAILED,
+                )
+            )
+
+        assert len(store.list_job_runs(job_id="job-a", limit=1)) == 1
+        assert store.count_job_runs(job_id="job-a") == 4
+        assert store.count_job_runs(job_ids=["job-b"]) == 2
+        assert store.count_job_runs(status=ExecutionStatus.COMPLETED) == 3
+        assert store.count_job_runs(job_id="job-a", status=ExecutionStatus.FAILED) == 2
+        assert store.count_job_runs() == 6
+
+    def test_count_job_runs_raises_on_iterdir_error(self, store):
+        mock_dir = MagicMock()
+        mock_dir.exists.return_value = True
+        mock_dir.iterdir.side_effect = OSError("disk error")
+        store._base_dir = mock_dir
+        with pytest.raises(JobStatsStoreReadException, match="Failed to count jobs"):
+            store.count_job_runs()
 
 
 class TestDeleteOperations:
@@ -1164,10 +1199,51 @@ class TestReadJobStatsIfMatch:
 
 class TestJsonJobStatsStore:
     def test_init_with_explicit_base_dir(self, tmp_path, monkeypatch):
-        """Passing base_dir skips get_data_path and uses the provided path."""
+        """Passing base_dir appends job_stats suffix unless already ending in job_stats."""
         explicit_dir = str(tmp_path / "custom_stats")
         store = JsonJobStatsStore(base_dir=explicit_dir, lock_timeout=5.0)
-        assert store._base_dir == Path(explicit_dir)
+        assert store._base_dir == Path(explicit_dir) / "job_stats"
+
+        explicit_with_suffix = str(tmp_path / "custom_stats" / "job_stats")
+        store_suffix = JsonJobStatsStore(base_dir=explicit_with_suffix, lock_timeout=5.0)
+        assert store_suffix._base_dir == Path(explicit_with_suffix)
+
+    def test_warns_when_runs_exist_in_legacy_location(self, tmp_path):
+        """Run directories directly under base_dir are not listed, so the store warns about them."""
+        legacy_run = tmp_path / "run-1"
+        legacy_run.mkdir()
+        (legacy_run / "job_stats.json").write_text("{}")
+        (tmp_path / "unrelated").mkdir()
+
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path), lock_timeout=5.0)
+
+        mock_logger.warning.assert_called_once()
+        assert mock_logger.warning.call_args.args[1] == 1
+
+    def test_no_warning_without_legacy_runs(self, tmp_path):
+        (tmp_path / "unrelated").mkdir()
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path), lock_timeout=5.0)
+        mock_logger.warning.assert_not_called()
+
+    def test_warns_when_runs_exist_next_to_default_job_stats_dir(self, tmp_path):
+        """With base_dir ending in job_stats (the shipped default), runs in the parent directory are legacy."""
+        legacy_run = tmp_path / "run-1"
+        legacy_run.mkdir()
+        (legacy_run / "job_stats.json").write_text("{}")
+
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path / "job_stats"), lock_timeout=5.0)
+
+        mock_logger.warning.assert_called_once()
+        assert mock_logger.warning.call_args.args[1] == 1
+
+    def test_no_warning_for_default_job_stats_dir_without_legacy_runs(self, tmp_path):
+        (tmp_path / "unrelated").mkdir()
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path / "job_stats"), lock_timeout=5.0)
+        mock_logger.warning.assert_not_called()
 
     def test_atomic_write_json_cleans_up_temp_on_error(self, store, tmp_path):
         """_atomic_write_json removes temp file and raises on write failure."""
