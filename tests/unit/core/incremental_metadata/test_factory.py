@@ -71,7 +71,22 @@ class TestIncrementalMetadataFactory:
         """Test that registered backends appear in list_backends()."""
         backends = IncrementalMetadataFactory.list_backends()
         assert "filesystem" in backends
-        assert "postgresql" in backends
+        assert "postgres" in backends
+        assert "postgresql" not in backends
+
+    def test_create_postgres_store(self, monkeypatch):
+        """Test creating postgres store (case-insensitive on the backend name)."""
+        mock_store = object()
+        monkeypatch.setattr(
+            "docpipe.core.incremental_metadata.adapters.config.incremental_metadata_factory.IncrementalMetadataFactory._stores",
+            {
+                "filesystem": FilesystemIncrementalMetadataStore,
+                "postgres": lambda config: mock_store,
+            },
+        )
+        for name in ("postgres", "POSTGRES"):
+            factory = IncrementalMetadataFactory(storage_type=name)
+            assert factory.get_store() is mock_store
 
 
 class TestGetDefaultFactory:
@@ -171,6 +186,36 @@ class TestCreateDefaultFactory:
 
         with pytest.raises(DocpipeException, match="Invalid storage type 'unknown_backend'"):
             IncrementalMetadataFactory.create_default_factory()
+
+    def test_storage_type_is_matched_case_insensitively(self, *, tmp_path, monkeypatch):
+        """A mixed-case type from the YAML selects the registered backend, as get_store() already does."""
+        config_data = {
+            "incremental_metadata": {
+                "storage": {"type": "FileSystem", "config": {"base_dir": str(tmp_path / "metadata")}}
+            }
+        }
+        config_path = tmp_path / "config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump(config_data, f)
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        factory = IncrementalMetadataFactory.create_default_factory()
+
+        assert isinstance(factory.get_store(), FilesystemIncrementalMetadataStore)
+
+    def test_get_store_does_not_modify_the_cached_loader_config(self, *, tmp_path, monkeypatch):
+        """A relative base_dir is resolved on a copy, so the cached config keeps the configured string."""
+        config_path = tmp_path / "config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump({"incremental_metadata": {"storage": {"type": "filesystem", "config": {"base_dir": "rel"}}}}, f)
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        monkeypatch.chdir(tmp_path)
+
+        IncrementalMetadataFactory.create_default_factory().get_store()
+        _, cached_config = DocpipeConfigLoader.get_storage(key="incremental_metadata")
+
+        assert cached_config["base_dir"] == "rel"
+        assert (tmp_path / "rel").is_dir()
 
     def test_storage_type_stored_on_instance(self, *, tmp_path, monkeypatch):
         """Factory instance has the storage_type attribute set correctly."""

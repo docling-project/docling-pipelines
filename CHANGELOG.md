@@ -11,6 +11,56 @@ Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 
 ---
 
+## [2.1.1] - 2026-11-30
+
+### Added
+
+- Backend and frontend authentication and role-based access control (RBAC) with session cookies, `Role` permissions, ownership enforcement, and audit logging (#591, #594)
+- Weaviate vector store adapter in `VectorDBOperator` with projected mappable features, sparse vector exclusion, and required BM25 content mapping (#549, #643, #719)
+- Milvus GPU index support (`vector_mode` and opt-in CPU fallback), binary vector indexes, embedding quantization, and frontend Milvus binary vector and GPU metric configuration (#452, #507, #559, #641)
+- Graph execution engine and streaming orchestrator integrated with the Kafka listener, operator cleanup, and streaming branch routing (#523, #525, #530)
+- Support for additional Docling file formats in `ExtractOperator` (#555)
+- Local Hugging Face HAP detection provider in `PIIAndHAPAnnotator` (#613)
+- `presidio` and `huggingface` optional extras in `docling-pipelines-slim` with clearer install hints (#746)
+- Slim Docker build profile (`BUILD_PROFILE=slim`) for Docling Serve and event-streaming deployments (#722)
+- Secrets Guide (`docs/guides/SECRETS_GUIDE.md`) and Vault sample flows (#646)
+
+### Changed
+
+- **Breaking:** Authentication is enabled by default for the REST API and bundled UI; `JWT_SECRET_KEY` is required on startup, or set `DOCPIPE_AUTH_ENABLED=false` for local unauthenticated use (#595)
+- **Breaking:** Custom operators are disabled by default and load only when `DOCPIPE_ENABLE_CUSTOM_OPERATORS=true` (or `enable_custom_operators=True`); all `/api/v1/custom_operators` routes require authentication (#572)
+- Hardened `PIIAndHAPAnnotator` WatsonX detection client extraction and configuration defaults (`WatsonxPIIAndHAPConfig`) (#557, #571, #624)
+- Centralized BFF proxy error handling, path segment encoding, and upstream error logging (#547)
+- Kept `AbstractOperator` imports lightweight for isolated worker startup (#604)
+
+### Fixed
+
+- OpenLineage job and intermediate dataset naming aligned with the OpenLineage standard (#737, #738)
+- OpenTelemetry `record_exception` now sets `ERROR` status when given a span (#714)
+- Fixed retention of deleted documents to keep vector store synchronization accurate (#478)
+- Qualified PostgreSQL schema and used atomic `ON CONFLICT` upserts in incremental metadata tracking (#729)
+- Percent-encoded `#`, `?`, and `%XX` in filesystem source URLs (#653), escaped Google Drive folder names and guarded log helpers against missing files/unknown types (#686), and compared resolved log file paths (#734)
+- Matched OneDrive SharePoint URL detection during ingestion (#751)
+- Accepted `credentials_path` in the Box destination adapter (#608) and pointed Box install hints to `box-sdk-gen` (#754)
+- Listed ingest-skipped documents and preserved CRLF line endings in job run reports (#769)
+- Wrote chunk text to the Milvus `content` field when content is unmapped (#621)
+- Retried only HTTP 404 responses in Docling, detected format errors precisely, and preserved `additional_formats` (#716)
+- Flow validation fixes: used `Path.is_relative_to` for `base_dir` checks (#679), reported conversion errors as structured validation failures (#688), and aligned last-operator warnings with Vector DB / Storage palette labels (#694)
+- Job management fixes: preserved topological node ordering in job stats/status responses (#528) and reported total matching job runs beyond the current page (#414)
+- Docker deployment fixes: fixed BFF and all-in-one deployment (#715) and forwarded `DOCPIPE_INGEST_ALLOWED_PATHS` to the all-in-one `docpipe` container (#740)
+- Frontend fixes: live duration display for in-progress flow runs (#545), run completion/failure notifications (#619), Elyra `RunStatusTopPanel` Redux store provider (#744), node suggestion panel open/close behavior (#574), and TypeScript compilation fixes in frontend and BFF (#506, #651)
+- Fixed keys and arguments in API documentation examples (#742)
+- Security and dependency updates across backend, `slim`, and `frontend`, including `pyarrow` 26.0.1, `fastapi` 0.150.0, `transformers` 5.24.1, `cryptography` 50.0.2, `oauthlib` 4.0.1, and `follow-redirects` 1.16.2 (#535, #550, #561–#570, #578, #593, #626–#638, #696–#705, #720, #758–#767)
+
+### Security
+
+- Secret management hardening: `SecretValue` and secret-capable field declarations, shared scoped `resolve_node_config` resolver (moving ingest credentials out of `global_config`), adapter-entry credential reveal, fail-closed Vault client on malformed references, and non-resolving reference handling in validation, enrichment, and lineage (#579, #587, #588, #589, #590, #617)
+- Per-run `SecretRegistry`, log and sink scrubbing filters, secret resolution audit trail, sanitized third-party exception messages at secret-bearing catch sites, and stopped persisting SharePoint/OneDrive credentials in document metadata (#582, #583, #596, #600)
+- Untrusted custom operator isolation: trust-class tagging with AST metadata inspection, isolated worker execution with declared secret handoff, dotenv loading blocked in isolated workers, uploader-restricted writes when secrets are in use, and `docpipe.audit` logging for custom operator changes (#585, #601, #603, #605, #606, #712)
+- Hardened `SQLFilterOperator` DuckDB configuration and cached OIDC discovery metadata (#730)
+
+---
+
 ## [2.1.0] - 2026-11-04
 
 ### Added
@@ -170,7 +220,8 @@ Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 - SonarQube, ruff, mypy, and Mend CI quality gates
 - Comprehensive documentation under `docs/`
 
-[Unreleased]: https://github.com/docling-project/docling-pipelines/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/docling-project/docling-pipelines/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/docling-project/docling-pipelines/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/docling-project/docling-pipelines/compare/v2.0.1...v2.1.0
 [2.0.1]: https://github.com/docling-project/docling-pipelines/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/docling-project/docling-pipelines/compare/v1.0.1...v2.0.0

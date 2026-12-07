@@ -137,8 +137,8 @@ class TestInit:
         s = _make_store(config=None)
         assert s is not None
 
-    def test_init_with_nested_postgres_config(self):
-        s = _make_store(config={"postgres": {"host": "pg-host"}})
+    def test_init_with_flat_postgres_config(self):
+        s = _make_store(config={"host": "pg-host"})
         assert s is not None
 
     def test_init_with_custom_schema(self):
@@ -166,6 +166,55 @@ class TestInit:
             assert len(calls) >= 2
             lock_call = str(calls[0][0][0])
             assert "pg_advisory_xact_lock" in lock_call
+
+    def test_init_with_flat_host_and_password(self):
+        mock_engine = MagicMock()
+        mock_conn = MagicMock()
+        mock_engine.begin.return_value.__enter__ = lambda *a: mock_conn
+        mock_engine.begin.return_value.__exit__ = Mock(return_value=False)
+
+        with (
+            patch(f"{_MODULE}.get_postgres_connection_string", wraps=None) as mock_conn_str,
+            patch(f"{_MODULE}.create_postgres_engine", return_value=mock_engine),
+            patch(f"{_MODULE}.create_session_factory", return_value=MagicMock()),
+            patch(f"{_MODULE}.MetaData"),
+            patch(f"{_MODULE}.cast", return_value=MagicMock()),
+        ):
+            mock_conn_str.return_value = "postgresql+psycopg2://docpipe_user:example-password@company-db:5432/docpipe"  # pragma: allowlist secret
+            config = {"host": "company-db", "password": "example-password"}  # pragma: allowlist secret
+            from docpipe.core.incremental_metadata.adapters.stores.postgres.postgres_incremental_store import (
+                PostgresIncrementalMetadataStore,
+            )
+
+            store = PostgresIncrementalMetadataStore(config=config)
+            assert store is not None
+            mock_conn_str.assert_called_once_with(config=config)
+
+    def test_environment_variables_are_not_read(self, monkeypatch):
+        """DOCPIPE_POSTGRES_* never overrides the config; unset values use the built-in defaults."""
+        monkeypatch.setenv("DOCPIPE_POSTGRES_HOST", "env-host")
+        monkeypatch.setenv("DOCPIPE_POSTGRES_PASSWORD", "env-password")  # pragma: allowlist secret
+        mock_engine = MagicMock()
+
+        with (
+            patch(f"{_MODULE}.create_postgres_engine", return_value=mock_engine) as create,
+            patch(f"{_MODULE}.create_session_factory", return_value=MagicMock()),
+            patch(f"{_MODULE}.MetaData"),
+            patch(f"{_MODULE}.cast", return_value=MagicMock()),
+        ):
+            from docpipe.core.incremental_metadata.adapters.stores.postgres.postgres_incremental_store import (
+                PostgresIncrementalMetadataStore,
+            )
+
+            yaml_config = {"host": "yaml-host", "password": "yaml-password"}  # pragma: allowlist secret
+            PostgresIncrementalMetadataStore(config=yaml_config)
+            connection_string = create.call_args.kwargs["connection_string"]
+            assert "yaml-host" in connection_string
+            assert "env-host" not in connection_string
+            assert "env-password" not in connection_string
+
+            with pytest.raises(JobStatsStoreInitializationException):
+                PostgresIncrementalMetadataStore(config={"host": "yaml-host"})
 
     def test_raises_wraps_init_exception_in_job_stats_exc(self):
         """Any unexpected exception during init is wrapped in JobStatsStoreInitializationException."""
