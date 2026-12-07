@@ -1,52 +1,8 @@
-import React, { Component, type ReactNode, type ErrorInfo } from 'react';
-import { ErrorEmptyState } from '@carbon/ibm-products';
-import { Renew } from '@carbon/icons-react';
-import { useIntl } from 'react-intl';
+import { Component, type ReactNode, type ErrorInfo } from 'react';
 import { log4js, logUtil } from '@/utils/logger';
-import { useTheme } from '@/hooks';
-import { messages } from './ErrorBoundary.messages';
-import styles from './ErrorBoundary.module.scss';
+import { ErrorFallback } from './ErrorFallback';
 
 const logger = log4js.getLogger('ErrorBoundary');
-
-/** Props passed from ErrorBoundary to the default fallback UI. */
-interface ErrorFallbackProps {
-  message: string | undefined;
-  errorInfo: ErrorInfo | null;
-  onReset: () => void;
-}
-
-/**
- * Functional component so it can call useTheme() for illustrationTheme.
- * Rendered by ErrorBoundary when no custom fallback is provided.
- */
-function ErrorFallback({ message, errorInfo, onReset }: ErrorFallbackProps): React.JSX.Element {
-  const { isDarkMode } = useTheme();
-  const intl = useIntl();
-  return (
-    <div className={styles.errorContainer}>
-      <ErrorEmptyState
-        illustrationTheme={isDarkMode ? 'dark' : 'light'}
-        title={intl.formatMessage(messages.title)}
-        subtitle={message ?? intl.formatMessage(messages.unexpectedError)}
-        action={{
-          text: intl.formatMessage(messages.tryAgain),
-          onClick: onReset,
-          renderIcon: Renew,
-          kind: 'tertiary',
-        }}
-      />
-      {import.meta.env.DEV && errorInfo && (
-        <details className={styles.errorDetails}>
-          <summary>{intl.formatMessage(messages.errorDetails)}</summary>
-          <pre className={styles.errorStack}>
-            {errorInfo.componentStack}
-          </pre>
-        </details>
-      )}
-    </div>
-  );
-}
 
 interface ErrorBoundaryProps {
   children: ReactNode;

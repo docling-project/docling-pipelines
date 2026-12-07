@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent, act } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { MergingPanelBody } from '@/components/PropertiesPanel/CustomPanels/Merging/Merging';
+import { MergingPanelBody } from '@/components/PropertiesPanel/CustomPanels/Merging';
 
 // Mock enrichFlowFeatures - not needed for unit panel tests
 vi.mock('@/services/api', () => ({
@@ -351,5 +351,62 @@ describe('MergingPanelBody', () => {
     const rowsRadio = document.getElementById('merge-rows') as HTMLElement;
     await act(async () => { fireEvent.click(rowsRadio); });
     expect(setSave).toHaveBeenCalledWith(false);
+  });
+
+  it('renders preview tearsheet in all three modes without React duplicate-key warnings', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn();
+    try {
+      const controller = makeController();
+      await act(async () => {
+        renderWithProviders(<MergingPanelBody controller={controller} />);
+      });
+
+      // Open preview tearsheet (initial preview mode is Inner join)
+      const previewBtn = screen.getByText('Preview with sample data');
+      await act(async () => { fireEvent.click(previewBtn); });
+
+      const getPreviewDropdownTrigger = (): HTMLElement => {
+        const trigger = document.querySelector('#merge-preview-type button') as HTMLElement | null;
+        if (!trigger) {
+          throw new Error('Preview type dropdown trigger not found');
+        }
+        return trigger;
+      };
+
+      // Switch to Merge rows mode
+      await act(async () => { fireEvent.click(getPreviewDropdownTrigger()); });
+      await act(async () => {
+        fireEvent.click(screen.getByText('Merges rows from all tables, one after another'));
+      });
+      expect(
+        screen.getByText(/When combining rows, columns that only exist in one branch/i)
+      ).toBeInTheDocument();
+
+      // Switch to Full outer mode
+      await act(async () => { fireEvent.click(getPreviewDropdownTrigger()); });
+      await act(async () => {
+        fireEvent.click(screen.getByText('Full outer - includes all rows from all datasets'));
+      });
+
+      // Switch back to Inner join mode
+      await act(async () => { fireEvent.click(getPreviewDropdownTrigger()); });
+      await act(async () => {
+        fireEvent.click(screen.getByText('Inner join - combine all matching rows'));
+      });
+
+      const duplicateKeyCalls = consoleErrorSpy.mock.calls.filter((args) => {
+        const message = args.map(String).join(' ');
+        return (
+          message.includes('same key') ||
+          message.includes('Encountered two children with the same key')
+        );
+      });
+      expect(duplicateKeyCalls).toEqual([]);
+    } finally {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

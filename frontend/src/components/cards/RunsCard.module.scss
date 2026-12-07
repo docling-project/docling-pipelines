@@ -19,7 +19,7 @@
 // Status icon — vertically centred with the first line of text
 .statusIcon {
   flex-shrink: 0;
-  margin-top: 2px; // optical alignment with text cap-height
+  margin-top: $spacing-01; // optical alignment with text cap-height
 }
 
 .statusSuccess {

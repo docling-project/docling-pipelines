@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """LocalProjectRepository — filesystem-based project persistence adapter.
 
 Stores each project as a single JSON file under the configured base directory:
@@ -6,8 +9,7 @@ Stores each project as a single JSON file under the configured base directory:
 Default base directory: ~/Documents/pipeline/projects
 
 Implements the ProjectRepository port for the projects bounded context.
-This adapter is used when DOCPIPE_STORAGE_BACKEND is not set or is set to
-the default local filesystem mode. Swap it for a different adapter
+This adapter is used for the default local filesystem mode. Swap it for a different adapter
 (e.g. PostgresProjectRepository) without touching any application or domain code.
 
 File writes are protected by a per-project filelock to prevent data corruption

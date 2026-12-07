@@ -4,7 +4,7 @@ import { screen, fireEvent, act } from '@testing-library/react';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
-import { ReadOnlyCanvas } from '@/components/ReadOnlyCanvas/ReadOnlyCanvas';
+import { ReadOnlyCanvas } from '@/components/ReadOnlyCanvas';
 import { buildPreloadedState, authStateFixture } from '../../../mocks/fixtures/store.fixture';
 import { jobRunStatusResponseFixture, createMockNodeStats } from '../../../mocks/fixtures/jobRun.fixture';
 import type { PipelineFlowDef } from '@elyra/canvas';

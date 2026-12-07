@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for WorkPoolAdapter.
 
@@ -1108,10 +1111,10 @@ class TestBuildContainerEnvWithJobManagement:
         """Covers lines 885-888: job management env added to container env."""
         adapter = _make_adapter()
         with patch.object(
-            adapter, "_get_effective_job_management_env", return_value={"DOCPIPE_STORAGE_BACKEND": "duckdb"}
+            adapter, "_get_effective_job_management_env", return_value={"DOCPIPE_CONFIG_PATH": "/cfg.yaml"}
         ):
             result = adapter._build_container_env(base_env={}, deployment_path=None)
-        assert "DOCPIPE_STORAGE_BACKEND" in result
+        assert "DOCPIPE_CONFIG_PATH" in result
 
     def test_does_not_overwrite_existing_job_management_key(self):
         """Line 887: existing key not overwritten."""
