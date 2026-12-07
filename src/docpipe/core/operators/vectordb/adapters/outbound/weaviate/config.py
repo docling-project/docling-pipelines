@@ -4,17 +4,20 @@
 """Pydantic config model and error formatting for the Weaviate vector store adapter."""
 
 import re
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from docpipe.core.constants import OperatorConstants
 from docpipe.core.operators.operator_utils import resolve_env_var
 
 ADAPTER_NAME = "weaviate"
 
-_ON_PREM = OperatorConstants.VectorDB.CONNECTION_TYPE_ON_PREM
+_CUSTOM = OperatorConstants.VectorDB.CONNECTION_TYPE_CUSTOM
 _CLOUD = OperatorConstants.VectorDB.CONNECTION_TYPE_CLOUD
+WeaviateConnectionType = Literal["custom", "cloud"]
+SUPPORTED_CONNECTION_TYPES = get_args(WeaviateConnectionType)
+CONNECTION_TYPE_ERROR = f"Unsupported connection_type. Use one of: {', '.join(SUPPORTED_CONNECTION_TYPES)}"
 
 COLLECTION_NAME_REGEX = re.compile(r"^[A-Z][_0-9A-Za-z]*$")
 
@@ -39,9 +42,12 @@ class WeaviateConfig(BaseModel):
     collection_name: str = Field(
         description="Name of the Weaviate collection to write to.",
     )
-    connection_type: Literal["on-prem", "cloud"] = Field(
-        default=_ON_PREM,
-        description="Connection type: 'on-prem' for self-hosted or 'cloud' for Weaviate Cloud.",
+    connection_type: WeaviateConnectionType = Field(
+        default=_CUSTOM,
+        description=(
+            "Connection type: 'custom' for explicit HTTP and gRPC endpoints on local or remote servers, "
+            "or 'cloud' for the managed Weaviate Cloud service."
+        ),
     )
     host: str = Field(
         default="localhost",
@@ -69,7 +75,7 @@ class WeaviateConfig(BaseModel):
     )
     cluster_url: str | None = Field(
         default=None,
-        description="Weaviate Cloud cluster URL (e.g. https://xxx.weaviate.cloud). Required when connection_type is 'cloud'.",
+        description="Managed Weaviate Cloud cluster URL (e.g. https://xxx.weaviate.cloud). Required when connection_type is 'cloud'.",
     )
     auth_type: Literal["none", "api_key", "bearer_token", "client_password"] = Field(
         default="none",
@@ -113,6 +119,14 @@ class WeaviateConfig(BaseModel):
         default=False,
         description="Whether to skip initial connectivity and version checks.",
     )
+    trust_env: bool = Field(
+        default=OperatorConstants.VectorDB.TRUST_ENV_DEFAULT,
+        description=(
+            "Allow the SDK connection to use environment CA bundles and supported proxy settings. "
+            "The SDK's separate OIDC HTTP session may use environment settings independently. "
+            "TLS verification remains enabled."
+        ),
+    )
     batch_size: int = Field(
         default=100,
         ge=1,
@@ -154,7 +168,7 @@ class WeaviateConfig(BaseModel):
 
         effective_grpc_secure = self.secure if self.grpc_secure is None else self.grpc_secure
 
-        if self.connection_type == _ON_PREM and self.auth_type != "none":
+        if self.connection_type == _CUSTOM and self.auth_type != "none":
             if not (self.secure and effective_grpc_secure):
                 raise ValueError(
                     "secure and grpc_secure must both be true when auth_type is not 'none'; "
@@ -164,27 +178,28 @@ class WeaviateConfig(BaseModel):
         if self.auth_type == "api_key":
             if not self.api_key:
                 raise ValueError("api_key is required when auth_type is 'api_key'")
-            resolve_env_var(self.api_key)
+            self._check_env_reference(field_name="api_key", value=self.api_key)
         elif self.auth_type == "bearer_token":
             if not self.bearer_token:
                 raise ValueError("bearer_token is required when auth_type is 'bearer_token'")
-            resolve_env_var(self.bearer_token)
+            self._check_env_reference(field_name="bearer_token", value=self.bearer_token)
         elif self.auth_type == "client_password":
             if not self.username or not self.password:
                 raise ValueError("username and password are required when auth_type is 'client_password'")
-            resolve_env_var(self.username)
-            resolve_env_var(self.password)
+            self._check_env_reference(field_name="username", value=self.username)
+            self._check_env_reference(field_name="password", value=self.password)
 
         return self
 
+    @staticmethod
+    def _check_env_reference(*, field_name: str, value: str) -> None:
+        """Fail when an environment reference is unset, naming the field and not the variable.
 
-def format_config_errors(exc: ValidationError) -> list[str]:
-    """Format Pydantic ValidationError into user-facing error messages without disclosing input values."""
-    errors: list[str] = []
-    for error in exc.errors():
-        field_name = ".".join(str(loc) for loc in error["loc"])
-        if error["type"] == "missing":
-            errors.append(f"{field_name} is not provided")
-        else:
-            errors.append(error["msg"])
-    return errors
+        resolve_env_var's message carries the reference name, which would otherwise reach every rendered error.
+        A value that starts with ``$`` is read as a reference, so a literal secret written that way would be
+        echoed as its own variable name. The cost is that the message no longer names the unset variable.
+        """
+        try:
+            resolve_env_var(value)
+        except ValueError:
+            raise ValueError(f"{field_name} references an environment variable that is not set") from None

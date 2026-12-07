@@ -366,6 +366,7 @@ class ACLOperator(AbstractOperator):
                     OperatorConstants.Config.DESCRIPTION: "JSON array of user identities with access to the document",
                     OperatorConstants.Config.AVAILABLE_FOR_FILTER: False,
                     OperatorConstants.Config.AVAILABLE_FOR_OPENSEARCH: True,
+                    OperatorConstants.Misc.TAGS: [OperatorConstants.Misc.MANDATORY],
                     OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
                 },
             },
