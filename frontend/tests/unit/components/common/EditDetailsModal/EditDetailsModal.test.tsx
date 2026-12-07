@@ -36,6 +36,24 @@ describe('EditDetailsModal', () => {
     );
   });
 
+  it('rename to an existing name does not call onEdit', async () => {
+    const onEdit = vi.fn(() => Promise.resolve());
+    renderModal({ onEdit, existingNames: ['Other Flow'] });
+    const nameInput = screen.getByRole('textbox', { name: /^name$/i });
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, 'Other Flow');
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(screen.getByText(/already exists/i)).toBeDefined();
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('keeping the current name still saves when that name is also in existingNames', async () => {
+    const onEdit = vi.fn(() => Promise.resolve());
+    renderModal({ onEdit, existingNames: ['My Project'] });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    expect(onEdit).toHaveBeenCalled();
+  });
+
   it('empty name → does not call onEdit (validation blocks)', async () => {
     const onEdit = vi.fn(() => Promise.resolve());
     renderModal({ onEdit });

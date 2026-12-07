@@ -342,6 +342,19 @@ class TestFlowServicePartialUpdate:
         assert "name" in log_messages
         assert "description" in log_messages
 
+    def test_partial_update_flow_rejects_name_already_used_by_another_flow(
+        self, mock_flow_repository, sample_flow_with_id
+    ):
+        """A rename to a name that already exists is rejected and not saved."""
+        mock_flow_repository.find_by_id.return_value = sample_flow_with_id
+        mock_flow_repository.exists_by_name.return_value = True
+        service = FlowService(repository=mock_flow_repository)
+
+        with pytest.raises(FlowAlreadyExistsException, match="already exists"):
+            service.partial_update_flow("test-flow-id-123", {"name": "Taken Name"}, actor=SYSTEM_ACTOR)
+
+        mock_flow_repository.partial_update.assert_not_called()
+
     def test_partial_update_flow_with_name_change(self, mock_flow_repository, sample_flow_with_id):
         """Test partial update with name change."""
         # Arrange

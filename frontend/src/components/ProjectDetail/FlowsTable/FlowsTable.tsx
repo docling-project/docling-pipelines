@@ -286,6 +286,9 @@ export function FlowsTable({
           description: editTarget?.description ?? '',
           tags: editTarget?.tags ?? [],
         }}
+        existingNames={rows
+          .filter((row) => row.flow_id !== editTarget?.flow_id)
+          .map((row) => row.name)}
         onCancel={() => { setEditTarget(null); }}
         onEdit={(updates) =>
           onEditFlow(editTarget?.flow_id ?? '', updates).then(() => {

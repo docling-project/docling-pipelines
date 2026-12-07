@@ -25,6 +25,10 @@ export const messages = defineMessages({
     id: 'src.components.common.CreateProjectTearsheet.flowHeading',
     defaultMessage: 'Define flow details (optional)',
   },
+  flowNameDuplicate: {
+    id: 'src.components.common.CreateProjectTearsheet.flowNameDuplicate',
+    defaultMessage: 'A flow with this name already exists. Please choose a unique name.',
+  },
   nameLabel: {
     id: 'src.components.common.CreateProjectTearsheet.nameLabel',
     defaultMessage: 'Name',

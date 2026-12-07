@@ -18,6 +18,7 @@ import { ErrorEmptyState } from '@carbon/ibm-products';
 import { getProject } from '@/services/api';
 import { setProject } from '@/slices/projectsSlice';
 import { makeSelectProject } from '@/selectors/projectsSelectors';
+import { selectFlowsArray } from '@/selectors/flowSelectors';
 import * as projectMapper from '@/services/api/mappers/project-mapper';
 import { Save, Play, Edit, TrashCan, Playlist, SettingsAdjust, Information, ArrowLeft, Add } from '@carbon/icons-react';
 import { Terminal } from '@carbon/react/icons';
@@ -125,6 +126,7 @@ export function Canvas(): React.JSX.Element {
 
   // Redux — flow loaded from the backend
   const currentFlow = useAppSelector(selectCurrentFlow);
+  const flows = useAppSelector(selectFlowsArray);
   const flowError = useAppSelector(selectFlowError);
   const flowRunProperties = useAppSelector(selectFlowRunProperties);
 
@@ -1661,6 +1663,9 @@ export function Canvas(): React.JSX.Element {
                 description: currentFlow.description ?? '',
                 tags:        currentFlow.tags ?? [],
               }}
+              existingNames={flows
+                .filter((row) => row.flow_id !== currentFlow.flow_id)
+                .map((row) => row.name)}
               onCancel={() => { setIsEditOpen(false); }}
               onEdit={(updates) => {
                 if (!currentFlow.flow_id) { return Promise.resolve(); }

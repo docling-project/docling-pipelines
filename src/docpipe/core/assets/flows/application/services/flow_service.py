@@ -396,6 +396,7 @@ class FlowService(AssetService[Flow]):
         # never overwrites created_on / created_by with the current timestamp.
         flow.created_on = existing.created_on
         flow.created_by = existing.created_by
+        self._reject_duplicate_name(existing_name=existing.name, new_name=flow.name)
         if not actor.is_system:
             flow.modified_by = actor.username
 
@@ -788,12 +789,27 @@ class FlowService(AssetService[Flow]):
         if not actor.is_system:
             validated_updates["modified_by"] = actor.username
 
+        new_name = validated_updates.get("name")
+        if isinstance(new_name, str):
+            self._reject_duplicate_name(existing_name=existing_flow.name, new_name=new_name)
+
         # Delegate to repository for actual update (applies updates, validates, updates timestamp, persists)
         updated_flow = self._repository.partial_update(existing_flow, validated_updates)
 
         logger.info("Updated fields for flow %s: %s", flow_id, list(validated_updates.keys()))
 
         return updated_flow
+
+    def _reject_duplicate_name(self, *, existing_name: str, new_name: str) -> None:
+        """Raise when a rename would take a name that already belongs to a flow.
+
+        Keeping the current name is allowed. ``exists_by_name`` would also match
+        the flow being edited, so it is only consulted after the name changes.
+        """
+        if new_name == existing_name:
+            return
+        if self._repository.exists_by_name(name=new_name):
+            raise FlowAlreadyExistsException(f"Flow with name '{new_name}' already exists", flow_name=new_name)
 
     def flow_exists(self, flow_id: str) -> bool:
         """Check if a flow exists.

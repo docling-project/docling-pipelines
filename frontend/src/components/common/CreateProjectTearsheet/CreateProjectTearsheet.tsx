@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { CreateProjectFormValues } from '@/types';
 import { useAppSelector } from '@/hooks';
-import { selectProjectsArray } from '@/selectors';
+import { selectFlowsArray, selectProjectsArray } from '@/selectors';
+import { getFlows } from '@/services/api';
 import {
   Button,
   ComposedModal,
@@ -80,10 +81,27 @@ export function CreateProjectTearsheet({
   const [flow, setFlow] = useState<FlowFormValues>(EMPTY_FLOW);
   const [nameInvalid, setNameInvalid] = useState(false);
   const [nameDuplicate, setNameDuplicate] = useState(false);
+  const [flowNameDuplicate, setFlowNameDuplicate] = useState(false);
+  /** Flow names loaded when the dialog opens, so the check is not limited to rows already in the store. */
+  const [fetchedFlowNames, setFetchedFlowNames] = useState<string[]>([]);
   /** Tracks whether a create API call is in-flight. Disables footer buttons while true. */
   const [submitting, setSubmitting] = useState(false);
 
   const projectsArray = useAppSelector(selectProjectsArray);
+  const flowsArray = useAppSelector(selectFlowsArray);
+
+  useEffect(() => {
+    if (!open) { return; }
+    let cancelled = false;
+    getFlows({ limit: 1000 })
+      .then((response) => {
+        if (cancelled) { return; }
+        const names = response.data.flows.map((item) => item.name);
+        if (names.length > 0) { setFetchedFlowNames(names); }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [open]);
 
   /** Resets all form state and delegates to the `onClose` prop. */
   const handleClose = (): void => {
@@ -91,8 +109,31 @@ export function CreateProjectTearsheet({
     setFlow(EMPTY_FLOW);
     setNameInvalid(false);
     setNameDuplicate(false);
+    setFlowNameDuplicate(false);
+    setFetchedFlowNames([]);
     setCurrentStep(0);
     onClose();
+  };
+
+  /**
+   * Checks whether the flow name already exists.
+   * The flow step is optional, so an empty name is not a duplicate.
+   * Comparison is case-insensitive, matching the Create flow dialog.
+   */
+  const checkFlowDuplicate = (name: string): boolean => {
+    const trimmed = name.trim().toLowerCase();
+    if (!trimmed) { return false; }
+    const knownNames = [
+      ...flowsArray.map((flowRow) => flowRow.name),
+      ...fetchedFlowNames,
+    ];
+    return knownNames.some((existing) => existing.trim().toLowerCase() === trimmed);
+  };
+
+  const handleFlowNameBlur = (): void => {
+    if (checkFlowDuplicate(flow.flowName)) {
+      setFlowNameDuplicate(true);
+    }
   };
 
   /**
@@ -142,6 +183,10 @@ export function CreateProjectTearsheet({
 
   /** Calls `onSubmit` with the collected values; closes only after the promise resolves. */
   const handleSubmit = (): void => {
+    if (checkFlowDuplicate(flow.flowName)) {
+      setFlowNameDuplicate(true);
+      return;
+    }
     setSubmitting(true);
     onSubmit(project, flow)
       .then(() => {
@@ -232,7 +277,14 @@ export function CreateProjectTearsheet({
               labelText={intl.formatMessage(messages.nameLabel)}
               placeholder={intl.formatMessage(messages.namePlaceholder)}
               value={flow.flowName}
-              onChange={(e) => { setFlow((prev) => ({ ...prev, flowName: e.target.value })); }}
+              onChange={(e) => {
+                setFlow((prev) => ({ ...prev, flowName: e.target.value }));
+                setFlowNameDuplicate(false);
+              }}
+              onBlur={handleFlowNameBlur}
+              invalid={flowNameDuplicate}
+              invalidText={intl.formatMessage(messages.flowNameDuplicate)}
+              disabled={submitting}
             />
 
             <TextArea
@@ -281,7 +333,7 @@ export function CreateProjectTearsheet({
           <Button
             kind="primary"
             onClick={handleSubmit}
-            disabled={submitting}
+            disabled={submitting || flowNameDuplicate}
             className={styles.footerPrimary}
           >
             {submitting ? <InlineLoading description={intl.formatMessage(messages.creating)} /> : intl.formatMessage(messages.create)}

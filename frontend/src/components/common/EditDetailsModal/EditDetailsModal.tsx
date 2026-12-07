@@ -35,6 +35,12 @@ interface EditDetailsModalProps {
    * @param updates - The edited name, description, and tags.
    */
   readonly onEdit: (updates: { name: string; description: string; tags: string[] }) => Promise<void>;
+  /**
+   * Names already used by other records. A rename that matches one of these,
+   * ignoring case, is rejected before save. The record's own current name is
+   * not a duplicate.
+   */
+  readonly existingNames?: readonly string[];
   /** Optional error message to show as an inline notification. */
   readonly error?: string | null;
 }
@@ -56,6 +62,7 @@ export function EditDetailsModal({
   initialValues,
   onCancel,
   onEdit,
+  existingNames = [],
   error = null,
 }: EditDetailsModalProps): React.JSX.Element {
   const intl = useIntl();
@@ -63,7 +70,14 @@ export function EditDetailsModal({
   const [description, setDescription] = useState(initialValues.description);
   const [tags, setTags] = useState<string[]>(initialValues.tags);
   const [nameInvalid, setNameInvalid] = useState(false);
+  const [nameDuplicate, setNameDuplicate] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const isDuplicateName = (value: string): boolean => {
+    const trimmed = value.trim().toLowerCase();
+    if (!trimmed || trimmed === initialValues.name.trim().toLowerCase()) { return false; }
+    return existingNames.some((existing) => existing.trim().toLowerCase() === trimmed);
+  };
 
   useEffect(() => {
     if (open) {
@@ -71,17 +85,25 @@ export function EditDetailsModal({
       setDescription(initialValues.description);
       setTags([...initialValues.tags]);
       setNameInvalid(false);
+      setNameDuplicate(false);
     }
   }, [open, initialValues.name, initialValues.description, initialValues.tags]);
 
   const handleCancel = (): void => {
     setNameInvalid(false);
+    setNameDuplicate(false);
     onCancel();
   };
 
   const handleSave = (): void => {
     if (!name.trim()) {
       setNameInvalid(true);
+      setNameDuplicate(false);
+      return;
+    }
+    if (isDuplicateName(name)) {
+      setNameDuplicate(true);
+      setNameInvalid(false);
       return;
     }
     setSaving(true);
@@ -124,9 +146,15 @@ export function EditDetailsModal({
             onChange={(e) => {
               setName(e.target.value);
               if (e.target.value.trim()) { setNameInvalid(false); }
+              setNameDuplicate(false);
             }}
-            invalid={nameInvalid}
-            invalidText={intl.formatMessage(messages.nameRequired)}
+            onBlur={() => { if (isDuplicateName(name)) { setNameDuplicate(true); } }}
+            invalid={nameInvalid || nameDuplicate}
+            invalidText={
+              nameDuplicate
+                ? intl.formatMessage(messages.nameDuplicate)
+                : intl.formatMessage(messages.nameRequired)
+            }
             disabled={saving}
           />
 
@@ -153,7 +181,7 @@ export function EditDetailsModal({
         <Button kind="secondary" onClick={handleCancel} disabled={saving} className={styles.footerBtn}>
           {intl.formatMessage(messages.cancel)}
         </Button>
-        <Button kind="primary" onClick={handleSave} disabled={saving} className={styles.footerBtn}>
+        <Button kind="primary" onClick={handleSave} disabled={saving || nameDuplicate} className={styles.footerBtn}>
           {saving ? <InlineLoading description={intl.formatMessage(messages.saving)} /> : intl.formatMessage(messages.save)}
         </Button>
       </ModalFooter>

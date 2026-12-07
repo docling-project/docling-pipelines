@@ -20,7 +20,7 @@ import { API_STATUS_MAP } from '@/constants/flowStatus';
 import { POLL_INTERVAL_MS } from '@/constants/jobRunStatus';
 import { setFlow, updateFlow, setLoading, setError, setCurrentFlow } from '@/slices/flowSlice';
 import { setProject } from '@/slices/projectsSlice';
-import { makeSelectFlow, makeSelectProject, selectCurrentFlow } from '@/selectors';
+import { makeSelectFlow, makeSelectProject, selectCurrentFlow, selectFlowsArray } from '@/selectors';
 import { useAppDispatch, useAppSelector, useNotify, useTheme } from '@/hooks';
 import { useRecentlyVisited } from '@/hooks/useRecentlyVisited';
 import { ROUTES, generateRoute } from '@/config';
@@ -86,6 +86,7 @@ export function FlowDetail(): React.JSX.Element | null {
 
   // ── Flow row from store ──────────────────────────────────────────────────
   const flowRow = useAppSelector(makeSelectFlow(flowId));
+  const flows = useAppSelector(selectFlowsArray);
   // Used to keep currentFlow in sync when the user edits flow details here
   // so that Canvas reflects the new name without a re-fetch.
   const currentFlow = useAppSelector(selectCurrentFlow);
@@ -409,6 +410,7 @@ export function FlowDetail(): React.JSX.Element | null {
         open={editOpen}
         title={intl.formatMessage(messages.editModalTitle)}
         initialValues={{ name: flowRow.name, description: flowRow.description, tags: flowRow.tags }}
+        existingNames={flows.filter((row) => row.flow_id !== flowRow.flow_id).map((row) => row.name)}
         onCancel={() => { setEditOpen(false); }}
         onEdit={(updates) => handleEditSave(flowRow.flow_id, updates)}
       />

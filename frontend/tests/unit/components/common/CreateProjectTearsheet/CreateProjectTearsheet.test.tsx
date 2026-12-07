@@ -3,6 +3,14 @@ import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../../../utils/renderWithProviders';
 import { CreateProjectTearsheet } from '@/components/common/CreateProjectTearsheet/CreateProjectTearsheet';
 
+vi.mock('@/services/api', async () => {
+  const actual = await vi.importActual<typeof import('@/services/api')>('@/services/api');
+  return {
+    ...actual,
+    getFlows: vi.fn(() => Promise.resolve({ data: { flows: [] } })),
+  };
+});
+
 function renderTearsheet(
   props: Partial<Parameters<typeof CreateProjectTearsheet>[0]> & { preloadedState?: object } = {}
 ) {
@@ -235,6 +243,48 @@ describe('CreateProjectTearsheet', () => {
 
     fireEvent.change(input, { target: { value: '' } });
     expect((nextButton as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('shows duplicate-name error on the flow step when the flow name already exists', async () => {
+    const { onSubmit } = renderTearsheet();
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: 'My Project' } });
+    fireEvent.click(screen.getByRole('button', { name: /^next$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Define flow details (optional)')).toBeDefined();
+    });
+
+    const flowNameInput = screen.getByLabelText(/^name$/i);
+    fireEvent.change(flowNameInput, { target: { value: 'Test Flow' } });
+    fireEvent.blur(flowNameInput);
+
+    await waitFor(() => {
+      expect(screen.getByText(/a flow with this name already exists/i)).toBeDefined();
+    });
+
+    const createButton = screen.getByRole('button', { name: /^create$/i });
+    expect((createButton as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(createButton);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('blocks create when a duplicate flow name is submitted without blurring', async () => {
+    const { onSubmit } = renderTearsheet();
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: 'My Project' } });
+    fireEvent.click(screen.getByRole('button', { name: /^next$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Define flow details (optional)')).toBeDefined();
+    });
+
+    fireEvent.change(screen.getByLabelText(/^name$/i), { target: { value: 'test flow' } });
+    const createButton = screen.getByRole('button', { name: /^create$/i });
+    fireEvent.click(createButton);
+
+    await waitFor(() => {
+      expect(screen.getByText(/a flow with this name already exists/i)).toBeDefined();
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it('clicking Next fallback validation triggers when name is duplicate', async () => {

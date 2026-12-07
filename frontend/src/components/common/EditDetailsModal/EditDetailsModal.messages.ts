@@ -13,6 +13,10 @@ export const messages = defineMessages({
     id: 'src.components.common.EditDetailsModal.nameRequired',
     defaultMessage: 'Name is required',
   },
+  nameDuplicate: {
+    id: 'src.components.common.EditDetailsModal.nameDuplicate',
+    defaultMessage: 'A flow with this name already exists. Please choose a unique name.',
+  },
   descriptionLabel: {
     id: 'src.components.common.EditDetailsModal.descriptionLabel',
     defaultMessage: 'Description (optional)',
