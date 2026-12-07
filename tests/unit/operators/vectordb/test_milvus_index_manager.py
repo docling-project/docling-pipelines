@@ -1848,10 +1848,6 @@ class TestCreateCollectionScalarFields:
         """A feature whose type has no Milvus data type ('object') is left out of the schema."""
         assert "layout" not in created_fields
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="#797: vector_binary feature without detected dimension is declared without dim",
-    )
     def test_binary_vector_feature_without_dimension_is_not_declared(self, milvus_client: MagicMock) -> None:
         """A vector_binary feature missing from dimension_mapping is skipped like a dense one, not declared."""
         features = {
