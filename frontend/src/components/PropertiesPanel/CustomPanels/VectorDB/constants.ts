@@ -129,8 +129,8 @@ interface ProviderConfigBase {
   /** Show the provider-reported reason in the unsupported-resource state instead of the generic text. */
   showsUnsupportedReason?: boolean;
   /** Naming rule for a new resource. Absent = the generic rule applies. */
-  resourceNamePattern?: RegExp;
-  /** Valid example name used as the new-name placeholder when `resourceNamePattern` is set. */
+  resourceNameValidation?: { pattern: RegExp; error: MessageDescriptor };
+  /** Valid example name used as the new-name placeholder. */
   resourceNameExample?: string;
   /** Default provider_config JSON shown in the textarea when no config is saved yet. null = show empty textarea. */
   defaultConfig: Record<string, unknown> | null;
@@ -221,7 +221,10 @@ const PROVIDER_CONFIG_MAP: Record<string, ProviderConfig> = {
     sparseLabel:             'bm25',
     sparseTooltip:           tearsheetMessages.bm25Tooltip,
     showsUnsupportedReason:  true,
-    resourceNamePattern:     WEAVIATE_COLLECTION_NAME_PATTERN,
+    resourceNameValidation: {
+      pattern: WEAVIATE_COLLECTION_NAME_PATTERN,
+      error: tearsheetMessages.weaviateCollectionNameInvalid,
+    },
     resourceNameExample:     WEAVIATE_COLLECTION_NAME_EXAMPLE,
     defaultConfig:           null,
   },

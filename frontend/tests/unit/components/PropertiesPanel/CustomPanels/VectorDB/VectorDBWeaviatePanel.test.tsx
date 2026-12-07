@@ -341,6 +341,20 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
     await waitFor(() => { expect(field).toHaveFocus(); });
   });
 
+  it.each([123, true, {}])('blocks opening mappings for a non-string host (%j)', async (host) => {
+    renderWithProviders(
+      <VectorDBPanelBody controller={makeController({ providerConfig: { host } })} />
+    );
+
+    clickAddFeatureMappings();
+
+    expect(screen.queryByTestId('tearsheet')).toBeNull();
+    const field = screen.getByRole('textbox', { name: /^host$/i });
+    expect(field).toHaveValue('');
+    expect(field).toHaveAccessibleErrorMessage('This field is required');
+    await waitFor(() => { expect(field).toHaveFocus(); });
+  });
+
   it('blocks the open for a credential left as an empty Vault reference and marks the field invalid', async () => {
     renderWithProviders(
       <VectorDBPanelBody

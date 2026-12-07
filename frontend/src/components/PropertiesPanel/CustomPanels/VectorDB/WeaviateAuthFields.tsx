@@ -19,8 +19,7 @@ import {
   getAuthType,
   switchAuthType,
 } from './vectordb-weaviate';
-import type { WeaviateAuthType } from './vectordb-weaviate';
-import type { WeaviateFieldsProps } from './WeaviateConnectionFields';
+import type { WeaviateAuthType, WeaviateFieldsProps } from './vectordb-weaviate';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 type SelectableAuthType = Exclude<WeaviateAuthType, typeof WEAVIATE_AUTH_TYPES.CLIENT_PASSWORD>;

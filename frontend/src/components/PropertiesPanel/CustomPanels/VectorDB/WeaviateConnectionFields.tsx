@@ -22,17 +22,10 @@ import {
   getHttpSecure,
   switchConnectionType,
 } from './vectordb-weaviate';
-import type { WeaviateConnectionType, WeaviateErrors, WeaviateField } from './vectordb-weaviate';
+import type { WeaviateConnectionType, WeaviateField, WeaviateFieldsProps } from './vectordb-weaviate';
 import common from '../../CommonPropertiesPanel.module.scss';
 
-export interface WeaviateFieldsProps {
-  /** Parsed saved `provider_config`. */
-  config: Record<string, unknown>;
-  /** Errors to display (the parent decides when a field's error becomes visible). */
-  errors: WeaviateErrors;
-  /** Receives the complete next `provider_config`. */
-  onChange: (next: Record<string, unknown>) => void;
-}
+const CONNECTION_TYPE_OPTIONS = Object.values(WEAVIATE_CONNECTION_TYPES);
 
 const CONNECTION_TYPE_LABELS: Record<WeaviateConnectionType, MessageDescriptor> = {
   [WEAVIATE_CONNECTION_TYPES.CUSTOM]: messages.weaviateConnectionCustom,
@@ -40,8 +33,8 @@ const CONNECTION_TYPE_LABELS: Record<WeaviateConnectionType, MessageDescriptor> 
 };
 
 /** Selection states of the gRPC TLS dropdown; `inherit` leaves `grpc_secure` unset. */
-const GRPC_TLS_OPTIONS = ['inherit', 'on', 'off'] as const;
-type GrpcTlsOption = (typeof GRPC_TLS_OPTIONS)[number];
+type GrpcTlsOption = 'inherit' | 'on' | 'off';
+const GRPC_TLS_OPTIONS: GrpcTlsOption[] = ['inherit', 'on', 'off'];
 
 const GRPC_TLS_LABELS: Record<GrpcTlsOption, MessageDescriptor> = {
   inherit: messages.weaviateGrpcTlsInherit,
@@ -61,6 +54,8 @@ export function WeaviateConnectionFields({
 }: WeaviateFieldsProps): React.JSX.Element {
   const intl = useIntl();
   const connectionType = getConnectionType(config);
+  const savedHost = config['host'];
+  const host = savedHost === undefined ? WEAVIATE_DEFAULTS.HOST : typeof savedHost === 'string' ? savedHost : '';
 
   const errorText = (field: WeaviateField): string | undefined => {
     const code = errors[field];
@@ -100,7 +95,7 @@ export function WeaviateConnectionFields({
           helperText={intl.formatMessage(messages.weaviateConnectionTypeHelper)}
           invalid={errors.connection_type !== undefined}
           invalidText={errorText('connection_type')}
-          items={Object.values(WEAVIATE_CONNECTION_TYPES)}
+          items={CONNECTION_TYPE_OPTIONS}
           itemToString={(item: WeaviateConnectionType | null) =>
             item ? intl.formatMessage(CONNECTION_TYPE_LABELS[item]) : ''
           }
@@ -135,7 +130,7 @@ export function WeaviateConnectionFields({
             <TextInput
               id={WEAVIATE_FIELD_IDS.host}
               labelText={intl.formatMessage(messages.host)}
-              value={typeof config['host'] === 'string' ? config['host'] : WEAVIATE_DEFAULTS.HOST}
+              value={host}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                 setField('host', e.target.value);
               }}
@@ -178,7 +173,7 @@ export function WeaviateConnectionFields({
               id={WEAVIATE_FIELD_IDS.grpc_secure}
               label={intl.formatMessage(messages.weaviateSelectGrpcTls)}
               titleText={intl.formatMessage(messages.weaviateGrpcTls)}
-              items={[...GRPC_TLS_OPTIONS]}
+              items={GRPC_TLS_OPTIONS}
               itemToString={(item: GrpcTlsOption | null) =>
                 item ? intl.formatMessage(GRPC_TLS_LABELS[item]) : ''
               }

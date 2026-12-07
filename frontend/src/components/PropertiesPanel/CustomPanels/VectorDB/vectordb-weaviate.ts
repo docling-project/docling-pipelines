@@ -50,9 +50,10 @@ const CUSTOM_ENDPOINT_KEYS = ['host', 'port', 'secure', 'grpc_host', 'grpc_port'
 const CLOUD_KEYS = ['cluster_url'] as const;
 /** Credential keys of every authentication method. */
 const CREDENTIAL_KEYS = ['api_key', 'bearer_token', 'username', 'password'] as const;
+type WeaviateCredentialKey = (typeof CREDENTIAL_KEYS)[number];
 
 /** Credential keys required by each authentication method. */
-const REQUIRED_CREDENTIALS: Record<WeaviateAuthType, readonly string[]> = {
+const REQUIRED_CREDENTIALS: Record<WeaviateAuthType, readonly WeaviateCredentialKey[]> = {
   [WEAVIATE_AUTH_TYPES.NONE]: [],
   [WEAVIATE_AUTH_TYPES.API_KEY]: ['api_key'],
   [WEAVIATE_AUTH_TYPES.BEARER_TOKEN]: ['bearer_token'],
@@ -106,6 +107,15 @@ export type WeaviateFieldError =
   | 'tls_required';
 
 export type WeaviateErrors = Partial<Record<WeaviateField, WeaviateFieldError>>;
+
+export interface WeaviateFieldsProps {
+  /** Parsed saved `provider_config`. */
+  config: ProviderConfigRecord;
+  /** Errors to display (the parent decides when a field's error becomes visible). */
+  errors: WeaviateErrors;
+  /** Receives the complete next `provider_config`. */
+  onChange: (next: ProviderConfigRecord) => void;
+}
 
 const isBlank = (value: unknown): boolean =>
   value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
@@ -170,7 +180,7 @@ function isCompleteVaultReference(value: string): boolean {
     .every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 }
 
-function validateCredential(config: ProviderConfigRecord, key: string): WeaviateFieldError | null {
+function validateCredential(config: ProviderConfigRecord, key: WeaviateCredentialKey): WeaviateFieldError | null {
   const value = config[key];
   if (isBlank(value)) { return 'required'; }
   if (typeof value === 'string' && value.includes(VAULT_PREFIX) && !isCompleteVaultReference(value)) {
@@ -192,8 +202,12 @@ export function validateWeaviateConfig(config: ProviderConfigRecord): WeaviateEr
   if (connectionType === null) {
     errors.connection_type = 'unsupported_connection_type';
   } else if (connectionType === WEAVIATE_CONNECTION_TYPES.CUSTOM) {
-    if (config['host'] !== undefined && isBlank(config['host'])) { errors.host = 'required'; }
-    else if (hasSurroundingWhitespace(config['host'])) { errors.host = 'endpoint_whitespace'; }
+    const { host } = config;
+    if (host !== undefined && (typeof host !== 'string' || isBlank(host))) {
+      errors.host = 'required';
+    } else if (hasSurroundingWhitespace(host)) {
+      errors.host = 'endpoint_whitespace';
+    }
     if (hasSurroundingWhitespace(config['grpc_host'])) { errors.grpc_host = 'endpoint_whitespace'; }
     const portError = validatePort(config, 'port');
     if (portError) { errors.port = portError; }
@@ -208,7 +222,7 @@ export function validateWeaviateConfig(config: ProviderConfigRecord): WeaviateEr
   const authType = getAuthType(config);
   for (const key of REQUIRED_CREDENTIALS[authType]) {
     const credentialError = validateCredential(config, key);
-    if (credentialError) { errors[key as WeaviateField] = credentialError; }
+    if (credentialError) { errors[key] = credentialError; }
   }
 
   // Cloud connections are always TLS.

@@ -134,6 +134,22 @@ describe('VectorDBFeatureMappingTearsheet - Weaviate collection naming', () => {
     expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
   });
 
+  it('shows the error paired with the provider naming rule', async () => {
+    const providerCfg = {
+      ...baseProps.providerCfg,
+      resourceNameValidation: {
+        pattern: /^company_[a-z]+$/,
+        error: { id: 'test.resourceNameRule', defaultMessage: 'Use the company_ prefix.' },
+      },
+    };
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} providerCfg={providerCfg} />);
+    await waitForControls();
+
+    fireEvent.change(document.getElementById('new-resource-name') as HTMLElement, { target: { value: 'DocsNew' } });
+    expect(screen.getByText('Use the company_ prefix.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^save$/i })).toBeDisabled();
+  });
+
   it('rejects a name that matches an existing collection', async () => {
     renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} />);
     await waitForControls();
@@ -298,6 +314,24 @@ describe('VectorDBFeatureMappingTearsheet - BM25 option', () => {
       expect(checkbox).toHaveAccessibleDescription(TIP);
     });
 
+    it('gives each rendered checkbox its own description reference', async () => {
+      mockEnrich.mockResolvedValue(result());
+      renderWithProviders(
+        <>
+          <VectorDBFeatureMappingTearsheet {...baseProps} />
+          <VectorDBFeatureMappingTearsheet {...baseProps} nodeId="node-2" />
+        </>
+      );
+
+      const checkboxes = await screen.findAllByRole('checkbox', { name: /sparse \(bm25\) keyword retrieval/i });
+      expect(checkboxes).toHaveLength(2);
+      expect(new Set(checkboxes.map((checkbox) => checkbox.id)).size).toBe(2);
+      expect(new Set(checkboxes.map((checkbox) => checkbox.getAttribute('aria-describedby'))).size).toBe(2);
+      for (const checkbox of checkboxes) {
+        expect(checkbox).toHaveAccessibleDescription(TIP);
+      }
+    });
+
     it('still toggles the option when the checkbox is clicked', async () => {
       const checkbox = await setup();
       expect(checkbox).not.toBeChecked();
@@ -330,7 +364,7 @@ describe('VectorDBFeatureMappingTearsheet - BM25 option', () => {
     );
     await waitForControls();
 
-    expect(document.getElementById('add-sparse-vector')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /sparse vectors|bm25/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /what is this/i })).toBeNull();
   });
 
@@ -449,6 +483,51 @@ describe('VectorDBFeatureMappingTearsheet - BM25 option', () => {
         resourceName: 'Docs', featureMappings: [expect.objectContaining(mapping('text'))], addSparseVector: true,
       })); });
       expect(mockEnrich.mock.lastCall?.[7]).toEqual([expect.objectContaining(mapping('text'))]);
+    });
+
+    it('rechecks the selected collection without sending settings from the saved collection', async () => {
+      const available_resources = ['Docs', 'Archive'];
+      mockEnrich.mockResolvedValueOnce(result({ available_resources }))
+        .mockResolvedValueOnce({ ...incompatible, available_resources })
+        .mockResolvedValueOnce(result({ available_resources, feature_mappings: [mapping('archive_text')] }));
+      renderWithProviders(
+        <VectorDBFeatureMappingTearsheet
+          {...baseProps}
+          savedResourceName="Docs"
+          addSparseVector
+          parsedProviderConfig={{
+            host: 'db', trust_env: true, collection_name: 'Docs', distance_metric: 'cosine',
+            index_type: 'hnsw', index_parameters: { ef: 64 },
+          }}
+        />
+      );
+      await waitForControls();
+
+      fireEvent.click(screen.getByRole('combobox', { name: /collection name/i }));
+      fireEvent.click(await screen.findByRole('option', { name: 'Archive' }));
+      expect(await screen.findByText(/correct the feature mappings before saving.*'body'/i)).toBeInTheDocument();
+
+      fireEvent.change(contentColumn() as HTMLElement, { target: { value: 'archive_text' } });
+      fireEvent.click(saveButton());
+      await waitFor(() => { expect(baseProps.onSave).toHaveBeenCalledWith(expect.objectContaining({
+        resourceName: 'Archive', featureMappings: [expect.objectContaining(mapping('archive_text'))],
+      })); });
+      expect(mockEnrich).toHaveBeenLastCalledWith(
+        baseProps.pipelineFlow, baseProps.nodeId, 'weaviate', { host: 'db', trust_env: true },
+        'collection_name', 'Archive', true, [expect.objectContaining(mapping('archive_text'))],
+      );
+    });
+
+    it.each([undefined, '   '])('keeps mappings editable with a generic error when the reason is %j', async (reason) => {
+      mockEnrich.mockResolvedValueOnce({
+        ...incompatible,
+        is_docpipe_supported_resource: { supported: false, mapping_error: true, reason },
+      });
+      renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} savedResourceName="Docs" addSparseVector />);
+
+      expect(await screen.findByText('Correct the feature mappings before saving.')).toBeInTheDocument();
+      expect(contentColumn()).toBeEnabled();
+      expect(saveButton()).toBeEnabled();
     });
 
     it('keeps the draft if verification reports support but returns no mappings', async () => {
@@ -580,7 +659,7 @@ describe('VectorDBFeatureMappingTearsheet - BM25 option', () => {
 
     await waitFor(() => { expect(screen.getByTestId('error-empty-state')).toBeInTheDocument(); });
     expect(screen.getByTestId('error-empty-state')).toHaveTextContent(/tokenization mismatch/i);
-    expect(document.getElementById('add-sparse-vector')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /bm25/i })).toBeNull();
   });
 });
 

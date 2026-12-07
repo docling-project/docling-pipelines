@@ -29,8 +29,6 @@ export interface VaultInputProps {
   multiline?: boolean;
   rows?: number;
   labelComponent?: React.ReactNode;
-  /** Mask the directly typed value (default). Set false for a secret-capable field that is not itself secret, e.g. a username. */
-  masked?: boolean;
 }
 
 export function VaultInput({
@@ -48,7 +46,6 @@ export function VaultInput({
   multiline = false,
   rows = 4,
   labelComponent,
-  masked = true,
 }: VaultInputProps): React.JSX.Element {
   const intl = useIntl();
   const [useVault, setUseVault] = useState<boolean>(() => isVaultReference(value));
@@ -122,25 +119,6 @@ export function VaultInput({
           invalid={invalid}
           invalidText={invalidText}
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
-            onChange(e.target.value);
-          }}
-          helperText={helperText}
-        />
-      );
-    }
-
-    if (!masked) {
-      return (
-        <TextInput
-          id={id}
-          labelText={labelText}
-          hideLabel
-          value={value}
-          placeholder={placeholder}
-          disabled={disabled}
-          invalid={invalid}
-          invalidText={invalidText}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
             onChange(e.target.value);
           }}
           helperText={helperText}

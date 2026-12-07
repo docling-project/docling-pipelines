@@ -18,7 +18,7 @@
  *   is replaced with an error empty state, unless the mapping itself can be repaired.
  */
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useId } from 'react';
 import { useIntl } from 'react-intl';
 import { useThemeElement } from '@/contexts';
 import {
@@ -60,8 +60,6 @@ const { CREATE_NEW } = VECTORDB_LABELS;
 
 /** Delay before the BM25 tooltip opens on pointer hover. */
 const SPARSE_TOOLTIP_ENTER_DELAY_MS = 800;
-/** Id of the visually hidden description referenced by the sparse checkbox. */
-const SPARSE_DESCRIPTION_ID = 'add-sparse-vector-description';
 
 /** Default rule for new resource names: a letter or underscore, then word characters. */
 const NEW_RESOURCE_NAME_RE = /^[A-Za-z_]\w*$/;
@@ -244,21 +242,25 @@ export function VectorDBFeatureMappingTearsheet({
     jvector: intl.formatMessage(messages.engineJvector),
   };
 
-  const { resourceNamePattern, resourceNameExample } = providerCfg;
+  const { resourceNameValidation, resourceNameExample } = providerCfg;
+  const sparseCheckboxId = useId();
+  const sparseDescriptionId = `${sparseCheckboxId}-description`;
 
   /** Validate a proposed new resource name. Returns an error string or null. */
   const validateNewName = useCallback((name: string, existingNames: string[]): string | null => {
     const trimmed = name.trim();
     if (!trimmed) { return intl.formatMessage(messages.nameRequired); }
-    if (resourceNamePattern) {
-      if (!resourceNamePattern.test(trimmed)) { return intl.formatMessage(messages.weaviateCollectionNameInvalid); }
+    if (resourceNameValidation) {
+      if (!resourceNameValidation.pattern.test(trimmed)) {
+        return intl.formatMessage(resourceNameValidation.error);
+      }
     } else {
       if (!/^[A-Za-z_]/.test(trimmed)) { return intl.formatMessage(messages.nameMustStartWithLetter); }
       if (!NEW_RESOURCE_NAME_RE.test(trimmed)) { return intl.formatMessage(messages.nameOnlyLettersNumbersUnderscores); }
     }
     if (existingNames.includes(trimmed)) { return intl.formatMessage(messages.nameAlreadyExists, { name: trimmed }); }
     return null;
-  }, [intl, resourceNamePattern]);
+  }, [intl, resourceNameValidation]);
 
   // ── Enrichment state — owned here, not in the parent panel ──
   const [loading, setLoading] = useState(false);
@@ -673,10 +675,16 @@ export function VectorDBFeatureMappingTearsheet({
       ? intl.formatMessage(messages.bm25Label)
       : intl.formatMessage(messages.sparseVectorLabel);
   const providerError = refreshError ?? enrichmentError;
+  const mappingReason = supportedResource?.reason?.trim();
+  const mappingError = hasMappingError
+    ? mappingReason
+      ? intl.formatMessage(messages.mappingError, { reason: mappingReason })
+      : intl.formatMessage(messages.mappingErrorWithoutReason)
+    : null;
   const displayedError =
     loadError ??
     (providerError ? intl.formatMessage(messages.enrichmentFailed, { reason: providerError }) : null) ??
-    (hasMappingError ? intl.formatMessage(messages.mappingError, { reason: supportedResource?.reason }) : null);
+    mappingError;
 
   // newNameError only blocks save when we are in "Create new" mode — it holds
   // stale validation state when the user switches to an existing resource.
@@ -768,6 +776,7 @@ export function VectorDBFeatureMappingTearsheet({
     }
 
     // Let the user repair the mapping in place, but only persist a confirmed repair.
+    const baseConfig = omitProviderConfigKeys(parsedProviderConfig, providerCfg.resourceSpecificKeys);
     const token = ++runRef.current;
     const verifyMappings = async (): Promise<void> => {
       setLoadingMappings(true);
@@ -775,7 +784,7 @@ export function VectorDBFeatureMappingTearsheet({
       setRefreshError(null);
       try {
         const result = await enrichFlowFeaturesForNode(
-          pipelineFlow, nodeId, provider, parsedProviderConfig, resourceNameKey,
+          pipelineFlow, nodeId, provider, baseConfig, resourceNameKey,
           effectiveResourceName, sparseVectorEnabled, serializeFeatureMappings(tableRows)
         );
         if (runRef.current !== token) { return; }
@@ -1029,20 +1038,20 @@ export function VectorDBFeatureMappingTearsheet({
                   >
                     <div className={styles.sparseVectorCheckboxHover}>
                       <Checkbox
-                        id="add-sparse-vector"
+                        id={sparseCheckboxId}
                         labelText={sparseOptionLabel}
                         checked={sparseVectorEnabled}
                         onChange={handleSparseVectorChange}
-                        aria-describedby={SPARSE_DESCRIPTION_ID}
+                        aria-describedby={sparseDescriptionId}
                       />
-                      <span id={SPARSE_DESCRIPTION_ID} className="cds--visually-hidden">
+                      <span id={sparseDescriptionId} className="cds--visually-hidden">
                         {intl.formatMessage(providerCfg.sparseTooltip)}
                       </span>
                     </div>
                   </Tooltip>
                 ) : (
                   <Checkbox
-                    id="add-sparse-vector"
+                    id={sparseCheckboxId}
                     labelText={sparseOptionLabel}
                     checked={sparseVectorEnabled}
                     onChange={handleSparseVectorChange}

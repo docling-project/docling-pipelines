@@ -137,6 +137,10 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.mappingError',
     defaultMessage: 'Correct the feature mappings before saving: {reason}.',
   },
+  mappingErrorWithoutReason: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.mappingErrorWithoutReason',
+    defaultMessage: 'Correct the feature mappings before saving.',
+  },
   unsupportedIndexSubtitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedIndexSubtitle',
     defaultMessage:

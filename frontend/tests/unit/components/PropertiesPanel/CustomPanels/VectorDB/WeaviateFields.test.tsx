@@ -3,6 +3,7 @@ import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { WeaviateConnectionFields } from '@/components/PropertiesPanel/CustomPanels/VectorDB/WeaviateConnectionFields';
 import { WeaviateAuthFields } from '@/components/PropertiesPanel/CustomPanels/VectorDB/WeaviateAuthFields';
+import { validateWeaviateConfig } from '@/components/PropertiesPanel/CustomPanels/VectorDB/vectordb-weaviate';
 
 const onChange = vi.fn();
 
@@ -19,7 +20,7 @@ describe('WeaviateConnectionFields', () => {
   it('defaults to Custom endpoint and explains the address required by each mode', () => {
     renderWithProviders(<WeaviateConnectionFields config={{}} errors={{}} onChange={onChange} />);
 
-    expect(document.getElementById('weaviate-host')).toBeInTheDocument();
+    expect(document.getElementById('weaviate-host')).toHaveValue('localhost');
     expect(document.getElementById('weaviate-port')).toBeInTheDocument();
     expect(document.getElementById('weaviate-grpc-port')).toBeInTheDocument();
     expect(document.getElementById('weaviate-cluster-url')).toBeNull();
@@ -125,6 +126,17 @@ describe('WeaviateConnectionFields', () => {
 
     expect(screen.getByText('This field is required')).toBeInTheDocument();
     expect(document.getElementById('weaviate-host')).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('shows an explicit null host as empty instead of applying the absent-host default', () => {
+    const config = { host: null };
+    renderWithProviders(
+      <WeaviateConnectionFields config={config} errors={validateWeaviateConfig(config)} onChange={onChange} />
+    );
+
+    const host = document.getElementById('weaviate-host');
+    expect(host).toHaveValue('');
+    expect(host).toHaveAccessibleErrorMessage('This field is required');
   });
 
 });

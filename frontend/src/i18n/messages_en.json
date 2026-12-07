@@ -659,6 +659,7 @@
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.loadResourceDetailsError": "Failed to load details for the selected resource. Try again or choose a different one.",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.loadResourcesError": "Failed to load available resources. Check your connection settings and try again.",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.mappingError": "Correct the feature mappings before saving: {reason}.",
+  "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.mappingErrorWithoutReason": "Correct the feature mappings before saving.",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricBM25": "BM25 (sparse)",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricCosine": "Cosine similarity",
   "src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricDot": "Dot product",
