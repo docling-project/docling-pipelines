@@ -18,20 +18,26 @@ from docpipe.exceptions.docpipe_exceptions import DocpipeException
 class TestWeaviateClient:
     """Test suite for WeaviateClient connection, authentication, and error handling."""
 
+    @pytest.mark.parametrize(
+        ("secure", "environment"), [(False, {}), (True, {"trust_env": False}), (True, {"trust_env": True})]
+    )
     @patch("weaviate.connect_to_custom")
-    def test_custom_connection_none_auth(self, mock_connect: MagicMock) -> None:
+    def test_custom_connection_none_auth(
+        self, mock_connect: MagicMock, *, secure: bool, environment: dict[str, bool]
+    ) -> None:
         """Verify custom connection with auth_type='none'."""
         mock_instance = MagicMock()
         mock_instance.is_ready.return_value = True
         mock_connect.return_value = mock_instance
 
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="wv-host",
             port=8080,
-            secure=False,
+            secure=secure,
             grpc_port=50051,
             auth_type="none",
+            **environment,
         )
         sdk_client = client.connect()
 
@@ -40,14 +46,17 @@ class TestWeaviateClient:
         kwargs = mock_connect.call_args.kwargs
         assert kwargs["http_host"] == "wv-host"
         assert kwargs["http_port"] == 8080
-        assert kwargs["http_secure"] is False
+        assert kwargs["http_secure"] is secure
         assert kwargs["grpc_host"] == "wv-host"
         assert kwargs["grpc_port"] == 50051
-        assert kwargs["grpc_secure"] is False
+        assert kwargs["grpc_secure"] is secure
         assert kwargs["auth_credentials"] is None
+        assert kwargs["additional_config"].trust_env is environment.get("trust_env", False)
+        assert kwargs["additional_config"].timeout.init == 30
 
+    @pytest.mark.parametrize("trust_env", [False, True])
     @patch("weaviate.connect_to_weaviate_cloud")
-    def test_cloud_connection_api_key(self, mock_connect: MagicMock) -> None:
+    def test_cloud_connection_api_key(self, mock_connect: MagicMock, *, trust_env: bool) -> None:
         """Verify cloud connection with api_key auth."""
         mock_instance = MagicMock()
         mock_instance.is_ready.return_value = True
@@ -58,6 +67,7 @@ class TestWeaviateClient:
             cluster_url="https://test.weaviate.cloud",
             auth_type="api_key",
             api_key="my-api-key",  # pragma: allowlist secret
+            trust_env=trust_env,
         )
         sdk_client = client.connect()
 
@@ -66,6 +76,8 @@ class TestWeaviateClient:
         kwargs = mock_connect.call_args.kwargs
         assert kwargs["cluster_url"] == "https://test.weaviate.cloud"
         assert kwargs["auth_credentials"] is not None
+        assert kwargs["additional_config"].trust_env is trust_env
+        assert kwargs["additional_config"].timeout.init == 30
 
     @patch("weaviate.connect_to_custom")
     def test_custom_connection_bearer_token(self, mock_connect: MagicMock) -> None:
@@ -75,7 +87,7 @@ class TestWeaviateClient:
         mock_connect.return_value = mock_instance
 
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="wv-host",
             port=8080,
             secure=True,
@@ -95,7 +107,7 @@ class TestWeaviateClient:
         mock_connect.return_value = mock_instance
 
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="wv-host",
             port=8080,
             secure=True,
@@ -111,7 +123,7 @@ class TestWeaviateClient:
     def test_plaintext_guard_custom_auth(self) -> None:
         """Verify plaintext guard rejects authenticated custom connections without calling connect."""
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="localhost",
             port=8080,
             secure=False,
@@ -139,7 +151,7 @@ class TestWeaviateClient:
         mock_connect.return_value = mock_instance
 
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="wv-host",
             secure=True,
             grpc_secure=True,
@@ -153,7 +165,7 @@ class TestWeaviateClient:
         """Verify unset environment variable raises DocpipeException with 400 status."""
         monkeypatch.delenv("UNSET_KEY_XYZ", raising=False)
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="wv-host",
             secure=True,
             grpc_secure=True,
@@ -173,7 +185,7 @@ class TestWeaviateClient:
         mock_connect.return_value = mock_instance
 
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="localhost",
             port=8080,
             secure=False,
@@ -195,7 +207,7 @@ class TestWeaviateClient:
         mock_connect.return_value = mock_instance
 
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="localhost",
             port=8080,
             secure=False,
@@ -220,7 +232,7 @@ class TestWeaviateClient:
         mock_connect.side_effect = Exception(f"Connection failed: invalid auth for Bearer {secret} and token {secret}")
 
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="localhost",
             port=8080,
             secure=True,
@@ -248,7 +260,7 @@ class TestWeaviateClient:
         mock_connect.return_value = mock_instance
 
         client = WeaviateClient(
-            connection_type="on-prem",
+            connection_type="custom",
             host="localhost",
             port=8080,
             secure=False,
@@ -295,20 +307,15 @@ def _sdk_wrapped_query_error(*, code: grpc.StatusCode, details: str = "boom") ->
 class TestConnectionTypeGuard:
     """The client enforces the connection type and TLS rule itself (flow enrichment skips WeaviateConfig)."""
 
-    @patch("weaviate.connect_to_custom")
-    def test_unsupported_connection_type_is_rejected_before_connecting(self, mock_connect: MagicMock) -> None:
-        client = WeaviateClient(
-            connection_type="custom",
-            host="localhost",
-            secure=False,
-            grpc_secure=False,
-            auth_type="api_key",
-            api_key="k",  # pragma: allowlist secret
-        )
-        with pytest.raises(DocpipeException, match="Unsupported connection_type: 'custom'") as exc_info:
-            client.connect()
-        assert exc_info.value.status_code == 400
-        mock_connect.assert_not_called()
+    @pytest.mark.parametrize("connection_type", ["on-prem", "remote", "self-hosted"])
+    def test_unsupported_connection_type_is_rejected_before_connecting(self, *, connection_type: str) -> None:
+        with patch("weaviate.connect_to_custom") as custom, patch("weaviate.connect_to_weaviate_cloud") as cloud:
+            client = WeaviateClient(connection_type=connection_type)
+            with pytest.raises(DocpipeException, match="Unsupported connection_type") as exc_info:
+                client.connect()
+            assert exc_info.value.status_code == 400
+            custom.assert_not_called()
+            cloud.assert_not_called()
 
 
 class TestUnreachableClassification:
