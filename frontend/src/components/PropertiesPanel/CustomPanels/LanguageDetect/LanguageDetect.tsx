@@ -15,38 +15,37 @@ import React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { DefinitionTooltip, Dropdown, Toggle } from '@carbon/react';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import { useIntl } from 'react-intl';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   LANGUAGE_DETECT_ATTR as ATTR,
-  LANGUAGE_DETECT_LABEL as LABEL,
   LANGUAGE_DETECT_PROVIDER_ITEMS as PROVIDER_ITEMS,
 } from './constants';
+import { messages } from './LanguageDetect.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface LanguageDetectPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 export function LanguageDetectPanelBody({
   controller,
 }: LanguageDetectPanelBodyProps): React.JSX.Element {
+  const intl = useIntl();
 
   // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.LANG_DETECT]?.attributes ?? {};
 
   // ── Read current saved values, falling back to backend defaults ──────────
   const languageProvider: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.LANGUAGE_PROVIDER }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.LANGUAGE_PROVIDER }) as string | undefined)
     ?? (nodeAttributes[ATTR.LANGUAGE_PROVIDER]?.default as string | undefined)
     ?? 'fasttext';
 
   const filterUnknownLanguage: boolean =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }) as boolean | undefined)
+    (controller.getPropertyValue({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.FILTER_UNKNOWN_LANGUAGE]?.default as boolean | undefined)
     ?? false;
 
@@ -65,20 +64,19 @@ export function LanguageDetectPanelBody({
             nodeAttributes={nodeAttributes}
             definition={nodeAttributes[ATTR.LANGUAGE_PROVIDER]?.description ?? ''}
           >
-            {LABEL.LANGUAGE_PROVIDER}
+            {intl.formatMessage(messages.languageProvider)}
           </RequiredParamTooltip>
         </div>
         <Dropdown
           id="language_provider"
-          titleText={LABEL.LANGUAGE_PROVIDER}
+          titleText={intl.formatMessage(messages.languageProvider)}
           hideLabel
-          label="Select provider"
+          label={intl.formatMessage(messages.selectProvider)}
           items={PROVIDER_ITEMS}
           selectedItem={languageProvider}
           onChange={({ selectedItem }: { selectedItem: string | null }) => {
             if (selectedItem) {
-              // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-              controller?.updatePropertyValue?.({ name: ATTR.LANGUAGE_PROVIDER }, selectedItem);
+              controller.updatePropertyValue({ name: ATTR.LANGUAGE_PROVIDER }, selectedItem);
             }
           }}
           invalid={languageProviderValidation.isInvalid}
@@ -94,19 +92,18 @@ export function LanguageDetectPanelBody({
             openOnHover
             align="right"
           >
-            {LABEL.FILTER_UNKNOWN_LANGUAGE}
+            {intl.formatMessage(messages.filterUnknownLanguage)}
           </DefinitionTooltip>
         </div>
         <Toggle
           id="filter_unknown_language"
-          labelText={LABEL.FILTER_UNKNOWN_LANGUAGE}
+          labelText={intl.formatMessage(messages.filterUnknownLanguage)}
           hideLabel
-          labelA="Off"
-          labelB="On"
+          labelA={intl.formatMessage(messages.off)}
+          labelB={intl.formatMessage(messages.on)}
           toggled={filterUnknownLanguage}
           onToggle={(checked: boolean) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }, checked);
+            controller.updatePropertyValue({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }, checked);
           }}
         />
       </div>

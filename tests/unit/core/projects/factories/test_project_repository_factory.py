@@ -1,22 +1,35 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for ProjectRepositoryFactory.
 
-Covers the three resolution paths for base_dir:
-  1. PROJECT_REPOSITORY_BASE_DIR environment variable
-  2. projects_management.project_repository.config.base_dir in YAML config
-  3. Built-in adapter default (neither env var nor YAML configured)
+Covers the resolution paths for base_dir:
+  1. projects_management.project_repository.config.base_dir in YAML config
+  2. Built-in adapter default (YAML not configured)
+No environment variable overrides the YAML value.
 """
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 from docpipe.core.projects.adapters.repositories.local.local_project_repository import (
     LocalProjectRepository,
 )
 from docpipe.core.projects.factories.project_repository_factory import (
-    ENV_PROJECT_REPOSITORY_BASE_DIR,
     ProjectRepositoryFactory,
 )
+from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
+
+
+@pytest.fixture(autouse=True)
+def reset_config_loader():
+    """Clear the DocpipeConfigLoader cache before and after each test."""
+    DocpipeConfigLoader.reset()
+    yield
+    DocpipeConfigLoader.reset()
+
 
 # ── helpers ──────────────────────────────────────────────────────────────
 
@@ -27,49 +40,11 @@ def _write_yaml(path, content: dict) -> None:
         yaml.safe_dump(content, fh)
 
 
-# ── env var path ──────────────────────────────────────────────────────────
-
-
-class TestEnvVarResolution:
-    """ENV_PROJECT_REPOSITORY_BASE_DIR takes highest priority."""
-
-    def test_env_var_sets_base_dir(self, tmp_path, monkeypatch):
-        """Factory uses the directory from the env var."""
-        target = tmp_path / "env-projects"
-        target.mkdir()
-        monkeypatch.setenv(ENV_PROJECT_REPOSITORY_BASE_DIR, str(target))
-
-        repo = ProjectRepositoryFactory.create_repository()
-
-        assert isinstance(repo, LocalProjectRepository)
-        assert repo._base_dir == target
-
-    def test_env_var_overrides_yaml(self, tmp_path, monkeypatch):
-        """Env var wins even when a YAML config is present."""
-        env_dir = tmp_path / "from-env"
-        env_dir.mkdir()
-        yaml_dir = tmp_path / "from-yaml"
-        yaml_dir.mkdir()
-
-        config_path = tmp_path / "config.yaml"
-        _write_yaml(
-            config_path,
-            {"projects_management": {"project_repository": {"config": {"base_dir": str(yaml_dir)}}}},
-        )
-
-        monkeypatch.setenv(ENV_PROJECT_REPOSITORY_BASE_DIR, str(env_dir))
-        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
-
-        repo = ProjectRepositoryFactory.create_repository()
-
-        assert repo._base_dir == env_dir
-
-
 # ── YAML config path ──────────────────────────────────────────────────────
 
 
 class TestYAMLConfigResolution:
-    """YAML config is used when no env var is set."""
+    """YAML config is the only source of base_dir."""
 
     def test_yaml_config_sets_base_dir(self, tmp_path, monkeypatch):
         """Factory reads base_dir from the YAML config file."""
@@ -82,20 +57,18 @@ class TestYAMLConfigResolution:
             {"projects_management": {"project_repository": {"config": {"base_dir": str(yaml_dir)}}}},
         )
 
-        monkeypatch.delenv(ENV_PROJECT_REPOSITORY_BASE_DIR, raising=False)
         monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
 
         repo = ProjectRepositoryFactory.create_repository()
 
         assert isinstance(repo, LocalProjectRepository)
-        assert repo._base_dir == yaml_dir
+        assert repo._base_dir == yaml_dir / "projects"
 
     def test_yaml_missing_projects_section_falls_through(self, tmp_path, monkeypatch):
         """YAML without projects_management section → adapter default."""
         config_path = tmp_path / "config.yaml"
         _write_yaml(config_path, {"some_other_section": {}})
 
-        monkeypatch.delenv(ENV_PROJECT_REPOSITORY_BASE_DIR, raising=False)
         monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
 
         repo = ProjectRepositoryFactory.create_repository()
@@ -111,7 +84,6 @@ class TestYAMLConfigResolution:
             {"projects_management": {"project_repository": {"config": {}}}},
         )
 
-        monkeypatch.delenv(ENV_PROJECT_REPOSITORY_BASE_DIR, raising=False)
         monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
 
         repo = ProjectRepositoryFactory.create_repository()
@@ -123,7 +95,6 @@ class TestYAMLConfigResolution:
         config_path = tmp_path / "bad.yaml"
         config_path.write_text("key: [\n  bad yaml")  # intentionally broken
 
-        monkeypatch.delenv(ENV_PROJECT_REPOSITORY_BASE_DIR, raising=False)
         monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
 
         # Should not raise; malformed YAML is caught and logged internally
@@ -131,43 +102,73 @@ class TestYAMLConfigResolution:
 
         assert isinstance(repo, LocalProjectRepository)
 
-    def test_invalid_yaml_logs_warning(self, tmp_path, monkeypatch):
-        """Malformed YAML triggers a WARNING log via the factory's logger."""
-        import logging
-        from unittest.mock import patch
-
-        config_path = tmp_path / "bad.yaml"
-        config_path.write_text("key: [\n  bad yaml")  # intentionally broken
-
-        monkeypatch.delenv(ENV_PROJECT_REPOSITORY_BASE_DIR, raising=False)
-        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
-
-        # get_logger() returns the "docpipe" root logger — patch that directly
-        with patch.object(logging.getLogger("docpipe"), "warning") as mock_warn:
-            ProjectRepositoryFactory._resolve_base_dir()
-
-        mock_warn.assert_called_once()
-        assert "invalid YAML" in mock_warn.call_args.args[0]
-
     def test_config_file_not_found_falls_through(self, tmp_path, monkeypatch):
         """Non-existent config file path → adapter default (no exception)."""
-        monkeypatch.delenv(ENV_PROJECT_REPOSITORY_BASE_DIR, raising=False)
         monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(tmp_path / "nonexistent.yaml"))
 
         repo = ProjectRepositoryFactory.create_repository()
 
         assert isinstance(repo, LocalProjectRepository)
 
+    def test_yaml_base_dir_gets_projects_subdirectory(self, tmp_path, monkeypatch):
+        """A data-level base_dir gets the ``projects`` sub-directory appended."""
+        data_dir = tmp_path / "data"
+
+        config_path = tmp_path / "config.yaml"
+        _write_yaml(
+            config_path,
+            {"projects_management": {"project_repository": {"config": {"base_dir": str(data_dir)}}}},
+        )
+
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        repo = ProjectRepositoryFactory.create_repository()
+
+        assert repo._base_dir == data_dir / "projects"
+        assert (data_dir / "projects").is_dir()
+
+    def test_project_repository_base_dir_env_var_is_ignored(self, tmp_path, monkeypatch):
+        """PROJECT_REPOSITORY_BASE_DIR is no longer read; the YAML value is used."""
+        yaml_dir = tmp_path / "from-yaml"
+
+        config_path = tmp_path / "config.yaml"
+        _write_yaml(
+            config_path,
+            {"projects_management": {"project_repository": {"config": {"base_dir": str(yaml_dir)}}}},
+        )
+
+        monkeypatch.setenv("PROJECT_REPOSITORY_BASE_DIR", str(tmp_path / "from-env"))
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        repo = ProjectRepositoryFactory.create_repository()
+
+        assert repo._base_dir == yaml_dir / "projects"
+
+    def test_base_dir_already_ending_in_projects_is_not_doubled(self, tmp_path, monkeypatch):
+        """A base_dir that already ends in ``projects`` is used as is."""
+        projects_dir = tmp_path / "data" / "projects"
+
+        config_path = tmp_path / "config.yaml"
+        _write_yaml(
+            config_path,
+            {"projects_management": {"project_repository": {"config": {"base_dir": str(projects_dir)}}}},
+        )
+
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        repo = ProjectRepositoryFactory.create_repository()
+
+        assert repo._base_dir == projects_dir
+
 
 # ── Default fallback ─────────────────────────────────────────────────────
 
 
 class TestDefaultFallback:
-    """When neither env var nor YAML is configured, adapter default is used."""
+    """When YAML is not configured, adapter default is used."""
 
     def test_no_config_returns_local_repository(self, tmp_path, monkeypatch):
         """Factory returns a LocalProjectRepository when nothing is configured."""
-        monkeypatch.delenv(ENV_PROJECT_REPOSITORY_BASE_DIR, raising=False)
         # Point DOCPIPE_CONFIG_PATH at a path that does not exist
         monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(tmp_path / "absent.yaml"))
 
@@ -176,8 +177,7 @@ class TestDefaultFallback:
         assert isinstance(repo, LocalProjectRepository)
 
     def test_resolve_base_dir_returns_none_when_unconfigured(self, tmp_path, monkeypatch):
-        """_resolve_base_dir() returns None when neither env var nor YAML is set."""
-        monkeypatch.delenv(ENV_PROJECT_REPOSITORY_BASE_DIR, raising=False)
+        """_resolve_base_dir() returns None when YAML is not set."""
         monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(tmp_path / "absent.yaml"))
 
         result = ProjectRepositoryFactory._resolve_base_dir()

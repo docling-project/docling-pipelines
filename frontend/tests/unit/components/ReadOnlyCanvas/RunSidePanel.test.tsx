@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
-import { RunSidePanel } from '@/components/ReadOnlyCanvas/RunSidePanel/RunSidePanel';
+import { RunSidePanel } from '@/components/ReadOnlyCanvas/RunSidePanel';
 import type { JobRunStatusResponse } from '@/types';
 
 const GUID_1 = '11111111-1111-1111-8111-111111111111';
@@ -201,7 +201,10 @@ describe('RunSidePanel', () => {
     // Close it — the modal close button has title="Close"
     const closeBtns = screen.getAllByTitle('Close');
     // The last Close button belongs to the modal (panel close is earlier)
-    fireEvent.click(closeBtns[closeBtns.length - 1]);
+    const lastCloseBtn = closeBtns[closeBtns.length - 1];
+    if (lastCloseBtn) {
+      fireEvent.click(lastCloseBtn);
+    }
     expect(screen.queryByText(/^B+$/)).not.toBeInTheDocument();
   });
 

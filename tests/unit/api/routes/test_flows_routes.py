@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for Flow API routes."""
 
 from unittest.mock import Mock
@@ -9,6 +12,7 @@ from fastapi.testclient import TestClient
 from docpipe.api.auth.dependencies import get_current_user
 from docpipe.api.routes.flows import flows_router, get_flow_service
 from docpipe.core.assets.flows.application.services.flow_service import FlowService
+from docpipe.core.models.actor_context import SYSTEM_ACTOR
 from docpipe.exceptions.docpipe_exceptions import (
     FlowAlreadyExistsException,
     FlowNotFoundException,
@@ -644,6 +648,23 @@ class TestUpdateFlowEndpoint:
         assert data["errors"][0]["code"] == "flow_not_found"
         assert nonexistent_id in data["errors"][0]["message"]
 
+    def test_update_flow_rename_to_existing_name_returns_409(self, client, override_service):
+        """Regression: a PUT that renames a flow to an existing name returns 409."""
+        # Arrange
+        flow_id = "12345678-1234-1234-1234-123456789abc"
+        override_service.update_flow.side_effect = FlowAlreadyExistsException(
+            "Flow with name 'test-pipeline-2' already exists", flow_name="test-pipeline-2"
+        )
+
+        # Act
+        response = client.put(f"/flows/{flow_id}?is_elyra=true", json={"name": "test-pipeline-2"})
+
+        # Assert
+        assert response.status_code == 409
+        data = response.json()
+        assert data["errors"][0]["code"] == "flow_already_exists"
+        assert "test-pipeline-2" in data["errors"][0]["message"]
+
     def test_update_flow_with_invalid_data_returns_400(self, client, override_service):
         """Test updating a flow with invalid data returns 400."""
         # Arrange
@@ -909,6 +930,23 @@ class TestPartialUpdateFlowEndpoint:
         assert data["errors"][0]["code"] == "flow_not_found"
         assert nonexistent_id in data["errors"][0]["message"]
 
+    def test_partial_update_flow_rename_to_existing_name_returns_409(self, client, override_service):
+        """Regression: renaming a flow to a name another flow uses returns 409."""
+        # Arrange
+        flow_id = "12345678-1234-1234-1234-123456789abc"
+        override_service.partial_update_flow.side_effect = FlowAlreadyExistsException(
+            "Flow with name 'test-pipeline-2' already exists", flow_name="test-pipeline-2"
+        )
+
+        # Act
+        response = client.patch(f"/flows/{flow_id}?is_elyra=true", json={"name": "test-pipeline-2"})
+
+        # Assert
+        assert response.status_code == 409
+        data = response.json()
+        assert data["errors"][0]["code"] == "flow_already_exists"
+        assert "test-pipeline-2" in data["errors"][0]["message"]
+
     def test_partial_update_flow_with_invalid_uuid_format_returns_422(self, client):
         """Test partially updating a flow with invalid UUID format returns 400."""
         # Arrange
@@ -984,7 +1022,7 @@ class TestDeleteFlowEndpoint:
         # Assert
         assert response.status_code == 204
         assert response.content == b""
-        override_service.delete_flow.assert_called_once_with("12345678-1234-1234-1234-123456789abc")
+        override_service.delete_flow.assert_called_once_with("12345678-1234-1234-1234-123456789abc", actor=SYSTEM_ACTOR)
 
     def test_delete_flow_with_nonexistent_id_returns_404(self, client, override_service):
         """Test deleting a non-existent flow returns 404."""
@@ -1121,3 +1159,29 @@ class TestParameterValidation:
         # Assert
         assert response.status_code == 200
         override_service.get_flow.assert_called_once_with(valid_uuid)
+
+
+class TestBulkDeleteFlows:
+    """DELETE /flows?flow_ids=..."""
+
+    def test_passes_trimmed_ids_and_returns_service_result(self, client, override_service) -> None:
+        result = {
+            "deleted": ["flow-1"],
+            "failed": [{"flow_id": "flow-2", "error": "Flow not found"}],
+            "total_requested": 2,
+            "total_deleted": 1,
+            "total_failed": 1,
+        }
+        override_service.bulk_delete_flows.return_value = result
+
+        response = client.delete("/flows", params={"flow_ids": "flow-1,flow-2"})
+
+        assert response.status_code == 200
+        assert response.json() == result
+        override_service.bulk_delete_flows.assert_called_once_with(["flow-1", "flow-2"], actor=SYSTEM_ACTOR)
+
+    def test_malformed_id_list_returns_400(self, client, override_service) -> None:
+        response = client.delete("/flows", params={"flow_ids": "flow-1,,flow 2"})
+
+        assert response.status_code == 400
+        override_service.bulk_delete_flows.assert_not_called()

@@ -5,10 +5,10 @@ import { go } from '@/utils';
 import { Add, Renew } from '@carbon/icons-react';
 import { NoDataEmptyState, ErrorEmptyState } from '@carbon/ibm-products';
 import { PageLayout } from '@/components';
-import { CreateProjectTearsheet } from '@/components/common/CreateProjectTearsheet';
+import { CreateProjectTearsheet, PermissionButtonElement } from '@/components/common';
 import { ProjectsTable } from '@/components/Projects';
 import type { CreateProjectFormValues, Project, ProjectRow } from '@/types';
-import { useAppDispatch, useAppSelector, useTheme } from '@/hooks';
+import { useAppDispatch, useAppSelector, useTheme, usePermissionReason } from '@/hooks';
 import { generateRoute } from '@/config';
 import { createFlow, createProject, deleteProject, getProjects, replaceProject } from '@/services/api';
 import * as projectMapper from '@/services/api/mappers/project-mapper';
@@ -38,6 +38,7 @@ function toProjectRow(p: Project): ProjectRow {
     lastModifiedRaw: p.modifiedOn,
     createdOn: new Date(p.createdOn).toLocaleDateString(),
     createdOnRaw: p.createdOn,
+    createdBy: p.createdBy,
   };
 }
 
@@ -65,6 +66,7 @@ export function Projects(): React.JSX.Element {
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
   const notify = useNotify();
+  const { canEdit, createReason } = usePermissionReason();
 
   const projectsArray = useAppSelector(selectProjectsArray);
   const loading = useAppSelector(selectProjectsLoading);
@@ -273,6 +275,8 @@ export function Projects(): React.JSX.Element {
                 onClick: () => { setTearsheetOpen(true); },
                 renderIcon: Add,
                 kind: 'tertiary',
+                disabled: !canEdit,
+                ...(!canEdit && { as: PermissionButtonElement, permissionReason: createReason }),
               }}
             />
           </div>
