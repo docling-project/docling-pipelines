@@ -119,11 +119,15 @@ The job-runs-api capability is the REST API surface for job run lifecycle manage
 - **THEN** nodes are ordered by start time, with nodes that have not started listed last
 
 ### Requirement: Job run owner comes from the session
-When `POST /api/v1/job_runs` is called by an authenticated user with auth enabled, `user_id` on the created job run SHALL be set from the caller's username, overriding any client-supplied `entity.job_run.configuration.user_id`. When auth is disabled or the service is invoked without an actor, `user_id` SHALL fall back to `entity.job_run.configuration.user_id`, or `None`.
+When `POST /api/v1/job_runs` is called by an authenticated user with auth enabled, `user_id` SHALL be set to the caller's username, overriding any client-supplied `user_id`, and SHALL be preserved across execution lifecycle transitions (`Queued` through `Running` to terminal states). When auth is disabled or no actor is present, `user_id` SHALL fall back to `entity.job_run.configuration.user_id`, or `None`.
 
 #### Scenario: Client-supplied user_id overridden
 - **WHEN** an editor posts a job run with another user's name in `entity.job_run.configuration.user_id`
 - **THEN** the created job run's `user_id` is the editor's username
+
+#### Scenario: Job run owner preserved when execution starts
+- **WHEN** a job run created by an authenticated editor transitions from `Queued` to `Running` and completes
+- **THEN** the job run's `user_id` remains the creator's username and another editor is still refused with 403 on cancel or delete
 
 ### Requirement: Cancel and delete honor job run ownership
 Cancelling or deleting a job run SHALL be allowed only to the user who created it (`user_id`), to any `admin`, or to any `editor` when the job run has no `user_id`, and SHALL return 403 otherwise.
