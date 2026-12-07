@@ -208,6 +208,11 @@ export function VectorDBPanelBody({
   // Connection & Settings fields for OpenSearch
   const opensearchHost = (parsedSavedConfig.host as string | undefined) ?? 'localhost';
   const opensearchPort = parsedSavedConfig.port !== undefined && parsedSavedConfig.port !== null ? String(parsedSavedConfig.port) : '9200';
+  // Input display values: saved value only (no default fallback). The defaults above feed
+  // resolvedProviderConfig; showing them in the input would make a cleared field snap back
+  // because clearing deletes the key. The placeholder shows the default instead.
+  const opensearchHostDisplay = String(parsedSavedConfig.host ?? '');
+  const opensearchPortDisplay = String(parsedSavedConfig.port ?? '');
   const opensearchUseSsl = (parsedSavedConfig.use_ssl as boolean | undefined) ?? false;
   const opensearchVerifyCerts = (parsedSavedConfig.verify_certs as boolean | undefined) ?? false;
 
@@ -230,6 +235,9 @@ export function VectorDBPanelBody({
   const milvusHost = (parsedSavedConfig.host as string | undefined) ?? 'localhost';
   const milvusPort = parsedSavedConfig.port !== undefined && parsedSavedConfig.port !== null ? String(parsedSavedConfig.port) : '19530';
   const milvusDatabase = (parsedSavedConfig.database as string | undefined) ?? 'default';
+  const milvusHostDisplay = String(parsedSavedConfig.host ?? '');
+  const milvusPortDisplay = String(parsedSavedConfig.port ?? '');
+  const milvusDatabaseDisplay = String(parsedSavedConfig.database ?? '');
   const milvusSecure = (parsedSavedConfig.secure as boolean | undefined) ?? false;
 
   // Auth fields for Milvus
@@ -477,7 +485,7 @@ export function VectorDBPanelBody({
                   <TextInput
                     id="opensearch-host"
                     labelText={intl.formatMessage(messages.host)}
-                    value={opensearchHost}
+                    value={opensearchHostDisplay}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                       updateProviderConfigField('host', e.target.value);
                     }}
@@ -488,7 +496,7 @@ export function VectorDBPanelBody({
                   <TextInput
                     id="opensearch-port"
                     labelText={intl.formatMessage(messages.port)}
-                    value={opensearchPort}
+                    value={opensearchPortDisplay}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                       const num = parseInt(e.target.value, 10);
                       updateProviderConfigField('port', Number.isNaN(num) ? e.target.value : num);
@@ -533,7 +541,7 @@ export function VectorDBPanelBody({
                       <TextInput
                         id="milvus-host"
                         labelText={intl.formatMessage(messages.host)}
-                        value={milvusHost}
+                        value={milvusHostDisplay}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                           updateProviderConfigField('host', e.target.value);
                         }}
@@ -544,7 +552,7 @@ export function VectorDBPanelBody({
                       <TextInput
                         id="milvus-port"
                         labelText={intl.formatMessage(messages.port)}
-                        value={milvusPort}
+                        value={milvusPortDisplay}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                           const num = parseInt(e.target.value, 10);
                           updateProviderConfigField('port', Number.isNaN(num) ? e.target.value : num);
@@ -558,7 +566,7 @@ export function VectorDBPanelBody({
                   <TextInput
                     id="milvus-database"
                     labelText={intl.formatMessage(messages.databaseName)}
-                    value={milvusDatabase}
+                    value={milvusDatabaseDisplay}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                       updateProviderConfigField('database', e.target.value);
                     }}
