@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """DuckDB storage implementation for key-value records."""
 
 import json
@@ -95,7 +98,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
 
         self.connection_manager = DuckDBConnectionManager()
         self._initialized = True
-        logger.info(f"Initialized DuckDBKeyValueStorage at: {database_path}")
+        logger.info("Initialized DuckDBKeyValueStorage at: %s", database_path)
 
     def _validate_collection(self, *, collection: str) -> None:
         """Validate collection name for security."""
@@ -133,7 +136,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
         try:
             with self.connection_manager.get_connection(self.database_path) as conn:
                 conn.execute(create_table_sql)
-                logger.debug(f"Ensured collection table exists: {collection}")
+                logger.debug("Ensured collection table exists: %s", collection)
         except duckdb.Error as e:
             raise DocpipeException(
                 f"Failed to create collection table {collection}: {e}",
@@ -156,7 +159,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
 
             with self.connection_manager.get_connection(self.database_path) as conn:
                 conn.execute(insert_sql, [key, json_data])
-                logger.debug(f"Saved record: {collection}/{key}")
+                logger.debug("Saved record: %s/%s", collection, key)
 
         except (TypeError, ValueError) as e:
             raise DocpipeException(
@@ -185,7 +188,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
                     return None
 
                 data = json.loads(result[0])
-                logger.debug(f"Retrieved record: {collection}/{key}")
+                logger.debug("Retrieved record: %s/%s", collection, key)
                 return data
 
         except json.JSONDecodeError as e:
@@ -196,6 +199,37 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
         except duckdb.Error as e:
             raise DocpipeException(
                 f"Failed to get record {collection}/{key}: {e}",
+                error_code=ErrorCode.STORAGE_ERROR,
+            ) from e
+
+    def get_records(self, *, collection: str, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """Retrieve multiple records by keys in a single query."""
+        if not keys or not self.collection_exists(collection=collection):
+            return {}
+
+        for key in keys:
+            self._validate_key(key=key)
+
+        try:
+            placeholders = ", ".join("?" for _ in keys)
+            select_sql = f"SELECT key, data FROM {collection} WHERE key IN ({placeholders})"  # nosec B608 — collection name is validated
+
+            read_only = self.database_path != _IN_MEMORY_DB
+            with self.connection_manager.get_connection(self.database_path, read_only=read_only) as conn:
+                rows = conn.execute(select_sql, list(keys)).fetchall()
+                result = {}
+                for row_key, row_data in rows:
+                    result[row_key] = json.loads(row_data)
+                return result
+
+        except json.JSONDecodeError as e:
+            raise DocpipeException(
+                f"Corrupted data in {collection}: {e}",
+                error_code=ErrorCode.STORAGE_ERROR,
+            ) from e
+        except duckdb.Error as e:
+            raise DocpipeException(
+                f"Failed to get records from {collection}: {e}",
                 error_code=ErrorCode.STORAGE_ERROR,
             ) from e
 
@@ -217,10 +251,10 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
                         data = json.loads(row[0])
                         records.append(data)
                     except json.JSONDecodeError as e:
-                        logger.warning(f"Skipping corrupted record in {collection}: {e}")
+                        logger.warning("Skipping corrupted record in %s: %s", collection, e)
                         continue
 
-                logger.debug(f"Listed {len(records)} records from {collection}")
+                logger.debug("Listed %s records from %s", len(records), collection)
                 return records
 
         except duckdb.Error as e:
@@ -244,7 +278,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
                 deleted = check_result[0] == 0 if check_result else False
 
                 if deleted:
-                    logger.debug(f"Deleted record: {collection}/{key}")
+                    logger.debug("Deleted record: %s/%s", collection, key)
 
                 return deleted
 

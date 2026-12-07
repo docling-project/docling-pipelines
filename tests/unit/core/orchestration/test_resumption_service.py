@@ -240,6 +240,26 @@ class TestFailureCounting:
 
         assert record.failed_node(node_id="run-2-id", node_name="embed").failure_count == 1
 
+    def test_record_failures_batch(self, service, store):
+        table = pa.Table.from_pydict({"id": ["d1", "d2"], "name": ["doc1.pdf", "doc2.pdf"], "content": ["a", "b"]})
+        records = service.record_failures(
+            job_id=JOB_ID,
+            job_run_id=RUN_ID,
+            node_id=NODE_ID,
+            node_name="node-name",
+            input_table=table,
+            failures=[
+                {"doc_id": "d1", "reason": "err 1"},
+                {"doc_id": "d2", "reason": "err 2"},
+                {"doc_id": "nonexistent", "reason": "err 3"},
+            ],
+        )
+
+        assert len(records) == 2
+        assert {r.doc_id for r in records} == {"d1", "d2"}
+        assert _stored(store, "d1") is not None
+        assert _stored(store, "d2") is not None
+
 
 class TestMultipleFailedNodes:
     def test_failures_at_different_nodes_are_all_stored(self, service, store):
@@ -323,6 +343,17 @@ class TestMultipleFailedNodes:
 
         assert _stored(store, "d1") is not None
 
+    def test_clear_node_success_batch(self, service, store):
+        _fail(service, "d1", node_id="branch-a", node_name="name-a")
+        _fail(service, "d2", node_id="branch-a", node_name="name-a")
+        _fail(service, "d3", node_id="branch-b", node_name="name-b")
+
+        service.clear_node_success(job_id=JOB_ID, node_id="branch-a", node_name="name-a", doc_ids=["d1", "d2", "d3"])
+
+        assert _stored(store, "d1") is None
+        assert _stored(store, "d2") is None
+        assert _stored(store, "d3") is not None
+
 
 class TestClassify:
     def test_unknown_document_is_fresh(self, service):
@@ -368,6 +399,29 @@ class TestClassify:
 
         assert decision == ResumptionDecision.FRESH
         assert _stored(store, "d1") is None
+
+    def test_classify_batch(self, service, store):
+        _fail(service, "d1", modified_time=100)
+        _fail(service, "d2", modified_time=100)
+        for _ in range(4):
+            _fail(service, "d3", modified_time=100)
+
+        items = [
+            {"doc_id": "new", "modified_time": 10},
+            {"doc_id": "d1", "modified_time": 100},  # unmodified -> DEFER
+            {"doc_id": "d2", "modified_time": 200},  # modified -> FRESH (invalidated)
+            {"doc_id": "d3", "modified_time": 100},  # exhausted -> EXHAUSTED
+        ]
+        results = service.classify_batch(job_id=JOB_ID, items=items)
+
+        decisions = [r[0] for r in results]
+        assert decisions == [
+            ResumptionDecision.FRESH,
+            ResumptionDecision.DEFER,
+            ResumptionDecision.FRESH,
+            ResumptionDecision.EXHAUSTED,
+        ]
+        assert _stored(store, "d2") is None
 
 
 def _node(node_id: str, *, parents: list[str] | None = None, operator: str = "noop", **extra) -> dict:
@@ -711,8 +765,9 @@ class TestDiscard:
     def test_discard_all_for_ids_only_removes_listed_documents(self, service, store):
         _fail(service, "d1")
         _fail(service, "d2")
+        _fail(service, "d3")
 
-        service.discard_all_for_ids(job_id=JOB_ID, doc_ids=["d1", "never-failed"])
+        service.discard_all_for_ids(job_id=JOB_ID, doc_ids=["d1", "d3", "never-failed"])
 
         assert _stored_ids(store) == {"d2"}
 

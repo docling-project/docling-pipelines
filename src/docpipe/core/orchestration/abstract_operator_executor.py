@@ -437,24 +437,34 @@ class AbstractOperatorExecutor:
         batch_num = self._params.get(DocpipeConstants.BATCH_NUM)
         node_id = self._params[OperatorConstants.Columns.ID]
         exhausted: list[ResumptionRecord] = []
+        failed_entries: list[dict[str, Any]] = []
+        doc_refs: list[dict[str, Any]] = []
         for doc in metadata.get(Metrics.External.FAILED_DOCS, []) or []:
             doc_id = doc.get("id") if isinstance(doc, dict) else None
             if not doc_id or doc_id in non_recoverable_ids:
                 continue
-            record = service.record_failure(
+            failed_entries.append(
+                {
+                    "doc_id": doc_id,
+                    "doc_name": str(doc.get("name", "")),
+                    "reason": str(doc.get("reason", "")),
+                }
+            )
+            doc_refs.append(doc)
+        if failed_entries:
+            records = service.record_failures(
                 job_id=job_id,
                 job_run_id=job_run_id,
                 node_id=node_id,
                 node_name=self._name,
                 input_table=self._resumption_input,
-                doc_id=doc_id,
-                doc_name=str(doc.get("name", "")),
-                reason=str(doc.get("reason", "")),
+                failures=failed_entries,
                 batch_num=batch_num,
             )
-            if record is not None and record.exhausted:
-                doc["reason"] = service.format_exhausted_reason(record=record)
-                exhausted.append(record)
+            for doc, record in zip(doc_refs, records, strict=False):
+                if record.exhausted:
+                    doc["reason"] = service.format_exhausted_reason(record=record)
+                    exhausted.append(record)
         self._persist_exhausted(records=exhausted)
 
     def _record_failure_for_all_docs(self, *, exc: Exception) -> None:
@@ -470,22 +480,20 @@ class AbstractOperatorExecutor:
             batch_num = self._params.get(DocpipeConstants.BATCH_NUM)
             node_id = self._params[OperatorConstants.Columns.ID]
             reason = f"{type(exc).__name__}: {exc}"[:500]
-            exhausted: list[ResumptionRecord] = []
-            for doc_id in OperatorUtils.get_unique_ids(tables=self._resumption_input):
-                record = service.record_failure(
+            doc_ids = OperatorUtils.get_unique_ids(tables=self._resumption_input)
+            if doc_ids:
+                failed_entries = [{"doc_id": doc_id, "doc_name": "", "reason": reason} for doc_id in doc_ids]
+                records = service.record_failures(
                     job_id=job_id,
                     job_run_id=job_run_id,
                     node_id=node_id,
                     node_name=self._name,
                     input_table=self._resumption_input,
-                    doc_id=doc_id,
-                    doc_name="",
-                    reason=reason,
+                    failures=failed_entries,
                     batch_num=batch_num,
                 )
-                if record is not None and record.exhausted:
-                    exhausted.append(record)
-            self._persist_exhausted(records=exhausted)
+                exhausted = [record for record in records if record.exhausted]
+                self._persist_exhausted(records=exhausted)
         except Exception as record_exc:
             logger.warning("Failed to record node failure for resumption: %s", type(record_exc).__name__)
 

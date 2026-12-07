@@ -126,6 +126,17 @@ class KeyValueFileSystemStorage(AbstractFileSystemStorage, KeyValueStoragePort):
         self._validate_key(key=key)
         return self.read_file(collection=collection, file_name=f"{key}.json")
 
+    def get_records(self, *, collection: str, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """Retrieve multiple records by keys."""
+        if not keys:
+            return {}
+        result = {}
+        for key in keys:
+            data = self.get_record(collection=collection, key=key)
+            if data is not None:
+                result[key] = data
+        return result
+
     def list_records(self, *, collection: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """List all records in a collection."""
         return self.list_files(collection=collection)
