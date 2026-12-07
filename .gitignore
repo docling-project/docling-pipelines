@@ -5,7 +5,7 @@ __pycache__/
 *.so
 *_output.txt
 .Python
-
+wheels/
 # Virtual environments
 venv/
 .venv/
@@ -13,6 +13,7 @@ env/
 ENV/
 .venv
 
+node_modules/
 # uv
 .uv/
 
