@@ -111,13 +111,13 @@ export function FlowsTable({
     { key: 'created_on',  header: intl.formatMessage(messages.headerCreatedOn),    isSortable: true },
     { key: 'actions',     header: ''                                              },
   ];
-  const statusOptions = [
+  const statusOptions = useMemo(() => [
     { id: 'all',      label: intl.formatMessage(messages.statusAll)      },
     { id: 'errors',   label: intl.formatMessage(messages.statusErrors)   },
     { id: 'warnings', label: intl.formatMessage(messages.statusWarnings) },
     { id: 'running',  label: intl.formatMessage(messages.statusRunning)  },
     { id: 'none',     label: intl.formatMessage(messages.statusNoRuns)   },
-  ];
+  ], [intl]);
   const [statusFilter, setStatusFilter] = useState('all');
   const [deleteTarget, setDeleteTarget] = useState<FlowRow | null>(null);
   const [editTarget, setEditTarget] = useState<FlowRow | null>(null);

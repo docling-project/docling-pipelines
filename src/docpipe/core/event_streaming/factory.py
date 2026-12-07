@@ -64,7 +64,7 @@ class EventStreamingFactory:
 
     @staticmethod
     def _resolve_storage_configuration() -> tuple[str, dict[str, Any]]:
-        """Resolve backend as environment override, global YAML setting, then filesystem default."""
+        """Resolve backend as global YAML setting, then filesystem default."""
         config_path = Path(os.environ.get(EnvironmentVariables.DOCPIPE_CONFIG_PATH, str(DEFAULT_CONFIG_PATH)))
         yaml_config: dict[str, Any] = {}
         if config_path.exists():
@@ -77,10 +77,6 @@ class EventStreamingFactory:
                 logger.warning("Could not read storage configuration from %s: %s", config_path, error)
 
         global_storage = yaml_config.get(DocpipeConfigKeys.GLOBAL_STORAGE, {})
-        storage_backend = (
-            os.getenv(EnvironmentVariables.DOCPIPE_STORAGE_BACKEND)
-            or global_storage.get(DocpipeConfigKeys.TYPE)
-            or DEFAULT_STORAGE_BACKEND
-        )
+        storage_backend = global_storage.get(DocpipeConfigKeys.TYPE) or DEFAULT_STORAGE_BACKEND
         storage_config = global_storage.get(DocpipeConfigKeys.CONFIG, {})
         return storage_backend, storage_config
