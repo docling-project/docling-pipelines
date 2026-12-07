@@ -1384,15 +1384,30 @@ class TestFieldTypeTemplate:
         with pytest.raises(ValueError, match=re.escape("No dimension found for vector column 'embeddings'")):
             manager.build_index_body(dimension_mapping={"other": 4})
 
-    @pytest.mark.xfail(strict=True, reason="#796: field-type schema templates skip schema validation")
-    def test_formal_template_with_invalid_version_is_rejected(self, *, os_client: MagicMock, tmp_path: Path) -> None:
-        """A field-type template with schema_name and a non-positive schema_version is rejected like a full schema."""
+    @pytest.mark.parametrize("schema_version", [0, -1, "1", None])
+    def test_formal_template_with_invalid_version_is_rejected(
+        self, *, os_client: MagicMock, tmp_path: Path, schema_version: Any
+    ) -> None:
+        """A field-type template with schema_name and an invalid schema_version is rejected like a full schema."""
         template = _field_type_template()
-        template["schema_version"] = 0
+        template["schema_version"] = schema_version
         manager = _manager(os_client, schema_template_path=_write_template(tmp_path, template))
 
         with pytest.raises(DocpipeException, match=re.escape("Schema version must be a positive integer")):
             manager.build_index_body(dimension_mapping={"embeddings": 4})
+
+    @pytest.mark.parametrize("analysis", [None, {"analyzer": None}])
+    def test_formal_template_with_null_analysis_builds(
+        self, *, os_client: MagicMock, tmp_path: Path, analysis: Any
+    ) -> None:
+        """Null analysis configuration is treated as empty."""
+        template = _field_type_template()
+        template["settings"]["analysis"] = analysis
+        manager = _manager(os_client, schema_template_path=_write_template(tmp_path, template))
+
+        body = manager.build_index_body(dimension_mapping={"embeddings": 4})
+
+        assert "vec" in body["mappings"]["properties"]
 
 
 class TestDynamicIndexMapping:

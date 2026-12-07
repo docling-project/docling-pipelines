@@ -654,12 +654,12 @@ class OpenSearchIndexManager:
             schema: Schema dictionary to validate
         """
         settings = schema.get(OperatorConstants.VectorDB.SCHEMA_KEY_SETTINGS, {})
-        analysis = settings.get(OperatorConstants.VectorDB.SCHEMA_KEY_ANALYSIS, {})
+        analysis = settings.get(OperatorConstants.VectorDB.SCHEMA_KEY_ANALYSIS, {}) or {}
 
         # Get defined analyzers
-        defined_analyzers = set()
+        defined_analyzers: set[str] = set()
         if "analyzer" in analysis:
-            defined_analyzers.update(analysis["analyzer"].keys())
+            defined_analyzers.update((analysis["analyzer"] or {}).keys())
 
         # Check for analyzer references in mappings
         properties = schema.get(OperatorConstants.VectorDB.SCHEMA_KEY_MAPPINGS, {}).get(
@@ -725,6 +725,12 @@ class OpenSearchIndexManager:
                     and OperatorConstants.VectorDB.SCHEMA_KEY_FIELD_TYPES in schema
                     and OperatorConstants.VectorDB.SCHEMA_KEY_MAPPINGS not in schema
                 ):
+                    # Validate before conversion, which drops formal schema metadata.
+                    if (
+                        OperatorConstants.VectorDB.SCHEMA_KEY_SCHEMA_NAME in schema
+                        and OperatorConstants.VectorDB.SCHEMA_KEY_SCHEMA_VERSION in schema
+                    ):
+                        self._validate_schema(schema=schema)
                     schema = self._build_index_body_from_field_type_template(
                         schema=schema, dimension_mapping=dimension_mapping
                     )
