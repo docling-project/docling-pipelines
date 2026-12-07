@@ -1,13 +1,14 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { screen } from '@testing-library/react';
-import { ReadabilityPanelBody } from '@/components/PropertiesPanel/CustomPanels/Readability/Readability';
+import { ReadabilityPanelBody } from '@/components/PropertiesPanel/CustomPanels/Readability';
 
 function makeController(overrides: Record<string, unknown> = {}) {
   return {
     getAppData: vi.fn(() => ({ operatorMetadata: {} })),
     getPropertyValue: vi.fn(() => undefined),
     updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     ...overrides,
   };
 }

@@ -231,10 +231,7 @@ Never import an `adapters/` class from `domain/` or `application/`. Domain ports
 | `DOCPIPE_ENABLE_CUSTOM_OPERATORS` | `false` (default) \| `true` — custom operators (uploaded, `DOCPIPE_CUSTOM_OPERATORS`) load only when enabled |
 | `DOCPIPE_CUSTOM_OPERATORS` | Comma-separated package paths injected as operator providers |
 | `DOCPIPE_CONFIG_PATH` | Path to `docling-pipelines-config.yaml` |
-| `DOCPIPE_STORAGE_BACKEND` | Forwarded to workers only; no longer overrides `job_management.storage` in the config file |
-| `DOCPIPE_FRAMEWORK_TYPE` | Forwarded to workers only; no longer overrides `job_management.framework` in the config file |
-| `DOCPIPE_POSTGRES_HOST/PORT/DB/USER/PASSWORD` | Postgres connection (when storage=postgres; also the fallback for asset repositories of type `postgres`) |
-| `DOCUMENTSET_REPOSITORY_TYPE` / `DOCUMENTLIBRARY_REPOSITORY_TYPE` | Asset metadata backend: `duckdb` (default) \| `postgres` (overrides `assets_management.<asset>_repository.type`) |
+| PostgreSQL / storage settings | Read from `docling-pipelines-config.yaml` only (`job_management`, `incremental_metadata`, `global_storage`, asset repositories: `type: postgres` + `config: {host, port, database, user, password, pool_size, max_overflow, pool_timeout}`); there are no `DOCPIPE_POSTGRES_*`, `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE` or `DOCPIPE_JOB_STATS_BASE_DIR` variables |
 | `DOCPIPE_LINEAGE_ENABLED` | `false` (default) \| `true` — emit OpenLineage events (requires the `lineage` extra) |
 | `DOCPIPE_LINEAGE_MODE` | `flow` (default) \| `operator` — add per-node events |
 | `DOCPIPE_LINEAGE_NAMESPACE` | OpenLineage namespace, default `docpipe://local` |

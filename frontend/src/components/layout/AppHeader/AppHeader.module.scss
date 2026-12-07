@@ -25,18 +25,17 @@
   flex-shrink: 0;
 }
 
-// Carbon hides HeaderNavigation below ~1056 px by default.
-// Override to always show it as a flex row.
-:global(.cds--header__nav),
-:global(.bx--header__nav) {
-  display: flex !important;
+// Carbon hides HeaderNavigation below the lg breakpoint (66rem) by default.
+// Override to always show it as a flex row. Scoped under .header so the
+// selectors outrank Carbon's .cds--header__nav rules.
+.header :global(.cds--header__nav) {
+  display: flex;
   align-items: center;
   overflow: visible;
 }
 
-:global(.cds--header__menu-bar),
-:global(.bx--header__menu-bar) {
-  display: flex !important;
+.header :global(.cds--header__menu-bar) {
+  display: flex;
   flex-wrap: nowrap;
 }
 

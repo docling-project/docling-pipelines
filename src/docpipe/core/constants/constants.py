@@ -174,6 +174,12 @@ class DocpipeConstants:
     BATCH_COUNT = "batch_count"
     CONTINUE_ON_BATCH_FAILURE = "continue_on_batch_failure"
     CONTINUE_ON_BATCH_FAILURE_DEFAULT = False
+    # Node-level failure resumption: a document is attempted 1 + MAX_RETRY_ATTEMPTS times
+    ENABLE_FAILED_DOC_RESUMPTION = "enable_failed_doc_resumption"
+    MAX_RETRY_ATTEMPTS = "max_retry_attempts"
+    DEFAULT_MAX_RETRY_ATTEMPTS = 3
+    DEFERRED_EXECUTION_DOCS = "deferred_execution_docs"
+    RESUMPTION_PLAN = "resumption_plan"
     INGEST_NODE_ID = "ingest_node_id"
     # Batch-level concurrency control
     MAX_CONCURRENT_BATCHES = "max_concurrent_batches"
@@ -348,14 +354,6 @@ class EnvironmentVariables:
     DOCPIPE_VAULT_PROVIDER_NAME = (
         "DOCPIPE_VAULT_PROVIDER_NAME"  # provider name used in vault:// URIs (default: hashicorp)
     )
-    DOCPIPE_STORAGE_BACKEND = "DOCPIPE_STORAGE_BACKEND"
-    DOCPIPE_FRAMEWORK_TYPE = "DOCPIPE_FRAMEWORK_TYPE"
-    DOCPIPE_JOB_STATS_BASE_DIR = "DOCPIPE_JOB_STATS_BASE_DIR"
-    DOCPIPE_POSTGRES_HOST = "DOCPIPE_POSTGRES_HOST"
-    DOCPIPE_POSTGRES_PORT = "DOCPIPE_POSTGRES_PORT"
-    DOCPIPE_POSTGRES_DB = "DOCPIPE_POSTGRES_DB"
-    DOCPIPE_POSTGRES_USER = "DOCPIPE_POSTGRES_USER"
-    DOCPIPE_POSTGRES_PASSWORD = "DOCPIPE_POSTGRES_PASSWORD"  # pragma: allowlist secret  # nosec B105
 
     # Docling converter pool (process-wide reuse of DocumentConverter / DocumentExtractor)
     DOCPIPE_DOCLING_CONVERTER_POOL_SIZE = "DOCPIPE_DOCLING_CONVERTER_POOL_SIZE"
@@ -619,6 +617,8 @@ class Metrics:
         FAILED_DOCS = "failed_docs"
         SKIPPED_DOCS_COUNT = "skipped_docs_count"
         SKIPPED_DOCS = "skipped_docs"
+        DEFERRED_EXECUTION_DOCS = "deferred_execution_docs"
+        DEFERRED_EXECUTION_DOCS_COUNT = "deferred_execution_docs_count"
         DOCUMENT_URL = "document_url"
         TOTAL_PAGES_CONVERTED = "total_pages_converted"
         NODE_STATUS = "node_status"
@@ -659,6 +659,7 @@ class Metrics:
         ALL_DOC_IDS = "all_doc_ids"
         BRANCHES = "branches"
         NON_RECOVERABLE_DOCS_TABLE = "non_recoverable_docs_table"
+        DEFERRED_ENTRIES = "deferred_entries"
 
     # Metrics that require atomic aggregation to prevent race conditions
     AGGREGATION_METRICS = frozenset({External.TOTAL_PAGES_CONVERTED, External.DELETED_DOC_COUNT})

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for OpenSearchBatchProcessor
 """
@@ -7,6 +10,7 @@ import json
 from unittest.mock import MagicMock, patch
 
 import pytest
+from opensearchpy import OpenSearch
 
 from docpipe.core.operators.vectordb.adapters.outbound.opensearch.batch_processor import (
     BULK_DELETE_BATCH_SIZE,
@@ -1050,6 +1054,49 @@ class TestQueryPksByDocIds:
         )
         result = processor.get_chunk_ids_for_documents(doc_ids=[file_id])
         assert result == {}
+
+    def test_hits_without_stored_id_are_ignored(self) -> None:
+        """Hits whose _source lacks the id field (or has an empty one) are not attributed to any file_id."""
+        file_id = "e59b1248c0d408e98689ccdc4cb98db5"
+        client = MagicMock(spec=OpenSearch)
+        client.search.return_value = {
+            "hits": {
+                "hits": [
+                    {"_id": "pk_kept", "sort": ["pk_kept"], "_source": {"id": file_id}},
+                    {"_id": "pk_no_source", "sort": ["pk_no_source"]},
+                    {"_id": "pk_empty_id", "sort": ["pk_empty_id"], "_source": {"id": ""}},
+                ]
+            }
+        }
+        processor = OpenSearchBatchProcessor(client=client, index_name="test_index")
+
+        result = processor.get_chunk_ids_for_documents(doc_ids=[file_id])
+
+        assert result == {file_id: {"pk_kept"}}
+
+
+class TestPrepareDocumentBinaryValues:
+    """prepare_document() leaves out values that cannot be serialised to JSON."""
+
+    @pytest.mark.parametrize("raw_value", [b"\x00\x01", bytearray(b"\x00\x01")], ids=["bytes", "bytearray"])
+    def test_binary_value_is_omitted_from_document(self, raw_value: bytes | bytearray) -> None:
+        """A bytes/bytearray value is dropped from the document while other mapped fields are kept."""
+        processor = OpenSearchBatchProcessor(
+            client=MagicMock(spec=OpenSearch),
+            index_name="test_index",
+            available_features={
+                "content": {"available_for_vector_db": True, "type": "string"},
+                "thumbnail": {"available_for_vector_db": True, "type": "string"},
+            },
+            feature_mappings=[
+                {"feature_name": "content", "mapped_column_name": "text"},
+                {"feature_name": "thumbnail", "mapped_column_name": "thumb"},
+            ],
+        )
+
+        doc = processor.prepare_document(row_data={"content": "hello", "thumbnail": raw_value})
+
+        assert doc == {"text": "hello"}
 
 
 if __name__ == "__main__":

@@ -23,21 +23,21 @@
   flex-shrink: 0;
 }
 
-// Renew icon button — ghost, $spacing-09 × $spacing-09 (48px)
+// Renew icon button — ghost, $spacing-09 × $spacing-09
 .refreshButton {
-  width: $spacing-09;  // 48px
-  height: $spacing-09; // 48px
+  width: $spacing-09;
+  height: $spacing-09;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-// "New project +" primary button — 158px wide, $spacing-09 tall (Figma spec)
-// 158px has no Carbon token equivalent — kept as px (Figma design spec value)
-.newProjectButton {
+// "New project +" primary button — 9.875rem wide, $spacing-09 tall (Figma spec)
+// 9.875rem has no Carbon token equivalent (Figma design spec value)
+.newProjectButton:global(.cds--btn) {
   white-space: nowrap;
-  min-inline-size: 158px !important; // Figma spec — no Carbon token maps to 158px
-  block-size: $spacing-09 !important; // 48px — Carbon large button height
+  min-inline-size: 9.875rem; // Figma spec — no Carbon token maps to this width
+  block-size: $spacing-09; // Carbon large button height
 }
 
 // Name cell — link style, clickable
@@ -71,7 +71,7 @@
   align-items: center;
   justify-content: center;
   padding: 0 $spacing-03;
-  height: 1.25rem;    // 20px — matches Carbon Tag sm height; no spacing token for this
+  height: 1.25rem;    // matches Carbon Tag sm height; no spacing token for this
   border-radius: 0.75rem; // pill shape — no Carbon token; matches Carbon Tag border-radius
   background-color: $layer-02;
   color: $text-secondary;

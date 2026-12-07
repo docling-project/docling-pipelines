@@ -327,6 +327,21 @@ Every exception that can carry a secret value SHALL be sanitized before its text
 - **WHEN** a node fails and the orchestrator stores the error as the job message
 - **THEN** the stored message has passed through the sanitizer and contains no secret value
 
+#### Scenario: Google Drive lazy binary fetch fails at runtime
+- **WHEN** Google Drive service setup, a metadata lookup, export, or binary download raises a runtime exception
+- **THEN** the adapter logs a fixed Google Drive binary-fetch diagnostic without the original exception text, request data, or traceback, even when the exception type is unclassified and the text was not registered with the secret scrubber
+- **AND** the adapter retains its `None` fallback and continues to report direct configuration validation failures with the existing field-level diagnostics
+
+#### Scenario: SharePoint ACL token acquisition is rejected
+- **WHEN** SharePoint token acquisition returns an OAuth rejection or an unusable response
+- **THEN** any propagated authentication failure and adapter diagnostic use an application-owned message and do not copy OAuth `error`, `error_description`, the response body, or credential values
+- **AND** the authentication error type and `ACL_AUTHENTICATION_FAILED` code are preserved, and existing permission and connection-check fallbacks are unchanged
+
+#### Scenario: SharePoint ACL token acquisition raises an SDK exception
+- **WHEN** the authentication SDK raises during client creation or token acquisition
+- **THEN** the propagated authentication error and downstream adapter diagnostics do not contain the original exception text, and formatting its traceback cannot reveal the SDK cause or context
+- **AND** the authentication error type and code, and the existing behavior of permission and connection checks, are unchanged
+
 ### Requirement: Per-run secret registry and scrubbing
 The platform SHALL keep a per-run registry of secret values, with their percent-encoded, JSON-escaped, and base64 forms, and SHALL replace every registered value in outbound text with a fixed mask at: the logging pipeline (all handlers and levels), exception-to-message conversion, node and job message storage, run metadata and statistics serialization, lineage event construction, and REST response serialization.
 
@@ -499,7 +514,7 @@ The `process` mode SHALL guarantee only that the worker holds no in-memory or in
 
 #### Scenario: Claim limited in tests
 - **WHEN** the hostile custom operator suite runs under `process` isolation
-- **THEN** it asserts only that the worker obtains no provider object, no registry entry, no other node's configuration, and no inherited environment variable or file descriptor beyond the allowlist
+- **THEN** it asserts only that the worker obtains no provider object, no registry entry, no other node's configuration, and no inherited environment variable or file descriptor beyond the allowlist and the variables the parent sets to operate the worker
 
 #### Scenario: Preconditions documented
 - **WHEN** the secrets guide is read
@@ -563,3 +578,39 @@ This contract SHALL apply to credentials written in flow definitions. Credential
 #### Scenario: Platform database password
 - **WHEN** a platform setting such as the Postgres password is configured through its environment variable
 - **THEN** this capability does not alter how it is read or resolved
+
+### Requirement: Worker spawn environment is limited to allowlisted and control variables
+The environment supplied when spawning a custom-operator worker SHALL contain only allowlisted variables plus the variables the parent sets to operate the worker, and none of those SHALL carry a secret. Variables the operating system or the Python runtime add to a started process are outside this guarantee.
+
+#### Scenario: Spawn environment is exact
+- **WHEN** the parent builds the environment for a worker
+- **THEN** it contains only allowlisted names present in the parent environment plus the parent-set control variables
+
+#### Scenario: Credential variables in the parent are still dropped
+- **WHEN** the parent environment holds credential-like variables outside the allowlist
+- **THEN** the worker's environment does not contain them
+
+### Requirement: Isolated worker does not auto-load a .env file
+A custom-operator worker SHALL NOT load a `.env` file, from the repository root or any other location, as a side effect of importing application modules, so no dotenv-derived variable appears in its environment.
+
+#### Scenario: Discoverable .env with a credential
+- **WHEN** a `.env` file that defines a credential-like variable is discoverable from the application source tree and a worker is started
+- **THEN** the worker's environment does not contain that variable or its value
+
+### Requirement: Application processes keep loading .env
+Unless dotenv loading is explicitly disabled (for example with `PYTHON_DOTENV_DISABLED=1`), processes that are not isolated workers (REST API, command line, `DocpipeFlowManager`, Prefect workers) SHALL continue to load a discoverable `.env` file at start-up without overriding variables already set in the process environment.
+
+#### Scenario: Application process with a .env
+- **WHEN** the application starts outside an isolated worker, dotenv loading is not disabled, and a `.env` file is discoverable
+- **THEN** its variables are available to application configuration, and a variable already set in the environment keeps its existing value
+
+#### Scenario: Application opt-out is honored
+- **WHEN** an application process starts with `PYTHON_DOTENV_DISABLED=1`
+- **THEN** no `.env` file is loaded
+
+### Requirement: Documentation states the limit of the guarantee
+The secrets guide SHALL state that the isolated worker does not load `.env`, and that a file readable by the worker's operating-system user can still be read by explicit access, which a distinct worker user and restricted file permissions address.
+
+#### Scenario: Guide read
+- **WHEN** the secrets guide section on isolation is read
+- **THEN** it names `.env` loading, the worker environment guarantee and the file-permission precondition
