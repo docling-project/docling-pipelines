@@ -232,13 +232,14 @@ Never import an `adapters/` class from `domain/` or `application/`. Domain ports
     8. Private methods (double underscore, `__name`, name-mangled — rare, see rule 16)
 
     **Concrete rules:**
-    - `@classmethod` and `@staticmethod` members form their own groups (3 and 4); do not interleave them with instance methods. Public static/class methods such as `get_metadata()` go in groups 3-4; protected/private static helpers go in groups 7-8 with the other non-public methods
-    - Within a group, order methods by call flow where practical (callers before callees)
-    - Apply to new classes only. When modifying an existing class, do not reorder it as part of the change; add new members in the position this rule prescribes without moving existing ones
-    - Reordering an existing class is optional and only done when explicitly requested. Use stacked pull requests: the first PR contains the behavior/code changes without reordering, and the second (stacked) PR contains only the reordering of that class so each diff stays reviewable
-    - Never reorder classes unrelated to the task
-    - If this rule conflicts with the OpenSpec rule "scope implementation strictly to the declared change — no opportunistic refactors", the OpenSpec scope rule wins: do not reorder existing classes unless the declared change calls for it
-    - Reordering must not change behavior (no renames, no signature changes, no logic edits)
+    - `@classmethod` and `@staticmethod` members form their own groups (3 and 4); do not interleave them with instance methods. Public static/class methods such as `get_metadata()` go in groups 3–4; protected/private static helpers go in groups 7–8 with the other non-public methods.
+    - Within a group, order methods by call flow where practical (callers before callees).
+    - Apply to new classes only. When modifying an existing class, follow the prescribed order on a best-effort basis. Do not move or reorder existing members just to satisfy this rule. If no valid insertion point exists, add the new member next to related members without moving existing ones.
+    - Class-body dependencies take precedence over member ordering. Keep assignments, aliases, and definitions after the class members they reference when required for correct Python class creation. For example, `begin = connect` must remain after the `connect` definition to avoid a `NameError`.
+    - Reordering an existing class is optional and only done when explicitly requested. Use stacked pull requests: the first PR contains the behavior/code changes without reordering, and the second (stacked) PR contains only the reordering of that class so each diff stays reviewable.
+    - Never reorder classes unrelated to the task.
+    - If this rule conflicts with the OpenSpec rule "scope implementation strictly to the declared change — no opportunistic refactors", the OpenSpec scope rule wins: do not reorder existing classes unless the declared change calls for it.
+    - Reordering must not change behavior (no renames, no signature changes, no logic edits).
 
 ## Environment Variables
 
