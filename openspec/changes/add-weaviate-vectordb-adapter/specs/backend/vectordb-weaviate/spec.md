@@ -22,6 +22,15 @@ The operator SHALL accept `provider: "weaviate"` and route all writes to the Wea
 ### Requirement: Weaviate connection configuration validation
 The Weaviate `provider_config` SHALL require `collection_name`, matching `^[A-Z][_0-9A-Za-z]*$`. It SHALL support a self-hosted deployment (host, HTTP port default 8080, gRPC host and port default 50051, TLS) and a Weaviate Cloud deployment (cluster URL). Validation SHALL reject, before any write, each missing or invalid field, with a message that names the field. The failure message MUST NOT contain any value taken from `provider_config`.
 
+#### Scenario: Connection type defaults and managed service semantics
+- **WHEN** a Weaviate configuration omits `connection_type`
+- **THEN** the default and published provider metadata use `custom`, covering local and remote servers managed by the user
+- **AND** the only other connection value is `cloud`, which selects the managed Weaviate Cloud endpoint convention rather than any remote deployment
+
+#### Scenario: Unsupported connection types rejected
+- **WHEN** `connection_type` is explicitly set to a value other than `custom` or `cloud`, including `null`
+- **THEN** runtime validation and enrichment reject it without echoing the value, using an alias, or attempting to connect, even if no endpoint was supplied
+
 #### Scenario: Collection name missing
 - **WHEN** a `weaviate` node's `provider_config` omits `collection_name`
 - **THEN** validation rejects the configuration with a message stating that `collection_name` is not provided, and no credential is sent
@@ -78,7 +87,7 @@ The Weaviate provider SHALL support four authentication methods: none, API key, 
 
 #### Scenario: Unset environment variable
 - **WHEN** the API key is configured as `${WEAVIATE_API_KEY}` and that variable is not set
-- **THEN** validation rejects the configuration with a message that names `WEAVIATE_API_KEY` and contains no credential value
+- **THEN** validation rejects the configuration with a message that names the field (`api_key`) and contains neither the variable name nor any credential value
 
 #### Scenario: Literal all-caps credential
 - **WHEN** a literal credential consists only of upper-case letters and underscores and an environment variable of that exact name exists
@@ -118,6 +127,42 @@ The Weaviate provider SHALL NOT send credentials over an unencrypted connection.
 #### Scenario: Weaviate Cloud
 - **WHEN** a `weaviate` node uses the Weaviate Cloud deployment with an API key
 - **THEN** the connection uses TLS for both HTTP and gRPC with no additional setting
+
+### Requirement: Opt-in environment-based Weaviate transport trust
+
+The Weaviate provider SHALL accept boolean `provider_config.trust_env`, default false, and SHALL forward it to the SDK's additional configuration for both self-hosted and Cloud connections. Runtime writes and metadata enrichment SHALL use the same setting. TLS certificate and hostname verification SHALL remain enabled. The existing gRPC trust configuration SHALL remain unchanged.
+
+#### Scenario: Default does not opt the standard transport into environment settings
+- **WHEN** a Weaviate configuration omits `trust_env` or sets it to false
+- **THEN** its SDK additional configuration has `trust_env` false and the standard HTTPS transport does not opt into environment CA or proxy configuration
+
+#### Scenario: OIDC session limitation
+- **WHEN** the pinned SDK uses a separate OIDC session for bearer-token or username/password authentication
+- **THEN** the documentation SHALL explain that this session may use environment CA and proxy settings independently of `trust_env` and that the option does not guarantee OIDC traffic isolation
+
+#### Scenario: Environment trust enabled
+- **WHEN** `trust_env` is true
+- **THEN** the SDK may use `SSL_CERT_FILE`, `SSL_CERT_DIR`, and its supported proxy environment settings
+
+#### Scenario: Private CA trusted explicitly
+- **WHEN** `trust_env` is true, `SSL_CERT_FILE` points to a valid CA bundle, and a TLS server presents a hostname-matching certificate issued by that CA
+- **THEN** the HTTPS connection accepts the certificate without modifying certifi or disabling verification
+
+#### Scenario: Untrusted certificate remains rejected
+- **WHEN** `trust_env` is true but the server certificate is not trusted by the configured CA bundle
+- **THEN** the connection fails without disabling certificate or hostname verification
+
+#### Scenario: Runtime and enrichment use the same option
+- **WHEN** a Weaviate node enables `trust_env`
+- **THEN** both its runtime adapter and its metadata enrichment pass true into the shared Weaviate client
+
+#### Scenario: Malformed environment trust is rejected before connecting
+- **WHEN** `trust_env` is explicitly set to `null` or to a value that does not validate as a boolean
+- **THEN** runtime configuration validation rejects it and flow enrichment reports a configuration error naming `trust_env` without echoing the value or attempting a connection
+
+#### Scenario: Other providers unaffected
+- **WHEN** an OpenSearch or Milvus node connects
+- **THEN** its connection construction and certificate handling are unchanged
 
 ### Requirement: Weaviate connection failure reporting
 When the configured Weaviate deployment cannot be reached or rejects the credentials, the operator SHALL fail to initialize with an error that identifies Weaviate, the target host or cluster URL, and the redacted underlying cause. No partial writes SHALL occur.
@@ -432,7 +477,7 @@ The provider SHALL close its Weaviate connection (HTTP and gRPC) on every path t
 - **THEN** no error is raised
 
 ### Requirement: Weaviate flow-enrichment metadata
-For `vectordb` nodes with `provider: "weaviate"`, flow enrichment SHALL return `available_resources`, `selected_resource_schema`, `feature_mappings`, `is_docpipe_supported_resource`, and `stored_resource_metadata` (`vector_similarity`, `dimension_size`), with `vector_similarity` being the Weaviate distance metric name unchanged. Vectors whose index is skipped SHALL NOT be listed. `is_docpipe_supported_resource` MAY carry `sparse_eligible` and `error`, as the scenarios below describe.
+For Weaviate nodes, flow enrichment SHALL return `available_resources`, `selected_resource_schema`, `feature_mappings`, `is_docpipe_supported_resource`, and `stored_resource_metadata` (`vector_similarity`, `dimension_size`). The distance metric name SHALL be returned unchanged and skipped vectors SHALL NOT be listed. `is_docpipe_supported_resource` MAY include `sparse_eligible`, `mapping_error`, and `error` as described below.
 
 #### Scenario: Existing collection described
 - **WHEN** enrichment runs for a node whose `collection_name` names an existing collection with named vector `vector_embeddings` (cosine) holding 384-dimensional vectors
@@ -455,12 +500,21 @@ For `vectordb` nodes with `provider: "weaviate"`, flow enrichment SHALL return `
 - **THEN** `is_docpipe_supported_resource` reports `supported: true` and `stored_resource_metadata` is `{"vector_similarity": null, "dimension_size": null}`
 
 #### Scenario: Ineligible keyword-only collection
-- **WHEN** `collection_name` names a keyword-only collection whose content property is not searchable, or whose `pk` is word-tokenized
+- **WHEN** `collection_name` names a keyword-only collection whose content property is not searchable and has no usable alternative, or whose `pk` is word-tokenized
 - **THEN** `is_docpipe_supported_resource` reports `supported: false` and `sparse_eligible: false` regardless of `add_sparse_vector`
 
 #### Scenario: Indexed collection failing the scalar checks
-- **WHEN** `collection_name` names a collection with an indexed named vector whose content property is searchable but `field`-tokenized, or whose `pk` is word-tokenized
+- **WHEN** `collection_name` names a collection with an indexed named vector whose content property is searchable but `field`-tokenized with no usable alternative, or whose `pk` is word-tokenized
 - **THEN** `is_docpipe_supported_resource` reports `supported: false` with a reason, because the same collection would be rejected at run time in every mode
+
+#### Scenario: Incompatibility can be corrected by remapping
+- **WHEN** an existing Weaviate collection fails scalar compatibility because of a mapped identity or content property, but a valid mapping could correct it without changing the collection schema
+- **THEN** `is_docpipe_supported_resource` reports `supported: false`, `mapping_error: true`, and the reason
+- **AND** an incompatible fixed `pk` or a legacy unnamed indexed vector does not carry `mapping_error`
+
+#### Scenario: A partial repair still reports an incompatible mapping
+- **WHEN** multiple mappings carry text and any existing target remains unsearchable or not word-tokenized, even if the first target is valid
+- **THEN** enrichment reports `supported: false` with a reason naming an incompatible target and does not confirm the repair based on the first target alone
 
 #### Scenario: Skipped vectors not listed
 - **WHEN** an existing collection has one indexed named vector and one vector whose index is skipped
@@ -501,15 +555,15 @@ For `vectordb` nodes with `provider: "weaviate"`, flow enrichment SHALL return `
 - **THEN** `available_resources` is empty and `is_docpipe_supported_resource` carries no `error`
 
 ### Requirement: Weaviate connection type
-`connection_type` SHALL be `on-prem` (the default, a self-hosted server) or `cloud`. Any other value, including the earlier name `custom`, SHALL be rejected by validation.
+`connection_type` SHALL be `custom` (the default, for explicit HTTP and gRPC endpoints) or `cloud`. Earlier draft values `on-prem` and `self-hosted` SHALL be rejected.
 
-#### Scenario: On-prem is the default
+#### Scenario: Custom is the default
 - **WHEN** `connection_type` is omitted
-- **THEN** the provider treats the deployment as on-prem
+- **THEN** the provider uses the `custom` mode
 
-#### Scenario: Earlier name rejected
-- **WHEN** `connection_type` is `custom`
-- **THEN** validation rejects the configuration with a message listing `on-prem` and `cloud`
+#### Scenario: Earlier names rejected
+- **WHEN** `connection_type` is `on-prem` or `self-hosted`
+- **THEN** validation rejects the configuration with a message listing `custom` and `cloud`
 
 ### Requirement: Weaviate failures are reported as docpipe exceptions
 Every failure of a Weaviate operation SHALL surface as a `DocpipeException` that names the operation and the collection and carries the redacted cause. An unreachable or timed-out server SHALL give status 503 and any other server failure 500. The original SDK exception SHALL NOT remain attached as the cause. Server errors SHALL be recognized by exception type and status code, never by message text, and a check that cannot be answered SHALL raise instead of reporting a false negative.
@@ -539,7 +593,7 @@ Every failure of a Weaviate operation SHALL surface as a `DocpipeException` that
 - **THEN** the formatted traceback and a `logger.exception` record of the raised `DocpipeException` contain no credential, because the SDK exception is not chained
 
 #### Scenario: Unsupported connection type
-- **WHEN** a client is built with a `connection_type` other than `on-prem` or `cloud` (for example a saved `custom` configuration used by flow enrichment) and a credential
+- **WHEN** a client is built with a `connection_type` other than `custom` or `cloud` and a credential
 - **THEN** a 400 `DocpipeException` is raised before any connection is made
 
 #### Scenario: Missing property cannot be added
@@ -547,7 +601,7 @@ Every failure of a Weaviate operation SHALL surface as a `DocpipeException` that
 - **THEN** a `DocpipeException` naming the property and the collection is raised before any object is written
 
 ### Requirement: Weaviate server setup guide
-`USER_GUIDE_PIPELINE_SETUP.md` SHALL contain a section describing how to start a local Weaviate server with Docker, the ports it uses, how to check it is ready, how to point a flow at it with `connection_type` `on-prem`, and a statement that the bundled compose file is for testing only and is anonymous.
+`USER_GUIDE_PIPELINE_SETUP.md` SHALL contain a section describing how to start a local Weaviate server with Docker, the ports it uses, how to check it is ready, how to point a flow at it with `connection_type` `custom`, and a statement that the bundled compose file is for testing only and is anonymous.
 
 #### Scenario: Reader sets up a local server
 - **WHEN** a reader follows the section
