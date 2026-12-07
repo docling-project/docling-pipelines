@@ -19,12 +19,34 @@ from docpipe.core.operators.vectordb.adapters.outbound.factories.vector_store_fa
 )
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.adapter import WeaviateAdapter
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import WeaviateConfig
+from docpipe.core.operators.vectordb.adapters.outbound.weaviate.resource_metadata import WeaviateResourceMetadata
+from docpipe.core.operators.vectordb.vectordb_operator import VectorDBOperator
 from docpipe.core.orchestration.flow_validator import FlowValidator
 from docpipe.exceptions.docpipe_exceptions import DocpipeException, FlowValidationException
 from docpipe.utils.operators.vectordb_utils import generate_positional_pk
 
 CONNECT_PATH = "docpipe.core.operators.vectordb.adapters.outbound.weaviate.client.WeaviateClient.connect"
 CONNECT_TO_CUSTOM_PATH = "docpipe.core.operators.vectordb.adapters.outbound.weaviate.client.weaviate.connect_to_custom"
+
+
+def test_operator_metadata_advertises_custom_and_managed_cloud() -> None:
+    """The API schema and UI defaults describe the same two connection modes."""
+    metadata = VectorDBOperator.get_metadata()
+    field = metadata["attributes"]["provider_config"]["providers"]["weaviate"]["properties"]["connection_type"]
+    assert field["valid_values"] == ["custom", "cloud"]
+    assert field["default"] == "custom"
+    assert "local or remote" in field["description"]
+    assert "managed Weaviate Cloud" in field["description"]
+
+
+@pytest.mark.parametrize("trust_env", [False, True])
+def test_runtime_forwards_environment_trust(*, base_adapter_config: dict[str, Any], trust_env: bool) -> None:
+    """Runtime uses the validated provider trust policy rather than the SDK default."""
+    with patch(CONNECT_PATH, return_value=MagicMock()):
+        adapter = WeaviateAdapter(**{**base_adapter_config, "trust_env": trust_env})
+    assert adapter.client_manager is not None
+    assert adapter.client_manager.trust_env is trust_env
+    adapter.close()
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +101,7 @@ def validation_error_text(*, flow: dict[str, Any]) -> str:
 @pytest.fixture
 def base_adapter_config() -> dict[str, Any]:
     return {
-        "connection_type": "on-prem",
+        "connection_type": "custom",
         "host": "localhost",
         "port": 8080,
         "grpc_port": 50051,
@@ -109,7 +131,7 @@ def test_vector_store_factory_registration():
         mock_conn.return_value = mock_client
         adapter = VectorStoreFactory.create(
             "weaviate",
-            connection_type="on-prem",
+            connection_type="custom",
             host="localhost",
             port=8080,
             grpc_port=50051,
@@ -148,7 +170,7 @@ def test_rejections_before_connect_and_error_message(base_adapter_config):
 
 def test_flow_validator_error_reporting():
     """FlowValidator includes the exact validation error message for a vectordb node."""
-    flow = vectordb_flow(provider_config={"connection_type": "on-prem", "host": "localhost"})
+    flow = vectordb_flow(provider_config={"connection_type": "custom", "host": "localhost"})
     with patch(CONNECT_PATH) as mock_conn:
         error_text = validation_error_text(flow=flow)
     mock_conn.assert_not_called()
@@ -190,6 +212,59 @@ def test_sparse_mode_requires_content_mapping(base_adapter_config):
     assert errors == ["A mapping for the content feature is required when add_sparse_vector is true"]
 
     cfg["feature_mappings"] = [*cfg["feature_mappings"], {"feature_name": "content", "mapped_column_name": "text"}]
+    with patch(CONNECT_PATH, return_value=MagicMock()):
+        adapter = WeaviateAdapter(**cfg)
+    assert _validate_hook(adapter) == ([], [])
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_sparse_mode_rejects_blank_content_column(base_adapter_config, blank):
+    """A content mapping with an empty or whitespace column writes nothing, so it does not satisfy sparse mode."""
+    cfg = dict(base_adapter_config)
+    cfg["add_sparse_vector"] = True
+    cfg["feature_mappings"] = [
+        {"feature_name": "doc_id_hash", "mapped_column_name": "pk"},
+        {"feature_name": "content", "mapped_column_name": blank},
+    ]
+    with patch(CONNECT_PATH, return_value=MagicMock()):
+        adapter = WeaviateAdapter(**cfg)
+    errors, _ = _validate_hook(adapter)
+    assert "A mapping for the content feature is required when add_sparse_vector is true" in errors
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_sparse_mode_rejects_blank_content_feature_name(base_adapter_config, blank):
+    """A mapping with an empty or whitespace feature name is never written, so it does not satisfy sparse mode."""
+    cfg = dict(base_adapter_config)
+    cfg["add_sparse_vector"] = True
+    cfg["feature_mappings"] = [
+        {"feature_name": "doc_id_hash", "mapped_column_name": "pk"},
+        {"feature_name": blank, "mapped_column_name": "text"},
+    ]
+    with patch(CONNECT_PATH, return_value=MagicMock()):
+        adapter = WeaviateAdapter(**cfg)
+    errors, _ = _validate_hook(adapter)
+    assert "A mapping for the content feature is required when add_sparse_vector is true" in errors
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_enriched_mappings_with_blank_feature_row_pass_validation(base_adapter_config, blank):
+    """Completion keeps a blank-feature `-> text` row and appends `content -> text`; the adapter must accept it."""
+    saved = [
+        {"feature_name": "doc_id_hash", "mapped_column_name": "pk"},
+        {"feature_name": blank, "mapped_column_name": "text"},
+    ]
+    completed = WeaviateResourceMetadata._complete_content_mapping(
+        feature_mappings=saved,
+        operator_config={"add_sparse_vector": True},
+        available_features={"content": {"type": "string"}},
+        props={},
+    )
+    assert completed[-1] == {"feature_name": "content", "mapped_column_name": "text"}
+
+    cfg = dict(base_adapter_config)
+    cfg["add_sparse_vector"] = True
+    cfg["feature_mappings"] = completed
     with patch(CONNECT_PATH, return_value=MagicMock()):
         adapter = WeaviateAdapter(**cfg)
     assert _validate_hook(adapter) == ([], [])
@@ -492,7 +567,7 @@ def test_docpipe_exception_from_adapter_is_not_rewrapped(base_adapter_config):
 def test_flow_validator_with_vault_api_key():
     """FlowValidator defers connection for a Vault API key; plaintext fails the TLS rule."""
     provider_config = {
-        "connection_type": "on-prem",
+        "connection_type": "custom",
         "host": "localhost",
         "port": 8080,
         "secure": True,
@@ -517,7 +592,7 @@ def test_secret_safety_across_adapter_paths(monkeypatch, caplog):
     """Secret values never appear in raised messages or caplog."""
     monkeypatch.setenv("WEAVIATE_SECRET_KEY", "super-secret-token-12345")
     cfg = {
-        "connection_type": "on-prem",
+        "connection_type": "custom",
         "host": "localhost",
         "port": 8080,
         "secure": True,
@@ -541,7 +616,7 @@ def test_managers_receive_resolved_credentials_for_redaction(monkeypatch):
     resolved = "resolved-" + "credential-value"
     monkeypatch.setenv("WEAVIATE_REDACTION_KEY", resolved)
     cfg = {
-        "connection_type": "on-prem",
+        "connection_type": "custom",
         "host": "localhost",
         "port": 8080,
         "secure": True,
