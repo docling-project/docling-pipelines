@@ -110,11 +110,6 @@ class MyOperator(AbstractOperator):
         super().__init__(config)
         # read operator params from config dict here
 
-    def transform(self, table: pa.Table) -> tuple[list[pa.Table], dict]:
-        metadata = self.create_base_metadata(total_docs_count=len(table))
-        # ... process table ...
-        return [table], metadata
-
     @staticmethod
     def get_metadata() -> dict:
         return {
@@ -122,6 +117,11 @@ class MyOperator(AbstractOperator):
             "description": "...",
             "owner": "docpipe",
         }
+
+    def transform(self, table: pa.Table) -> tuple[list[pa.Table], dict]:
+        metadata = self.create_base_metadata(total_docs_count=len(table))
+        # ... process table ...
+        return [table], metadata
 ```
 
 After creating the class:
@@ -219,6 +219,27 @@ Never import an `adapters/` class from `domain/` or `application/`. Domain ports
     - `__name` (double underscore) — **name-mangled**: Python rewrites it to `_ClassName__name`, making it genuinely inaccessible from outside the class and invisible to subclasses. Use only when you explicitly need to prevent subclass access or avoid accidental attribute collisions in deep inheritance hierarchies — **not** as a stronger form of `_`.
     - In practice, almost all private methods and attributes in this codebase should use `_` (single). Reserve `__` for the rare case where name mangling is the explicit intent.
     - Never use `__name__` (dunder) style for anything other than Python special/magic methods (`__init__`, `__repr__`, `__enter__`, etc.).
+
+17. **Class member ordering** — in every new class, order members top to bottom as follows:
+
+    1. Class-level variables / constants (including class attributes such as `short_name`, `category`, `owner`)
+    2. `__init__` and other special/magic methods (`__str__`, `__repr__`, `__eq__`, `__enter__`, etc.)
+    3. Class methods (`@classmethod`) — often alternative constructors, so keep them next to `__init__` to group object-creation logic
+    4. Static methods (`@staticmethod`) — directly after class methods, as both are bound to the class rather than an instance
+    5. Properties (`@property` getters and their setters) — part of the public attribute interface
+    6. Public instance methods (primary public API, e.g. `transform()`, `validate()`)
+    7. Protected methods (single underscore, `_name`)
+    8. Private methods (double underscore, `__name`, name-mangled — rare, see rule 16)
+
+    **Concrete rules:**
+    - `@classmethod` and `@staticmethod` members form their own groups (3 and 4); do not interleave them with instance methods. Public static/class methods such as `get_metadata()` go in groups 3–4; protected/private static helpers go in groups 7–8 with the other non-public methods.
+    - Within a group, order methods by call flow where practical (callers before callees).
+    - Apply to new classes only. When modifying an existing class, follow the prescribed order on a best-effort basis. Do not move or reorder existing members just to satisfy this rule. If no valid insertion point exists, add the new member next to related members without moving existing ones.
+    - Class-body dependencies take precedence over member ordering. Keep assignments, aliases, and definitions after the class members they reference when required for correct Python class creation. For example, `begin = connect` must remain after the `connect` definition to avoid a `NameError`.
+    - Reordering an existing class is optional and only done when explicitly requested. Use stacked pull requests: the first PR contains the behavior/code changes without reordering, and the second (stacked) PR contains only the reordering of that class so each diff stays reviewable.
+    - Never reorder classes unrelated to the task.
+    - If this rule conflicts with the OpenSpec rule "scope implementation strictly to the declared change — no opportunistic refactors", the OpenSpec scope rule wins: do not reorder existing classes unless the declared change calls for it.
+    - Reordering must not change behavior (no renames, no signature changes, no logic edits).
 
 ## Environment Variables
 

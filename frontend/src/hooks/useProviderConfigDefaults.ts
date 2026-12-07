@@ -28,15 +28,12 @@
 import { useEffect } from 'react';
 import type { ElyraAppData, ElyraController, ElyraPipelineFlowNode, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
-import { STORAGE_OUTPUT_ATTRIBUTE } from '@/components/PropertiesPanel/CustomPanels/StorageOutput/constants';
-import { EXTRACT_ATTRIBUTE, EXTRACTION_KEY } from '@/components/PropertiesPanel/CustomPanels/Extract/constants';
-import { CHUNKER_ATTRIBUTE } from '@/components/PropertiesPanel/CustomPanels/Chunker/constants';
-
-// ── Param key constants ───────────────────────────────────────────────────────
-const { PROVIDER, PROVIDER_CONFIG } = EXTRACTION_KEY;
-const { DESTINATION_CONFIG } = STORAGE_OUTPUT_ATTRIBUTE;
-const { TEXT_EXTRACTION, ENTITY_EXTRACTION } = EXTRACT_ATTRIBUTE;
-const { SUMMARIZATION } = CHUNKER_ATTRIBUTE;
+import {
+  CHUNKER_ATTRIBUTE,
+  EXTRACT_ATTRIBUTE,
+  EXTRACTION_KEY,
+  STORAGE_OUTPUT_ATTRIBUTE,
+} from '@/components/PropertiesPanel';
 
 /** Subset of {@link ElyraController} methods used by this hook. */
 type ProviderController = Pick<ElyraController, 'getAppData' | 'getPropertyValue' | 'updatePropertyValue'>;
@@ -51,6 +48,12 @@ export function useProviderConfigDefaults(
   controller: ProviderController | null | undefined,
   nodeAttributes: Record<string, OperatorFeature>
 ): void {
+  // Read lazily inside the hook to avoid top-level evaluation before the
+  // PropertiesPanel barrel finishes initializing its re-exports.
+  const { PROVIDER, PROVIDER_CONFIG } = EXTRACTION_KEY;
+  const { DESTINATION_CONFIG } = STORAGE_OUTPUT_ATTRIBUTE;
+  const { TEXT_EXTRACTION, ENTITY_EXTRACTION } = EXTRACT_ATTRIBUTE;
+  const { SUMMARIZATION } = CHUNKER_ATTRIBUTE;
   const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
   const currentNodeId: string = appData.nodeId ?? '';
   const nodes: ElyraPipelineFlowNode[] = appData.pipelineFlow?.pipelines?.[0]?.nodes ?? [];
