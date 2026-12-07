@@ -17,16 +17,21 @@ The stack SHALL run from `docker/openlineage/` and build the Docpipe API using t
 
 ### Requirement: OpenLineage Event Delivery
 
-The stack SHALL enable OpenLineage and send run events over HTTP to `http://marquez:5000/api/v1/lineage`. The sample environment SHALL default to the `docpipe` namespace and `operator` mode.
+The stack SHALL enable OpenLineage and send run events over HTTP to `http://marquez:5000/api/v1/lineage`. The sample environment SHALL default to the `docpipe` namespace and `flow` mode, and SHALL support `operator` mode when `DOCPIPE_LINEAGE_MODE=operator` is configured.
 
-#### Scenario: Flow and operator events in Marquez
+#### Scenario: Flow events in Marquez
 
 - **WHEN** the `docker_full_flow` sample completes with the default environment settings
+- **THEN** Marquez shows the `docker-e2e-documents` flow job in the `docpipe` namespace with its input and output datasets and recorded schemas.
+
+#### Scenario: Operator events in Marquez
+
+- **WHEN** the `docker_full_flow` sample completes with `DOCPIPE_LINEAGE_MODE=operator`
 - **THEN** Marquez shows the flow and its five operator jobs in the `docpipe` namespace, links operator runs to the flow run, and exposes the recorded schemas of the intermediate datasets.
 
 ### Requirement: Marquez API and Web UI Deployment
 
-The stack SHALL run the Marquez API and web UI with matching image versions and use PostgreSQL to persist lineage metadata. The UI SHALL connect to the Marquez API and be available at `http://localhost:3000`.
+The stack SHALL run the Marquez API and web UI with matching image versions and use PostgreSQL to persist lineage metadata. The UI SHALL connect to the Marquez API and be available at `http://localhost:3030`.
 
 #### Scenario: Lineage survives a stack restart
 
