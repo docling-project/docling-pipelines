@@ -17,16 +17,15 @@ Schema management:
 
 Connection configuration (consistent with the PostgreSQL job stats store):
     config:
-      postgres:
-        host: localhost          # falls back to DOCPIPE_POSTGRES_HOST
-        port: 5432               # falls back to DOCPIPE_POSTGRES_PORT
-        database: docpipe        # falls back to DOCPIPE_POSTGRES_DB
-        user: docpipe_user       # falls back to DOCPIPE_POSTGRES_USER
-        password: secret         # falls back to DOCPIPE_POSTGRES_PASSWORD (required)
-        pool_size: 5
-        max_overflow: 10
-        pool_timeout: 30
-        schema: docpipe_assets   # optional, PostgreSQL schema for the asset tables
+      host: localhost
+      port: 5432
+      database: docpipe
+      user: docpipe_user
+      password: secret         # required
+      pool_size: 5
+      max_overflow: 10
+      pool_timeout: 30
+      schema: docpipe_assets   # optional, PostgreSQL schema for the asset tables
 """
 
 import re
@@ -39,7 +38,6 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 from sqlalchemy.schema import CreateSchema
 
-from docpipe.core.constants import DocpipeConfigKeys
 from docpipe.exceptions.docpipe_exceptions import RepositoryConfigurationException
 from docpipe.utils.infrastructure.logging import get_logger
 
@@ -89,48 +87,31 @@ class PostgresStorageUtils:
     _lock: ClassVar[threading.Lock] = threading.Lock()
 
     @staticmethod
-    def get_postgres_section(*, config: dict[str, Any]) -> dict[str, Any]:
-        """Return the ``postgres`` sub-section of a repository config (empty if absent).
-
-        Args:
-            config: Repository config dict (``assets_management.<asset>_repository.config``).
-
-        Returns:
-            The ``postgres`` section as a dict.
-        """
-        section = config.get(DocpipeConfigKeys.POSTGRES)
-        return section if isinstance(section, dict) else {}
-
-    @classmethod
-    def validate_config(cls, *, config: dict[str, Any]) -> list[str]:
+    def validate_config(*, config: dict[str, Any]) -> list[str]:
         """Validate the PostgreSQL part of a repository config.
 
-        The connection password is not checked here because it may come from the
-        ``DOCPIPE_POSTGRES_PASSWORD`` environment variable; it is resolved (and a
+        The connection password is not checked here; it is resolved (and a
         missing value reported) in ``get_engine``.
 
         Args:
-            config: Repository config dict.
+            config: Repository config dict (flat connection keys at root).
 
         Returns:
             List of validation error strings (empty = valid).
         """
         errors: list[str] = []
-        section = config.get(DocpipeConfigKeys.POSTGRES)
-        if section is not None and not isinstance(section, dict):
-            errors.append("Configuration 'postgres' must be a mapping of connection settings")
-            return errors
-
-        schema = cls.get_postgres_section(config=config).get(SCHEMA_CONFIG_KEY, DEFAULT_ASSET_SCHEMA)
+        schema = config.get(SCHEMA_CONFIG_KEY) or None  # treat "" same as None
+        if schema is None:
+            schema = DEFAULT_ASSET_SCHEMA
         if not isinstance(schema, str) or not _SCHEMA_NAME_PATTERN.match(schema):
             errors.append(
-                "Configuration 'postgres.schema' must be a lowercase PostgreSQL identifier "
+                "Configuration 'schema' must be a lowercase PostgreSQL identifier "
                 "(letters, digits, underscores; max 63 characters)"
             )
         return errors
 
-    @classmethod
-    def resolve_schema(cls, *, config: dict[str, Any]) -> str:
+    @staticmethod
+    def resolve_schema(*, config: dict[str, Any]) -> str:
         """Return the PostgreSQL schema configured for the asset tables.
 
         Args:
@@ -139,18 +120,18 @@ class PostgresStorageUtils:
         Returns:
             Schema name (default ``docpipe_assets``).
         """
-        return str(cls.get_postgres_section(config=config).get(SCHEMA_CONFIG_KEY, DEFAULT_ASSET_SCHEMA))
+        schema = config.get(SCHEMA_CONFIG_KEY)
+        return DEFAULT_ASSET_SCHEMA if not schema else str(schema)
 
     @classmethod
     def get_engine(cls, *, config: dict[str, Any], owner: str) -> Engine:
         """Return a cached SQLAlchemy engine for the given repository config.
 
-        Uses the shared PostgreSQL connection helpers so that the YAML keys, the
-        ``DOCPIPE_POSTGRES_*`` environment fallbacks and the pool settings behave
-        identically for every PostgreSQL-backed component.
+        Uses the shared PostgreSQL connection helpers so that the YAML keys and
+        the pool settings behave identically for every PostgreSQL-backed component.
 
         Args:
-            config: Repository config dict (may contain a ``postgres`` section).
+            config: Repository config dict (flat connection keys at root).
             owner: Human-readable name of the component asking (used in errors).
 
         Returns:
@@ -162,12 +143,11 @@ class PostgresStorageUtils:
         """
         from docpipe.storage.postgres.connection import get_shared_postgres_engine
 
-        engine = get_shared_postgres_engine(postgres=cls.get_postgres_section(config=config), owner=owner)
+        engine = get_shared_postgres_engine(postgres=config, owner=owner)
         if engine is None:
             raise RepositoryConfigurationException(
-                f"PostgreSQL connection is not configured for {owner}: set 'postgres.password' in the "
-                "repository config (docling-pipelines-config.yaml) or the DOCPIPE_POSTGRES_PASSWORD "
-                "environment variable",
+                f"PostgreSQL connection is not configured for {owner}: set 'password' in the "
+                "repository config (docling-pipelines-config.yaml)",
                 repository_type=_POSTGRES_REPOSITORY_TYPE,
             )
         return engine

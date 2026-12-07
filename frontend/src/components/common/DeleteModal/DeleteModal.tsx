@@ -67,11 +67,11 @@ export function DeleteModal({
       preventCloseOnClickOutside
       containerClassName={styles.modal}
     >
-      <ModalHeader title={intl.formatMessage(messages.title, { assetType })} buttonOnClick={onCancel} />
+      <ModalHeader title={intl.formatMessage(messages.title, { asset_type: assetType })} buttonOnClick={onCancel} />
       <ModalBody className={styles.body}>
         <p>
           {intl.formatMessage(messages.body, {
-            assetName: <strong>{assetName}</strong>,
+            asset_name: <strong>{assetName}</strong>,
           })}
         </p>
       </ModalBody>

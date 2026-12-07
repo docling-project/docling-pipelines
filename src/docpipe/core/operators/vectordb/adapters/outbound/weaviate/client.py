@@ -19,6 +19,10 @@ from weaviate.exceptions import (
 
 from docpipe.core.constants import OperatorConstants
 from docpipe.core.operators.operator_utils import resolve_env_var
+from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import (
+    CONNECTION_TYPE_ERROR,
+    SUPPORTED_CONNECTION_TYPES,
+)
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.utils.infrastructure.logging import get_logger
@@ -41,9 +45,8 @@ def redact_secrets(*, text: str, secrets: list[str]) -> str:
 
 _UNREACHABLE_ERRORS = (WeaviateConnectionError, WeaviateTimeoutError, WeaviateGRPCUnavailableError)
 _UNREACHABLE_GRPC_CODES = (grpc.StatusCode.DEADLINE_EXCEEDED, grpc.StatusCode.UNAVAILABLE)
-_ON_PREM = OperatorConstants.VectorDB.CONNECTION_TYPE_ON_PREM
+_CUSTOM = OperatorConstants.VectorDB.CONNECTION_TYPE_CUSTOM
 _CLOUD = OperatorConstants.VectorDB.CONNECTION_TYPE_CLOUD
-_SUPPORTED_CONNECTION_TYPES = (_ON_PREM, _CLOUD)
 
 
 def sdk_status_code(exc: BaseException) -> int | None:
@@ -100,7 +103,7 @@ class WeaviateClient:
     """Manages connection, authentication, and lifecycle for the Weaviate Python SDK client.
 
     Responsibilities:
-    - On-prem and Weaviate Cloud connection creation
+    - Self-hosted and managed Weaviate Cloud connection creation
     - Authentication credential construction (none, api_key, bearer_token, client_password)
     - Connection readiness check
     - Idempotent resource cleanup and client closure
@@ -110,7 +113,7 @@ class WeaviateClient:
     def __init__(
         self,
         *,
-        connection_type: str = _ON_PREM,
+        connection_type: str = _CUSTOM,
         host: str = "localhost",
         port: int = 8080,
         secure: bool = False,
@@ -127,6 +130,7 @@ class WeaviateClient:
         timeout_query: int = 60,
         timeout_insert: int = 120,
         skip_init_checks: bool = False,
+        trust_env: bool = OperatorConstants.VectorDB.TRUST_ENV_DEFAULT,
     ) -> None:
         self.connection_type = connection_type
         self.host = host
@@ -145,6 +149,7 @@ class WeaviateClient:
         self.timeout_query = timeout_query
         self.timeout_insert = timeout_insert
         self.skip_init_checks = skip_init_checks
+        self.trust_env = trust_env
 
         self._client: weaviate.WeaviateClient | None = None
         self._resolved_secrets: list[str] = []
@@ -234,17 +239,14 @@ class WeaviateClient:
 
         # The client can be built without WeaviateConfig validation (flow enrichment), so it enforces the
         # connection type and the TLS rule itself and never falls through to an unchecked connection.
-        if self.connection_type not in _SUPPORTED_CONNECTION_TYPES:
+        if self.connection_type not in SUPPORTED_CONNECTION_TYPES:
             raise DocpipeException(
-                message=(
-                    f"Unsupported connection_type: '{self.connection_type}'. "
-                    f"Use one of: {', '.join(_SUPPORTED_CONNECTION_TYPES)}"
-                ),
+                message=CONNECTION_TYPE_ERROR,
                 status_code=400,
                 error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
             )
 
-        if self.connection_type == _ON_PREM and self.auth_type != "none":
+        if self.connection_type == _CUSTOM and self.auth_type != "none":
             if not (self.secure and effective_grpc_secure):
                 raise DocpipeException(
                     message=(
@@ -259,11 +261,13 @@ class WeaviateClient:
         auth_credentials = self._resolve_and_build_auth()
 
         additional_config = AdditionalConfig(
+            # OIDC HTTP sessions are created separately by the SDK and do not honor this flag.
+            trust_env=self.trust_env,
             timeout=Timeout(
                 init=self.timeout_init,
                 query=self.timeout_query,
                 insert=self.timeout_insert,
-            )
+            ),
         )
 
         logger.info(

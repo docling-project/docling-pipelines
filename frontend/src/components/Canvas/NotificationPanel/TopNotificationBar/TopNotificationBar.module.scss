@@ -15,13 +15,13 @@
   // Use CSS custom property so background adapts to both light and dark Carbon themes.
   // The Sass token $notification-background-error is not forwarded through
   // @carbon/react/scss/theme; var(--cds-*) is the only reliable cross-theme approach.
-  background-color: var(--cds-notification-background-error, #fff1f1);
+  background-color: var(--cds-notification-background-error);
   border-left: $spacing-02 solid $support-error;
   min-height: $spacing-09;
 }
 
 .warningBar {
-  background-color: var(--cds-notification-background-warning, #fcf4d6);
+  background-color: var(--cds-notification-background-warning);
   border-left-color: $support-warning;
 }
 
