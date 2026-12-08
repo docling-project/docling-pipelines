@@ -274,6 +274,14 @@ class OpenSearchIndexManager:
             )
             return None
 
+    @staticmethod
+    def _is_formal_schema(*, schema: dict[str, Any]) -> bool:
+        """Return whether the schema includes formal schema metadata."""
+        return (
+            OperatorConstants.VectorDB.SCHEMA_KEY_SCHEMA_NAME in schema
+            and OperatorConstants.VectorDB.SCHEMA_KEY_SCHEMA_VERSION in schema
+        )
+
     def _replace_placeholders(self, *, obj: Any) -> Any:
         """
         Recursively replace placeholders in schema template.
@@ -706,10 +714,13 @@ class OpenSearchIndexManager:
             dimension_mapping: Dictionary mapping vector column names to their dimensions
 
         Tries to use schema template if schema_template_path is provided.
-        Falls back to dynamic generation if template not found or invalid.
+        Falls back to dynamic generation only if the template is missing, unreadable, or invalid JSON.
 
         Returns:
             Complete index body with settings and mappings
+
+        Raises:
+            DocpipeException: If a formal schema template fails validation
         """
         # Try template-based approach if path provided
         if self.schema_template_path:
@@ -726,10 +737,7 @@ class OpenSearchIndexManager:
                     and OperatorConstants.VectorDB.SCHEMA_KEY_MAPPINGS not in schema
                 ):
                     # Validate before conversion, which drops formal schema metadata.
-                    if (
-                        OperatorConstants.VectorDB.SCHEMA_KEY_SCHEMA_NAME in schema
-                        and OperatorConstants.VectorDB.SCHEMA_KEY_SCHEMA_VERSION in schema
-                    ):
+                    if self._is_formal_schema(schema=schema):
                         self._validate_schema(schema=schema)
                     schema = self._build_index_body_from_field_type_template(
                         schema=schema, dimension_mapping=dimension_mapping
@@ -759,10 +767,7 @@ class OpenSearchIndexManager:
                 # Validate schema only if it has schema_name and schema_version
                 # (i.e., it's a formal schema template, not a test schema)
                 # Validation happens AFTER placeholder replacement and _meta injection
-                if (
-                    OperatorConstants.VectorDB.SCHEMA_KEY_SCHEMA_NAME in schema
-                    and OperatorConstants.VectorDB.SCHEMA_KEY_SCHEMA_VERSION in schema
-                ):
+                if self._is_formal_schema(schema=schema):
                     self._validate_schema(schema=schema)
 
                 # Return only OpenSearch-compatible sections (settings and mappings)
@@ -889,7 +894,7 @@ class OpenSearchIndexManager:
             schema: Schema template dictionary
             dimension_mapping: Dictionary mapping vector column names to their dimensions
 
-        Supports schemas with or without settings or custom analysis blocks.
+        Only informal templates may omit settings; custom analysis blocks are optional.
         Resolves configurations dynamically by matching features against indexing_rules.
         """
         logger.debug("Building index body using template schema: %s", schema.get("schema_name", "unknown"))

@@ -2386,7 +2386,7 @@ Schema templates provide reusable index configurations with placeholder-based dy
   - `__SPACE_TYPE__`: Similarity metric
   - `__ENGINE_PARAMETERS__`: Engine-specific parameters object
 
-- **Fallback Behavior**: If template is not found or invalid, the system falls back to dynamic schema generation with a warning
+- **Fallback Behavior**: Missing, unreadable, or invalid JSON templates fall back to dynamic schema generation with a warning; validation failures raise `DocpipeException`
 
 **Metadata Normalization**
 

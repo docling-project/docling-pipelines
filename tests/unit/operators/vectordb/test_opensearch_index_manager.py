@@ -1384,6 +1384,15 @@ class TestFieldTypeTemplate:
         with pytest.raises(ValueError, match=re.escape("No dimension found for vector column 'embeddings'")):
             manager.build_index_body(dimension_mapping={"other": 4})
 
+    def test_formal_template_without_settings_is_rejected(self, *, os_client: MagicMock, tmp_path: Path) -> None:
+        """A formal field-type template must include settings."""
+        template = _field_type_template()
+        template.pop("settings")
+        manager = _manager(os_client, schema_template_path=_write_template(tmp_path, template))
+
+        with pytest.raises(DocpipeException, match=re.escape("Schema missing required 'settings' section")):
+            manager.build_index_body(dimension_mapping={"embeddings": 4})
+
     @pytest.mark.parametrize("schema_version", [0, -1, "1", None])
     def test_formal_template_with_invalid_version_is_rejected(
         self, *, os_client: MagicMock, tmp_path: Path, schema_version: Any
@@ -1408,6 +1417,7 @@ class TestFieldTypeTemplate:
         body = manager.build_index_body(dimension_mapping={"embeddings": 4})
 
         assert "vec" in body["mappings"]["properties"]
+        assert "analysis" not in body["settings"]
 
 
 class TestDynamicIndexMapping:

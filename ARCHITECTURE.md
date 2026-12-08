@@ -1659,7 +1659,7 @@ The OpenSearch adapter supports a flexible schema template system that enables r
 
 1. **JSON-Based Templates**: Schema templates are stored as JSON files in `src/docpipe/core/operators/vectordb/schemas/`
 2. **Placeholder Replacement**: Dynamic values are injected at runtime using placeholder strings
-3. **Graceful Fallback**: If template is not found or invalid, falls back to dynamic schema generation
+3. **Graceful Fallback**: Missing, unreadable, or invalid JSON templates fall back to dynamic schema generation; validation failures raise `DocpipeException`
 4. **Validation**: Comprehensive schema validation with detailed error messages
 5. **Indexing Rules**: Field-level overrides for customizing field types and properties without full schema definitions
 
