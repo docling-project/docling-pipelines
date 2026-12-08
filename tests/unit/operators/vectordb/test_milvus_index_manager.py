@@ -6,18 +6,22 @@
 Unit tests for MilvusIndexManager
 """
 
+import re
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import numpy as np
 import pyarrow as pa
 import pytest
+from pymilvus import DataType, FieldSchema, MilvusClient
 
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager import (
     INDEX_DEFAULT_PARAMETERS,
+    VARCHAR_MAX_LENGTH,
     MilvusIndexManager,
     MilvusIndexTypes,
     MilvusMetricTypes,
+    MilvusVectorModes,
 )
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
@@ -1004,6 +1008,22 @@ class TestCreateSchemaFieldsSkipBranches:
         field_names = [f.name for f in fields]
         assert "orphan_field" not in field_names
 
+    def test_binary_vector_feature_not_in_dimension_mapping_is_skipped(self, mock_client):
+        """A feature with type=vector_binary that is NOT in dimension_mapping is skipped, not declared without dim."""
+        features = {
+            "orphan_bits": {"available_for_vector_db": True, "type": "vector_binary"},
+        }
+        mappings = [{"feature_name": "orphan_bits", "mapped_column_name": "orphan_bits_field"}]
+        manager = MilvusIndexManager(
+            client=mock_client,
+            collection_name="c",
+            available_features=features,
+            feature_mappings=mappings,
+        )
+        fields = manager._create_schema_fields(dimension_mapping={})
+        field_names = [f.name for f in fields]
+        assert "orphan_bits_field" not in field_names
+
     def test_unavailable_for_vector_db_field_is_skipped(self, mock_client):
         """A feature with available_for_vector_db=False is excluded from schema."""
         features = {"secret": {"available_for_vector_db": False, "type": "string"}}
@@ -1723,3 +1743,146 @@ class TestGpuCagraDegreeCoercion:
     def test_bool_value_raises(self):
         with pytest.raises(DocpipeException, match="must be an integer"):
             self._validate({"graph_degree": True})
+
+
+@pytest.fixture
+def milvus_client() -> MagicMock:
+    """Autospec fake of MilvusClient that reports no existing collection."""
+    client = create_autospec(MilvusClient, instance=True)
+    client.has_collection.return_value = False
+    return client
+
+
+def _created_fields(client: MagicMock) -> dict[str, FieldSchema]:
+    """Return the fields of the schema passed to client.create_collection, keyed by field name."""
+    schema = client.create_collection.call_args.kwargs["schema"]
+    return {field.name: field for field in schema.fields}
+
+
+class TestVectorModeInference:
+    """Without an explicit vector_mode the mode is inferred from the index type."""
+
+    @pytest.mark.parametrize(
+        ("index_type", "metric_type", "expected_mode"),
+        [
+            pytest.param(MilvusIndexTypes.HNSW, MilvusMetricTypes.L2, MilvusVectorModes.DENSE, id="dense"),
+            pytest.param(MilvusIndexTypes.BIN_FLAT, MilvusMetricTypes.HAMMING, MilvusVectorModes.BINARY, id="binary"),
+            pytest.param(MilvusIndexTypes.GPU_CAGRA, MilvusMetricTypes.L2, MilvusVectorModes.GPU, id="gpu-cagra"),
+            pytest.param(MilvusIndexTypes.GPU_IVF_FLAT, MilvusMetricTypes.IP, MilvusVectorModes.GPU, id="gpu-ivf"),
+        ],
+    )
+    def test_mode_follows_index_type(
+        self, *, milvus_client: MagicMock, index_type: str, metric_type: str, expected_mode: str
+    ) -> None:
+        """BIN_* index types select binary mode, GPU_* types select gpu mode, everything else dense."""
+        manager = MilvusIndexManager(
+            client=milvus_client, collection_name="c", index_type=index_type, metric_type=metric_type
+        )
+
+        assert manager.vector_mode == expected_mode
+
+
+class TestBinaryModeIndexType:
+    """vector_mode='binary' only accepts BIN_* index types."""
+
+    def test_dense_index_type_is_rejected(self, milvus_client: MagicMock) -> None:
+        """A dense index type in binary mode raises a 400 DocpipeException listing the binary index types."""
+        with pytest.raises(DocpipeException, match=re.escape("is not supported in vector_mode='binary'")) as exc:
+            MilvusIndexManager(
+                client=milvus_client,
+                collection_name="c",
+                vector_mode=MilvusVectorModes.BINARY,
+                index_type=MilvusIndexTypes.HNSW,
+                metric_type=MilvusMetricTypes.HAMMING,
+            )
+
+        assert exc.value.status_code == 400
+        assert str(MilvusIndexTypes.ALL_BINARY_TYPES) in str(exc.value)
+
+
+class TestCreateCollectionScalarFields:
+    """create_collection declares mapped scalar features with a type-specific Milvus field definition."""
+
+    @pytest.fixture
+    def created_fields(self, milvus_client: MagicMock) -> dict[str, FieldSchema]:
+        """Fields of a collection created with one vector and three differently typed scalar features."""
+        features = {
+            "embeddings": {"available_for_vector_db": True, "type": "vector"},
+            "page_count": {"available_for_vector_db": True, "type": "long", "mandatory_for_vector_db": True},
+            "title": {"available_for_vector_db": True, "type": "string"},
+            "layout": {"available_for_vector_db": True, "type": "object"},
+        }
+        mappings = [
+            {"feature_name": "embeddings", "mapped_column_name": "vector_embeddings"},
+            {"feature_name": "page_count", "mapped_column_name": "pages"},
+            {"feature_name": "title", "mapped_column_name": "title"},
+            {"feature_name": "layout", "mapped_column_name": "layout"},
+        ]
+        manager = MilvusIndexManager(
+            client=milvus_client, collection_name="c", available_features=features, feature_mappings=mappings
+        )
+
+        manager.create_collection(dimension_mapping={"embeddings": 4})
+
+        return _created_fields(milvus_client)
+
+    def test_mandatory_integer_feature_is_non_nullable_without_max_length(
+        self, created_fields: dict[str, FieldSchema]
+    ) -> None:
+        """A mandatory 'long' feature becomes a non-nullable INT64 field without a max_length parameter."""
+        pages = created_fields["pages"]
+        assert pages.dtype == DataType.INT64
+        assert pages.nullable is False
+        assert "max_length" not in pages.params
+
+    def test_optional_string_feature_is_nullable_varchar(self, created_fields: dict[str, FieldSchema]) -> None:
+        """An optional 'string' feature becomes a nullable VARCHAR field capped at the Milvus maximum length."""
+        title = created_fields["title"]
+        assert title.dtype == DataType.VARCHAR
+        assert title.nullable is True
+        assert title.params["max_length"] == VARCHAR_MAX_LENGTH
+
+    def test_feature_type_without_milvus_equivalent_is_not_declared(
+        self, created_fields: dict[str, FieldSchema]
+    ) -> None:
+        """A feature whose type has no Milvus data type ('object') is left out of the schema."""
+        assert "layout" not in created_fields
+
+    def test_binary_vector_feature_without_dimension_is_not_declared(self, milvus_client: MagicMock) -> None:
+        """A vector_binary feature missing from dimension_mapping is skipped like a dense one, not declared."""
+        features = {
+            "embeddings": {"available_for_vector_db": True, "type": "vector"},
+            "binary_embeddings": {"available_for_vector_db": True, "type": "vector_binary"},
+        }
+        mappings = [
+            {"feature_name": "embeddings", "mapped_column_name": "vector_embeddings"},
+            {"feature_name": "binary_embeddings", "mapped_column_name": "bin_vec"},
+        ]
+        manager = MilvusIndexManager(
+            client=milvus_client, collection_name="c", available_features=features, feature_mappings=mappings
+        )
+
+        manager.create_collection(dimension_mapping={"embeddings": 4})
+
+        assert "bin_vec" not in _created_fields(milvus_client)
+
+
+class TestValidateExistingCollectionUnnamedFields:
+    """validate_existing_collection only compares named fields of the existing collection."""
+
+    def test_unnamed_field_is_ignored(self, milvus_client: MagicMock) -> None:
+        """A field entry without a name is skipped, so its dimension cannot cause a mismatch."""
+        milvus_client.describe_collection.return_value = {
+            "fields": [
+                {"params": {"dim": 999}},
+                {"name": "", "params": {"dim": 999}},
+                {"name": "vector_embeddings", "params": {"dim": 384}},
+            ]
+        }
+        manager = MilvusIndexManager(
+            client=milvus_client,
+            collection_name="c",
+            feature_mappings=[{"feature_name": "embeddings", "mapped_column_name": "vector_embeddings"}],
+        )
+
+        manager.validate_existing_collection(dimension_mapping={"embeddings": 384})

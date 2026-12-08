@@ -595,6 +595,28 @@ def test_document_classifier_file_extension_validation():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("columns", "expected_id"),
+    [
+        ({"id": ["doc-42"]}, "doc-42"),
+        ({}, "doc_0"),
+    ],
+)
+def test_empty_content_is_recorded_as_skipped_under_its_document_id(basic_litellm_config, columns, expected_id):
+    """A row with empty content is recorded as skipped under its document id, not its row index (#801)."""
+    table = pa.table({**columns, "name": ["a.pdf"], "content": [""]})
+    operator = DocumentClassifierOperator({**basic_litellm_config, "doc_column": "content"})
+    operator.adapter = MagicMock()
+
+    _, metadata = operator.transform(table)
+
+    assert metadata[Metrics.External.SKIPPED_DOCS_COUNT] == 1
+    skipped = metadata[Metrics.External.SKIPPED_DOCS][0]
+    assert (skipped["id"], skipped["name"], skipped["reason"]) == (expected_id, "a.pdf", "Empty content")
+    operator.adapter.classify_document.assert_not_called()
+
+
+@pytest.mark.unit
 def test_document_classifier_all_files_skipped():
     """Test that document classifier handles case where all files are skipped due to unsupported extensions."""
 
