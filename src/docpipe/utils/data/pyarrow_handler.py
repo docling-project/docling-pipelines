@@ -6,12 +6,13 @@
 from abc import ABC, abstractmethod
 from pathlib import Path
 
+import portalocker
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from filelock import FileLock
 
 from docpipe.core.constants.constants import DocpipeConstants
+from docpipe.exceptions import LockTimeoutError
 from docpipe.utils.core.memmap_file_utils import replace_memmap_paths_combined
 from docpipe.utils.data.transform import TransformUtils
 from docpipe.utils.infrastructure.logging import get_logger
@@ -117,14 +118,26 @@ class CpdParquetTableHandler(BaseParquetTableHandler):
     def read_table(self, *, path, filters=None, columns=None) -> pa.Table | None:
         """
         Read a Parquet table from File storage and optionally filter rows.
+
+        Raises:
+            LockTimeoutError: If the shared lock cannot be acquired within LOCK_TIMEOUT.
         """
         self.logger.info("Reading table from: %s", path)
-        lock = FileLock(_lock_path(path=path), timeout=LOCK_TIMEOUT)
-        with lock:
-            if not Path(path).exists():
-                self.logger.debug("Table not found from: %s", path)
-                return None
-            return pq.read_table(path, columns=columns, filters=filters)
+        if not Path(path).parent.exists():
+            self.logger.debug("Table not found from: %s", path)
+            return None
+        try:
+            with portalocker.Lock(
+                _lock_path(path=path),
+                flags=portalocker.LOCK_SH | portalocker.LOCK_NB,
+                timeout=LOCK_TIMEOUT,
+            ):
+                if not Path(path).exists():
+                    self.logger.debug("Table not found from: %s", path)
+                    return None
+                return pq.read_table(path, columns=columns, filters=filters)
+        except portalocker.exceptions.LockException as exc:
+            raise LockTimeoutError(f"Failed to acquire read lock for {path} within {LOCK_TIMEOUT}s: {exc}") from exc
 
     def save_table(self, *, path, table: pa.Table):
         """
@@ -137,23 +150,36 @@ class CpdParquetTableHandler(BaseParquetTableHandler):
             # Replace memmap paths with actual data before saving to parquet
             table = replace_memmap_paths_combined(table=table)
 
-            with FileLock(_lock_path(path=path), timeout=LOCK_TIMEOUT):
+            # portalocker (unlike filelock) does not create the lock file's parent directory
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            with portalocker.Lock(
+                _lock_path(path=path),
+                flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
+                timeout=LOCK_TIMEOUT,
+            ):
                 pq.write_table(table, path)
         except Exception as exc:
-            self.logger.exception(str(exc), stack_info=True)
+            self.logger.exception("%s", exc, stack_info=True)
 
     def delete_file(self, *, path):
         """Delete file."""
         try:
             self.logger.info("Deleting file: %s", path)
-            with FileLock(_lock_path(path=path), timeout=LOCK_TIMEOUT):
+            if not Path(path).parent.exists():
+                self.logger.warning("File does not exist.")
+                return
+            with portalocker.Lock(
+                _lock_path(path=path),
+                flags=portalocker.LOCK_EX | portalocker.LOCK_NB,
+                timeout=LOCK_TIMEOUT,
+            ):
                 if Path(path).exists():
                     Path(path).unlink()
                     self.logger.info("File deleted successfully %s", path)
                 else:
                     self.logger.warning("File does not exist.")
         except Exception as exc:
-            self.logger.exception(str(exc), stack_info=True)
+            self.logger.exception("%s", exc, stack_info=True)
 
 
 def get_parquet_table_handler() -> BaseParquetTableHandler:
