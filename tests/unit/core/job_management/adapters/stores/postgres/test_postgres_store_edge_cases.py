@@ -234,8 +234,8 @@ class TestJobStatsDAL:
             (
                 {"job_id": "job-a", "job_ids": ["job-a", "job-b"], "status": "RUNNING"},
                 (
-                    "WHERE job_run_stats.job_id = %(job_id_1)s AND job_run_stats.job_id IN "
-                    "(__[POSTCOMPILE_job_id_2]) AND job_run_stats.status = %(status_1)s "
+                    "WHERE job_run_stats.job_id = %(job_id_1)s::VARCHAR AND job_run_stats.job_id IN "
+                    "(__[POSTCOMPILE_job_id_2]) AND job_run_stats.status = %(status_1)s::VARCHAR "
                 ),
             ),
         ],
@@ -248,7 +248,7 @@ class TestJobStatsDAL:
         assert dal.list_job_runs(limit=5, **filters) == ["r1"]
 
         sql = _sql(session.execute.call_args.args[0])
-        assert sql.endswith(f"{where}ORDER BY job_run_stats.start_time DESC \n LIMIT %(param_1)s".lstrip())
+        assert sql.endswith(f"{where}ORDER BY job_run_stats.start_time DESC \n LIMIT %(param_1)s::INTEGER".lstrip())
 
     @pytest.mark.parametrize(
         ("filters", "where"),
@@ -257,8 +257,8 @@ class TestJobStatsDAL:
             (
                 {"job_id": "job-a", "job_ids": ["job-a", "job-b"], "status": "RUNNING"},
                 (
-                    "WHERE job_run_stats.job_id = %(job_id_1)s AND job_run_stats.job_id IN "
-                    "(__[POSTCOMPILE_job_id_2]) AND job_run_stats.status = %(status_1)s"
+                    "WHERE job_run_stats.job_id = %(job_id_1)s::VARCHAR AND job_run_stats.job_id IN "
+                    "(__[POSTCOMPILE_job_id_2]) AND job_run_stats.status = %(status_1)s::VARCHAR"
                 ),
             ),
         ],
