@@ -791,9 +791,12 @@ class MilvusIndexManager:
             if not feature_config.get(OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB, True):
                 continue
 
-            # Skip vector type features (should have been in dimension_mapping)
+            # Skip dense and binary vector features (should have been in dimension_mapping).
+            # Without a known dimension Milvus can't declare either kind of vector field.
             feature_type = feature_config.get(OperatorConstants.Misc.TYPE, OperatorConstants.Types.TYPE_TEXT)
-            if feature_type == OperatorConstants.Types.TYPE_VECTOR:
+            if feature_type == OperatorConstants.Types.TYPE_VECTOR or is_binary_vector_feature(
+                feature_config=feature_config
+            ):
                 continue
 
             # Map feature type to Milvus DataType

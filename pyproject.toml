@@ -30,7 +30,7 @@ dependencies = [
     "duckdb==2.0.1",
     "fastapi==0.150.0",
     "fasttext-numpy2==0.10.4",
-    "filelock==4.3.2",
+    "filelock==4.3.3",
     "ftfy==6.3.1",
     "google-api-python-client==2.202.0",
     "google-auth-httplib2==0.4.4",
@@ -237,11 +237,13 @@ override-dependencies = [
     # Dependabot: anyio < 4.14.2 — TLS spoofing (critical), process group leak (high), stderr deadlock (medium).
     "anyio>=4.14.2",
     # litellm 1.104.0+ (CVE-2026-114612 fix) caps filelock<4; filelock==4.2.1 is required by this project.
-    "filelock==4.3.2",
+    "filelock==4.3.3",
     # CVE-2026-59939: Security fix for httplib2 vulnerability (transitive via google-auth-httplib2).
     "httplib2>=0.32.0",
     # Dependabot: h2 <= 4.4.0 — duplicate Host header request smuggling (transitive via httpx).
     "h2==4.4.1",
+    # Pin httpx2 to 2.18.0 (transitive via confluent-kafka[schemaregistry]).
+    "httpx2==2.18.0",
     "numpy>=2.0.0,<3.0.0",
     # Pin rapidocr to 3.9.0 within docling-slim's >=3.8,<4.0 constraint.
     "rapidocr==3.10.0",

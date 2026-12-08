@@ -31,6 +31,19 @@ class NodeTableSummary:
 
 
 @dataclass
+class NodeInputRef:
+    """One upstream output consumed by a node.
+
+    ``output_index`` selects which output of the predecessor feeds the node. It is non-zero only when
+    the predecessor is a branching node, whose outputs are numbered in branch order.
+    """
+
+    predecessor_name: str
+    summary: NodeTableSummary
+    output_index: int = 0
+
+
+@dataclass
 class SinkDatasetInfo:
     """External sink dataset written during a flow, with a summary of what was written to it.
 
@@ -133,6 +146,8 @@ class NodeStartContext:
     operator_category: str | None = None
     input_summary: NodeTableSummary | None = None
     predecessor_node_ids: list[str] = field(default_factory=list)
+    # Per-predecessor inputs; when present they take precedence over input_summary and predecessor_node_ids.
+    inputs: list[NodeInputRef] = field(default_factory=list)
     parent_run_id: str | None = None
     start_time: datetime | str | None = None
     ingest_source_dataset_name: str | None = None
@@ -194,5 +209,8 @@ class NodeSkipContext:
     operator_type: str
     reason: str
     operator_category: str | None = None
+    # Set when the skipped node passed its (empty) input through, so downstream nodes still have a dataset to read.
+    # Empty when the node never ran because the pipeline was blocked or cancelled.
+    output_summaries: list[NodeTableSummary] = field(default_factory=list)
     start_time: datetime | str | None = None
     end_time: datetime | str | None = None
