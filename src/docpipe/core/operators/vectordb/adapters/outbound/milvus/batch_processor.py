@@ -37,6 +37,7 @@ DEFAULT_BATCH_SIZE: int = 100
 MAX_BATCH_SIZE_MB: int = 3  # Maximum batch size in MB
 BULK_INSERT_TIMEOUT: int = 180  # 3 minutes timeout
 BULK_DELETE_BATCH_SIZE: int = 500
+LOAD_COLLECTION_TIMEOUT: int = 60  # 1 minute load timeout
 
 
 class MilvusBatchProcessor:
@@ -347,7 +348,10 @@ class MilvusBatchProcessor:
             if state == LoadState.NotExist:
                 return False
             if state != LoadState.Loaded:
-                self.client.load_collection(collection_name=self.collection_name)
+                self.client.load_collection(
+                    collection_name=self.collection_name,
+                    timeout=LOAD_COLLECTION_TIMEOUT,
+                )
             self._collection_loaded = True
             return True
         except Exception as e:

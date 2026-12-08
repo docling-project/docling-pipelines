@@ -16,7 +16,10 @@ from unittest.mock import MagicMock
 import pytest
 from pymilvus.client.types import LoadState
 
-from docpipe.core.operators.vectordb.adapters.outbound.milvus.batch_processor import MilvusBatchProcessor
+from docpipe.core.operators.vectordb.adapters.outbound.milvus.batch_processor import (
+    LOAD_COLLECTION_TIMEOUT,
+    MilvusBatchProcessor,
+)
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 
@@ -50,7 +53,10 @@ class TestCollectionLoadBeforeQuery:
         mock_client.query.return_value = []
         _processor(mock_client).query_by_doc_names(doc_names=["doc1"])
 
-        mock_client.load_collection.assert_called_once_with(collection_name="test_collection")
+        mock_client.load_collection.assert_called_once_with(
+            collection_name="test_collection",
+            timeout=LOAD_COLLECTION_TIMEOUT,
+        )
         names = [name for name, _, _ in mock_client.mock_calls]
         assert names == ["get_load_state", "load_collection", "query"]
 
@@ -74,7 +80,10 @@ class TestCollectionLoadBeforeQuery:
         processor.query_by_doc_names(doc_names=["doc3"])
 
         mock_client.get_load_state.assert_called_once_with(collection_name="test_collection")
-        mock_client.load_collection.assert_called_once_with(collection_name="test_collection")
+        mock_client.load_collection.assert_called_once_with(
+            collection_name="test_collection",
+            timeout=LOAD_COLLECTION_TIMEOUT,
+        )
         assert mock_client.query.call_count == 3
 
     def test_not_exist_collection_returns_empty_without_loading(self, mock_client: MagicMock) -> None:
@@ -133,7 +142,10 @@ class TestCollectionLoadBeforeQuery:
         mock_client.query.return_value = []
         _processor(mock_client).get_chunk_ids_for_documents(doc_ids=["doc_a"])
 
-        mock_client.load_collection.assert_called_once_with(collection_name="test_collection")
+        mock_client.load_collection.assert_called_once_with(
+            collection_name="test_collection",
+            timeout=LOAD_COLLECTION_TIMEOUT,
+        )
         names = [name for name, _, _ in mock_client.mock_calls]
         assert names == ["get_load_state", "load_collection", "query"]
 
@@ -314,7 +326,10 @@ class TestStaleLoadedFlag:
         processor.query_by_doc_names(doc_names=["doc1"])
         assert processor.query_by_doc_names(doc_names=["doc1"]) == [row]
 
-        mock_client.load_collection.assert_called_once_with(collection_name="test_collection")
+        mock_client.load_collection.assert_called_once_with(
+            collection_name="test_collection",
+            timeout=LOAD_COLLECTION_TIMEOUT,
+        )
 
     def test_failure_with_collection_still_loaded_is_raised_without_retry(self, mock_client: MagicMock) -> None:
         """A query error on a still-loaded collection is a real failure and is not retried."""
