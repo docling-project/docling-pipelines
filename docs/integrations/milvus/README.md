@@ -292,7 +292,7 @@ No Docker, Podman, or Kubernetes required. Data is persisted to a local `.db` fi
 
 | Parameter   | Type    | Required         | Default   | Description |
 |-------------|---------|------------------|-----------|-------------|
-| `auth_type` | string  | No               | `standalone` | Authentication type: `lite`, `standalone`, `grpc`, `uri`, or `token` |
+| `auth_type` | string  | Yes              | -         | Authentication type: `lite`, `standalone`, `grpc`, `uri`, or `token` |
 | `uri`       | string  | Conditional*     | -         | Local `.db` file path (for `lite`) or full remote URI (for `uri` auth_type) |
 | `host`      | string  | Conditional**    | -         | Milvus server host |
 | `port`      | integer | Conditional**    | 19530     | Milvus server port |
@@ -928,7 +928,7 @@ To migrate from OpenSearch to Milvus:
      "provider": "milvus",  // Changed from "opensearch"
      "provider_config": {
        "collection_name": "my_collection",
-       "auth_type": "standalone",  // Optional (default: standalone): standalone, grpc, uri, token, or lite
+       "auth_type": "standalone",  // Required: standalone, grpc, uri, or token
        "host": "localhost",
        "port": 19530,  // Changed from 9200
        "username": "root",

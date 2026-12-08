@@ -2295,7 +2295,7 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 
 **Milvus:**
 
-- `auth_type`: Optional, defaults to `standalone` - Authentication type (`standalone`, `grpc`, `uri`, `token`, or `lite`)
+- `auth_type`: **Required** - Authentication type (`standalone`, `grpc`, `uri`, or `token`)
 - `host`: Milvus server hostname (required for `standalone`, `grpc`, `token`)
 - `port`: Milvus server port (default: 19530, required for `standalone`, `grpc`, `token`)
 - `uri`: Full connection URI (required for `uri` auth_type)

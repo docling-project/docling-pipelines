@@ -10,8 +10,6 @@ An explicitly saved `auth_type` is the value displayed, so it is written back un
 
 A `useEffect` that seeds the default on mount would mark the flow as modified whenever a Milvus node is opened. Persisting on the first real edit or save avoids that.
 
-## Decision: backend default applied where `auth_type` is read
+## Decision: backend keeps `auth_type` required
 
-`MilvusConfig.auth_type` defaults to `standalone` (aligning the generated metadata with the documentation). `MilvusAdapter` and `MilvusResourceMetadata` read `provider_config` directly rather than through `MilvusConfig`, so they apply the same default with `OperatorConstants.VectorDB.AUTH_TYPE_STANDALONE`. `MilvusClient` keeps requiring a non-empty, valid value, so an explicit empty or invalid `auth_type` is still rejected.
-
-Compatibility: flows and API consumers that already send `auth_type` see no change. Consumers reading provider metadata now see `default: "standalone"` for `auth_type`.
+`auth_type` is the only field that selects the Milvus connection mode (`uri`, `token`, `lite`, `standalone`, `grpc`). A missing value must fail fast instead of silently becoming `standalone` against `localhost:19530`. Making the field optional would also change the published JSON schema and docs for every API consumer. The backend is therefore not changed.

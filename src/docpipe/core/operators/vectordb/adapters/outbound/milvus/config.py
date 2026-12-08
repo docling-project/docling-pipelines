@@ -7,8 +7,6 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from docpipe.core.constants.operator_constants import OperatorConstants
-
 ADAPTER_NAME = "milvus"
 
 
@@ -67,10 +65,9 @@ class MilvusConfig(BaseModel):
         description="Milvus database name.",
     )
     auth_type: str | None = Field(
-        default=OperatorConstants.VectorDB.AUTH_TYPE_STANDALONE,
+        default=None,
         description=(
-            "Authentication type; defaults to 'standalone' when omitted. Options: "
-            "'standalone' (host/port + username/password), "
+            "Authentication type. Options: 'standalone' (host/port + username/password), "
             "'grpc' (IBM wx.data via gRPC), 'uri' (pre-built remote URI), "
             "'token' (IAM token), 'lite' (local Milvus Lite .db file — no external service required). "
             "Use 'lite' with a local 'uri' path for container-free operation."

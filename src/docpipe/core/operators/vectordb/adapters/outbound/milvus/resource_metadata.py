@@ -89,9 +89,7 @@ class MilvusResourceMetadata:
                 username=provider_config.get(OperatorConstants.VectorDB.USERNAME),
                 password=provider_config.get(OperatorConstants.VectorDB.PASSWORD),
                 database=provider_config.get(OperatorConstants.VectorDB.DATABASE, "default"),
-                auth_type=provider_config.get(
-                    OperatorConstants.VectorDB.AUTH_TYPE, OperatorConstants.VectorDB.AUTH_TYPE_STANDALONE
-                ),
+                auth_type=provider_config.get(OperatorConstants.VectorDB.AUTH_TYPE),
                 secure=provider_config.get(OperatorConstants.VectorDB.SECURE, False),
             )
             client = client_manager.get_client()
