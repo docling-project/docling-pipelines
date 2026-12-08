@@ -271,7 +271,7 @@ Job run exists on the submitter but worker updates do not appear in job status A
 2. For distributed execution, prefer PostgreSQL job stats storage.
 3. If using filesystem storage, configure a shared filesystem path visible to both submitter and workers.
 4. Ensure workers can read the same config file (`DOCPIPE_CONFIG_PATH`) and receive the same connection settings. Without it a worker falls back to the in-memory backend.
-5. Backend type and framework are set only in the config file. `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` no longer override it. `DOCPIPE_JOB_STATS_BASE_DIR` and the `DOCPIPE_POSTGRES_*` variables still apply.
+5. Backend type and framework are set only in the config file. `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE`, `DOCPIPE_JOB_STATS_BASE_DIR` and the `DOCPIPE_POSTGRES_*` variables are not read; set `base_dir` and the PostgreSQL `host`, `port`, `database`, `user`, `password` in the config file.
 6. Review [`docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md`](docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md) for distributed storage guidance.
 
 ---
@@ -1110,13 +1110,13 @@ For the full `provider_config` field list, see the [VectorDB operator README](do
 - Flow validation fails before any connection is attempted
 
 **Cause:**
-- An `on-prem` connection sets `auth_type` to `api_key`, `bearer_token`, or `client_password` while `secure` or `grpc_secure` is `false`. `grpc_secure` defaults to the value of `secure`.
+- A `custom` connection sets `auth_type` to `api_key`, `bearer_token`, or `client_password` while `secure` or `grpc_secure` is `false`. `grpc_secure` defaults to the value of `secure`.
 
 **Solution:**
 
 ```json
 "provider_config": {
-  "connection_type": "on-prem",
+  "connection_type": "custom",
   "host": "weaviate.example.com",
   "secure": true,
   "grpc_secure": true,

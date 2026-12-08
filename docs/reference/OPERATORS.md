@@ -1423,7 +1423,7 @@ unsupported. Context-free standalone instances retain an in-memory registry acro
 
 Configuration precedence is `ededup.storage` over `global_storage` over filesystem defaults; nested ededup config values
 override shared values. `incremental_metadata` settings and `DOCPIPE_INCREMENTAL_BASE_DIR` are not consulted. Invalid
-ededup backend settings fail explicitly. PostgreSQL uses common `DOCPIPE_POSTGRES_*` connection settings and creates
+ededup backend settings fail explicitly. PostgreSQL uses the flat connection settings of the resolved `config` block (see [Global Config](GLOBAL_CONFIG.md)) and creates
 only `hashes`, defaulting to the `ededup_registry` schema when no schema is configured. Filesystem uses
 `<base_dir>/ededup_registry/hashes_<scope_hash>.parquet` and matching `.lock` files, where `base_dir` is
 `ededup.storage.config.base_dir` or the common data root. The scope hash is SHA-256 of the JSON-encoded
@@ -2093,11 +2093,12 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 2. **Milvus** (`provider: "milvus"`)
    - **Index Types**:
      - Dense: HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX
-     - Sparse: SPARSE_INVERTED_INDEX, SPARSE_WAND
+     - GPU: GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE
      - Binary: BIN_FLAT, BIN_IVF_FLAT (1-bit quantized binary vectors)
+     - The sparse (BM25) field always uses a fixed `SPARSE_INVERTED_INDEX` and is not configurable; `SPARSE_INVERTED_INDEX` and `SPARSE_WAND` are rejected as an `index_type`
    - **Metric Types**:
      - Dense: L2 (Euclidean), IP (Inner Product), COSINE
-     - Sparse: BM25 (required for sparse mode)
+     - Sparse: BM25, applied to the sparse field automatically (not set in `metric_type` for a dense field)
      - Binary: HAMMING, JACCARD
    - **Vector Modes**:
      - Dense vectors only (default)
@@ -2114,7 +2115,7 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
      - SSL/TLS support for secure connections
 
 3. **Weaviate** (`provider: "weaviate"`)
-   - Self-hosted (`connection_type: "on-prem"`) or Weaviate Cloud (`connection_type: "cloud"`)
+   - Custom endpoint (`connection_type: "custom"`) or Weaviate Cloud (`connection_type: "cloud"`)
    - Index types: `hnsw` (default), `flat`, `dynamic` (needs a server with `ASYNC_INDEXING=true`)
    - Distance metrics: cosine (default), dot, l2-squared, manhattan, hamming
    - Authentication: none, API key, bearer token, or client password (credentials require TLS)
@@ -2305,25 +2306,14 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 - `database`: Database name (default: "default")
 - `secure` : Required for IBM watsonx.data MilvusDB for https connection and is set to true in this case.
 - `vector_mode`: `dense` (default), `sparse`, `binary` or `gpu`. If omitted, it is `sparse` when `add_sparse_vector: true`, otherwise inferred from `index_type` (`BIN_*` gives `binary`, `GPU_*` gives `gpu`, anything else `dense`). An `index_type` that does not belong to the mode is rejected
-- `index_type`: Index algorithm (HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX for dense; GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE for `gpu` mode; SPARSE_INVERTED_INDEX, SPARSE_WAND for sparse; BIN_FLAT, BIN_IVF_FLAT for binary vectors). GPU types are sent to the Milvus server as configured. Milvus Lite supports only FLAT
-- `metric_type`: Distance metric (L2, IP, COSINE for dense; L2 and IP only for `gpu` mode; HAMMING, JACCARD for binary, required for `BIN_*` index types; BM25 required for sparse mode)
+- `index_type`: Index algorithm (HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX for dense; GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE for `gpu` mode; BIN_FLAT, BIN_IVF_FLAT for binary vectors). Sparse index types are not accepted because the sparse field uses a fixed index. GPU types are sent to the Milvus server as configured. Milvus Lite supports only FLAT and uses it when `index_type` is not set; other deployments default to HNSW. The operator metadata (`GET /api/v1/operators/metadata`) lists which index types, metrics and feature types apply together under `providers.milvus.applicability`, and the OpenSearch `engine` to `algorithm` map under `providers.opensearch.applicability`
+- `metric_type`: Distance metric (L2, IP, COSINE for dense; L2 and IP only for `gpu` mode; HAMMING, JACCARD for binary, required for `BIN_*` index types; `BM25` is accepted only when sparse is on and no dense field is indexed (for example binary-only plus sparse); with a dense feature it is rejected and the sparse field uses BM25 automatically)
 - `index_parameters`: Index-specific parameters (e.g., M and efConstruction for HNSW). For `GPU_CAGRA`, `graph_degree` must be less than or equal to `intermediate_graph_degree`
 - `add_sparse_vector`: Kept for backward compatibility. `true` is equivalent to `vector_mode: "sparse"`; combining it with another `vector_mode` is rejected
 - `batch_size`: Batch size for bulk operations (default: 100)
 - `primary_key_field`: Name of the primary key field in Milvus collection (default: "pk")
 
 See [Milvus GPU indexes](../operators/vectordb/milvus.md#gpu-indexes) for setup and tuning guidance.
-
-**Weaviate:**
-
-- `collection_name`: **Required** - Collection name; starts with an upper-case ASCII letter
-- `connection_type`: `on-prem` (default) or `cloud`; `cloud` requires `cluster_url`
-- `host`, `port`, `secure`: HTTP connection (defaults: `localhost`, 8080, `false`)
-- `grpc_host`, `grpc_port`, `grpc_secure`: gRPC connection (defaults: `host`, 50051, `secure`)
-- `auth_type`: `none` (default), `api_key`, `bearer_token`, or `client_password`
-- `index_type`, `distance_metric`, `index_parameters`, `batch_size`: index and write settings
-
-See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
 
 **Milvus Authentication Types:**
 
@@ -2332,18 +2322,31 @@ See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weavia
 - `uri`: Pre-constructed URI with embedded API key (format: `https://ibmlhapikey_<username>:<api-key>@<host>:<port>`)
 - `token`: IAM token-based (constructs URI internally: `https://ibmlhtoken_<username>:<token>@<host>:<port>`)
 
-**Sparse Vector Mode:**
+**Milvus Sparse Vector Mode:**
 
 When `add_sparse_vector: true` is set:
 
-- Requires `metric_type: "BM25"` (validated)
+- `metric_type` is the dense metric (L2, IP or COSINE); `BM25` is rejected for a dense field and is applied to the sparse field automatically
 - Creates BM25 function for automatic sparse vector generation from text content
 - Feature mappings must include:
   - `embeddings` → `vector` (dense embeddings)
   - `sparse_embeddings` → `sparse_vector` (BM25-generated)
   - `content` → `text` (source text for BM25)
-- Index type auto-set to `SPARSE_INVERTED_INDEX` if not specified
+- The sparse field always uses a fixed `SPARSE_INVERTED_INDEX`; `index_type` is not set for it and applies only to dense fields
 - See [`sample_flows/vectordb/milvus_integration.json`](../../sample_flows/vectordb/milvus_integration.json) for complete example
+
+**Weaviate:**
+
+- `collection_name`: **Required** - Collection name; starts with an upper-case ASCII letter
+- `connection_type`: `custom` (default; host and ports for a local or remote server) or `cloud` (managed Weaviate Cloud; requires `cluster_url`)
+- `host`, `port`, `secure`: HTTP connection (defaults: `localhost`, 8080, `false`)
+- `grpc_host`, `grpc_port`, `grpc_secure`: gRPC connection (defaults: `host`, 50051, `secure`)
+- `trust_env`: opt the standard SDK transport into environment CA and proxy settings (default: `false`; `null` is invalid). OIDC HTTP sessions may use environment settings independently. See [Custom CA certificates](../operators/vectordb/vectordb_readme.md#custom-ca-certificates-weaviate) for HTTPS and gRPC trust settings.
+- `auth_type`: `none` (default), `api_key`, `bearer_token`, or `client_password`
+- `index_type`, `distance_metric`, `index_parameters`, `batch_size`: index and write settings
+- `add_sparse_vector`: set at the top level of the node config; enables BM25 keyword retrieval over the mapped `content` property. Weaviate stores no separate sparse vector, so no `sparse_embeddings` mapping or BM25 metric is needed
+
+See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
 
 **Notes:**
 
@@ -2668,7 +2671,7 @@ For new backends, implement the `DocumentSetStorage` port and register it with `
 | `table_prefix`    | string |       No | `entity_`              | Prefix of every entity table name                                        |
 | `entities_column` | string |       No | `transformed_entities` | Column that holds the curated entities                                   |
 
-The `postgres` backend connects with the `DOCPIPE_POSTGRES_*` environment variables; connection settings in the operator configuration are rejected. See [Entity Store README](../operators/storage/entity_store_operator_readme.md).
+The `postgres` backend connects with the settings under `global_storage.config` in `docling-pipelines-config.yaml`; connection settings in the operator configuration are rejected. See [Entity Store README](../operators/storage/entity_store_operator_readme.md).
 
 ---
 

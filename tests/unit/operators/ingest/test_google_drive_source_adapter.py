@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 import asyncio
 from collections import deque
 from datetime import datetime
@@ -584,6 +587,62 @@ class TestGoogleDriveSourceAdapter:
             )
 
         assert result is None
+
+    @pytest.mark.parametrize("failure_stage", ["setup", "metadata", "sdk_validation"])
+    def test_fetch_binary_content_does_not_log_sdk_diagnostics(self, failure_stage, caplog):
+        sentinel = "SYNTHETIC_UNREGISTERED_DRIVE_VALUE"
+        adapter = GoogleDriveSourceAdapter()
+        service = Mock()
+        build = Mock(return_value=service)
+        if failure_stage == "setup":
+            build.side_effect = RuntimeError(f"credential loader failed with {sentinel}")
+        elif failure_stage == "metadata":
+            failure = RuntimeError("metadata lookup failed")
+            failure.__cause__ = ValueError(f"unexpected SDK response: {sentinel}")
+            service.files.return_value.get.return_value.execute.side_effect = failure
+        else:
+            # An SDK-side ValidationError is not a rejection of the adapter's own configuration.
+            with pytest.raises(ValidationError) as exc_info:
+                GoogleDriveSourceConfig.model_validate({"scopes": sentinel})
+            build.side_effect = exc_info.value
+
+        with (
+            caplog.at_level("INFO"),
+            patch.object(adapter, "_get_credentials", return_value=Mock()),
+            patch("googleapiclient.discovery.build", new=build),
+        ):
+            result = adapter.fetch_binary_content(
+                source_id="doc123",
+                provider_config={"folder_id": "folder123", "credentials_path": "/tmp/credentials.json"},
+            )
+
+        assert result is None
+        assert sentinel not in caplog.text
+        assert "Traceback" not in caplog.text
+        assert "Google Drive binary fetch failed" in caplog.messages
+
+    def test_fetch_binary_content_with_rejected_config_logs_no_sentinel_or_traceback(self, caplog):
+        sentinel = "SENTINEL_GDRIVE_SCOPES_7d20"
+        adapter = GoogleDriveSourceAdapter()
+
+        with caplog.at_level("ERROR"), patch("googleapiclient.discovery.build") as build:
+            result = adapter.fetch_binary_content(
+                source_id="doc123",
+                provider_config={
+                    "folder_id": "folder123",
+                    "credentials_path": "/tmp/credentials.json",
+                    "scopes": sentinel,
+                },
+            )
+
+        assert result is None
+        build.assert_not_called()
+        assert "scopes" in caplog.text
+        assert caplog.records
+        for record in caplog.records:
+            assert sentinel not in record.getMessage()
+            assert sentinel not in (record.exc_text or "")
+            assert record.exc_info is None
 
 
 class TestBindFileReference:

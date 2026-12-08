@@ -27,7 +27,9 @@ def test_sample_flow_uses_weaviate_provider(vectordb_node: dict[str, Any]) -> No
 
 
 def test_sample_flow_provider_config_is_valid(vectordb_node: dict[str, Any]) -> None:
-    WeaviateConfig(**vectordb_node["config"]["provider_config"])
+    config = WeaviateConfig(**vectordb_node["config"]["provider_config"])
+    assert vectordb_node["config"]["provider_config"]["connection_type"] == "custom"
+    assert config.connection_type == "custom"
 
 
 def test_sample_flow_provider_config_has_no_unknown_keys(vectordb_node: dict[str, Any]) -> None:

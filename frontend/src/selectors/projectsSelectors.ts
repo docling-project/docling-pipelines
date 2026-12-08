@@ -11,19 +11,19 @@ import { slugify } from '@/lib/helpers';
 // ── Basic selectors ───────────────────────────────────────────────────────
 
 /** Selects the entire projects state slice. */
-export const selectProjectsState = (state: RootState) => state.projects;
+export const selectProjectsState = (state: RootState): RootState['projects'] => state.projects;
 
 /** Selects the `items` map (`project.id` → {@link Project} domain model). */
-export const selectProjects = (state: RootState) => state.projects.items;
+export const selectProjects = (state: RootState): RootState['projects']['items'] => state.projects.items;
 
 /** Selects the currently selected project ID, or null if none selected. */
-export const selectSelectedProjectId = (state: RootState) => state.projects.selectedProjectId;
+export const selectSelectedProjectId = (state: RootState): RootState['projects']['selectedProjectId'] => state.projects.selectedProjectId;
 
 /** Selects the loading flag — true while any projects request is in-flight. */
-export const selectProjectsLoading = (state: RootState) => state.projects.loading;
+export const selectProjectsLoading = (state: RootState): RootState['projects']['loading'] => state.projects.loading;
 
 /** Selects the error message from the last failed projects request, or null. */
-export const selectProjectsError = (state: RootState) => state.projects.error;
+export const selectProjectsError = (state: RootState): RootState['projects']['error'] => state.projects.error;
 
 // ── Memoized selectors ────────────────────────────────────────────────────
 

@@ -82,7 +82,7 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 | `use_ssl` | boolean | No | `false` | Enable SSL/TLS |
 | `verify_certs` | boolean | No | `false` | Verify SSL certificates |
 | `engine` | string | No | `"nmslib"` | KNN engine: `nmslib`, `faiss`, `lucene` |
-| `algorithm` | string | No | `"hnsw"` | Index algorithm |
+| `algorithm` | string | No | `"hnsw"` | Index algorithm. Which algorithms each `engine` supports is listed under `providers.opensearch.applicability` in the operator metadata (`faiss`: `hnsw`, `ivf`; `lucene`, `nmslib`, `jvector`: `hnsw`) |
 | `space_type` | string | No | `"l2"` | Distance metric: `l2`, `cosinesimil`, `innerproduct` |
 | `batch_size` | integer | No | `100` | Documents indexed per batch |
 | `engine_parameters.ef_construction` | integer | No | `512` | Accuracy/speed tradeoff during indexing |
@@ -105,7 +105,7 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 | `password` | string | No | — | Authentication password |
 | `database` | string | No | `"default"` | Database name (not used for `lite`) |
 | `secure` | boolean | No | `false` | Enable SSL/TLS (not used for `lite`) |
-| `index_type` | string | No | `"HNSW"` | Index type (only `FLAT` is supported for `lite`) |
+| `index_type` | string | No | `"HNSW"` (`"FLAT"` for `lite`) | Index type (only `FLAT` is supported for `lite`, and it is used when this is not set). Sparse index types are not accepted |
 | `metric_type` | string | No | `"L2"` | Distance metric: `L2`, `IP`, `COSINE` |
 | `batch_size` | integer | No | `100` | Documents indexed per batch |
 | `add_sparse_vector` | boolean | No | `false` | Enable BM25 sparse vector hybrid search (not supported for `lite`) |
@@ -117,10 +117,10 @@ Minimum supported server: Weaviate 1.23.6, the floor stated by the pinned `weavi
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `collection_name` | string | **Yes** | — | Collection to write to. Must start with an upper-case ASCII letter and contain only ASCII letters, digits, and underscores |
-| `connection_type` | string | No | `"on-prem"` | `on-prem` (self-hosted server) or `cloud` (Weaviate Cloud) |
-| `host` | string | No | `"localhost"` | Server host (`on-prem`) |
-| `port` | integer | No | `8080` | HTTP port (`on-prem`) |
-| `secure` | boolean | No | `false` | Use TLS for HTTP (`on-prem`) |
+| `connection_type` | string | No | `"custom"` | `custom` (explicit endpoints on a local or remote server) or `cloud` (managed Weaviate Cloud) |
+| `host` | string | No | `"localhost"` | Server host (`custom`) |
+| `port` | integer | No | `8080` | HTTP port (`custom`) |
+| `secure` | boolean | No | `false` | Use TLS for HTTP (`custom`) |
 | `grpc_host` | string | No | `host` | gRPC host |
 | `grpc_port` | integer | No | `50051` | gRPC port |
 | `grpc_secure` | boolean | No | `secure` | Use TLS for gRPC |
@@ -133,6 +133,7 @@ Minimum supported server: Weaviate 1.23.6, the floor stated by the pinned `weavi
 | `timeout_query` | integer | No | `60` | Seconds allowed for a query |
 | `timeout_insert` | integer | No | `120` | Seconds allowed for a batch insert |
 | `skip_init_checks` | boolean | No | `false` | Skip the connectivity and version checks on connect |
+| `trust_env` | boolean | No | `false` | Allow the SDK to read environment CA bundles and supported proxy settings for this connection |
 | `batch_size` | integer | No | `100` | Chunks written per request (a batch is also split by payload size) |
 | `index_type` | string | No | `"hnsw"` | `hnsw`, `flat`, or `dynamic`. `dynamic` requires a server started with `ASYNC_INDEXING=true` |
 | `distance_metric` | string | No | `"cosine"` | `cosine`, `dot`, `l2-squared`, `manhattan`, or `hamming` |
@@ -141,10 +142,47 @@ Minimum supported server: Weaviate 1.23.6, the floor stated by the pinned `weavi
 
 Notes:
 
-- **TLS with credentials.** For `on-prem` connections, any `auth_type` other than `none` requires both `secure` and `grpc_secure` (which defaults to `secure`) to be `true`, so credentials are never sent unencrypted.
+- **Connection type.** Choose **Custom endpoint** (`custom` in flow JSON) for a local or remote Weaviate server with a host and HTTP/gRPC ports. Choose **Weaviate Cloud** (`cloud`) for a cluster URL from the Weaviate Cloud console.
+- **TLS with credentials.** For `custom` connections, any `auth_type` other than `none` requires both `secure` and `grpc_secure` (which defaults to `secure`) to be `true`, so credentials are never sent unencrypted.
+- **Authentication in the UI.** The editor offers None, API key, and Bearer token. A valid `client_password` configuration supplied through the flow JSON or API remains usable and is not rewritten. If those credentials are missing or invalid, the selector explains how to fix the flow or switch authentication methods.
 - **Credential references.** Credential fields accept a literal value, a `$VAR` or `${VAR}` environment reference, or a `vault://` reference; see [Credentials from Vault](#credentials-from-vault). A string that is all upper case and contains an underscore (for example `MY_TOKEN`) is replaced by the environment variable of the same name when one exists, so use an explicit `$VAR` reference for environment-sourced secrets.
 - **Identity property.** The primary feature must be mapped to `pk`. It is stored as a field-tokenized text property and is distinct from the Weaviate object UUID, which the adapter derives deterministically from the chunk key.
 - **Unsupported options.** `schema_template_path` is OpenSearch-only and is ignored with a warning. Access control is not supported: a mapped `allowed_users` is dropped with a warning, and ACL-enforced reads are OpenSearch-only.
+
+#### Custom CA certificates (Weaviate)
+
+Set `provider_config.trust_env` to `true` to let the SDK's standard HTTPS transport
+use `SSL_CERT_FILE` (or `SSL_CERT_DIR`) for certificate trust and supported proxy
+settings. The option applies to both connection types, collection enrichment, and
+runtime writes. In the UI it can be supplied through Advanced JSON. The default is
+`false`; `null` is invalid in both enrichment and runtime.
+
+When the server advertises OpenID Connect, the pinned SDK (4.24.1) creates a
+separate HTTP session for bearer-token or username/password authentication. That
+session can use environment CA and proxy settings even when `trust_env` is
+`false`. If you need to prevent that, control the environment of the Python API
+and workers; the flow setting does not isolate OIDC traffic.
+
+For a private CA, set these variables in the Python API or worker environment
+before starting the process:
+
+```bash
+export SSL_CERT_FILE=/absolute/path/to/ca-bundle.pem
+export GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/absolute/path/to/ca-bundle.pem
+```
+
+`SSL_CERT_FILE` supplies the HTTPS CA bundle when `trust_env` is enabled. gRPC
+uses its separate `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` setting regardless of
+`trust_env`; setting only one variable does not configure both transports. These
+paths must be readable from the Python process, not just from the Weaviate server
+or browser. Use a CA certificate bundle, never a private key. Include any public
+roots the connection also needs when providing a replacement bundle.
+
+Enabling `trust_env` also enables the SDK's supported environment proxy settings.
+Review those settings before opting in. TLS certificate and hostname verification
+remain enabled; untrusted or hostname-mismatched certificates still fail. No
+change to the installed `certifi` bundle is needed, and neither this option nor
+`skip_init_checks` disables certificate verification.
 
 #### Sparse (BM25) mode (Weaviate)
 
@@ -157,6 +195,7 @@ Weaviate has no stored sparse vector. "Sparse" retrieval is BM25 keyword search 
 > **WARNING:** Sparse-only runs currently require in-memory chunks from upstream operators. The standard extract, chunker, vectordb pipeline produces memory-mapped chunks and does not qualify: with no embeddings column, every affected document is recorded as failed. Add an embeddings operator (hybrid mode) or keep chunks in memory upstream.
 
 - An existing collection must have a searchable, `word`-tokenized property in whichever column the content feature is mapped to (for example `text` or `body`); this cannot be changed after the collection is created.
+- If the selected mapping is incompatible but the collection has a usable target, the mapping editor stays open. Correct the target column and save; the editor rechecks the mapping before saving it.
 - Querying is outside this operator. Use the Weaviate client:
 
 ```python
