@@ -175,48 +175,53 @@ def _start_bff() -> tuple[subprocess.Popen | None, str]:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan."""
-    _initialize_auth_at_startup()
+    event_listener = None
+    listener_started = False
+    bff_process = None
+    app.state.bff_client = None
     try:
-        get_default_factory().initialize_storage()
-    except Exception as exc:
-        msg = f"STARTUP ERROR — storage initialization failed: {exc}"
-        print(msg, file=sys.stderr, flush=True)
-        logger.error("Storage initialization failed during startup: %s", exc)
-        raise
-    # Register secret providers (no-op when secrets.vault.enabled=false in config)
-    from docpipe.integrations.secrets.vault_initializer import initialize_secret_providers
+        _initialize_auth_at_startup()
+        try:
+            get_default_factory().initialize_storage()
+        except Exception as exc:
+            msg = f"STARTUP ERROR — storage initialization failed: {exc}"
+            print(msg, file=sys.stderr, flush=True)
+            logger.error("Storage initialization failed during startup: %s", exc)
+            raise
+        # Register secret providers (no-op when secrets.vault.enabled=false in config)
+        from docpipe.integrations.secrets.vault_initializer import initialize_secret_providers
 
-    initialize_secret_providers()
-    # Build the audit handlers now so a bad audit.file shows up at start-up (fail-open: stdout stays active)
-    from docpipe.utils.infrastructure.audit import initialize_audit_logger
+        initialize_secret_providers()
+        # Build the audit handlers now so a bad audit.file shows up at start-up (fail-open: stdout stays active)
+        from docpipe.utils.infrastructure.audit import initialize_audit_logger
 
-    initialize_audit_logger()
-    event_listener = EventStreamingFactory.create_kafka_listener()
-    bff_process, started_bff_url = _start_bff()
-    # Shared AsyncClient — reused across all proxy_to_bff requests so the
-    # connection pool is maintained and TCP overhead is paid once, not per request.
-    # Use the URL returned by the sidecar, or fall back to a pre-configured external
-    # BFF_URL (set by docker-compose / k8s env injection before the process starts).
-    bff_url = (started_bff_url or os.getenv("BFF_URL", "")).rstrip("/")
-    app.state.bff_client = httpx.AsyncClient(timeout=30.0, base_url=bff_url) if bff_url else None
+        initialize_audit_logger()
+        event_listener = EventStreamingFactory.create_kafka_listener()
+        bff_process, started_bff_url = _start_bff()
+        # Shared AsyncClient — reused across all proxy_to_bff requests so the
+        # connection pool is maintained and TCP overhead is paid once, not per request.
+        # Use the URL returned by the sidecar, or fall back to a pre-configured external
+        # BFF_URL (set by docker-compose / k8s env injection before the process starts).
+        bff_url = (started_bff_url or os.getenv("BFF_URL", "")).rstrip("/")
+        app.state.bff_client = httpx.AsyncClient(timeout=30.0, base_url=bff_url) if bff_url else None
 
-    # Wire custom operators catalog path into DOCPIPE_CUSTOM_OPERATORS for pipeline runtime discovery
-    from docpipe.utils.infrastructure.filesystem import get_data_path
+        # Wire custom operators catalog path into DOCPIPE_CUSTOM_OPERATORS for pipeline runtime discovery
+        from docpipe.utils.infrastructure.filesystem import get_data_path
 
-    custom_operators_dir = get_data_path(sub_dir="/custom_operators")
-    existing_custom_ops = os.getenv(EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS, "")
-    custom_op_paths = [p for p in existing_custom_ops.split(",") if p.strip()]
-    if custom_operators_dir not in custom_op_paths:
-        custom_op_paths.append(custom_operators_dir)
-        os.environ[EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS] = ",".join(custom_op_paths)
+        custom_operators_dir = get_data_path(sub_dir="/custom_operators")
+        existing_custom_ops = os.getenv(EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS, "")
+        custom_op_paths = [p for p in existing_custom_ops.split(",") if p.strip()]
+        if custom_operators_dir not in custom_op_paths:
+            custom_op_paths.append(custom_operators_dir)
+            os.environ[EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS] = ",".join(custom_op_paths)
 
-    try:
         if event_listener is not None:
             event_listener.start()
+            listener_started = True
         yield
     finally:
         _reset_auth_on_shutdown()
-        if event_listener is not None:
+        if event_listener is not None and listener_started:
             await event_listener.stop()
         if app.state.bff_client is not None:
             await app.state.bff_client.aclose()
@@ -291,9 +296,9 @@ app.add_middleware(
 _UNINITIALIZED = object()
 
 ldap_config: LDAPConfig | None = None
-ldap_authenticator: LDAPAuthenticator | None | object = _UNINITIALIZED
-jwt_config: JWTConfig | None | object = _UNINITIALIZED
-bootstrap_authenticator: BootstrapAdminAuthenticator | None | object = _UNINITIALIZED
+ldap_authenticator: LDAPAuthenticator | object | None = _UNINITIALIZED
+jwt_config: JWTConfig | object | None = _UNINITIALIZED
+bootstrap_authenticator: BootstrapAdminAuthenticator | object | None = _UNINITIALIZED
 
 
 def _init_ldap_authenticator() -> LDAPAuthenticator | None:
@@ -448,7 +453,7 @@ async def login(credentials: LoginRequest, request: Request, response: Response)
             if user is not None:
                 break
 
-        if not user:
+        if not user or not isinstance(user.username, str) or not user.username.strip():
             record_failed_login(client_ip=client_ip, username=credentials.username)
             logger.warning("Failed login attempt for user: %s", sanitize_for_log(credentials.username))
             raise HTTPException(

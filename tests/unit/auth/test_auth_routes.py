@@ -174,6 +174,19 @@ class TestLogin:
 
         assert by_bearer.json()["roles"] == by_cookie.json()["roles"] == ["editor"]
 
+    def test_authenticator_returning_empty_username_is_rejected_without_cookie(self, jwt_config):
+        broken_auth = MagicMock()
+        broken_auth.authenticate.return_value = User(username="", roles=[Role.VIEWER])
+        with (
+            patch("docpipe.api.main.ldap_authenticator", broken_auth),
+            patch("docpipe.api.main.bootstrap_authenticator", None),
+            patch("docpipe.api.main.jwt_config", jwt_config),
+        ):
+            response = TestClient(app).post("/auth/login", json={"username": "alice", "password": "pw"})
+
+        assert response.status_code == 401
+        assert "set-cookie" not in response.headers
+
 
 class TestLogout:
     def test_clears_cookie_for_authenticated_browser(self, client, monkeypatch):

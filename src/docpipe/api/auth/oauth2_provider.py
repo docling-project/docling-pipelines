@@ -382,7 +382,8 @@ class OAuth2Provider(ABC):
                 subject = ""
 
         if not subject:
-            return ""
+            logger.warning("Rejected an OIDC identity with no resolvable subject claim")
+            raise ExternalServiceError("OIDC identity has no subject claim")
         return f"oidc:{self.get_provider_name()}:{subject}"
 
     @staticmethod
@@ -396,8 +397,11 @@ class OAuth2Provider(ABC):
             ``user`` unchanged.
 
         Raises:
-            ExternalServiceError: If the username is reserved.
+            ExternalServiceError: If the username is empty or reserved.
         """
+        if not isinstance(user.username, str) or not user.username.strip():
+            logger.warning("Rejected an OIDC identity with an empty username")
+            raise ExternalServiceError("Identity provider returned an empty username")
         if is_reserved_username(user.username):
             logger.warning("Rejected an OIDC identity with a reserved username")
             raise ExternalServiceError("Identity provider returned a reserved username")

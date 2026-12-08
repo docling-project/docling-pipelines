@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for FastAPI application startup and core endpoints.
 
 This module tests the FastAPI application initialization and basic endpoint functionality
@@ -329,6 +332,24 @@ class TestLifespanBffWiring:
         """When _start_bff() returns (None, ""), shutdown must not attempt to terminate anything."""
         with patch("docpipe.api.main._start_bff", return_value=(None, "")), TestClient(app):
             pass  # no exception expected
+
+    def test_lifespan_resets_auth_globals_when_storage_initialization_fails(self, monkeypatch):
+        """Startup failure after _initialize_auth_at_startup() still resets module auth globals."""
+        import docpipe.api.main as api_main
+
+        monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
+        failing_factory = MagicMock()
+        failing_factory.initialize_storage.side_effect = RuntimeError("storage boom")
+
+        api_main._reset_auth_on_shutdown()
+        with patch.object(api_main, "get_default_factory", return_value=failing_factory):
+            with pytest.raises(RuntimeError, match="storage boom"):
+                with TestClient(app):
+                    pass
+
+        assert api_main.ldap_authenticator is api_main._UNINITIALIZED
+        assert api_main.jwt_config is api_main._UNINITIALIZED
+        assert api_main.bootstrap_authenticator is api_main._UNINITIALIZED
 
 
 class TestProxyToBff:

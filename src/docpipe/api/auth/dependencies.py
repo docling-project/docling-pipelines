@@ -161,8 +161,8 @@ def get_current_user(
         raise _unauthorized(detail="Invalid authentication credentials")
 
     username = payload.get(JWTClaims.USERNAME)
-    if username is None:
-        logger.warning("Token missing username claim")
+    if not isinstance(username, str) or not username.strip():
+        logger.warning("Token missing or empty username claim")
         raise _unauthorized(detail="Invalid token payload")
 
     if username == LOCAL_PRINCIPAL_USERNAME:
@@ -221,7 +221,7 @@ def get_current_user_oauth2(
         return None
 
     username = payload.get(JWTClaims.USERNAME)
-    if username is None:
+    if not isinstance(username, str) or not username.strip():
         return None
 
     return User(
@@ -255,7 +255,7 @@ def get_current_user_flexible(
 
         if payload is not None:
             username = payload.get(JWTClaims.USERNAME)
-            if username is not None:
+            if isinstance(username, str) and username.strip():
                 return User(
                     username=username,
                     email=payload.get(JWTClaims.EMAIL, ""),
@@ -267,7 +267,7 @@ def get_current_user_flexible(
 
         if payload is not None:
             username = payload.get(JWTClaims.USERNAME)
-            if username is not None:
+            if isinstance(username, str) and username.strip():
                 return User(
                     username=username,
                     email=payload.get(JWTClaims.EMAIL, ""),

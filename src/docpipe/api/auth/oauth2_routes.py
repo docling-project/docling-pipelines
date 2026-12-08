@@ -334,6 +334,10 @@ async def oauth2_callback(
                 ) from exc
             raise
 
+        if not isinstance(user.username, str) or not user.username.strip():
+            logger.warning("Rejected OAuth2 callback user with empty username")
+            raise ExternalServiceError("Identity provider returned an empty username")
+
         try:
             jwt_config = JWTConfig()
         except Exception as e:
