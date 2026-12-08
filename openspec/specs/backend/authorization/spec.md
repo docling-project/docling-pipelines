@@ -87,7 +87,7 @@ When `DOCPIPE_AUTH_ENABLED=true`, `sql_filter` SHALL disable DuckDB external fil
 - **THEN** validation or execution fails and the path is not read
 
 ### Requirement: Ownership is recorded from the session
-When an authenticated caller creates a flow or project, `created_by` SHALL be set to their username. When they create a job run, `user_id` SHALL be set to their username and preserved across execution transitions (`Queued`, `Running`, terminal). When they update a flow or project, `modified_by` SHALL be set to their username, ignoring any request-body `modified_by`.
+When an authenticated caller creates a flow or project, `created_by` SHALL be set to their username. When they create a job run, `user_id` SHALL be set to their username and preserved across all execution status transitions. When they update a flow or project, `modified_by` SHALL be set to their username, ignoring any request-body `modified_by`.
 
 #### Scenario: Creator recorded
 - **WHEN** an editor creates a flow
