@@ -7,7 +7,7 @@
  * results arrive as an error map; this component only displays them.
  */
 
-import React from 'react';
+import type React from 'react';
 import { useIntl } from 'react-intl';
 import { Dropdown, TextInput, Toggle } from '@carbon/react';
 import type { MessageDescriptor } from 'react-intl';

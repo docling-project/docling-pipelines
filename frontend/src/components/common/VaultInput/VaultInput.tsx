@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import type React from 'react';
+import { useEffect, useState } from 'react';
 import { DefinitionTooltip, PasswordInput, Tag, TextArea, TextInput, Toggle } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import { VAULT_PREFIX, isVaultReference } from '@/utils/vault';

@@ -6,7 +6,7 @@
  * `provider_config` with the previous method's credentials removed.
  */
 
-import React from 'react';
+import type React from 'react';
 import { useIntl } from 'react-intl';
 import { Dropdown } from '@carbon/react';
 import type { MessageDescriptor } from 'react-intl';
