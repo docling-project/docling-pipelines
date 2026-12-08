@@ -3,14 +3,20 @@
 
 """Unit tests for WeaviateBatchProcessor."""
 
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock, create_autospec
 
+import numpy as np
 import pytest
 from weaviate.exceptions import WeaviateConnectionError, WeaviateTimeoutError
 
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.batch_processor import (
+    BULK_DELETE_BATCH_SIZE,
+    KEYSET_PAGE_SIZE,
     WeaviateBatchProcessor,
 )
+from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import WeaviateClient
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
 
@@ -135,7 +141,7 @@ class TestWeaviateBatchProcessor:
         obj1 = batches[0][0]
         assert obj1.properties["pk"] == "chunk_1"
         assert obj1.properties["content"] == "Doc 1"
-        assert obj1.vector["embeddings"] == [0.1, 0.2]
+        assert obj1.vector["embeddings"] == [0.1, 0.2]  # type: ignore[call-overload,index]
 
         # Verify UUID determinism
         batches_again, _ = processor.create_batches(
@@ -465,3 +471,131 @@ class TestWeaviateBatchProcessor:
         results = processor.query_by_doc_names(doc_names=["doc1.pdf"])
         assert len(results) == 1
         assert results[0]["doc_name"] == "doc1.pdf"
+
+
+def _processor(*, client: Any, feature_type: str | None = None, **kwargs: Any) -> WeaviateBatchProcessor:
+    """Build a processor that maps feature 'value' to column 'col', typed feature_type when given."""
+    features = {"value": {"type": feature_type}} if feature_type is not None else {}
+    return WeaviateBatchProcessor(
+        client=client,
+        collection_name="TestDocs",
+        feature_mappings=[{"feature_name": "value", "mapped_column_name": "col"}],
+        available_features=features,
+        **kwargs,
+    )
+
+
+class TestPrepareDocumentConversions:
+    """prepare_document converts each mapped value by its feature type."""
+
+    @pytest.mark.parametrize(
+        ("feature_type", "value", "expected_properties", "expected_vectors"),
+        [
+            pytest.param("vector", np.array([1, 2]), {}, {"col": [1.0, 2.0]}, id="vector-array"),
+            pytest.param("vector", 3, {}, {"col": [3.0]}, id="vector-scalar"),
+            pytest.param("long", np.int64(5), {"col": 5}, {}, id="numpy-scalar-to-python"),
+            pytest.param("json", np.array([1, 2]), {"col": "[1, 2]"}, {}, id="numpy-array-to-json"),
+            pytest.param("object", 42, {"col": "42"}, {}, id="object-scalar-to-string"),
+            pytest.param("object", '{"a": 1}', {"col": '{"a": 1}'}, {}, id="object-string-kept"),
+            pytest.param("text", {"a": 1}, {"col": '{"a": 1}'}, {}, id="text-dict-to-json"),
+            pytest.param("text", 7, {"col": "7"}, {}, id="text-number-to-string"),
+        ],
+    )
+    def test_value_is_converted_by_feature_type(
+        self,
+        *,
+        feature_type: str,
+        value: Any,
+        expected_properties: dict[str, Any],
+        expected_vectors: dict[str, list[float]],
+    ) -> None:
+        """The mapped value lands in properties or vectors in the form its feature type requires."""
+        processor = _processor(client=MagicMock(), feature_type=feature_type)
+
+        assert processor.prepare_document(row_data={"value": value}) == (expected_properties, expected_vectors)
+
+    @pytest.mark.parametrize(
+        ("mappings", "features", "row"),
+        [
+            pytest.param(
+                [{"feature_name": "value"}, {"mapped_column_name": "col"}], {}, {"value": "x"}, id="incomplete-mapping"
+            ),
+            pytest.param([{"feature_name": "value", "mapped_column_name": "col"}], {}, {"value": None}, id="none"),
+            pytest.param(
+                [{"feature_name": "value", "mapped_column_name": "col"}],
+                {"value": {"type": "text", "available_for_vector_db": False}},
+                {"value": "x"},
+                id="not-available-for-vector-db",
+            ),
+        ],
+    )
+    def test_value_is_left_out(
+        self, *, mappings: list[dict[str, str]], features: dict[str, Any], row: dict[str, Any]
+    ) -> None:
+        """Incomplete mappings, missing values and features unavailable for the vector DB write nothing."""
+        processor = WeaviateBatchProcessor(
+            client=MagicMock(), collection_name="TestDocs", feature_mappings=mappings, available_features=features
+        )
+
+        assert processor.prepare_document(row_data=row) == ({}, {})
+
+
+class TestEmptyInputsAndPartialFailures:
+    """Empty inputs short-circuit; a failing delete batch is counted, not raised."""
+
+    def test_create_batches_without_documents_returns_nothing(self) -> None:
+        """No documents give no batches and no failures."""
+        assert _processor(client=MagicMock()).create_batches(documents=[]) == ([], [])
+
+    def test_delete_without_ids_does_not_touch_the_collection(self) -> None:
+        """An empty id list returns (0, 0) without looking the collection up."""
+        client = MagicMock()
+
+        assert _processor(client=client).delete_documents_by_ids(chunk_pks=[]) == (0, 0)
+        client.collections.get.assert_not_called()
+
+    def test_failed_delete_batch_counts_its_ids_as_failed_and_continues(self) -> None:
+        """A raising delete batch adds its size to the failures; the next batch is still deleted."""
+        client = MagicMock()
+        client.collections.get.return_value.data.delete_many.side_effect = [
+            RuntimeError("delete rejected"),
+            SimpleNamespace(successful=1, failed=0),
+        ]
+        pks = [f"key_{i}" for i in range(BULK_DELETE_BATCH_SIZE + 1)]
+
+        assert _processor(client=client).delete_documents_by_ids(chunk_pks=pks) == (1, BULK_DELETE_BATCH_SIZE)
+
+    def test_query_without_names_returns_empty_without_querying(self) -> None:
+        """An empty name list returns [] without looking the collection up."""
+        client = MagicMock()
+
+        assert _processor(client=client).query_by_doc_names(doc_names=[]) == []
+        client.collections.get.assert_not_called()
+
+
+class TestKeysetPagingStop:
+    """Paging stops when a full page cannot provide the next primary key."""
+
+    def test_full_page_ending_without_pk_stops_and_skips_empty_objects(self) -> None:
+        """A full page whose last object has no properties is the last page, and that object is not returned."""
+        client = MagicMock()
+        objects = [SimpleNamespace(properties={"pk": f"k_{i:04d}"}) for i in range(KEYSET_PAGE_SIZE - 1)]
+        objects.append(SimpleNamespace(properties={}))
+        collection = client.collections.get.return_value
+        collection.query.fetch_objects.return_value = SimpleNamespace(objects=objects)
+
+        results = _processor(client=client).query_by_doc_names(doc_names=["a.pdf"])
+
+        assert len(results) == KEYSET_PAGE_SIZE - 1
+        collection.query.fetch_objects.assert_called_once()
+
+
+def test_wrapped_client_is_resolved_through_the_wrapper() -> None:
+    """A WeaviateClient wrapper is asked for its SDK client, which then serves the request."""
+    wrapper = create_autospec(WeaviateClient, instance=True)
+    wrapper.get_client.return_value.collections.get.return_value.aggregate.over_all.return_value = SimpleNamespace(
+        total_count=3
+    )
+
+    assert _processor(client=wrapper).get_document_count() == 3
+    wrapper.get_client.assert_called_once_with()

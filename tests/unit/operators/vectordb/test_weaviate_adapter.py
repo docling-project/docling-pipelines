@@ -94,7 +94,7 @@ def validation_error_text(*, flow: dict[str, Any]) -> str:
     try:
         make_validator().validate_dag(flow_def=flow, global_config={})
     except FlowValidationException as exc:
-        return " ".join(str(getattr(err, "message", err)) for err in exc.errors)
+        return " ".join(str(getattr(err, "message", err)) for err in exc.errors or [])
     return ""
 
 
@@ -361,6 +361,7 @@ def test_acl_handling_and_warnings(base_adapter_config, caplog):
         with caplog.at_level(logging.WARNING):
             adapter = WeaviateAdapter(**cfg)
         assert "the allowed_users mapping has been dropped" in caplog.text
+        assert adapter.index_manager is not None
         assert adapter.index_manager.feature_mappings == [
             {"feature_name": "doc_id_hash", "mapped_column_name": "pk"},
             {"feature_name": "content", "mapped_column_name": "text"},
@@ -461,8 +462,8 @@ def test_delegations_and_helpers(base_adapter_config):
 
         # query_by_doc_names
         with patch.object(adapter.batch_processor, "query_by_doc_names", return_value=[{"pk": "doc1_0"}]) as mock_query:
-            res = adapter.query_by_doc_names(["doc1.pdf"])
-            assert res == [{"pk": "doc1_0"}]
+            rows = adapter.query_by_doc_names(["doc1.pdf"])
+            assert rows == [{"pk": "doc1_0"}]
             mock_query.assert_called_once_with(doc_names=["doc1.pdf"], fields=None)
 
         # refresh_index
@@ -628,6 +629,8 @@ def test_managers_receive_resolved_credentials_for_redaction(monkeypatch):
     with patch(CONNECT_TO_CUSTOM_PATH, return_value=MagicMock()):
         adapter = WeaviateAdapter(**cfg)
 
+    assert adapter.batch_processor is not None
+    assert adapter.index_manager is not None
     assert resolved in adapter.batch_processor.secrets
     assert "${WEAVIATE_REDACTION_KEY}" not in adapter.batch_processor.secrets
     assert adapter.index_manager._redact(f"echoed {resolved}") == "echoed ***"
@@ -650,3 +653,25 @@ class TestValidateVectorFeatureTypes:
         WeaviateAdapter.validate_vector_feature_types(
             feature_types={"embeddings": "vector", "sparse_embeddings": "sparse_vector"}
         )
+
+
+def test_deferred_connection_makes_write_operations_no_ops(base_adapter_config):
+    """With the connection deferred during flow validation, schema and write calls do nothing and report nothing."""
+    cfg = {
+        **base_adapter_config,
+        "auth_type": "api_key",
+        "secure": True,
+        "grpc_secure": True,
+        "api_key": DocpipeConstants.VAULT_PLACEHOLDER,
+        DocpipeConstants.VALIDATING_FLOW: True,
+    }
+    with patch(CONNECT_PATH, autospec=True) as mock_conn:
+        adapter = WeaviateAdapter(**cfg)
+
+        adapter.create_index(dimension_mapping={"embeddings": 3})
+        adapter.validate_existing_schema(dimension_mapping={"embeddings": 3})
+        assert adapter.index_documents([("pk1", {"content": "hello"})]) == (0, [])
+        assert adapter.delete_documents_by_ids(["pk1"]) == (0, 0)
+        assert adapter.query_by_doc_names(["doc1.pdf"]) == []
+
+    mock_conn.assert_not_called()
