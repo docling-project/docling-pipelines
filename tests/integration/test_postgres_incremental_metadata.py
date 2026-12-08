@@ -214,7 +214,7 @@ def test_concurrent_mark_missing_against_upsert(database: tuple[str, str]) -> No
             assert meta["job_run_id"] == f"run-{worker_id}"
 
 
-def test_lock_timeout_rolls_back_partial_batch(database: tuple[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_advisory_lock_timeout_leaves_no_records(database: tuple[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("time.sleep", lambda _: None)
     url, schema = database
     job_id = "job-timeout-test"

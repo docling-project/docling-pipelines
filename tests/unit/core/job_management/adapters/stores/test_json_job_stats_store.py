@@ -523,10 +523,35 @@ class TestDeleteOperations:
         assert not job_dir.exists()
 
     def test_delete_nonexistent_job_leaves_no_directories(self, *, store, temp_data_dir):
-        """Deleting an unknown run must not leave the lock directory created for the delete."""
+        """Deleting an unknown run must not create the run or lock directories."""
         store.delete_job_stats("nonexistent")
 
         assert not (Path(temp_data_dir) / "job_stats" / "nonexistent").exists()
+
+    def test_delete_keeps_run_directory_when_other_data_remains(self, *, store, sample_job_stats, temp_data_dir):
+        """delete_job_stats leaves .locks and the run dir alone if something else is in the run dir."""
+        job_run_id = sample_job_stats.job_run_id
+        store.store_job_stats(sample_job_stats)
+        job_dir = Path(temp_data_dir) / "job_stats" / job_run_id
+        extra = job_dir / "written_by_concurrent_writer.txt"
+        extra.write_text("x")
+
+        store.delete_job_stats(job_run_id)
+
+        assert extra.exists()
+        assert (job_dir / ".locks").exists()
+
+    def test_reads_of_unknown_run_create_no_directories(self, *, store, temp_data_dir):
+        """Read paths for an unknown job_run_id must not create directories or lock files."""
+        base_dir = Path(temp_data_dir) / "job_stats"
+        job_run_id = "unknown-run"
+
+        assert store.get_job_stats(job_run_id) is None
+        assert store.get_node_stats(job_run_id=job_run_id) == []
+        assert store.get_batch_node_stats(job_run_id=job_run_id) == {}
+        assert store.get_node_stats_by_batch_and_node(job_run_id=job_run_id, node_id="n1", batch_id="b1") is None
+
+        assert not (base_dir / job_run_id).exists()
 
     def test_delete_nonexistent_job_succeeds_silently(self, *, store):
         """Deleting nonexistent job should succeed silently (idempotent)."""
@@ -1503,9 +1528,11 @@ class TestExceptionPaths:
 
     def test_delete_job_stats_raises_on_lock_timeout(self, store):
         """delete_job_stats raises JobStatsStoreDeleteException on lock Timeout."""
+        job_run_id = str(uuid.uuid4())
+        store._get_job_dir(job_run_id=job_run_id).mkdir(parents=True)
         with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreDeleteException, match="acquire lock for job stats deletion"):
-                store.delete_job_stats(str(uuid.uuid4()))
+                store.delete_job_stats(job_run_id)
 
     def test_get_all_job_run_ids_returns_empty_when_base_dir_missing(self, store):
         """get_all_job_run_ids returns [] when base_dir does not exist."""

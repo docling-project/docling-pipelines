@@ -235,8 +235,8 @@ The choice of incremental metadata backend depends on your deployment topology:
 
 | Deployment Mode | Supported Backend | Description |
 |---|---|---|
-| **Distributed execution** (workers on multiple hosts / pods) | `postgresql` only | Multi-replica safe using transaction-scoped PostgreSQL advisory locks (`pg_advisory_xact_lock`) and bounded lock timeouts. |
-| **Single machine** (threads and processes on one host) | `postgresql` or `filesystem` | Single-host POSIX concurrency using `portalocker` shared/exclusive file locks. |
+| **Distributed execution** (workers on multiple hosts / pods) | `postgres` only | Multi-replica safe using transaction-scoped PostgreSQL advisory locks (`pg_advisory_xact_lock`) and bounded lock timeouts. |
+| **Single machine** (threads and processes on one host) | `postgres` or `filesystem` | Single-host POSIX concurrency using `portalocker` shared/exclusive file locks. |
 
 > **Important:** The `filesystem` backend is strictly limited to a single host's local POSIX filesystem. It is **unsupported on NFS, FUSE, or network/object-store mounts** because POSIX file-locking semantics (`flock`/`fcntl`) are unreliable or non-functional across network file systems.
 
@@ -277,7 +277,7 @@ incremental_metadata:
 
 #### PostgreSQL Backend
 
-The `postgresql` backend stores incremental records in a relational table with compound primary key `(job_id, id)`. It provides robust, multi-replica-safe concurrency for distributed workers:
+The `postgres` backend stores incremental records in a relational table with compound primary key `(job_id, id)`. It provides robust, multi-replica-safe concurrency for distributed workers:
 
 - **Per-job write serialisation**: Write transactions set `lock_timeout` and acquire `pg_advisory_xact_lock(hashtext('<schema>.inc_update_metadata:<job_id>'))` to prevent race conditions during compound operations like diffing or batch updates.
 - **Lock wait bounds**: The `lock_timeout` setting (in seconds, default `30.0`) bounds advisory lock and row lock acquisition. Timeouts roll back the transaction cleanly and raise `LockTimeoutError`.
@@ -309,7 +309,7 @@ Both backends use a unified timeout model:
 
 > **Upgrade note:** The default `lock_timeout` for the `filesystem` backend was reduced from `120.0` to `30.0` seconds. Filesystem write operations hold an exclusive lock while they read, merge and rewrite the Parquet file, so on large datasets a write that previously took between 30 and 120 seconds can now fail with `LockTimeoutError`. If you have such workloads, set `lock_timeout` explicitly, for example `lock_timeout: 120.0`.
 
-> **Note on backend names:** Only `filesystem` and `postgresql` are valid `type` values. Earlier revisions of this guide listed `json` and `parquet` backends; those names were never registered and are rejected with an "Unknown incremental metadata store backend" error. Use `filesystem` for local Parquet storage.
+> **Note on backend names:** Only `filesystem` and `postgres` are valid `type` values. Earlier revisions of this guide listed `json` and `parquet` backends; those names were never registered and are rejected with an "Unknown incremental metadata store backend" error. Use `filesystem` for local Parquet storage.
 
 ### Operational Guidance: Empty Source Listings
 
@@ -326,7 +326,7 @@ incremental_metadata:
   storage:
     type: "postgres"
     config:
-      lock_timeout: "${INCR_META_LOCK_TIMEOUT:-30.0}"
+      lock_timeout: 30.0
       host: "${INCR_META_DB_HOST:-localhost}"
       port: "${INCR_META_DB_PORT:-5432}"
       database: "${INCR_META_DB_NAME:-docpipe}"

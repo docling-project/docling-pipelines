@@ -679,12 +679,21 @@ class JsonJobStatsStore(JobStatsStore):
         """
         Delete job statistics and all associated node statistics with file-level locking.
 
+        Deletion is expected to run on a quiescent run (no concurrent readers or writers
+        for the same ``job_run_id``). Lock files are removed only when nothing else
+        remains in the run directory.
+
         Args:
             job_run_id: Job run identifier
 
         Raises:
             ValueError: If job_run_id not found
         """
+        if not self._get_job_dir(job_run_id=job_run_id).exists():
+            # Nothing to delete; do not create (and then remove) the lock directory.
+            logger.debug("No job stats to delete: job_run_id=%s", job_run_id)
+            return
+
         # Acquire both locks to ensure no concurrent operations
         job_lock_path = self._get_job_stats_lock_path(job_run_id=job_run_id)
         node_lock_path = self._get_node_stats_lock_path(job_run_id=job_run_id)
@@ -724,10 +733,17 @@ class JsonJobStatsStore(JobStatsStore):
     def _remove_empty_run_dir(self, *, job_run_id: str) -> None:
         """Remove the run's lock files and directory once all locks are released.
 
-        The run directory is removed only if nothing else remains in it, so data written
-        by a concurrent operation is never deleted.
+        The ``.locks`` directory and the run directory are removed only if nothing other
+        than ``.locks`` remains in the run directory, so data written by a concurrent
+        operation (and the lock files it may be holding) is never deleted.
         """
         job_dir = self._get_job_dir(job_run_id=job_run_id)
+        try:
+            if any(entry.name != ".locks" for entry in job_dir.iterdir()):
+                logger.debug("Run directory not removed (not empty): %s", job_dir)
+                return
+        except FileNotFoundError:
+            return
         shutil.rmtree(job_dir / ".locks", ignore_errors=True)
         try:
             job_dir.rmdir()
