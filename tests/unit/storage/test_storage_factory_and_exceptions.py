@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for StorageFactory error handling and the storage exception types."""
 
 import re
@@ -30,6 +33,15 @@ class TestStorageFactoryUnsupportedTypes:
             ValueError, match=re.escape("Unsupported table storage type: 'filesystem'. Supported types: duckdb")
         ):
             StorageFactory.create_table_storage(storage_type="filesystem")
+
+    @pytest.mark.parametrize("storage_type", [None, 1])
+    def test_non_string_table_storage_type_raises_value_error(self, storage_type):
+        """A storage_type that is not a string raises ValueError naming the value and the supported types."""
+        with pytest.raises(
+            ValueError,
+            match=re.escape(f"Unsupported table storage type: '{storage_type}'. Supported types: duckdb, postgres"),
+        ):
+            StorageFactory.create_table_storage(storage_type=storage_type)
 
 
 class TestStorageExceptions:
