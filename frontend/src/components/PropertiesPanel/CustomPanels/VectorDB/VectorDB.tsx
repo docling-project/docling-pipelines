@@ -387,7 +387,7 @@ export function VectorDBPanelBody({
   // Weaviate controls report a complete next provider_config, so type switches are atomic writes.
   const handleWeaviateConfigChange = (next: Record<string, unknown>): void => {
     setWeaviateTouched((previous) => new Set([...previous, ...changedKeys(parsedSavedConfig, next)]));
-    controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, next);
+    controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, next);
   };
 
   // ── Required param validation ─────────────────────────────────────────────

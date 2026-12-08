@@ -65,6 +65,7 @@ const makeController = ({
     return undefined;
   }),
   updatePropertyValue: vi.fn(),
+  setSaveButtonDisable: vi.fn(),
   getPipelineFlow: vi.fn(() => ({ pipelines: [{ nodes: [] }] })),
 });
 
@@ -501,12 +502,15 @@ describe('VectorDBPanelBody OpenSearch and Milvus regressions', () => {
     Element.prototype.scrollIntoView = vi.fn();
   });
 
-  it('keeps algorithm visible in Advanced JSON for OpenSearch while index_name stays managed', () => {
+  it('keeps the OpenSearch algorithm and index name out of Advanced JSON but retains its parameters', () => {
     renderWithProviders(
       <VectorDBPanelBody
         controller={makeController({
           provider: 'opensearch',
-          providerConfig: { host: 'h', index_name: 'idx', space_type: 'l2', engine: 'faiss', algorithm: 'hnsw' },
+          providerConfig: {
+            host: 'h', index_name: 'idx', space_type: 'l2', engine: 'faiss', algorithm: 'hnsw',
+            index_parameters: { m: 16 },
+          },
         })}
       />
     );
@@ -514,15 +518,18 @@ describe('VectorDBPanelBody OpenSearch and Milvus regressions', () => {
     const advanced = JSON.parse(
       (document.getElementById('vectordb-provider-config-textarea') as HTMLTextAreaElement).value
     ) as Record<string, unknown>;
-    expect(advanced).toEqual({ algorithm: 'hnsw' });
+    expect(advanced).toEqual({ index_parameters: { m: 16 } });
   });
 
-  it('keeps index_type visible in Advanced JSON for Milvus', () => {
+  it('keeps the Milvus index type out of Advanced JSON but retains its parameters', () => {
     renderWithProviders(
       <VectorDBPanelBody
         controller={makeController({
           provider: 'milvus',
-          providerConfig: { host: 'h', collection_name: 'c', metric_type: 'L2', index_type: 'HNSW' },
+          providerConfig: {
+            host: 'h', collection_name: 'c', metric_type: 'L2', index_type: 'HNSW',
+            index_parameters: { M: 16 },
+          },
         })}
       />
     );
@@ -530,7 +537,7 @@ describe('VectorDBPanelBody OpenSearch and Milvus regressions', () => {
     const advanced = JSON.parse(
       (document.getElementById('vectordb-provider-config-textarea') as HTMLTextAreaElement).value
     ) as Record<string, unknown>;
-    expect(advanced).toEqual({ index_type: 'HNSW' });
+    expect(advanced).toEqual({ index_parameters: { M: 16 } });
   });
 
   it('does not render Weaviate controls for OpenSearch or Milvus', () => {

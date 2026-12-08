@@ -80,7 +80,7 @@ const result = (overrides: Partial<VectorDBEnrichmentResult> = {}): VectorDBEnri
   selected_resource_schema: {},
   feature_mappings: [{ feature_name: 'content', mapped_column_name: 'text' }],
   is_docpipe_supported_resource: { supported: true },
-  stored_resource_metadata: { vector_similarity: null, dimension_size: null },
+  stored_resource_metadata: { vector_similarity: null, dimension_size: null, index_type: null },
   available_features: { content: feature('content', true) },
   ...overrides,
 });
@@ -201,6 +201,40 @@ describe('VectorDBFeatureMappingTearsheet - Weaviate distance metric', () => {
     expect(document.getElementById('engine-select')).toBeNull();
   });
 
+  it.each([
+    { name: 'new', savedResourceName: '', resourceName: 'Archive' },
+    { name: 'existing', savedResourceName: 'Docs', resourceName: 'Docs' },
+  ])('leaves index settings in Advanced JSON for a $name Weaviate collection', async ({ savedResourceName, resourceName }) => {
+    mockEnrich.mockResolvedValue(result({
+      stored_resource_metadata: { vector_similarity: 'cosine', dimension_size: 3, index_type: 'hnsw' },
+    }));
+    renderWithProviders(
+      <VectorDBFeatureMappingTearsheet
+        {...baseProps}
+        savedResourceName={savedResourceName}
+        parsedProviderConfig={{ host: 'db', index_type: 'flat', index_parameters: { ef: 64 } }}
+        indexTypeValidValues={['hnsw']}
+        indexTypeDefault="hnsw"
+      />
+    );
+    await waitForControls();
+
+    if (!savedResourceName) {
+      fireEvent.change(document.getElementById('new-resource-name') as HTMLElement, { target: { value: resourceName } });
+    }
+    expect(screen.queryByRole('combobox', { name: /index type/i })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /index type/i })).toBeNull();
+    const save = screen.getByRole('button', { name: /^save$/i });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    expect(baseProps.onSave).toHaveBeenCalledWith(expect.objectContaining({ resourceName }));
+    const payload = baseProps.onSave.mock.lastCall?.[0];
+    expect(payload).not.toHaveProperty('indexType');
+    expect(payload).not.toHaveProperty('clearIndexParameters');
+    expect(payload).not.toHaveProperty('removeIndexType');
+  });
+
   it('shows an engine selector for OpenSearch', async () => {
     mockEnrich.mockResolvedValue(result());
     renderWithProviders(
@@ -220,7 +254,7 @@ describe('VectorDBFeatureMappingTearsheet - Weaviate distance metric', () => {
 
   it('shows the stored metric of an existing collection as read-only, including l2-squared', async () => {
     mockEnrich.mockResolvedValue(
-      result({ stored_resource_metadata: { vector_similarity: 'l2-squared', dimension_size: 768 } })
+      result({ stored_resource_metadata: { vector_similarity: 'l2-squared', dimension_size: 768, index_type: null } })
     );
     renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} savedResourceName="Docs" />);
 
@@ -233,7 +267,7 @@ describe('VectorDBFeatureMappingTearsheet - Weaviate distance metric', () => {
 
   it('shows an unknown stored metric unlabeled', async () => {
     mockEnrich.mockResolvedValue(
-      result({ stored_resource_metadata: { vector_similarity: 'custom-metric', dimension_size: null } })
+      result({ stored_resource_metadata: { vector_similarity: 'custom-metric', dimension_size: null, index_type: null } })
     );
     renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} savedResourceName="Docs" />);
 
@@ -792,7 +826,7 @@ describe('VectorDBFeatureMappingTearsheet - failed refresh', () => {
 
   it('locks the distance metric while a collection change is pending, so a failed refresh saves the stored metric', async () => {
     const docs = result({
-      stored_resource_metadata: { vector_similarity: 'cosine', dimension_size: 3 },
+      stored_resource_metadata: { vector_similarity: 'cosine', dimension_size: 3, index_type: null },
     });
     let rejectRefresh: (reason: Error) => void = () => undefined;
     mockEnrich
@@ -912,11 +946,11 @@ describe('VectorDBFeatureMappingTearsheet - overlapping Weaviate refreshes', () 
   it('saves the metric of the displayed collection when a BM25 toggle supersedes a collection change', async () => {
     const docs = result({
       available_resources: ['Docs', 'Other'],
-      stored_resource_metadata: { vector_similarity: 'cosine', dimension_size: 3 },
+      stored_resource_metadata: { vector_similarity: 'cosine', dimension_size: 3, index_type: null },
     });
     const other = result({
       available_resources: ['Docs', 'Other'],
-      stored_resource_metadata: { vector_similarity: 'dot', dimension_size: 3 },
+      stored_resource_metadata: { vector_similarity: 'dot', dimension_size: 3, index_type: null },
     });
     mockEnrich
       .mockResolvedValueOnce(docs)
@@ -977,7 +1011,7 @@ describe('VectorDBFeatureMappingTearsheet - overlapping Weaviate refreshes', () 
 describe('VectorDBFeatureMappingTearsheet - OpenSearch and Milvus refresh behavior is unchanged', () => {
   const loaded = result({
     available_resources: ['Docs', 'Other'],
-    stored_resource_metadata: { vector_similarity: 'IP', dimension_size: 3 },
+    stored_resource_metadata: { vector_similarity: 'IP', dimension_size: 3, index_type: null },
   });
   const milvusProps = {
     ...baseProps,
@@ -1051,7 +1085,7 @@ describe('VectorDBFeatureMappingTearsheet - OpenSearch and Milvus refresh behavi
   it('leaves the Milvus metric untouched when the sparse flag is toggled', async () => {
     const toggled = result({
       available_resources: ['Docs', 'Other'],
-      stored_resource_metadata: { vector_similarity: 'COSINE', dimension_size: 3 },
+      stored_resource_metadata: { vector_similarity: 'COSINE', dimension_size: 3, index_type: null },
     });
     mockEnrich.mockResolvedValueOnce(loaded).mockResolvedValueOnce(toggled);
     renderWithProviders(<VectorDBFeatureMappingTearsheet {...milvusProps} />);

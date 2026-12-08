@@ -183,3 +183,30 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch /
 #### Scenario: OpenSearch and Milvus unchanged
 - **WHEN** the user opens a node with provider OpenSearch or Milvus, configures it, and saves it
 - **THEN** the displayed fields, the engine and similarity controls, the sparse option (Milvus only), the Advanced JSON handling, and the saved `provider_config` are the same as before this change
+
+### Requirement: Index type is managed by the tearsheet
+For Milvus and OpenSearch, `index_type` and `algorithm`, respectively, SHALL be managed by the tearsheet and SHALL NOT be shown in the Advanced JSON field. A value already present in a saved flow SHALL pre-populate the control with no data loss.
+
+#### Scenario: Saved value pre-populates the control
+- **WHEN** a flow saved with `index_type: "IVF_FLAT"` in Advanced JSON is opened and the tearsheet is shown
+- **THEN** the dropdown shows `IVF_FLAT` and saving without changes keeps that value
+
+#### Scenario: Saved value not in the offered options
+- **WHEN** the saved `index_type` is not among the offered options for the current context
+- **THEN** the control shows the value as invalid with an inline message, the value is not silently dropped, and the user must pick a valid option before saving
+
+#### Scenario: Saved value the backend rejects on an existing resource
+- **WHEN** an existing resource is selected and the saved `index_type` is a value the backend no longer accepts at all (for example a legacy `SPARSE_INVERTED_INDEX`)
+- **THEN** the tearsheet shows a notice that the value is unsupported and will be removed on save, and saving removes that key from `provider_config` while keeping every other key
+
+#### Scenario: Valid saved value on an existing resource is kept
+- **WHEN** an existing resource is selected and the saved `index_type` is a value the backend accepts
+- **THEN** no removal notice is shown and saving leaves the saved `index_type` unchanged
+
+#### Scenario: Unrelated Advanced JSON keys preserved
+- **WHEN** the tearsheet saves an index type selection
+- **THEN** all other `provider_config` keys, including `index_parameters`, are preserved unless cleared by the index parameters requirement
+
+#### Scenario: Existing flows run unchanged
+- **WHEN** an existing flow that never touched the index control is loaded, saved and run
+- **THEN** its saved configuration and behavior are unchanged
