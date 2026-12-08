@@ -55,59 +55,44 @@ class PostgresIncrementalMetadataStore(IncrementalMetadataStore):
     Primary Key: (job_id, id)
 
     Configuration:
-        Set environment variables or provide config dict:
-        - DOCPIPE_POSTGRES_HOST (default: localhost)
-        - DOCPIPE_POSTGRES_PORT (default: 5432)
-        - DOCPIPE_POSTGRES_DB (default: docpipe)
-        - DOCPIPE_POSTGRES_USER (default: docpipe_user)
-        - DOCPIPE_POSTGRES_PASSWORD (required)
-        - DOCPIPE_INCREMENTAL_POSTGRES_SCHEMA (default: incremental_metadata)
+        Provide the connection settings in the config dict (from ``docling-pipelines-config.yaml``):
+        host (default: localhost), port (default: 5432), database (default: docpipe),
+        user (default: docpipe_user), password (required), schema (default: incremental_metadata),
+        pool_size, max_overflow, pool_timeout.
     """
 
-    STORE_BACKEND = "postgresql"
+    STORE_BACKEND = "postgres"
 
     def __init__(self, *, config: dict[str, Any] | None = None):
         """
         Initialize PostgreSQL incremental metadata store.
 
         Args:
-            config: Configuration dict. May contain a nested "postgres" key (as produced
-                    by the YAML config merge), or flat postgres connection keys directly.
+            config: Configuration dict with flat postgres connection keys.
 
         Raises:
             JobStatsStoreInitializationException: If initialization fails
         """
         self.config = config or {}
 
-        # Extract flat postgres config: nested "postgres" key takes precedence
-        postgres_config = self.config.get("postgres")
-        flat_config = postgres_config if isinstance(postgres_config, dict) else self.config
-
-        # Log the config keys being used (without password value)
-        logger.debug("PostgresIncrementalMetadataStore config keys: %s", list(flat_config.keys()))
-
-        # Wrap flat config in expected structure for get_postgres_connection_string
-        # The function expects config["postgres"]["password"], etc.
-        wrapped_config = {"postgres": flat_config}
-
-        # Get connection string from config or environment
-        connection_string = get_postgres_connection_string(config=wrapped_config)
+        # Get connection string from config
+        connection_string = get_postgres_connection_string(config=self.config)
         if not connection_string:
             raise JobStatsStoreInitializationException(
                 message="PostgreSQL connection not configured for incremental metadata. "
-                "Set password in config or DOCPIPE_POSTGRES_PASSWORD environment variable.",
+                "Set password in the incremental_metadata (or global_storage) config.",
                 store_type="postgres",
             )
 
         try:
             # Create engine and session factory
-            self._engine = create_postgres_engine(connection_string=connection_string, config=wrapped_config)
+            self._engine = create_postgres_engine(connection_string=connection_string, config=self.config)
             self._session_factory = create_session_factory(engine=self._engine)
 
             # Create schema and incremental metadata table if they don't exist.
             # We copy the SQLAlchemy Table into a per-instance MetaData with the
             # target schema so we never mutate the shared class-level __table__.
-            self.schema_name = flat_config.get("schema", "incremental_metadata")
+            self.schema_name = self.config.get("schema") or "incremental_metadata"
             source_table = cast(SATable, IncrementalMetadataPostgresModel.__table__)  # type: ignore[attr-defined]
             instance_metadata = MetaData(schema=self.schema_name)
             self._table = source_table.tometadata(instance_metadata)

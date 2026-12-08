@@ -13,10 +13,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from pydantic import TypeAdapter, ValidationError
 from weaviate.classes.config import Tokenization
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import WeaviateClient, redact_secrets
+from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import (
+    CONNECTION_TYPE_ERROR,
+    SUPPORTED_CONNECTION_TYPES,
+)
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.index_manager import (
     CONTENT_NAMES,
     WeaviateIndexManager,
@@ -29,8 +34,8 @@ logger = get_logger()
 
 _VECTOR_TYPE = "VECTOR"
 _PK = OperatorConstants.VectorDB.DEFAULT_PRIMARY_KEY_FIELD
+_TRUST_ENV_VALIDATOR = TypeAdapter(bool)
 _CLIENT_KWARG_KEYS: dict[str, str] = {
-    "connection_type": OperatorConstants.VectorDB.CONNECTION_TYPE,
     "host": OperatorConstants.VectorDB.HOST,
     "port": OperatorConstants.VectorDB.PORT,
     "secure": OperatorConstants.VectorDB.SECURE,
@@ -155,7 +160,9 @@ class WeaviateResourceMetadata:
                 if column.strip():
                     return feature_mappings
                 blank_row = index if blank_row is None else blank_row
-        content_prop = WeaviateResourceMetadata._content_property(props=props, feature_mappings=feature_mappings)
+        # No content mapping survived the checks above, so only conventional targets apply.
+        content_props = WeaviateResourceMetadata._content_properties(props=props, feature_mappings=[])
+        content_prop = next(iter(content_props), None)
         target = (
             content_prop.name
             if content_prop is not None and content_prop.index_searchable
@@ -197,7 +204,29 @@ class WeaviateResourceMetadata:
             returns the plain empty result; any other failure returns it with
             is_docpipe_supported_resource set to ``{"supported": False, "error": <redacted>}``.
         """
+
+        def failure_result(reason: str) -> dict[str, Any]:
+            result = empty_result()
+            result[OperatorConstants.VectorDB.IS_DOCPIPE_SUPPORTED_RESOURCE] = {"supported": False, "error": reason}
+            return result
+
         provider_config = reveal_value(provider_config)
+        connection_type = provider_config.get(
+            OperatorConstants.VectorDB.CONNECTION_TYPE, OperatorConstants.VectorDB.CONNECTION_TYPE_CUSTOM
+        )
+        if connection_type not in SUPPORTED_CONNECTION_TYPES:
+            return failure_result(CONNECTION_TYPE_ERROR)
+
+        # Enrichment does not require a complete runtime config, but an explicit
+        # trust_env value still has to pass the same boolean validation as runtime.
+        trust_env_key = OperatorConstants.VectorDB.TRUST_ENV
+        try:
+            trust_env = _TRUST_ENV_VALIDATOR.validate_python(
+                provider_config.get(trust_env_key, OperatorConstants.VectorDB.TRUST_ENV_DEFAULT)
+            )
+        except ValidationError:
+            return failure_result(f"{trust_env_key} must be a boolean")
+
         mappable_features = self.project_mappable_features(
             available_features=available_features, operator_config=operator_config
         )
@@ -205,10 +234,7 @@ class WeaviateResourceMetadata:
         # Legacy sparse mappings remain excluded even when absent from propagated metadata.
         excluded_feature_names.add(OperatorConstants.Columns.SPARSE_EMBEDDINGS_COLUMN_DEFAULT)
 
-        is_cloud = (
-            provider_config.get(OperatorConstants.VectorDB.CONNECTION_TYPE)
-            == OperatorConstants.VectorDB.CONNECTION_TYPE_CLOUD
-        )
+        is_cloud = connection_type == OperatorConstants.VectorDB.CONNECTION_TYPE_CLOUD
         endpoint_key = OperatorConstants.VectorDB.CLUSTER_URL if is_cloud else OperatorConstants.VectorDB.HOST
         if not provider_config.get(endpoint_key):
             logger.debug("Weaviate provider_config missing host/cluster_url - skipping metadata fetch")
@@ -219,7 +245,7 @@ class WeaviateResourceMetadata:
             for kwarg, key in _CLIENT_KWARG_KEYS.items()
             if provider_config.get(key) is not None
         }
-        client_manager = WeaviateClient(**client_kwargs)
+        client_manager = WeaviateClient(**client_kwargs, connection_type=connection_type, trust_env=trust_env)
         try:
             client = client_manager.connect()
             available_resources = sorted(client.collections.list_all(simple=True))
@@ -284,9 +310,7 @@ class WeaviateResourceMetadata:
         except Exception as exc:
             reason = redact_secrets(text=str(exc), secrets=client_manager.resolved_secrets)
             logger.warning("Failed to fetch Weaviate metadata: %s", reason)
-            result = empty_result()
-            result[OperatorConstants.VectorDB.IS_DOCPIPE_SUPPORTED_RESOURCE] = {"supported": False, "error": reason}
-            return result
+            return failure_result(reason)
         finally:
             client_manager.close()
 
@@ -349,16 +373,15 @@ class WeaviateResourceMetadata:
         return {"vector_similarity": None, "dimension_size": None}
 
     @staticmethod
-    def _content_property(*, props: dict[str, Any], feature_mappings: list[dict[str, str]]) -> Any:
-        """Return the existing property that holds the mapped content, or None."""
-        candidates: list[str] = []
+    def _content_properties(*, props: dict[str, Any], feature_mappings: list[dict[str, str]]) -> list[Any]:
+        """Return existing mapped text properties or the first conventional content property."""
+        mapped: list[Any] = []
         for entry in feature_mappings:
-            feature = entry.get(OperatorConstants.Misc.FEATURE_NAME)
-            column = entry.get(OperatorConstants.Misc.MAPPED_COLUMN_NAME)
-            if column and (feature in CONTENT_NAMES or column in CONTENT_NAMES):
-                candidates.append(column)
-        candidates.extend(CONTENT_NAMES)
-        return next((props[name] for name in candidates if name in props), None)
+            feature = entry.get(OperatorConstants.Misc.FEATURE_NAME) or ""
+            column = entry.get(OperatorConstants.Misc.MAPPED_COLUMN_NAME) or ""
+            if column in props and WeaviateIndexManager.is_content_mapping(feature_name=feature, column_name=column):
+                mapped.append(props[column])
+        return mapped or next(([props[name]] for name in CONTENT_NAMES if name in props), [])
 
     @staticmethod
     def _identity_columns(
@@ -387,7 +410,7 @@ class WeaviateResourceMetadata:
         *,
         props: dict[str, Any],
         identity_columns: list[str],
-        content_prop: Any,
+        content_props: list[Any],
         require_content: bool,
     ) -> str | None:
         """Return the first reason the existing scalar properties would be rejected at run time."""
@@ -395,10 +418,11 @@ class WeaviateResourceMetadata:
             prop = props.get(column)
             if prop is not None and (prop.tokenization != Tokenization.FIELD or not prop.index_filterable):
                 return f"identity property '{column}' must be field-tokenized and filterable"
-        if content_prop is None:
-            return "no searchable content property" if require_content else None
-        if content_prop.tokenization != Tokenization.WORD or not content_prop.index_searchable:
-            return f"content property '{content_prop.name}' must be searchable and word-tokenized"
+        if require_content and not content_props:
+            return "no searchable content property"
+        for prop in content_props:
+            if prop.tokenization != Tokenization.WORD or not prop.index_searchable:
+                return f"content property '{prop.name}' must be searchable and word-tokenized"
         return None
 
     @staticmethod
@@ -436,22 +460,38 @@ class WeaviateResourceMetadata:
         identity_columns = WeaviateResourceMetadata._identity_columns(
             feature_mappings=feature_mappings, available_features=available_features
         )
-        content_prop = WeaviateResourceMetadata._content_property(props=props, feature_mappings=feature_mappings)
+        content_props = WeaviateResourceMetadata._content_properties(props=props, feature_mappings=feature_mappings)
         scalar_problem = WeaviateResourceMetadata._scalar_problem(
             props=props,
             identity_columns=identity_columns,
-            content_prop=content_prop,
+            content_props=content_props,
             require_content=keyword_only,
         )
-        bm25_problem = WeaviateResourceMetadata._scalar_problem(
-            props=props,
-            identity_columns=identity_columns,
-            content_prop=content_prop,
-            require_content=True,
+        # BM25 uses the same scalar checks and additionally requires a content property.
+        result["sparse_eligible"] = (
+            (keyword_only or has_indexed_vector) and scalar_problem is None and bool(content_props)
         )
-        result["sparse_eligible"] = (keyword_only or has_indexed_vector) and bm25_problem is None
 
         if scalar_problem:
+            # Ignore mapped identity targets and look for a valid alternate content target.
+            # The fixed pk and the absence of a usable content property are still schema errors.
+            fallback_content_props = WeaviateResourceMetadata._content_properties(props=props, feature_mappings=[])
+            if any(name in available_features for name in CONTENT_NAMES):
+                fallback_content_props = next(
+                    ([p] for p in props.values() if p.tokenization == Tokenization.WORD and p.index_searchable),
+                    fallback_content_props,
+                )
+            if (
+                feature_mappings
+                and WeaviateResourceMetadata._scalar_problem(
+                    props=props,
+                    identity_columns=[],
+                    content_props=fallback_content_props,
+                    require_content=keyword_only,
+                )
+                is None
+            ):
+                result["mapping_error"] = True
             return {**result, "supported": False, "reason": scalar_problem}
         if keyword_only and not add_sparse:
             return {

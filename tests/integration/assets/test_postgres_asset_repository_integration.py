@@ -470,8 +470,6 @@ class TestEndToEndWiring:
         config_path = tmp_path / "docling-pipelines-config.yaml"
         config_path.write_text(yaml.safe_dump(yaml_config))
         monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
-        monkeypatch.delenv("DOCUMENTSET_REPOSITORY_TYPE", raising=False)
-        monkeypatch.delenv("DOCUMENTLIBRARY_REPOSITORY_TYPE", raising=False)
         _clear_dependency_caches()
         yield database_path
         _clear_dependency_caches()

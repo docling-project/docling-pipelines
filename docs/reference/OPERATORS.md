@@ -1423,7 +1423,7 @@ unsupported. Context-free standalone instances retain an in-memory registry acro
 
 Configuration precedence is `ededup.storage` over `global_storage` over filesystem defaults; nested ededup config values
 override shared values. `incremental_metadata` settings and `DOCPIPE_INCREMENTAL_BASE_DIR` are not consulted. Invalid
-ededup backend settings fail explicitly. PostgreSQL uses common `DOCPIPE_POSTGRES_*` connection settings and creates
+ededup backend settings fail explicitly. PostgreSQL uses the flat connection settings of the resolved `config` block (see [Global Config](GLOBAL_CONFIG.md)) and creates
 only `hashes`, defaulting to the `ededup_registry` schema when no schema is configured. Filesystem uses
 `<base_dir>/ededup_registry/hashes_<scope_hash>.parquet` and matching `.lock` files, where `base_dir` is
 `ededup.storage.config.base_dir` or the common data root. The scope hash is SHA-256 of the JSON-encoded
@@ -2114,7 +2114,7 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
      - SSL/TLS support for secure connections
 
 3. **Weaviate** (`provider: "weaviate"`)
-   - Self-hosted (`connection_type: "on-prem"`) or Weaviate Cloud (`connection_type: "cloud"`)
+   - Custom endpoint (`connection_type: "custom"`) or Weaviate Cloud (`connection_type: "cloud"`)
    - Index types: `hnsw` (default), `flat`, `dynamic` (needs a server with `ASYNC_INDEXING=true`)
    - Distance metrics: cosine (default), dot, l2-squared, manhattan, hamming
    - Authentication: none, API key, bearer token, or client password (credentials require TLS)
@@ -2314,17 +2314,6 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 
 See [Milvus GPU indexes](../operators/vectordb/milvus.md#gpu-indexes) for setup and tuning guidance.
 
-**Weaviate:**
-
-- `collection_name`: **Required** - Collection name; starts with an upper-case ASCII letter
-- `connection_type`: `on-prem` (default) or `cloud`; `cloud` requires `cluster_url`
-- `host`, `port`, `secure`: HTTP connection (defaults: `localhost`, 8080, `false`)
-- `grpc_host`, `grpc_port`, `grpc_secure`: gRPC connection (defaults: `host`, 50051, `secure`)
-- `auth_type`: `none` (default), `api_key`, `bearer_token`, or `client_password`
-- `index_type`, `distance_metric`, `index_parameters`, `batch_size`: index and write settings
-
-See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
-
 **Milvus Authentication Types:**
 
 - `standalone`: Local Milvus with optional username/password
@@ -2332,7 +2321,7 @@ See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weavia
 - `uri`: Pre-constructed URI with embedded API key (format: `https://ibmlhapikey_<username>:<api-key>@<host>:<port>`)
 - `token`: IAM token-based (constructs URI internally: `https://ibmlhtoken_<username>:<token>@<host>:<port>`)
 
-**Sparse Vector Mode:**
+**Milvus Sparse Vector Mode:**
 
 When `add_sparse_vector: true` is set:
 
@@ -2344,6 +2333,19 @@ When `add_sparse_vector: true` is set:
   - `content` → `text` (source text for BM25)
 - Index type auto-set to `SPARSE_INVERTED_INDEX` if not specified
 - See [`sample_flows/vectordb/milvus_integration.json`](../../sample_flows/vectordb/milvus_integration.json) for complete example
+
+**Weaviate:**
+
+- `collection_name`: **Required** - Collection name; starts with an upper-case ASCII letter
+- `connection_type`: `custom` (default; host and ports for a local or remote server) or `cloud` (managed Weaviate Cloud; requires `cluster_url`)
+- `host`, `port`, `secure`: HTTP connection (defaults: `localhost`, 8080, `false`)
+- `grpc_host`, `grpc_port`, `grpc_secure`: gRPC connection (defaults: `host`, 50051, `secure`)
+- `trust_env`: opt the standard SDK transport into environment CA and proxy settings (default: `false`; `null` is invalid). OIDC HTTP sessions may use environment settings independently. See [Custom CA certificates](../operators/vectordb/vectordb_readme.md#custom-ca-certificates-weaviate) for HTTPS and gRPC trust settings.
+- `auth_type`: `none` (default), `api_key`, `bearer_token`, or `client_password`
+- `index_type`, `distance_metric`, `index_parameters`, `batch_size`: index and write settings
+- `add_sparse_vector`: set at the top level of the node config; enables BM25 keyword retrieval over the mapped `content` property. Weaviate stores no separate sparse vector, so no `sparse_embeddings` mapping or BM25 metric is needed
+
+See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
 
 **Notes:**
 
@@ -2668,7 +2670,7 @@ For new backends, implement the `DocumentSetStorage` port and register it with `
 | `table_prefix`    | string |       No | `entity_`              | Prefix of every entity table name                                        |
 | `entities_column` | string |       No | `transformed_entities` | Column that holds the curated entities                                   |
 
-The `postgres` backend connects with the `DOCPIPE_POSTGRES_*` environment variables; connection settings in the operator configuration are rejected. See [Entity Store README](../operators/storage/entity_store_operator_readme.md).
+The `postgres` backend connects with the settings under `global_storage.config` in `docling-pipelines-config.yaml`; connection settings in the operator configuration are rejected. See [Entity Store README](../operators/storage/entity_store_operator_readme.md).
 
 ---
 

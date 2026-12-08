@@ -783,6 +783,7 @@ class TestInitializeDocsFromIngest:
         assert [(row["GUID"], row["File name"], row["Status"]) for row in rows] == [
             ("d2", "d2", "Skipped"),
             ("d3", "d3", "Skipped"),
+            ("d1", "d1", "Ingested"),
         ]
 
 

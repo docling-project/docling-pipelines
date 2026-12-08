@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 SQLModel database models for PostgreSQL job stats storage.
 
@@ -7,14 +10,13 @@ Adapted from enterprise models for open-source use.
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Column, ForeignKey, String
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlmodel import Field, SQLModel
 
-POSTGRES_SCHEMA = os.getenv("DOCPIPE_POSTGRES_SCHEMA", "docpipe_oss")
+POSTGRES_SCHEMA = "docpipe_oss"
 
 
 if TYPE_CHECKING:
@@ -327,6 +329,12 @@ class NodeStatsModel(SQLModel, table=True):  # type: ignore[call-arg]
         sa_column=Column(ARRAY(String)),
         title="Skipped Documents",
         description="List of skipped documents",
+    )
+    deferred_execution_docs: list[str] | None = Field(
+        default_factory=list,
+        sa_column=Column(ARRAY(String), nullable=True),
+        title="Deferred Execution Documents",
+        description="List of documents deferred for resumption at a downstream node",
     )
     docs_completed: list[str] | None = Field(
         default_factory=list,

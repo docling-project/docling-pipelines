@@ -7,7 +7,7 @@ import { useCallback } from 'react';
 import { routeConfig, flattenRoutes } from '@/config/routes.config';
 
 interface PreloadCache {
-  [key: string]: Promise<any>;
+  [key: string]: Promise<unknown>;
 }
 
 const preloadCache: PreloadCache = {};
@@ -37,7 +37,7 @@ function preloadRoute(path: string): void {
 /**
  * Hook to get preload function
  */
-export function useRoutePreload() {
+export function useRoutePreload(): { preload: (path: string) => void } {
   const preload = useCallback((path: string) => {
     preloadRoute(path);
   }, []);

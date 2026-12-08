@@ -40,7 +40,7 @@ const operatorsSlice = createSlice({
      * @param state - Current operators state
      * @param action - Action containing the feature options map
      */
-    setFeatureOptions: (state, action: PayloadAction<Record<string, any>>) => {
+    setFeatureOptions: (state, action: PayloadAction<Record<string, unknown>>) => {
       state.featureOptions = action.payload;
     },
     /**
@@ -98,16 +98,16 @@ export const {
 export default operatorsSlice.reducer;
 
 // Selectors
-const path = (state: RootState) => state.operators;
-export const getOperatorMetadata = (state: RootState) => path(state).metadata;
-export const getOperatorsLoading = (state: RootState) => path(state).loading;
-export const getOperatorsError = (state: RootState) => path(state).error;
-export const getNodeFeatures = (state: RootState) => path(state).nodeFeatures ?? {};
-export const getFeaturesLoading = (state: RootState) => path(state).featuresLoading ?? false;
+const path = (state: RootState): RootState['operators'] => state.operators;
+export const getOperatorMetadata = (state: RootState): OperatorsState['metadata'] => path(state).metadata;
+export const getOperatorsLoading = (state: RootState): boolean => path(state).loading;
+export const getOperatorsError = (state: RootState): string | null => path(state).error;
+export const getNodeFeatures = (state: RootState): Record<string, NodeFeatureEntry> => path(state).nodeFeatures ?? {};
+export const getFeaturesLoading = (state: RootState): boolean => path(state).featuresLoading ?? false;
 
 /**
  * Returns the input_features and output_features for a specific node ID.
  * Each feature entry has: name, type, description, node_id (source node), tags, etc.
  */
-export const getNodeFeaturesForNode = (state: RootState, nodeId: string) =>
+export const getNodeFeaturesForNode = (state: RootState, nodeId: string): NodeFeatureEntry =>
   path(state).nodeFeatures?.[nodeId] ?? { input_features: {}, output_features: {} };
