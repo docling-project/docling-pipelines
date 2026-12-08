@@ -76,8 +76,10 @@ class TestChunkerOperator(unittest.TestCase):
         """Test simple chunking with a PyArrow table"""
         # 1. Create a PyArrow table with sample content
         content = [
-            "This is the first sentence. This is the second sentence. "
-            "This is the third sentence. This is the fourth sentence."
+            (
+                "This is the first sentence. This is the second sentence. "
+                "This is the third sentence. This is the fourth sentence."
+            )
         ]
         doc_ids = ["doc1"]
         names = ["Document 1"]
@@ -1382,18 +1384,19 @@ class TestDoclingChunking(unittest.TestCase):
     def test_hybrid_chunk_size_below_simple_minimum_is_accepted(self):
         """Hybrid chunk_size 100-499 tokens is valid; the 500-5000 character range is simple-only"""
         for chunk_size in (100, 300, CHUNK_MIN_SIZE - 1):
-            config = {
-                "chunk_type": ChunkType.HYBRID.value,
-                "chunk_size": chunk_size,
-                "chunk_overlap": 0,
-                "doc_column": "content",
-            }
-            operator = ChunkerOperator(config)
-            errors: list[str] = []
-            warnings: list[str] = []
-            operator.validate(errors, warnings, ["content"])
+            with self.subTest(chunk_size=chunk_size):
+                config = {
+                    "chunk_type": ChunkType.HYBRID.value,
+                    "chunk_size": chunk_size,
+                    "chunk_overlap": 0,
+                    "doc_column": "content",
+                }
+                operator = ChunkerOperator(config)
+                errors: list[str] = []
+                warnings: list[str] = []
+                operator.validate(errors, warnings, ["content"])
 
-            self.assertEqual(errors, [], f"Hybrid chunk_size {chunk_size} should be valid")
+                self.assertEqual(errors, [], f"Hybrid chunk_size {chunk_size} should be valid")
 
     def test_hybrid_chunk_size_above_docling_maximum_is_rejected(self):
         """Hybrid chunk_size above 2048 tokens is still rejected"""
@@ -1410,20 +1413,41 @@ class TestDoclingChunking(unittest.TestCase):
 
         self.assertTrue(any("hybrid chunking must be between 100 and 2048" in str(e) for e in errors))
 
+    def test_hybrid_chunk_size_outside_both_ranges_reports_only_hybrid_error(self):
+        """A value outside both the hybrid and simple ranges yields exactly one (hybrid) error"""
+        for chunk_size in (99, CHUNK_MAX_SIZE + 1):
+            with self.subTest(chunk_size=chunk_size):
+                config = {
+                    "chunk_type": ChunkType.HYBRID.value,
+                    "chunk_size": chunk_size,
+                    "chunk_overlap": 0,
+                    "doc_column": "content",
+                }
+                operator = ChunkerOperator(config)
+                errors: list[str] = []
+                warnings: list[str] = []
+                operator.validate(errors, warnings, ["content"])
+
+                self.assertEqual(len(errors), 1, f"Expected a single error, got {errors}")
+                self.assertIn("hybrid chunking must be between 100 and 2048", errors[0])
+
     def test_semantic_chunk_size_outside_simple_range_is_not_range_checked(self):
         """Semantic chunking ignores chunk_size, so the simple character range does not apply"""
-        config = {
-            "chunk_type": ChunkType.SEMANTIC.value,
-            "chunk_size": 300,
-            "chunk_overlap": 0,
-            "doc_column": "content",
-        }
-        operator = ChunkerOperator(config)
-        errors: list[str] = []
-        warnings: list[str] = []
-        operator.validate(errors, warnings, ["content"])
+        for chunk_size in (300, CHUNK_MAX_SIZE + 1):
+            with self.subTest(chunk_size=chunk_size):
+                config = {
+                    "chunk_type": ChunkType.SEMANTIC.value,
+                    "chunk_size": chunk_size,
+                    "chunk_overlap": 0,
+                    "semantic_embeddings_model": "granite4",
+                    "doc_column": "content",
+                }
+                operator = ChunkerOperator(config)
+                errors: list[str] = []
+                warnings: list[str] = []
+                operator.validate(errors, warnings, ["content"])
 
-        self.assertFalse(any("chunk_size must be between" in str(e) for e in errors))
+                self.assertEqual(errors, [])
 
     def test_docling_validation_empty_tokenizer(self):
         """Test validation rejects empty tokenizer and negative chunk_overlap for docling"""

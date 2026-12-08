@@ -18,7 +18,7 @@ export function buildRangeText(intl: IntlShape, minValue?: number, maxValue?: nu
 }
 
 export function isOutOfRange(value: number | string, minValue?: number, maxValue?: number): boolean {
-  if (value === '') {return false;}
+  if (typeof value === 'string' && value.trim() === '') {return false;}
   const n = Number(value);
   if (!Number.isFinite(n)) {return false;}
   if (minValue !== undefined && n < minValue) {return true;}

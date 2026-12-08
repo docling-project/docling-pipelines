@@ -19,8 +19,9 @@ describe('isOutOfRange', () => {
     expect(isOutOfRange('7', 5, 10)).toBe(false);
   });
 
-  it('ignores empty and non-numeric values', () => {
+  it('ignores empty, whitespace-only and non-numeric values', () => {
     expect(isOutOfRange('', 5, 10)).toBe(false);
+    expect(isOutOfRange('   ', 5, 10)).toBe(false);
     expect(isOutOfRange('abc', 5, 10)).toBe(false);
   });
 

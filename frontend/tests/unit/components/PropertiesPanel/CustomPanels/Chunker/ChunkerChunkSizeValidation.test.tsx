@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, within } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { ChunkerPanelBody } from '@/components/PropertiesPanel/CustomPanels/Chunker/Chunker';
@@ -43,9 +43,16 @@ function setup(initial: Record<string, unknown>) {
 }
 
 describe('Chunker chunk size range validation', () => {
+  const originalScrollIntoView = Element.prototype.scrollIntoView;
+
   beforeEach(() => {
     // jsdom does not implement scrollIntoView; Carbon Dropdown calls it when opening.
     Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(() => {
+    // Restore so the stub does not leak into other tests running in the same worker.
+    Element.prototype.scrollIntoView = originalScrollIntoView;
   });
 
   describe('simple (500-5000 characters)', () => {
@@ -72,10 +79,13 @@ describe('Chunker chunk size range validation', () => {
       expect(t.lastSaveDisabled()).toBe(false);
     });
 
-    it('flags zero and negative values instead of ignoring them', () => {
+    it.each([
+      ['0', 0],
+      ['-10', -10],
+    ])('flags zero and negative values instead of ignoring them (%s)', (typed, expected) => {
       const t = setup({ chunk_type: 'simple', chunk_size: 1000 });
-      t.typeSize('0');
-      expect(t.controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'chunk_size' }, 0);
+      t.typeSize(typed);
+      expect(t.controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'chunk_size' }, expected);
       expect(screen.getByText(SIMPLE_RANGE_TEXT)).toBeInTheDocument();
       expect(t.lastSaveDisabled()).toBe(true);
     });
