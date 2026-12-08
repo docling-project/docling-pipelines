@@ -155,8 +155,8 @@ function NullableNumberInput({
           label={label}
           hideLabel
           value={draft}
-          {...(minValue !== undefined && { min: minValue })}
-          {...(maxValue !== undefined && { max: maxValue })}
+          min={minValue}
+          max={maxValue}
           helperText={!outOfRange ? rangeText : undefined}
           invalid={outOfRange}
           invalidText={outOfRange ? rangeText : undefined}
@@ -264,8 +264,8 @@ export function ProviderFieldsForm({
                 label={label}
                 hideLabel
                 value={currentNum !== '' ? currentNum : keyInfo.default as number | undefined}
-                {...(keyInfo.min_value !== undefined && { min: keyInfo.min_value })}
-                {...(keyInfo.max_value !== undefined && { max: keyInfo.max_value })}
+                min={keyInfo.min_value}
+                max={keyInfo.max_value}
                 helperText={!numOutOfRange ? numRangeText : undefined}
                 invalid={numOutOfRange}
                 invalidText={numOutOfRange ? numRangeText : undefined}

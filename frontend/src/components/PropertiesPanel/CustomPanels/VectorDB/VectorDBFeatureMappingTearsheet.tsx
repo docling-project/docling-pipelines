@@ -228,7 +228,7 @@ export function VectorDBFeatureMappingTearsheet({
     runRef.current += 1;
     const token = runRef.current;
 
-    const run = async () => {
+    const run = async (): Promise<void> => {
       setLoading(true);
       setLoadError(null);
       setEnrichmentResult(null);
@@ -279,7 +279,12 @@ export function VectorDBFeatureMappingTearsheet({
 
   const availableResources = enrichmentResult?.available_resources ?? [];
   const storedMeta = enrichmentResult?.stored_resource_metadata;
-  const availableFeatures = enrichmentResult?.available_features ?? {};
+  // Memoized so the object reference is stable — the `?? {}` creates a new identity
+  // when enrichmentResult is null, which would cause effectiveSimilarityOptions to recompute.
+  const availableFeatures = useMemo(
+    () => enrichmentResult?.available_features ?? {},
+    [enrichmentResult]
+  );
 
   const isCreateNew = selectedResource === CREATE_NEW;
 
@@ -346,7 +351,7 @@ export function VectorDBFeatureMappingTearsheet({
     // stored_resource_metadata and feature_mappings for that specific resource.
     const resourceArg = selectedResourceName === CREATE_NEW ? undefined : selectedResourceName;
 
-    const fetchOnResourceChange = async () => {
+    const fetchOnResourceChange = async (): Promise<void> => {
       setLoadingMappings(true);
       try {
         const result = await enrichFlowFeaturesForNode(
@@ -419,7 +424,7 @@ export function VectorDBFeatureMappingTearsheet({
     runRef.current += 1;
     const token = runRef.current;
 
-    const fetchOnSparseToggle = async () => {
+    const fetchOnSparseToggle = async (): Promise<void> => {
       setLoadingMappings(true);
       try {
         const result = await enrichFlowFeaturesForNode(
@@ -479,14 +484,14 @@ export function VectorDBFeatureMappingTearsheet({
 
   const unsupportedSubtitle =
     resourceLabel === 'collection'
-      ? intl.formatMessage(messages.unsupportedCollectionSubtitle, { resourceLabel })
-      : intl.formatMessage(messages.unsupportedIndexSubtitle, { resourceLabel });
+      ? intl.formatMessage(messages.unsupportedCollectionSubtitle, { resource_label: resourceLabel })
+      : intl.formatMessage(messages.unsupportedIndexSubtitle, { resource_label: resourceLabel });
 
   return (
     <Tearsheet
       open={open}
       title={currentFeatureMappings.length > 0 ? intl.formatMessage(messages.editTitle) : intl.formatMessage(messages.addTitle)}
-      description={intl.formatMessage(messages.description, { resourceLabel })}
+      description={intl.formatMessage(messages.description, { resource_label: resourceLabel })}
       onClose={onClose}
       portalTarget={portalTarget}
       actions={[
@@ -529,9 +534,9 @@ export function VectorDBFeatureMappingTearsheet({
               <InlineNotification
                 kind="info"
                 title={intl.formatMessage(messages.readOnlyNotice, {
-                  similarityLabel,
-                  hasEngine: String(hasEngine),
-                  resourceLabel,
+                  similarity_label: similarityLabel,
+                  has_engine: String(hasEngine),
+                  resource_label: resourceLabel,
                 })}
                 lowContrast
                 hideCloseButton
@@ -543,8 +548,8 @@ export function VectorDBFeatureMappingTearsheet({
             <div className={styles.rowInputs}>
               <ComboBox
                 id="resource-select"
-                titleText={intl.formatMessage(messages.searchOrSelectResource, { resourceLabel })}
-                placeholder={intl.formatMessage(messages.searchOrSelectResource, { resourceLabel })}
+                titleText={intl.formatMessage(messages.searchOrSelectResource, { resource_label: resourceLabel })}
+                placeholder={intl.formatMessage(messages.searchOrSelectResource, { resource_label: resourceLabel })}
                 items={dropdownItems}
                 selectedItem={selectedResource}
                 onChange={handleResourceChange}
@@ -557,8 +562,8 @@ export function VectorDBFeatureMappingTearsheet({
                   {isCreateNew && (
                     <TextInput
                       id="new-resource-name"
-                      labelText={intl.formatMessage(messages.enterNewResourceName, { resourceLabel })}
-                      placeholder={intl.formatMessage(messages.newResourceNamePlaceholder, { resourceLabel })}
+                      labelText={intl.formatMessage(messages.enterNewResourceName, { resource_label: resourceLabel })}
+                      placeholder={intl.formatMessage(messages.newResourceNamePlaceholder, { resource_label: resourceLabel })}
                       value={newResourceName}
                       invalid={(resourceNameEdited || submitted) && Boolean(newNameError)}
                       invalidText={newNameError ?? undefined}
@@ -605,7 +610,7 @@ export function VectorDBFeatureMappingTearsheet({
                       <Dropdown
                         id="similarity-metric-select"
                         titleText={similarityLabel}
-                        label={intl.formatMessage(messages.selectSimilarity, { similarityLabel: similarityLabel.toLowerCase() })}
+                        label={intl.formatMessage(messages.selectSimilarity, { similarity_label: similarityLabel.toLowerCase() })}
                         items={effectiveSimilarityOptions.map((v) => similarityMetricLabels[v] ?? v)}
                         selectedItem={similarityMetricLabels[similarityMetric] ?? similarityMetric}
                         onChange={({ selectedItem }: { selectedItem?: string | null }) => {
@@ -663,7 +668,7 @@ export function VectorDBFeatureMappingTearsheet({
             ) : isUnsupported ? (
               <div className={styles.emptyStateWrapper}>
                 <ErrorEmptyState
-                  title={intl.formatMessage(messages.unsupportedTitle, { resourceLabel })}
+                  title={intl.formatMessage(messages.unsupportedTitle, { resource_label: resourceLabel })}
                   subtitle={unsupportedSubtitle}
                 />
               </div>

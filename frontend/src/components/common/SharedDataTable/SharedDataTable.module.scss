@@ -20,9 +20,10 @@
 }
 
 // Applied to <Table> itself so it expands to its natural column widths.
-.scrollableTable {
+// Nested under .tableScrollX to outrank any library table-layout rule.
+.tableScrollX .scrollableTable {
   min-width: max-content;
-  table-layout: auto !important;
+  table-layout: auto;
 
   th {
     white-space: normal;

@@ -24,7 +24,7 @@ COMPOSE := docker compose -f $(MAKEFILE_DIR)/docker-compose.yml
 # the example flows. A warning is printed when this is detected.
 setup:
 	mkdir -p \
-		$(ROOT)/data/job_stats_store_data \
+		$(ROOT)/data/job_stats \
 		$(ROOT)/data/duckdb \
 		$(ROOT)/logs \
 		$(ROOT)/sample_projects

@@ -18,11 +18,10 @@
 import React, { useCallback, useState } from 'react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
-import { RequiredParamTooltip } from '@/components/common';
-import { JsonTextArea } from '@/components/common/JsonTextArea/JsonTextArea';
-import { ProviderFieldsForm } from '../shared/ProviderFieldsForm';
+import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
+import { ProviderFieldsForm } from '../shared';
 import {
   Accordion,
   AccordionItem,
@@ -67,68 +66,57 @@ const BREAKPOINT_THRESHOLD_TYPE_MESSAGES: Record<BreakpointThresholdType, Messag
 };
 
 interface ChunkerPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
   // ── Operator attribute metadata ──────────────────────────────────────────
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.CHUNKER]?.attributes ?? {};
 
   // ── Read persisted values ────────────────────────────────────────────────
 
   const chunkType: ChunkType =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_TYPE }) as ChunkType | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_TYPE }) as ChunkType | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_TYPE;
 
   const chunkSize: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_SIZE }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_SIZE }) as number | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_SIZE;
 
   const chunkOverlap: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_OVERLAP }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_OVERLAP }) as number | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_OVERLAP;
 
   const chunkOverlapPercentage: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_OVERLAP_PERCENTAGE }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_OVERLAP_PERCENTAGE }) as number | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_OVERLAP_PERCENTAGE;
 
   const semanticEmbeddingsModel: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.SEMANTIC_EMBEDDINGS_MODEL }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.SEMANTIC_EMBEDDINGS_MODEL }) as string | undefined)
     ?? '';
 
   const breakpointThresholdType: BreakpointThresholdType =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.BREAKPOINT_THRESHOLD_TYPE }) as BreakpointThresholdType | undefined)
+    (controller.getPropertyValue({ name: ATTR.BREAKPOINT_THRESHOLD_TYPE }) as BreakpointThresholdType | undefined)
     ?? CHUNKER_DEFAULTS.BREAKPOINT_THRESHOLD_TYPE;
 
   const breakpointThresholdAmount: number | undefined =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.BREAKPOINT_THRESHOLD_AMOUNT }) as number | undefined;
+    controller.getPropertyValue({ name: ATTR.BREAKPOINT_THRESHOLD_AMOUNT }) as number | undefined;
 
   const doclingTokenizer: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.DOCLING_TOKENIZER }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.DOCLING_TOKENIZER }) as string | undefined)
     ?? CHUNKER_DEFAULTS.DOCLING_TOKENIZER;
 
   const retainOriginalContent: boolean =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.RETAIN_ORIGINAL_CONTENT }) as boolean | undefined)
+    (controller.getPropertyValue({ name: ATTR.RETAIN_ORIGINAL_CONTENT }) as boolean | undefined)
     ?? CHUNKER_DEFAULTS.RETAIN_ORIGINAL_CONTENT;
 
   // summarization: controller stores an object (or null when disabled).
   // null/undefined = disabled.
   const summarizationStored =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.SUMMARIZATION }) as Record<string, unknown> | null | undefined;
+    controller.getPropertyValue({ name: ATTR.SUMMARIZATION }) as Record<string, unknown> | null | undefined;
 
   // ── Summarization schema from operator metadata ──────────────────────────
   const summarizationProperties = nodeAttributes[ATTR.SUMMARIZATION]?.properties ?? {};
@@ -139,14 +127,12 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
     (summarizationProperties['provider']?.valid_values) ?? [];
 
   const provider: string | null =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.PROVIDER }) as string | undefined)
     ?? null;
 
   // provider_config: controller stores an object; stringify only for display.
   const providerConfigStored =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG }) as Record<string, unknown> | null | undefined;
+    controller.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as Record<string, unknown> | null | undefined;
 
   // ── Derived state ────────────────────────────────────────────────────────
 
@@ -201,8 +187,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
   const providerConfigValidation = validate(ATTR.PROVIDER_CONFIG, providerConfigStored);
 
   const update = useCallback((name: string, value: unknown): void => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.updatePropertyValue?.({ name }, value);
+    controller.updatePropertyValue({ name }, value);
   }, [controller]);
 
   const handleChunkTypeChange = useCallback(
