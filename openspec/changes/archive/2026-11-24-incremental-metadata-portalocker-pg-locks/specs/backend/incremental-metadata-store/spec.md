@@ -31,7 +31,8 @@ Both backends SHALL raise `LockTimeoutError`, a subclass of `FlowExecutionFailed
 #### Scenario: Timeout error type
 - **WHEN** a lock is not granted within `lock_timeout` on either backend
 - **THEN** the store raises `LockTimeoutError` naming the job
-- **AND** `upsert_records` retries with exponential backoff before failing
+- **AND** every write method (`upsert_records`, `mark_missing_docs_as_deleted`, `unmark_soft_deleted_docs`, `purge_soft_deleted_docs`, `delete_docs`, `clear`) retries with exponential backoff before failing
+- **AND** read methods do not retry
 
 #### Scenario: Timeout seen through the service
 - **WHEN** retries are exhausted or a non-retried method times out
@@ -41,7 +42,7 @@ Both backends SHALL raise `LockTimeoutError`, a subclass of `FlowExecutionFailed
 Both backends SHALL read `lock_timeout` (seconds, a positive number) from the top level of the incremental metadata storage config, with a default of `30.0`.
 
 #### Scenario: PostgreSQL honours the configured timeout
-- **WHEN** the `postgresql` backend is configured with `lock_timeout: 10`
+- **WHEN** the `postgres` backend is configured with `lock_timeout: 10`
 - **THEN** each write transaction applies a 10 second lock timeout before taking the advisory lock
 
 #### Scenario: Invalid value
@@ -70,11 +71,11 @@ The filesystem backend SHALL guard each job's parquet file with a `portalocker` 
 - **AND** `.locks/metadata.lock` still exists
 
 ### Requirement: Backend selection follows the deployment mode
-Distributed execution, where workers run on more than one host, SHALL use the `postgresql` backend. A single-machine deployment MAY use either the `postgresql` or the `filesystem` backend. The filesystem backend SHALL be documented as safe only for processes sharing one host's local POSIX filesystem.
+Distributed execution, where workers run on more than one host, SHALL use the `postgres` backend. A single-machine deployment MAY use either the `postgres` or the `filesystem` backend. The filesystem backend SHALL be documented as safe only for processes sharing one host's local POSIX filesystem.
 
 #### Scenario: Single machine with either backend
 - **WHEN** all workers run on one host
-- **THEN** both `filesystem` and `postgresql` give the same observable store behaviour and concurrency guarantees
+- **THEN** both `filesystem` and `postgres` give the same observable store behaviour and concurrency guarantees
 
 #### Scenario: Documentation states the limit
 - **WHEN** a reader consults `ADVANCED_CONFIGURATION.md`
@@ -98,7 +99,8 @@ Every PostgreSQL write method SHALL execute inside one transaction that first ap
 #### Scenario: Lock wait is bounded
 - **WHEN** the advisory lock, or a row lock taken by the write, is not granted within the configured `lock_timeout`
 - **THEN** the store raises `LockTimeoutError`, mapped from the driver's lock-not-available error
-- **AND** `upsert_records` retries with exponential backoff before failing
+- **AND** every write method (`upsert_records`, `mark_missing_docs_as_deleted`, `unmark_soft_deleted_docs`, `purge_soft_deleted_docs`, `delete_docs`, `clear`) retries with exponential backoff before failing
+- **AND** read methods do not retry
 
 #### Scenario: Timeout leaves no partial write
 - **WHEN** a write transaction times out part-way through a chunked batch
