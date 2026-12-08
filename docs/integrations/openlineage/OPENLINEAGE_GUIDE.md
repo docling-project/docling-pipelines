@@ -281,7 +281,7 @@ docling-pipelines --flow-file my_flow.json
 
 **Flow mode** emits a single job per pipeline run: a START when the pipeline begins, a RUNNING after ingest completes, and a COMPLETE, FAIL, or ABORT when the run ends. The flow job carries the ingest source as its input dataset and the terminal output table(s) as its output datasets.
 
-**Operator mode** emits all the same flow-level events, and additionally emits a START, COMPLETE, FAIL, or SKIP event for each individual DAG node. Each node run is linked back to the flow run via a `parent` run facet, so backends display operator runs nested inside their parent flow run rather than as independent jobs.
+**Operator mode** emits all the same flow-level events, and additionally emits a START, COMPLETE, FAIL, or ABORT event for each individual DAG node. A skipped node is reported as COMPLETE when it passed its empty input through, or ABORT when it never ran (upstream failure or cancellation). Each node run is linked back to the flow run via a `parent` run facet, so backends display operator runs nested inside their parent flow run rather than as independent jobs.
 
 ```mermaid
 graph LR
@@ -421,10 +421,10 @@ When `DOCPIPE_LINEAGE_MODE=operator`, all five flow-level events above are still
 
 | Event | Trigger | Key facets |
 | --- | --- | --- |
-| **Node START** | A DAG node begins execution | `jobType` (OPERATOR/BATCH) with operator `short_name`; `operatorCategory` is not populated on START (not passed by the orchestrator); `parent` run facet; input dataset from predecessor node's output (only present when previous step produced a table) |
+| **Node START** | A DAG node begins execution | `jobType` (OPERATOR/BATCH) with operator `short_name`; `operatorCategory` is not populated on START (not passed by the orchestrator); `parent` run facet; one input dataset per predecessor edge (named `<flow>.<node>.output` or `<flow>.<node>.output_N` for non-zero branch outputs; only present when previous step(s) produced table(s)) |
 | **Node COMPLETE** | A DAG node finishes successfully | Output dataset(s) with schema and row count; `docpipeStats` with operator-specific camelCase metrics (e.g. `totalChunks`, `docsBeforeFilter`, `chunksIndexedSuccessfully`); `parent` run facet |
 | **Node FAIL** | A DAG node throws an exception | `errorMessage` with message and full Python stack trace (`Traceback (most recent call last): ...`); `parent` run facet; input dataset if available |
-| **Node SKIP (OTHER)** | A DAG node is skipped | `docpipeSkip.reason` explaining why the node was skipped; `parent` run facet |
+| **Node SKIP (COMPLETE or ABORT)** | A DAG node is skipped: COMPLETE when its empty input was passed through, ABORT when it never ran | `docpipeSkip.reason` explaining why the node was skipped; `parent` run facet; output dataset on COMPLETE |
 
 > [!TIP]
 > Ingest node input datasets are named from the source provider and path — for example
@@ -443,7 +443,7 @@ Docpipe attaches the following custom facets to events in addition to the standa
 | `docpipeOperators` | Job (flow) | `operators` (list), `count` | The list of operator `short_name` values present in the flow. Added on Flow START only, and only when the operator list is non-empty. |
 | `docpipeStats` (flow) | Run — Flow COMPLETE | `totalDocs`, `completedDocs`, `failedDocs`, `skippedDocs` | Aggregated document counts for the entire pipeline run. Only present when at least one document was processed. |
 | `docpipeStats` (node) | Run — Node COMPLETE | operator-specific scalars | All scalar values from the operator's output metadata, converted from `snake_case` to `camelCase` (e.g. `totalChunks`, `docsBeforeFilter`). The four flow-level fields are not included. Only present when the metadata dict contains at least one scalar value. |
-| `docpipeSkip` | Run (OTHER) | `reason` | The reason a node was skipped. Present only on Node SKIP (OTHER) events. |
+| `docpipeSkip` | Run (COMPLETE or ABORT) | `reason` | The reason a node was skipped. Present only on events for skipped nodes. |
 
 ---
 

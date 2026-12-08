@@ -82,9 +82,7 @@ class BaseParquetTableHandler(ABC):
         """
         self.logger.info("Deleting rows from: %s table", path)
         table = self.read_table(path=path)
-        if not table:
-            return
-        if table.num_rows == 0:
+        if table is None or table.num_rows == 0:
             return
         delete_mask = delete_filter_fn(table)
 
