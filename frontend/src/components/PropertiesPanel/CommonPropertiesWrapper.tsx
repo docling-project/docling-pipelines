@@ -3,7 +3,7 @@
  * validation listeners, and properties configuration.
  */
 
-import React, { useCallback, useRef } from 'react';
+import { useCallback, useRef, type JSX } from 'react';
 import {
   type CanvasController,
   type CommonPropertiesController,
@@ -41,7 +41,7 @@ export function CommonPropertiesWrapper({
   setIsDirty,
   onClose,
   readOnly = false,
-}: CommonPropertiesWrapperProps): React.JSX.Element {
+}: CommonPropertiesWrapperProps): JSX.Element {
   const controllerRef = useRef<PropertiesController | null>(null);
 
   const handleControllerHandler = useCallback(

@@ -15,7 +15,7 @@
  *   - Summarization accordion — toggle to enable + JSON textarea when enabled
  */
 
-import React, { useCallback, useState } from 'react';
+import { useCallback, useState, type ChangeEvent, type JSX } from 'react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
@@ -69,7 +69,7 @@ interface ChunkerPanelBodyProps {
   controller: ElyraController;
 }
 
-export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.JSX.Element {
+export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Element {
   const intl = useIntl();
 
   // ── Operator attribute metadata ──────────────────────────────────────────
@@ -424,7 +424,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
             value={doclingTokenizer}
             invalid={doclingTokenizerValidation.isInvalid}
             invalidText={doclingTokenizerValidation.errorMessage}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
               update(ATTR.DOCLING_TOKENIZER, e.target.value);
             }}
           />
@@ -458,7 +458,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
                   ? semanticEmbeddingsModelValidation.errorMessage
                   : intl.formatMessage(messages.semanticEmbeddingsModelRequired)
               }
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              onChange={(e: ChangeEvent<HTMLInputElement>) => {
                 update(ATTR.SEMANTIC_EMBEDDINGS_MODEL, e.target.value);
               }}
             />

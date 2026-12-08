@@ -10,12 +10,15 @@
  * CustomPanels/<OperatorName>/ and add it to OPERATOR_PANEL_MAP below.
  */
 
-import React, {
+import {
   useState,
   useRef,
   useEffect,
   useCallback,
   useMemo,
+  type ChangeEvent,
+  type ComponentType,
+  type JSX,
 } from 'react';
 import {
   Tabs,
@@ -68,7 +71,7 @@ import type { OperatorFeature, OperatorMetadata } from '@/types';
 // Add new operator panels here as they are implemented.
 // TODO: Register additional operator panels here once their metadata is confirmed.
 // ---------------------------------------------------------------------------
-const OPERATOR_PANEL_MAP: Record<string, React.ComponentType<{ controller: ElyraController }>> = {
+const OPERATOR_PANEL_MAP: Record<string, ComponentType<{ controller: ElyraController }>> = {
   [NodeOperator.INGEST_SOURCE]: IngestSourcePanelBody,
   [NodeOperator.EXTRACT]: ExtractPanelBody,
   [NodeOperator.CHUNKER]: ChunkerPanelBody,
@@ -106,7 +109,7 @@ interface CommonPropertiesPanelProps {
  */
 export function CommonPropertiesPanel({
   controller,
-}: CommonPropertiesPanelProps): React.JSX.Element {
+}: CommonPropertiesPanelProps): JSX.Element {
   const intl = useIntl();
   const [selectedTab, setSelectedTab] = useState(0);
 
@@ -140,7 +143,7 @@ export function CommonPropertiesPanel({
     }, 0);
   };
 
-  const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+  const handleLabelChange = (e: ChangeEvent<HTMLInputElement>): void => {
     const newValue = e.target.value;
     controller?.updatePropertyValue({ name: PROPERTIES_PANEL_CONSTANTS.DISPLAY_LABEL_PROPERTY }, newValue);
   };
