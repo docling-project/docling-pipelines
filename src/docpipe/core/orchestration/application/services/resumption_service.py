@@ -131,10 +131,6 @@ class ResumptionService:
             logger.warning("Ignoring unreadable resumption records: %s", type(exc).__name__)
             return {}
 
-    def _get_record(self, *, job_id: str, doc_id: str) -> ResumptionRecord | None:
-        """Return the record of one document, or None when absent or unreadable."""
-        return self._get_records(job_id=job_id, doc_ids=[doc_id]).get(doc_id)
-
     def _get_all_records(self, *, job_id: str) -> list[ResumptionRecord]:
         """Return all readable records of a job."""
         records = []
@@ -477,40 +473,6 @@ class ResumptionService:
             logger.warning("Failed to read saved node output for resumption: %s", type(exc).__name__)
             return None
         return rows if rows.num_rows > 0 else None
-
-    def record_failure(
-        self,
-        *,
-        job_id: str,
-        job_run_id: str,
-        node_id: str,
-        node_name: str,
-        input_table: pa.Table,
-        doc_id: str,
-        doc_name: str,
-        reason: str,
-        batch_num: int | None = None,
-    ) -> ResumptionRecord | None:
-        """Record a failure of ``doc_id`` at ``node_id`` together with the original error message.
-
-        ``batch_num`` is the micro-batch of ``job_run_id`` in which the document failed. Together they locate the
-        saved predecessor output. A document that already failed at the node keeps the job run and batch of its first
-        failure: that run and batch hold the node's input row, because a resumed document is not part of a later
-        run's upstream output. Failures at other nodes of the document are kept, so every failed node is resumed.
-
-        Returns the stored record (the node entry is ``exhausted`` once the retry budget is spent) or ``None`` when
-        the document has no input row to record.
-        """
-        records = self.record_failures(
-            job_id=job_id,
-            job_run_id=job_run_id,
-            node_id=node_id,
-            node_name=node_name,
-            input_table=input_table,
-            failures=[{"doc_id": doc_id, "doc_name": doc_name, "reason": reason}],
-            batch_num=batch_num,
-        )
-        return records[0] if records else None
 
     def record_failures(
         self,

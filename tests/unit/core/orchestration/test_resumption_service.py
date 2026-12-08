@@ -82,17 +82,15 @@ def _fail(
     reason: str = "boom",
     batch_num: int | None = None,
 ):
-    return service.record_failure(
+    return service.record_failures(
         job_id=JOB_ID,
         job_run_id=job_run_id,
         node_id=node_id,
         node_name=node_name,
         input_table=_input_table(doc_id, "other", modified_time=modified_time),
-        doc_id=doc_id,
-        doc_name="",
-        reason=reason,
+        failures=[{"doc_id": doc_id, "": "d1.pdf", "reason": reason}],
         batch_num=batch_num,
-    )
+    )[0]
 
 
 class TestRecordStorage:
@@ -182,18 +180,17 @@ class TestFailureCounting:
         assert stored.failed_node(node_id=NODE_ID).failure_count == 4
 
     def test_document_missing_from_input_is_not_recorded(self, service):
-        record = service.record_failure(
+        records = service.record_failures(
             job_id=JOB_ID,
             job_run_id=RUN_ID,
             node_id=NODE_ID,
             node_name="chunker",
             input_table=_input_table("other"),
-            doc_id="d1",
-            doc_name="",
-            reason="x",
+            failures=[{"doc_id": "d1", "doc_name": "", "reason": "x"}],
+            batch_num=1,
         )
 
-        assert record is None
+        assert not records
 
     def test_parallel_failures_at_different_nodes_are_all_kept(self, store):
         node_ids = [f"branch-{i}" for i in range(16)]

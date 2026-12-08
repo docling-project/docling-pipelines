@@ -70,16 +70,15 @@ def _fail(
     table = pa.table({"id": [doc_id], "name": [source], "modified_time": pa.array([modified_time], type=pa.int64())})
     record = None
     for _ in range(times):
-        record = service.record_failure(
+        record = service.record_failures(
             job_id=JOB_ID,
             job_run_id=job_run_id,
             node_id=node_id,
             node_name=node_name,
             input_table=table,
-            doc_id=doc_id,
-            doc_name=source,
-            reason="timeout",
-        )
+            failures=[{"doc_id": doc_id, "doc_name": source, "reason": "timeout"}],
+            batch_num=1,
+        )[0]
     return record
 
 

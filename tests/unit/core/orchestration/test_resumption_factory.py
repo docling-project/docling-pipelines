@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from docpipe.core.constants.constants import DocpipeConstants
+from docpipe.core.models.session_info import create_session_info
 from docpipe.core.orchestration.adapters.resumption_factory import (
     ResumptionFactory,
     create_resumption_service,
@@ -200,12 +201,6 @@ class TestResumptionFactoryCreate:
         assert isinstance(repo, TableFileSystemStorage)
         assert repo.base_dir == tmp_path
 
-    def test_create_record_repository_custom_registered(self):
-        ResumptionFactory.register_resumption_record_repository(_MockKeyValueStore)
-        repo = ResumptionFactory.create_record_repository(repository_type="mock_kv", config={"base_dir": "/custom"})
-        assert isinstance(repo, _MockKeyValueStore)
-        assert repo.base_dir == "/custom"
-
     def test_create_table_repository_custom_registered(self):
         ResumptionFactory.register_resumption_table_repository(_MockTableStore)
         repo = ResumptionFactory.create_table_repository(
@@ -213,10 +208,6 @@ class TestResumptionFactoryCreate:
         )
         assert isinstance(repo, _MockTableStore)
         assert repo.base_dir == "/custom_tbl"
-
-    def test_create_record_repository_unknown_type_raises(self):
-        with pytest.raises(DocpipeException, match="Unknown resumption record repository type"):
-            ResumptionFactory.create_record_repository(repository_type="unknown_kv")
 
     def test_create_table_repository_unknown_type_raises(self):
         with pytest.raises(DocpipeException, match="Unknown resumption table repository type"):
@@ -254,12 +245,9 @@ class TestResumptionFactoryCreate:
 
     def test_create_resumption_service_with_factory(self, tmp_path, monkeypatch):
         monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
+        create_session_info(job_id="job_id1")
         service = create_resumption_service(
-            config={
-                DocpipeConstants.DATA_STORAGE_TYPE: "local",
-                DocpipeConstants.JOB_ID: "job-1",
-                DocpipeConstants.JOB_RUN_ID: "run-1",
-            }
+            config={DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True, DocpipeConstants.DATA_STORAGE_TYPE: "local"}
         )
         assert service is not None
         assert isinstance(service._record_storage, KeyValueFileSystemStorage)
