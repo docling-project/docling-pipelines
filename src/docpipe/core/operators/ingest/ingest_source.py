@@ -547,19 +547,31 @@ class IngestSourceOperator(AbstractOperator):
         doc_data: list[dict[str, Any]],
         max_limit: int,
     ) -> int:
-        """Process a batch of documents up to max_limit total processed docs."""
+        """Process a batch of documents up to max_limit total processed docs.
+
+        Documents that pass the cheap per-document filters are accumulated and their resumption records are
+        loaded with a single lookup, instead of one lookup per document. Accumulation stops once enough
+        candidates exist to reach max_limit, so documents beyond the limit are never touched.
+        """
         processed_in_batch = 0
         current_total = len(doc_data)
-        for idx, doc in enumerate(batch):
+        base_idx = total_fetched - len(batch)
+        pos = 0
+        while pos < len(batch):
             if current_total >= max_limit:
                 logger.info("Reached max files limit: %d", max_limit, extra=self.common_log_arguments)
                 break
-            global_idx = total_fetched - len(batch) + idx
-            processed_doc = self.process_document(doc, global_idx, metadata)
-            if processed_doc:
-                doc_data.append(processed_doc)
-                current_total += 1
-                processed_in_batch += 1
+            needed = max_limit - current_total
+            candidates: list[dict[str, Any]] = []
+            while pos < len(batch) and len(candidates) < needed:
+                candidate = self._prepare_document(doc=batch[pos], idx=base_idx + pos, metadata=metadata)
+                pos += 1
+                if candidate is not None:
+                    candidates.append(candidate)
+            processed_docs = self._finalize_candidates(candidates=candidates, metadata=metadata)
+            doc_data.extend(processed_docs)
+            current_total += len(processed_docs)
+            processed_in_batch += len(processed_docs)
         return processed_in_batch
 
     def _get_document_iterator(self) -> Iterator[Document]:
@@ -851,17 +863,10 @@ class IngestSourceOperator(AbstractOperator):
 
         return False
 
-    def process_document(self, doc: Document, idx: int, metadata: dict[str, Any]) -> dict[str, Any] | None:
-        """
-        Process a single LangChain document.
+    def _prepare_document(self, *, doc: Document, idx: int, metadata: dict[str, Any]) -> dict[str, Any] | None:
+        """Apply the per-document filters that need no resumption record.
 
-        Args:
-            doc: LangChain Document object
-            idx: Document index
-            metadata: Metadata dictionary for tracking
-
-        Returns:
-            Processed document dictionary or None if skipped/failed
+        Returns a candidate describing the document, or None when it was skipped or failed.
         """
         try:
             source: str = doc.metadata.get("source", f"unknown_{idx}")
@@ -887,58 +892,127 @@ class IngestSourceOperator(AbstractOperator):
                 )
                 return None
 
-            if self._route_previously_failed_document(
-                doc_id=doc_id, doc_name=doc_name, source=source, modified_time=modified_time, metadata=metadata
-            ):
-                return None
-
-            document_format: str = file_extension if file_extension else doc.metadata.get("extension", "")
-            source_id = doc.metadata.get("source_id", source)
-
-            processed_doc: dict[str, Any] = {
-                "id": doc_id,
-                "name": doc_name,
-                "document_format": document_format,
-                "metadata": json.dumps(doc.metadata),
-                "source_id": source_id,
-                "path": source,
-                "modified_time": modified_time if isinstance(modified_time, int) else 0,
+            return {
+                "doc": doc,
+                "idx": idx,
+                "source": source,
+                "doc_name": doc_name,
+                "file_extension": file_extension,
+                "doc_id": doc_id,
+                "modified_time": modified_time,
             }
 
-            logger.info(
-                "Successfully processed document: %s (format: %s)",
-                source,
-                document_format,
-                extra=self.common_log_arguments,
-            )
-            return processed_doc
-
         except Exception as e:
-            safe_error = sanitize_exception(exc=e, config_key=f"{self.short_name}.provider_config")
-            logger.error("Error processing document %s: %s", idx, safe_error, extra=self.common_log_arguments)
-            self.record_failed_document(
-                metadata=metadata,
-                doc_id=str(idx),
-                doc_name=doc.metadata.get("source", f"unknown_{idx}"),
-                reason=f"Processing error: {safe_error}",
-            )
+            self._record_processing_error(doc=doc, idx=idx, exc=e, metadata=metadata)
             return None
 
-    def _route_previously_failed_document(
-        self, *, doc_id: str, doc_name: str, source: str, modified_time: Any, metadata: dict[str, Any]
-    ) -> bool:
-        """Defer a previously failed document to its failure node instead of re-ingesting it.
+    def _finalize_candidates(
+        self, *, candidates: list[dict[str, Any]], metadata: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Route previously failed candidates with one resumption lookup and build rows for the rest."""
+        if not candidates:
+            return []
+        try:
+            handled = self._route_previously_failed_documents(candidates=candidates, metadata=metadata)
+        except Exception as e:
+            for candidate in candidates:
+                self._record_processing_error(doc=candidate["doc"], idx=candidate["idx"], exc=e, metadata=metadata)
+            return []
 
-        Returns True when the document was handled here (deferred or skipped) and must not be emitted as fresh.
+        processed: list[dict[str, Any]] = []
+        for candidate, was_handled in zip(candidates, handled, strict=True):
+            if was_handled:
+                continue
+            try:
+                processed.append(self._build_processed_doc(candidate=candidate))
+            except Exception as e:
+                self._record_processing_error(doc=candidate["doc"], idx=candidate["idx"], exc=e, metadata=metadata)
+        return processed
+
+    def _build_processed_doc(self, *, candidate: dict[str, Any]) -> dict[str, Any]:
+        """Build the output row of a candidate document."""
+        doc: Document = candidate["doc"]
+        source: str = candidate["source"]
+        modified_time = candidate["modified_time"]
+        file_extension: str = candidate["file_extension"]
+        document_format: str = file_extension if file_extension else doc.metadata.get("extension", "")
+
+        processed_doc: dict[str, Any] = {
+            "id": candidate["doc_id"],
+            "name": candidate["doc_name"],
+            "document_format": document_format,
+            "metadata": json.dumps(doc.metadata),
+            "source_id": doc.metadata.get("source_id", source),
+            "path": source,
+            "modified_time": modified_time if isinstance(modified_time, int) else 0,
+        }
+
+        logger.info(
+            "Successfully processed document: %s (format: %s)",
+            source,
+            document_format,
+            extra=self.common_log_arguments,
+        )
+        return processed_doc
+
+    def _record_processing_error(self, *, doc: Document, idx: int, exc: Exception, metadata: dict[str, Any]) -> None:
+        """Log and record a document that failed while being processed."""
+        safe_error = sanitize_exception(exc=exc, config_key=f"{self.short_name}.provider_config")
+        logger.error("Error processing document %s: %s", idx, safe_error, extra=self.common_log_arguments)
+        self.record_failed_document(
+            metadata=metadata,
+            doc_id=str(idx),
+            doc_name=doc.metadata.get("source", f"unknown_{idx}"),
+            reason=f"Processing error: {safe_error}",
+        )
+
+    def _route_previously_failed_documents(
+        self, *, candidates: list[dict[str, Any]], metadata: dict[str, Any]
+    ) -> list[bool]:
+        """Defer previously failed documents to their failure nodes, loading resumption records once per batch.
+
+        Returns one flag per candidate: True when the document was handled here (deferred or reported failed)
+        and must not be emitted as fresh.
         """
         service = self._resumption_service
         if service is None or self.force_ingest:
-            return False
-        decision, record = service.classify(
+            return [False] * len(candidates)
+        results = service.classify_batch(
             job_id=self.context_id or self.job_id or "",
-            doc_id=doc_id,
-            modified_time=modified_time if isinstance(modified_time, int) else None,
+            items=[
+                {
+                    "doc_id": candidate["doc_id"],
+                    "modified_time": candidate["modified_time"]
+                    if isinstance(candidate["modified_time"], int)
+                    else None,
+                }
+                for candidate in candidates
+            ],
         )
+        return [
+            self._apply_resumption_decision(
+                service=service,
+                candidate=candidate,
+                decision=decision,
+                record=record,
+                metadata=metadata,
+            )
+            for candidate, (decision, record) in zip(candidates, results, strict=True)
+        ]
+
+    def _apply_resumption_decision(
+        self,
+        *,
+        service: ResumptionService,
+        candidate: dict[str, Any],
+        decision: ResumptionDecision,
+        record: Any,
+        metadata: dict[str, Any],
+    ) -> bool:
+        """Apply a resumption decision to one document; True when it was handled and must not be emitted as fresh."""
+        doc_id: str = candidate["doc_id"]
+        doc_name: str = candidate["doc_name"]
+        source: str = candidate["source"]
         if decision == ResumptionDecision.DEFER and record is not None:
             # A document that failed at several nodes is deferred once per failed node
             deferred = [

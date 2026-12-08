@@ -8,6 +8,13 @@ import pytest
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
 
 
+def _process_one(operator, doc, idx, metadata):
+    """Run one document through the runtime batch path and return its row, or None if not emitted."""
+    doc_data: list = []
+    operator._process_doc_batch(batch=[doc], total_fetched=idx + 1, metadata=metadata, doc_data=doc_data, max_limit=1)
+    return doc_data[0] if doc_data else None
+
+
 def _filesystem_config(tmp_path, **kwargs) -> dict:
     """Build an IngestSourceOperator config for the filesystem provider."""
     config = {
@@ -155,7 +162,7 @@ def test_default_and_excluded_csv(tmp_path, exclude, expected):
     document = Document(
         page_content="name,value\ntest,1", metadata={"source": str(tmp_path / "sample.csv"), "name": "sample.csv"}
     )
-    result = operator.process_document(document, 0, metadata)
+    result = _process_one(operator, document, 0, metadata)
     assert (result is not None) is expected
     assert metadata["skipped_docs_count"] == (0 if expected else 1)
 
