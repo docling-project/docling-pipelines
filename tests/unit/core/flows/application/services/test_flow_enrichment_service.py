@@ -118,7 +118,7 @@ class TestEnrichFlowWithFeaturesGuards:
         """FlowValidationException from the validator bubbles up unchanged."""
         mock_validator = MagicMock()
         mock_validator.propagate_features_per_node.side_effect = FlowValidationException(
-            errors=[{"code": "CYCLE_DETECTED", "message": "Cycle in DAG"}]
+            errors=[{"code": "CYCLE_DETECTED", "message": "Cycle in DAG"}]  # type: ignore[list-item]
         )
 
         with patch(
@@ -1468,3 +1468,50 @@ class TestEnrichFlowWithFeaturesEnvWiring:
         service.enrich_flow_with_features(flow_definition=_minimal_elyra_flow(("n1", "vectordb")))
 
         assert captured_dag["dag"][0]["config"]["host"] == "resolved-host"
+
+    def test_non_string_values_pass_through_expansion_unchanged(self, monkeypatch: Any) -> None:
+        """Numbers, booleans and None in a node config, also inside lists and nested mappings, reach the propagator
+        unchanged while strings beside them are expanded."""
+        monkeypatch.setenv("TEST_HOST", "resolved-host")
+        config = {
+            "host": "${TEST_HOST}",
+            "port": 9200,
+            "use_ssl": True,
+            "timeout": None,
+            "ratio": 0.5,
+            "hosts": ["${TEST_HOST}", 9201, False, None],
+            "pool": {"size": 4, "name": "${TEST_HOST}"},
+        }
+        captured_dag: dict[str, Any] = {}
+
+        def fake_propagate(*, flow_def: dict[str, Any], global_config: dict) -> dict:
+            import copy
+
+            captured_dag.update(copy.deepcopy(flow_def))
+            return {}
+
+        mock_validator = MagicMock()
+        mock_validator.propagate_features_per_node.side_effect = fake_propagate
+
+        with patch(
+            "docpipe.core.assets.flows.application.services.flow_enrichment_service.ValidationService"
+        ) as mock_vs_cls:
+            mock_vs = MagicMock()
+            mock_vs._convert_to_dag_flow.return_value = {
+                "dag": [{"id": "n1", "name": "vectordb", "config": config}],
+                OperatorConstants.Config.GLOBAL_CONFIG: {},
+            }
+            mock_vs_cls.return_value = mock_vs
+            service = FlowEnrichmentService(validator_factory=lambda: mock_validator)
+
+        service.enrich_flow_with_features(flow_definition=_minimal_elyra_flow(("n1", "vectordb")))
+
+        assert captured_dag["dag"][0]["config"] == {
+            "host": "resolved-host",
+            "port": 9200,
+            "use_ssl": True,
+            "timeout": None,
+            "ratio": 0.5,
+            "hosts": ["resolved-host", 9201, False, None],
+            "pool": {"size": 4, "name": "resolved-host"},
+        }
