@@ -6,7 +6,13 @@
  */
 
 import { isOutOfRange } from '../shared/rangeValidation';
-import { CHUNK_SIZE_RANGE, CHUNKER_DEFAULTS, type ChunkSizeRange, type ChunkType } from './constants';
+import {
+  CHUNK_SIZE_RANGE,
+  CHUNKER_ATTRIBUTE,
+  CHUNKER_DEFAULTS,
+  type ChunkSizeRange,
+  type ChunkType,
+} from './constants';
 
 /** Returns the supported chunk_size range, or undefined when chunk size is not used (semantic). */
 export function getChunkSizeRange(chunkType: ChunkType): ChunkSizeRange | undefined {
@@ -19,12 +25,12 @@ export function getChunkSizeRange(chunkType: ChunkType): ChunkSizeRange | undefi
  */
 export function isChunkSizeOutOfRange(chunkType: ChunkType, chunkSize: unknown): boolean {
   const range = getChunkSizeRange(chunkType);
-  if (!range || chunkSize === undefined || chunkSize === null) { return false; }
-  return isOutOfRange(chunkSize as number | string, range.min, range.max);
+  if (!range || (typeof chunkSize !== 'number' && typeof chunkSize !== 'string')) { return false; }
+  return isOutOfRange(chunkSize, range.min, range.max);
 }
 
 /** Validates raw chunker property values (as returned by `controller.getPropertyValues()`). */
 export function hasInvalidChunkSize(propertyValues: Record<string, unknown>): boolean {
-  const chunkType = (propertyValues['chunk_type'] as ChunkType | undefined) ?? CHUNKER_DEFAULTS.CHUNK_TYPE;
-  return isChunkSizeOutOfRange(chunkType, propertyValues['chunk_size']);
+  const chunkType = (propertyValues[CHUNKER_ATTRIBUTE.CHUNK_TYPE] as ChunkType | undefined) ?? CHUNKER_DEFAULTS.CHUNK_TYPE;
+  return isChunkSizeOutOfRange(chunkType, propertyValues[CHUNKER_ATTRIBUTE.CHUNK_SIZE]);
 }

@@ -45,6 +45,12 @@ describe('isChunkSizeOutOfRange', () => {
     expect(isChunkSizeOutOfRange('simple', null)).toBe(false);
     expect(isChunkSizeOutOfRange('simple', '')).toBe(false);
   });
+
+  it('ignores malformed values that are neither number nor string', () => {
+    expect(isChunkSizeOutOfRange('simple', false)).toBe(false);
+    expect(isChunkSizeOutOfRange('simple', [])).toBe(false);
+    expect(isChunkSizeOutOfRange('simple', {})).toBe(false);
+  });
 });
 
 describe('hasInvalidChunkSize', () => {
