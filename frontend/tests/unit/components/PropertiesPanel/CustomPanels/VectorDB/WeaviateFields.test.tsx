@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { WeaviateConnectionFields } from '@/components/PropertiesPanel/CustomPanels/VectorDB/WeaviateConnectionFields';
-import { WeaviateAuthFields } from '@/components/PropertiesPanel/CustomPanels/VectorDB/WeaviateAuthFields';
-import { validateWeaviateConfig } from '@/components/PropertiesPanel/CustomPanels/VectorDB/vectordb-weaviate';
+import {
+  WeaviateAuthFields,
+  WeaviateConnectionFields,
+  validateWeaviateConfig,
+} from '@/components/PropertiesPanel/CustomPanels/VectorDB/providers/weaviate';
 
 const onChange = vi.fn();
 

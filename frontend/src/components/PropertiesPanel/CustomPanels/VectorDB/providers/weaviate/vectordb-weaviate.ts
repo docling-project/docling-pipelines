@@ -12,7 +12,7 @@
  */
 
 import { VAULT_PREFIX } from '@/utils/vault';
-import { VECTORDB_PROVIDERS, getProviderConfig } from './constants';
+import { VECTORDB_PROVIDERS, getProviderConfig } from '../../constants';
 
 type ProviderConfigRecord = Record<string, unknown>;
 

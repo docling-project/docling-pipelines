@@ -1,6 +1,6 @@
 import { defineMessages } from 'react-intl';
 import type { MessageDescriptor } from 'react-intl';
-import type { WeaviateFieldError } from './vectordb-weaviate';
+import type { WeaviateFieldError } from './providers/weaviate';
 
 export const messages = defineMessages({
   featureMappingTitle: {

@@ -11,7 +11,7 @@ import { useIntl } from 'react-intl';
 import { Dropdown } from '@carbon/react';
 import type { MessageDescriptor } from 'react-intl';
 import { VaultInput } from '@/components/common';
-import { messages, weaviateErrorMessages } from './VectorDB.messages';
+import { messages, weaviateErrorMessages } from '../../VectorDB.messages';
 import {
   WEAVIATE_AUTH_TYPES,
   WEAVIATE_AUTH_TYPE_FIELD_ID,
@@ -20,7 +20,7 @@ import {
   switchAuthType,
 } from './vectordb-weaviate';
 import type { WeaviateAuthType, WeaviateFieldsProps } from './vectordb-weaviate';
-import common from '../../CommonPropertiesPanel.module.scss';
+import common from '../../../../CommonPropertiesPanel.module.scss';
 
 type SelectableAuthType = Exclude<WeaviateAuthType, typeof WEAVIATE_AUTH_TYPES.CLIENT_PASSWORD>;
 

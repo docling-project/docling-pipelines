@@ -10,7 +10,7 @@ import {
   switchConnectionType,
   validateWeaviateConfig,
   visibleErrors,
-} from '@/components/PropertiesPanel/CustomPanels/VectorDB/vectordb-weaviate';
+} from '@/components/PropertiesPanel/CustomPanels/VectorDB/providers/weaviate';
 
 describe('custom endpoint connection naming', () => {
   it.each([undefined, 'custom'])('recognizes %s as custom', (connectionType) => {

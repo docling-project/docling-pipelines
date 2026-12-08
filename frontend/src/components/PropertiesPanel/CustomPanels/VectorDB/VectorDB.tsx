@@ -52,6 +52,8 @@ import { clearProviderConfigResource, mergeProviderConfig } from './vectordb-sav
 import {
   WEAVIATE_FIELD_IDS,
   WEAVIATE_TLS_ALERT_ID,
+  WeaviateAuthFields,
+  WeaviateConnectionFields,
   buildEnrichmentConfig,
   changedKeys,
   firstInvalidField,
@@ -59,9 +61,7 @@ import {
   isAuthenticationField,
   validateWeaviateConfig,
   visibleErrors,
-} from './vectordb-weaviate';
-import { WeaviateAuthFields } from './WeaviateAuthFields';
-import { WeaviateConnectionFields } from './WeaviateConnectionFields';
+} from './providers/weaviate';
 import { VectorDBSummaryTable } from './VectorDBSummaryTable';
 import { VectorDBFeatureMappingTearsheet } from './VectorDBFeatureMappingTearsheet';
 import common from '../../CommonPropertiesPanel.module.scss';

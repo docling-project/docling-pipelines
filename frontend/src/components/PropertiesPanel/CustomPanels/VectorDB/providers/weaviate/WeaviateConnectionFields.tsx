@@ -11,7 +11,7 @@ import type React from 'react';
 import { useIntl } from 'react-intl';
 import { Dropdown, TextInput, Toggle } from '@carbon/react';
 import type { MessageDescriptor } from 'react-intl';
-import { messages, weaviateErrorMessages } from './VectorDB.messages';
+import { messages, weaviateErrorMessages } from '../../VectorDB.messages';
 import {
   WEAVIATE_CONNECTION_TYPES,
   WEAVIATE_DEFAULTS,
@@ -23,7 +23,7 @@ import {
   switchConnectionType,
 } from './vectordb-weaviate';
 import type { WeaviateConnectionType, WeaviateField, WeaviateFieldsProps } from './vectordb-weaviate';
-import common from '../../CommonPropertiesPanel.module.scss';
+import common from '../../../../CommonPropertiesPanel.module.scss';
 
 const CONNECTION_TYPE_OPTIONS = Object.values(WEAVIATE_CONNECTION_TYPES);
 
