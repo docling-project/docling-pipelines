@@ -27,12 +27,14 @@ Inside `CommonPropertiesPanel`:
 
 ### 1. Explicit Read-Only Propagation via `PropertiesPanelContext` + Explicit Component Props
 
-We introduce `PropertiesPanelContext` (`frontend/src/components/PropertiesPanel/PropertiesPanelContext.tsx`) exporting `PropertiesPanelProvider` and `usePropertiesPanelReadOnly(): { readOnly: boolean; readOnlyReason: string | null }`.
+We introduce `PropertiesPanelContext` (`frontend/src/components/PropertiesPanel/PropertiesPanelContext.tsx`) exporting `PropertiesPanelProvider` and `usePropertiesPanelReadOnly(controller?: ElyraController): { readOnly: boolean; readOnlyReason: string | null }`.
 
 - `CommonPropertiesPanel` wraps its tabs/content in `<PropertiesPanelProvider readOnly={isReadOnly} readOnlyReason={resolvedReadOnlyReason}>` and removes `<fieldset disabled={isReadOnly}>`.
+- `PropertiesPanelProvider` MUST wrap its context value `{ readOnly, readOnlyReason }` in `useMemo` (ESLint enforces `react/jsx-no-constructed-context-values` as an error, and memoizing prevents all 21 custom panels from re-rendering unnecessarily on parent updates).
+- `CommonPropertiesPanel` also adds `if (isReadOnly) { return; }` guards inside `handleEditLabel` and `handleLabelChange` as defense-in-depth alongside hiding the inline edit `IconButton`.
 - Shared reusable components (`ProviderFieldsForm`, `JsonTextArea`, `ListInput`, `VaultInput`, `TagInput`, `OutputFeaturesTab`, `ConditionBuilderTearsheet`, `VectorDBSummaryTable`, `VectorDBFeatureMappingTearsheet`, `VectorDBFeatureMappingTable`, `AddFeatureMappingModal`) accept explicit `readOnly?: boolean` / `disabled?: boolean` props so they stay decoupled from `PropertiesPanelContext` and remain reusable outside `PropertiesPanel` (e.g., `LinkConditionTearsheet`, `CreateProjectTearsheet`, standalone unit tests).
-- Custom panel bodies (`*PanelBody`) read `const { readOnly, readOnlyReason } = usePropertiesPanelReadOnly()` (and optionally accept `readOnly?: boolean` prop override for isolated unit tests), falling back to `controller.getAppData()?.readOnly === true` if mounted without a provider.
-- **Alternative considered**: Passing `readOnly` solely through `OPERATOR_PANEL_MAP` props (`<ConfigureComponent controller={controller} readOnly={isReadOnly} />`). Reading via `usePropertiesPanelReadOnly()` with optional prop/appData fallback avoids breaking any existing direct panel mounts in tests that only pass `{ controller }`, while still letting shared form inputs take explicit props.
+- Custom panel bodies (`*PanelBody`) call `const { readOnly, readOnlyReason } = usePropertiesPanelReadOnly(controller)` (and optionally accept a `readOnly?: boolean` prop override for isolated unit tests). When rendered outside `PropertiesPanelProvider`, `usePropertiesPanelReadOnly(controller)` falls back to `controller?.getAppData?.()?.readOnly === true` and `readOnlyReason` from `appData` (or `null`).
+- **Alternative considered**: Passing `readOnly` solely through `OPERATOR_PANEL_MAP` props (`<ConfigureComponent controller={controller} readOnly={isReadOnly} />`). Using `usePropertiesPanelReadOnly(controller)` with optional prop/appData fallback avoids breaking any existing direct panel mounts in tests that only pass `{ controller }`, while still letting shared form inputs take explicit props.
 
 ### 2. Component Hierarchy & Carbon Controls Affected
 
@@ -70,8 +72,9 @@ Canvas.tsx (passes appData.readOnly, appData.readOnlyReason)
                         │       │   └── controller.setSaveButtonDisable(false) → skipped when readOnly
                         │       └── VectorDB
                         │           ├── Provider/Auth Dropdowns, TextInputs, Toggles, VaultInputs, TextArea → disabled={readOnly}
-                        │           ├── VectorDBSummaryTable → search enabled; Edit/Remove gated or Tearsheet opened in readOnly mode
-                        │           └── VectorDBFeatureMappingTearsheet (if opened) → readOnly (ComboBox, TextInput, Dropdown, Checkbox, Add/Remove, Save disabled)
+                        │           ├── VectorDBEmptyState Add & VectorDBSummaryTable batch Remove → disabled + PermissionTooltip
+                        │           ├── VectorDBSummaryTable → search enabled; "Edit feature mappings" relabeled "View feature mappings" → opens Tearsheet in readOnly
+                        │           └── VectorDBFeatureMappingTearsheet (readOnly) → ComboBox, TextInput, Dropdown, Checkbox, Add/Remove disabled; Close-only footer
                         ├── TabPanel [Input]
                         │   └── InputFeaturesTab (always read-only; search + Maximize Tearsheet enabled)
                         └── TabPanel [Output]
@@ -102,8 +105,9 @@ This feature introduces **no new Redux actions, thunks, or API client calls**. A
 
 ### 5. VectorDB Feature Mapping Inspection vs. Mutation Trade-off
 
-- In `VectorDBSummaryTable`, the search bar and mapped rows (`feature`, `column`) are already visible on the main panel. However, `similarityMetric`, `engine`, and `addSparseVector` live inside `VectorDBFeatureMappingTearsheet`.
-- Decision: Gate mutating actions (`Add feature mappings` in empty state, batch `Remove` in `VectorDBSummaryTable`, `Add feature mappings` / `Remove` / column `TextInput` / `Save` inside `VectorDBFeatureMappingTearsheet`) while supporting `readOnly` inside `VectorDBFeatureMappingTearsheet` (converting its primary Save button into disabled or Close-only, and disabling `ComboBox`, `TextInput`, `Dropdown`, `Checkbox`). In `VectorDBSummaryTable` / `VectorDBEmptyState`, mutating `Add` and batch `Remove` buttons are disabled with `PermissionTooltip`; the `Edit feature mappings` button can either be disabled with `PermissionTooltip` (preventing mutation entry while summary table shows mappings) or relabeled as read-only inspection (`View feature mappings`) opening the tearsheet in read-only mode.Wait: disabling `Add` / `Remove` / `Edit` triggers with `PermissionTooltip` directly satisfies gating modal/tearsheet edit triggers, while passing `readOnly` into `VectorDBFeatureMappingTearsheet` guarantees defense-in-depth if opened. Let's specify the tearsheet's own controls (`ComboBox`, `Dropdown`, `TextInput`, `Checkbox`, `Save`) as disabled in `readOnly` mode AND gate the mutating triggers (`Add`, `Remove`, `Edit` or `Add/Update Criteria`) with `PermissionTooltip`.
+- In `VectorDBSummaryTable`, the search bar and mapped rows (`feature`, `column`) are visible on the main panel, while `similarityMetric`, `engine`, and `addSparseVector` are only displayed inside `VectorDBFeatureMappingTearsheet`.
+- Decision: Keep `Add feature mappings` (in `VectorDBEmptyState` and inside the tearsheet) and batch `Remove` (in `VectorDBSummaryTable` and inside the tearsheet) disabled with `PermissionTooltip` when `readOnly` is true, while relabeling `Edit feature mappings` in `VectorDBSummaryTable` to `View feature mappings` so read-only users can open `VectorDBFeatureMappingTearsheet` for full inspection. Inside `VectorDBFeatureMappingTearsheet`, `readOnly` disables all editable controls (`ComboBox`, `TextInput`, `Dropdown`, `Checkbox`, column `TextInput`s, `Add`, batch `Remove`) and replaces the `Save`/`Cancel` footer with a Close-only action.
+- This preserves full read-only visibility into `similarityMetric`, `engine`, `addSparseVector`, and resource selection while guaranteeing no mutation can be initiated from either the summary table or the tearsheet.
 
 ### 6. Styling & SCSS Tokens
 
@@ -116,6 +120,6 @@ This feature introduces **no new Redux actions, thunks, or API client calls**. A
 - **21 panels to audit thoroughly**: Missing even one Carbon widget (e.g. an inner `AccordionItem`'s `Toggle` or `FilterableMultiSelect`) leaves that control interactive in read-only mode.
   - *Mitigation*: Maintain an explicit checklist in `tasks.md` covering every custom panel and shared component, and add unit tests for representative panels plus a grep/audit check that every Carbon input inside `CustomPanels/` and `FeatureTabs/` receives `disabled`/`readOnly`.
 - **Direct panel tests without `CommonPropertiesPanel`**: Existing or new tests might render `<SomePanelBody controller={mockController} />` without `PropertiesPanelProvider`.
-  - *Mitigation*: `usePropertiesPanelReadOnly()` falls back cleanly when `readOnly` is not provided by context, and `CommonPropertiesPanel` also inspects `appData.readOnly`. Wait: if `usePropertiesPanelReadOnly()` is only a React context hook, a panel rendered directly in a test with `appData: { readOnly: true }` wouldn't see the context unless `CommonPropertiesPanel` wraps it OR each panel resolves `readOnly` from context OR `appData.readOnly`. Even cleaner: `PropertiesPanelContext` default or a small helper `usePanelReadOnly(controller)` can check `context.readOnly || controller?.getAppData?.()?.readOnly === true`! That way BOTH `CommonPropertiesPanel` context AND standalone `<PanelBody controller={mockControllerWithReadOnlyAppData} />` work seamlessly!
+  - *Mitigation*: `usePropertiesPanelReadOnly(controller?: ElyraController)` checks the React context first and falls back to `controller?.getAppData?.()?.readOnly === true` (and `readOnlyReason` from `appData`) when rendered without a provider. Both `CommonPropertiesPanel`-wrapped panels and standalone `<PanelBody controller={mockController} />` renders behave consistently.
 - **Browser verification dependency**: Full E2E verification across `viewer` and non-owner `editor` roles requires a running backend + frontend auth setup (`DOCPIPE_AUTH_ENABLED=true`).
   - *Mitigation*: Pair comprehensive Vitest/RTL unit tests (covering all widget types and permission states) with manual browser verification checklist items in `tasks.md`.

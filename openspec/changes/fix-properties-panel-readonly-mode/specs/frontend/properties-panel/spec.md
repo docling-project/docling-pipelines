@@ -62,7 +62,7 @@ In read-only mode, mutating action buttons, row delete triggers, modal/tearsheet
 
 #### Scenario: VectorDB tearsheet and summary table mutators are gated in read-only mode
 - **WHEN** the `vectordb` (`VectorDB`) panel is opened in read-only mode
-- **THEN** all provider, connection, authentication, and advanced JSON inputs are disabled, mutating `Add` / `Edit` / batch `Remove` controls are disabled with a permission tooltip (or hidden for empty states), and if `VectorDBFeatureMappingTearsheet` is opened in read-only mode its `ComboBox`, `TextInput`, `Dropdown`, `Checkbox`, and `Save` action are disabled
+- **THEN** all provider, connection, authentication, and advanced JSON inputs are disabled, mutating `Add` and batch `Remove` controls are disabled with a permission tooltip, and `VectorDBFeatureMappingTearsheet` opens in read-only mode with its `ComboBox`, `TextInput`, `Dropdown`, `Checkbox`, `Add`/`Remove` actions disabled and a Close-only footer
 
 ### Requirement: Inspection and navigation controls remain usable in read-only mode
 In read-only mode, purely informational, tab-switching, accordion-expanding, search/pagination, and read-only tearsheet inspection controls SHALL remain enabled and keyboard-accessible so users can inspect the full node configuration.
@@ -78,6 +78,10 @@ In read-only mode, purely informational, tab-switching, accordion-expanding, sea
 #### Scenario: Merging preview tearsheet works in read-only mode
 - **WHEN** a `viewer` opens the `Merging` panel and clicks `Preview merge`
 - **THEN** the preview tearsheet opens and the viewer can switch between merge preview options (`Merge rows`, `Inner join`, `Full outer join`) using the preview dropdown
+
+#### Scenario: VectorDB feature mapping tearsheet opens for read-only inspection
+- **WHEN** a `viewer` or non-owner `editor` opens a configured `VectorDB` panel and clicks `View feature mappings`
+- **THEN** `VectorDBFeatureMappingTearsheet` opens in read-only mode so the user can inspect the selected resource, similarity metric, engine, sparse vector setting, and mapped fields with a Close-only footer
 
 #### Scenario: Input and Output feature tearsheets open in read-only mode
 - **WHEN** a `viewer` clicks the expand (`Maximize`) button on the `Input` or `Output` tab
