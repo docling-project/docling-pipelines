@@ -228,6 +228,8 @@ override-dependencies = [
     "httplib2>=0.32.0",
     # Dependabot: h2 <= 4.4.0 — duplicate Host header request smuggling (transitive via httpx).
     "h2==4.4.1",
+    # Pin httpx2 to 2.18.0 (transitive via confluent-kafka[schemaregistry]).
+    "httpx2==2.18.0",
     # Same override as the root manifest: presidio-analyzer (presidio extra) caps numpy<2.5.0, which would
     # otherwise lower numpy for every slim install resolved from this lock.
     "numpy>=2.0.0,<3.0.0",
