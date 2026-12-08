@@ -22,6 +22,8 @@ _CHUNKER = {"type": "chunker", "name": "chunk", "config": {"size": 10}, "depends
 def repository():
     """Mock flow repository whose partial_update echoes the updates it received."""
     repo = Mock()
+    # A bare Mock returns a truthy Mock, which a rename would read as "name already taken".
+    repo.exists_by_name.return_value = False
     repo.partial_update.side_effect = lambda flow, updates: flow
     return repo
 
