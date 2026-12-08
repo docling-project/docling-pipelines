@@ -238,4 +238,120 @@ describe('ProviderFieldsForm', () => {
     );
     expect(container).toBeInTheDocument();
   });
+
+  describe('nullable numeric field', () => {
+    const nullableProps = {
+      limit: {
+        type: 'int64',
+        name: 'limit',
+        description: 'Limit',
+        default: null,
+        min_value: 5,
+        max_value: 100,
+      } as any,
+    };
+
+    it('shows no number input when value is null', () => {
+      renderWithProviders(
+        <ProviderFieldsForm properties={nullableProps} values={{ limit: null }} onChange={vi.fn()} />
+      );
+      expect(document.getElementById('provider-field-limit-toggle')).not.toBeNull();
+      expect(document.getElementById('provider-field-limit')).toBeNull();
+    });
+
+    it('calls onChange with min value when toggled on', () => {
+      const onChange = vi.fn();
+      renderWithProviders(
+        <ProviderFieldsForm properties={nullableProps} values={{ limit: null }} onChange={onChange} />
+      );
+      fireEvent.click(document.getElementById('provider-field-limit-toggle') as HTMLElement);
+      expect(onChange).toHaveBeenCalledWith('limit', 5);
+    });
+
+    it('calls onChange with 1 when toggled on and no min value is defined', () => {
+      const onChange = vi.fn();
+      renderWithProviders(
+        <ProviderFieldsForm
+          properties={{ limit: { type: 'int64', name: 'limit', description: 'Limit', default: null } as any }}
+          values={{ limit: undefined }}
+          onChange={onChange}
+        />
+      );
+      fireEvent.click(document.getElementById('provider-field-limit-toggle') as HTMLElement);
+      expect(onChange).toHaveBeenCalledWith('limit', 1);
+    });
+
+    it('calls onChange with null when toggled off', () => {
+      const onChange = vi.fn();
+      renderWithProviders(
+        <ProviderFieldsForm properties={nullableProps} values={{ limit: 10 }} onChange={onChange} />
+      );
+      expect(document.getElementById('provider-field-limit')).not.toBeNull();
+      fireEvent.click(document.getElementById('provider-field-limit-toggle') as HTMLElement);
+      expect(onChange).toHaveBeenCalledWith('limit', null);
+    });
+
+    it('calls onChange with number when input value changes', () => {
+      const onChange = vi.fn();
+      renderWithProviders(
+        <ProviderFieldsForm properties={nullableProps} values={{ limit: 10 }} onChange={onChange} />
+      );
+      const input = document.getElementById('provider-field-limit') as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '42' } });
+      expect(onChange).toHaveBeenCalledWith('limit', 42);
+    });
+
+    it('marks input invalid when the value is out of range', () => {
+      renderWithProviders(
+        <ProviderFieldsForm properties={nullableProps} values={{ limit: 500 }} onChange={vi.fn()} />
+      );
+      const input = document.getElementById('provider-field-limit') as HTMLInputElement;
+      expect(input.getAttribute('data-invalid')).toBe('true');
+    });
+  });
+
+  describe('non-nullable numeric field', () => {
+    const numericProps = {
+      size: {
+        type: 'int64',
+        name: 'size',
+        description: 'Size',
+        default: 10,
+        min_value: 1,
+        max_value: 50,
+      } as any,
+    };
+
+    it('calls onChange with a number when input changes', () => {
+      const onChange = vi.fn();
+      renderWithProviders(
+        <ProviderFieldsForm properties={numericProps} values={{ size: 10 }} onChange={onChange} />
+      );
+      const input = document.getElementById('provider-field-size') as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '25' } });
+      expect(onChange).toHaveBeenCalledWith('size', 25);
+    });
+
+    it('marks input invalid when the value is out of range', () => {
+      renderWithProviders(
+        <ProviderFieldsForm properties={numericProps} values={{ size: 999 }} onChange={vi.fn()} />
+      );
+      const input = document.getElementById('provider-field-size') as HTMLInputElement;
+      expect(input.getAttribute('data-invalid')).toBe('true');
+    });
+  });
+
+  it('calls onChange when sensitive field value changes', () => {
+    const onChange = vi.fn();
+    renderWithProviders(
+      <ProviderFieldsForm
+        properties={{ token: { type: 'string', name: 'token', description: 'Token', sensitive: true } as any }}
+        values={{ token: '' }}
+        onChange={onChange}
+      />
+    );
+    const input = document.getElementById('provider-field-token') as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'abc' } });
+    expect(onChange).toHaveBeenCalledWith('token', 'abc');
+  });
 });

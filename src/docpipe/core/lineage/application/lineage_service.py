@@ -185,7 +185,20 @@ class LineageService:
             ),
         )
         inputs = []
-        if context.input_summary is not None:
+        if context.inputs:
+            inputs = [
+                self._build_dataset_from_summary(
+                    summary=ref.summary,
+                    name=self._build_node_output_dataset_name(
+                        flow_name=context.flow_name,
+                        node_name=ref.predecessor_name,
+                        index=ref.output_index,
+                    ),
+                    namespace=LineageConstants.NAMESPACE_INMEMORY,
+                )
+                for ref in context.inputs
+            ]
+        elif context.input_summary is not None:
             if context.ingest_source_dataset_name:
                 input_name = context.ingest_source_dataset_name
                 namespace = context.ingest_source_dataset_namespace or self._namespace
@@ -286,7 +299,13 @@ class LineageService:
         self._publish(event_type=LineageEventType.FAIL, run=run, job=job, inputs=inputs)
 
     def emit_node_skip(self, *, context: NodeSkipContext) -> None:
-        """Emit an OTHER event for a DAG node being skipped."""
+        """Emit a terminal event for a DAG node being skipped.
+
+        A node that passed its empty input through is reported as COMPLETE with its output dataset, so the
+        downstream node still has something to read. A node that never ran (upstream failure or cancellation)
+        is reported as ABORT. Either way ``docpipeSkip.reason`` records why. OTHER is not used because
+        backends such as Marquez leave an OTHER run in the RUNNING state.
+        """
         job = self._build_node_job(context=context)
         run = LineageRun(
             run_id=self._node_run_id(job_run_id=context.job_run_id, node_id=context.node_id),
@@ -303,7 +322,20 @@ class LineageService:
                 },
             },
         )
-        self._publish(event_type=LineageEventType.OTHER, run=run, job=job)
+        if not context.output_summaries:
+            self._publish(event_type=LineageEventType.ABORT, run=run, job=job)
+            return
+        outputs = [
+            self._build_dataset_from_summary(
+                summary=s,
+                name=self._build_node_output_dataset_name(
+                    flow_name=context.flow_name, node_name=context.node_name, index=i
+                ),
+                namespace=LineageConstants.NAMESPACE_INMEMORY,
+            )
+            for i, s in enumerate(context.output_summaries)
+        ]
+        self._publish(event_type=LineageEventType.COMPLETE, run=run, job=job, outputs=outputs)
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -389,7 +421,8 @@ class LineageService:
             facets={"jobType": job_type_facet},
         )
 
-    def _build_node_input_dataset_name(self, *, flow_name: str, predecessor_node_ids: list[str], node_name: str) -> str:
+    @staticmethod
+    def _build_node_input_dataset_name(*, flow_name: str, predecessor_node_ids: list[str], node_name: str) -> str:
         """Derive the input dataset name for a node.
 
         When predecessors exist the input dataset name matches the predecessor's
@@ -400,7 +433,8 @@ class LineageService:
             return f"{flow_name}.{predecessor_node_ids[0]}.output"
         return f"{flow_name}.{node_name}.input"
 
-    def _build_node_output_dataset_name(self, *, flow_name: str, node_name: str, index: int = 0) -> str:
+    @staticmethod
+    def _build_node_output_dataset_name(*, flow_name: str, node_name: str, index: int = 0) -> str:
         """Derive the output dataset name for a node.
 
         Must match ``_build_node_input_dataset_name`` of the downstream node so
