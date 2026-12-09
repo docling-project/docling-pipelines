@@ -174,6 +174,23 @@ class TestLogin:
 
         assert by_bearer.json()["roles"] == by_cookie.json()["roles"] == ["editor"]
 
+    @pytest.mark.parametrize("blank_username", ["", "   "])
+    def test_authenticator_returning_blank_username_returns_502_without_lockout(self, *, jwt_config, blank_username):
+        """A broken authenticator is a server fault: 502, no cookie, and no failed-login count."""
+        broken_auth = MagicMock()
+        broken_auth.authenticate.return_value = User(username=blank_username, roles=[Role.VIEWER])
+        with (
+            patch("docpipe.api.main.ldap_authenticator", broken_auth),
+            patch("docpipe.api.main.bootstrap_authenticator", None),
+            patch("docpipe.api.main.jwt_config", jwt_config),
+            patch("docpipe.api.main.record_failed_login") as record_failed_login,
+        ):
+            response = TestClient(app).post("/auth/login", json={"username": "alice", "password": "pw"})
+
+        assert response.status_code == 502
+        assert "set-cookie" not in response.headers
+        record_failed_login.assert_not_called()
+
 
 class TestLogout:
     def test_clears_cookie_for_authenticated_browser(self, client, monkeypatch):
