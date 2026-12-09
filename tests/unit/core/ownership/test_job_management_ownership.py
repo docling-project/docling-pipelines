@@ -178,7 +178,8 @@ _ELYRA_FLOW = {
 class _ImmediateExecutor:
     """Synchronous stand-in for ThreadPoolExecutor that runs submitted callables inline."""
 
-    def submit(self, fn, /, *args, **kwargs):
+    @staticmethod
+    def submit(fn, /, *args, **kwargs):
         fn(*args, **kwargs)
 
 

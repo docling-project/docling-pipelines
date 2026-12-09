@@ -642,6 +642,84 @@ class TestStartTrackingJob:
         assert updated.flow_name == "Compiled Flow Name"
         assert updated.user_id == "alice"
 
+    def test_start_tracking_job_preserves_existing_user_id_when_incoming_is_empty(
+        self, *, job_tracker_service, mock_store
+    ):
+        """Empty string incoming user_id must not blank out an existing user_id."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="alice",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_preserves_existing_user_id_over_different_incoming_user(
+        self, *, job_tracker_service, mock_store
+    ):
+        """Existing non-empty user_id must not be reassigned to a different user on transition."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="alice",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="bob",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_normalizes_empty_incoming_user_id_to_none_when_existing_is_none(
+        self, *, job_tracker_service, mock_store
+    ):
+        """When existing user_id is None and incoming user_id is empty string, user_id normalizes to None."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id=None,
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.user_id is None
+
     def test_start_tracking_job_round_trip_with_inmemory_store_preserves_user_id(self, *, mock_aggregator):
         """Real InMemoryJobStatsStore round-trip preserves user_id across QUEUED -> RUNNING transition."""
         from docpipe.core.job_management.adapters.stores.inmemory.inmemory_job_stats_store import (

@@ -118,7 +118,7 @@ class JobTrackerService(JobStatsService):
                     "job_id": job_id or existing.job_id,
                     "flow_id": resolved_flow_id,
                     "flow_name": resolved_flow_name,
-                    "user_id": user_id if user_id is not None else existing.user_id,
+                    "user_id": existing.user_id or (user_id or None),
                     "status": initial_status,
                     "start_time": now,
                     "node_stats": {},
