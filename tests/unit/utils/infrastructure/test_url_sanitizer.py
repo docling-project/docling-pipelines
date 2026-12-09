@@ -133,6 +133,30 @@ class TestSanitizeUrl:
         """File paths and URLs that hold no credential are not normalized by the sanitizer."""
         assert sanitize_url(value) == value
 
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "",
+            "report.pdf",
+            "my report (final) v2.pdf",
+            "/data/docs/report.pdf",
+            "./relative/dir/report.pdf",
+            "~/docs/report#v=2.pdf",
+            "/data/docs/a=b&c=d.pdf",
+            "s3://bucket/folder/report.pdf",
+            "\\\\server\\share\\report.pdf",
+            "\u00fcber\u00fc\u4e2d\u6587.pdf",
+            "not a url at all: ]][[ %zz",
+        ],
+    )
+    def test_non_url_source_does_not_raise_and_is_unchanged(self, value):
+        """Ingest sources are not always URLs: plain names and paths without credentials pass through untouched."""
+        assert sanitize_url(value) == value
+
+    def test_non_url_source_with_credential_like_query_is_redacted(self):
+        """A local-looking path that carries a credential-style query is still redacted."""
+        assert sanitize_url("/data/report.pdf?token=SECRETVALUE") == "/data/report.pdf?token=***REDACTED***"
+
     def test_valueless_parameter_is_kept(self):
         """A parameter without a value has nothing to redact."""
         assert sanitize_url("https://example.com/f?token") == "https://example.com/f?token"
