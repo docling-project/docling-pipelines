@@ -15,8 +15,9 @@ private methods to observe a batch ending.
   method. Its default does nothing, so existing handler subclasses and test doubles keep working.
   `FlowExecutionEventHandler` declares the same no-op next to `after_batches_prepared`.
 - `PrefectEngine.__flow_impl`, which runs one batch, calls the orchestrator's handler exactly once
-  per batch from a `finally` block: `success=True` when the batch returned, `success=False` when
-  anything raised. The batch's own `global_config` is passed unchanged, so it carries `BATCH_ID`
+  per batch from a `finally` block: `success=False` when anything raised, or when micro-batching is off
+  and a node failed (that batch returns without raising in continue mode, but the run ends FAILED).
+  `success=True` otherwise. The batch's own `global_config` is passed unchanged, so it carries `BATCH_ID`
   and `BATCH_NUM` when micro-batching is on.
 - An exception from a handler override is logged as a warning with its traceback and does not
   change the batch result. The batch's own exception, if any, still propagates.

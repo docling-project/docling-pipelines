@@ -10,6 +10,7 @@
 ## 2. Tests
 
 - [x] 2.1 [backend] Unit tests on `__flow_impl`: success, failure branch, escaped exception, batch ids passed through, handler error, handler without override
+- [x] 2.1a [backend] Unit test: node failure without micro-batching in continue mode reports `success=False`
 - [x] 2.2 [backend] Integration test through `DocpipeFlowManager` on the thread-pool path: once per micro-batch, once without micro-batching
 
 ## 3. Validation

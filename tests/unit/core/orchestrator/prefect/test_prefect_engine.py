@@ -835,6 +835,21 @@ class TestAfterBatchCompleteEvent:
         )
         orch._reset_non_recoverable_docs_for_batch.assert_called_once()
 
+    def test_node_failure_without_micro_batching_in_continue_mode_reports_success_false(self):
+        """The batch returns instead of raising here, but the run ends FAILED, so the event says so."""
+        orch = self._orchestrator(status=ExecutionStatus.FAILING)
+        engine = _make_engine(orchestrator=orch)
+        global_config = {
+            DocpipeConstants.ENABLE_MICRO_BATCHING: False,
+            DocpipeConstants.CONTINUE_ON_BATCH_FAILURE: True,
+        }
+
+        assert self._run(engine=engine, global_config=global_config) is None
+
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(
+            global_config=global_config, success=False
+        )
+
     def test_micro_batch_failure_fires_once_with_success_false(self):
         orch = self._orchestrator()
         orch.has_batch_failed.return_value = True

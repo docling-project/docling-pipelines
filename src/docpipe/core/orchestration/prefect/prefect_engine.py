@@ -551,7 +551,12 @@ class PrefectEngine(FlowEnginePort):
         succeeded = False
         try:
             result = self.__run_batch(op_flow=op_flow, data_access=data_access, global_config=global_config)
-            succeeded = True
+            # Without micro-batching, a node failure in continue mode returns instead of raising,
+            # but the run still ends FAILED; there is only one batch, so job_status belongs to it.
+            succeeded = (
+                global_config.get(DocpipeConstants.ENABLE_MICRO_BATCHING, False)
+                or self.orchestrator.job_status != ExecutionStatus.FAILING
+            )
             return result
         finally:
             try:

@@ -24,5 +24,10 @@ Every batch runs through `PrefectEngine.__flow_impl`:
   `_reset_non_recoverable_docs_for_batch` on success, and after the reset (but before the exception
   leaves the batch) on failure. The handler sees a batch whose work and bookkeeping are complete,
   and the reset never depends on the handler.
+- **Success without micro-batching.** With micro-batching off and `continue_on_batch_failure` true, a
+  node failure sets `job_status = FAILING` but the batch returns instead of raising, and the run then
+  ends FAILED. There is only one batch in that mode, so the engine reports `success=False` when
+  `job_status` is `FAILING` after the batch returns. With micro-batching on, a failed batch already
+  raises, and `job_status` can be changed by another batch, so it is not read there.
 - **Handler errors.** Caught as `Exception` around the handler call only and logged with
   `exc_info=True`. Because the call sits in `finally`, the batch's own exception is re-raised after it.
