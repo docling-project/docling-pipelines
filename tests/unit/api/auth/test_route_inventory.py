@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 
 from docpipe.api.auth.actor import get_actor_context
-from docpipe.api.auth.dependencies import require_session
+from docpipe.api.auth.dependencies import get_current_user, require_session
 from docpipe.api.auth.guards import require_role
 from docpipe.api.auth.roles import Role
 from docpipe.api.main import app as real_app
@@ -37,6 +37,25 @@ EXEMPT_NON_API_ROUTE_PATHS = frozenset(
         "/api/v1/openapi.json",
         "/api/v1/docs/oauth2-redirect",
         "/docs/oauth2-redirect",
+    }
+)
+
+# Explicit allowlist of public ``APIRoute`` (method, path) pairs across the entire FastAPI
+# application (see ``openspec/specs/backend/auth-api/spec.md``). Every other ``APIRoute`` —
+# including ``/api/{path:path}`` (BFF proxy) and ``/auth/me`` — must enforce a valid session.
+PUBLIC_APP_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/"),
+        ("GET", "/health"),
+        ("GET", "/auth/config"),
+        ("POST", "/auth/login"),
+        ("POST", "/auth/logout"),
+        ("GET", "/auth/oauth2/authorize"),
+        ("GET", "/auth/oauth2/callback"),
+        ("GET", "/auth/oauth2/providers"),
+        ("GET", "/auth/oauth2/discovery/{provider}"),
+        ("GET", "/ui"),
+        ("GET", "/ui/{full_path:path}"),
     }
 )
 
@@ -201,6 +220,35 @@ def test_no_api_route_exists_for_an_exempt_docs_path():
     assert api_paths.isdisjoint(EXEMPT_NON_API_ROUTE_PATHS)
 
 
+def collect_app_session_violations(
+    *,
+    routes: Iterable[object],
+    public_routes: frozenset[tuple[str, str]] = PUBLIC_APP_ROUTES,
+) -> list[str]:
+    """Check that every ``APIRoute`` outside ``public_routes`` requires a valid session."""
+    session_callables = {require_session, get_current_user}
+    violations: list[str] = []
+    for context in iter_route_contexts(list(routes)):  # type: ignore[arg-type]
+        if not isinstance(context.original_route, APIRoute):
+            continue
+        path = context.path or ""
+        has_decorator_dep = any(dep.dependency in session_callables for dep in context.dependencies)
+        has_param_dep = any(dep.call in session_callables for dep in context.original_route.dependant.dependencies)
+        has_session = has_decorator_dep or has_param_dep
+        for method in sorted(context.methods or ()):
+            if (method, path) in public_routes:
+                continue
+            if not has_session:
+                violations.append(f"{method} {path}: non-public route lacks a session dependency")
+    return violations
+
+
+def test_every_non_public_app_route_requires_a_session():
+    violations = collect_app_session_violations(routes=real_app.routes)
+
+    assert violations == []
+
+
 _OWNERSHIP_PREFIXES = ("/api/v1/flows", "/api/v1/projects", "/api/v1/job_runs")
 _MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -344,3 +392,18 @@ def test_inventory_reports_a_route_added_to_a_router_without_the_session_depende
     )
 
     assert violations == ["GET /api/v1/bare: lacks the session dependency"]
+
+
+def test_app_session_inventory_reports_unguarded_proxy_or_non_v1_route():
+    app = _ok_app()
+
+    @app.api_route("/api/{path:path}", methods=["GET", "POST"])
+    def unguarded_proxy(path: str) -> str:
+        return path
+
+    violations = collect_app_session_violations(routes=app.routes)
+
+    assert violations == [
+        "GET /api/{path:path}: non-public route lacks a session dependency",
+        "POST /api/{path:path}: non-public route lacks a session dependency",
+    ]
