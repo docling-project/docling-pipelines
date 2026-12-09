@@ -17,9 +17,11 @@ import shutil
 import subprocess  # nosec B404
 import sys
 import time
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, NoReturn, cast
+from urllib.parse import unquote
 
 import httpx
 import uvicorn
@@ -27,16 +29,18 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.routing import iter_route_contexts
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import get_route_path
 
 from docpipe.api.api_router import api_router
 from docpipe.api.auth.bootstrap_auth import BootstrapAdminAuthenticator
 from docpipe.api.auth.config import get_auth_settings
-from docpipe.api.auth.dependencies import CSRF_HEADER, get_current_user
+from docpipe.api.auth.dependencies import CSRF_HEADER, get_current_user, require_session
 from docpipe.api.auth.jwt_handler import JWTClaims, JWTConfig, create_access_token
 from docpipe.api.auth.ldap_auth import LDAPAuthenticator, LDAPConfig
-from docpipe.api.auth.models import AuthConfigResponse, LoginRequest, LoginResponse, User
+from docpipe.api.auth.models import AuthConfigResponse, LoginRequest, LoginResponse, User, is_valid_username
 from docpipe.api.auth.oauth2_config import get_oauth2_config
 from docpipe.api.auth.oauth2_provider import group_claim_names
 from docpipe.api.auth.oauth2_routes import list_enabled_providers
@@ -64,7 +68,7 @@ from docpipe.api.openapi import build_custom_openapi
 from docpipe.core.constants.constants import EnvironmentVariables
 from docpipe.core.event_streaming.factory import EventStreamingFactory
 from docpipe.core.job_management.adapters.config.job_management_factory import get_default_factory
-from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.exceptions.docpipe_exceptions import DocpipeException, ExternalServiceError
 from docpipe.utils.infrastructure.audit import sanitize_for_log
 from docpipe.utils.infrastructure.logging import (
     configure_third_party_loggers,
@@ -172,10 +176,8 @@ def _start_bff() -> tuple[subprocess.Popen | None, str]:
     return process, bff_url
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Lifespan."""
-    _initialize_auth_at_startup()
+def _initialize_platform_services() -> None:
+    """Initialize storage, secret providers and audit handlers, failing startup on a storage error."""
     try:
         get_default_factory().initialize_storage()
     except Exception as exc:
@@ -191,16 +193,21 @@ async def lifespan(app: FastAPI):
     from docpipe.utils.infrastructure.audit import initialize_audit_logger
 
     initialize_audit_logger()
-    event_listener = EventStreamingFactory.create_kafka_listener()
-    bff_process, started_bff_url = _start_bff()
-    # Shared AsyncClient — reused across all proxy_to_bff requests so the
-    # connection pool is maintained and TCP overhead is paid once, not per request.
-    # Use the URL returned by the sidecar, or fall back to a pre-configured external
-    # BFF_URL (set by docker-compose / k8s env injection before the process starts).
-    bff_url = (started_bff_url or os.getenv("BFF_URL", "")).rstrip("/")
-    app.state.bff_client = httpx.AsyncClient(timeout=30.0, base_url=bff_url) if bff_url else None
 
-    # Wire custom operators catalog path into DOCPIPE_CUSTOM_OPERATORS for pipeline runtime discovery
+
+def _create_bff_client(*, started_bff_url: str) -> httpx.AsyncClient | None:
+    """Build the shared BFF client, or return ``None`` when no BFF URL is known.
+
+    The client is reused across all ``proxy_to_bff`` requests so the connection pool is kept
+    and TCP setup is paid once. The URL comes from the sidecar, or falls back to a
+    pre-configured external ``BFF_URL`` (set by docker-compose / k8s before the process starts).
+    """
+    bff_url = (started_bff_url or os.getenv("BFF_URL", "")).rstrip("/")
+    return httpx.AsyncClient(timeout=30.0, base_url=bff_url) if bff_url else None
+
+
+def _register_custom_operators_path() -> None:
+    """Add the custom operators catalog to ``DOCPIPE_CUSTOM_OPERATORS`` for runtime discovery."""
     from docpipe.utils.infrastructure.filesystem import get_data_path
 
     custom_operators_dir = get_data_path(sub_dir="/custom_operators")
@@ -210,22 +217,49 @@ async def lifespan(app: FastAPI):
         custom_op_paths.append(custom_operators_dir)
         os.environ[EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS] = ",".join(custom_op_paths)
 
-    try:
+
+def _terminate_bff(*, bff_process: subprocess.Popen) -> None:
+    """Send SIGTERM to the BFF sidecar.
+
+    ``bff_process.wait()`` is not called: it blocks and would stall the uvicorn event loop
+    during shutdown. The OS reaps the child after it exits.
+    """
+    logger.info("Shutting down BFF sidecar...")
+    bff_process.terminate()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Start the API's resources and release them on shutdown.
+
+    Each resource registers its cleanup on an ``AsyncExitStack`` right after it is acquired,
+    so a failing startup step releases only what was already started, in reverse order, and
+    one failing cleanup does not skip the others. The auth globals are always reset. The
+    event listener is stopped only if ``start()`` returned.
+
+    Args:
+        app: The FastAPI application.
+
+    Yields:
+        Control to the running application.
+    """
+    app.state.bff_client = None
+    async with AsyncExitStack() as cleanup:
+        cleanup.callback(_reset_auth_on_shutdown)
+        _initialize_auth_at_startup()
+        _initialize_platform_services()
+        event_listener = EventStreamingFactory.create_kafka_listener()
+        bff_process, started_bff_url = _start_bff()
+        if bff_process is not None:
+            cleanup.callback(_terminate_bff, bff_process=bff_process)
+        app.state.bff_client = _create_bff_client(started_bff_url=started_bff_url)
+        if app.state.bff_client is not None:
+            cleanup.push_async_callback(app.state.bff_client.aclose)
+        _register_custom_operators_path()
         if event_listener is not None:
             event_listener.start()
+            cleanup.push_async_callback(event_listener.stop)
         yield
-    finally:
-        _reset_auth_on_shutdown()
-        if event_listener is not None:
-            await event_listener.stop()
-        if app.state.bff_client is not None:
-            await app.state.bff_client.aclose()
-        if bff_process:
-            logger.info("Shutting down BFF sidecar...")
-            bff_process.terminate()
-            # Do not call bff_process.wait() — it is a synchronous blocking call
-            # inside an async context and would stall the uvicorn event loop during
-            # shutdown. SIGTERM is sufficient; the OS reaps the child after it exits.
 
 
 app = FastAPI(
@@ -291,9 +325,9 @@ app.add_middleware(
 _UNINITIALIZED = object()
 
 ldap_config: LDAPConfig | None = None
-ldap_authenticator: LDAPAuthenticator | None | object = _UNINITIALIZED
-jwt_config: JWTConfig | None | object = _UNINITIALIZED
-bootstrap_authenticator: BootstrapAdminAuthenticator | None | object = _UNINITIALIZED
+ldap_authenticator: LDAPAuthenticator | object | None = _UNINITIALIZED
+jwt_config: JWTConfig | object | None = _UNINITIALIZED
+bootstrap_authenticator: BootstrapAdminAuthenticator | object | None = _UNINITIALIZED
 
 
 def _init_ldap_authenticator() -> LDAPAuthenticator | None:
@@ -411,6 +445,7 @@ async def login(credentials: LoginRequest, request: Request, response: Response)
 
     Raises:
         HTTPException: 401 if authentication fails, 429 if throttled, 503 if no login method is configured
+        ExternalServiceError: 502 if an authenticator accepts the credentials but returns an empty username
     """
     settings = get_auth_settings()
     client_ip = get_client_ip(
@@ -455,6 +490,14 @@ async def login(credentials: LoginRequest, request: Request, response: Response)
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid credentials",
             )
+
+        if not is_valid_username(user.username):
+            # The password was accepted but the authenticator returned a broken user. This is a
+            # server-side fault, so it must not count toward the caller's failed-login lockout.
+            logger.error(
+                "Authenticator returned an empty username for login: %s", sanitize_for_log(credentials.username)
+            )
+            raise ExternalServiceError("Authenticator returned an empty username")
 
         reset_login_failures(client_ip=client_ip, username=credentials.username)
         token_data = {
@@ -543,16 +586,72 @@ app.add_middleware(PayloadValidationMiddleware)
 app.include_router(api_router)
 
 
-# BFF proxy: forward /api/* to the BFF server.
-# BFF_URL is set by _start_bff() in lifespan — read dynamically inside the handler.
-# /api/v1/* is matched by api_router above and never reaches this route.
-@app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], operation_id="proxy_to_bff")
-async def proxy_to_bff(path: str, request: Request):
-    """Proxy /api/* requests to the BFF server when BFF_URL is set.
+def _raise_for_unmatched_api_v1_request(*, request: Request) -> NoReturn:
+    """Return 405 (with Allow) or 404 for /api/v1 requests that fell through api_router."""
+    route_path = get_route_path(request.scope)
+    allowed_methods: set[str] = set()
+    for context in iter_route_contexts(request.app.routes):
+        if context.endpoint is proxy_to_bff or not context.methods:
+            continue
+        if context.path_regex.match(route_path):
+            allowed_methods.update(context.methods)
+    if allowed_methods:
+        raise HTTPException(
+            status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
+            detail="Method Not Allowed",
+            headers={"Allow": ", ".join(sorted(allowed_methods))},
+        )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
-    Uses the shared AsyncClient from app.state so the connection pool is reused
-    across requests. Falls back to a 404 when no BFF client is available.
+
+# BFF proxy: forward non-v1 /api/* requests to the BFF server after enforcing session auth.
+# BFF_URL is set by _start_bff() in lifespan — read dynamically inside the handler.
+# Note: Starlette prefers a full (path + method) match on this catch-all over a path-only
+# (Match.PARTIAL) match on api_router, so /api/v1/* requests with unsupported methods or
+# unknown paths reach this handler and must be rejected explicitly rather than forwarded.
+@app.api_route(
+    "/api/{path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    operation_id="proxy_to_bff",
+    dependencies=[Depends(require_session)],
+)
+async def proxy_to_bff(path: str, request: Request) -> Response:
+    """Proxy non-v1 /api/* requests to the BFF server when BFF_URL is set.
+
+    Requires a valid session (when auth is enabled), rejects dot-segment or
+    backslash traversal paths with 400, and refuses /api/v1/* paths with 404 or
+    405 instead of forwarding them to the BFF. Uses the shared AsyncClient from
+    app.state so the connection pool is reused across requests.
+
+    Args:
+        path: Sub-path captured below ``/api/``.
+        request: Incoming FastAPI request.
+
+    Returns:
+        Upstream BFF HTTP response with hop-by-hop headers stripped.
+
+    Raises:
+        HTTPException: 400 if ``path`` contains dot-segments or backslashes;
+            401/403 via ``require_session`` when unauthenticated or missing the
+            CSRF header on a cookie-authenticated mutation; 404 when ``path``
+            targets an unknown ``/api/v1/*`` route or no BFF client is configured;
+            405 (with ``Allow``) when ``path`` targets an existing ``/api/v1/*``
+            route with an unsupported method; 503/504 on BFF connection or
+            timeout errors.
     """
+    unquoted_path = unquote(path)
+    raw_segments = [segment for segment in path.split("/") if segment]
+    decoded_segments = [segment for segment in unquoted_path.split("/") if segment]
+    if (
+        "\\" in path
+        or "\\" in unquoted_path
+        or any(segment in {".", ".."} for segment in (*raw_segments, *decoded_segments))
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid request path")
+
+    if decoded_segments and decoded_segments[0] == "v1":
+        _raise_for_unmatched_api_v1_request(request=request)
+
     client: httpx.AsyncClient | None = request.app.state.bff_client
     if client is None:
         raise HTTPException(status_code=404, detail="Not found")

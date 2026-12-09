@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from docpipe.core.assets.common.adapters.repositories.local_asset_repository import LocalAssetRepository
+from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.core.assets.flows.domain.models.flow import Flow
 from docpipe.exceptions.docpipe_exceptions import (
     AssetAlreadyExistsException,
@@ -57,6 +58,21 @@ class TestConstruction:
         )
         repo_sample.save(asset=_flow(name="SampleFlows"))
         assert len(list((tmp_path / "sample_flows").glob("*.json"))) == 1
+
+    def test_from_config_without_base_dir_uses_a_collection_directory_per_type(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        default_root = tmp_path / "Documents" / "pipeline" / "assets"
+
+        flows = LocalAssetRepository.from_config(asset_type=Flow, config={})
+        document_sets = LocalAssetRepository.from_config(asset_type=DocumentSet, config={})
+        flows.save(asset=_flow(name="Only a flow"))
+
+        assert flows.health_check()["storage_path"] == str(default_root / "flows")
+        assert document_sets.health_check()["storage_path"] == str(default_root / "document_sets")
+        assert flows.health_check()["asset_count"] == 1
+        assert document_sets.health_check()["asset_count"] == 0
 
     def test_default_path_is_under_home(self, tmp_path: Path, monkeypatch) -> None:
         monkeypatch.setattr(Path, "home", lambda: tmp_path)

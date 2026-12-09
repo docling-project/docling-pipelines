@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
-import { CommonPropertiesPanel } from '@/components/PropertiesPanel/CommonPropertiesPanel';
+import { CommonPropertiesPanel } from '@/components/PropertiesPanel';
 
 function makeController(overrides: Record<string, unknown> = {}) {
   return {
@@ -48,6 +48,20 @@ describe('CommonPropertiesPanel', () => {
     const controller = makeController();
     renderWithProviders(<CommonPropertiesPanel controller={controller} />);
     expect(screen.getByText('Output')).toBeDefined();
+  });
+
+  it('disables Save on mount when the stored chunker chunk_size is out of range', () => {
+    const controller = makeController();
+    controller.getPropertyValues.mockReturnValue({ chunk_type: 'simple', chunk_size: 100 });
+    renderWithProviders(<CommonPropertiesPanel controller={controller} />);
+    expect(controller.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+  });
+
+  it('enables Save on mount when the stored chunker chunk_size is within range', () => {
+    const controller = makeController();
+    controller.getPropertyValues.mockReturnValue({ chunk_type: 'hybrid', chunk_size: 512 });
+    renderWithProviders(<CommonPropertiesPanel controller={controller} />);
+    expect(controller.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
   });
 
   it('renders without crashing when controller is undefined', () => {

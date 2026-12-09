@@ -15,14 +15,13 @@
  *   - Summarization accordion — toggle to enable + JSON textarea when enabled
  */
 
-import React, { useCallback, useState } from 'react';
+import { useCallback, useState, type ChangeEvent, type JSX } from 'react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
-import { RequiredParamTooltip } from '@/components/common';
-import { JsonTextArea } from '@/components/common/JsonTextArea/JsonTextArea';
-import { ProviderFieldsForm } from '../shared/ProviderFieldsForm';
+import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
+import { ProviderFieldsForm } from '../shared';
 import {
   Accordion,
   AccordionItem,
@@ -40,6 +39,8 @@ import {
   type ChunkType,
   type BreakpointThresholdType,
 } from './constants';
+import { getChunkSizeRange, isChunkSizeOutOfRange } from './chunkSizeValidation';
+import { buildRangeText } from '../shared/rangeValidation';
 import { messages } from './Chunker.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
@@ -68,7 +69,7 @@ interface ChunkerPanelBodyProps {
   controller: ElyraController;
 }
 
-export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.JSX.Element {
+export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Element {
   const intl = useIntl();
 
   // ── Operator attribute metadata ──────────────────────────────────────────
@@ -164,6 +165,10 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
   const validate = getRequiredParamValidator(nodeAttributes);
   const chunkTypeValidation = validate(ATTR.CHUNK_TYPE, chunkType);
   const chunkSizeValidation = validate(ATTR.CHUNK_SIZE, chunkSize);
+  // Range is per chunk type (simple: characters, hybrid: tokens); revalidates on chunk type change
+  const chunkSizeRange = getChunkSizeRange(chunkType);
+  const chunkSizeOutOfRange = isChunkSizeOutOfRange(chunkType, chunkSize);
+  const chunkSizeRangeText = buildRangeText(intl, chunkSizeRange?.min, chunkSizeRange?.max);
   const chunkOverlapValidation = validate(ATTR.CHUNK_OVERLAP, chunkOverlap);
   const chunkOverlapPercentageValidation = validate(
     ATTR.CHUNK_OVERLAP_PERCENTAGE, chunkOverlapPercentage
@@ -328,14 +333,15 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
               label={intl.formatMessage(messages.chunkSize)}
               hideLabel
               value={chunkSize}
-              min={isHybrid ? 100 : 500}
-              max={isHybrid ? 2048 : 5000}
-              step={isHybrid ? 64 : 100}
-              invalid={chunkSizeValidation.isInvalid}
-              invalidText={chunkSizeValidation.errorMessage}
+              min={chunkSizeRange?.min}
+              max={chunkSizeRange?.max}
+              step={chunkSizeRange?.step}
+              invalid={chunkSizeValidation.isInvalid || chunkSizeOutOfRange}
+              invalidText={chunkSizeOutOfRange ? chunkSizeRangeText : chunkSizeValidation.errorMessage}
               onChange={(_e: unknown, { value }: { value: number | string }) => {
                 const n = Number(value);
-                if (Number.isFinite(n) && n > 0) { update(ATTR.CHUNK_SIZE, n); }
+                // Out-of-range values are stored on purpose so they are flagged and block Save
+                if (value !== '' && Number.isFinite(n)) { update(ATTR.CHUNK_SIZE, n); }
               }}
             />
           </div>
@@ -418,7 +424,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
             value={doclingTokenizer}
             invalid={doclingTokenizerValidation.isInvalid}
             invalidText={doclingTokenizerValidation.errorMessage}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
               update(ATTR.DOCLING_TOKENIZER, e.target.value);
             }}
           />
@@ -452,7 +458,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
                   ? semanticEmbeddingsModelValidation.errorMessage
                   : intl.formatMessage(messages.semanticEmbeddingsModelRequired)
               }
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              onChange={(e: ChangeEvent<HTMLInputElement>) => {
                 update(ATTR.SEMANTIC_EMBEDDINGS_MODEL, e.target.value);
               }}
             />
