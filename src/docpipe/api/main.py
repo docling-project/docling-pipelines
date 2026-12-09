@@ -19,7 +19,8 @@ import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, NoReturn, cast
+from urllib.parse import unquote
 
 import httpx
 import uvicorn
@@ -27,13 +28,15 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi.routing import iter_route_contexts
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import get_route_path
 
 from docpipe.api.api_router import api_router
 from docpipe.api.auth.bootstrap_auth import BootstrapAdminAuthenticator
 from docpipe.api.auth.config import get_auth_settings
-from docpipe.api.auth.dependencies import CSRF_HEADER, get_current_user
+from docpipe.api.auth.dependencies import CSRF_HEADER, get_current_user, require_session
 from docpipe.api.auth.jwt_handler import JWTClaims, JWTConfig, create_access_token
 from docpipe.api.auth.ldap_auth import LDAPAuthenticator, LDAPConfig
 from docpipe.api.auth.models import AuthConfigResponse, LoginRequest, LoginResponse, User
@@ -291,9 +294,9 @@ app.add_middleware(
 _UNINITIALIZED = object()
 
 ldap_config: LDAPConfig | None = None
-ldap_authenticator: LDAPAuthenticator | None | object = _UNINITIALIZED
-jwt_config: JWTConfig | None | object = _UNINITIALIZED
-bootstrap_authenticator: BootstrapAdminAuthenticator | None | object = _UNINITIALIZED
+ldap_authenticator: LDAPAuthenticator | object | None = _UNINITIALIZED
+jwt_config: JWTConfig | object | None = _UNINITIALIZED
+bootstrap_authenticator: BootstrapAdminAuthenticator | object | None = _UNINITIALIZED
 
 
 def _init_ldap_authenticator() -> LDAPAuthenticator | None:
@@ -543,16 +546,72 @@ app.add_middleware(PayloadValidationMiddleware)
 app.include_router(api_router)
 
 
-# BFF proxy: forward /api/* to the BFF server.
-# BFF_URL is set by _start_bff() in lifespan — read dynamically inside the handler.
-# /api/v1/* is matched by api_router above and never reaches this route.
-@app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], operation_id="proxy_to_bff")
-async def proxy_to_bff(path: str, request: Request):
-    """Proxy /api/* requests to the BFF server when BFF_URL is set.
+def _raise_for_unmatched_api_v1_request(*, request: Request) -> NoReturn:
+    """Return 405 (with Allow) or 404 for /api/v1 requests that fell through api_router."""
+    route_path = get_route_path(request.scope)
+    allowed_methods: set[str] = set()
+    for context in iter_route_contexts(request.app.routes):
+        if context.endpoint is proxy_to_bff or not context.methods:
+            continue
+        if context.path_regex.match(route_path):
+            allowed_methods.update(context.methods)
+    if allowed_methods:
+        raise HTTPException(
+            status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
+            detail="Method Not Allowed",
+            headers={"Allow": ", ".join(sorted(allowed_methods))},
+        )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
 
-    Uses the shared AsyncClient from app.state so the connection pool is reused
-    across requests. Falls back to a 404 when no BFF client is available.
+
+# BFF proxy: forward non-v1 /api/* requests to the BFF server after enforcing session auth.
+# BFF_URL is set by _start_bff() in lifespan — read dynamically inside the handler.
+# Note: Starlette prefers a full (path + method) match on this catch-all over a path-only
+# (Match.PARTIAL) match on api_router, so /api/v1/* requests with unsupported methods or
+# unknown paths reach this handler and must be rejected explicitly rather than forwarded.
+@app.api_route(
+    "/api/{path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    operation_id="proxy_to_bff",
+    dependencies=[Depends(require_session)],
+)
+async def proxy_to_bff(path: str, request: Request) -> Response:
+    """Proxy non-v1 /api/* requests to the BFF server when BFF_URL is set.
+
+    Requires a valid session (when auth is enabled), rejects dot-segment or
+    backslash traversal paths with 400, and refuses /api/v1/* paths with 404 or
+    405 instead of forwarding them to the BFF. Uses the shared AsyncClient from
+    app.state so the connection pool is reused across requests.
+
+    Args:
+        path: Sub-path captured below ``/api/``.
+        request: Incoming FastAPI request.
+
+    Returns:
+        Upstream BFF HTTP response with hop-by-hop headers stripped.
+
+    Raises:
+        HTTPException: 400 if ``path`` contains dot-segments or backslashes;
+            401/403 via ``require_session`` when unauthenticated or missing the
+            CSRF header on a cookie-authenticated mutation; 404 when ``path``
+            targets an unknown ``/api/v1/*`` route or no BFF client is configured;
+            405 (with ``Allow``) when ``path`` targets an existing ``/api/v1/*``
+            route with an unsupported method; 503/504 on BFF connection or
+            timeout errors.
     """
+    unquoted_path = unquote(path)
+    raw_segments = [segment for segment in path.split("/") if segment]
+    decoded_segments = [segment for segment in unquoted_path.split("/") if segment]
+    if (
+        "\\" in path
+        or "\\" in unquoted_path
+        or any(segment in {".", ".."} for segment in (*raw_segments, *decoded_segments))
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid request path")
+
+    if decoded_segments and decoded_segments[0] == "v1":
+        _raise_for_unmatched_api_v1_request(request=request)
+
     client: httpx.AsyncClient | None = request.app.state.bff_client
     if client is None:
         raise HTTPException(status_code=404, detail="Not found")
