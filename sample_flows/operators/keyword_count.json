@@ -11,8 +11,8 @@
       "name": "ingest_documents",
       "config": {
         "provider": "filesystem",
-        "connection_params": {
-          "paths": ["./sample_data/documents"]
+        "provider_config": {
+          "paths": ["./sample_documents"]
         },
         "include_filter": "pdf,docx,txt,md"
       }
@@ -20,7 +20,12 @@
     {
       "type": "extract_operator",
       "name": "extract_text",
-      "config": {},
+      "config": {
+        "text_extraction": {
+          "provider": "docling_library",
+          "doc_column": "content"
+        }
+      },
       "depends_on": ["ingest_documents"]
     },
     {
