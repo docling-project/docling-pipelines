@@ -1,194 +1,119 @@
-# Docling Pipelines All-in-One Docker Compose Setup
+# All-in-One Setup for Docling Pipelines
 
-This directory contains a simplified Docker Compose configuration for running Docling Pipelines with all required services in a single deployment.
+Single stack with the Docling Pipelines backend, Docling Serve, Ollama, OpenSearch, and PostgreSQL.
 
-> **⚠️ Beta notice:** This deployment includes the Docling Pipelines web UI, which is **experimental and not yet production-ready**. The UI may change significantly between releases. For production workloads, use the CLI, Python API, or REST API directly.
+Run all commands from repository root.
 
-## Quick Start
+---
 
-### Prerequisites
-- Docker Engine 20.10+
-- Docker Compose v2.0+
-- At least 6GB RAM available for containers
-
-### Basic Usage
-
-1. **Setup directory permissions (first time only):**
-   ```bash
-   cd docker/all-in-one-deployment
-   ```
-
-2. **Start all services:**
-   ```bash
-   docker-compose up -d
-   ```
-
-3. **View logs:**
-   ```bash
-   docker-compose logs -f
-   ```
-
-4. **Stop all services:**
-   ```bash
-   docker-compose down
-   ```
-
-5. **Stop and remove volumes (clean slate):**
-   ```bash
-   docker-compose down -v
-   ```
-
-## Services
-
-The default `docker-compose.yml` includes:
-
-| Service | Port | Description |
-|---------|------|-------------|
-| **docpipe** | 8080 | Main Docling Pipelines application API |
-| **bff** | 3001 (internal) | Backend-For-Frontend proxy service |
-| **postgres** | 5432 | PostgreSQL database |
-| **ollama** | 11434 | Ollama LLM service |
-| **opensearch** | 9200, 9600 | OpenSearch vector database |
-
-## Configuration
-
-### Configuration File (`docling-pipelines-config.yaml`)
-
-The all-in-one deployment mounts [`docling-pipelines-config.yaml`](./docling-pipelines-config.yaml) into the `docpipe-app` container at `/opt/app-root/src/config/docling-pipelines-config.yaml` (configured via `DOCPIPE_CONFIG_PATH`).
-
-This configuration routes all backend services and asset repositories to writable paths under `./data`:
-- **Flows Repository (`assets_management.flow_repository`)**: Local filesystem at `/opt/app-root/src/data/flows`
-- **Projects Repository (`projects_management.project_repository`)**: Local filesystem at `/opt/app-root/src/data/projects`
-- **Document Sets & Libraries (`documentset_repository`, `documentlibrary_repository`)**: DuckDB at `/opt/app-root/src/data/duckdb/document_sets.duckdb`
-- **Job Management Storage (`job_management.storage`)**: Filesystem at `/opt/app-root/src/data/job_stats`
-- **Snapshots & Metadata (`flow_definition_snapshot`, `incremental_metadata`)**: Filesystem at `/opt/app-root/src/data`
-
-### Environment Variables
-
-Copy the example environment file and customize:
+## 1. Setup & Start Stack
 
 ```bash
-cp .env.example .env
-# Edit .env with your preferred values
+cp -n docker/all-in-one-deployment/.env.example docker/all-in-one-deployment/.env
 ```
 
-Key variables configured in `.env` / `docker-compose.yml`:
-- `POSTGRES_PASSWORD` - PostgreSQL password (default: docpipe_password)
-- `OPENSEARCH_PASSWORD` - OpenSearch admin password (default: MyStrongPass123!)
-- `OPENSEARCH_JAVA_OPTS` - OpenSearch JVM memory (default: -Xms1g -Xmx1g)
-- `DOCPIPE_PORT` - Docling Pipelines API port (default: 8080)
-- `BFF_URL` - Internal Backend-For-Frontend URL (`http://bff:3001`)
-- `DOCPIPE_CONFIG_PATH` - Path to configuration file (`/opt/app-root/src/config/docling-pipelines-config.yaml`)
-
-### Ollama Models
-
-The Ollama service automatically pulls these models on first startup:
-- `llama3.2` - LLM for text generation
-- `nomic-embed-text` - Embeddings model
-
-**Note:** Initial startup takes 5-10 minutes while models download.
-
-## Health Checks
-
-Check service health:
+Generate the JWT signing secret and the administrator password hash, then paste both printed lines into
+`docker/all-in-one-deployment/.env`:
+```bash
+python3 -c 'import secrets; print("JWT_SECRET_KEY=" + secrets.token_hex(32))'
+```
 
 ```bash
-# All services
-docker-compose ps
-
-# Docling Pipelines API
-curl http://localhost:8080/health
-
-# OpenSearch
-curl -u admin:MyStrongPass123! http://localhost:9200/_cluster/health
-
-# Ollama
-curl http://localhost:11434/api/tags
+docker run --rm -it python:3.12-slim sh -c 'pip install -q bcrypt 2>/dev/null && python -c "import bcrypt, getpass; h = bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode(); print(\"DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=\" + h.replace(chr(36), chr(36)*2))"'
 ```
 
-## Data Persistence
-
-Data is persisted in Docker volumes:
-- `postgres-data` - PostgreSQL database
-- `ollama-data` - Ollama models (~4GB)
-- `opensearch-data` - OpenSearch indices
-
-Local directories mounted from the host (owned by UID 1000):
-- `./data` - Docling Pipelines application data:
-  - `./data/flows` - Persisted flow definitions (previously written to ephemeral `~/Documents/pipeline/assets`)
-  - `./data/projects` - Persisted project definitions (previously written to ephemeral `~/Documents/pipeline/projects`)
-  - `./data/duckdb` - Embedded DuckDB databases for document sets and document libraries
-  - `./data/job_stats` - Job execution statistics and history
-- `./logs` - Application logs
-
-> **Note on Behavior Change:** Flows and projects now persist in `./data/flows` and `./data/projects` on the host bind mount. In earlier configurations, these defaulted to `~/Documents/pipeline/...` in the container's unmounted home directory and were lost when containers were recreated. Data previously saved inside the unmounted container home directory is not carried over automatically.
-
-
-## Permission Issues
-
-If you encounter permission errors with `/data` or `/logs`:
-
-1. **Run the setup script:**
-   ```bash
-   sudo chown -R 1000:1000 ./data ./logs
-   sudo chmod -R 755 ./data ./logs
-   ```
-
-2. **Verify ownership:**
-   ```bash
-   ls -la ./data ./logs
-   ```
-
-## Troubleshooting
-
-### Ollama models not loading
+Start the stack:
 ```bash
-# Check Ollama logs
-docker-compose logs ollama
-
-# Manually pull models
-docker-compose exec ollama ollama pull llama3.2
-docker-compose exec ollama ollama pull nomic-embed-text
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml up --build -d
 ```
 
-### OpenSearch memory errors
-Increase heap size in `.env`:
-```
-OPENSEARCH_JAVA_OPTS=-Xms2g -Xmx2g
-```
-
-### Port conflicts
-Change ports in `.env`:
-```
-DOCPIPE_PORT=8081
-POSTGRES_PORT=5433
-```
-
-### Reset everything
+Verify backend health:
 ```bash
-docker-compose down -v
-docker-compose up -d
+curl -fs http://localhost:8080/health
 ```
 
-## Production Considerations
+---
 
-For production deployments:
+## 2. Pull Embedding Model
 
-1. **Use strong passwords** - Change all default passwords in `.env`
-2. **Enable SSL** - Configure OpenSearch with proper certificates
-3. **Pin versions** - Replace `:latest` tags with specific versions
-4. **Resource limits** - Add memory/CPU limits to services
-5. **Backup volumes** - Implement backup strategy for data volumes
-6. **Use secrets** - Consider Docker secrets or external secret management
+Pull required embeddings model in Ollama container:
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml \
+  exec ollama ollama pull nomic-embed-text
+```
 
-## Alternative Configurations
+---
 
-- `../docker-compose.distributed.yml` - Full distributed setup with Prefect, MinIO, and multiple workers
-- `../docker-compose.opensearch.yml` - OpenSearch only with dashboards
+## 3. Log In
 
-## Support
+Store the administrator password, then request a token:
+```bash
+read -rs ADMIN_PASSWORD
+```
 
-For issues or questions:
-- Check logs: `docker-compose logs -f [service-name]`
-- Review documentation in `/docs`
-- Open an issue on GitHub
+```bash
+TOKEN=$(curl --fail-with-body -sS -X POST http://localhost:8080/auth/login \
+  -H 'Content-Type: application/json' \
+  -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}" \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+echo "TOKEN=${TOKEN:0:24}..."
+```
+
+---
+
+## 4. Upload Flow Definition
+
+Upload the sample document processing flow (`sample_flows/quickstart/docker_full_flow.json`):
+```bash
+FLOW_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/flows \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data-binary @sample_flows/quickstart/docker_full_flow.json \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["flow_id"])')
+echo "FLOW_ID=$FLOW_ID"
+```
+
+---
+
+## 5. Trigger Job Run
+
+```bash
+JOB_RUN_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/job_runs \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"entity\":{\"job\":{\"asset_ref\":\"$FLOW_ID\"}}}" \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["job_run_id"])')
+echo "JOB_RUN_ID=$JOB_RUN_ID"
+```
+
+---
+
+## 6. Check Run Status
+
+Repeat until status is `Completed`:
+```bash
+curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" \
+  -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
+```
+
+---
+
+## 7. Verify OpenSearch Documents
+
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml \
+  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://127.0.0.1:9200/docker-e2e-documents/_count'
+```
+
+---
+
+## 8. Stop Stack
+
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml down
+```
+
+Add `-v` to delete persistent data volumes:
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml down -v
+```
