@@ -10,23 +10,25 @@ import {
 import { View, Information, Renew as RenewIcon } from '@carbon/icons-react';
 import { ErrorEmptyState, NoDataEmptyState } from '@carbon/ibm-products';
 import { PageLayout } from '@/components';
-import { DeleteModal, EditDetailsModal } from '@/components/common';
+import { DeleteModal, EditDetailsModal, FlowInfoPanel } from '@/components/common';
 import { getFlow, getProject, patchFlow, getJobRuns, deleteJobRun } from '@/services/api';
+import type { JobRunListItem } from '@/types';
 import { cancelJobRun } from '@/services/api/actions/job-run-actions';
 import * as flowMapper from '@/services/api/mappers/flow-mapper';
 import * as projectMapper from '@/services/api/mappers/project-mapper';
 import { API_STATUS_MAP } from '@/constants/flowStatus';
+import { POLL_INTERVAL_MS } from '@/constants/jobRunStatus';
 import { setFlow, updateFlow, setLoading, setError, setCurrentFlow } from '@/slices/flowSlice';
 import { setProject } from '@/slices/projectsSlice';
 import { makeSelectFlow, makeSelectProject, selectCurrentFlow } from '@/selectors';
-import { useAppDispatch, useAppSelector, useNotify, useTheme } from '@/hooks';
+import { useAppDispatch, useAppSelector, useNotify, useSiblingFlowNames, useTheme } from '@/hooks';
 import { useRecentlyVisited } from '@/hooks/useRecentlyVisited';
 import { ROUTES, generateRoute } from '@/config';
 import { useBreadcrumbActions } from '@/contexts';
 import { formatEpochToDisplay, formatElapsedTime } from '@/utils/dateTimeUtils';
-import { FlowInfoPanel } from '@/components/common/FlowInfoPanel';
 import { FlowMetrics, FlowRunsTable } from '@/components/FlowDetail';
 import type { RunMetrics, RunRow } from '@/components/FlowDetail';
+import { messages as createFlowMessages } from '@/components/ProjectDetail/CreateFlowTearsheet/CreateFlowTearsheet.messages';
 import { messages } from './FlowDetail.messages';
 import styles from './FlowDetail.module.scss';
 
@@ -35,6 +37,19 @@ import styles from './FlowDetail.module.scss';
 /** Converts a raw API status string to a {@link RunStatus}. Unknown values → `'run_with_issues'`. */
 function toRunStatus(apiStatus: string): RunRow['status'] {
   return (API_STATUS_MAP[apiStatus] ?? 'run_with_issues') as RunRow['status'];
+}
+
+/** Maps a job run list item from the API to a table row. */
+function toRunRow(item: JobRunListItem): RunRow {
+  return {
+    run_id:           item.job_run_id,
+    start_time:       formatEpochToDisplay(item.start_time),
+    start_time_epoch: item.start_time,
+    status:           toRunStatus(item.status),
+    duration:         formatElapsedTime(item.duration),
+    duration_seconds: item.duration,
+    user_id:          item.user_id,
+  };
 }
 
 // ─── Component ─────────────────────────────────────────────────────────────────
@@ -104,6 +119,8 @@ export function FlowDetail(): React.JSX.Element | null {
   const [runsError, setRunsError] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  // Other flows in this project, for duplicate detection (on blur) in the edit modal.
+  const siblingFlowNames = useSiblingFlowNames({ projectId: flowRow?.project_id, flowId, enabled: editOpen });
   const [deleteTarget, setDeleteTarget] = useState<RunRow | null>(null);
 
   // ── Bootstrap: fetch flow if not in store (deep link / page refresh) ───
@@ -162,15 +179,7 @@ export function FlowDetail(): React.JSX.Element | null {
     setRunsError(null);
     getJobRuns({ job_id: jobId })
       .then((res) => {
-        const rows: RunRow[] = res.data.list.map((item) => ({
-          run_id:           item.job_run_id,
-          start_time:       formatEpochToDisplay(item.start_time),
-          start_time_epoch: item.start_time,
-          status:           toRunStatus(item.status),
-          duration:         formatElapsedTime(item.duration),
-          duration_seconds: item.duration,
-        }));
-        setRuns(rows);
+        setRuns(res.data.list.map(toRunRow));
       })
       .catch(() => {
         setRunsError(intl.formatMessage(messages.runsLoadError));
@@ -183,6 +192,30 @@ export function FlowDetail(): React.JSX.Element | null {
   useEffect(() => {
     if (flowId) { fetchRuns(flowId); }
   }, [flowId, fetchRuns]);
+
+  // Keep duration/status fresh while any run is still in progress. Each poll starts
+  // only after the previous one finishes, and cleanup aborts any in-flight request so
+  // a late response cannot overwrite state after the run ends or the user navigates away.
+  const hasInProgressRun = runs.some((r) => r.status === 'in_progress');
+  useEffect(() => {
+    if (!flowId || !hasInProgressRun) { return; }
+    const ac = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+
+    const tick = async (): Promise<void> => {
+      try {
+        const res = await getJobRuns({ job_id: flowId }, ac.signal);
+        if (ac.signal.aborted) { return; }
+        setRuns(res.data.list.map(toRunRow));
+      } catch {
+        // silent: next tick retries
+      }
+      if (!ac.signal.aborted) { timer = setTimeout(() => { void tick(); }, POLL_INTERVAL_MS); }
+    };
+
+    timer = setTimeout(() => { void tick(); }, POLL_INTERVAL_MS);
+    return () => { ac.abort(); clearTimeout(timer); };
+  }, [flowId, hasInProgressRun]);
 
   // ── Inject ⓘ Info button into the breadcrumb actions slot ───────────────
   // Always visible — isSelected reflects panel open state; click toggles panel.
@@ -302,6 +335,7 @@ export function FlowDetail(): React.JSX.Element | null {
     created_on:   flowRow.created_on ? new Intl.DateTimeFormat(undefined, { dateStyle: 'short' }).format(new Date(flowRow.created_on)) : '',
     modified_on:  flowRow.modified_on ? new Intl.DateTimeFormat(undefined, { dateStyle: 'short' }).format(new Date(flowRow.modified_on)) : '',
     project_name: projectName,
+    created_by:   flowRow.created_by,
   };
 
   // ── Render ───────────────────────────────────────────────────────────────
@@ -377,6 +411,8 @@ export function FlowDetail(): React.JSX.Element | null {
         open={editOpen}
         title={intl.formatMessage(messages.editModalTitle)}
         initialValues={{ name: flowRow.name, description: flowRow.description, tags: flowRow.tags }}
+        existingNames={siblingFlowNames}
+        duplicateNameMessage={intl.formatMessage(createFlowMessages.nameDuplicate)}
         onCancel={() => { setEditOpen(false); }}
         onEdit={(updates) => handleEditSave(flowRow.flow_id, updates)}
       />

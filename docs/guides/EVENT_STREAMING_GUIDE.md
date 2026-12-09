@@ -202,7 +202,7 @@ running the sample flow, publishing events, and verifying the results.
 ### Example: an invoice is created
 
 Assume the `invoices` mapping above points to a saved copy of the
-[`docker-e2e-documents` sample flow](../../sample_flows/quickstart/docker_e2e_ollama_opensearch.json), with the example
+[`docker-e2e-documents` sample flow](../../sample_flows/quickstart/docker_full_flow.json), with the example
 `flow_id` of `550e8400-e29b-41d4-a716-446655440000`.
 
 When a new invoice becomes available, an upstream producer publishes this event to Kafka:
@@ -230,12 +230,13 @@ All five fields are required, and additional fields are rejected. The listener v
 
 ### What the event triggers
 
-The listener resolves `invoices` to `550e8400-e29b-41d4-a716-446655440000` and submits that saved flow through the
-job-run API. The resulting asynchronous job runs the `docker-e2e-documents` flow for the referenced invoice:
+The listener resolves `invoices` to `550e8400-e29b-41d4-a716-446655440000`, loads and compiles the saved flow, and
+executes it synchronously in process through `StreamingOrchestrator` without creating a job run or `job_run_id`. Each
+attempt runs the `docker-e2e-documents` operators sequentially with in-memory intermediate Arrow tables:
 
 | Operator | Result |
 | --- | --- |
-| `ingest_source` | Reads `/documents/TR-INV_001_3_2.1.pdf`, replacing the configured input paths with this single file. |
+| `ingest_source` | Reads `/documents/TR-INV_001_3_2.1.pdf`, binding `file_reference` with forced reprocessing (`force_ingest=true`). |
 | `extract_operator` | Extracts the invoice text using Docling. |
 | `chunker` | Splits the extracted text into chunks. |
 | `embeddings` | Generates embeddings for the chunks using Ollama's `nomic-embed-text` model. |
@@ -244,9 +245,9 @@ job-run API. The resulting asynchronous job runs the `docker-e2e-documents` flow
 The event's routing key determines the flow. A different key mapped to another saved flow runs that flow's operators.
 The `operation` value records the type of file event; it does not select a separate flow.
 
-The event identifier, timestamp, routing key, and operation are attached to the job as metadata. The submission log
-includes the resulting `job_run_id`, allowing the event to be traced to its processing run. Successful submission
-means the job was accepted; completion depends on the flow's operators finishing successfully.
+Completion logs record `event_id`, `flow_id`, `routing_key`, `operation`, and Kafka record coordinates (`topic`,
+`partition`, `offset`). Because streaming events execute directly without tracked job runs, verify results through the
+application logs and your configured sink.
 
 ### Update events
 
@@ -255,23 +256,27 @@ of `file_reference`. Event ingestion forces reprocessing even when the file has 
 The flow's include and exclude filters still apply, and downstream storage behavior follows the saved flow's
 configuration.
 
-File events currently support the filesystem, `box_driver`, `dropbox`, `sharepoint` and `google_drive` providers. For the
-filesystem provider, the referenced path must be a readable regular file in the environment where the flow runs; for
-the Docker sample, `/documents` is the mounted invoice directory. For `box_driver`, `file_reference` is the Box file
-ID (for example `"702199884861"`). For `dropbox`, `file_reference` is a Dropbox path (for example `/Reports/q1.pdf`)
-or file id (for example `id:abc123`). For `sharepoint`, `file_reference` is a Microsoft Graph drive item id in the
-document library already configured on the flow (for example `"01ABC000000000000000"`), or a SharePoint file
-URL with an `id` or `sourcedoc` query parameter (for example
-`"https://contoso.sharepoint.com/?id=/sites/team/Shared%20Documents/Reports/q1.pdf"`). A URL without one of those
-parameters is rejected, as is any other URI. The reference is stored as `file_path`, so ingest fetches that item
-and does not scan the library. In every case the flow's own `provider_config` supplies the credentials and
-connection details, which are never read from the event.
+File events currently support the filesystem, `box_driver`, `dropbox`, `sharepoint`, `onedrive` and `google_drive`
+providers. For the filesystem provider, the referenced path must be a readable regular file in the environment where
+the flow runs; for the Docker sample, `/documents` is the mounted invoice directory. For `box_driver`,
+`file_reference` is the Box file ID (for example `"702199884861"`). For `dropbox`, `file_reference` is a Dropbox path
+(for example `/Reports/q1.pdf`) or file id (for example `id:abc123`). For `sharepoint`, `file_reference` is a
+Microsoft Graph drive item id in the document library already configured on the flow (for example
+`"01ABC000000000000000"`), or a SharePoint file URL with an `id` or `sourcedoc` query parameter (for example
+`"https://contoso.sharepoint.com/?id=/sites/team/Shared%20Documents/Reports/q1.pdf"`). For `onedrive`,
+`file_reference` is a Microsoft Graph drive item id in the drive already configured on the flow, or a OneDrive or
+SharePoint file URL with an `id` or `sourcedoc` query parameter, in the same formats as for `sharepoint`. For both,
+a URL without one of those parameters is rejected, as is any other URI. The reference is stored as `file_path`, so
+ingest fetches that item and does not scan the library or drive. In every case the flow's own `provider_config`
+supplies the credentials and connection details, which are never read from the event.
 
 ### Processing failures
 
-Invalid events, missing mappings, and job submission failures are logged. The listener commits the Kafka offset
-after each dispatch attempt, including failed attempts, so these failures are not automatically retried.
+The listener processes one event at a time on its consumer thread. Invalid events, missing mappings, missing or
+invalid flows, operator exceptions, and operator-reported failures (such as a failed node status or `failed_docs`) halt
+remaining nodes in that attempt, release constructed operators, and log the failure with Kafka record context.
 
-Offsets are committed after job submission, before the flow completes. A later ingestion or operator failure is
-reported on the job run and does not cause Kafka redelivery. An offset commit failure can cause an event to be
-delivered again after a restart or rebalance.
+Automatic retries are not currently enabled, and the listener commits the Kafka offset synchronously after each
+dispatch attempt finishes (whether it succeeded or failed) or an invalid event is rejected. Kafka consumer error
+records are logged and skipped without committing. An offset commit failure is logged separately and can cause an event
+to be delivered again after a restart or rebalance.

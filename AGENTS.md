@@ -32,7 +32,7 @@ Micro-batching default behavior: CLI, REST job runs, and `DocpipeFlowManager` de
 | `src/docpipe/core/operators/extract/` | `ExtractOperator` — docling-based text + entity extraction |
 | `src/docpipe/core/operators/functional/` | `BranchingOperator`, `ChunkerOperator`, `EmbeddingsOperator`, `MergeOperator`, `DocIdHashOperator`, `NOOPOperator`, `EntityCurationOperator` |
 | `src/docpipe/core/operators/quality/` | `DocumentClassifierOperator`, `DocQuality`, `EdedupOperator`, `LanguageDetect`, `MLEnrichmentOperator`, `PIIAndHAPAnnotator`, `ReadabilityOperator`, `RedactionOperator`, `SQLFilterOperator` |
-| `src/docpipe/core/operators/vectordb/` | `VectorDBOperator` — OpenSearch / Milvus adapters |
+| `src/docpipe/core/operators/vectordb/` | `VectorDBOperator` — OpenSearch / Milvus / Weaviate adapters |
 | `src/docpipe/core/operators/document_sets/` | `DocumentSetOperator` — Storage category |
 | `src/docpipe/core/operators/acl/` | `ACLOperator` — access control on data |
 | `src/docpipe/core/orchestration/flow_executor.py` | `FlowExecutor` — loads flow JSON, calls orchestrator |
@@ -54,8 +54,9 @@ Micro-batching default behavior: CLI, REST job runs, and `DocpipeFlowManager` de
 | `src/docpipe/core/data_access/` | Wraps `data_processing.DataAccess` — parquet-based document table IO |
 | `src/docpipe/core/document_classes/` | YAML schema definitions for document column structures |
 | `src/docpipe/integrations/` | External service clients: AWS, Docling, HuggingFace, LiteLLM, Ollama, WatsonX |
-| `src/docpipe/storage/` | Storage abstraction: DuckDB + filesystem; interfaces `TableStorage`, `KeyValueStorage` in `storage/interfaces/`; default DuckDB paths: `data/duckdb/job_stats.duckdb`, `data/duckdb/document_sets.duckdb` |
+| `src/docpipe/storage/` | Storage abstraction: DuckDB + filesystem; interfaces `TableStoragePort`, `KeyValueStoragePort`, `ContentStoragePort` in `storage/interfaces/`; default DuckDB paths: `data/duckdb/job_stats.duckdb`, `data/duckdb/document_sets.duckdb` |
 | `src/docpipe/utils/infrastructure/logging.py` | `get_logger()` — always use this, never `logging.getLogger()` directly |
+| `src/docpipe/utils/infrastructure/config_utils.py` | `DocpipeConfigLoader` — reads `docling-pipelines-config.yaml` once (cached singleton); use `get(key=...)` / `get_storage()` in factories, never parse the YAML file directly |
 | `src/docpipe/utils/` | Shared: logging, pyarrow handlers (`utils/data/pyarrow_handler.py`), flow_utils, duckdb helpers, llm utils |
 | `src/docpipe/exceptions/` | `DocpipeException`, `FlowValidationException`, `FlowExecutionFailedException` |
 | `tests/` | pytest — mirrors `src/docpipe/` structure; unit tests under `tests/unit/`, integration under `tests/integration/` |
@@ -109,11 +110,6 @@ class MyOperator(AbstractOperator):
         super().__init__(config)
         # read operator params from config dict here
 
-    def transform(self, table: pa.Table) -> tuple[list[pa.Table], dict]:
-        metadata = self.create_base_metadata(total_docs_count=len(table))
-        # ... process table ...
-        return [table], metadata
-
     @staticmethod
     def get_metadata() -> dict:
         return {
@@ -121,6 +117,11 @@ class MyOperator(AbstractOperator):
             "description": "...",
             "owner": "docpipe",
         }
+
+    def transform(self, table: pa.Table) -> tuple[list[pa.Table], dict]:
+        metadata = self.create_base_metadata(total_docs_count=len(table))
+        # ... process table ...
+        return [table], metadata
 ```
 
 After creating the class:
@@ -219,6 +220,27 @@ Never import an `adapters/` class from `domain/` or `application/`. Domain ports
     - In practice, almost all private methods and attributes in this codebase should use `_` (single). Reserve `__` for the rare case where name mangling is the explicit intent.
     - Never use `__name__` (dunder) style for anything other than Python special/magic methods (`__init__`, `__repr__`, `__enter__`, etc.).
 
+17. **Class member ordering** — in every new class, order members top to bottom as follows:
+
+    1. Class-level variables / constants (including class attributes such as `short_name`, `category`, `owner`)
+    2. `__init__` and other special/magic methods (`__str__`, `__repr__`, `__eq__`, `__enter__`, etc.)
+    3. Class methods (`@classmethod`) — often alternative constructors, so keep them next to `__init__` to group object-creation logic
+    4. Static methods (`@staticmethod`) — directly after class methods, as both are bound to the class rather than an instance
+    5. Properties (`@property` getters and their setters) — part of the public attribute interface
+    6. Public instance methods (primary public API, e.g. `transform()`, `validate()`)
+    7. Protected methods (single underscore, `_name`)
+    8. Private methods (double underscore, `__name`, name-mangled — rare, see rule 16)
+
+    **Concrete rules:**
+    - `@classmethod` and `@staticmethod` members form their own groups (3 and 4); do not interleave them with instance methods. Public static/class methods such as `get_metadata()` go in groups 3–4; protected/private static helpers go in groups 7–8 with the other non-public methods.
+    - Within a group, order methods by call flow where practical (callers before callees).
+    - Apply to new classes only. When modifying an existing class, follow the prescribed order on a best-effort basis. Do not move or reorder existing members just to satisfy this rule. If no valid insertion point exists, add the new member next to related members without moving existing ones.
+    - Class-body dependencies take precedence over member ordering. Keep assignments, aliases, and definitions after the class members they reference when required for correct Python class creation. For example, `begin = connect` must remain after the `connect` definition to avoid a `NameError`.
+    - Reordering an existing class is optional and only done when explicitly requested. Use stacked pull requests: the first PR contains the behavior/code changes without reordering, and the second (stacked) PR contains only the reordering of that class so each diff stays reviewable.
+    - Never reorder classes unrelated to the task.
+    - If this rule conflicts with the OpenSpec rule "scope implementation strictly to the declared change — no opportunistic refactors", the OpenSpec scope rule wins: do not reorder existing classes unless the declared change calls for it.
+    - Reordering must not change behavior (no renames, no signature changes, no logic edits).
+
 ## Environment Variables
 
 | Variable | Effect |
@@ -227,13 +249,10 @@ Never import an `adapters/` class from `domain/` or `application/`. Domain ports
 | `OLLAMA_HOST` | LLM host, default `http://localhost:11434` |
 | `PREFECT_API_URL` | Prefect server URL |
 | `PREFECT_MODE` | `server` \| `ephemeral` |
-| `DOCPIPE_ENABLE_CUSTOM_OPERATORS` | `true` (default) \| `false` |
+| `DOCPIPE_ENABLE_CUSTOM_OPERATORS` | `false` (default) \| `true` — custom operators (uploaded, `DOCPIPE_CUSTOM_OPERATORS`) load only when enabled |
 | `DOCPIPE_CUSTOM_OPERATORS` | Comma-separated package paths injected as operator providers |
 | `DOCPIPE_CONFIG_PATH` | Path to `docling-pipelines-config.yaml` |
-| `DOCPIPE_STORAGE_BACKEND` | `duckdb` (default) \| `postgres` |
-| `DOCPIPE_FRAMEWORK_TYPE` | `local` (default) \| `prefect` |
-| `DOCPIPE_POSTGRES_HOST/PORT/DB/USER/PASSWORD` | Postgres connection (when storage=postgres; also the fallback for asset repositories of type `postgres`) |
-| `DOCUMENTSET_REPOSITORY_TYPE` / `DOCUMENTLIBRARY_REPOSITORY_TYPE` | Asset metadata backend: `duckdb` (default) \| `postgres` (overrides `assets_management.<asset>_repository.type`) |
+| PostgreSQL / storage settings | Read from `docling-pipelines-config.yaml` only (`job_management`, `incremental_metadata`, `global_storage`, asset repositories: `type: postgres` + `config: {host, port, database, user, password, pool_size, max_overflow, pool_timeout}`); there are no `DOCPIPE_POSTGRES_*`, `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE` or `DOCPIPE_JOB_STATS_BASE_DIR` variables |
 | `DOCPIPE_LINEAGE_ENABLED` | `false` (default) \| `true` — emit OpenLineage events (requires the `lineage` extra) |
 | `DOCPIPE_LINEAGE_MODE` | `flow` (default) \| `operator` — add per-node events |
 | `DOCPIPE_LINEAGE_NAMESPACE` | OpenLineage namespace, default `docpipe://local` |

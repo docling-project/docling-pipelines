@@ -15,14 +15,6 @@ export const VECTORDB_ATTRIBUTES = {
 } as const;
 
 export const VECTORDB_LABELS = {
-  PROVIDER: 'Provider',
-  PROVIDER_CONFIG: 'Provider configuration',
-  FEATURE_MAPPING_TITLE: 'Map features to resource columns',
-  FEATURE_MAPPING_DESC:
-    'Select features from connected nodes and add them to your target resource columns',
-  FEATURE_MAPPINGS_CONFIG: 'Feature mappings configuration',
-  ADD_FEATURE_MAPPINGS: 'Add feature mappings',
-  EDIT_FEATURE_MAPPINGS: 'Edit feature mappings',
   /** Sentinel value for the resource ComboBox "create a new resource" option. */
   CREATE_NEW: 'Create new',
 } as const;
@@ -34,42 +26,35 @@ export const VECTORDB_PROVIDERS = {
 
 // ── OpenSearch constants ──────────────────────────────────────────────────────
 
-/** Display labels for OpenSearch space_type values. */
-const SPACE_TYPE_LABELS: Record<string, string> = {
-  l2: 'Euclidean distance',
-  cosine: 'Cosine similarity',
-  inner_product: 'Inner product',
-};
-
-/** Display labels for OpenSearch engine values. */
-const ENGINE_LABELS: Record<string, string> = {
-  faiss: 'Faiss',
-  lucene: 'Lucene',
-  nmslib: 'NMSLIB',
-  jvector: 'jVector',
-};
-
 /** Fallback space_type options when metadata valid_values are unavailable. */
 export const DEFAULT_SPACE_TYPE_VALUES = ['l2', 'cosine', 'inner_product'];
 
 /** Fallback engine options when metadata valid_values are unavailable. */
 export const DEFAULT_ENGINE_VALUES = ['faiss', 'lucene', 'nmslib', 'jvector'];
 
+/** Fallback algorithm options when metadata valid_values are unavailable. */
+export const DEFAULT_ALGORITHM_VALUES = ['hnsw', 'ivf'];
+
 // ── Milvus constants ──────────────────────────────────────────────────────────
 
-/**
- * Display labels for Milvus metric_type values.
- * Valid values returned by the backend: L2, IP, COSINE, BM25.
- */
-const METRIC_TYPE_LABELS: Record<string, string> = {
-  L2: 'Euclidean distance (L2)',
-  IP: 'Inner product (IP)',
-  COSINE: 'Cosine similarity',
-  BM25: 'BM25 (sparse)',
-};
-
 /** Fallback metric_type options when metadata valid_values are unavailable. */
-export const DEFAULT_METRIC_TYPE_VALUES = ['L2', 'IP', 'COSINE', 'BM25'];
+export const DEFAULT_METRIC_TYPE_VALUES = ['L2', 'IP', 'COSINE', 'BM25', 'HAMMING', 'JACCARD'];
+
+/** Milvus binary similarity metrics */
+export const MILVUS_BINARY_METRIC_VALUES = ['HAMMING', 'JACCARD'] as const;
+
+/** Milvus dense similarity metrics */
+export const MILVUS_DENSE_METRIC_VALUES = ['L2', 'IP', 'COSINE'] as const;
+
+/** Fallback index_type options when metadata valid_values are unavailable. */
+export const DEFAULT_INDEX_TYPE_VALUES = [
+  'FLAT', 'IVF_FLAT', 'IVF_SQ8', 'IVF_PQ', 'HNSW', 'DISKANN', 'AUTOINDEX',
+  'GPU_CAGRA', 'GPU_IVF_FLAT', 'GPU_IVF_PQ', 'GPU_BRUTE_FORCE',
+  'BIN_FLAT', 'BIN_IVF_FLAT',
+];
+
+/** Milvus GPU index (GPU_*) metrics — GPU mode accepts only L2 and IP. */
+export const MILVUS_GPU_METRIC_VALUES = ['L2', 'IP'] as const;
 
 // ── Provider configuration map ───────────────────────────────────────────────
 
@@ -88,10 +73,16 @@ interface ProviderConfigBase {
   similarityKey: string;
   /** User-facing label for the similarity field (e.g. "Space type" / "Metric type"). */
   similarityLabel: string;
-  /** Display labels for similarity raw values { raw: 'Human label' }. */
-  similarityLabels: Record<string, string>;
   /** Fallback similarity options when operator metadata returns none. */
   defaultSimilarityValues: string[];
+  /** Key in provider_config that holds the index algorithm (e.g. algorithm / index_type). */
+  indexTypeKey: string;
+  /** User-facing label for the index algorithm field (e.g. "Algorithm" / "Index type"). */
+  indexTypeLabel: string;
+  /** Fallback index algorithm options when operator metadata returns none. */
+  defaultIndexTypeValues: string[];
+  /** Fallback default index algorithm when operator metadata returns none. */
+  defaultIndexType: string;
   /**
    * Keys stripped from provider_config before enrichment API calls.
    *
@@ -110,15 +101,12 @@ interface ProviderConfigWithEngine extends ProviderConfigBase {
   hasEngine: true;
   /** Key in provider_config for the engine. */
   engineKey: string;
-  /** Display labels for engine raw values { raw: 'Human label' }. */
-  engineLabels: Record<string, string>;
 }
 
 /** Provider without an engine field (e.g. Milvus). */
 interface ProviderConfigNoEngine extends ProviderConfigBase {
   hasEngine: false;
   engineKey?: never;
-  engineLabels?: never;
 }
 
 /** Discriminated union — narrow with `cfg.hasEngine` to access engine fields without `!`. */
@@ -130,13 +118,15 @@ const PROVIDER_CONFIG_MAP: Record<string, ProviderConfig> = {
     resourceLabel:           'index',
     similarityKey:           'space_type',
     similarityLabel:         'Space type',
-    similarityLabels:        SPACE_TYPE_LABELS,
     defaultSimilarityValues: DEFAULT_SPACE_TYPE_VALUES,
+    indexTypeKey:            'algorithm',
+    indexTypeLabel:          'Algorithm',
+    defaultIndexTypeValues:  DEFAULT_ALGORITHM_VALUES,
+    defaultIndexType:        'hnsw',
     hasEngine:               true,
     engineKey:               'engine',
-    engineLabels:            ENGINE_LABELS,
-    // algorithm: index-creation-time KNN parameter (default: "hnsw"). No dedicated UI
-    // control — set via the Advanced JSON textarea if a non-default value is needed.
+    // algorithm: index-creation-time KNN parameter (default: "hnsw"), edited in the
+    // feature-mapping tearsheet.
     resourceSpecificKeys:    ['index_name', 'space_type', 'engine', 'algorithm'],
     defaultConfig:           null,
   },
@@ -145,11 +135,14 @@ const PROVIDER_CONFIG_MAP: Record<string, ProviderConfig> = {
     resourceLabel:           'collection',
     similarityKey:           'metric_type',
     similarityLabel:         'Metric type',
-    similarityLabels:        METRIC_TYPE_LABELS,
     defaultSimilarityValues: DEFAULT_METRIC_TYPE_VALUES,
+    indexTypeKey:            'index_type',
+    indexTypeLabel:          'Index type',
+    defaultIndexTypeValues:  DEFAULT_INDEX_TYPE_VALUES,
+    defaultIndexType:        'HNSW',
     hasEngine:               false,
-    // index_type: index-creation-time ANN parameter (default: "HNSW"). No dedicated UI
-    // control — set via the Advanced JSON textarea if a non-default value is needed.
+    // index_type: index-creation-time ANN parameter (default: "HNSW"), edited in the
+    // feature-mapping tearsheet.
     resourceSpecificKeys:    ['collection_name', 'metric_type', 'index_type'],
     defaultConfig:           null,
   },

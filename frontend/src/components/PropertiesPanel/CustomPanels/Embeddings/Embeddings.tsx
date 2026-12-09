@@ -26,12 +26,14 @@ import {
   EMBEDDINGS_DEFAULTS,
   EMBEDDINGS_PROVIDER_LABELS,
   EMBEDDINGS_PROVIDERS,
+  EMBEDDINGS_QUANTIZATION_OPTIONS,
   WATSONX_CONTAINER_KINDS,
   type EmbeddingsProvider,
+  type EmbeddingsQuantization,
   type WatsonxContainerKind,
 } from './constants';
 import { messages } from './Embeddings.messages';
-import type { ModelInfo, OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, ModelInfo, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { getProviderModels } from '@/services/api';
 import { filterModelsForEmbeddingsPanel } from '@/utils/providerModels';
@@ -45,7 +47,7 @@ import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
  * mutation API used to write updates back into the canvas model.
  */
 interface EmbeddingsPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 /**
@@ -60,8 +62,7 @@ interface EmbeddingsPanelBodyProps {
 export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
   // ── Operator metadata ─────────────────────────────────────────────────────
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.EMBEDDINGS]?.attributes ?? {};
 
   const providerConfigAttr = nodeAttributes[ATTR.PROVIDER_CONFIG];
@@ -76,13 +77,11 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
     providerSchemas[providerKey]?.properties?.[field]?.description ?? '';
 
   const provider: EmbeddingsProvider =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as EmbeddingsProvider | undefined)
+    (controller.getPropertyValue({ name: ATTR.PROVIDER }) as EmbeddingsProvider | undefined)
     ?? EMBEDDINGS_DEFAULTS.PROVIDER;
 
   const providerConfigValue =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG }) as string | Record<string, unknown> | undefined;
+    controller.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as string | Record<string, unknown> | undefined;
   const providerConfigObject: Record<string, unknown> =
     typeof providerConfigValue === 'string'
       ? {}
@@ -111,14 +110,19 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
     : '';
 
   const overlapRatio: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.OVERLAP_RATIO }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.OVERLAP_RATIO }) as number | undefined)
     ?? EMBEDDINGS_DEFAULTS.OVERLAP_RATIO;
 
   const tokenLimit: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.TOKEN_LIMIT }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.TOKEN_LIMIT }) as number | undefined)
     ?? EMBEDDINGS_DEFAULTS.TOKEN_LIMIT;
+
+  const quantizationRaw: string | undefined =
+    controller.getPropertyValue({ name: ATTR.QUANTIZATION }) as string | undefined;
+  const quantization: EmbeddingsQuantization =
+    quantizationRaw === 'binary' || quantizationRaw === 'ubinary'
+      ? 'binary'
+      : 'none';
 
   useProviderConfigDefaults(controller, nodeAttributes);
 
@@ -127,6 +131,12 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
   const providerValidation = validate(ATTR.PROVIDER, provider);
   const overlapRatioValidation = validate(ATTR.OVERLAP_RATIO, overlapRatio);
   const tokenLimitValidation = validate(ATTR.TOKEN_LIMIT, tokenLimit);
+  const quantizationValidation = validate(ATTR.QUANTIZATION, quantization);
+
+  const quantizationLabelMap: Record<EmbeddingsQuantization, string> = {
+    none: intl.formatMessage(messages.quantizationNone),
+    binary: intl.formatMessage(messages.quantizationBinary),
+  };
 
   const [availableModels, setAvailableModels] = useState<ModelInfo[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
@@ -176,19 +186,24 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
   }, []);
 
   const update = useCallback((name: string, value: unknown): void => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.updatePropertyValue?.({ name }, value);
+    controller.updatePropertyValue({ name }, value);
   }, [controller]);
+
+  // Keep a stable ref to providerConfigObject so updateProviderConfig's closure
+  // always reads the latest value without needing it in its dependency array,
+  // which would re-create the callback on every render.
+  const providerConfigObjectRef = useRef(providerConfigObject);
+  providerConfigObjectRef.current = providerConfigObject;
 
   /**
    * Update a single field inside the persisted `provider_config` object.
    */
   const updateProviderConfig = useCallback((key: string, value: unknown): void => {
     update(ATTR.PROVIDER_CONFIG, {
-      ...providerConfigObject,
+      ...providerConfigObjectRef.current,
       [key]: value,
     });
-  }, [providerConfigObject, update]);
+  }, [update]);
 
   const handleProviderChange = useCallback((
     { selectedItem }: { selectedItem: EmbeddingsProvider | null }
@@ -464,6 +479,32 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
               }}
               invalid={tokenLimitValidation.isInvalid}
               invalidText={tokenLimitValidation.errorMessage}
+            />
+          </div>
+
+          <div className={common.formField}>
+            <div className={common.labelWithTooltip}>
+              <RequiredParamTooltip
+                paramId={ATTR.QUANTIZATION}
+                nodeAttributes={nodeAttributes}
+                definition={attrDesc(ATTR.QUANTIZATION)}
+              >
+                {intl.formatMessage(messages.quantization)}
+              </RequiredParamTooltip>
+            </div>
+            <Dropdown
+              id="embeddings-quantization"
+              titleText={intl.formatMessage(messages.quantization)}
+              hideLabel
+              label={intl.formatMessage(messages.selectQuantization)}
+              items={[...EMBEDDINGS_QUANTIZATION_OPTIONS]}
+              selectedItem={quantization}
+              itemToString={(item: EmbeddingsQuantization | null) => (item ? quantizationLabelMap[item] : '')}
+              onChange={({ selectedItem }: { selectedItem: EmbeddingsQuantization | null }) => {
+                update(ATTR.QUANTIZATION, selectedItem ?? 'none');
+              }}
+              invalid={quantizationValidation.isInvalid}
+              invalidText={quantizationValidation.errorMessage}
             />
           </div>
         </AccordionItem>

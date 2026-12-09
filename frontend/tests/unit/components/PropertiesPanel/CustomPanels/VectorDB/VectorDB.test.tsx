@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { VectorDBPanelBody } from '@/components/PropertiesPanel/CustomPanels/VectorDB/VectorDB';
+import { VectorDBPanelBody } from '@/components/PropertiesPanel/CustomPanels/VectorDB';
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({
@@ -12,6 +12,7 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   })),
   getPropertyValue: vi.fn(() => undefined),
   updatePropertyValue: vi.fn(),
+  setSaveButtonDisable: vi.fn(),
   getPipelineFlow: vi.fn(() => ({ pipelines: [{ nodes: [] }] })),
   ...overrides,
 });
@@ -392,7 +393,7 @@ describe('VectorDBPanelBody', () => {
       if (removeBtn) {
         fireEvent.click(removeBtn);
         expect(controller.updatePropertyValue).toHaveBeenCalled();
-      } else if (removeBtns.length > 0) {
+      } else if (removeBtns[0]) {
         fireEvent.click(removeBtns[0]);
         expect(controller.updatePropertyValue).toHaveBeenCalled();
       } else {
@@ -424,7 +425,7 @@ describe('VectorDBPanelBody', () => {
       if (removeBtn) {
         fireEvent.click(removeBtn);
         expect(controller.updatePropertyValue.mock.calls.length).toBeGreaterThanOrEqual(2);
-      } else if (removeBtns.length > 0) {
+      } else if (removeBtns[0]) {
         fireEvent.click(removeBtns[0]);
         expect(controller.updatePropertyValue.mock.calls.length).toBeGreaterThanOrEqual(2);
       } else {
@@ -824,7 +825,7 @@ describe('VectorDBPanelBody', () => {
       if (removeBtn) {
         fireEvent.click(removeBtn);
         expect(controller.updatePropertyValue).toHaveBeenCalled();
-      } else if (removeBtns.length > 0) {
+      } else if (removeBtns[0]) {
         fireEvent.click(removeBtns[0]);
         expect(controller.updatePropertyValue).toHaveBeenCalled();
       } else {
@@ -1149,6 +1150,88 @@ describe('VectorDBPanelBody', () => {
     }
   });
 
+  // Regression: clearing host/port/database must leave the input empty instead of
+  // snapping back to the default (the default is shown as a placeholder only).
+  it('milvus host/port/database inputs are empty and show defaults as placeholders when unset', () => {
+    renderWithProviders(
+      <VectorDBPanelBody
+        controller={makeController({
+          getPropertyValue: vi.fn((p: { name: string }) =>
+            p.name === 'provider' ? 'milvus' : undefined
+          ),
+        })}
+      />
+    );
+    const host = document.getElementById('milvus-host') as HTMLInputElement;
+    const port = document.getElementById('milvus-port') as HTMLInputElement;
+    const db = document.getElementById('milvus-database') as HTMLInputElement;
+    expect(host.value).toBe('');
+    expect(host.placeholder).toBe('localhost');
+    expect(port.value).toBe('');
+    expect(port.placeholder).toBe('19530');
+    expect(db.value).toBe('');
+    expect(db.placeholder).toBe('default');
+  });
+
+  it('milvus inputs show saved host/port/database values', () => {
+    renderWithProviders(
+      <VectorDBPanelBody
+        controller={makeController({
+          getPropertyValue: vi.fn((p: { name: string }) => {
+            if (p.name === 'provider') return 'milvus';
+            if (p.name === 'provider_config') {
+              return JSON.stringify({ host: 'my-milvus', port: 19531, database: 'mydb' });
+            }
+            return undefined;
+          }),
+        })}
+      />
+    );
+    expect((document.getElementById('milvus-host') as HTMLInputElement).value).toBe('my-milvus');
+    expect((document.getElementById('milvus-port') as HTMLInputElement).value).toBe('19531');
+    expect((document.getElementById('milvus-database') as HTMLInputElement).value).toBe('mydb');
+  });
+
+  it('clearing milvus host and port removes the keys from provider_config', () => {
+    const controller = makeController({
+      getPropertyValue: vi.fn((p: { name: string }) => {
+        if (p.name === 'provider') return 'milvus';
+        if (p.name === 'provider_config') {
+          return JSON.stringify({ host: 'localhost', port: 19530 });
+        }
+        return undefined;
+      }),
+    });
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+
+    fireEvent.change(document.getElementById('milvus-host') as HTMLInputElement, { target: { value: '' } });
+    const hostCall = controller.updatePropertyValue.mock.calls.at(-1);
+    expect(hostCall?.[0]).toEqual({ name: 'provider_config' });
+    expect(hostCall?.[1]).not.toHaveProperty('host');
+
+    fireEvent.change(document.getElementById('milvus-port') as HTMLInputElement, { target: { value: '' } });
+    const portCall = controller.updatePropertyValue.mock.calls.at(-1);
+    expect(portCall?.[1]).not.toHaveProperty('port');
+  });
+
+  it('opensearch host/port inputs are empty and show defaults as placeholders when unset', () => {
+    renderWithProviders(
+      <VectorDBPanelBody
+        controller={makeController({
+          getPropertyValue: vi.fn((p: { name: string }) =>
+            p.name === 'provider' ? 'opensearch' : undefined
+          ),
+        })}
+      />
+    );
+    const host = document.getElementById('opensearch-host') as HTMLInputElement;
+    const port = document.getElementById('opensearch-port') as HTMLInputElement;
+    expect(host.value).toBe('');
+    expect(host.placeholder).toBe('localhost');
+    expect(port.value).toBe('');
+    expect(port.placeholder).toBe('9200');
+  });
+
   it('opensearch port field with non-numeric value falls back to raw string', () => {
     const controller = makeController({
       getPropertyValue: vi.fn((p: { name: string }) =>
@@ -1232,12 +1315,14 @@ describe('VectorDBPanelBody', () => {
       />
     );
     const addBtns = screen.queryAllByRole('button', { name: /add/i });
-    if (addBtns.length > 0) {
-      fireEvent.click(addBtns[0]);
+    const firstAddBtn = addBtns[0];
+    if (firstAddBtn) {
+      fireEvent.click(firstAddBtn);
     }
     const closeBtns = screen.queryAllByRole('button', { name: /cancel|close/i });
-    if (closeBtns.length > 0) {
-      fireEvent.click(closeBtns[0]);
+    const firstCloseBtn = closeBtns[0];
+    if (firstCloseBtn) {
+      fireEvent.click(firstCloseBtn);
     }
     expect(document.body).toBeInTheDocument();
   });
@@ -1391,5 +1476,198 @@ describe('VectorDBPanelBody', () => {
     } else {
       expect(document.body).toBeInTheDocument();
     }
+  });
+
+  // ── Milvus Lite binary vector restriction warning ─────────────────────────
+
+  it('renders warning InlineNotification when Milvus Lite is configured with upstream vector_binary features', () => {
+    const controller = makeController({
+      getAppData: vi.fn(() => ({
+        operatorMetadata: {},
+        nodeId: 'node-vdb',
+        pipelineFlow: { pipelines: [{ nodes: [] }] },
+        nodeFeatureMap: {
+          'node-vdb': {
+            input_features: {
+              binary_emb: {
+                name: 'binary_emb',
+                type: 'vector_binary',
+                description: 'Binary vector embeddings',
+                available_for_filter: false,
+                available_for_vector_db: true,
+                mandatory_for_vector_db: true,
+                node_id: 'node-embed',
+                tags: [],
+              },
+            },
+            output_features: {},
+          },
+        },
+      })),
+      getPropertyValue: vi.fn((p: { name: string }) => {
+        if (p.name === 'provider') return 'milvus';
+        if (p.name === 'provider_config') return JSON.stringify({ auth_type: 'lite', uri: './milvus_demo.db' });
+        return undefined;
+      }),
+    });
+
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    expect(screen.getByText(/Milvus Lite restriction/i)).toBeInTheDocument();
+    expect(screen.getByText(/Milvus Lite does not support binary vectors/i)).toBeInTheDocument();
+  });
+
+  it('does not render Milvus Lite warning when auth_type is not lite', () => {
+    const controller = makeController({
+      getAppData: vi.fn(() => ({
+        operatorMetadata: {},
+        nodeId: 'node-vdb',
+        pipelineFlow: { pipelines: [{ nodes: [] }] },
+        nodeFeatureMap: {
+          'node-vdb': {
+            input_features: {
+              binary_emb: {
+                name: 'binary_emb',
+                type: 'vector_binary',
+                description: 'Binary vector embeddings',
+                available_for_filter: false,
+                available_for_vector_db: true,
+                mandatory_for_vector_db: true,
+                node_id: 'node-embed',
+                tags: [],
+              },
+            },
+            output_features: {},
+          },
+        },
+      })),
+      getPropertyValue: vi.fn((p: { name: string }) => {
+        if (p.name === 'provider') return 'milvus';
+        if (p.name === 'provider_config') return JSON.stringify({ auth_type: 'standalone' });
+        return undefined;
+      }),
+    });
+
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    expect(screen.queryByText(/Milvus Lite restriction/i)).toBeNull();
+  });
+
+  it('does not render Milvus Lite warning when upstream features are only dense vectors', () => {
+    const controller = makeController({
+      getAppData: vi.fn(() => ({
+        operatorMetadata: {},
+        nodeId: 'node-vdb',
+        pipelineFlow: { pipelines: [{ nodes: [] }] },
+        nodeFeatureMap: {
+          'node-vdb': {
+            input_features: {
+              dense_emb: {
+                name: 'dense_emb',
+                type: 'vector',
+                description: 'Dense vector embeddings',
+                available_for_filter: false,
+                available_for_vector_db: true,
+                mandatory_for_vector_db: true,
+                node_id: 'node-embed',
+                tags: [],
+              },
+            },
+            output_features: {},
+          },
+        },
+      })),
+      getPropertyValue: vi.fn((p: { name: string }) => {
+        if (p.name === 'provider') return 'milvus';
+        if (p.name === 'provider_config') return JSON.stringify({ auth_type: 'lite', uri: './milvus_demo.db' });
+        return undefined;
+      }),
+    });
+
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    expect(screen.queryByText(/Milvus Lite restriction/i)).toBeNull();
+  });
+
+  it('renders uri input field and hides host/port/secure when milvus auth_type is lite', () => {
+    const controller = makeController({
+      getPropertyValue: vi.fn((p: { name: string }) => {
+        if (p.name === 'provider') return 'milvus';
+        if (p.name === 'provider_config') return JSON.stringify({ auth_type: 'lite', uri: './milvus_demo.db' });
+        return undefined;
+      }),
+    });
+
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    expect(document.getElementById('milvus-uri')).toBeInTheDocument();
+    expect(document.getElementById('milvus-host')).toBeNull();
+    expect(document.getElementById('milvus-port')).toBeNull();
+    expect(document.getElementById('milvus-secure')).toBeNull();
+  });
+
+  it('renders OpenSearch binary vector warning when provider is opensearch and input features include vector_binary', () => {
+    const controller = makeController({
+      getAppData: vi.fn(() => ({
+        operatorMetadata: {},
+        nodeId: 'node-vdb',
+        pipelineFlow: { pipelines: [{ nodes: [] }] },
+        nodeFeatureMap: {
+          'node-vdb': {
+            input_features: {
+              binary_emb: {
+                name: 'binary_emb',
+                type: 'vector_binary',
+                description: 'Binary vector embeddings',
+                available_for_filter: false,
+                available_for_vector_db: true,
+                mandatory_for_vector_db: true,
+                node_id: 'node-embed',
+                tags: [],
+              },
+            },
+            output_features: {},
+          },
+        },
+      })),
+      getPropertyValue: vi.fn((p: { name: string }) => {
+        if (p.name === 'provider') return 'opensearch';
+        return undefined;
+      }),
+    });
+
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    expect(screen.getByText(/OpenSearch restriction/i)).toBeInTheDocument();
+    expect(screen.getByText(/OpenSearch does not support binary vectors/i)).toBeInTheDocument();
+  });
+
+  it('does not render OpenSearch binary vector warning when input features are dense only', () => {
+    const controller = makeController({
+      getAppData: vi.fn(() => ({
+        operatorMetadata: {},
+        nodeId: 'node-vdb',
+        pipelineFlow: { pipelines: [{ nodes: [] }] },
+        nodeFeatureMap: {
+          'node-vdb': {
+            input_features: {
+              embeddings: {
+                name: 'embeddings',
+                type: 'vector',
+                description: 'Dense vector embeddings',
+                available_for_filter: false,
+                available_for_vector_db: true,
+                mandatory_for_vector_db: true,
+                node_id: 'node-embed',
+                tags: [],
+              },
+            },
+            output_features: {},
+          },
+        },
+      })),
+      getPropertyValue: vi.fn((p: { name: string }) => {
+        if (p.name === 'provider') return 'opensearch';
+        return undefined;
+      }),
+    });
+
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    expect(screen.queryByText(/OpenSearch restriction/i)).toBeNull();
   });
 });

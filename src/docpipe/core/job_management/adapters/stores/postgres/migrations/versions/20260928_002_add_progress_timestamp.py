@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Add progress_timestamp to job_run_stats
 
 Revision ID: 20260928_002
@@ -10,7 +13,6 @@ distinguish between a dead worker (stale heartbeat) and a stalled/hung worker
 (fresh heartbeat but stale progress).
 """
 
-import os
 from typing import Sequence
 
 import sqlalchemy as sa
@@ -24,7 +26,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 # Schema name for opensource
-schema_name = os.getenv("DOCPIPE_POSTGRES_SCHEMA", "docpipe_oss")
+schema_name = "docpipe_oss"
 
 
 def upgrade() -> None:

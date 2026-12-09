@@ -8,6 +8,8 @@
  * Existing-resource behaviour:
  * - Similarity and engine dropdowns are read-only when an existing resource is
  *   selected and `stored_resource_metadata` carries those values.
+ * - The index type / algorithm is read-only when `stored_resource_metadata.index_type`
+ *   is known, and hidden (left unchanged in the saved config) when it is not.
  * - An info notification explains the read-only constraint to the user.
  * - The "Create new" name input is hidden when an existing resource is selected.
  * - New resource name validation: must start with a letter or underscore;
@@ -16,7 +18,8 @@
  *   is replaced with an error empty state.
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { useIntl } from 'react-intl';
 import { useThemeElement } from '@/contexts';
 import {
   Checkbox,
@@ -31,6 +34,14 @@ import {
 import { ErrorEmptyState } from '@carbon/ibm-products';
 import { Tearsheet } from '@carbon/ibm-products';
 import type { FeatureMappingRow, FeatureMappingItem, VectorDBEnrichmentResult } from '@/types';
+import {
+  VECTOR_FEATURE_TYPES,
+  getMilvusDefaultIndexType,
+  getMilvusIndexTypeOptions,
+  getMilvusMetricOptions,
+  getOpenSearchAlgorithmOptions,
+  type VectorDBApplicability,
+} from '@/utils/vectordb';
 import { enrichFlowFeaturesForNode } from './vectordb-enrichment';
 import {
   DEFAULT_COLUMN_MAPPINGS,
@@ -39,6 +50,7 @@ import {
   omitProviderConfigKeys,
   type ProviderConfig,
 } from './constants';
+import { messages } from './VectorDBFeatureMappingTearsheet.messages';
 import { VectorDBFeatureMappingTable } from './VectorDBFeatureMappingTable';
 import { AddFeatureMappingModal } from './AddFeatureMappingModal';
 import styles from './VectorDB.module.scss';
@@ -55,6 +67,12 @@ interface VectorDBFeatureMappingTearsheetProps {
     resourceName: string;
     similarityMetric: string;
     engine: string;
+    /** Index type / algorithm to persist; undefined leaves the saved value untouched. */
+    indexType?: string;
+    /** True when the index type changed and non-empty `index_parameters` must be removed. */
+    clearIndexParameters?: boolean;
+    /** True when the saved index type is one the backend rejects and must be removed from the config. */
+    removeIndexType?: boolean;
     featureMappings: FeatureMappingRow[];
     addSparseVector: boolean;
   }) => void;
@@ -81,6 +99,20 @@ interface VectorDBFeatureMappingTearsheetProps {
   engineOptions: string[];
   /** Saved engine from provider_config — pre-fills dropdown on re-open. */
   savedEngine: string;
+  /** Valid index type / algorithm values from metadata; falls back to the provider defaults. */
+  indexTypeValidValues?: string[];
+  /** Default index type / algorithm from metadata; falls back to the provider default. */
+  indexTypeDefault?: string;
+  /** `applicability` block of the operator metadata for the active provider. */
+  applicability?: VectorDBApplicability;
+}
+
+/** Where the current index type came from; a `saved` value is never silently replaced. */
+type IndexTypeOrigin = 'saved' | 'auto' | 'user';
+
+/** True for a non-empty plain object (used for `index_parameters`). */
+function isNonEmptyObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && Object.keys(value).length > 0;
 }
 
 /**
@@ -135,16 +167,6 @@ function buildTableRows(
   return [];
 }
 
-/** Validate a proposed new resource name. Returns an error string or null. */
-function validateNewName(name: string, existingNames: string[]): string | null {
-  const trimmed = name.trim();
-  if (!trimmed) { return 'Name is required'; }
-  if (!/^[A-Za-z_]/.test(trimmed)) { return 'Name must start with a letter or underscore'; }
-  if (!NEW_RESOURCE_NAME_RE.test(trimmed)) { return 'Only letters, numbers, and underscores are allowed'; }
-  if (existingNames.includes(trimmed)) { return `"${trimmed}" already exists — choose a different name`; }
-  return null;
-}
-
 export function VectorDBFeatureMappingTearsheet({
   open,
   onClose,
@@ -161,16 +183,55 @@ export function VectorDBFeatureMappingTearsheet({
   engineOptions,
   savedEngine,
   addSparseVector,
+  indexTypeValidValues,
+  indexTypeDefault,
+  applicability,
 }: VectorDBFeatureMappingTearsheetProps): React.JSX.Element {
+  const intl = useIntl();
   const portalTarget = useThemeElement();
   const {
     resourceLabel,
     resourceNameKey,
     similarityLabel,
-    similarityLabels,
+    indexTypeLabel,
     hasEngine,
-    engineLabels,
   } = providerCfg;
+  // Undefined (not the metadata default) when the flow never set one, so a saved value
+  // can be told apart from an automatic default.
+  const rawSavedIndexType = parsedProviderConfig[providerCfg.indexTypeKey];
+  const savedIndexType =
+    typeof rawSavedIndexType === 'string' && rawSavedIndexType !== '' ? rawSavedIndexType : undefined;
+  const validIndexTypes = indexTypeValidValues ?? providerCfg.defaultIndexTypeValues;
+  const metadataIndexTypeDefault = indexTypeDefault ?? providerCfg.defaultIndexType;
+
+  const similarityMetricLabels: Record<string, string> = {
+    l2: intl.formatMessage(messages.metricL2),
+    L2: intl.formatMessage(messages.metricL2Milvus),
+    cosine: intl.formatMessage(messages.metricCosine),
+    COSINE: intl.formatMessage(messages.metricCosine),
+    inner_product: intl.formatMessage(messages.metricInnerProduct),
+    IP: intl.formatMessage(messages.metricIPMilvus),
+    BM25: intl.formatMessage(messages.metricBM25),
+    HAMMING: intl.formatMessage(messages.metricHamming),
+    JACCARD: intl.formatMessage(messages.metricJaccard),
+  };
+
+  const engineOptionLabels: Record<string, string> = {
+    faiss: intl.formatMessage(messages.engineFaiss),
+    lucene: intl.formatMessage(messages.engineLucene),
+    nmslib: intl.formatMessage(messages.engineNmslib),
+    jvector: intl.formatMessage(messages.engineJvector),
+  };
+
+  /** Validate a proposed new resource name. Returns an error string or null. */
+  const validateNewName = useCallback((name: string, existingNames: string[]): string | null => {
+    const trimmed = name.trim();
+    if (!trimmed) { return intl.formatMessage(messages.nameRequired); }
+    if (!/^[A-Za-z_]/.test(trimmed)) { return intl.formatMessage(messages.nameMustStartWithLetter); }
+    if (!NEW_RESOURCE_NAME_RE.test(trimmed)) { return intl.formatMessage(messages.nameOnlyLettersNumbersUnderscores); }
+    if (existingNames.includes(trimmed)) { return intl.formatMessage(messages.nameAlreadyExists, { name: trimmed }); }
+    return null;
+  }, [intl]);
 
   // ── Enrichment state — owned here, not in the parent panel ──
   const [loading, setLoading] = useState(false);
@@ -183,10 +244,12 @@ export function VectorDBFeatureMappingTearsheet({
   // ── Form state ──
   const [selectedResource, setSelectedResource] = useState<string>(CREATE_NEW);
   const [newResourceName, setNewResourceName] = useState<string>('');
-  const [newNameError, setNewNameError] = useState<string | null>('Name is required');
+  const [newNameError, setNewNameError] = useState<string | null>(intl.formatMessage(messages.nameRequired));
   const [resourceNameEdited, setResourceNameEdited] = useState<boolean>(true);
   const [similarityMetric, setSimilarityMetric] = useState<string>(savedVectorSimilarity);
   const [engine, setEngine] = useState<string>(savedEngine);
+  const [indexType, setIndexType] = useState<string>(savedIndexType ?? '');
+  const [indexTypeOrigin, setIndexTypeOrigin] = useState<IndexTypeOrigin>(savedIndexType ? 'saved' : 'auto');
   const [submitted, setSubmitted] = useState<boolean>(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
   const [tableRows, setTableRows] = useState<FeatureMappingItem[]>([]);
@@ -204,7 +267,7 @@ export function VectorDBFeatureMappingTearsheet({
     runRef.current += 1;
     const token = runRef.current;
 
-    const run = async () => {
+    const run = async (): Promise<void> => {
       setLoading(true);
       setLoadError(null);
       setEnrichmentResult(null);
@@ -233,13 +296,15 @@ export function VectorDBFeatureMappingTearsheet({
         setResourceNameEdited(true);
         setSimilarityMetric(storedMeta?.vector_similarity ?? savedVectorSimilarity);
         setEngine(savedEngine);
+        setIndexType(savedIndexType ?? '');
+        setIndexTypeOrigin(savedIndexType ? 'saved' : 'auto');
         setSubmitted(false);
         setIsAddModalOpen(false);
         setSparseVectorEnabled(addSparseVector);
         setTableRows(buildTableRows(result, currentFeatureMappings));
       } catch {
         if (runRef.current !== token) { return; }
-        setLoadError('Failed to load available resources. Check your connection settings and try again.');
+        setLoadError(intl.formatMessage(messages.loadResourcesError));
         // Still show the tearsheet with last-saved mappings so the user is not blocked.
         setSelectedResource(savedResourceName ? savedResourceName : CREATE_NEW);
         setNewResourceName('');
@@ -255,7 +320,12 @@ export function VectorDBFeatureMappingTearsheet({
 
   const availableResources = enrichmentResult?.available_resources ?? [];
   const storedMeta = enrichmentResult?.stored_resource_metadata;
-  const availableFeatures = enrichmentResult?.available_features ?? {};
+  // Memoized so the object reference is stable — the `?? {}` creates a new identity
+  // when enrichmentResult is null, which would cause effectiveSimilarityOptions to recompute.
+  const availableFeatures = useMemo(
+    () => enrichmentResult?.available_features ?? {},
+    [enrichmentResult]
+  );
 
   const isCreateNew = selectedResource === CREATE_NEW;
 
@@ -266,6 +336,104 @@ export function VectorDBFeatureMappingTearsheet({
   // Similarity and engine are locked for existing resources when the backend
   // already knows those values (they were set at index/collection creation time).
   const isConfigReadOnly = !isCreateNew && Boolean(storedMeta?.vector_similarity);
+
+  // ── Index type / algorithm ──
+  // Feature types decide which index families apply. Available features are included so the
+  // options stay stable while rows are added or removed.
+  const featureTypes = useMemo(() => {
+    const types = new Set<string>();
+    tableRows.forEach((r) => {
+      const type = availableFeatures[r.feature]?.type;
+      if (type) { types.add(type); }
+    });
+    Object.values(availableFeatures).forEach((f) => {
+      if (f?.type) { types.add(f.type); }
+    });
+    return [...types];
+  }, [availableFeatures, tableRows]);
+
+  const mappedFeatureTypes = useMemo(
+    () => new Set(tableRows.map((r) => availableFeatures[r.feature]?.type)),
+    [availableFeatures, tableRows]
+  );
+  const hasMixedVectorFeatures =
+    !hasEngine &&
+    mappedFeatureTypes.has(VECTOR_FEATURE_TYPES.DENSE) &&
+    mappedFeatureTypes.has(VECTOR_FEATURE_TYPES.BINARY);
+
+  const rawAuthType = parsedProviderConfig.auth_type;
+  const authType = typeof rawAuthType === 'string' ? rawAuthType : undefined;
+  const rawVectorMode = parsedProviderConfig.vector_mode;
+  const vectorMode = typeof rawVectorMode === 'string' ? rawVectorMode : undefined;
+
+  const indexTypeOptions = useMemo(
+    () =>
+      hasEngine
+        ? getOpenSearchAlgorithmOptions(engine, applicability, validIndexTypes)
+        : getMilvusIndexTypeOptions({
+            applicability, authType, featureTypes, vectorMode, validValues: validIndexTypes,
+          }),
+    [applicability, authType, engine, featureTypes, hasEngine, validIndexTypes, vectorMode]
+  );
+
+  const defaultIndexType = hasEngine
+    ? (indexTypeOptions.includes(metadataIndexTypeDefault) ? metadataIndexTypeDefault : (indexTypeOptions[0] ?? ''))
+    : getMilvusDefaultIndexType(indexTypeOptions, metadataIndexTypeDefault, authType, applicability);
+
+  // A saved value is kept even when it is not offered (shown as invalid, never dropped);
+  // an auto or user-chosen value that is no longer offered is replaced (see fallback below).
+  const keepsCurrentIndexType =
+    indexType !== '' && (indexTypeOrigin === 'saved' || indexTypeOptions.includes(indexType));
+  // Before any user choice the metadata default is preselected; once the user has chosen a value that a
+  // context change makes unavailable, the selection resets to the first offered option.
+  const fallbackIndexType = indexTypeOrigin === 'user' ? (indexTypeOptions[0] ?? '') : defaultIndexType;
+  const newResourceIndexType = keepsCurrentIndexType ? indexType : fallbackIndexType;
+  const storedIndexType = storedMeta?.index_type ?? null;
+  const effectiveIndexType = isCreateNew ? newResourceIndexType : (storedIndexType ?? '');
+  const isIndexTypeInvalid =
+    isCreateNew && effectiveIndexType !== '' && !indexTypeOptions.includes(effectiveIndexType);
+
+  const effectiveSimilarityOptions = useMemo(() => {
+    if (provider !== VECTORDB_PROVIDERS.MILVUS) {
+      return vectorSimilarityOptions;
+    }
+    return getMilvusMetricOptions({
+      applicability,
+      // An unoffered (invalid) index type must not drive the metrics; fall back to provider_config.
+      indexType: effectiveIndexType && !isIndexTypeInvalid ? effectiveIndexType : undefined,
+      providerConfig: parsedProviderConfig,
+      featureTypes,
+      sparseEnabled: sparseVectorEnabled,
+      validValues: vectorSimilarityOptions,
+    });
+  }, [
+    applicability, effectiveIndexType, featureTypes, isIndexTypeInvalid, parsedProviderConfig,
+    provider, sparseVectorEnabled, vectorSimilarityOptions,
+  ]);
+
+  // index_parameters belong to the previous index type; changing the type invalidates them.
+  const baselineIndexType = savedIndexType ?? metadataIndexTypeDefault;
+  const indexTypeChangedByUser =
+    isCreateNew && indexTypeOrigin === 'user' && effectiveIndexType !== baselineIndexType;
+  // An existing resource keeps its real index, so a saved value the backend no longer accepts at all
+  // (for example a legacy SPARSE_* index_type) cannot be fixed with the read-only control. It is removed on
+  // save, with a visible notice, so the flow can validate again.
+  const removeLegacyIndexType =
+    !isCreateNew && savedIndexType !== undefined && !validIndexTypes.includes(savedIndexType);
+  const hasIndexParameters = isNonEmptyObject(parsedProviderConfig.index_parameters);
+  const clearIndexParameters = indexTypeChangedByUser && hasIndexParameters;
+
+  const indexTypeLabelByKey: Record<string, string> = {
+    algorithm: intl.formatMessage(messages.algorithmLabel),
+    index_type: intl.formatMessage(messages.indexTypeLabel),
+  };
+  const localizedIndexTypeLabel = indexTypeLabelByKey[providerCfg.indexTypeKey] ?? indexTypeLabel;
+
+  useEffect(() => {
+    if (isCreateNew && effectiveSimilarityOptions.length > 0 && !effectiveSimilarityOptions.includes(similarityMetric)) {
+      setSimilarityMetric(effectiveSimilarityOptions[0] ?? '');
+    }
+  }, [effectiveSimilarityOptions, isCreateNew, similarityMetric]);
 
   const handleResourceChange = ({ selectedItem }: { selectedItem?: string | null }): void => {
     const selectedResourceName = selectedItem ?? CREATE_NEW;
@@ -286,7 +454,7 @@ export function VectorDBFeatureMappingTearsheet({
     // stored_resource_metadata and feature_mappings for that specific resource.
     const resourceArg = selectedResourceName === CREATE_NEW ? undefined : selectedResourceName;
 
-    const fetchOnResourceChange = async () => {
+    const fetchOnResourceChange = async (): Promise<void> => {
       setLoadingMappings(true);
       try {
         const result = await enrichFlowFeaturesForNode(
@@ -302,6 +470,8 @@ export function VectorDBFeatureMappingTearsheet({
           : savedVectorSimilarity;
         setSimilarityMetric(nextSimilarity);
         setEngine(savedEngine);
+        setIndexType(savedIndexType ?? '');
+        setIndexTypeOrigin(savedIndexType ? 'saved' : 'auto');
         // Always drive rows from the API response when the user switches resource —
         // passing currentFeatureMappings would bleed saved column values from a previously
         // configured resource into the new selection (including switching to "Create new").
@@ -310,8 +480,8 @@ export function VectorDBFeatureMappingTearsheet({
         if (runRef.current !== token) { return; }
         setLoadError(
           resourceArg
-            ? 'Failed to load details for the selected resource. Try again or choose a different one.'
-            : 'Failed to load feature mappings for new resource. Try again.'
+            ? intl.formatMessage(messages.loadResourceDetailsError)
+            : intl.formatMessage(messages.loadNewResourceMappingsError)
         );
       } finally {
         if (runRef.current === token) { setLoadingMappings(false); }
@@ -319,6 +489,20 @@ export function VectorDBFeatureMappingTearsheet({
     };
 
     void fetchOnResourceChange();
+  };
+
+  /**
+   * Change the engine and reset the algorithm when the new engine does not allow it
+   * (an invalid saved value is also replaced here because the user is actively editing).
+   */
+  const handleEngineChange = (nextEngine: string): void => {
+    setEngine(nextEngine);
+    if (!hasEngine) { return; }
+    const nextOptions = getOpenSearchAlgorithmOptions(nextEngine, applicability, validIndexTypes);
+    if (effectiveIndexType !== '' && !nextOptions.includes(effectiveIndexType)) {
+      setIndexType('');
+      setIndexTypeOrigin('auto');
+    }
   };
 
   const handleNewNameChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
@@ -359,7 +543,7 @@ export function VectorDBFeatureMappingTearsheet({
     runRef.current += 1;
     const token = runRef.current;
 
-    const fetchOnSparseToggle = async () => {
+    const fetchOnSparseToggle = async (): Promise<void> => {
       setLoadingMappings(true);
       try {
         const result = await enrichFlowFeaturesForNode(
@@ -370,7 +554,7 @@ export function VectorDBFeatureMappingTearsheet({
         setTableRows(buildTableRows(result, []));
       } catch {
         if (runRef.current !== token) { return; }
-        setLoadError('Failed to reload feature mappings. Try again.');
+        setLoadError(intl.formatMessage(messages.reloadMappingsError));
       } finally {
         if (runRef.current === token) { setLoadingMappings(false); }
       }
@@ -390,7 +574,57 @@ export function VectorDBFeatureMappingTearsheet({
     !loadingMappings &&
     Boolean(effectiveResourceName) &&
     (!isCreateNew || !newNameError) &&
+    !isIndexTypeInvalid &&
     !isUnsupported;
+
+  /**
+   * Index type / algorithm control:
+   * - new resource: editable Dropdown (invalid state for an unoffered saved value)
+   * - existing resource with a stored value: disabled TextInput
+   * - existing resource with no stored value: hidden, the saved value is left unchanged
+   */
+  const renderIndexTypeField = (): React.JSX.Element | null => {
+    if (loadingMappings && !isCreateNew) {
+      return <TextInputSkeleton hideLabel />;
+    }
+    if (isCreateNew) {
+      return (
+        <Dropdown
+          id="index-type-select"
+          titleText={localizedIndexTypeLabel}
+          label={intl.formatMessage(messages.selectIndexType, {
+            index_type_label: localizedIndexTypeLabel.toLowerCase(),
+          })}
+          items={indexTypeOptions.includes(effectiveIndexType) || effectiveIndexType === ''
+            ? indexTypeOptions
+            : [effectiveIndexType, ...indexTypeOptions]}
+          selectedItem={effectiveIndexType || null}
+          invalid={isIndexTypeInvalid}
+          invalidText={intl.formatMessage(messages.indexTypeInvalid, {
+            value: effectiveIndexType,
+            index_type_label: localizedIndexTypeLabel.toLowerCase(),
+          })}
+          onChange={({ selectedItem }: { selectedItem?: string | null }) => {
+            if (selectedItem) {
+              setIndexType(selectedItem);
+              setIndexTypeOrigin('user');
+            }
+          }}
+        />
+      );
+    }
+    if (storedIndexType) {
+      return (
+        <TextInput
+          id="index-type-readonly"
+          labelText={localizedIndexTypeLabel}
+          value={storedIndexType}
+          disabled
+        />
+      );
+    }
+    return null;
+  };
 
   const handleSave = (): void => {
     setSubmitted(true);
@@ -408,6 +642,10 @@ export function VectorDBFeatureMappingTearsheet({
       resourceName: effectiveResourceName,
       similarityMetric,
       engine,
+      // Existing resources keep their saved value; only a new resource writes the selection.
+      ...(isCreateNew && effectiveIndexType ? { indexType: effectiveIndexType } : {}),
+      ...(clearIndexParameters ? { clearIndexParameters: true } : {}),
+      ...(removeLegacyIndexType ? { removeIndexType: true } : {}),
       featureMappings: mappings,
       addSparseVector: sparseVectorEnabled,
     });
@@ -419,25 +657,25 @@ export function VectorDBFeatureMappingTearsheet({
 
   const unsupportedSubtitle =
     resourceLabel === 'collection'
-      ? `The selected ${resourceLabel} is not compatible since it does not have a vector field configured. Select another ${resourceLabel} or create a new one.`
-      : `The selected ${resourceLabel} is not compatible since it does not have a dense vector field with indexing enabled on that field. Select another ${resourceLabel} or create a new one.`;
+      ? intl.formatMessage(messages.unsupportedCollectionSubtitle, { resource_label: resourceLabel })
+      : intl.formatMessage(messages.unsupportedIndexSubtitle, { resource_label: resourceLabel });
 
   return (
     <Tearsheet
       open={open}
-      title={currentFeatureMappings.length > 0 ? 'Edit feature mappings' : 'Add feature mappings'}
-      description={`Configure the target ${resourceLabel} and map pipeline features to its columns`}
+      title={currentFeatureMappings.length > 0 ? intl.formatMessage(messages.editTitle) : intl.formatMessage(messages.addTitle)}
+      description={intl.formatMessage(messages.description, { resource_label: resourceLabel })}
       onClose={onClose}
       portalTarget={portalTarget}
       actions={[
         {
-          label: 'Save',
+          label: intl.formatMessage(messages.save),
           onClick: handleSave,
           kind: 'primary' as const,
           disabled: !canSave,
         },
         {
-          label: 'Cancel',
+          label: intl.formatMessage(messages.cancel),
           onClick: onClose,
           kind: 'secondary' as const,
         },
@@ -457,8 +695,43 @@ export function VectorDBFeatureMappingTearsheet({
             {loadError && (
               <InlineNotification
                 kind="error"
-                title="Error"
+                title={intl.formatMessage(messages.errorTitle)}
                 subtitle={loadError}
+                lowContrast
+                hideCloseButton
+              />
+            )}
+
+            {/* Parameters reset notice — index_parameters belong to the previous index type */}
+            {clearIndexParameters && (
+              <InlineNotification
+                kind="warning"
+                title={intl.formatMessage(messages.indexParametersResetNotice, {
+                  index_type_label: localizedIndexTypeLabel.toLowerCase(),
+                })}
+                lowContrast
+                hideCloseButton
+              />
+            )}
+
+            {/* Saved index type the backend rejects: removed on save so the flow validates again */}
+            {removeLegacyIndexType && (
+              <InlineNotification
+                kind="warning"
+                title={intl.formatMessage(messages.legacyIndexTypeRemoved, {
+                  value: savedIndexType,
+                  index_type_label: localizedIndexTypeLabel.toLowerCase(),
+                })}
+                lowContrast
+                hideCloseButton
+              />
+            )}
+
+            {/* Mixed dense + binary collection: only one field uses the selected index */}
+            {hasMixedVectorFeatures && !isUnsupported && (
+              <InlineNotification
+                kind="info"
+                title={intl.formatMessage(messages.mixedVectorFeaturesNotice)}
                 lowContrast
                 hideCloseButton
               />
@@ -468,7 +741,11 @@ export function VectorDBFeatureMappingTearsheet({
             {isConfigReadOnly && (
               <InlineNotification
                 kind="info"
-                title={`${similarityLabel}${hasEngine ? ', engine,' : ''} and dimension size are fixed by the existing ${resourceLabel} and cannot be changed.`}
+                title={intl.formatMessage(messages.readOnlyNotice, {
+                  similarity_label: similarityLabel,
+                  has_engine: String(hasEngine),
+                  resource_label: resourceLabel,
+                })}
                 lowContrast
                 hideCloseButton
               />
@@ -479,8 +756,8 @@ export function VectorDBFeatureMappingTearsheet({
             <div className={styles.rowInputs}>
               <ComboBox
                 id="resource-select"
-                titleText={`Search or select a ${resourceLabel} name`}
-                placeholder={`Search or select a ${resourceLabel} name`}
+                titleText={intl.formatMessage(messages.searchOrSelectResource, { resource_label: resourceLabel })}
+                placeholder={intl.formatMessage(messages.searchOrSelectResource, { resource_label: resourceLabel })}
                 items={dropdownItems}
                 selectedItem={selectedResource}
                 onChange={handleResourceChange}
@@ -493,8 +770,8 @@ export function VectorDBFeatureMappingTearsheet({
                   {isCreateNew && (
                     <TextInput
                       id="new-resource-name"
-                      labelText={`Enter a new ${resourceLabel} name`}
-                      placeholder={`e.g. my_${resourceLabel}`}
+                      labelText={intl.formatMessage(messages.enterNewResourceName, { resource_label: resourceLabel })}
+                      placeholder={intl.formatMessage(messages.newResourceNamePlaceholder, { resource_label: resourceLabel })}
                       value={newResourceName}
                       invalid={(resourceNameEdited || submitted) && Boolean(newNameError)}
                       invalidText={newNameError ?? undefined}
@@ -516,21 +793,21 @@ export function VectorDBFeatureMappingTearsheet({
                       <TextInput
                         id="similarity-metric-readonly"
                         labelText={similarityLabel}
-                        value={similarityLabels[similarityMetric] ?? similarityMetric}
+                        value={similarityMetricLabels[similarityMetric] ?? similarityMetric}
                         disabled
                       />
                       {hasEngine && (
                         <TextInput
                           id="engine-readonly"
-                          labelText="Engine"
-                          value={(engineLabels?.[engine] ?? engine)}
+                          labelText={intl.formatMessage(messages.engine)}
+                          value={(engineOptionLabels[engine] ?? engine)}
                           disabled
                         />
                       )}
                       {storedMeta?.dimension_size !== null && storedMeta?.dimension_size !== undefined && (
                         <TextInput
                           id="dimension-size-readonly"
-                          labelText="Dimension size"
+                          labelText={intl.formatMessage(messages.dimensionSize)}
                           value={String(storedMeta.dimension_size)}
                           disabled
                         />
@@ -541,13 +818,13 @@ export function VectorDBFeatureMappingTearsheet({
                       <Dropdown
                         id="similarity-metric-select"
                         titleText={similarityLabel}
-                        label={`Select ${similarityLabel.toLowerCase()}`}
-                        items={vectorSimilarityOptions.map((v) => similarityLabels[v] ?? v)}
-                        selectedItem={similarityLabels[similarityMetric] ?? similarityMetric}
+                        label={intl.formatMessage(messages.selectSimilarity, { similarity_label: similarityLabel.toLowerCase() })}
+                        items={effectiveSimilarityOptions.map((v) => similarityMetricLabels[v] ?? v)}
+                        selectedItem={similarityMetricLabels[similarityMetric] ?? similarityMetric}
                         onChange={({ selectedItem }: { selectedItem?: string | null }) => {
                           if (selectedItem) {
-                            const value = vectorSimilarityOptions.find(
-                              (v) => (similarityLabels[v] ?? v) === selectedItem
+                            const value = effectiveSimilarityOptions.find(
+                              (v) => (similarityMetricLabels[v] ?? v) === selectedItem
                             );
                             if (value) { setSimilarityMetric(value); }
                           }
@@ -556,22 +833,24 @@ export function VectorDBFeatureMappingTearsheet({
                       {hasEngine && (
                         <Dropdown
                           id="engine-select"
-                          titleText="Engine"
-                          label="Select engine"
-                          items={engineOptions.map((v) => engineLabels?.[v] ?? v)}
-                          selectedItem={engineLabels?.[engine] ?? engine}
+                          titleText={intl.formatMessage(messages.engine)}
+                          label={intl.formatMessage(messages.selectEngine)}
+                          items={engineOptions.map((v) => engineOptionLabels[v] ?? v)}
+                          selectedItem={engineOptionLabels[engine] ?? engine}
                           onChange={({ selectedItem }: { selectedItem?: string | null }) => {
                             if (selectedItem) {
                               const value = engineOptions.find(
-                                (v) => (engineLabels?.[v] ?? v) === selectedItem
+                                (v) => (engineOptionLabels[v] ?? v) === selectedItem
                               );
-                              if (value) { setEngine(value); }
+                              if (value) { handleEngineChange(value); }
                             }
                           }}
                         />
                       )}
                     </>
                   )}
+
+                  {renderIndexTypeField()}
                 </>
               )}
             </div>
@@ -581,7 +860,7 @@ export function VectorDBFeatureMappingTearsheet({
               <div className={styles.sparseVectorCheckbox}>
                 <Checkbox
                   id="add-sparse-vector"
-                  labelText="Compute sparse vectors for hybrid search"
+                  labelText={intl.formatMessage(messages.sparseVectorLabel)}
                   checked={sparseVectorEnabled}
                   onChange={handleSparseVectorChange}
                 />
@@ -599,7 +878,7 @@ export function VectorDBFeatureMappingTearsheet({
             ) : isUnsupported ? (
               <div className={styles.emptyStateWrapper}>
                 <ErrorEmptyState
-                  title={`Unsupported ${resourceLabel}`}
+                  title={intl.formatMessage(messages.unsupportedTitle, { resource_label: resourceLabel })}
                   subtitle={unsupportedSubtitle}
                 />
               </div>

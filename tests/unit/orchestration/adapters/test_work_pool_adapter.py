@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for WorkPoolAdapter.
 
@@ -499,7 +502,7 @@ class TestBuildContainerEnv:
         with patch(
             "docpipe.core.orchestration.prefect.adapters.work_pool_adapter.JobManagementFactory"
         ) as mock_factory:
-            mock_factory.from_default_sources.return_value.resolve_worker_env.return_value = {}
+            mock_factory.create_default_factory.return_value.resolve_worker_env.return_value = {}
             env = adapter._build_container_env(base_env={}, deployment_path=None)
 
         assert "PREFECT_API_URL" in env
@@ -509,7 +512,7 @@ class TestBuildContainerEnv:
         with patch(
             "docpipe.core.orchestration.prefect.adapters.work_pool_adapter.JobManagementFactory"
         ) as mock_factory:
-            mock_factory.from_default_sources.return_value.resolve_worker_env.return_value = {}
+            mock_factory.create_default_factory.return_value.resolve_worker_env.return_value = {}
             env = adapter._build_container_env(
                 base_env={"PREFECT_API_URL": "http://custom:4200/api"}, deployment_path=None
             )
@@ -521,7 +524,7 @@ class TestBuildContainerEnv:
         with patch(
             "docpipe.core.orchestration.prefect.adapters.work_pool_adapter.JobManagementFactory"
         ) as mock_factory:
-            mock_factory.from_default_sources.return_value.resolve_worker_env.return_value = {}
+            mock_factory.create_default_factory.return_value.resolve_worker_env.return_value = {}
             env = adapter._build_container_env(base_env={}, deployment_path=None)
 
         assert env.get("PREFECT_MODE") == "server"
@@ -785,7 +788,7 @@ class TestGetEffectiveJobManagementEnv:
             patch.object(adapter, "_resolve_job_management_config_path", return_value=config_file),
             patch("docpipe.core.orchestration.prefect.adapters.work_pool_adapter.JobManagementFactory") as mock_factory,
         ):
-            mock_factory.from_default_sources.return_value.resolve_worker_env.return_value = {}
+            mock_factory.create_default_factory.return_value.resolve_worker_env.return_value = {}
             result = adapter._get_effective_job_management_env()
 
         assert any("CONFIG" in k or "config" in k.lower() for k in result)
@@ -799,7 +802,7 @@ class TestGetEffectiveJobManagementEnv:
             patch.object(adapter, "_resolve_job_management_config_path", return_value=fake_path),
             patch("docpipe.core.orchestration.prefect.adapters.work_pool_adapter.JobManagementFactory") as mock_factory,
         ):
-            mock_factory.from_default_sources.side_effect = RuntimeError("no factory")
+            mock_factory.create_default_factory.side_effect = RuntimeError("no factory")
             result = adapter._get_effective_job_management_env()
 
         assert isinstance(result, dict)
@@ -1108,10 +1111,10 @@ class TestBuildContainerEnvWithJobManagement:
         """Covers lines 885-888: job management env added to container env."""
         adapter = _make_adapter()
         with patch.object(
-            adapter, "_get_effective_job_management_env", return_value={"DOCPIPE_STORAGE_BACKEND": "duckdb"}
+            adapter, "_get_effective_job_management_env", return_value={"DOCPIPE_CONFIG_PATH": "/cfg.yaml"}
         ):
             result = adapter._build_container_env(base_env={}, deployment_path=None)
-        assert "DOCPIPE_STORAGE_BACKEND" in result
+        assert "DOCPIPE_CONFIG_PATH" in result
 
     def test_does_not_overwrite_existing_job_management_key(self):
         """Line 887: existing key not overwritten."""

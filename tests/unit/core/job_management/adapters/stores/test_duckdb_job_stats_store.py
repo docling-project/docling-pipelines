@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for DuckDBJobStatsStore.
 
@@ -258,6 +261,27 @@ class TestNodeStatsCRUD:
         assert len(retrieved) == 1
         assert retrieved[0].id == sample_node_stats.id
         assert retrieved[0].name == "TestNode"
+
+    def test_deferred_execution_docs_round_trip(self, *, store, sample_node_stats, sample_job_stats):
+        """deferred_execution_docs should persist and be read back unchanged."""
+        job_run_id = sample_job_stats.job_run_id
+        store.store_job_stats(sample_job_stats)
+        sample_node_stats.deferred_execution_docs = ["doc-a", "doc-b"]
+
+        store.store_node_stats(job_run_id=job_run_id, node_stats=sample_node_stats)
+
+        retrieved = store.get_node_stats(job_run_id=job_run_id)
+        assert retrieved[0].deferred_execution_docs == ["doc-a", "doc-b"]
+
+    def test_deferred_execution_docs_default_empty(self, *, store, sample_node_stats, sample_job_stats):
+        """Nodes without deferred docs should read back an empty list."""
+        job_run_id = sample_job_stats.job_run_id
+        store.store_job_stats(sample_job_stats)
+
+        store.store_node_stats(job_run_id=job_run_id, node_stats=sample_node_stats)
+
+        retrieved = store.get_node_stats(job_run_id=job_run_id)
+        assert retrieved[0].deferred_execution_docs == []
 
     def test_store_multiple_node_stats(self, *, store, sample_job_stats):
         """Should store multiple node stats correctly."""
@@ -557,6 +581,39 @@ class TestListJobRuns:
         assert result[0].start_time == 1200
         assert result[1].start_time == 1100
         assert result[2].start_time == 1000
+
+
+class TestCountJobRuns:
+    """Count uses the same filters as list and ignores the list limit."""
+
+    def test_count_job_runs_empty(self, *, store):
+        assert store.count_job_runs() == 0
+
+    def test_count_job_runs_matches_filters_past_list_limit(self, *, store):
+        for index in range(6):
+            store.store_job_stats(
+                JobStats(
+                    job_id="job-a" if index < 4 else "job-b",
+                    job_run_id=str(uuid.uuid4()),
+                    status=ExecutionStatus.COMPLETED if index % 2 == 0 else ExecutionStatus.FAILED,
+                )
+            )
+
+        assert len(store.list_job_runs(job_id="job-a", limit=1)) == 1
+        assert store.count_job_runs(job_id="job-a") == 4
+        assert store.count_job_runs(job_ids=["job-b"]) == 2
+        assert store.count_job_runs(status=ExecutionStatus.COMPLETED) == 3
+        assert store.count_job_runs(job_id="job-a", status=ExecutionStatus.FAILED) == 2
+        assert store.count_job_runs() == 6
+
+    def test_count_job_runs_raises_on_connection_error(self, *, store):
+        from unittest.mock import patch
+
+        from docpipe.exceptions.docpipe_exceptions import JobStatsStoreReadException
+
+        with patch.object(store.connection_manager, "get_connection", side_effect=RuntimeError("no connection")):
+            with pytest.raises(JobStatsStoreReadException, match="Failed to count jobs"):
+                store.count_job_runs()
 
 
 class TestAtomicOperations:

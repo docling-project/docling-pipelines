@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for OperatorValidator rules and the OperatorSourceFactory registry."""
 
 import types
@@ -153,7 +156,8 @@ class TestValidateModule:
     def test_non_string_class_name_is_rejected(self) -> None:
         module = self._module(type("ValidOp", (_ValidOp,), {"__doc__": "Valid."}))
 
-        result = OperatorValidator.validate_module(module=module, operator_info=replace(_INFO, name=None))
+        nameless = replace(_INFO, name=None)  # type: ignore[arg-type]
+        result = OperatorValidator.validate_module(module=module, operator_info=nameless)
 
         assert result.valid is False
         assert result.errors == ["Operator class name must be a string"]
@@ -162,6 +166,31 @@ class TestValidateModule:
         result = OperatorValidator.validate_module(module=types.ModuleType("empty"), operator_info=_INFO)
 
         assert (result.valid, result.errors) == (False, ["No operator classes found in module sample.py"])
+
+
+class TestSelectOperatorClass:
+    """Choosing the class the operator metadata names, as the loader and the isolation worker do."""
+
+    def test_non_string_class_name_selects_nothing(self) -> None:
+        """Metadata whose class name is not a string selects no class even though the module has one."""
+        module = TestValidateModule._module(type("ValidOp", (_ValidOp,), {"__doc__": "Valid."}))
+
+        nameless = replace(_INFO, name=None)  # type: ignore[arg-type]
+
+        assert OperatorValidator.select_operator_class(module=module, operator_info=nameless) is None
+
+    def test_entry_point_attribute_path_is_resolved_only_when_it_is_an_identifier(self) -> None:
+        """``pkg.mod:AliasOp`` finds the aliased class; a dotted ``pkg.mod:Holder.AliasOp`` selects nothing."""
+        module = TestValidateModule._module(type("ActualOp", (_ValidOp,), {"__doc__": "Actual."}))
+        actual = module.__dict__.pop("ActualOp")
+        module.__dict__["AliasOp"] = actual
+        module.__dict__["Holder"] = types.SimpleNamespace(AliasOp=actual)
+
+        aliased = replace(_INFO, name="ActualOp", module_path="pkg.mod:AliasOp")
+        dotted = replace(_INFO, name="ActualOp", module_path="pkg.mod:Holder.AliasOp")
+
+        assert OperatorValidator.select_operator_class(module=module, operator_info=aliased) is actual
+        assert OperatorValidator.select_operator_class(module=module, operator_info=dotted) is None
 
 
 @pytest.fixture

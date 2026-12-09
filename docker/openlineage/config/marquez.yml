@@ -1,0 +1,23 @@
+server:
+  applicationConnectors:
+    - type: http
+      port: 5000
+  adminConnectors:
+    - type: http
+      port: 5001
+
+db:
+  driverClass: org.postgresql.Driver
+  url: jdbc:postgresql://${POSTGRES_HOST}:5432/${POSTGRES_DB}
+  user: ${POSTGRES_USER}
+  password: "${POSTGRES_PASSWORD}"
+
+migrateOnStartup: true
+
+search:
+  enabled: false
+
+logging:
+  level: INFO
+  appenders:
+    - type: console
