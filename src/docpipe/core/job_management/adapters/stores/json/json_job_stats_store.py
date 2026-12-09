@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 JsonJobStatsStore - Filesystem-based storage adapter
 
@@ -17,11 +20,12 @@ File Layout:
 """
 
 import json
+import shutil
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from filelock import FileLock, Timeout
+import portalocker
 
 from docpipe.core.constants.constants import ExecutionStatus
 from docpipe.core.job_management.domain.models import JobStats, NodeStats
@@ -38,7 +42,8 @@ from docpipe.utils.infrastructure.logging import get_logger
 logger = get_logger()
 
 # Constants
-JOB_STATS_SUBDIR = "/job_stats"
+JOB_STATS_DIR_NAME = "job_stats"
+JOB_STATS_SUBDIR = f"/{JOB_STATS_DIR_NAME}"
 
 
 class JsonJobStatsStore(JobStatsStore):
@@ -46,7 +51,7 @@ class JsonJobStatsStore(JobStatsStore):
     Process-safe and thread-safe JSON file-based storage for job statistics.
 
     Features:
-    - File-level locking using filelock library for concurrent access
+    - File-level locking using portalocker library for concurrent access
     - Human-readable JSON files for inspection
     - Deterministic file layout per job_run_id
     - Atomic writes using temp files
@@ -70,8 +75,10 @@ class JsonJobStatsStore(JobStatsStore):
         """
         Initialize JSON storage with deterministic base path and lock timeout.
 
-        If ``base_dir`` is provided, it is used directly. Otherwise falls back to
-        [`get_data_path()`](src/docpipe_app/backend/common/util/infrastructure/filesystem.py:13).
+        If ``base_dir`` is provided, the store appends ``job_stats`` unless the path already
+        ends with ``job_stats``. Otherwise falls back to
+        [`get_data_path()`](src/docpipe_app/backend/common/util/infrastructure/filesystem.py:13)
+        with the ``/job_stats`` sub-directory.
 
         Args:
             base_dir: Optional explicit storage root for job stats
@@ -80,12 +87,47 @@ class JsonJobStatsStore(JobStatsStore):
         if base_dir is None:
             resolved_base_dir = Path(get_data_path(sub_dir=JOB_STATS_SUBDIR))
         else:
-            resolved_base_dir = Path(base_dir)
+            resolved = Path(base_dir)
+            if resolved.name == JOB_STATS_DIR_NAME:
+                resolved_base_dir = resolved
+                legacy_dir = resolved.parent
+            else:
+                resolved_base_dir = resolved / JOB_STATS_DIR_NAME
+                legacy_dir = resolved
+            self._warn_if_legacy_runs_exist(legacy_dir=legacy_dir, new_dir=resolved_base_dir)
 
         self._base_dir = resolved_base_dir
         self._lock_timeout = lock_timeout
 
         logger.info("JsonJobStatsStore initialized: base_dir=%s, lock_timeout=%ss", self._base_dir, lock_timeout)
+
+    @staticmethod
+    def _warn_if_legacy_runs_exist(*, legacy_dir: Path, new_dir: Path) -> None:
+        """Warn when run directories from the old layout sit directly under ``legacy_dir``.
+
+        Before the ``job_stats`` suffix rule, runs were written to ``<base_dir>/<job_run_id>/``. Those runs
+        are no longer listed, so the operator must move them (see ADVANCED_CONFIGURATION.md, "Breaking
+        Changes from Storage Normalization").
+
+        Args:
+            legacy_dir: The directory the old layout wrote run directories to.
+            new_dir: The directory the store now reads run directories from.
+        """
+        try:
+            legacy_runs = sum(
+                1 for entry in legacy_dir.iterdir() if entry.is_dir() and (entry / "job_stats.json").is_file()
+            )
+        except OSError:
+            return
+        if legacy_runs:
+            logger.warning(
+                "Found %s job run director(ies) with job_stats.json directly under %s. Runs are now read from "
+                "%s and these are not listed. Move them as described in docs/guides/ADVANCED_CONFIGURATION.md "
+                "(Breaking Changes from Storage Normalization).",
+                legacy_runs,
+                legacy_dir,
+                new_dir,
+            )
 
     def _get_job_dir(self, *, job_run_id: str) -> Path:
         """Get directory path for a specific job run: /data/job_stats/{job_run_id}/"""
@@ -221,13 +263,14 @@ class JsonJobStatsStore(JobStatsStore):
         """
         job_run_id = job_stats.job_run_id
         lock_path = self._get_job_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path), timeout=self._lock_timeout)
 
         try:
-            with lock.acquire(timeout=self._lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_EX | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
                 self._write_job_stats_unlocked(job_stats=job_stats)
                 logger.debug("Stored job stats: job_run_id=%s", job_run_id)
-        except Timeout as e:
+        except portalocker.exceptions.LockException as e:
             raise JobStatsStoreWriteException(
                 message=f"Failed to acquire lock for job stats write: timeout={self._lock_timeout}s",
                 job_run_id=job_run_id,
@@ -249,13 +292,18 @@ class JsonJobStatsStore(JobStatsStore):
         Returns:
             JobStats if found, None otherwise
         """
+        if not self._get_job_dir(job_run_id=job_run_id).exists():
+            # Nothing to read or protect; do not create the run directory and lock files on a read.
+            return None
+
         lock_path = self._get_job_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path), timeout=self._lock_timeout)
 
         try:
-            with lock.acquire(timeout=self._lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_SH | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
                 return self._read_job_stats_unlocked(job_run_id=job_run_id)
-        except Timeout as e:
+        except portalocker.exceptions.LockException as e:
             raise JobStatsStoreReadException(
                 message=f"Failed to acquire lock for job stats read: timeout={self._lock_timeout}s",
                 job_run_id=job_run_id,
@@ -275,10 +323,11 @@ class JsonJobStatsStore(JobStatsStore):
             TimeoutError: If lock cannot be acquired
         """
         lock_path = self._get_node_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path), timeout=self._lock_timeout)
 
         try:
-            with lock.acquire(timeout=self._lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_EX | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
                 node_id = node_stats.id
                 batch_id = getattr(node_stats, "batch_id", None)
 
@@ -288,7 +337,7 @@ class JsonJobStatsStore(JobStatsStore):
                 self._atomic_write_json(path=path, data=data)
 
                 logger.debug("Stored node stats: job_run_id=%s, node_id=%s, batch_id=%s", job_run_id, node_id, batch_id)
-        except Timeout as e:
+        except portalocker.exceptions.LockException as e:
             raise JobStatsStoreWriteException(
                 message=f"Failed to acquire lock for node stats write: timeout={self._lock_timeout}s",
                 job_run_id=job_run_id,
@@ -313,11 +362,16 @@ class JsonJobStatsStore(JobStatsStore):
         Returns:
             List of ALL NodeStats records
         """
+        if not self._get_job_dir(job_run_id=job_run_id).exists():
+            # Nothing to read or protect; do not create the run directory and lock files on a read.
+            return []
+
         lock_path = self._get_node_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path), timeout=self._lock_timeout)
 
         try:
-            with lock.acquire(timeout=self._lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_SH | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
                 result: list[NodeStats] = []
                 node_stats_dir = self._get_node_stats_dir(job_run_id=job_run_id)
 
@@ -339,7 +393,7 @@ class JsonJobStatsStore(JobStatsStore):
                     raise JobStatsStoreReadException(
                         message=f"Failed to read node stats: {e}", job_run_id=job_run_id, operation="get_node_stats"
                     ) from e
-        except Timeout as e:
+        except portalocker.exceptions.LockException as e:
             raise JobStatsStoreReadException(
                 message=f"Failed to acquire lock for node stats read: timeout={self._lock_timeout}s",
                 job_run_id=job_run_id,
@@ -359,11 +413,16 @@ class JsonJobStatsStore(JobStatsStore):
         Returns:
             Nested dict: {node_id: {batch_id: NodeStats}}
         """
+        if not self._get_job_dir(job_run_id=job_run_id).exists():
+            # Nothing to read or protect; do not create the run directory and lock files on a read.
+            return {}
+
         lock_path = self._get_node_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path), timeout=self._lock_timeout)
 
         try:
-            with lock.acquire(timeout=self._lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_SH | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
                 result: dict[str, dict[str, NodeStats]] = {}
                 node_stats_dir = self._get_node_stats_dir(job_run_id=job_run_id)
 
@@ -393,7 +452,7 @@ class JsonJobStatsStore(JobStatsStore):
                         job_run_id=job_run_id,
                         operation="get_batch_node_stats",
                     ) from e
-        except Timeout as e:
+        except portalocker.exceptions.LockException as e:
             raise JobStatsStoreReadException(
                 message=f"Failed to acquire lock for batch node stats read: timeout={self._lock_timeout}s",
                 job_run_id=job_run_id,
@@ -441,17 +500,18 @@ class JsonJobStatsStore(JobStatsStore):
             JobStatsStoreWriteException: On any error other than a lock timeout.
         """
         lock_path = self._get_node_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path))
 
         try:
-            with lock.acquire(timeout=lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_EX | portalocker.LOCK_NB, timeout=lock_timeout
+            ):
                 node_id = node_stats.id
                 batch_id = getattr(node_stats, "batch_id", None)
                 path = self._get_node_stats_path(job_run_id=job_run_id, node_id=node_id, batch_id=batch_id)
                 self._atomic_write_json(path=path, data=node_stats.model_dump(by_alias=True))
                 logger.debug("try_store_node_stats: wrote node_id=%s job_run_id=%s", node_id, job_run_id)
                 return True
-        except Timeout:
+        except portalocker.exceptions.LockException:
             return False
         except Exception as e:
             logger.error("try_store_node_stats failed: %s", e)
@@ -476,10 +536,11 @@ class JsonJobStatsStore(JobStatsStore):
             TimeoutError: If lock cannot be acquired
         """
         lock_path = self._get_node_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path), timeout=self._lock_timeout)
 
         try:
-            with lock.acquire(timeout=self._lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_EX | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
                 for node_stats in node_stats_list:
                     node_id = node_stats.id
                     batch_id = getattr(node_stats, "batch_id", None)
@@ -490,7 +551,7 @@ class JsonJobStatsStore(JobStatsStore):
                     self._atomic_write_json(path=path, data=data)
 
                 logger.debug("Bulk stored %s node stats: job_run_id=%s", len(node_stats_list), job_run_id)
-        except Timeout as e:
+        except portalocker.exceptions.LockException as e:
             raise JobStatsStoreWriteException(
                 message=f"Failed to acquire lock for bulk node stats write: timeout={self._lock_timeout}s",
                 job_run_id=job_run_id,
@@ -530,10 +591,11 @@ class JsonJobStatsStore(JobStatsStore):
             )
         """
         lock_path = self._get_job_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path), timeout=self._lock_timeout)
 
         try:
-            with lock.acquire(timeout=self._lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_EX | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
                 # Use unlocked helpers — the lock is already held by this frame.
                 job_stats = self._read_job_stats_unlocked(job_run_id=job_run_id)
                 if not job_stats:
@@ -561,7 +623,7 @@ class JsonJobStatsStore(JobStatsStore):
                 # Write back atomically — still inside the lock.
                 self._write_job_stats_unlocked(job_stats=job_stats)
                 logger.debug("Atomic update applied: job_run_id=%s", job_run_id)
-        except Timeout as e:
+        except portalocker.exceptions.LockException as e:
             raise JobStatsStoreAtomicUpdateException(
                 message=f"Failed to acquire lock for atomic update: timeout={self._lock_timeout}s",
                 job_run_id=job_run_id,
@@ -581,11 +643,16 @@ class JsonJobStatsStore(JobStatsStore):
         Returns:
             NodeStats if found, None otherwise
         """
+        if not self._get_job_dir(job_run_id=job_run_id).exists():
+            # Nothing to read or protect; do not create the run directory and lock files on a read.
+            return None
+
         lock_path = self._get_node_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path), timeout=self._lock_timeout)
 
         try:
-            with lock.acquire(timeout=self._lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_SH | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
                 path = self._get_node_stats_path(job_run_id=job_run_id, node_id=node_id, batch_id=batch_id)
                 data = self._read_json(path=path)
 
@@ -601,7 +668,7 @@ class JsonJobStatsStore(JobStatsStore):
                         job_run_id=job_run_id,
                         operation="get_node_stats_by_batch_and_node",
                     ) from e
-        except Timeout as e:
+        except portalocker.exceptions.LockException as e:
             raise JobStatsStoreReadException(
                 message=f"Failed to acquire lock for node stats read: timeout={self._lock_timeout}s",
                 job_run_id=job_run_id,
@@ -612,46 +679,76 @@ class JsonJobStatsStore(JobStatsStore):
         """
         Delete job statistics and all associated node statistics with file-level locking.
 
+        Deletion is expected to run on a quiescent run (no concurrent readers or writers
+        for the same ``job_run_id``). Lock files are removed only when nothing else
+        remains in the run directory.
+
         Args:
             job_run_id: Job run identifier
 
         Raises:
             ValueError: If job_run_id not found
         """
+        if not self._get_job_dir(job_run_id=job_run_id).exists():
+            # Nothing to delete; do not create (and then remove) the lock directory.
+            logger.debug("No job stats to delete: job_run_id=%s", job_run_id)
+            return
+
         # Acquire both locks to ensure no concurrent operations
         job_lock_path = self._get_job_stats_lock_path(job_run_id=job_run_id)
         node_lock_path = self._get_node_stats_lock_path(job_run_id=job_run_id)
 
-        job_lock = FileLock(str(job_lock_path), timeout=self._lock_timeout)
-        node_lock = FileLock(str(node_lock_path), timeout=self._lock_timeout)
-
         try:
-            with job_lock.acquire(timeout=self._lock_timeout):
-                with node_lock.acquire(timeout=self._lock_timeout):
-                    job_dir = self._get_job_dir(job_run_id=job_run_id)
+            with (
+                portalocker.Lock(
+                    str(job_lock_path), flags=portalocker.LOCK_EX | portalocker.LOCK_NB, timeout=self._lock_timeout
+                ),
+                portalocker.Lock(
+                    str(node_lock_path), flags=portalocker.LOCK_EX | portalocker.LOCK_NB, timeout=self._lock_timeout
+                ),
+            ):
+                try:
+                    job_stats_path = self._get_job_stats_path(job_run_id=job_run_id)
+                    if job_stats_path.exists():
+                        job_stats_path.unlink()
 
-                    if not job_dir.exists():
-                        raise JobStatsStoreDeleteException(
-                            message=f"Job run not found: {job_run_id}", job_run_id=job_run_id
-                        )
+                    node_stats_dir = self._get_node_stats_dir(job_run_id=job_run_id)
+                    if node_stats_dir.exists():
+                        shutil.rmtree(node_stats_dir)
 
-                    try:
-                        # Delete entire job directory
-                        import shutil
-
-                        shutil.rmtree(job_dir)
-
-                        logger.info("Deleted job stats: job_run_id=%s", job_run_id)
-                    except Exception as e:
-                        logger.error("Failed to delete job stats: %s", e)
-                        raise JobStatsStoreDeleteException(
-                            message=f"Failed to delete job stats: {e}", job_run_id=job_run_id
-                        ) from e
-        except Timeout as e:
+                    logger.info("Deleted job stats: job_run_id=%s", job_run_id)
+                except Exception as e:
+                    logger.error("Failed to delete job stats: %s", e)
+                    raise JobStatsStoreDeleteException(
+                        message=f"Failed to delete job stats: {e}", job_run_id=job_run_id
+                    ) from e
+        except portalocker.exceptions.LockException as e:
             raise JobStatsStoreDeleteException(
                 message=f"Failed to acquire lock for job stats deletion: timeout={self._lock_timeout}s",
                 job_run_id=job_run_id,
             ) from e
+
+        self._remove_empty_run_dir(job_run_id=job_run_id)
+
+    def _remove_empty_run_dir(self, *, job_run_id: str) -> None:
+        """Remove the run's lock files and directory once all locks are released.
+
+        The ``.locks`` directory and the run directory are removed only if nothing other
+        than ``.locks`` remains in the run directory, so data written by a concurrent
+        operation (and the lock files it may be holding) is never deleted.
+        """
+        job_dir = self._get_job_dir(job_run_id=job_run_id)
+        try:
+            if any(entry.name != ".locks" for entry in job_dir.iterdir()):
+                logger.debug("Run directory not removed (not empty): %s", job_dir)
+                return
+        except FileNotFoundError:
+            return
+        shutil.rmtree(job_dir / ".locks", ignore_errors=True)
+        try:
+            job_dir.rmdir()
+        except OSError:
+            logger.debug("Run directory not removed (missing or not empty): %s", job_dir)
 
     def get_all_job_run_ids(self) -> list[str]:
         """
@@ -685,10 +782,11 @@ class JsonJobStatsStore(JobStatsStore):
 
         job_run_id = job_dir.name
         lock_path = self._get_job_stats_lock_path(job_run_id=job_run_id)
-        lock = FileLock(str(lock_path), timeout=self._lock_timeout)
 
         try:
-            with lock.acquire(timeout=self._lock_timeout):
+            with portalocker.Lock(
+                str(lock_path), flags=portalocker.LOCK_SH | portalocker.LOCK_NB, timeout=self._lock_timeout
+            ):
                 data = self._read_json(path=job_stats_path)
                 if not data:
                     return None
@@ -708,7 +806,7 @@ class JsonJobStatsStore(JobStatsStore):
                 except Exception as e:
                     logger.warning("Failed to parse job stats from %s: %s", job_stats_path, e)
                     return None
-        except Timeout:
+        except portalocker.exceptions.LockException:
             logger.warning("Timeout acquiring lock for job stats read: %s", job_run_id)
             return None
 

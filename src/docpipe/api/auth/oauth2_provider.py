@@ -19,7 +19,7 @@ from docpipe.exceptions.docpipe_exceptions import ConfigurationError, DocpipeExc
 from docpipe.utils.infrastructure.logging import get_logger
 
 from .config import get_auth_settings
-from .models import User
+from .models import User, is_valid_username
 from .oauth2_config import OAuth2Config
 from .ports import is_reserved_username
 from .role_mapping import resolve_role
@@ -360,6 +360,18 @@ class OAuth2Provider(ABC):
 
         Prefers the ``sub`` claim; falls back to ``preferred_username`` (when enabled for
         the provider) and finally ``email`` only when ``email_verified`` is ``True``.
+
+        Args:
+            payload: Decoded ID token payload or userinfo document.
+            allow_preferred_username: Whether ``preferred_username`` may stand in for ``sub``.
+
+        Returns:
+            The canonical username.
+
+        Raises:
+            ExternalServiceError: If a claim holds a reserved username, if the subject would
+                come from an ``email`` claim whose ``email_verified`` is not ``True``, or if
+                no claim yields a non-empty subject.
         """
         for raw_claim in ("sub", "preferred_username", "email"):
             raw_val = payload.get(raw_claim)
@@ -382,7 +394,8 @@ class OAuth2Provider(ABC):
                 subject = ""
 
         if not subject:
-            return ""
+            logger.warning("Rejected an OIDC identity with no resolvable subject claim")
+            raise ExternalServiceError("OIDC identity has no subject claim")
         return f"oidc:{self.get_provider_name()}:{subject}"
 
     @staticmethod
@@ -396,8 +409,11 @@ class OAuth2Provider(ABC):
             ``user`` unchanged.
 
         Raises:
-            ExternalServiceError: If the username is reserved.
+            ExternalServiceError: If the username is empty or reserved.
         """
+        if not is_valid_username(user.username):
+            logger.warning("Rejected an OIDC identity with an empty username")
+            raise ExternalServiceError("Identity provider returned an empty username")
         if is_reserved_username(user.username):
             logger.warning("Rejected an OIDC identity with a reserved username")
             raise ExternalServiceError("Identity provider returned a reserved username")

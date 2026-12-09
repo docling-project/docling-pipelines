@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Independent configuration and lazy construction of ededup stores."""
 
 import os
@@ -18,9 +21,14 @@ class EdedupStoreFactory:
     _providers: ClassVar[dict[str, type[EdedupStore]]] = {}
 
     def __init__(self, *, backend: str = "filesystem", config: dict[str, Any] | None = None):
-        if backend not in {"filesystem", "postgresql"} and backend not in self._providers:
-            raise DocpipeException(f"Invalid storage backend '{backend}' for ededup")
-        self.backend = backend
+        # A registered provider wins over the built-in names, under the exact name it was registered with.
+        if backend in self._providers:
+            self.backend = backend
+        else:
+            normalized = backend.lower() if isinstance(backend, str) else backend
+            if normalized not in {"filesystem", "postgres"}:
+                raise DocpipeException(f"Invalid storage backend '{backend}' for ededup")
+            self.backend = normalized
         self.config = config or {}
         self._store: EdedupStore | None = None
         self._lock = threading.Lock()
@@ -49,6 +57,18 @@ class EdedupStoreFactory:
 
     @staticmethod
     def _mapping(*, value: Any, label: str) -> dict[str, Any]:
+        """Return ``value`` as a dict, treating ``None`` as empty and rejecting any other non-mapping.
+
+        Args:
+            value: Parsed configuration value.
+            label: Name of the configuration section, used in the error message.
+
+        Returns:
+            The mapping, or an empty dict when ``value`` is ``None``.
+
+        Raises:
+            DocpipeException: If ``value`` is not a mapping.
+        """
         if value is None:
             return {}
         if not isinstance(value, dict):
@@ -57,6 +77,15 @@ class EdedupStoreFactory:
 
     @classmethod
     def _merge(cls, *, base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+        """Return ``base`` updated with ``override``, merging nested mappings recursively.
+
+        Args:
+            base: Defaults, such as ``global_storage.config``.
+            override: Values that take precedence, such as ``ededup.storage.config``.
+
+        Returns:
+            A new merged dict; the inputs are not modified.
+        """
         result = dict(base)
         for key, value in override.items():
             if isinstance(value, dict) and isinstance(result.get(key), dict):
@@ -67,15 +96,15 @@ class EdedupStoreFactory:
 
     @classmethod
     def _storage_config(cls, block: dict[str, Any]) -> dict[str, Any]:
-        config = dict(cls._mapping(value=block.get("config"), label="storage.config"))
-        if "postgres" in config:
-            cls._mapping(value=config["postgres"], label="storage.config.postgres")
-        if "postgres" in block:
-            config = cls._merge(
-                base=config,
-                override={"postgres": cls._mapping(value=block["postgres"], label="storage.postgres")},
-            )
-        return config
+        """Return a copy of the ``config`` mapping of a storage block.
+
+        Args:
+            block: A ``global_storage`` or ``ededup.storage`` block.
+
+        Returns:
+            The block's ``config`` as a dict, empty when absent.
+        """
+        return dict(cls._mapping(value=block.get("config"), label="storage.config"))
 
     @classmethod
     def from_config_file(cls, config_path: str) -> "EdedupStoreFactory":

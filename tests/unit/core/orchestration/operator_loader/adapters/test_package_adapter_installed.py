@@ -9,6 +9,7 @@ tmp_path, so importlib.metadata discovers it exactly like an installed distribut
 
 import importlib
 import importlib.metadata
+import logging
 import sys
 import uuid
 from collections.abc import Iterator
@@ -119,6 +120,53 @@ def installed_with_aliased_entry_point(tmp_path: Path, monkeypatch) -> Iterator[
         del sys.modules[name]
 
 
+_LAZY_EXPORT = '''
+
+def _build_lazy_operator():
+    class LazyOp(AbstractOperator):
+        """Created on first access; no module attribute holds it."""
+
+        short_name: str = "lazy_op"
+        category: OperatorCategory = OperatorCategory.Functional
+        owner: str = "custom"
+
+        def transform(self, table, file_name=None):
+            return [table], {}
+
+    return LazyOp
+
+
+_LAZY_CACHE = []
+
+
+def __getattr__(name):
+    if name == "LazyOp":
+        if not _LAZY_CACHE:
+            _LAZY_CACHE.append(_build_lazy_operator())
+        return _LAZY_CACHE[0]
+    raise AttributeError(name)
+
+
+def __dir__():
+    return sorted([*globals(), "LazyOp"])
+'''
+
+
+@pytest.fixture
+def installed_with_lazy_export(tmp_path: Path, monkeypatch) -> Iterator[str]:
+    """Install a package whose operators module also exports a class lazily through ``__getattr__`` (PEP 562)."""
+    package = f"acme_ops_{uuid.uuid4().hex[:8]}"
+    _install(tmp_path, package, entry_points="", with_operators_module=False)
+    (tmp_path / package / "operators.py").write_text(
+        _HEADER + _OPERATOR.format(name="ModuleOp", short_name="module_op") + _LAZY_EXPORT
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    importlib.invalidate_caches()
+    yield package
+    for name in [m for m in sys.modules if m == package or m.startswith(f"{package}.")]:
+        del sys.modules[name]
+
+
 class TestDiscovery:
     """Entry points first, then module inspection, de-duplicated by short_name."""
 
@@ -159,6 +207,19 @@ class TestDiscovery:
         monkeypatch.setattr(importlib, "import_module", _import)
 
         assert {op.short_name for op in adapter.list_operators()} == {"extra_op", "shared_op"}
+
+    def test_lazily_exported_class_without_a_module_attribute_is_skipped(
+        self, installed_with_lazy_export: str, caplog: pytest.LogCaptureFixture, monkeypatch
+    ) -> None:
+        """A class reachable only through module ``__getattr__`` is not listed (nothing could load it) and is
+        reported as having no module attribute; the eagerly defined class is still listed."""
+        monkeypatch.setattr(logging.getLogger("docpipe"), "propagate", True)
+        caplog.set_level(logging.WARNING, logger="docpipe")
+
+        operators = PackageAdapter(package_name=installed_with_lazy_export).list_operators()
+
+        assert [op.short_name for op in operators] == ["module_op"]
+        assert "Operator class LazyOp has no module attribute" in [record.getMessage() for record in caplog.records]
 
 
 class TestLoading:
@@ -204,7 +265,8 @@ class TestLoading:
         info = next(op for op in adapter._discover_via_module_inspection() if op.short_name == "actual_op")
 
         assert info.module_path == f"{installed_with_aliased_entry_point}.operators:AliasOp"
-        assert CustomOperatorLoader(sources=[adapter]).load_and_validate_operator(info, adapter).__name__ == "ActualOp"
+        loaded = CustomOperatorLoader(sources=[adapter]).load_and_validate_operator(info, adapter)
+        assert loaded is not None and loaded.__name__ == "ActualOp"
 
     def test_stale_named_metadata_is_reported_without_loading_another_class(
         self, installed_without_entry_points: str
@@ -219,7 +281,8 @@ class TestLoading:
         with patch("docpipe.core.orchestration.operator_loader.loader_service.logger") as mock_logger:
             assert loader.load_and_validate_operator(stale, adapter) is None
             assert any("Operator class 'MissingOp'" in str(call) for call in mock_logger.error.call_args_list)
-        assert loader.load_and_validate_operator(info, adapter).__name__ == "ModuleOp"
+        loaded = loader.load_and_validate_operator(info, adapter)
+        assert loaded is not None and loaded.__name__ == "ModuleOp"
 
     def test_loads_entry_point_module_and_caches_it(self, installed: str) -> None:
         adapter = PackageAdapter(package_name=installed)
@@ -260,7 +323,8 @@ class TestLoading:
         )
 
         assert adapter.load_operator(operator_info=info).__name__ == f"{installed}.extra"
-        assert CustomOperatorLoader(sources=[adapter]).load_and_validate_operator(info, adapter).__name__ == "ExtraOp"
+        loaded = CustomOperatorLoader(sources=[adapter]).load_and_validate_operator(info, adapter)
+        assert loaded is not None and loaded.__name__ == "ExtraOp"
 
     def test_unknown_module_raises_import_error(self, installed: str) -> None:
         adapter = PackageAdapter(package_name=installed)

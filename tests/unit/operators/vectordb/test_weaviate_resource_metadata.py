@@ -239,6 +239,76 @@ class TestSupportedResource:
         supported = result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]
         assert supported["supported"] is False
         assert "pk" in supported["reason"]
+        assert "mapping_error" not in supported
+
+    @pytest.mark.parametrize("keyword_only", [False, True])
+    def test_existing_collection_can_be_repaired_after_mapping_content_to_unsearchable_property(self, keyword_only):
+        target = "custom_text" if keyword_only else "text"
+        props = [
+            *_good_props()[:3],
+            _prop(target, tokenization=Tokenization.WORD),
+            _prop("body", tokenization=Tokenization.WORD, searchable=False),
+        ]
+        vectors = {"skipped": _vector(_skipped_index())} if keyword_only else None
+        mappings = [row for row in MAPPINGS if row["feature_name"] != "content"]
+        result, _ = _fetch(
+            collection=_collection(props=props, vectors=vectors),
+            operator_config={
+                VB.ADD_SPARSE_VECTOR: True,
+                OperatorConstants.Config.FEATURE_MAPPINGS: [
+                    *mappings,
+                    {"feature_name": "content", "mapped_column_name": "body"},
+                ],
+            },
+        )
+        supported = result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]
+        assert supported["supported"] is False
+        assert supported["mapping_error"] is True
+        assert "body" in supported["reason"]
+
+        result, _ = _fetch(
+            collection=_collection(props=props, vectors=vectors),
+            operator_config={
+                VB.ADD_SPARSE_VECTOR: True,
+                OperatorConstants.Config.FEATURE_MAPPINGS: [
+                    *mappings,
+                    {"feature_name": "content", "mapped_column_name": target},
+                ],
+            },
+        )
+        assert result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]["supported"] is True
+        assert "mapping_error" not in result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]
+
+    def test_repair_checks_all_mapped_content_properties(self):
+        props = [
+            *_good_props(),
+            _prop("body", tokenization=Tokenization.WORD),
+            _prop("legacy_body", tokenization=Tokenization.WORD, searchable=False),
+        ]
+        features = {**FEATURES, "text": {"type": "string"}}
+        configured_mappings = [row for row in MAPPINGS if row["feature_name"] != "content"]
+        first_target = {"feature_name": "content", "mapped_column_name": "body"}
+        second_target = {"feature_name": "text", "mapped_column_name": "legacy_body"}
+        config = {
+            VB.ADD_SPARSE_VECTOR: True,
+            OperatorConstants.Config.FEATURE_MAPPINGS: [*configured_mappings, first_target, second_target],
+        }
+        collection = _collection(props=props)
+
+        result, _ = _fetch(collection=collection, operator_config=config, available_features=features)
+
+        assert result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE] == {
+            "collection_name": "Docs",
+            "supported": False,
+            "sparse_eligible": False,
+            "mapping_error": True,
+            "reason": "content property 'legacy_body' must be searchable and word-tokenized",
+        }
+
+        second_target["mapped_column_name"] = "text"
+        result, _ = _fetch(collection=collection, operator_config=config, available_features=features)
+        assert result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]["supported"] is True
+        assert result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]["sparse_eligible"] is True
 
     def test_indexed_collection_is_sparse_eligible_independent_of_flag(self):
         for flag in (False, True):
@@ -461,24 +531,22 @@ class TestFailureReporting:
         assert "secure" in supported["error"]
         assert SECRET not in supported["error"]
 
-    def test_unsupported_connection_type_with_credentials_reports_error_without_connecting(self):
-        """A saved 'custom' connection must not reach connect_to_custom with a credential over plaintext."""
-        with patch("weaviate.connect_to_custom") as connect:
-            result, _ = self._run_real_client(
-                {
-                    "connection_type": "custom",
-                    "host": "localhost",
-                    "auth_type": "api_key",
-                    "api_key": SECRET,
-                    "secure": False,
-                    "grpc_secure": False,
-                }
+    @pytest.mark.parametrize(
+        ("connection_type", "host"),
+        [(None, None), (None, "localhost"), ("on-prem", "localhost"), ("self-hosted", None)],
+    )
+    def test_invalid_connection_type_is_rejected_before_discovery(self, connection_type, host):
+        with patch(CLIENT_PATH) as client_cls:
+            result = VectorDBMetadataFetcher().fetch_metadata(
+                adapter_name="weaviate",
+                operator_config={"provider_config": {"connection_type": connection_type, "host": host}},
+                available_features=FEATURES,
             )
-        connect.assert_not_called()
-        supported = result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]
-        assert supported["supported"] is False
-        assert "Unsupported connection_type" in supported["error"]
-        assert SECRET not in supported["error"]
+        client_cls.assert_not_called()
+        assert result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE] == {
+            "supported": False,
+            "error": "Unsupported connection_type. Use one of: custom, cloud",
+        }
 
     def test_connection_error_reports_redacted_error_and_warning(self):
         failure = RuntimeError(f"401 Unauthorized for Bearer {SECRET}")
@@ -534,7 +602,29 @@ class TestFailureReporting:
 
 
 class TestClientConstruction:
-    def test_provider_config_is_forwarded_to_client(self):
+    @pytest.mark.parametrize(
+        ("trust_env", "endpoint"),
+        [
+            (None, {}),
+            (None, {"host": "wv.local"}),
+            ("invalid-setting", {"connection_type": "cloud", "cluster_url": "wv.local"}),
+        ],
+    )
+    def test_enrichment_rejects_invalid_environment_trust(self, *, trust_env: Any, endpoint: dict[str, str]) -> None:
+        with patch(CLIENT_PATH) as client_cls:
+            result = VectorDBMetadataFetcher().fetch_metadata(
+                adapter_name="weaviate",
+                operator_config={"provider_config": {**endpoint, "trust_env": trust_env}},
+                available_features=FEATURES,
+            )
+        client_cls.assert_not_called()
+        assert result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE] == {
+            "supported": False,
+            "error": "trust_env must be a boolean",
+        }
+
+    @pytest.mark.parametrize("environment", [{}, {"trust_env": False}, {"trust_env": True}])
+    def test_provider_config_is_forwarded_to_client(self, environment: dict[str, bool]):
         sdk_client = MagicMock()
         sdk_client.collections.list_all.return_value = {}
         manager = MagicMock()
@@ -549,12 +639,20 @@ class TestClientConstruction:
                         "grpc_port": 50099,
                         "collection_name": "Docs",
                         "extra_ignored": "x",
+                        **environment,
                     }
                 },
                 available_features=FEATURES,
             )
-        kwargs = client_cls.call_args.kwargs
-        assert kwargs == {"host": "wv.local", "port": 9090, "grpc_port": 50099}
+        kwargs = dict(client_cls.call_args.kwargs)
+        assert kwargs.pop("trust_env") is environment.get("trust_env", False)
+        assert kwargs == {
+            "connection_type": "custom",
+            "host": "wv.local",
+            "port": 9090,
+            "grpc_port": 50099,
+        }
+        manager.close.assert_called_once()
 
 
 class TestProjectMappableFeatures:

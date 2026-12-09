@@ -14,6 +14,7 @@ Mirrors ``JobManagementFactory``:
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from docpipe.core.constants import DocpipeConfigKeys
@@ -75,7 +76,6 @@ class IncrementalMetadataFactory:
             raise TypeError(f"Store class {store_class.__name__} must define STORE_BACKEND")
 
         backend_name: str = store_class.STORE_BACKEND  # type: ignore[attr-defined]
-
         if backend_name in cls._stores:
             logger.warning("Store backend '%s' is already registered. Overwriting.", backend_name)
 
@@ -99,21 +99,40 @@ class IncrementalMetadataFactory:
             config:  Configuration dict forwarded to the store constructor.
         """
         self._storage_type = storage_type
-        self._config: dict[str, Any] = config or {}
+        # Copy: the config loader caches the parsed file, so mutating the caller's dict would leak into it.
+        self._config: dict[str, Any] = dict(config) if config else {}
         self._store: IncrementalMetadataStore | None = None
         self._service: IncrementalUpdateService | None = None
 
     def get_store(self) -> IncrementalMetadataStore:
         """Return the singleton store, creating it on first call."""
         if self._store is None:
-            if self._storage_type not in IncrementalMetadataFactory._stores:
+            normalized_type = self._storage_type.lower()
+            if normalized_type not in IncrementalMetadataFactory._stores:
                 available = ", ".join(IncrementalMetadataFactory._stores.keys()) or "none"
                 raise DocpipeException(
                     f"Unknown incremental metadata store backend: '{self._storage_type}'. Available backends: {available}"
                 )
-            store_class = IncrementalMetadataFactory._stores[self._storage_type]
+            store_class = IncrementalMetadataFactory._stores[normalized_type]
+            if normalized_type == "filesystem" and "base_dir" in self._config:
+                configured_base_dir = self._config["base_dir"]
+                if configured_base_dir:
+                    configured_base_dir_path = Path(configured_base_dir)
+                    resolved_base_dir = (
+                        configured_base_dir_path
+                        if configured_base_dir_path.is_absolute()
+                        else configured_base_dir_path.resolve()
+                    )
+                    resolved_base_dir.mkdir(parents=True, exist_ok=True)
+                    self._config["base_dir"] = str(resolved_base_dir)
+                else:
+                    # An empty base_dir counts as "not configured": drop it so
+                    # the store falls back to the default data path instead of
+                    # resolving "" to the current working directory.
+                    del self._config["base_dir"]
+
             self._store = store_class(config=self._config)  # type: ignore[call-arg]
-            logger.info("Created IncrementalMetadataStore: backend=%s", self._storage_type)
+            logger.info("Created IncrementalMetadataStore: backend=%s", normalized_type)
         return self._store
 
     def get_service(self) -> IncrementalUpdateService:
@@ -131,6 +150,8 @@ class IncrementalMetadataFactory:
     @classmethod
     def create_default_factory(cls) -> IncrementalMetadataFactory:
         storage_type, storage_config = DocpipeConfigLoader.get_storage(key=DocpipeConfigKeys.INCREMENTAL_METADATA)
+        if isinstance(storage_type, str):
+            storage_type = storage_type.lower()
 
         if storage_type not in IncrementalMetadataFactory._stores:
             available = ", ".join(IncrementalMetadataFactory._stores.keys()) or "none"
@@ -151,7 +172,7 @@ def register_incremental_update_store(
 
     The decorated class must define a ``STORE_BACKEND`` class attribute whose
     value is the string used in YAML config to select this store
-    (e.g. ``"filesystem"``, ``"postgresql"``).
+    (e.g. ``"filesystem"``, ``"postgres"``).
 
     Usage::
 

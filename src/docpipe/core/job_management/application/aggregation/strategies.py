@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Aggregation strategies for metadata fields.
 
@@ -62,6 +65,7 @@ DEFAULT_STRATEGIES = {
     DocpipeConstants.COMPLETED_DOCS: AggregationStrategy.UNION,
     DocpipeConstants.FAILED_DOCS: AggregationStrategy.UNION,
     DocpipeConstants.SKIPPED_DOCS: AggregationStrategy.UNION,
+    Metrics.External.DEFERRED_EXECUTION_DOCS: AggregationStrategy.UNION,
     DocpipeConstants.STATUS: AggregationStrategy.PRIORITY_STATUS,
     Metrics.External.NODE_STATUS: AggregationStrategy.PRIORITY_STATUS,
     # Timing fields
@@ -96,6 +100,9 @@ DEFAULT_STRATEGIES = {
     "hashed_rows": AggregationStrategy.SUM,
     # Redaction operator
     "total_redactions": AggregationStrategy.SUM,
+    # Keyword Count operator
+    "documents_with_matches": AggregationStrategy.SUM,
+    "total_matches": AggregationStrategy.SUM,
     # Extract operator - page statistics
     OperatorConstants.Metadata.TOTAL_PAGES_PROCESSED: AggregationStrategy.SUM,
     OperatorConstants.Metadata.PAGE_TYPE_STATS: AggregationStrategy.DEEP_MERGE,
