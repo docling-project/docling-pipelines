@@ -26,6 +26,11 @@ logger = get_logger()
 T = TypeVar("T", bound=Asset)
 
 
+def _default_storage_root() -> Path:
+    """Root used when no storage path or base_dir is configured."""
+    return Path.home() / "Documents" / "pipeline" / "assets"
+
+
 class LocalAssetRepository(AssetRepository[T]):
     """Generic filesystem-based repository for all asset types.
 
@@ -48,14 +53,14 @@ class LocalAssetRepository(AssetRepository[T]):
         Returns:
             Configured LocalAssetRepository instance
         """
-        storage_path = config.get("base_dir")
-        if storage_path:
-            path = Path(storage_path)
-            collection_name = asset_type.get_collection_name()
-            if path.name != collection_name and not path.name.endswith(f"_{collection_name}"):
-                path = path / collection_name
-            storage_path = str(path)
-        return cls(asset_type=asset_type, storage_path=storage_path)
+        base_dir = config.get("base_dir")
+        # Without a base_dir, each asset type still gets its own collection directory under the
+        # default root, so repositories of different types never read each other's files.
+        path = Path(base_dir) if base_dir else _default_storage_root()
+        collection_name = asset_type.get_collection_name()
+        if path.name != collection_name and not path.name.endswith(f"_{collection_name}"):
+            path = path / collection_name
+        return cls(asset_type=asset_type, storage_path=str(path))
 
     def __init__(self, *, asset_type: type[T], storage_path: str | None = None):
         """Initialize repository with explicit asset type.
@@ -71,7 +76,7 @@ class LocalAssetRepository(AssetRepository[T]):
             self._storage_path = Path(storage_path)
         else:
             # Default path for flows
-            self._storage_path = Path.home() / "Documents" / "pipeline" / "assets"
+            self._storage_path = _default_storage_root()
 
         self._storage_path.mkdir(parents=True, exist_ok=True)
         logger.info("Initialized LocalAssetRepository for %s at %s", asset_type.__name__, self._storage_path)
