@@ -367,6 +367,27 @@ The Milvus adapter SHALL validate the UTF-8 byte length of all `VARCHAR` fields 
 - **WHEN** a document contains large text in a field mapped to a non-VARCHAR data type such as `JSON`
 - **THEN** the field is not checked against the 65,535 UTF-8 byte `VARCHAR` limit and the document is batched normally
 
+### Requirement: Milvus database environment variable resolution
+`MilvusAdapter` SHALL resolve `${VAR}` environment variable references for `database` configuration using `resolve_env_var`, consistent with `host`, `uri`, `token`, `username`, and `password`.
+
+#### Scenario: Standalone Milvus database resolves from environment variable
+- **WHEN** `MilvusAdapter` is initialized with `auth_type: "standalone"` and `database: "${MILVUS_DATABASE}"` while `MILVUS_DATABASE` is set in the environment
+- **THEN** `MilvusClient` receives the resolved database name instead of the literal `"${MILVUS_DATABASE}"` string
+
+### Requirement: Milvus Lite OpenMP and gRPC lifecycle hardening
+`MilvusClient` SHALL initialize PyTorch's OpenMP runtime before loading Milvus Lite (`faiss`) and SHALL configure `MILVUS_LITE_GRPC_OPTIONS` (`grpc.keepalive_permit_without_calls: False`) to prevent macOS OpenMP segfaults and idle gRPC `GOAWAY` disconnects.
+
+#### Scenario: Milvus Lite connection initializes OpenMP and disables idle keepalive pings
+- **WHEN** `MilvusClient` connects with `auth_type: "lite"`
+- **THEN** `init_torch_openmp_before_milvus_lite()` executes before constructing `PyMilvusClient` with `MILVUS_LITE_GRPC_OPTIONS`
+
+### Requirement: Load existing Milvus collection before stale-chunk lookup
+`MilvusIndexManager` SHALL load an existing collection into memory via `load_collection()` after validating its schema so subsequent stale-chunk queries succeed even when the collection was released in a prior process.
+
+#### Scenario: Existing collection is loaded before indexing
+- **WHEN** `MilvusIndexManager` validates an existing Milvus collection
+- **THEN** it calls `load_collection(collection_name=...)` before returning so stale primary key queries execute cleanly
+
 ### Requirement: Sparse index types are not selectable for Milvus
 The Milvus `index_type` provider setting SHALL accept only index types that can be used for a dense, GPU or binary vector field. `SPARSE_INVERTED_INDEX` and `SPARSE_WAND` SHALL NOT be accepted, because the sparse field always uses a fixed `SPARSE_INVERTED_INDEX` with `BM25`.
 

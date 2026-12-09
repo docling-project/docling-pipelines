@@ -52,6 +52,37 @@ def _make_adapter(extra_config=None):
     return adapter
 
 
+def test_connection_settings_resolve_env_var_references(monkeypatch):
+    from docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter import MilvusAdapter
+
+    monkeypatch.setenv("MILVUS_HOST", "milvus.example")
+    monkeypatch.setenv("MILVUS_USER", "milvus")
+    monkeypatch.setenv("MILVUS_PASSWORD", "secret")  # pragma: allowlist secret
+    monkeypatch.setenv("MILVUS_DATABASE", "custom_db")
+    module = "docpipe.core.operators.vectordb.adapters.outbound.milvus"
+    with (
+        patch(f"{module}.adapter.MilvusClient") as client_cls,
+        patch(f"{module}.index_manager.MilvusIndexManager.__init__", return_value=None),
+        patch(f"{module}.batch_processor.MilvusBatchProcessor.__init__", return_value=None),
+    ):
+        MilvusAdapter(
+            collection_name="c",
+            auth_type="standalone",
+            host="${MILVUS_HOST}",
+            username="${MILVUS_USER}",
+            password="${MILVUS_PASSWORD}",  # pragma: allowlist secret
+            database="${MILVUS_DATABASE}",
+        )
+
+    kwargs = client_cls.call_args.kwargs
+    assert (kwargs["host"], kwargs["username"], kwargs["password"], kwargs["database"]) == (
+        "milvus.example",
+        "milvus",
+        "secret",
+        "custom_db",
+    )
+
+
 class TestMilvusAdapterGetConfigSchema:
     """Tests for MilvusAdapter.get_config_schema() and the MilvusConfig model."""
 
