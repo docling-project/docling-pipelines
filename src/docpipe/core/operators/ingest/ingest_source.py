@@ -32,11 +32,17 @@ from docpipe.core.operators.ingest.ingest_utils import (
     is_doc_previously_processed,
 )
 from docpipe.core.operators.operator_utils import OperatorUtils
+from docpipe.core.orchestration.adapters.resumption_factory import create_resumption_service
+from docpipe.core.orchestration.application.services.resumption_service import (
+    ResumptionDecision,
+    ResumptionService,
+)
 from docpipe.exceptions.error_messages import ValidationCodeMessages, ValidationMessage
 from docpipe.integrations.rest_client import RestClient, RestClientConfig, RestMethod
 from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.filesystem import get_data_path
 from docpipe.utils.infrastructure.logging import get_logger
+from docpipe.utils.infrastructure.url_sanitizer import sanitize_url
 
 if TYPE_CHECKING:
     # Runtime import is intentionally avoided: langchain_core.document_loaders transitively imports
@@ -402,6 +408,9 @@ class IngestSourceOperator(AbstractOperator):
             DocpipeConstants.JOB_RUN_ID: self.job_run_id,
         }
         self.previously_processed_docs_dict: dict[str, Any] | None = None
+        # Node-level failure resumption: documents deferred to a downstream node of this run
+        self._deferred_entries: list[dict[str, Any]] = []
+        self._resumption_service: ResumptionService | None = None
 
         # Validate extensions
         self._validate_extensions()
@@ -459,6 +468,12 @@ class IngestSourceOperator(AbstractOperator):
         incremental_service = get_incremental_update_service()
         job_id_for_tracking: str = self.context_id or self.job_id or ""
 
+        self._deferred_entries = []
+        self._resumption_service = create_resumption_service(config=self.config)
+        if self._resumption_service is not None and self.force_ingest:
+            # Force ingest discards all saved failure state, including exhausted records
+            self._resumption_service.discard_all(job_id=job_id_for_tracking)
+
         self.previously_processed_docs_dict = (
             None if self.force_ingest else incremental_service.get_all_processed_docs(job_id=job_id_for_tracking)
         )
@@ -499,11 +514,20 @@ class IngestSourceOperator(AbstractOperator):
                 ),
             )
 
-        # Update metadata
+        # Update metadata: documents_in_scope = fresh + deferred + failed + skipped
+        # A document deferred to several nodes is one document in scope
+        deferred_ids = list(dict.fromkeys(entry["doc_id"] for entry in self._deferred_entries))
         metadata[Metrics.External.TOTAL_DOCS] = (
-            len(doc_data) + metadata[Metrics.External.SKIPPED_DOCS_COUNT] + metadata[Metrics.External.FAILED_DOCS_COUNT]
+            len(doc_data)
+            + len(deferred_ids)
+            + metadata[Metrics.External.SKIPPED_DOCS_COUNT]
+            + metadata[Metrics.External.FAILED_DOCS_COUNT]
         )
         metadata[Metrics.External.PROCESSED_DOCS] = len(doc_data)
+        if deferred_ids:
+            metadata[Metrics.External.DEFERRED_EXECUTION_DOCS] = deferred_ids
+            metadata[Metrics.External.DEFERRED_EXECUTION_DOCS_COUNT] = len(deferred_ids)
+            metadata[Metrics.Internal.DEFERRED_ENTRIES] = list(self._deferred_entries)
         metadata[Metrics.Internal.ALL_DOC_IDS] = list(dict.fromkeys(metadata.get(Metrics.Internal.ALL_DOC_IDS, [])))
 
         # Determine node status using common utility
@@ -813,14 +837,18 @@ class IngestSourceOperator(AbstractOperator):
     def _should_skip_extension(self, *, file_extension: str, source: str, metadata: dict[str, Any]) -> bool:
         """Check if document should be skipped based on extension filters."""
         if self.excluded_extensions and file_extension in self.excluded_extensions:
-            logger.info("Skipping document based on exclusion filter: %s", source, extra=self.common_log_arguments)
+            logger.info(
+                "Skipping document based on exclusion filter: %s", sanitize_url(source), extra=self.common_log_arguments
+            )
             self.record_skipped_document(
                 metadata=metadata, doc_id=source, doc_name=source, reason="File extension in exclusion list"
             )
             return True
 
         if self.included_extensions and file_extension not in self.included_extensions:
-            logger.info("Skipping document based on inclusion filter: %s", source, extra=self.common_log_arguments)
+            logger.info(
+                "Skipping document based on inclusion filter: %s", sanitize_url(source), extra=self.common_log_arguments
+            )
             self.record_skipped_document(
                 metadata=metadata, doc_id=source, doc_name=source, reason="File extension not in inclusion list"
             )
@@ -858,10 +886,17 @@ class IngestSourceOperator(AbstractOperator):
                 doc_id=doc_id,
                 modified_time=modified_time,
             ):
-                logger.info("Skipping already processed document: %s", source, extra=self.common_log_arguments)
+                logger.info(
+                    "Skipping already processed document: %s", sanitize_url(source), extra=self.common_log_arguments
+                )
                 self.record_skipped_document(
                     metadata=metadata, doc_id=doc_id, doc_name=source, reason="Document already processed"
                 )
+                return None
+
+            if self._route_previously_failed_document(
+                doc_id=doc_id, doc_name=doc_name, source=source, modified_time=modified_time, metadata=metadata
+            ):
                 return None
 
             document_format: str = file_extension if file_extension else doc.metadata.get("extension", "")
@@ -879,7 +914,7 @@ class IngestSourceOperator(AbstractOperator):
 
             logger.info(
                 "Successfully processed document: %s (format: %s)",
-                source,
+                sanitize_url(source),
                 document_format,
                 extra=self.common_log_arguments,
             )
@@ -895,6 +930,45 @@ class IngestSourceOperator(AbstractOperator):
                 reason=f"Processing error: {safe_error}",
             )
             return None
+
+    def _route_previously_failed_document(
+        self, *, doc_id: str, doc_name: str, source: str, modified_time: Any, metadata: dict[str, Any]
+    ) -> bool:
+        """Defer a previously failed document to its failure node instead of re-ingesting it.
+
+        Returns True when the document was handled here (deferred or skipped) and must not be emitted as fresh.
+        """
+        service = self._resumption_service
+        if service is None or self.force_ingest:
+            return False
+        decision, record = service.classify(
+            job_id=self.context_id or self.job_id or "",
+            doc_id=doc_id,
+            modified_time=modified_time if isinstance(modified_time, int) else None,
+        )
+        if decision == ResumptionDecision.DEFER and record is not None:
+            # A document that failed at several nodes is deferred once per failed node
+            deferred = [
+                {**item.model_dump(), "doc_name": doc_name}
+                for item in ResumptionService.to_deferred_records(record=record)
+            ]
+            self._deferred_entries.extend(deferred)
+            logger.info(
+                "Deferring previously failed document %s to %s failed node(s): %s",
+                source,
+                len(record.failed_nodes),
+                ", ".join(node.node_name for node in record.failed_nodes),
+            )
+            return True
+        if decision == ResumptionDecision.EXHAUSTED and record is not None:
+            self.record_failed_document(
+                metadata=metadata,
+                doc_id=doc_id,
+                doc_name=source,
+                reason=service.format_exhausted_reason(record=record),
+            )
+            return True
+        return False
 
     # REMOVED: extract_content() method - binary loading now handled by downstream operators
     # REMOVED: _get_binary_content() method - no longer needed

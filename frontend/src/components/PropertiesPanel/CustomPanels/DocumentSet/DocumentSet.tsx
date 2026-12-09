@@ -6,18 +6,17 @@
 
 import React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import { RequiredParamTooltip } from '@/components/common';
+import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
 import { Dropdown, TextInput } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
-import { JsonTextArea } from '@/components/common/JsonTextArea/JsonTextArea';
 import { DOCUMENT_SET_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './DocumentSet.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface DocumentSetPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 export function DocumentSetPanelBody({
@@ -26,8 +25,7 @@ export function DocumentSetPanelBody({
   const intl = useIntl();
 
   // ── Read operator attribute metadata from Redux ──
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.DOCUMENT_SET]?.attributes ?? {};
 
   // ── Data backend: valid values from metadata, static fallback ────────
@@ -39,38 +37,32 @@ export function DocumentSetPanelBody({
   // ── Read current saved values from Elyra, falling back to backend defaults ──
 
   const documentSetName: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.DOCUMENT_SET_NAME }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.DOCUMENT_SET_NAME }) as string | undefined)
     ?? (nodeAttributes[ATTR.DOCUMENT_SET_NAME]?.default as string | undefined)
     ?? '';
 
   const description: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.DESCRIPTION }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.DESCRIPTION }) as string | undefined)
     ?? (nodeAttributes[ATTR.DESCRIPTION]?.default as string | undefined)
     ?? '';
 
   const documentSetId: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.DOCUMENT_SET_ID }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.DOCUMENT_SET_ID }) as string | undefined)
     ?? (nodeAttributes[ATTR.DOCUMENT_SET_ID]?.default as string | undefined)
     ?? '';
 
   const databasePath: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.DATABASE_PATH }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.DATABASE_PATH }) as string | undefined)
     ?? (nodeAttributes[ATTR.DATABASE_PATH]?.default as string | undefined)
     ?? '';
 
   const dataBackend: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.DATA_BACKEND }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.DATA_BACKEND }) as string | undefined)
     ?? (nodeAttributes[ATTR.DATA_BACKEND]?.default as string | undefined)
     ?? 'duckdb';
 
   const metadataStored =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.METADATA }) as Record<string, unknown> | null | undefined)
+    (controller.getPropertyValue({ name: ATTR.METADATA }) as Record<string, unknown> | null | undefined)
     ?? null;
 
   // ── Required param validation ─────────────────────────────────────────────
@@ -106,8 +98,7 @@ export function DocumentSetPanelBody({
           invalid={documentSetName.trim() === '' || documentSetNameValidation.isInvalid}
           invalidText={intl.formatMessage(messages.requiredParameter)}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.DOCUMENT_SET_NAME }, e.target.value);
+            controller.updatePropertyValue({ name: ATTR.DOCUMENT_SET_NAME }, e.target.value);
           }}
         />
       </div>
@@ -133,8 +124,7 @@ export function DocumentSetPanelBody({
           invalid={descriptionValidation.isInvalid}
           invalidText={descriptionValidation.errorMessage}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.DESCRIPTION }, e.target.value);
+            controller.updatePropertyValue({ name: ATTR.DESCRIPTION }, e.target.value);
           }}
         />
       </div>
@@ -157,8 +147,7 @@ export function DocumentSetPanelBody({
           storedValue={metadataStored}
           placeholder='{"department": "finance", "year": 2024}'
           onChange={(value) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.METADATA }, value);
+            controller.updatePropertyValue({ name: ATTR.METADATA }, value);
           }}
         />
       </div>
@@ -184,8 +173,7 @@ export function DocumentSetPanelBody({
           invalid={documentSetIdValidation.isInvalid}
           invalidText={documentSetIdValidation.errorMessage}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.DOCUMENT_SET_ID }, e.target.value);
+            controller.updatePropertyValue({ name: ATTR.DOCUMENT_SET_ID }, e.target.value);
           }}
         />
       </div>
@@ -211,8 +199,7 @@ export function DocumentSetPanelBody({
           invalid={databasePathValidation.isInvalid}
           invalidText={databasePathValidation.errorMessage}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.DATABASE_PATH }, e.target.value);
+            controller.updatePropertyValue({ name: ATTR.DATABASE_PATH }, e.target.value);
           }}
         />
       </div>
@@ -238,8 +225,7 @@ export function DocumentSetPanelBody({
           selectedItem={dataBackend}
           onChange={({ selectedItem }: { selectedItem: string | null }) => {
             if (selectedItem) {
-              // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-              controller?.updatePropertyValue?.({ name: ATTR.DATA_BACKEND }, selectedItem);
+              controller.updatePropertyValue({ name: ATTR.DATA_BACKEND }, selectedItem);
             }
           }}
           invalid={dataBackendValidation.isInvalid}

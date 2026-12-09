@@ -96,7 +96,7 @@ Upload the sample flow and use `python3` to capture and print the returned Flow 
 FLOW_ID=$(curl --fail-with-body -sS \
   -X POST http://localhost:8080/api/v1/flows \
   -H 'Content-Type: application/json' \
-  --data-binary @sample_flows/quickstart/docker_e2e_ollama_opensearch.json \
+  --data-binary @sample_flows/quickstart/docker_full_flow.json \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["flow_id"])')
 printf 'FLOW_ID=%s\n' "$FLOW_ID"
 ```
