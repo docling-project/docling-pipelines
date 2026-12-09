@@ -9,7 +9,7 @@
 ## 2. Validation
 
 - [x] 2.1 Run VectorDB frontend unit tests, lint and typecheck
-- [ ] 2.2 Run `openspec validate fix-milvus-auth-type-default-persistence --strict` (CLI not installed locally; run in CI or after installing the CLI)
+- [x] 2.2 Run `openspec validate fix-milvus-auth-type-default-persistence --strict`
 
 ## Workflow follow-up
 
