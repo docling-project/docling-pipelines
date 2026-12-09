@@ -404,7 +404,13 @@ CASES: tuple[Case, ...] = (
             selector,
             "litellm",
             f"{prefix}_config.",
-            {selector: "litellm", f"{prefix}_config": {"model_id": "m"}, "provider_config": {"model_id": "m"}},
+            {
+                selector: "litellm",
+                f"{prefix}_config": {"model_id": "m"},
+                # provider_config is the PII fallback when pii_provider is unset; it needs api_key so
+                # LiteLLMLLMClient can construct without an OPENAI_API_KEY env var (removed in GHSA-jq99).
+                "provider_config": {"model_id": "m", **_LLM_DEFAULTS},
+            },
             {"api_base": D, "api_key": S},
             defaults=_LLM_DEFAULTS,
         )
@@ -420,7 +426,13 @@ CASES: tuple[Case, ...] = (
             selector,
             "watsonx",
             f"{prefix}_config.",
-            {selector: "watsonx", f"{prefix}_config": {"model_id": "m"}, "provider_config": {"model_id": "m"}},
+            {
+                selector: "watsonx",
+                f"{prefix}_config": {"model_id": "m"},
+                # provider_config is the PII fallback when pii_provider is unset; it needs api_key and url so
+                # WatsonXAdapter can construct without env vars (env-var backdoor removed in GHSA-jq99).
+                "provider_config": {"model_id": "m", **_WX_DEFAULTS},
+            },
             {"api_key": S, "url": D},
             defaults=_WX_DEFAULTS,
             env=_WX_ENV,

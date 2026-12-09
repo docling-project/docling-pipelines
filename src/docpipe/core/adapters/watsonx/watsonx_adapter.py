@@ -89,7 +89,7 @@ class WatsonXAdapter(LLMInferencePort, LLMEmbeddingPort, TextDetectionPort):
         # Store parameters for lazy initialization of embedding client
         # We don't initialize WatsonxRestEmbeddingClient here because it fetches IAM token immediately
         self._embedding_client: WatsonxRestEmbeddingClient | None = None
-        self._embedding_client_params = {
+        self._embedding_client_params: dict[str, Any] = {
             "api_key": api_key,
             "api_base": api_base,
             "container_id": container_id,
@@ -245,11 +245,6 @@ class WatsonXAdapter(LLMInferencePort, LLMEmbeddingPort, TextDetectionPort):
         Raises:
             Exception: WatsonX client errors
         """
-        if not self.embedding_client:
-            raise DocpipeException(
-                "WatsonX embedding client not initialized. Ensure api_key, api_base, container_id, and container_kind are provided."
-            )
-
         # Use provided model_name or fall back to default
         effective_model = model_name or self.model_name
         if effective_model:
@@ -277,11 +272,6 @@ class WatsonXAdapter(LLMInferencePort, LLMEmbeddingPort, TextDetectionPort):
         Raises:
             Exception: WatsonX client errors
         """
-        if not self.embedding_client:
-            raise DocpipeException(
-                "WatsonX embedding client not initialized. Ensure api_key, api_base, container_id, and container_kind are provided."
-            )
-
         # Use provided model_name or fall back to default
         effective_model = model_name or self.model_name
         if effective_model:
