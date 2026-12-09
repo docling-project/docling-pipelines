@@ -13,6 +13,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from docpipe.utils.infrastructure.logging import get_logger
 
+from .models import is_valid_username
+
 logger = get_logger(__name__)
 
 _JWT_SECRET_MIN_LENGTH = 32
@@ -61,8 +63,7 @@ def create_access_token(data: dict, config: JWTConfig) -> str:
     Raises:
         ValueError: If the payload lacks a non-empty string ``username`` claim.
     """
-    username = data.get(JWTClaims.USERNAME)
-    if not isinstance(username, str) or not username.strip():
+    if not is_valid_username(data.get(JWTClaims.USERNAME)):
         raise ValueError("Access token requires a non-empty username")
 
     to_encode = data.copy()
@@ -98,7 +99,7 @@ def verify_token(token: str, config: JWTConfig) -> dict | None:
             options={"require": ["exp"]},
         )
         username: Any | None = payload.get(JWTClaims.USERNAME)
-        if not isinstance(username, str) or not username.strip():
+        if not is_valid_username(username):
             logger.warning("Token missing or empty username claim")
             return None
         logger.debug("Token verified for user: %s", username)

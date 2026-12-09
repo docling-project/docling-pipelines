@@ -231,6 +231,22 @@ class TestAzureADOAuth2Provider:
             with pytest.raises(ExternalServiceError, match="email_verified"):
                 await provider.extract_user_from_token(token_data)
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "claims",
+        [
+            pytest.param({"name": "No Subject"}, id="missing_subject_claims"),
+            pytest.param({"sub": "  ", "preferred_username": " ", "email": ""}, id="whitespace_subject_claims"),
+        ],
+    )
+    async def test_extract_user_without_resolvable_subject_rejected(self, *, azure_config, claims):
+        """Azure tokens with no sub, preferred_username or verified email are rejected."""
+        provider = AzureADOAuth2Provider(azure_config)
+
+        with patch.object(provider, "validate_id_token", new_callable=AsyncMock, return_value=claims):
+            with pytest.raises(ExternalServiceError, match="no subject claim"):
+                await provider.extract_user_from_token({"id_token": "mock-id-token"})
+
 
 class TestGenericOIDCProvider:
     """Test Generic OIDC provider."""

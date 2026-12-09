@@ -20,7 +20,7 @@ from docpipe.utils.infrastructure.logging import get_logger
 
 from .config import get_auth_settings
 from .jwt_handler import JWTClaims, JWTConfig, create_access_token
-from .models import AuthProvider
+from .models import AuthProvider, is_valid_username
 from .oauth2_config import OAuth2Config, get_oauth2_config
 from .oauth2_provider import OAuth2Provider, generate_pkce_pair, get_oauth2_provider
 from .session_cookie import COOKIE_SAMESITE, is_secure_request, set_session_cookie
@@ -334,7 +334,7 @@ async def oauth2_callback(
                 ) from exc
             raise
 
-        if not isinstance(user.username, str) or not user.username.strip():
+        if not is_valid_username(user.username):
             logger.warning("Rejected OAuth2 callback user with empty username")
             raise ExternalServiceError("Identity provider returned an empty username")
 

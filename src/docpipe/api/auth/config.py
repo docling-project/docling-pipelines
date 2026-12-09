@@ -234,7 +234,13 @@ def _current_env_signature() -> tuple[str | None, ...]:
 
 
 def _current_settings_signature() -> _SettingsSignature:
-    """Return a signature combining auth environment variables and the YAML config file stat."""
+    """Return a signature combining auth environment variables and the YAML config file stat.
+
+    The YAML part is ``(path, mtime_ns, size)``, so this costs one ``stat()`` per call. On a
+    filesystem with coarse modification times, an edit that keeps the file size and lands in
+    the same timestamp tick is not detected until the next change; ``_read_yaml_role_mapping``
+    has the same limit.
+    """
     return (_current_env_signature(), _yaml_config_stat_key())
 
 

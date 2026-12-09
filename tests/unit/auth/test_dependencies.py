@@ -198,7 +198,7 @@ class TestGetCurrentUserOAuth2:
 
     @pytest.mark.parametrize(
         "payload",
-        [{"email": "x@example.com"}, {"username": ""}, {"username": "   "}],
+        [{"email": "x@example.com"}, {"username": ""}, {"username": "   "}, {"username": 123}],
     )
     def test_payload_without_valid_username_returns_none(self, *, jwt_config, payload):
         with patch.object(dependencies, "verify_token", return_value=payload):
@@ -242,7 +242,7 @@ class TestGetCurrentUserFlexible:
 
     @pytest.mark.parametrize(
         "payload",
-        [{"email": "x@example.com"}, {"username": ""}, {"username": "   "}],
+        [{"email": "x@example.com"}, {"username": ""}, {"username": "   "}, {"username": 123}],
     )
     def test_payloads_without_valid_username_raise_401(self, *, jwt_config, payload):
         with patch.object(dependencies, "verify_token", return_value=payload):

@@ -10,7 +10,7 @@ including health checks, API documentation, middleware, and the BFF sidecar inte
 import os
 from collections.abc import Generator
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -350,6 +350,67 @@ class TestLifespanBffWiring:
         assert api_main.ldap_authenticator is api_main._UNINITIALIZED
         assert api_main.jwt_config is api_main._UNINITIALIZED
         assert api_main.bootstrap_authenticator is api_main._UNINITIALIZED
+
+    def test_lifespan_terminates_bff_when_later_startup_step_fails(self, monkeypatch):
+        """A step that fails after the sidecar started still terminates it and resets auth."""
+        import docpipe.api.main as api_main
+
+        monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
+        mock_process = MagicMock()
+
+        api_main._reset_auth_on_shutdown()
+        with (
+            patch.object(api_main, "_start_bff", return_value=(mock_process, "")),
+            patch.object(api_main, "_register_custom_operators_path", side_effect=RuntimeError("late boom")),
+        ):
+            with pytest.raises(RuntimeError, match="late boom"):
+                with TestClient(app):
+                    pass
+
+        mock_process.terminate.assert_called_once()
+        assert api_main.jwt_config is api_main._UNINITIALIZED
+
+    def test_lifespan_skips_listener_stop_when_start_fails(self, monkeypatch):
+        """stop() is not awaited for a listener whose start() raised; other cleanup still runs."""
+        import docpipe.api.main as api_main
+
+        monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
+        listener = MagicMock()
+        listener.start.side_effect = RuntimeError("listener boom")
+        mock_process = MagicMock()
+
+        with (
+            patch.object(api_main, "_start_bff", return_value=(mock_process, "")),
+            patch.object(api_main.EventStreamingFactory, "create_kafka_listener", return_value=listener),
+        ):
+            with pytest.raises(RuntimeError, match="listener boom"):
+                with TestClient(app):
+                    pass
+
+        listener.stop.assert_not_called()
+        mock_process.terminate.assert_called_once()
+
+    def test_lifespan_terminates_bff_when_listener_stop_fails(self, monkeypatch):
+        """A failing listener stop() on shutdown does not skip the remaining cleanup."""
+        import docpipe.api.main as api_main
+
+        monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
+        listener = MagicMock()
+        listener.stop = AsyncMock(side_effect=RuntimeError("stop boom"))
+        mock_process = MagicMock()
+
+        with (
+            patch.object(api_main, "_start_bff", return_value=(mock_process, "")),
+            patch.object(api_main.EventStreamingFactory, "create_kafka_listener", return_value=listener),
+        ):
+            with pytest.raises(RuntimeError, match="stop boom"):
+                with TestClient(app):
+                    pass
+
+        listener.start.assert_called_once_with()
+        listener.stop.assert_awaited_once_with()
+        mock_process.terminate.assert_called_once()
+        assert api_main.jwt_config is api_main._UNINITIALIZED
 
 
 class TestProxyToBff:

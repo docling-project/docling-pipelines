@@ -17,7 +17,8 @@ import shutil
 import subprocess  # nosec B404
 import sys
 import time
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, cast
 
@@ -36,7 +37,7 @@ from docpipe.api.auth.config import get_auth_settings
 from docpipe.api.auth.dependencies import CSRF_HEADER, get_current_user
 from docpipe.api.auth.jwt_handler import JWTClaims, JWTConfig, create_access_token
 from docpipe.api.auth.ldap_auth import LDAPAuthenticator, LDAPConfig
-from docpipe.api.auth.models import AuthConfigResponse, LoginRequest, LoginResponse, User
+from docpipe.api.auth.models import AuthConfigResponse, LoginRequest, LoginResponse, User, is_valid_username
 from docpipe.api.auth.oauth2_config import get_oauth2_config
 from docpipe.api.auth.oauth2_provider import group_claim_names
 from docpipe.api.auth.oauth2_routes import list_enabled_providers
@@ -64,7 +65,7 @@ from docpipe.api.openapi import build_custom_openapi
 from docpipe.core.constants.constants import EnvironmentVariables
 from docpipe.core.event_streaming.factory import EventStreamingFactory
 from docpipe.core.job_management.adapters.config.job_management_factory import get_default_factory
-from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.exceptions.docpipe_exceptions import DocpipeException, ExternalServiceError
 from docpipe.utils.infrastructure.audit import sanitize_for_log
 from docpipe.utils.infrastructure.logging import (
     configure_third_party_loggers,
@@ -172,65 +173,90 @@ def _start_bff() -> tuple[subprocess.Popen | None, str]:
     return process, bff_url
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Lifespan."""
-    event_listener = None
-    listener_started = False
-    bff_process = None
-    app.state.bff_client = None
+def _initialize_platform_services() -> None:
+    """Initialize storage, secret providers and audit handlers, failing startup on a storage error."""
     try:
+        get_default_factory().initialize_storage()
+    except Exception as exc:
+        msg = f"STARTUP ERROR — storage initialization failed: {exc}"
+        print(msg, file=sys.stderr, flush=True)
+        logger.error("Storage initialization failed during startup: %s", exc)
+        raise
+    # Register secret providers (no-op when secrets.vault.enabled=false in config)
+    from docpipe.integrations.secrets.vault_initializer import initialize_secret_providers
+
+    initialize_secret_providers()
+    # Build the audit handlers now so a bad audit.file shows up at start-up (fail-open: stdout stays active)
+    from docpipe.utils.infrastructure.audit import initialize_audit_logger
+
+    initialize_audit_logger()
+
+
+def _create_bff_client(*, started_bff_url: str) -> httpx.AsyncClient | None:
+    """Build the shared BFF client, or return ``None`` when no BFF URL is known.
+
+    The client is reused across all ``proxy_to_bff`` requests so the connection pool is kept
+    and TCP setup is paid once. The URL comes from the sidecar, or falls back to a
+    pre-configured external ``BFF_URL`` (set by docker-compose / k8s before the process starts).
+    """
+    bff_url = (started_bff_url or os.getenv("BFF_URL", "")).rstrip("/")
+    return httpx.AsyncClient(timeout=30.0, base_url=bff_url) if bff_url else None
+
+
+def _register_custom_operators_path() -> None:
+    """Add the custom operators catalog to ``DOCPIPE_CUSTOM_OPERATORS`` for runtime discovery."""
+    from docpipe.utils.infrastructure.filesystem import get_data_path
+
+    custom_operators_dir = get_data_path(sub_dir="/custom_operators")
+    existing_custom_ops = os.getenv(EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS, "")
+    custom_op_paths = [p for p in existing_custom_ops.split(",") if p.strip()]
+    if custom_operators_dir not in custom_op_paths:
+        custom_op_paths.append(custom_operators_dir)
+        os.environ[EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS] = ",".join(custom_op_paths)
+
+
+def _terminate_bff(*, bff_process: subprocess.Popen) -> None:
+    """Send SIGTERM to the BFF sidecar.
+
+    ``bff_process.wait()`` is not called: it blocks and would stall the uvicorn event loop
+    during shutdown. The OS reaps the child after it exits.
+    """
+    logger.info("Shutting down BFF sidecar...")
+    bff_process.terminate()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Start the API's resources and release them on shutdown.
+
+    Each resource registers its cleanup on an ``AsyncExitStack`` right after it is acquired,
+    so a failing startup step releases only what was already started, in reverse order, and
+    one failing cleanup does not skip the others. The auth globals are always reset. The
+    event listener is stopped only if ``start()`` returned.
+
+    Args:
+        app: The FastAPI application.
+
+    Yields:
+        Control to the running application.
+    """
+    app.state.bff_client = None
+    async with AsyncExitStack() as cleanup:
+        cleanup.callback(_reset_auth_on_shutdown)
         _initialize_auth_at_startup()
-        try:
-            get_default_factory().initialize_storage()
-        except Exception as exc:
-            msg = f"STARTUP ERROR — storage initialization failed: {exc}"
-            print(msg, file=sys.stderr, flush=True)
-            logger.error("Storage initialization failed during startup: %s", exc)
-            raise
-        # Register secret providers (no-op when secrets.vault.enabled=false in config)
-        from docpipe.integrations.secrets.vault_initializer import initialize_secret_providers
-
-        initialize_secret_providers()
-        # Build the audit handlers now so a bad audit.file shows up at start-up (fail-open: stdout stays active)
-        from docpipe.utils.infrastructure.audit import initialize_audit_logger
-
-        initialize_audit_logger()
+        _initialize_platform_services()
         event_listener = EventStreamingFactory.create_kafka_listener()
         bff_process, started_bff_url = _start_bff()
-        # Shared AsyncClient — reused across all proxy_to_bff requests so the
-        # connection pool is maintained and TCP overhead is paid once, not per request.
-        # Use the URL returned by the sidecar, or fall back to a pre-configured external
-        # BFF_URL (set by docker-compose / k8s env injection before the process starts).
-        bff_url = (started_bff_url or os.getenv("BFF_URL", "")).rstrip("/")
-        app.state.bff_client = httpx.AsyncClient(timeout=30.0, base_url=bff_url) if bff_url else None
-
-        # Wire custom operators catalog path into DOCPIPE_CUSTOM_OPERATORS for pipeline runtime discovery
-        from docpipe.utils.infrastructure.filesystem import get_data_path
-
-        custom_operators_dir = get_data_path(sub_dir="/custom_operators")
-        existing_custom_ops = os.getenv(EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS, "")
-        custom_op_paths = [p for p in existing_custom_ops.split(",") if p.strip()]
-        if custom_operators_dir not in custom_op_paths:
-            custom_op_paths.append(custom_operators_dir)
-            os.environ[EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS] = ",".join(custom_op_paths)
-
+        if bff_process is not None:
+            cleanup.callback(_terminate_bff, bff_process=bff_process)
+        app.state.bff_client = _create_bff_client(started_bff_url=started_bff_url)
+        if app.state.bff_client is not None:
+            cleanup.push_async_callback(app.state.bff_client.aclose)
+        _register_custom_operators_path()
         if event_listener is not None:
             event_listener.start()
-            listener_started = True
+            cleanup.push_async_callback(event_listener.stop)
         yield
-    finally:
-        _reset_auth_on_shutdown()
-        if event_listener is not None and listener_started:
-            await event_listener.stop()
-        if app.state.bff_client is not None:
-            await app.state.bff_client.aclose()
-        if bff_process:
-            logger.info("Shutting down BFF sidecar...")
-            bff_process.terminate()
-            # Do not call bff_process.wait() — it is a synchronous blocking call
-            # inside an async context and would stall the uvicorn event loop during
-            # shutdown. SIGTERM is sufficient; the OS reaps the child after it exits.
 
 
 app = FastAPI(
@@ -416,6 +442,7 @@ async def login(credentials: LoginRequest, request: Request, response: Response)
 
     Raises:
         HTTPException: 401 if authentication fails, 429 if throttled, 503 if no login method is configured
+        ExternalServiceError: 502 if an authenticator accepts the credentials but returns an empty username
     """
     settings = get_auth_settings()
     client_ip = get_client_ip(
@@ -453,13 +480,21 @@ async def login(credentials: LoginRequest, request: Request, response: Response)
             if user is not None:
                 break
 
-        if not user or not isinstance(user.username, str) or not user.username.strip():
+        if not user:
             record_failed_login(client_ip=client_ip, username=credentials.username)
             logger.warning("Failed login attempt for user: %s", sanitize_for_log(credentials.username))
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid credentials",
             )
+
+        if not is_valid_username(user.username):
+            # The password was accepted but the authenticator returned a broken user. This is a
+            # server-side fault, so it must not count toward the caller's failed-login lockout.
+            logger.error(
+                "Authenticator returned an empty username for login: %s", sanitize_for_log(credentials.username)
+            )
+            raise ExternalServiceError("Authenticator returned an empty username")
 
         reset_login_failures(client_ip=client_ip, username=credentials.username)
         token_data = {
