@@ -23,6 +23,7 @@ dependencies = [
     "data-prep-toolkit-transforms==1.1.8",
     "datatrove==0.10.1",
     "datefinder==1.0.0",
+    "defusedxml==0.7.1",
     "dropbox==12.2.5",
     "duckdb==2.0.1",
     "fastapi==0.150.0",
@@ -31,7 +32,7 @@ dependencies = [
     "google-api-python-client==2.202.0",
     "google-auth-httplib2==0.4.4",
     "google-auth-oauthlib==1.5.0",
-    "google-cloud-storage==3.17.1",
+    "google-cloud-storage==3.17.2",
     "google-re2==1.1.20251105",
     "griffe==2.4.1",
     "httpx==0.28.1",
@@ -42,11 +43,11 @@ dependencies = [
     "langchain-community==0.4.2",
     "langchain-core==1.8.2",
     "langchain-experimental==0.4.2",
-    "langchain-text-splitters==1.1.3",
+    "langchain-text-splitters==1.2.0",
     "langdetect==1.0.9",
-    "langsmith==0.15.0",
+    "langsmith==0.16.2",
     "litellm==1.110.3",
-    "lxml==6.1.3",
+    "lxml==6.2.1",
     "mako==1.4.3",
     "milvus-lite==3.2.2",
     "mlx==0.32.4; sys_platform == 'darwin'",
@@ -81,7 +82,7 @@ dependencies = [
     "python-dotenv==1.2.4",
     "python-ldap==3.4.8",
     "python-multipart==0.0.34",
-    "pyyaml==6.0.3",
+    "pyyaml==6.0.4",
     "requests==2.34.2",
     "setuptools==84.2.1",
     "spacy>=3.7.4",
@@ -96,7 +97,7 @@ dependencies = [
     "urllib3==2.8.0",
     "uvicorn[standard]==0.54.0",
     # weaviate-client caps grpcio<1.80.0; grpcio is held below 1.80 to resolve with the client
-    "weaviate-client==4.24.1",
+    "weaviate-client==4.25.1",
 ]
 
 [project.optional-dependencies]
@@ -117,7 +118,7 @@ presidio = [
 # torch is pinned without a local version label, so any 2.15.0 build (CPU-only "+cpu" or CUDA) satisfies it.
 huggingface = [
     "torch==2.15.0",
-    "transformers>=5.17,<5.18",
+    "transformers>=5.17,<5.25",
     "sentence-transformers==6.3.0",
 ]
 dev = [
@@ -128,6 +129,7 @@ dev = [
     "httpx==0.28.1",  # For testing FastAPI
     "interrogate==1.7.0",
     "mypy==2.4.1",
+    "openlineage-python==1.55.0",  # optional runtime dep; included here for unit tests
     "pre-commit==4.7.0",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
@@ -135,6 +137,7 @@ dev = [
     "pytest-mock==3.17.0",
     "pytest-timeout==2.4.0",
     "pytest-xdist==3.8.0",
+    "rapidfuzz==3.14.6",
     "ruff==0.17.6",
 ]
 
@@ -160,7 +163,7 @@ extract = [
     "accelerate==1.16.0",
     "docling[rapidocr]==2.150.1",
     "sentence-transformers==6.3.0",
-    "transformers>=5.17.0,<5.18.0",
+    "transformers>=5.17,<5.25",
 ]
 
 easyocr = [
@@ -177,6 +180,7 @@ tesserocr = [
 
 vlm_asr = [
     "docling[vlm,asr]==2.150.1",
+    "docling-slim[format-video]==2.150.1",
 ]
 
 [project.urls]
@@ -271,6 +275,7 @@ select = [
     "PT",    # flake8-pytest-style
     "Q",     # flake8-quotes
     "RSE",   # flake8-raise
+    "G",     # flake8-logging-format (issue #126)
 ]
 # Ignore specific rules if needed
 ignore = [
@@ -356,7 +361,9 @@ module = [
     "opentelemetry",
     "opentelemetry.*",
     "mcp",
-    "mcp.*"
+    "mcp.*",
+    "openlineage",
+    "openlineage.*"
 ]
 ignore_missing_imports = true
 follow_imports = "silent"
@@ -364,6 +371,14 @@ follow_imports = "silent"
 [build-system]
 requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+[tool.interrogate]
+fail-under = 90
+ignore-init-method = true
+ignore-magic = true
+ignore-private = true
+exclude = ["tests", "scripts"]
+verbose = 0
 
 [tool.bandit]
 exclude_dirs = ["tests", "scripts"]
@@ -389,8 +404,12 @@ exclude_lines = [
 
 [dependency-groups]
 dev = [
+    "anyio==4.16.0",
+    "httpx==0.28.1",
     "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
     "types-boto3==1.44.5",
-    "types-python-dateutil==2.9.0.20261116",
+    "types-python-dateutil==2.9.0.20261122",
     "types-requests==2.33.0.20261030",
 ]
