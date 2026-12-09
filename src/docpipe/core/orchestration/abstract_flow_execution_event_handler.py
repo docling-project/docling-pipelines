@@ -93,3 +93,13 @@ class AbstractFlowExecutionEventHandler(ABC):
             global_config: Global configuration dictionary
         """
         ...
+
+    def after_batch_complete(self, *, global_config: dict[str, Any], success: bool) -> None:
+        """
+        Called once when a batch finishes. Does nothing by default.
+
+        Args:
+            global_config: The batch's global configuration; carries BATCH_ID and BATCH_NUM
+                when micro-batching is enabled
+            success: True if the batch completed, False if it failed
+        """

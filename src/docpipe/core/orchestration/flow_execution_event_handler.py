@@ -434,6 +434,9 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
                 extra=self.common_log_arguments,
             )
 
+    def after_batch_complete(self, *, global_config: dict[str, Any], success: bool) -> None:
+        """Called once when a batch finishes. Does nothing by default."""
+
     def _get_complete_job_stats(self, *, message: str | None = None) -> dict[str, Any] | None:
         """Return complete job stats including node_stats for framework updates."""
         if not self.job_stats_service or not self.job_run_id:
