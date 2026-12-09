@@ -118,8 +118,6 @@ class LiteLLMLLMClient(BaseLLMClient):
             return "anthropic"
         if model_name.startswith(("command-", "embed-")):
             return "cohere"
-        if model_name.startswith("ollama/"):
-            return "ollama"
 
         # Default to openai
         return "openai"
