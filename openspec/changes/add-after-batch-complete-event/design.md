@@ -29,5 +29,9 @@ Every batch runs through `PrefectEngine.__flow_impl`:
   ends FAILED. There is only one batch in that mode, so the engine reports `success=False` when
   `job_status` is `FAILING` after the batch returns. With micro-batching on, a failed batch already
   raises, and `job_status` can be changed by another batch, so it is not read there.
+- **Cancellation reports success.** A cancelled batch skips its remaining nodes and returns without
+  raising, and the engine reports `success=True`. Cancellation is a user action, not a platform
+  failure, so it is not reported as one. Handlers that need to tell a cancelled batch apart can
+  check the job status.
 - **Handler errors.** Caught as `Exception` around the handler call only and logged with
   `exc_info=True`. Because the call sits in `finally`, the batch's own exception is re-raised after it.

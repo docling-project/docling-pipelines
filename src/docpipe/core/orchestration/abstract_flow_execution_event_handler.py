@@ -102,5 +102,5 @@ class AbstractFlowExecutionEventHandler(ABC):
             global_config: The batch's global configuration; carries BATCH_ID and BATCH_NUM
                 when micro-batching is enabled
             success: False if the batch raised, or if micro-batching is off and a node failed;
-                True otherwise
+                True otherwise, including a batch cut short because the user cancelled the job
         """

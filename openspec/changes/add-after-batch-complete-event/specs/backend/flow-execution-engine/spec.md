@@ -27,6 +27,10 @@ implementation SHALL do nothing.
 - **WHEN** micro-batching is off, `continue_on_batch_failure` is true, and a node fails, so the batch returns without raising
 - **THEN** `after_batch_complete` is called once with `success=False`
 
+#### Scenario: Cancelled batch
+- **WHEN** the user cancels the job while a batch runs, so the batch skips its remaining nodes and returns without raising
+- **THEN** `after_batch_complete` is called once with `success=True`, because the cancellation came from the user and not from a failure
+
 #### Scenario: Unexpected exception in a batch
 - **WHEN** an exception escapes the batch before the success or failure branch, for example while waiting on tasks
 - **THEN** `after_batch_complete` is called once with `success=False` and the original exception propagates

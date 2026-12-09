@@ -850,6 +850,18 @@ class TestAfterBatchCompleteEvent:
             global_config=global_config, success=False
         )
 
+    def test_cancelled_batch_reports_success_true(self):
+        """Cancellation is a user action, so a cancelled batch is not reported as a failure."""
+        orch = self._orchestrator(status=ExecutionStatus.CANCELING)
+        engine = _make_engine(orchestrator=orch)
+        global_config = {DocpipeConstants.ENABLE_MICRO_BATCHING: False}
+
+        assert self._run(engine=engine, global_config=global_config) is None
+
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(
+            global_config=global_config, success=True
+        )
+
     def test_micro_batch_failure_fires_once_with_success_false(self):
         orch = self._orchestrator()
         orch.has_batch_failed.return_value = True
