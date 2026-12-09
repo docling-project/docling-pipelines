@@ -6,23 +6,44 @@ Run all commands from repository root.
 
 ---
 
-## 1. Setup & Start Stack
+## 1. Install Dependencies
+
+The password-hash step uses `bcrypt`, which comes with the project dependencies:
+
+```bash
+uv sync --extra dev
+```
+
+---
+
+## 2. Setup Environment
+
+Create the environment file:
 
 ```bash
 cp -n docker/all-in-one-deployment/.env.example docker/all-in-one-deployment/.env
 ```
 
-Generate the JWT signing secret and the administrator password hash, then paste both printed lines into
-`docker/all-in-one-deployment/.env`:
+### Generate JWT Signing Secret
+
+Paste the printed line into `docker/all-in-one-deployment/.env`:
+
 ```bash
 python3 -c 'import secrets; print("JWT_SECRET_KEY=" + secrets.token_hex(32))'
 ```
 
+### Generate Administrator Password Hash
+
+Prompts for the password. Paste the printed line into `docker/all-in-one-deployment/.env`:
+
 ```bash
-docker run --rm -it python:3.12-slim sh -c 'pip install -q bcrypt 2>/dev/null && python -c "import bcrypt, getpass; h = bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode(); print(\"DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=\" + h.replace(chr(36), chr(36)*2))"'
+.venv/bin/python -c 'import bcrypt, getpass; h = bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode(); print("DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=" + h.replace("$", "$$"))'
 ```
 
-Start the stack:
+---
+
+## 3. Start Stack
+
 ```bash
 docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml up --build -d
 ```
@@ -34,7 +55,7 @@ curl -fs http://localhost:8080/health
 
 ---
 
-## 2. Pull Embedding Model
+## 4. Pull Embedding Model
 
 Pull required embeddings model in Ollama container:
 ```bash
@@ -44,7 +65,7 @@ docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one
 
 ---
 
-## 3. Log In
+## 5. Log In
 
 Store the administrator password, then request a token:
 ```bash
@@ -61,9 +82,12 @@ echo "TOKEN=${TOKEN:0:24}..."
 
 ---
 
-## 4. Upload Flow Definition
+## 6. Create & Run Flow
 
-Upload the sample document processing flow (`sample_flows/quickstart/docker_full_flow.json`):
+Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow.json`):
+`ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`.
+
+### Upload Flow Definition
 ```bash
 FLOW_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/flows \
   -H "Authorization: Bearer $TOKEN" \
@@ -73,10 +97,7 @@ FLOW_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/flows \
 echo "FLOW_ID=$FLOW_ID"
 ```
 
----
-
-## 5. Trigger Job Run
-
+### Trigger Job Run
 ```bash
 JOB_RUN_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/job_runs \
   -H "Authorization: Bearer $TOKEN" \
@@ -86,28 +107,22 @@ JOB_RUN_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/job_
 echo "JOB_RUN_ID=$JOB_RUN_ID"
 ```
 
----
-
-## 6. Check Run Status
-
+### Check Run Status
 Repeat until status is `Completed`:
 ```bash
 curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
 ```
 
----
-
-## 7. Verify OpenSearch Documents
-
+### Verify OpenSearch Documents
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml \
-  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://127.0.0.1:9200/docker-e2e-documents/_count'
+source docker/all-in-one-deployment/.env
+curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-e2e-documents/_count
 ```
 
 ---
 
-## 8. Stop Stack
+## 7. Stop Stack
 
 ```bash
 docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml down

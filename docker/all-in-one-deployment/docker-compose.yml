@@ -67,7 +67,7 @@ services:
     environment:
       POSTGRES_DB: docpipe
       POSTGRES_USER: docpipe
-      POSTGRES_PASSWORD: MyStrongPass@123 # pragma: allowlist secret
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql
     healthcheck:
@@ -81,7 +81,7 @@ services:
       start_period: 30s
 
   docling-serve:
-    image: ghcr.io/docling-project/docling-serve-cpu:v1.40.0
+    image: ghcr.io/docling-project/docling-serve-cpu:v1.41.0
     ports:
       - "127.0.0.1:5001:5001"
     healthcheck:
@@ -95,7 +95,7 @@ services:
       start_period: 60s
 
   ollama:
-    image: ollama/ollama:0.40.19
+    image: ollama/ollama:0.40.21
     ports:
       - "127.0.0.1:11434:11434"
     volumes:
