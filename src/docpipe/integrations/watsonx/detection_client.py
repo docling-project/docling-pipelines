@@ -68,14 +68,16 @@ class WatsonxDetectionClient:
         )
         self._rest_client = RestClient(config=config)
 
-    def _get_access_token(self) -> str:
-        """Get or refresh the IAM access token via IAMTokenManager."""
+    def _get_access_token(self, *, api_base: str) -> str:
+        """Get or refresh the IAM access token via IAMTokenManager.
+
+        Args:
+            api_base: WatsonX API base URL, already checked for presence by ``detect``
+        """
         if not self.api_key:
             raise ValueError("WatsonX API key is required for text detection")
-        if not self.api_base:
-            raise ValueError("WatsonX API base URL is required for text detection")
         if self._token_manager is None:
-            self._token_manager = IAMTokenManager(api_key=self.api_key, watsonx_url=self.api_base)
+            self._token_manager = IAMTokenManager(api_key=self.api_key, watsonx_url=api_base)
         return self._token_manager.get_token()
 
     def detect(self, *, payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -105,7 +107,7 @@ class WatsonxDetectionClient:
         request_payload = dict(payload)
         request_payload[f"{self.container_kind}_id"] = self.container_id
 
-        headers = {"Authorization": f"Bearer {self._get_access_token()}"}
+        headers = {"Authorization": f"Bearer {self._get_access_token(api_base=self.api_base)}"}
 
         try:
             result = self._rest_client.call_rest_json(

@@ -228,7 +228,11 @@ class AbstractOrchestrator(ABC):
         # Store flow name for use in all subsequent lifecycle events
         self.flow_name = flow_def.get(DocpipeConstants.NAME, self.flow_id or "")
 
-        self.flow_execution_event_handler.before_flow_execution_start(orchestrator=self, flow_def=flow_def)
+        self.flow_execution_event_handler.before_flow_execution_start(
+            orchestrator=self,
+            flow_def=flow_def,
+            user_id=params.get(DocpipeConstants.USER_ID),
+        )
         from docpipe.core.orchestration.models.execution_event_context import FlowStartContext
 
         operator_names = [

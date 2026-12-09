@@ -92,7 +92,9 @@ class JobTrackerService(JobStatsService):
         initial_status: ExecutionStatus = ExecutionStatus.RUNNING,
     ) -> None:
         """
-        Start tracking a new job run with initial statistics.
+        Start tracking a new job run with initial statistics, or transition an
+        already-tracked job run (e.g. from QUEUED to RUNNING) without losing
+        previously recorded identity or metadata fields.
 
         Args:
             job_id: Unique job identifier
@@ -105,21 +107,36 @@ class JobTrackerService(JobStatsService):
                 Defaults to ExecutionStatus.RUNNING for backward compatibility.
                 Pass ExecutionStatus.QUEUED when called from the HTTP thread
                 before the background thread has started.
-
-        Raises:
-            ValueError: If job_run_id already exists
         """
-        job_stats: JobStats = JobStats(
-            job_id=job_id,
-            job_run_id=job_run_id,
-            flow_id=flow_id,
-            flow_name=flow_name,
-            user_id=user_id,
-            status=initial_status,
-            start_time=round(datetime.now(tz=UTC).timestamp()),
-            node_stats={},
-            batch_node_stats={},
-        )
+        now = round(datetime.now(tz=UTC).timestamp())
+        existing = self.job_stats_store.get_job_stats(job_run_id)
+        if isinstance(existing, JobStats):
+            resolved_flow_id = flow_id if (flow_id and flow_id != "unknown") else (existing.flow_id or flow_id)
+            resolved_flow_name = existing.flow_name if existing.flow_name else flow_name
+            job_stats = existing.model_copy(
+                update={
+                    "job_id": job_id or existing.job_id,
+                    "flow_id": resolved_flow_id,
+                    "flow_name": resolved_flow_name,
+                    "user_id": existing.user_id or (user_id or None),
+                    "status": initial_status,
+                    "start_time": now,
+                    "node_stats": {},
+                    "batch_node_stats": {},
+                }
+            )
+        else:
+            job_stats = JobStats(
+                job_id=job_id,
+                job_run_id=job_run_id,
+                flow_id=flow_id,
+                flow_name=flow_name,
+                user_id=user_id,
+                status=initial_status,
+                start_time=now,
+                node_stats={},
+                batch_node_stats={},
+            )
 
         self.job_stats_store.store_job_stats(job_stats)
         logger.info("Started tracking job: job_id=%s, job_run_id=%s", job_id, job_run_id)
