@@ -5,7 +5,7 @@
 
 import pytest
 
-from docpipe.api.auth.config import AuthSettings
+from docpipe.api.auth.config import AuthSettings, get_auth_settings, reset_auth_settings_cache
 from docpipe.api.auth.role_mapping import resolve_role
 from docpipe.api.auth.roles import Role
 from docpipe.core.constants.constants import EnvironmentVariables
@@ -158,3 +158,20 @@ class TestYamlRoleMapping:
         config_file.write_text("auth:\n  role_mapping:\n    editor: [second-longer]\n", encoding="utf-8")
 
         assert AuthSettings.from_env().role_mapping[Role.EDITOR] == ("second-longer",)
+
+    def test_get_auth_settings_refreshes_when_yaml_role_mapping_changes_without_env_change(self, tmp_path, monkeypatch):
+        reset_auth_settings_cache()
+        config_file = self._write_config(
+            tmp_path=tmp_path,
+            monkeypatch=monkeypatch,
+            text="auth:\n  role_mapping:\n    admin: [legacy-admins, core-admins]\n",
+        )
+        assert get_auth_settings().role_mapping[Role.ADMIN] == ("legacy-admins", "core-admins")
+
+        # Removing a group from admin in YAML without touching os.environ must invalidate the cache.
+        config_file.write_text("auth:\n  role_mapping:\n    admin: [core-admins]\n", encoding="utf-8")
+        assert get_auth_settings().role_mapping[Role.ADMIN] == ("core-admins",)
+
+        # Deleting the YAML file also invalidates the cached role mapping.
+        config_file.unlink()
+        assert get_auth_settings().role_mapping[Role.ADMIN] == ()
