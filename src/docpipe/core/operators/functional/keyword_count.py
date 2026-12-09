@@ -24,6 +24,7 @@ from docpipe.core.operators.functional.keyword_normalization import (
     LiteralMatcher,
     StemMatcher,
     _BaseMatcher,
+    normalize_unicode,
 )
 from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.types import FlowConfig
@@ -98,15 +99,23 @@ class KeywordCountOperator(AbstractOperator):
 
     def _validate_option_types(self) -> None:
         """Validate type and value of each option field."""
-        if self._match_mode not in {
+        if not isinstance(self._match_mode, str) or self._match_mode not in {
             _KC.MATCH_MODE_LITERAL,
             _KC.MATCH_MODE_STEM,
             _KC.MATCH_MODE_LEMMA,
         }:
             raise ValueError("match_mode must be one of 'literal', 'stem', or 'lemma'; got an unsupported value")
 
-        if self._unicode_normalization not in _VALID_UNICODE_FORMS:
+        if not isinstance(self._unicode_normalization, str) or self._unicode_normalization not in _VALID_UNICODE_FORMS:
             raise ValueError("unicode_normalization must be one of 'NFC', 'NFKC', or 'none'; got an unsupported value")
+
+        for opt_name, opt_val in (
+            (_KC.CASE_SENSITIVE, self._case_sensitive),
+            (_KC.WHOLE_WORD, self._whole_word),
+            (_KC.ALLOW_OVERLAPPING, self._allow_overlapping),
+        ):
+            if not isinstance(opt_val, bool):
+                raise ValueError(f"{opt_name} must be a boolean; got {type(opt_val).__name__}")
 
     def _validate_match_mode_constraints(self) -> None:
         """Validate option legality for the selected mode."""
@@ -141,17 +150,32 @@ class KeywordCountOperator(AbstractOperator):
                 f"keywords requires between 1 and {_KC.MAX_KEYWORDS} entries; received {len(self._keywords)}"
             )
 
+        normalized_keywords: list[str] = []
         for idx, kw in enumerate(self._keywords):
             if not isinstance(kw, str):
                 raise ValueError(f"keyword at index {idx} must be a string; got {type(kw).__name__}")
             cp_len = len(kw)
             if cp_len > _KC.MAX_KEYWORD_CODE_POINTS:
                 raise ValueError(f"keyword at index {idx} exceeds the {_KC.MAX_KEYWORD_CODE_POINTS}-code-point limit")
+            norm_kw = normalize_unicode(kw, form=self._unicode_normalization)
+            if len(norm_kw) > _KC.MAX_KEYWORD_CODE_POINTS:
+                raise ValueError(
+                    f"keyword at index {idx} exceeds the {_KC.MAX_KEYWORD_CODE_POINTS}-code-point limit "
+                    "after normalization"
+                )
+            normalized_keywords.append(norm_kw)
 
         total_cp = sum(len(kw) for kw in self._keywords)
         if total_cp > _KC.MAX_COMBINED_CODE_POINTS:
             raise ValueError(
                 f"combined keyword code points ({total_cp}) exceed the {_KC.MAX_COMBINED_CODE_POINTS}-code-point limit"
+            )
+
+        norm_total_cp = sum(len(nkw) for nkw in normalized_keywords)
+        if norm_total_cp > _KC.MAX_COMBINED_CODE_POINTS:
+            raise ValueError(
+                f"combined keyword code points ({norm_total_cp}) exceed the "
+                f"{_KC.MAX_COMBINED_CODE_POINTS}-code-point limit after normalization"
             )
 
     def _validate_keyword_values(self) -> None:
@@ -192,6 +216,23 @@ class KeywordCountOperator(AbstractOperator):
                 lemmatizer_model=self._lemmatizer_model,
                 unicode_normalization=self._unicode_normalization,
                 allow_overlapping=self._allow_overlapping,
+            )
+
+        # Re-check code-point limits after canonicalization (casefolding/stemming/lemmatization)
+        canon_total = 0
+        for idx, key in enumerate(matcher._canonical_keys):
+            canon_len = len(key) if isinstance(key, str) else sum(len(tok) for tok in key)
+            if canon_len > _KC.MAX_KEYWORD_CODE_POINTS:
+                raise ValueError(
+                    f"keyword at index {idx} exceeds the {_KC.MAX_KEYWORD_CODE_POINTS}-code-point limit "
+                    "after canonicalization"
+                )
+            canon_total += canon_len
+
+        if canon_total > _KC.MAX_COMBINED_CODE_POINTS:
+            raise ValueError(
+                f"combined keyword code points ({canon_total}) exceed the "
+                f"{_KC.MAX_COMBINED_CODE_POINTS}-code-point limit after canonicalization"
             )
 
         # Collision detection: check canonical keys are unique
@@ -420,12 +461,14 @@ class KeywordCountOperator(AbstractOperator):
 
         # Per-row result: None = skipped/failed, list[int] = counts
         row_counts: list[list[int] | None] = []
+        row_identities: list[tuple[str, str]] = []
         current_status = ExecutionStatus.COMPLETED
 
         for row_idx in range(total_docs):
             cell = content_column[row_idx]
             doc_id = str(id_col[row_idx].as_py()) if id_col is not None else f"row_{row_idx}"
             doc_name = str(name_col[row_idx].as_py()) if name_col is not None else f"row_{row_idx}"
+            row_identities.append((doc_id, doc_name))
 
             cell_value = cell.as_py()
 
@@ -462,7 +505,18 @@ class KeywordCountOperator(AbstractOperator):
                 )
                 current_status = OperatorUtils.merge_status(current_status, ExecutionStatus.COMPLETED_WITH_ERRORS)
 
-        # Aggregate execution metadata (from this invocation only)
+        # --- Build / merge the output column before finalizing aggregates ---
+        output_table, current_status = self._build_output_table(
+            table=table,
+            row_counts=row_counts,
+            row_identities=row_identities,
+            existing_col_idx=existing_col_idx,
+            existing_column=existing_column,
+            metadata=metadata,
+            current_status=current_status,
+        )
+
+        # Aggregate execution metadata (from this invocation only, excluding failed/skipped rows)
         documents_with_matches = 0
         total_matches = 0
         for counts in row_counts:
@@ -476,16 +530,6 @@ class KeywordCountOperator(AbstractOperator):
         metadata[_KC.TOTAL_MATCHES] = total_matches
         metadata[_KC.MATCH_MODE_KEY] = self._match_mode
         metadata[Metrics.External.NODE_STATUS] = current_status.value
-
-        # --- Build / merge the output column ---
-        output_table = self._build_output_table(
-            table=table,
-            row_counts=row_counts,
-            existing_col_idx=existing_col_idx,
-            existing_column=existing_column,
-            metadata=metadata,
-            current_status=current_status,
-        )
 
         logger.debug(
             "keyword_count: processed %d rows, %d with matches, %d total matches",
@@ -562,11 +606,12 @@ class KeywordCountOperator(AbstractOperator):
         *,
         table: pa.Table,
         row_counts: list[list[int] | None],
+        row_identities: list[tuple[str, str]],
         existing_col_idx: int,
         existing_column: pa.ChunkedArray | None,
         metadata: dict[str, Any],
         current_status: ExecutionStatus,
-    ) -> pa.Table:
+    ) -> tuple[pa.Table, ExecutionStatus]:
         """Build the final output table with keyword_counts column.
 
         When no existing column is present, appends a new column.
@@ -575,27 +620,29 @@ class KeywordCountOperator(AbstractOperator):
         Args:
             table: Input table.
             row_counts: Per-row count lists (None = skipped/failed).
+            row_identities: Per-row (doc_id, doc_name) pairs for failure reporting.
             existing_col_idx: Index of the existing column (-1 if absent).
             existing_column: Existing column array if present.
             metadata: Execution metadata dict (may be updated on overflow).
             current_status: Current node status.
 
         Returns:
-            Output table with keyword_counts column.
+            Tuple of (output table with keyword_counts column, updated status).
         """
         if existing_col_idx < 0:
             new_column = self._build_new_column(row_counts=row_counts)
-            return table.append_column(pa.field(_OUTPUT_COLUMN, _MAP_TYPE), new_column)
+            return table.append_column(pa.field(_OUTPUT_COLUMN, _MAP_TYPE), new_column), current_status
 
         # Merge mode: build merged rows
-        merged_rows = self._merge_rows(
+        merged_rows, current_status = self._merge_rows(
             existing_column=existing_column,
             row_counts=row_counts,
+            row_identities=row_identities,
             metadata=metadata,
             current_status=current_status,
         )
         new_column = pa.array(merged_rows, type=_MAP_TYPE)
-        return table.set_column(existing_col_idx, pa.field(_OUTPUT_COLUMN, _MAP_TYPE), new_column)
+        return table.set_column(existing_col_idx, pa.field(_OUTPUT_COLUMN, _MAP_TYPE), new_column), current_status
 
     def _build_new_column(self, *, row_counts: list[list[int] | None]) -> pa.Array:
         """Build a new map array from per-row count lists.
@@ -619,9 +666,10 @@ class KeywordCountOperator(AbstractOperator):
         *,
         existing_column: pa.ChunkedArray,
         row_counts: list[list[int] | None],
+        row_identities: list[tuple[str, str]],
         metadata: dict[str, Any],
         current_status: ExecutionStatus,
-    ) -> list[dict[str, int] | None]:
+    ) -> tuple[list[dict[str, int] | None], ExecutionStatus]:
         """Merge current row counts into the existing column.
 
         Truth table:
@@ -629,16 +677,18 @@ class KeywordCountOperator(AbstractOperator):
         - existing valid + current None → existing map (preserved)
         - both None/null → null
 
-        On overflow: the row is failed, existing map is preserved unchanged.
+        On overflow: the row is failed, existing map is preserved unchanged,
+        processed count and row_counts are cleared, and node status is updated.
 
         Args:
             existing_column: Existing keyword_counts column.
             row_counts: Per-row count lists from this invocation.
+            row_identities: Per-row (doc_id, doc_name) pairs for failure reporting.
             metadata: Execution metadata dict (updated on overflow failures).
             current_status: Running node status.
 
         Returns:
-            List of merged map dicts (None = null output).
+            Tuple of (list of merged map dicts, updated node status).
         """
         result: list[dict[str, int] | None] = []
         existing_flat = (
@@ -672,11 +722,17 @@ class KeywordCountOperator(AbstractOperator):
                     new_val = ex_val + added
                     if new_val > _INT64_MAX:
                         # Record overflow failure without wrapping
+                        doc_id, doc_name = row_identities[row_idx]
                         self.record_failed_document(
                             metadata=metadata,
-                            doc_id=f"row_{row_idx}",
-                            doc_name=f"row_{row_idx}",
+                            doc_id=doc_id,
+                            doc_name=doc_name,
                             reason="int64 overflow during map merge",
+                        )
+                        metadata[Metrics.External.PROCESSED_DOCS] -= 1
+                        row_counts[row_idx] = None
+                        current_status = OperatorUtils.merge_status(
+                            current_status, ExecutionStatus.COMPLETED_WITH_ERRORS
                         )
                         overflow = True
                         break
@@ -696,7 +752,7 @@ class KeywordCountOperator(AbstractOperator):
 
             result.append(merged)
 
-        return result
+        return result, current_status
 
     # -----------------------------------------------------------------------
     # cleanup

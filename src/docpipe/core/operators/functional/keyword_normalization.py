@@ -245,23 +245,26 @@ class LiteralMatcher(_BaseMatcher):
 
     def count(self, *, text: str, keywords: list[str]) -> list[int]:
         norm_text = normalize_unicode(text, form=self._unicode_form)
+        encoded = norm_text.encode("utf-8") if (self._whole_word or self._allow_overlapping) else None
         counts: list[int] = []
 
         for pattern in self._patterns:
-            counts.append(self._count_one(pattern=pattern, text=norm_text))
+            counts.append(self._count_one(pattern=pattern, text=norm_text, encoded=encoded))
 
         return counts
 
-    def _count_one(self, *, pattern: Any, text: str) -> int:
+    def _count_one(self, *, pattern: Any, text: str, encoded: bytes | None = None) -> int:
         """Count occurrences of one compiled pattern in text.
 
         Uses ``finditer`` only when no post-match filtering is needed
         (no whole-word check, non-overlapping). All other cases iterate
-        over the encoded bytes for linear performance.
+        over the encoded bytes with incremental UTF-8 decoding for linear
+        performance.
 
         Args:
             pattern: Compiled RE2 pattern.
             text: Normalized document text.
+            encoded: Pre-encoded UTF-8 bytes of ``text`` (optional).
 
         Returns:
             Number of matches.
@@ -271,9 +274,12 @@ class LiteralMatcher(_BaseMatcher):
             return sum(1 for _ in pattern.finditer(text))
 
         # Filtered or overlapping path: search over UTF-8 bytes
-        encoded = text.encode("utf-8")
+        if encoded is None:
+            encoded = text.encode("utf-8")
         count = 0
         pos = 0
+        prev_byte = 0
+        prev_cp = 0
         encoded_len = len(encoded)
 
         while pos < encoded_len:
@@ -283,15 +289,27 @@ class LiteralMatcher(_BaseMatcher):
 
             byte_start, byte_end = m.start(), m.end()
 
-            # Decode byte positions back to code-point positions
-            cp_start = len(encoded[:byte_start].decode("utf-8"))
-            cp_end = cp_start + len(encoded[byte_start:byte_end].decode("utf-8"))
-
-            if not self._whole_word or is_whole_word_match(text=text, start=cp_start, end=cp_end):
-                count += 1
-                pos = byte_start + 1 if self._allow_overlapping else byte_end
+            if self._whole_word:
+                # Decode only the delta since the previous match for O(N) total work
+                cp_start = prev_cp + len(encoded[prev_byte:byte_start].decode("utf-8"))
+                cp_end = cp_start + len(encoded[byte_start:byte_end].decode("utf-8"))
+                prev_byte = byte_start
+                prev_cp = cp_start
+                matched = is_whole_word_match(text=text, start=cp_start, end=cp_end)
             else:
-                pos = byte_start + 1
+                matched = True
+
+            if matched:
+                count += 1
+                if not self._allow_overlapping:
+                    pos = byte_end
+                    continue
+
+            # Advance by one UTF-8 code point (skip any continuation bytes)
+            next_pos = byte_start + 1
+            while next_pos < encoded_len and (encoded[next_pos] & 0xC0) == 0x80:
+                next_pos += 1
+            pos = next_pos
 
         return count
 

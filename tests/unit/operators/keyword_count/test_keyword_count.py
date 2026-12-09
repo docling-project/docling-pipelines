@@ -14,10 +14,12 @@ Covers:
 """
 
 import logging
+import time
 
 import pyarrow as pa
 import pytest
 
+from docpipe.core.constants.constants import ExecutionStatus
 from docpipe.core.operators.functional.keyword_count import KeywordCountOperator
 from docpipe.exceptions.docpipe_exceptions import FlowExecutionFailedException
 
@@ -81,6 +83,10 @@ class TestConfigValidation:
         long_kw = "a" * 51
         with pytest.raises(ValueError, match="index 0"):
             KeywordCountOperator({"keywords": [long_kw]})
+        # 50 raw code points that expand to 900 under NFKC must also be rejected
+        expanded_kw = "\ufdfa" * 50
+        with pytest.raises(ValueError, match="index 0"):
+            KeywordCountOperator({"keywords": [expanded_kw], "unicode_normalization": "NFKC"})
 
     def test_non_string_keyword_raises(self):
         with pytest.raises(ValueError, match="index 0"):
@@ -115,6 +121,9 @@ class TestConfigValidation:
     def test_unknown_match_mode_raises(self):
         with pytest.raises(ValueError, match="match_mode"):
             KeywordCountOperator({"keywords": ["run"], "match_mode": "fuzzy"})
+        for bad_bool in ("false", None):
+            with pytest.raises(ValueError, match="allow_overlapping"):
+                KeywordCountOperator({"keywords": ["run"], "allow_overlapping": bad_bool})
 
     def test_invalid_unicode_normalization_raises(self):
         with pytest.raises(ValueError, match="unicode_normalization"):
@@ -123,10 +132,16 @@ class TestConfigValidation:
     def test_case_sensitive_stem_mode_raises(self):
         with pytest.raises(ValueError, match="case_sensitive must be false"):
             KeywordCountOperator({"keywords": ["run"], "match_mode": "stem", "case_sensitive": True})
+        for bad_bool in ("false", None):
+            with pytest.raises(ValueError, match="case_sensitive"):
+                KeywordCountOperator({"keywords": ["run"], "case_sensitive": bad_bool})
 
     def test_whole_word_false_stem_raises(self):
         with pytest.raises(ValueError, match="whole_word must be true"):
             KeywordCountOperator({"keywords": ["run"], "match_mode": "stem", "whole_word": False})
+        for bad_bool in ("no", None):
+            with pytest.raises(ValueError, match="whole_word"):
+                KeywordCountOperator({"keywords": ["run"], "whole_word": bad_bool})
 
     def test_lemmatizer_model_outside_lemma_raises(self):
         with pytest.raises(ValueError, match="lemmatizer_model"):
@@ -243,10 +258,13 @@ class TestTransformInputValidation:
         op = _make_op(["run"])
         big_text = "run " * 250_001  # > 1_000_000 chars
         table = _make_table([big_text])
+        t0 = time.perf_counter()
         tables, _metadata = op.transform(table)
+        elapsed = time.perf_counter() - t0
         result = _output_map(tables[0])
-        # Literal mode has no size limit
-        assert result["run"] > 0
+        # Literal mode has no size limit and scales linearly
+        assert result["run"] == 250_001
+        assert elapsed < 2.0
         op.cleanup()
 
 
@@ -452,6 +470,12 @@ class TestMapOutputConstruction:
         from docpipe.core.constants.constants import Metrics
 
         assert metadata[Metrics.External.FAILED_DOCS_COUNT] == 1
+        assert metadata[Metrics.External.NODE_STATUS] == ExecutionStatus.COMPLETED_WITH_ERRORS.value
+        assert metadata[Metrics.External.PROCESSED_DOCS] == 0
+        assert metadata["documents_with_matches"] == 0
+        assert metadata["total_matches"] == 0
+        assert metadata[Metrics.External.FAILED_DOCS][0]["id"] == "1"
+        assert metadata[Metrics.External.FAILED_DOCS][0]["name"] == "d"
         op.cleanup()
 
     def test_keys_case_exactly_compared_in_merge(self):
