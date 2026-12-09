@@ -145,6 +145,20 @@ class TestGoogleOAuth2Provider:
         with pytest.raises(Exception, match="No ID token in response"):
             await provider.extract_user_from_token(token_data)
 
+    @pytest.mark.asyncio
+    async def test_extract_user_without_resolvable_subject_rejected(self, google_config):
+        """Google ignores preferred_username, so a payload with neither sub nor email is rejected."""
+        provider = GoogleOAuth2Provider(google_config)
+
+        with patch.object(provider, "validate_id_token", new_callable=AsyncMock) as mock_validate:
+            mock_validate.return_value = {
+                "preferred_username": "alice",
+                "name": "Alice",
+            }
+
+            with pytest.raises(ExternalServiceError, match="no subject claim"):
+                await provider.extract_user_from_token({"id_token": "mock-id-token"})
+
 
 class TestAzureADOAuth2Provider:
     """Test Azure AD OAuth2 provider."""
@@ -216,6 +230,22 @@ class TestAzureADOAuth2Provider:
             token_data = {"id_token": "mock-id-token"}
             with pytest.raises(ExternalServiceError, match="email_verified"):
                 await provider.extract_user_from_token(token_data)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "claims",
+        [
+            pytest.param({"name": "No Subject"}, id="missing_subject_claims"),
+            pytest.param({"sub": "  ", "preferred_username": " ", "email": ""}, id="whitespace_subject_claims"),
+        ],
+    )
+    async def test_extract_user_without_resolvable_subject_rejected(self, *, azure_config, claims):
+        """Azure tokens with no sub, preferred_username or verified email are rejected."""
+        provider = AzureADOAuth2Provider(azure_config)
+
+        with patch.object(provider, "validate_id_token", new_callable=AsyncMock, return_value=claims):
+            with pytest.raises(ExternalServiceError, match="no subject claim"):
+                await provider.extract_user_from_token({"id_token": "mock-id-token"})
 
 
 class TestGenericOIDCProvider:
@@ -289,6 +319,28 @@ class TestGenericOIDCProvider:
 
         with pytest.raises(Exception, match="No ID token or access token in response"):
             await provider.extract_user_from_token(token_data)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "userinfo",
+        [
+            pytest.param({"name": "No Subject"}, id="missing_subject_claims"),
+            pytest.param({"sub": "   ", "preferred_username": "", "email": "  "}, id="whitespace_subject_claims"),
+        ],
+    )
+    async def test_extract_user_from_userinfo_without_subject_raises(self, *, oauth2_config, userinfo):
+        """Userinfo responses with no sub, preferred_username, or verified email raise ExternalServiceError."""
+        provider = GenericOIDCProvider(oauth2_config)
+
+        with patch.object(provider, "get_user_info", new_callable=AsyncMock, return_value=userinfo):
+            with pytest.raises(ExternalServiceError, match="no subject claim"):
+                await provider.extract_user_from_token({"access_token": "opaque"})
+
+    @pytest.mark.parametrize("blank_username", ["", "   "])
+    def test_reject_reserved_username_rejects_empty_username(self, blank_username):
+        """Defense in depth: reject_reserved_username refuses empty or whitespace usernames."""
+        with pytest.raises(ExternalServiceError, match="empty username"):
+            GenericOIDCProvider.reject_reserved_username(user=User(username=blank_username))
 
 
 class TestOAuth2ProviderCommon:
