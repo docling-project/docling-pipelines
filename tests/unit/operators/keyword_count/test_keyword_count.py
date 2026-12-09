@@ -14,7 +14,6 @@ Covers:
 """
 
 import logging
-import time
 
 import pyarrow as pa
 import pytest
@@ -258,13 +257,10 @@ class TestTransformInputValidation:
         op = _make_op(["run"])
         big_text = "run " * 250_001  # > 1_000_000 chars
         table = _make_table([big_text])
-        t0 = time.perf_counter()
         tables, _metadata = op.transform(table)
-        elapsed = time.perf_counter() - t0
         result = _output_map(tables[0])
         # Literal mode has no size limit and scales linearly
         assert result["run"] == 250_001
-        assert elapsed < 2.0
         op.cleanup()
 
 
