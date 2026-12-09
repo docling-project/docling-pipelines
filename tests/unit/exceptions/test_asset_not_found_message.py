@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """AssetNotFoundException builds its default message from the asset type as given (#868)."""
 
 import pytest
