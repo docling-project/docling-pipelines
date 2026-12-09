@@ -55,6 +55,14 @@ class TestLiteLLMClientInit:
         client = LiteLLMLLMClient(model_name="gpt-4")
         assert client.api_key == "env-key"  # pragma: allowlist secret
 
+    @patch("docpipe.integrations.litellm.client.require_package")
+    def test_init_sets_api_base_on_litellm(self, mock_req, *, mock_litellm_module):
+        """api_base is set on the litellm module when provided."""
+        client = LiteLLMLLMClient(
+            model_name="gpt-4", api_key="k", api_base="https://custom.api"
+        )  # pragma: allowlist secret
+        assert client.api_base == "https://custom.api"
+
     @patch.dict(os.environ, {}, clear=True)
     @patch("docpipe.integrations.litellm.client.require_package")
     def test_init_raises_when_no_api_key(self, mock_req, *, mock_litellm_module):
@@ -125,7 +133,7 @@ class TestProviderDetection:
 
 
 # ---------------------------------------------------------------------------
-# Process-wide state isolation
+# Process-state isolation
 # ---------------------------------------------------------------------------
 
 
