@@ -56,8 +56,8 @@ class TestLiteLLMClientInit:
         assert client.api_key == "env-key"  # pragma: allowlist secret
 
     @patch("docpipe.integrations.litellm.client.require_package")
-    def test_init_sets_api_base_on_litellm(self, mock_req, *, mock_litellm_module):
-        """api_base is set on the litellm module when provided."""
+    def test_init_sets_api_base(self, mock_req, *, mock_litellm_module):
+        """api_base is stored on the client instance."""
         client = LiteLLMLLMClient(
             model_name="gpt-4", api_key="k", api_base="https://custom.api"
         )  # pragma: allowlist secret
@@ -133,27 +133,28 @@ class TestProviderDetection:
 
 
 # ---------------------------------------------------------------------------
-# _set_provider_api_key
+# Process-wide state isolation
 # ---------------------------------------------------------------------------
 
 
-class TestSetProviderApiKey:
-    """Tests for _set_provider_api_key."""
+class TestProcessStateIsolation:
+    """Tests ensuring LiteLLMLLMClient does not mutate process-wide state."""
 
     @patch("docpipe.integrations.litellm.client.require_package")
-    def test_sets_openai_key(self, mock_req, *, mock_litellm_module):
-        client = LiteLLMLLMClient(model_name="gpt-4", api_key="k")  # pragma: allowlist secret
-        with patch.dict(os.environ, {}, clear=False):
-            client._set_provider_api_key("openai", "new-key")  # pragma: allowlist secret
-            assert os.environ["OPENAI_API_KEY"] == "new-key"  # pragma: allowlist secret
+    def test_init_does_not_mutate_os_environ(self, mock_req, *, mock_litellm_module):
+        """Passing api_key does not set or overwrite provider environment variables."""
+        with patch.dict(os.environ, {}, clear=True):
+            LiteLLMLLMClient(model_name="gpt-4", api_key="secret-key")  # pragma: allowlist secret
+            assert "OPENAI_API_KEY" not in os.environ
 
     @patch("docpipe.integrations.litellm.client.require_package")
-    def test_ignores_unknown_provider(self, mock_req, *, mock_litellm_module):
-        """Unknown provider does not crash and does not set anything."""
-        client = LiteLLMLLMClient(model_name="gpt-4", api_key="k")  # pragma: allowlist secret
-        client._set_provider_api_key("bedrock", "some-key")  # pragma: allowlist secret
-        # No new key should have been added by this method
-        assert os.environ.get("BEDROCK_API_KEY") != "some-key"  # pragma: allowlist secret
+    def test_init_does_not_mutate_litellm_global_api_base(self, mock_req, *, mock_litellm_module):
+        """Passing api_base does not modify litellm.api_base global attribute."""
+        client = LiteLLMLLMClient(
+            model_name="gpt-4", api_key="k", api_base="https://custom.api"
+        )  # pragma: allowlist secret
+        assert client.api_base == "https://custom.api"
+        assert getattr(mock_litellm_module, "api_base", None) != "https://custom.api"
 
 
 # ---------------------------------------------------------------------------
