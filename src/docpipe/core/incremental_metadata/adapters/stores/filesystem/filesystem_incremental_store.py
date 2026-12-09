@@ -103,16 +103,23 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
                 store_type="filesystem",
             )
 
-        # Resolve base_dir:  config dict > default data path
-        if self.config.get("base_dir") is not None:
-            config_base_dir = self.config["base_dir"]
-            resolved = Path(config_base_dir) if isinstance(config_base_dir, str) else config_base_dir
+        # Resolve base_dir: non-empty config value > default data path.
+        # Treat missing, None, empty, and whitespace-only values as "not configured"
+        # so they do not root the store at the process cwd (Path("").resolve()).
+        raw_base_dir = self.config.get("base_dir")
+        if isinstance(raw_base_dir, str):
+            base_dir_str = raw_base_dir.strip()
+        elif raw_base_dir is None:
+            base_dir_str = ""
+        else:
+            base_dir_str = str(raw_base_dir).strip()
+
+        if base_dir_str:
+            resolved = Path(base_dir_str)
             resolved = resolved if resolved.is_absolute() else resolved.resolve()
+            resolved.mkdir(parents=True, exist_ok=True)
         else:
             resolved = Path(get_data_path())
-
-        if self.config.get("base_dir"):
-            resolved.mkdir(parents=True, exist_ok=True)
 
         self._base_dir = resolved
         self._lock_timeout: float = float(raw_lock_timeout)

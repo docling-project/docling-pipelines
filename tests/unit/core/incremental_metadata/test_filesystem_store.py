@@ -5,6 +5,7 @@
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
@@ -570,3 +571,26 @@ with portalocker.Lock({str(lock_path)!r}, flags=flags, timeout=5.0):
             getattr(store, method_name)(job_id="job-1", **kwargs)
 
         assert locked.call_count == 5
+
+    @pytest.mark.parametrize("base_dir_value", [None, "", "   "])
+    def test_empty_base_dir_uses_default_data_path(self, *, tmp_path, monkeypatch, base_dir_value):
+        """Missing, empty, and whitespace-only base_dir must not root the store at cwd."""
+        from docpipe.utils.infrastructure.filesystem import get_data_path
+
+        monkeypatch.chdir(tmp_path)
+        config = {"lock_timeout": 5.0}
+        if base_dir_value is not None:
+            config["base_dir"] = base_dir_value
+
+        store = FilesystemIncrementalMetadataStore(config=config)
+
+        expected = Path(get_data_path()).resolve()
+        assert store._base_dir.resolve() == expected
+        # cwd must not have been used as the store root
+        assert store._base_dir.resolve() != tmp_path.resolve()
+
+    def test_explicit_base_dir_is_honoured(self, *, tmp_path):
+        """A non-empty base_dir still roots the store at the configured path."""
+        store = FilesystemIncrementalMetadataStore(config={"base_dir": str(tmp_path / "meta")})
+        assert store._base_dir.resolve() == (tmp_path / "meta").resolve()
+        assert (tmp_path / "meta").is_dir()

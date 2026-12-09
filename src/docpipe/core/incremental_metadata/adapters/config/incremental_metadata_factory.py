@@ -116,6 +116,9 @@ class IncrementalMetadataFactory:
             store_class = IncrementalMetadataFactory._stores[normalized_type]
             if normalized_type == "filesystem" and "base_dir" in self._config:
                 configured_base_dir = self._config["base_dir"]
+                # Treat empty / whitespace the same as missing so the store uses get_data_path().
+                if isinstance(configured_base_dir, str):
+                    configured_base_dir = configured_base_dir.strip()
                 if configured_base_dir:
                     configured_base_dir_path = Path(configured_base_dir)
                     resolved_base_dir = (
@@ -125,6 +128,9 @@ class IncrementalMetadataFactory:
                     )
                     resolved_base_dir.mkdir(parents=True, exist_ok=True)
                     self._config["base_dir"] = str(resolved_base_dir)
+                else:
+                    # Drop empty value so the store applies the default path.
+                    self._config.pop("base_dir", None)
 
             self._store = store_class(config=self._config)  # type: ignore[call-arg]
             logger.info("Created IncrementalMetadataStore: backend=%s", normalized_type)
