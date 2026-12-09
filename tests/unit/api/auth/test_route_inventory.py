@@ -12,10 +12,12 @@ with a role guard that differs from the matrix.
 import ast
 import inspect
 import textwrap
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from fastapi import APIRouter, Depends, FastAPI
+from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
+from starlette.routing import BaseRoute
 
 from docpipe.api.auth.actor import get_actor_context
 from docpipe.api.auth.dependencies import get_current_user, require_session
@@ -220,20 +222,41 @@ def test_no_api_route_exists_for_an_exempt_docs_path():
     assert api_paths.isdisjoint(EXEMPT_NON_API_ROUTE_PATHS)
 
 
+def _dependant_requires_session(*, dependant: Dependant, session_callables: set[object]) -> bool:
+    """Return True if ``dependant`` or any transitive sub-dependency calls a session dependency."""
+    for child in dependant.dependencies:
+        if child.call in session_callables or _dependant_requires_session(
+            dependant=child, session_callables=session_callables
+        ):
+            return True
+    return False
+
+
 def collect_app_session_violations(
     *,
-    routes: Iterable[object],
+    routes: Sequence[BaseRoute],
     public_routes: frozenset[tuple[str, str]] = PUBLIC_APP_ROUTES,
 ) -> list[str]:
-    """Check that every ``APIRoute`` outside ``public_routes`` requires a valid session."""
-    session_callables = {require_session, get_current_user}
+    """Check that every ``APIRoute`` outside ``public_routes`` requires a valid session.
+
+    Args:
+        routes: Application routes (``app.routes``).
+        public_routes: Reviewed ``(method, path)`` allowlist of public routes.
+
+    Returns:
+        One message per violation; empty when every non-public route enforces a session.
+    """
+    session_callables: set[object] = {require_session, get_current_user}
     violations: list[str] = []
-    for context in iter_route_contexts(list(routes)):  # type: ignore[arg-type]
+    for context in iter_route_contexts(routes):
         if not isinstance(context.original_route, APIRoute):
             continue
         path = context.path or ""
         has_decorator_dep = any(dep.dependency in session_callables for dep in context.dependencies)
-        has_param_dep = any(dep.call in session_callables for dep in context.original_route.dependant.dependencies)
+        has_param_dep = _dependant_requires_session(
+            dependant=context.original_route.dependant,
+            session_callables=session_callables,
+        )
         has_session = has_decorator_dep or has_param_dep
         for method in sorted(context.methods or ()):
             if (method, path) in public_routes:
@@ -407,3 +430,14 @@ def test_app_session_inventory_reports_unguarded_proxy_or_non_v1_route():
         "GET /api/{path:path}: non-public route lacks a session dependency",
         "POST /api/{path:path}: non-public route lacks a session dependency",
     ]
+
+
+def test_app_session_inventory_recognizes_transitive_session_dependency():
+    app = _ok_app()
+
+    @app.post("/non-v1/owned")
+    def owned_route(actor: object = Depends(get_actor_context)) -> dict[str, bool]:
+        del actor
+        return {"ok": True}
+
+    assert collect_app_session_violations(routes=app.routes) == []

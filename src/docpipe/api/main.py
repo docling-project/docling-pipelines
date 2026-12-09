@@ -20,6 +20,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, NoReturn, cast
+from urllib.parse import unquote
 
 import httpx
 import uvicorn
@@ -30,6 +31,7 @@ from fastapi.responses import FileResponse
 from fastapi.routing import iter_route_contexts
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import get_route_path
 
 from docpipe.api.api_router import api_router
 from docpipe.api.auth.bootstrap_auth import BootstrapAdminAuthenticator
@@ -546,14 +548,13 @@ app.include_router(api_router)
 
 def _raise_for_unmatched_api_v1_request(*, request: Request) -> NoReturn:
     """Return 405 (with Allow) or 404 for /api/v1 requests that fell through api_router."""
-    request_path = request.url.path
+    route_path = get_route_path(request.scope)
     allowed_methods: set[str] = set()
     for context in iter_route_contexts(request.app.routes):
-        if context.endpoint is proxy_to_bff:
+        if context.endpoint is proxy_to_bff or not context.methods:
             continue
-        path_regex = getattr(context, "path_regex", None)
-        if path_regex is not None and path_regex.match(request_path):
-            allowed_methods.update(context.methods or ())
+        if context.path_regex.match(route_path):
+            allowed_methods.update(context.methods)
     if allowed_methods:
         raise HTTPException(
             status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
@@ -574,15 +575,41 @@ def _raise_for_unmatched_api_v1_request(*, request: Request) -> NoReturn:
     operation_id="proxy_to_bff",
     dependencies=[Depends(require_session)],
 )
-async def proxy_to_bff(path: str, request: Request):
+async def proxy_to_bff(path: str, request: Request) -> Response:
     """Proxy non-v1 /api/* requests to the BFF server when BFF_URL is set.
 
-    Requires a valid session (when auth is enabled) and refuses /api/v1/* paths
-    with 404 or 405 instead of forwarding them to the BFF. Uses the shared
-    AsyncClient from app.state so the connection pool is reused across requests.
+    Requires a valid session (when auth is enabled), rejects dot-segment or
+    backslash traversal paths with 400, and refuses /api/v1/* paths with 404 or
+    405 instead of forwarding them to the BFF. Uses the shared AsyncClient from
+    app.state so the connection pool is reused across requests.
+
+    Args:
+        path: Sub-path captured below ``/api/``.
+        request: Incoming FastAPI request.
+
+    Returns:
+        Upstream BFF HTTP response with hop-by-hop headers stripped.
+
+    Raises:
+        HTTPException: 400 if ``path`` contains dot-segments or backslashes;
+            401/403 via ``require_session`` when unauthenticated or missing the
+            CSRF header on a cookie-authenticated mutation; 404 when ``path``
+            targets an unknown ``/api/v1/*`` route or no BFF client is configured;
+            405 (with ``Allow``) when ``path`` targets an existing ``/api/v1/*``
+            route with an unsupported method; 503/504 on BFF connection or
+            timeout errors.
     """
-    normalized_path = path.lstrip("/")
-    if normalized_path == "v1" or normalized_path.startswith("v1/"):
+    unquoted_path = unquote(path)
+    raw_segments = [segment for segment in path.split("/") if segment]
+    decoded_segments = [segment for segment in unquoted_path.split("/") if segment]
+    if (
+        "\\" in path
+        or "\\" in unquoted_path
+        or any(segment in {".", ".."} for segment in (*raw_segments, *decoded_segments))
+    ):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid request path")
+
+    if decoded_segments and decoded_segments[0] == "v1":
         _raise_for_unmatched_api_v1_request(request=request)
 
     client: httpx.AsyncClient | None = request.app.state.bff_client
