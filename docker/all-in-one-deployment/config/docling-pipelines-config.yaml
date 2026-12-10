@@ -9,7 +9,7 @@ job_management:
       port: 5432
       database: docpipe
       user: docpipe
-      password: MyStrongPass123 # pragma: allowlist secret
+      password: ${POSTGRES_PASSWORD}
       run_migrations: true
 
 incremental_metadata:

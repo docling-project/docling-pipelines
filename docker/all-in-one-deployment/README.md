@@ -40,6 +40,14 @@ Prompts for the password. Paste the printed line into `docker/all-in-one-deploym
 .venv/bin/python -c 'import bcrypt, getpass; h = bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode(); print("DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=" + h.replace("$", "$$"))'
 ```
 
+### PostgreSQL Password (WorkAround)
+
+Environment substitution in `docling-pipelines-config.yaml` is not supported currently, so
+`password: ${POSTGRES_PASSWORD}` is used as literal text.
+
+For now, set `job_management.storage.config.password` to the value of `POSTGRES_PASSWORD` from
+`docker/all-in-one-deployment/.env`.
+
 ---
 
 ## 3. Start Stack
