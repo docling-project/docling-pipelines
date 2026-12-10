@@ -6,7 +6,7 @@
   <meta name="generator" content="Antora {{antoraVersion}}">
   <title>{{#if page.title}}{{page.title}} :: {{/if}}{{site.title}}</title>
   <meta name="description" content="{{#if page.description}}{{page.description}}{{else}}Docling-pipelines documentation{{/if}}">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2333b1ff'/><text x='16' y='22' font-family='IBM Plex Sans,system-ui,sans-serif' font-size='14' font-weight='700' fill='%230f1117' text-anchor='middle'>DP</text></svg>">
+  <link rel="icon" type="image/png" href="{{uiRootPath}}/img/favicon.png">
   <style>
 /* ============================================================
    Docling-pipelines Documentation — Custom Antora UI Theme
@@ -112,6 +112,8 @@ body {
   gap: 10px;
   text-decoration: none;
 }
+
+.site-header .logo-img { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; }
 
 .site-header .logo-mark {
   width: 32px; height: 32px;

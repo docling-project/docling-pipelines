@@ -2,6 +2,7 @@
 <html lang="en" id="html-root">
 <head>
   <meta charset="UTF-8">
+  <link rel="icon" type="image/png" href="../assets/favicon.png">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>The Architecture of Visual Document AI: Building Multi-Source RAG with Open-Source Docling Pipelines</title>
   <meta name="description" content="Learn how to visually build, configure, and monitor an open-source multi-source RAG ingestion pipeline using the Docling Pipelines Web UI, powered by IBM's Docling deep layout analysis engine.">
@@ -125,17 +126,11 @@
       letter-spacing: -0.02em;
     }
 
-    .brand-badge {
-      width: 32px;
-      height: 32px;
-      border-radius: var(--radius-sm);
-      background: var(--accent);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--bg);
-      font-weight: 800;
-      font-size: 0.95rem;
+    .brand-logo {
+      width: 40px;
+      height: 40px;
+      object-fit: contain;
+      flex-shrink: 0;
     }
 
     .brand-sub {
@@ -707,7 +702,7 @@
   <!-- Navbar -->
   <header class="navbar" role="banner">
     <a href="#" class="nav-brand" aria-label="Docling Pipelines">
-      <div class="brand-badge">DP</div>
+      <img class="brand-logo" src="../assets/docling-pipeline.png" alt="Docling Pipelines logo">
       <span>Docling Pipelines</span>
       <span class="brand-sub">UI Guide</span>
     </a>

@@ -115,6 +115,8 @@ body {
   text-decoration: none;
 }
 
+.site-header .logo-img { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; }
+
 .site-header .logo-mark {
   width: 32px; height: 32px;
   background: var(--color-accent);
@@ -769,7 +771,7 @@ cat > "$SRC/layouts/default.hbs" << 'ENDHBS'
   <meta name="generator" content="Antora {{antoraVersion}}">
   <title>{{#if page.title}}{{page.title}} :: {{/if}}{{site.title}}</title>
   <meta name="description" content="{{#if page.description}}{{page.description}}{{else}}Docling-pipelines documentation{{/if}}">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2333b1ff'/><text x='16' y='22' font-family='IBM Plex Sans,system-ui,sans-serif' font-size='14' font-weight='700' fill='%230f1117' text-anchor='middle'>DP</text></svg>">
+  <link rel="icon" type="image/png" href="{{uiRootPath}}/img/favicon.png">
   <style>
 /* ============================================================
    Docling-pipelines Documentation — Custom Antora UI Theme
@@ -875,6 +877,8 @@ body {
   gap: 10px;
   text-decoration: none;
 }
+
+.site-header .logo-img { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; }
 
 .site-header .logo-mark {
   width: 32px; height: 32px;
@@ -1579,7 +1583,7 @@ _ANTORA_VER=$(grep '^version:' "$SCRIPT_DIR/antora.yml" | sed "s/version://;s/['
 cat > "$SRC/partials/header.hbs" << ENDHBS
 <header class="site-header">
   <a href="{{siteRootPath}}/index.html" class="logo">
-    <div class="logo-mark">DP</div>
+    <img class="logo-img" src="{{uiRootPath}}/img/docling-pipeline.png" alt="Docling Pipelines logo">
     <div>
       <div class="logo-text">Docling-pipelines </div>
       <div class="logo-subtitle">The Definitive Guide</div>
@@ -1679,6 +1683,10 @@ ENDHBS
 mkdir -p "$SRC/img"
 # Antora needs at least one file in img/
 touch "$SRC/img/.keep"
+
+# ─── logo + favicon (referenced by header.hbs and the layouts) ───────────────
+cp "$SCRIPT_DIR/../assets/docling-pipeline.png" "$SRC/img/docling-pipeline.png"
+cp "$SCRIPT_DIR/../assets/favicon.png" "$SRC/img/favicon.png"
 
 # ─── ZIP it up ───────────────────────────────────────────────────────────────
 echo "Creating $BUNDLE"

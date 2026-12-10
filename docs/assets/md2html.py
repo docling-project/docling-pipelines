@@ -155,6 +155,18 @@ def css_path(html_file: Path) -> str:
     return os.path.relpath(css, html_file.parent)
 
 
+def logo_path(html_file: Path) -> str:
+    """Return relative path from html_file's directory to docs/assets/docling-pipeline.png."""
+    logo = ROOT / "docs" / "assets" / "docling-pipeline.png"
+    return os.path.relpath(logo, html_file.parent)
+
+
+def favicon_path(html_file: Path) -> str:
+    """Return relative path from html_file's directory to docs/assets/favicon.png."""
+    favicon = ROOT / "docs" / "assets" / "favicon.png"
+    return os.path.relpath(favicon, html_file.parent)
+
+
 def docs_index_path(html_file: Path) -> str:
     docs_index = ROOT / "docs" / "index.html"
     return os.path.relpath(docs_index, html_file.parent)
@@ -413,7 +425,7 @@ TEMPLATE = """\
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{title} — Docling Pipelines</title>
   <meta name="description" content="{title} — Docling Pipelines documentation.">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2333b1ff'/><text x='16' y='22' font-family='IBM Plex Sans,system-ui,sans-serif' font-size='14' font-weight='700' fill='%230f1117' text-anchor='middle'>DP</text></svg>">
+  <link rel="icon" type="image/png" href="{favicon_path}">
   <link rel="stylesheet" href="{css_path}">
   <style>
     /* ── Markdown content overrides ── */
@@ -492,7 +504,7 @@ TEMPLATE = """\
 
   <header class="hdr">
     <a href="{docs_index}" class="logo">
-      <div class="logo-mark">DP</div>
+      <img class="logo-img" src="{logo_path}" alt="Docling Pipelines logo">
       <div>
         <div class="logo-text">Docling Pipelines</div>
         <div class="logo-sub">Documentation</div>
@@ -645,6 +657,8 @@ def convert(md_path: Path, html_path: Path) -> None:
     html_out = TEMPLATE.format(
         title=title,
         css_path=css,
+        logo_path=logo_path(html_path),
+        favicon_path=favicon_path(html_path),
         docs_index=docs,
         body=body,
         site_nav=build_site_nav(html_path, current_rel),
