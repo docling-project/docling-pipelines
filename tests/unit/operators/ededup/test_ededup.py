@@ -5,6 +5,7 @@
 
 import ast
 import inspect
+import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -908,3 +909,19 @@ def test_postgres_ededup_store_flat_config(monkeypatch):
     assert len(captured_url) == 1
     assert "company-db" in captured_url[0]
     assert "example-password" in captured_url[0]
+
+
+def test_filter_config_is_rejected():
+    """A legacy DPK ``filter`` key in the config is rejected at construction."""
+    with pytest.raises(ValueError, match=re.escape("ededup no longer accepts a DPK filter")):
+        EdedupOperator({"filter": {"type": "bloom"}})
+
+
+def test_doc_id_hash_identifies_documents_without_id_column(shared_store):
+    """Without an ``id`` column the doc id hash column identifies kept and skipped documents."""
+    table = pa.table({"doc_id_hash": ["h1", "h2"], "content": ["same text", "Same text!"]})
+
+    result, metadata = _operator().transform(table)
+
+    assert result[0]["doc_id_hash"].to_pylist() == ["h1"]
+    assert [doc["id"] for doc in metadata[Metrics.External.SKIPPED_DOCS]] == ["h2"]
