@@ -1,8 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import {
-  selectOperatorsMetadata,
+  selectOperatorsState,
+  selectOperatorMetadata,
   selectOperatorsLoading,
   selectOperatorsError,
+  selectFeatureOptions,
+  selectNodeFeatures,
+  selectFeaturesLoading,
+  selectNodeFeaturesForNode,
   selectOperatorCount,
   selectOperatorsByCategory,
 } from '@/selectors/operatorsSelectors';
@@ -24,9 +29,14 @@ function makeState(overrides: Partial<RootState['operators']> = {}): RootState {
 }
 
 describe('operatorsSelectors', () => {
-  it('selectOperatorsMetadata returns metadata dict', () => {
+  it('selectOperatorsState returns full slice state', () => {
+    const state = makeState();
+    expect(selectOperatorsState(state)).toEqual(state.operators);
+  });
+
+  it('selectOperatorMetadata returns metadata dict', () => {
     const meta = { chunker: { short_name: 'chunker' } as never };
-    expect(selectOperatorsMetadata(makeState({ metadata: meta }))).toEqual(meta);
+    expect(selectOperatorMetadata(makeState({ metadata: meta }))).toEqual(meta);
   });
 
   it('selectOperatorsLoading returns loading flag', () => {
@@ -35,6 +45,44 @@ describe('operatorsSelectors', () => {
 
   it('selectOperatorsError returns error string', () => {
     expect(selectOperatorsError(makeState({ error: 'oops' }))).toBe('oops');
+  });
+
+  it('selectFeatureOptions returns featureOptions', () => {
+    const opts = { optA: ['1', '2'] };
+    expect(selectFeatureOptions(makeState({ featureOptions: opts }))).toEqual(opts);
+  });
+
+  it('selectNodeFeatures returns nodeFeatures map', () => {
+    const nodeFeatures = {
+      'node-1': {
+        input_features: {},
+        output_features: {},
+      },
+    };
+    expect(selectNodeFeatures(makeState({ nodeFeatures }))).toEqual(nodeFeatures);
+  });
+
+  it('selectFeaturesLoading returns featuresLoading flag', () => {
+    expect(selectFeaturesLoading(makeState({ featuresLoading: true }))).toBe(true);
+  });
+
+  it('selectNodeFeaturesForNode returns features for existing node', () => {
+    const nodeFeatures = {
+      'node-1': {
+        input_features: {},
+        output_features: {},
+      },
+    };
+    expect(selectNodeFeaturesForNode(makeState({ nodeFeatures }), 'node-1')).toEqual(
+      nodeFeatures['node-1']
+    );
+  });
+
+  it('selectNodeFeaturesForNode returns empty input/output features for unknown node', () => {
+    expect(selectNodeFeaturesForNode(makeState(), 'unknown-node')).toEqual({
+      input_features: {},
+      output_features: {},
+    });
   });
 
   it('selectOperatorCount counts metadata keys', () => {

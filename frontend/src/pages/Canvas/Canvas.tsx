@@ -56,7 +56,6 @@ import { enhancePalette } from '@/utils/paletteEnhancer';
 import { getOperatorMetadata as fetchOperatorMetadata, validateFlow } from '@/services/api';
 import { fetchNodeFeatures } from '@/utils/fetchNodeFeatures';
 import type { FlowValidationResponse } from '@/services/api';
-import { getOperatorMetadata as selectOperatorMetadata } from '@/slices/operatorsSlice';
 import { useBreadcrumbActions } from '@/contexts';
 import { fetchFlow, saveFlow, clearFlow, setFlowRunProperties, setCurrentFlow, updateFlow } from '@/slices/flowSlice';
 import { patchFlow } from '@/services/api';
@@ -69,7 +68,7 @@ import {
   useTheme,
   useAuth,
 } from '@/hooks';
-import { selectCurrentFlow, selectFlowError, selectFlowRunProperties } from '@/selectors';
+import { selectCurrentFlow, selectFlowError, selectFlowRunProperties, selectOperatorMetadata } from '@/selectors';
 import { selectCurrentJobRunId, selectCurrentJobId, selectIsRunning } from '@/selectors/jobRunSelectors';
 import { createJobRun, cancelJobRun } from '@/services/api/actions/job-run-actions';
 import { setCurrentRun, setRunning, setExecutionLogs } from '@/slices/jobRunSlice';
