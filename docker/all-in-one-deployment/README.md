@@ -129,9 +129,8 @@ Set `POSTGRES_PASSWORD` in `docker/all-in-one-deployment/.env`.
 - Must not contain `@`. It splits the connection URL at the wrong place, so the host is misread.
 - Must not contain `%`. It breaks the migration configuration, which runs at startup.
 
-> **Note:** `docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.
->
-> **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
+> **Note:** </br>`docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
+>> **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
 ## 5. Set the OpenSearch Password
 
@@ -154,9 +153,8 @@ Set `SEAWEEDFS_SECRET_KEY` in `docker/all-in-one-deployment/.env`.
 - Must be non-empty.
 - Must not contain `"` or `\`. The value is written into a flow JSON file, where both need escaping.
 
-> **Note:** `sample_flows/quickstart/docker_distributed_full_flow.json` does not expand `${SEAWEEDFS_SECRET_KEY}`, because environment resolution is temporarily unavailable for the flow definition.
->
-> **Workaround:** set `global_config.prefect.batch_execution.batch_storage.secret_access_key` in the flow definition to the `SEAWEEDFS_SECRET_KEY` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
+> **Note:** </br>`sample_flows/quickstart/docker_distributed_full_flow.json` does not expand `${SEAWEEDFS_SECRET_KEY}`, because environment resolution is temporarily unavailable for the flow definition.
+>> **Workaround:** set `global_config.prefect.batch_execution.batch_storage.secret_access_key` in the flow definition to the `SEAWEEDFS_SECRET_KEY` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
 ---
 
@@ -273,7 +271,7 @@ Adds a Prefect server, two Prefect workers, and SeaweedFS to the stack, so flow 
 
 ## 1. Setup Environment
 
-Create and fill `docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup), including `SEAWEEDFS_SECRET_KEY`. Replace the `secret_access_key` placeholder in `sample_flows/quickstart/docker_distributed_full_flow.json` with that value before uploading the flow.
+Create and fill `docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup).
 
 ---
 
@@ -313,7 +311,7 @@ echo "TOKEN=${TOKEN:0:24}..."
 
 ### Upload Flow Definition
 
-Uses the distributed Docker flow (`sample_flows/quickstart/docker_distributed_full_flow.json`):
+Uses the distributed full Docker flow (`sample_flows/quickstart/docker_distributed_full_flow.json`):
 `ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`, with batches run on the workers.
 
 ```bash
