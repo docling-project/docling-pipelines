@@ -1,3 +1,9 @@
+<p align="center">
+  <a href="https://github.com/docling-project/docling-pipelines">
+    <img loading="lazy" alt="Docling Pipelines" src="https://github.com/docling-project/docling-pipelines/raw/main/docs/assets/docling-pipeline.png" width="30%"/>
+  </a>
+</p>
+
 # Docling pipelines
 
 [![PyPI version](https://img.shields.io/pypi/v/docling-pipelines)](https://pypi.org/project/docling-pipelines/)

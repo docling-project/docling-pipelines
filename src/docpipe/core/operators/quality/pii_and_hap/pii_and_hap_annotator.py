@@ -389,10 +389,7 @@ class PIIAndHAPAnnotator(AbstractOperator):  # type: ignore[misc]
         from docpipe.core.operators.operator_utils import OperatorUtils
 
         schemas: dict[str, Any] = {}
-        for name in PIIAndHAPDetectionFactory.list_adapters(capability=capability):
-            adapter_class = PIIAndHAPDetectionFactory.get_adapter_class(name)
-            if adapter_class is None:
-                continue
+        for name, adapter_class in PIIAndHAPDetectionFactory.get_adapter_classes(capability=capability).items():
             schemas[name] = OperatorUtils.model_schema_to_docpipe(
                 schema=adapter_class.get_config_schema().model_json_schema(),
                 overrides={PROVIDER_CAPABILITIES_KEY: adapter_class.get_capabilities()},
@@ -442,11 +439,10 @@ class PIIAndHAPAnnotator(AbstractOperator):  # type: ignore[misc]
         """
         from docpipe.core.operators.secret_fields import build_provider_secret_fields
 
-        classes: dict[str, type] = {}
-        for name in PIIAndHAPDetectionFactory.list_adapters():
-            adapter_class = PIIAndHAPDetectionFactory.get_adapter_class(name)
-            if adapter_class is not None:
-                classes[name] = adapter_class.get_config_schema()
+        classes: dict[str, type] = {
+            name: adapter_class.get_config_schema()
+            for name, adapter_class in PIIAndHAPDetectionFactory.get_adapter_classes().items()
+        }
 
         result: dict[str, dict[str, list[str]]] = {}
         pairs = [(PROVIDER, OperatorConstants.Config.PROVIDER_CONFIG)]
@@ -1013,7 +1009,9 @@ class PIIAndHAPAnnotator(AbstractOperator):  # type: ignore[misc]
             if value is not None and not isinstance(value, dict):
                 errors.append(f"{key} must be a dictionary, got {type(value).__name__}")
 
-        if self.provider_selection_errors:
+        # Fail-safe: validate() only calls this outside flow validation, where __init__ has
+        # already raised on any provider selection error, so this return is not reached today.
+        if self.provider_selection_errors:  # pragma: no cover
             return
         checked: set[tuple[str, str]] = set()
         legacy_provider = self.config.get(PROVIDER)
@@ -1028,7 +1026,8 @@ class PIIAndHAPAnnotator(AbstractOperator):  # type: ignore[misc]
                 continue
             checked.add(signature)
             adapter_class = PIIAndHAPDetectionFactory.get_adapter_class(selection.provider)
-            if adapter_class is not None:
+            # Fail-safe: every selected provider is registered once the selection passed __init__.
+            if adapter_class is not None:  # pragma: no branch
                 errors.extend(
                     adapter_class.validate_provider_config(
                         provider_config=selection.provider_config,
