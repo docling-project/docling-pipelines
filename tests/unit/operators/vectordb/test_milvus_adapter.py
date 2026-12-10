@@ -1,10 +1,16 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for MilvusAdapter."""
 
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pyarrow as pa
 import pytest
+
+from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
 
 def _make_adapter(extra_config=None):
@@ -106,13 +112,26 @@ class TestMilvusAdapterGetConfigSchema:
             "HNSW",
             "DISKANN",
             "AUTOINDEX",
-            "SPARSE_INVERTED_INDEX",
-            "SPARSE_WAND",
+            "GPU_CAGRA",
+            "GPU_IVF_FLAT",
+            "GPU_IVF_PQ",
+            "GPU_BRUTE_FORCE",
+            "BIN_FLAT",
+            "BIN_IVF_FLAT",
         ],
     )
     def test_index_type_valid(self, value):
         cfg = self.Config(collection_name="col", index_type=value)
         assert cfg.index_type == value
+
+    @pytest.mark.parametrize("value", ["SPARSE_INVERTED_INDEX", "SPARSE_WAND"])
+    def test_sparse_index_type_rejected(self, value):
+        """The sparse field uses a fixed index, so sparse types are not user-selectable."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError) as exc_info:
+            self.Config(collection_name="col", index_type=value)
+        assert "index_type" in str(exc_info.value)
 
     def test_index_type_invalid_raises(self):
         from pydantic import ValidationError
@@ -122,10 +141,27 @@ class TestMilvusAdapterGetConfigSchema:
 
     # --- Literal: metric_type ---
 
-    @pytest.mark.parametrize("value", ["L2", "IP", "COSINE", "BM25"])
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "L2",
+            "IP",
+            "COSINE",
+            "BM25",
+            "HAMMING",
+            "JACCARD",
+        ],
+    )
     def test_metric_type_valid(self, value):
         cfg = self.Config(collection_name="col", metric_type=value)
         assert cfg.metric_type == value
+
+    @pytest.mark.parametrize("value", ["TANIMOTO", "SUBSTRUCTURE", "SUPERSTRUCTURE"])
+    def test_metric_type_removed_in_milvus_2_6_raises(self, value):
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self.Config(collection_name="col", metric_type=value)
 
     def test_metric_type_invalid_raises(self):
         from pydantic import ValidationError
@@ -157,8 +193,21 @@ class TestMilvusAdapterGetConfigSchema:
         )
 
         schema = self.Config.model_json_schema()
-        assert set(schema["properties"]["index_type"]["enum"]) == set(MilvusIndexTypes.ALL_TYPES)
+        selectable_index_types = (
+            MilvusIndexTypes.ALL_DENSE_TYPES + MilvusIndexTypes.ALL_GPU_TYPES + MilvusIndexTypes.ALL_BINARY_TYPES
+        )
+        assert set(schema["properties"]["index_type"]["enum"]) == set(selectable_index_types)
+        assert set(schema["properties"]["index_type"]["enum"]).isdisjoint(MilvusIndexTypes.ALL_SPARSE_TYPES)
         assert set(schema["properties"]["metric_type"]["enum"]) == set(MilvusMetricTypes.ALL_TYPES)
+
+    def test_index_type_valid_values_in_operator_metadata(self):
+        """Operator metadata lists the 13 selectable Milvus index types and no sparse type."""
+        from docpipe.core.operators.vectordb.vectordb_operator import VectorDBOperator
+
+        providers = VectorDBOperator.get_metadata()["attributes"]["provider_config"]["providers"]
+        valid_values = providers["milvus"]["properties"]["index_type"]["valid_values"]
+        assert len(valid_values) == 13
+        assert set(valid_values).isdisjoint({"SPARSE_INVERTED_INDEX", "SPARSE_WAND"})
 
 
 class TestMilvusAdapterRefreshIndex:
@@ -228,3 +277,158 @@ class TestMilvusAdapterMissingCollectionName:
 
         with pytest.raises(ValueError, match="collection_name is required for the Milvus adapter"):
             MilvusAdapter(host="localhost", port=19530)
+
+
+class TestMilvusAdapterVectorMode:
+    """The adapter must resolve vector_mode and forward it to MilvusIndexManager and MilvusBatchProcessor."""
+
+    @staticmethod
+    def _build(extra_config):
+        from docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter import MilvusAdapter
+
+        base = "docpipe.core.operators.vectordb.adapters.outbound.milvus"
+        with (
+            patch(f"{base}.client.MilvusClient.__init__", return_value=None),
+            patch(f"{base}.client.MilvusClient.get_client", return_value=MagicMock()),
+            patch(f"{base}.adapter.MilvusIndexManager") as mock_manager,
+            patch(f"{base}.batch_processor.MilvusBatchProcessor.__init__", return_value=None) as mock_batch,
+        ):
+            adapter = MilvusAdapter(collection_name="c", **extra_config)
+        return adapter, mock_manager, mock_batch
+
+    def test_vector_mode_forwarded_to_index_manager(self):
+        _, mock_manager, _ = self._build({"vector_mode": "gpu", "index_type": "GPU_CAGRA"})
+        kwargs = mock_manager.call_args.kwargs
+        assert kwargs["vector_mode"] == "gpu"
+        assert kwargs["index_type"] == "GPU_CAGRA"
+
+    def test_vector_mode_defaults_to_dense(self):
+        adapter, mock_manager, _ = self._build({})
+        assert adapter.vector_mode == "dense"
+        assert adapter.add_sparse_vector is False
+        assert mock_manager.call_args.kwargs["vector_mode"] == "dense"
+
+    def test_add_sparse_vector_maps_to_sparse_mode(self):
+        adapter, mock_manager, _ = self._build({"add_sparse_vector": True})
+        assert adapter.vector_mode == "sparse"
+        assert adapter.add_sparse_vector is True
+        assert mock_manager.call_args.kwargs["vector_mode"] == "sparse"
+
+    def test_add_sparse_vector_conflicting_with_vector_mode_is_rejected(self):
+        with pytest.raises(DocpipeException, match="conflicts with vector_mode='gpu'"):
+            self._build({"vector_mode": "gpu", "index_type": "GPU_CAGRA", "add_sparse_vector": True})
+
+    def test_add_sparse_vector_with_sparse_vector_mode_is_accepted(self):
+        adapter, _, _ = self._build({"vector_mode": "sparse", "add_sparse_vector": True})
+        assert adapter.vector_mode == "sparse"
+        assert adapter.add_sparse_vector is True
+
+
+class TestMilvusAdapterValidatesBeforeConnecting:
+    """Invalid index configuration must fail before any Milvus client is created."""
+
+    @staticmethod
+    def _build_expecting_error(extra_config):
+        from docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter import MilvusAdapter
+
+        base = "docpipe.core.operators.vectordb.adapters.outbound.milvus"
+        with (
+            patch(f"{base}.adapter.MilvusClient") as mock_client_cls,
+            pytest.raises(DocpipeException) as exc_info,
+        ):
+            MilvusAdapter(collection_name="c", **extra_config)
+        return exc_info.value, mock_client_cls
+
+    @pytest.mark.parametrize(
+        ("config", "message"),
+        [
+            ({"vector_mode": "gpu", "index_type": "GPU_CAGRA", "metric_type": "COSINE"}, "COSINE"),
+            ({"vector_mode": "gpu", "index_type": "HNSW"}, "not supported in vector_mode='gpu'"),
+            ({"vector_mode": "quantum"}, "Invalid vector_mode"),
+            (
+                {
+                    "vector_mode": "gpu",
+                    "index_type": "GPU_CAGRA",
+                    "index_parameters": {"graph_degree": 64, "intermediate_graph_degree": 32},
+                },
+                "graph_degree",
+            ),
+            ({"vector_mode": "gpu", "index_type": "GPU_CAGRA", "auth_type": "lite"}, "Milvus Lite"),
+        ],
+    )
+    def test_invalid_config_never_creates_client(self, config, message):
+        error, mock_client_cls = self._build_expecting_error(config)
+        assert message in str(error)
+        mock_client_cls.assert_not_called()
+
+
+class TestMilvusAdapterLiteDefaultIndexType:
+    """An unset index_type resolves to FLAT on Milvus Lite and stays HNSW elsewhere."""
+
+    @staticmethod
+    def _build(extra_config: dict[str, Any]) -> tuple[str, str]:
+        """Build the adapter with a real index manager constructor over a mocked client; return its index type."""
+        from docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter import MilvusAdapter
+
+        base = "docpipe.core.operators.vectordb.adapters.outbound.milvus"
+        with (
+            patch(f"{base}.adapter.MilvusClient") as mock_client_cls,
+            patch(f"{base}.batch_processor.MilvusBatchProcessor.__init__", return_value=None),
+        ):
+            mock_client_cls.return_value.get_client.return_value = MagicMock()
+            adapter = MilvusAdapter(collection_name="c", **extra_config)
+        return adapter.index_manager.index_type, adapter.vector_mode
+
+    def test_lite_without_index_type_uses_flat(self):
+        index_type, vector_mode = self._build({"auth_type": "lite", "uri": "./demo.db"})
+        assert index_type == "FLAT"
+        assert vector_mode == "dense"
+
+    def test_lite_with_explicit_flat_is_unchanged(self):
+        index_type, _ = self._build({"auth_type": "lite", "uri": "./demo.db", "index_type": "FLAT"})
+        assert index_type == "FLAT"
+
+    def test_lite_with_explicit_hnsw_is_rejected_naming_flat(self):
+        from docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter import MilvusAdapter
+
+        base = "docpipe.core.operators.vectordb.adapters.outbound.milvus"
+        with (
+            patch(f"{base}.adapter.MilvusClient") as mock_client_cls,
+            pytest.raises(DocpipeException) as exc_info,
+        ):
+            MilvusAdapter(collection_name="c", auth_type="lite", uri="./demo.db", index_type="HNSW")
+        message = str(exc_info.value)
+        assert "HNSW" in message
+        assert "FLAT" in message
+        assert "Milvus Lite" in message
+        mock_client_cls.assert_not_called()
+
+    @pytest.mark.parametrize("auth_type", [None, "standalone", "grpc", "uri", "token"])
+    def test_non_lite_without_index_type_uses_hnsw(self, auth_type):
+        extra_config = {} if auth_type is None else {"auth_type": auth_type}
+        index_type, _ = self._build(extra_config)
+        assert index_type == "HNSW"
+
+    def test_lite_with_sparse_mode_resolves_dense_field_to_flat(self):
+        """In sparse mode the dense field of a hybrid collection also defaults to FLAT on Lite."""
+        index_type, vector_mode = self._build({"auth_type": "lite", "uri": "./demo.db", "add_sparse_vector": True})
+        assert index_type == "FLAT"
+        assert vector_mode == "sparse"
+
+
+class TestMilvusAdapterIndexDocuments:
+    """index_documents reports rows rejected before insert together with insert failures."""
+
+    def test_merges_rejected_rows_with_insert_failures(self):
+        adapter = _make_adapter()
+        rejected = [{"index": {"_id": "too_long", "error": {"reason": "over VARCHAR limit"}}}]
+        insert_failed = [{"index": {"_id": "insert_err", "error": {"reason": "connection lost"}}}]
+        batches = [[{"pk": "ok"}]]
+        adapter.batch_processor.create_batches.return_value = (batches, rejected)
+        adapter.batch_processor.process_batches.return_value = (1, insert_failed)
+
+        success_count, failed_items = adapter.index_documents([("ok", {}), ("too_long", {}), ("insert_err", {})])
+
+        adapter.batch_processor.process_batches.assert_called_once_with(batches=batches)
+        assert success_count == 1
+        assert failed_items == rejected + insert_failed

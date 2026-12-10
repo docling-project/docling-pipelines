@@ -1,5 +1,5 @@
-# Copyright IBM Corp. 2026
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
 
 """Unit tests for capability-aware registration, validation and creation in PIIAndHAPDetectionFactory."""
 
@@ -18,6 +18,7 @@ from docpipe.core.operators.quality.pii_and_hap.domain.models import (
     PIIHAPDetectionResponse,
     ProviderSelection,
 )
+from docpipe.core.operators.quality.pii_and_hap.ports.outbound.detection_adapter_port import DetectionAdapterPort
 from docpipe.core.operators.quality.pii_and_hap.ports.outbound.hap_detection_port import HAPDetectionPort
 from docpipe.core.operators.quality.pii_and_hap.ports.outbound.pii_and_hap_detection_port import (
     PIIAndHAPDetectionPort,
@@ -91,9 +92,9 @@ def _isolate_registry():
 
 
 def test_single_capability_adapters_register_with_their_capability():
-    assert PIIAndHAPDetectionFactory.get_adapter_class("piionly").get_capabilities() == ["pii"]
-    assert PIIAndHAPDetectionFactory.get_adapter_class("haponly").get_capabilities() == ["hap"]
-    assert PIIAndHAPDetectionFactory.get_adapter_class("dual").get_capabilities() == ["pii", "hap"]
+    assert PIIAndHAPDetectionFactory.get_adapter_classes()["piionly"].get_capabilities() == ["pii"]
+    assert PIIAndHAPDetectionFactory.get_adapter_classes()["haponly"].get_capabilities() == ["hap"]
+    assert PIIAndHAPDetectionFactory.get_adapter_classes()["dual"].get_capabilities() == ["pii", "hap"]
 
 
 def test_register_rejects_flag_without_port():
@@ -114,6 +115,18 @@ def test_register_rejects_port_without_flag():
         PIIAndHAPDetectionFactory.register(_Undeclared)
 
 
+def test_register_rejects_adapter_without_any_capability():
+    """An adapter that neither declares nor implements a capability port is rejected and not registered."""
+
+    class _NoCapability(_BaseTestAdapter, DetectionAdapterPort):
+        ADAPTER_NAME = "nocapability"
+        ADAPTER_DISPLAY_NAME = "No capability"
+
+    with pytest.raises(ValueError, match="must implement PIIDetectionPort and/or HAPDetectionPort"):
+        PIIAndHAPDetectionFactory.register(_NoCapability)
+    assert PIIAndHAPDetectionFactory.get_adapter_class("nocapability") is None
+
+
 # ---------------------------------------------------------------------------
 # Capability lookups
 # ---------------------------------------------------------------------------
@@ -128,6 +141,24 @@ def test_list_adapters_filters_by_capability():
     assert "piionly" not in hap_providers
 
 
+def test_get_adapter_classes_maps_every_registered_name_to_its_class():
+    """Without a capability, every registered provider name maps to its adapter class, in sorted order."""
+    adapter_classes = PIIAndHAPDetectionFactory.get_adapter_classes()
+    assert list(adapter_classes) == PIIAndHAPDetectionFactory.list_adapters()
+    assert adapter_classes["piionly"] is _PIIOnlyAdapter
+    assert adapter_classes["haponly"] is _HAPOnlyAdapter
+    assert adapter_classes["dual"] is _DualAdapter
+
+
+def test_get_adapter_classes_filters_by_capability():
+    """With a capability, only the adapter classes supporting it are returned."""
+    hap_classes = PIIAndHAPDetectionFactory.get_adapter_classes(capability=DetectionCapability.HAP)
+    assert list(hap_classes) == PIIAndHAPDetectionFactory.list_adapters(capability=DetectionCapability.HAP)
+    assert hap_classes["haponly"] is _HAPOnlyAdapter
+    assert hap_classes["dual"] is _DualAdapter
+    assert "piionly" not in hap_classes
+
+
 def test_builtin_adapter_capabilities():
     assert PIIAndHAPDetectionFactory.supports("watsonx", capability=DetectionCapability.PII)
     assert PIIAndHAPDetectionFactory.supports("watsonx", capability=DetectionCapability.HAP)
@@ -135,6 +166,8 @@ def test_builtin_adapter_capabilities():
     assert PIIAndHAPDetectionFactory.supports("litellm", capability=DetectionCapability.HAP)
     assert PIIAndHAPDetectionFactory.supports("presidio", capability=DetectionCapability.PII)
     assert not PIIAndHAPDetectionFactory.supports("presidio", capability=DetectionCapability.HAP)
+    assert PIIAndHAPDetectionFactory.supports("huggingface", capability=DetectionCapability.HAP)
+    assert not PIIAndHAPDetectionFactory.supports("huggingface", capability=DetectionCapability.PII)
     assert not PIIAndHAPDetectionFactory.supports("unknown", capability=DetectionCapability.PII)
 
 
@@ -199,6 +232,27 @@ def test_create_adapters_mixes_single_capability_providers():
     )
     assert isinstance(pii_adapter, _PIIOnlyAdapter)
     assert isinstance(hap_adapter, _HAPOnlyAdapter)
+
+
+def test_create_adapters_builds_distinct_presidio_and_huggingface_adapters():
+    # Neither adapter loads anything on construction: Presidio builds its engine in
+    # validate(), and the Hugging Face classifier loads on validate() or first use.
+    pii_adapter, hap_adapter = PIIAndHAPDetectionFactory.create_adapters(
+        pii=ProviderSelection(provider="presidio"),
+        hap=ProviderSelection(provider="huggingface"),
+    )
+    assert type(pii_adapter).__name__ == "PresidioPIIAdapter"
+    assert type(hap_adapter).__name__ == "HuggingFaceHAPAdapter"
+    assert pii_adapter is not hap_adapter
+
+
+def test_validate_selection_rejects_huggingface_for_pii():
+    errors = PIIAndHAPDetectionFactory.validate_selection(
+        capability=DetectionCapability.PII,
+        selection=ProviderSelection(provider="huggingface", provider_key="pii_provider"),
+    )
+    assert len(errors) == 1
+    assert "Provider 'huggingface' (set via 'pii_provider') does not support PII detection" in errors[0]
 
 
 def test_create_adapters_skips_capability_not_needed():

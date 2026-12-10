@@ -126,29 +126,6 @@ The page SHALL save the current flow by reading the live canvas definition from 
 - **WHEN** `handleRun()` is invoked
 - **THEN** the pipeline flow snapshot is captured before any await, preserving the canvas state at click time
 
-### Requirement: Node properties panel
-The page SHALL open a right-flyout properties panel when an execution node is double-clicked or edited from the context menu. The panel SHALL load cached parameter definitions, display properties via `CommonProperties`, show async loading states, and commit form values to the canvas model on node switch.
-
-#### Scenario: Panel opens on double-click
-- **WHEN** the user double-clicks an execution node
-- **THEN** the right-flyout properties panel opens for that node
-
-#### Scenario: Non-execution nodes skip panel
-- **WHEN** a node with `type !== 'execution_node'` is double-clicked
-- **THEN** no properties panel opens
-
-#### Scenario: Parameter definitions are cached
-- **WHEN** the user opens a panel for an operator type already opened this session
-- **THEN** the cached param definition is used without a new network request
-
-#### Scenario: Auto-save on node switch
-- **WHEN** the panel is open for node A and the user opens node B
-- **THEN** `applyPropertiesEditing(false)` is called on the properties controller before opening B
-
-#### Scenario: Required-field guard disables Save button
-- **WHEN** any required parameter has an empty or missing value
-- **THEN** the properties panel Save button is disabled
-
 ### Requirement: Node defaults applied on creation
 When a node is created (via palette drag or auto-node), the page SHALL immediately apply default parameter values before the first save. Branching nodes SHALL receive `{ link_conditions: [] }`. Merging nodes SHALL receive `{ merge_type: 'rows', column_option: 'inner_join' }`. All other operators SHALL have defaults resolved from `operatorMetadata` using the following priority: (1) `attr.default`, (2) `attr.providers[activeProvider].properties[k].default`, (3) `attr.properties[k].default`.
 
@@ -293,3 +270,56 @@ The canvas page SHALL support standard keyboard shortcuts (Escape to close side 
 #### Scenario: Keyboard shortcut triggers flow save
 - **WHEN** the user presses Ctrl+S (or Cmd+S on macOS) with valid canvas state
 - **THEN** the canvas page initiates the flow save workflow
+
+### Requirement: Node properties panel lifecycle
+The page SHALL open a right-flyout properties panel when an execution node is double-clicked or edited from the context menu. The panel SHALL load cached parameter definitions, display properties via `CommonProperties`, show async loading states, and commit form values to the canvas model when the user saves the panel. Unsaved edits SHALL NOT be committed when the user opens a different node.
+
+#### Scenario: Panel opens on double-click
+- **WHEN** the user double-clicks an execution node
+- **THEN** the right-flyout properties panel opens for that node
+
+#### Scenario: Non-execution nodes skip panel
+- **WHEN** a node with `type !== 'execution_node'` is double-clicked
+- **THEN** no properties panel opens
+
+#### Scenario: Parameter definitions are cached
+- **WHEN** the user opens a panel for an operator type already opened this session
+- **THEN** the cached param definition is used without a new network request
+
+#### Scenario: Save commits form values to the canvas model
+- **WHEN** the user clicks Save in the properties panel for node A
+- **THEN** the form values are written to node A's parameters in the canvas model and the flow is marked dirty
+
+#### Scenario: Unsaved edits are discarded on node switch
+- **WHEN** the panel is open for node A with unsaved edits and the user opens node B
+- **THEN** the panel shows node B and node A's unsaved edits are not written to node A's parameters
+
+#### Scenario: Required-field guard disables Save button
+- **WHEN** any required parameter has an empty or missing value
+- **THEN** the properties panel Save button is disabled
+
+### Requirement: Permission-gated canvas editing actions
+When the user lacks permission to modify the flow (the user lacks `editor`, or `flow.created_by` belongs to another user and the user is not `admin`), the Save action and the canvas editing controls SHALL be disabled or hidden with an explanatory tooltip. The editing controls are the palette, undo/redo, cut/paste/delete, comment, node and link-condition saving, flow run properties save, and `FlowInfoPanel` edit details.
+
+#### Scenario: Viewer opens canvas
+- **WHEN** a viewer opens `/flows/:flow_id/canvas`
+- **THEN** Save, Run flow and canvas editing actions are disabled or hidden with a permission tooltip, while viewing the graph and run history remains available
+
+#### Scenario: Editor opens another user's flow on canvas
+- **WHEN** an editor opens a flow created by another user on `/flows/:flow_id/canvas`
+- **THEN** Save and flow editing controls are disabled or hidden with an ownership tooltip, while running the saved flow remains enabled
+
+#### Scenario: Owner or admin opens flow on canvas
+- **WHEN** the flow's creator or an `admin` opens `/flows/:flow_id/canvas`
+- **THEN** Save, Run flow and all editing actions are enabled
+
+### Requirement: Permission-gated flow run on the canvas
+When the user lacks `editor` (`viewer`), the Run flow action SHALL be disabled with an explanatory tooltip. Running a saved flow SHALL NOT depend on flow ownership.
+
+#### Scenario: Viewer cannot run
+- **WHEN** a viewer opens a flow on the canvas
+- **THEN** Run flow is disabled with a permission tooltip
+
+#### Scenario: Non-owner editor can run
+- **WHEN** an editor opens another user's flow on the canvas
+- **THEN** Run flow is enabled

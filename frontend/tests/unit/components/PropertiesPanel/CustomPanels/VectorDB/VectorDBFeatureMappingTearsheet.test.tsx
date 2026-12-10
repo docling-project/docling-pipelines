@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { VectorDBFeatureMappingTearsheet } from '@/components/PropertiesPanel/CustomPanels/VectorDB/VectorDBFeatureMappingTearsheet';
-import { getProviderConfig } from '@/components/PropertiesPanel/CustomPanels/VectorDB/constants';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { renderWithProviders } from '../../../../../utils/renderWithProviders';
+import {
+  VectorDBFeatureMappingTearsheet,
+  getProviderConfig,
+} from '@/components/PropertiesPanel/CustomPanels/VectorDB';
 import { enrichFlowFeaturesForNode } from '@/components/PropertiesPanel/CustomPanels/VectorDB/vectordb-enrichment';
 
 // Mock the enrichment API so tearsheet open does not fire a real HTTP call.
@@ -73,19 +76,19 @@ describe('VectorDBFeatureMappingTearsheet', () => {
   });
 
   it('renders without crashing when closed', () => {
-    const { container } = render(<VectorDBFeatureMappingTearsheet {...baseProps} />);
+    const { container } = renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} />);
     expect(container).toBeInTheDocument();
   });
 
   it('renders when open', () => {
-    const { container } = render(
+    const { container } = renderWithProviders(
       <VectorDBFeatureMappingTearsheet {...baseProps} open />
     );
     expect(container).toBeInTheDocument();
   });
 
   it('renders tearsheet title when open with no existing mappings', () => {
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     expect(screen.getByTestId('tearsheet-title')).toHaveTextContent(
       'Add feature mappings'
     );
@@ -95,7 +98,7 @@ describe('VectorDBFeatureMappingTearsheet', () => {
     const mappings = [
       { feature_name: 'content', mapped_column_name: 'text', is_mandatory: true },
     ];
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -108,12 +111,12 @@ describe('VectorDBFeatureMappingTearsheet', () => {
   });
 
   it('does not render tearsheet when closed', () => {
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open={false} />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open={false} />);
     expect(screen.queryByTestId('tearsheet')).toBeNull();
   });
 
   it('renders with milvus provider', () => {
-    const { container } = render(
+    const { container } = renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -129,7 +132,7 @@ describe('VectorDBFeatureMappingTearsheet', () => {
   });
 
   it('renders with a non-empty savedResourceName', () => {
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -144,7 +147,7 @@ describe('VectorDBFeatureMappingTearsheet', () => {
       { feature_name: 'content', mapped_column_name: 'text', is_mandatory: true },
       { feature_name: 'embedding', mapped_column_name: 'vector', is_mandatory: false },
     ];
-    const { container } = render(
+    const { container } = renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -157,7 +160,7 @@ describe('VectorDBFeatureMappingTearsheet', () => {
 
   it('onClose prop is a function and tearsheet renders a close button', () => {
     const onClose = vi.fn();
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet {...baseProps} open onClose={onClose} />
     );
     expect(screen.getByText('Close')).toBeInTheDocument();
@@ -165,21 +168,21 @@ describe('VectorDBFeatureMappingTearsheet', () => {
 
   it('onSave prop is a function (prop is accepted without error)', () => {
     const onSave = vi.fn();
-    const { container } = render(
+    const { container } = renderWithProviders(
       <VectorDBFeatureMappingTearsheet {...baseProps} open onSave={onSave} />
     );
     expect(container).toBeInTheDocument();
   });
 
   it('renders Save and Cancel action buttons', () => {
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     expect(screen.getByText('Save')).toBeInTheDocument();
     expect(screen.getByText('Cancel')).toBeInTheDocument();
   });
 
   it('clicking Close button calls onClose', () => {
     const onClose = vi.fn();
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet {...baseProps} open onClose={onClose} />
     );
     const closeBtn = screen.getByText('Close');
@@ -189,7 +192,7 @@ describe('VectorDBFeatureMappingTearsheet', () => {
 
   it('clicking Cancel action button calls onClose', () => {
     const onClose = vi.fn();
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet {...baseProps} open onClose={onClose} />
     );
     const cancelBtn = screen.getByText('Cancel');
@@ -198,13 +201,13 @@ describe('VectorDBFeatureMappingTearsheet', () => {
   });
 
   it('renders index/collection name field when open', () => {
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     // Resource name input should be present
     expect(document.body).toBeInTheDocument();
   });
 
   it('renders vector similarity options for opensearch', () => {
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -216,7 +219,7 @@ describe('VectorDBFeatureMappingTearsheet', () => {
   });
 
   it('renders engine options for opensearch', () => {
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -228,7 +231,7 @@ describe('VectorDBFeatureMappingTearsheet', () => {
   });
 
   it('renders with addSparseVector true', () => {
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -252,18 +255,19 @@ const mockEnrich = vi.mocked(enrichFlowFeaturesForNode);
 /** A full enrichment result with available_resources, feature_mappings, available_features. */
 const enrichmentResult = {
   available_resources: ['my-index', 'other-index'],
+  selected_resource_schema: {} as Record<string, unknown>,
   feature_mappings: [
     { feature_name: 'content', mapped_column_name: 'text' },
     { feature_name: 'embedding', mapped_column_name: 'vector' },
   ],
   available_features: {
-    content: { description: 'Text content', mandatory_for_vector_db: true },
-    embedding: { description: 'Vector embedding', mandatory_for_vector_db: true },
-    score: { description: 'Quality score', mandatory_for_vector_db: false },
+    content: { name: 'content', type: 'string', description: 'Text content', available_for_filter: false, available_for_vector_db: true, mandatory_for_vector_db: true, node_id: 'node-1', tags: [] as string[] },
+    embedding: { name: 'embedding', type: 'array', description: 'Vector embedding', available_for_filter: false, available_for_vector_db: true, mandatory_for_vector_db: true, node_id: 'node-1', tags: [] as string[] },
+    score: { name: 'score', type: 'float', description: 'Quality score', available_for_filter: true, available_for_vector_db: false, mandatory_for_vector_db: false, node_id: 'node-1', tags: [] as string[] },
   },
   stored_resource_metadata: null,
   is_docpipe_supported_resource: null,
-};
+} as unknown as import('@/types').VectorDBEnrichmentResult;
 
 /** Enrichment result that makes the selected resource read-only (has stored similarity). */
 const enrichmentResultReadOnly = {
@@ -274,7 +278,7 @@ const enrichmentResultReadOnly = {
     dimension_size: 768,
   },
   is_docpipe_supported_resource: { supported: true },
-};
+} as unknown as import('@/types').VectorDBEnrichmentResult;
 
 /** Enrichment result that marks the resource as unsupported. */
 const enrichmentResultUnsupported = {
@@ -282,18 +286,19 @@ const enrichmentResultUnsupported = {
   available_resources: ['bad-index'],
   stored_resource_metadata: null,
   is_docpipe_supported_resource: { supported: false },
-};
+} as unknown as import('@/types').VectorDBEnrichmentResult;
 
 /** Enrichment result with only available_features (no feature_mappings). */
 const enrichmentResultFeaturesOnly = {
   available_resources: [],
+  selected_resource_schema: {} as Record<string, unknown>,
   feature_mappings: [],
   available_features: {
-    title: { description: 'Doc title', mandatory_for_vector_db: false },
+    title: { name: 'title', type: 'string', description: 'Doc title', available_for_filter: false, available_for_vector_db: true, mandatory_for_vector_db: false, node_id: 'node-1', tags: [] as string[] },
   },
   stored_resource_metadata: null,
   is_docpipe_supported_resource: null,
-};
+} as unknown as import('@/types').VectorDBEnrichmentResult;
 
 describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   beforeEach(() => {
@@ -308,7 +313,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   it('shows loading spinner while enrichment is in flight', async () => {
     // Never resolve — keeps loading=true
     mockEnrich.mockReturnValue(new Promise(() => {}));
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     // The Loading component renders inside the tearsheet body
     expect(screen.getByTestId('tearsheet-body')).toBeInTheDocument();
   });
@@ -317,7 +322,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('renders mapping rows from API feature_mappings after enrichment resolves', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     // After enrichment resolves the loading spinner disappears and the ComboBox appears
     await waitFor(() =>
       expect(document.getElementById('resource-select')).toBeInTheDocument()
@@ -326,7 +331,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('renders new-resource name input when CREATE_NEW is selected (default)', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     // "Create new" is the default — the name TextInput should appear
     expect(screen.getByLabelText(/enter a new index name/i)).toBeInTheDocument();
@@ -336,7 +341,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('populates table from API feature_mappings when no currentFeatureMappings', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -352,7 +357,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('populates table from available_features when no feature_mappings returned', async () => {
     mockEnrich.mockResolvedValue(enrichmentResultFeaturesOnly);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     expect(screen.getByTestId('tearsheet-body')).toBeInTheDocument();
   });
@@ -364,7 +369,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     const saved = [
       { feature_name: 'content', mapped_column_name: 'my_text', is_mandatory: true },
     ];
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -379,7 +384,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('shows error notification when enrichment rejects', async () => {
     mockEnrich.mockRejectedValue(new Error('Network error'));
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() =>
       expect(screen.getByText(/failed to load available resources/i)).toBeInTheDocument()
     );
@@ -387,7 +392,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('shows error notification with savedResourceName in fallback state', async () => {
     mockEnrich.mockRejectedValue(new Error('Network error'));
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -403,7 +408,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('shows read-only similarity TextInput when existing resource has stored metadata', async () => {
     mockEnrich.mockResolvedValue(enrichmentResultReadOnly);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -422,7 +427,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('shows dimension size readonly input when storedMeta has dimension_size', async () => {
     mockEnrich.mockResolvedValue(enrichmentResultReadOnly);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -439,7 +444,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('renders ErrorEmptyState and disables Save when resource is unsupported', async () => {
     mockEnrich.mockResolvedValue(enrichmentResultUnsupported);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -457,7 +462,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('shows validation error when new name is empty', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(screen.getByLabelText(/enter a new index name/i)).toBeInTheDocument());
     const input = screen.getByLabelText(/enter a new index name/i);
     fireEvent.change(input, { target: { value: '' } });
@@ -468,7 +473,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('shows validation error when name starts with a digit', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(screen.getByLabelText(/enter a new index name/i)).toBeInTheDocument());
     const input = screen.getByLabelText(/enter a new index name/i);
     fireEvent.change(input, { target: { value: '1bad' } });
@@ -479,7 +484,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('shows validation error when name contains invalid characters', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(screen.getByLabelText(/enter a new index name/i)).toBeInTheDocument());
     const input = screen.getByLabelText(/enter a new index name/i);
     fireEvent.change(input, { target: { value: 'bad-name' } });
@@ -490,7 +495,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('shows duplicate name error when name already exists', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(screen.getByLabelText(/enter a new index name/i)).toBeInTheDocument());
     const input = screen.getByLabelText(/enter a new index name/i);
     // 'my-index' and 'other-index' are in available_resources
@@ -503,7 +508,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('clears name validation error when a valid name is entered', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(screen.getByLabelText(/enter a new index name/i)).toBeInTheDocument());
     const input = screen.getByLabelText(/enter a new index name/i);
     fireEvent.change(input, { target: { value: 'valid_name' } });
@@ -517,7 +522,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   it('calls onSave with correct payload when Save is clicked with valid name', async () => {
     const onSave = vi.fn();
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -541,7 +546,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   it('does not call onSave when Save is clicked with invalid name', async () => {
     const onSave = vi.fn();
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -558,7 +563,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('similarity dropdown is rendered for CREATE_NEW mode', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     // Similarity Dropdown should be present (not skeleton, not read-only)
     expect(screen.getByText(/cosine similarity|euclidean|inner product/i)).toBeInTheDocument();
@@ -566,7 +571,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('engine dropdown is rendered for opensearch CREATE_NEW mode', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -582,7 +587,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('selecting an existing resource triggers re-enrichment', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
 
     // Change mock before interaction
@@ -599,7 +604,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('renders sparse vector checkbox for milvus provider', async () => {
     mockEnrich.mockResolvedValue({ ...enrichmentResult, available_resources: [] });
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -618,7 +623,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('toggling sparse vector checkbox triggers re-enrichment', async () => {
     mockEnrich.mockResolvedValue({ ...enrichmentResult, available_resources: [] });
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -638,11 +643,27 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     await waitFor(() => expect(mockEnrich).toHaveBeenCalledTimes(2));
   });
 
+  it('preserves the Milvus reopen request and restores the saved sparse checkbox', async () => {
+    const response = { ...enrichmentResult, available_resources: [] };
+    mockEnrich.mockResolvedValueOnce(response).mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(response);
+    const props = { ...baseProps, provider: 'milvus', providerCfg: getProviderConfig('milvus'), addSparseVector: false };
+    const { rerender } = renderWithProviders(<VectorDBFeatureMappingTearsheet {...props} open />);
+    const checkbox = await screen.findByRole('checkbox', { name: /compute sparse vectors/i });
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+
+    rerender(<VectorDBFeatureMappingTearsheet {...props} open={false} />);
+    rerender(<VectorDBFeatureMappingTearsheet {...props} open />);
+
+    expect(mockEnrich.mock.calls.map((call) => call[6])).toEqual([false, true, true]);
+    expect(await screen.findByRole('checkbox', { name: /compute sparse vectors/i })).not.toBeChecked();
+  });
+
   it('sparse vector checkbox re-enrichment error sets loadError', async () => {
     mockEnrich
       .mockResolvedValueOnce({ ...enrichmentResult, available_resources: [] })
       .mockRejectedValueOnce(new Error('fail'));
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -671,7 +692,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     // prop on item selection (not raw input change), so we verify the mock call count
     // after the initial open, then confirm a second call occurs after selection.
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     // First call was on open
     expect(mockEnrich).toHaveBeenCalledTimes(1);
@@ -688,7 +709,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('does not render engine dropdown for milvus (hasEngine=false)', async () => {
     mockEnrich.mockResolvedValue({ ...enrichmentResult, available_resources: [] });
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -708,7 +729,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('validateNewName: shows already-exists error for a duplicate name', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(screen.getByLabelText(/enter a new index name/i)).toBeInTheDocument());
     // enrichmentResult.available_resources = ['my-index', 'other-index']
     // Type one of the existing resource names (hyphen is invalid so use underscore variant)
@@ -725,7 +746,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('does not show loading spinner after enrichment resolves', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     // Loading component should be gone
     expect(screen.queryByRole('progressbar')).toBeNull();
@@ -734,7 +755,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   // ── Tearsheet closed — no body rendered ──────────────────────────────────
 
   it('does not call enrichFlowFeaturesForNode when tearsheet is closed', () => {
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open={false} />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open={false} />);
     expect(mockEnrich).not.toHaveBeenCalled();
   });
 
@@ -742,7 +763,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('editing a column TextInput updates the table row value', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     // column TextInput id = col-input-<feature>
     const colInput = document.getElementById('col-input-content') as HTMLInputElement | null;
@@ -758,15 +779,16 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('clicking Remove batch action in mapping table removes selected rows', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     // Select non-mandatory row "embedding" (isMandatory=true for content, false for embedding/score)
     const embeddingCheckbox = screen.queryByLabelText('Select feature embedding') as HTMLInputElement | null;
     if (embeddingCheckbox) {
       fireEvent.click(embeddingCheckbox);
       const removeBtns = screen.queryAllByText(/^Remove$/i);
-      if (removeBtns.length > 0) {
-        fireEvent.click(removeBtns[0]);
+      const firstRemove = removeBtns[0];
+      if (firstRemove) {
+        fireEvent.click(firstRemove);
         // Row removed — embedding no longer in table
         expect(document.body).toBeInTheDocument();
       } else {
@@ -781,7 +803,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('clicking Add feature mappings button opens the AddFeatureMappingModal', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     const addFeatBtns = screen.queryAllByText('Add feature mappings');
     // Find button (not heading)
@@ -804,7 +826,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     mockEnrich
       .mockResolvedValueOnce(enrichmentResult)
       .mockRejectedValueOnce(new Error('fail'));
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     // Simulate resource selection via ComboBox input (triggers handleResourceChange)
     const combobox = document.getElementById('resource-select') as HTMLInputElement;
@@ -821,7 +843,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     const mappingsWithEmpty = [
       { feature_name: 'content', mapped_column_name: '', is_mandatory: true },
     ];
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -843,7 +865,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   it('handleSave filters rows with empty trimmed column before calling onSave', async () => {
     const onSave = vi.fn();
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -882,7 +904,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
       available_resources: ['bad-coll'],
     };
     mockEnrich.mockResolvedValue(unsupportedMilvus);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -909,7 +931,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     mockEnrich
       .mockResolvedValueOnce(enrichmentResult)
       .mockReturnValueOnce(new Promise(() => {}));
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     // Trigger resource change to start loadingMappings
     const combobox = document.getElementById('resource-select') as HTMLInputElement;
@@ -922,7 +944,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('similarity dropdown onChange: clicking an option updates similarityMetric', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     // Wait for enrichment to settle
     await waitFor(() => expect(screen.getByTestId('tearsheet')).toBeInTheDocument());
 
@@ -943,7 +965,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   it('similarity dropdown onChange: null selectedItem is a no-op', async () => {
     // Exercises the `if (selectedItem)` guard at line 550
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('similarity-metric-select')).toBeInTheDocument());
 
     const dropdownBtn = document.getElementById('similarity-metric-select') as HTMLButtonElement;
@@ -957,7 +979,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('engine dropdown onChange: clicking an option updates engine state', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -982,7 +1004,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   it('engine dropdown onChange: null selectedItem is a no-op', async () => {
     // Exercises the `if (selectedItem)` guard at lines 566
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -1002,7 +1024,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('opening and closing AddFeatureMappingModal executes the onClose callback (line 622)', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(screen.getByTestId('tearsheet')).toBeInTheDocument());
 
     // Find the "Add feature mappings" button inside the table toolbar
@@ -1030,11 +1052,11 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
       available_features: {
         unknown_feature: { description: 'Unknown', mandatory_for_vector_db: false },
       },
-    });
+    } as unknown as import('@/types').VectorDBEnrichmentResult);
     const mappingsWithEmpty = [
       { feature_name: 'unknown_feature', mapped_column_name: '', is_mandatory: false },
     ];
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -1056,15 +1078,16 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     // only available_features
     mockEnrich.mockResolvedValue({
       available_resources: [],
+      selected_resource_schema: {} as Record<string, unknown>,
       feature_mappings: [],
       available_features: {
-        sparse_vector: { description: 'Sparse vector field', mandatory_for_vector_db: true },
-        dense_vector: { description: 'Dense vector field', mandatory_for_vector_db: false },
+        sparse_vector: { name: 'sparse_vector', type: 'array', description: 'Sparse vector field', available_for_filter: false, available_for_vector_db: true, mandatory_for_vector_db: true, node_id: 'node-1', tags: [] as string[] },
+        dense_vector: { name: 'dense_vector', type: 'array', description: 'Dense vector field', available_for_filter: false, available_for_vector_db: true, mandatory_for_vector_db: false, node_id: 'node-1', tags: [] as string[] },
       },
       stored_resource_metadata: null,
       is_docpipe_supported_resource: null,
-    });
-    render(
+    } as unknown as import('@/types').VectorDBEnrichmentResult);
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -1095,8 +1118,8 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
       available_resources: ['my_existing_index'],
       stored_resource_metadata: null,
       is_docpipe_supported_resource: { supported: true },
-    });
-    render(
+    } as unknown as import('@/types').VectorDBEnrichmentResult);
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -1121,7 +1144,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('validateNewName: name with spaces shows invalid chars error and disables Save', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(screen.getByLabelText(/enter a new index name/i)).toBeInTheDocument());
 
     const input = screen.getByLabelText(/enter a new index name/i);
@@ -1138,7 +1161,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
 
   it('validateNewName: name starting with a number disables Save button', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(screen.getByLabelText(/enter a new index name/i)).toBeInTheDocument());
 
     const input = screen.getByLabelText(/enter a new index name/i);
@@ -1153,7 +1176,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   // ── Similarity dropdown: select item by role/listbox (covers lines ~549-556) ─
   it('similarity dropdown: selecting item by listbox role updates state', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -1184,7 +1207,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   // ── Engine dropdown: select item by listbox role (covers lines ~564-570) ─────
   it('engine dropdown: selecting item by listbox role updates state', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -1212,7 +1235,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   // ── Resource ComboBox: selecting CREATE_NEW via input value (line 272-323) ───
   it('handleResourceChange: selecting CREATE_NEW from ComboBox calls enrichment', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -1233,7 +1256,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
     mockEnrich
       .mockResolvedValueOnce(enrichmentResult)
       .mockRejectedValueOnce(new Error('fail'));
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
     // Fire ComboBox onChange with CREATE_NEW value → fetchOnResourceChange catches
     const combobox = document.getElementById('resource-select') as HTMLInputElement;
@@ -1249,7 +1272,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   it('renders Loading spinner inside tearsheet while enrichment is pending', async () => {
     // Never-resolving promise keeps loading=true
     mockEnrich.mockReturnValue(new Promise(() => {}));
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     // While loading, the tearsheet body should contain the loading component
     const body = screen.getByTestId('tearsheet-body');
     expect(body).toBeInTheDocument();
@@ -1260,7 +1283,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   // ── handleResourceChange via listbox selection (lines 272-323) ─────────────
   it('handleResourceChange: selecting item from ComboBox listbox triggers re-enrichment', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
+    renderWithProviders(<VectorDBFeatureMappingTearsheet {...baseProps} open />);
     await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
 
     // Open the combobox to reveal the listbox
@@ -1282,7 +1305,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   // ── Similarity dropdown onChange via listbox (lines 549-556) ─────────────────
   it('similarity dropdown onChange: selecting option from listbox fires handler', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -1313,7 +1336,7 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
   // ── Engine dropdown onChange via listbox (lines 566-570) ─────────────────────
   it('engine dropdown onChange: selecting option from listbox fires handler', async () => {
     mockEnrich.mockResolvedValue(enrichmentResult);
-    render(
+    renderWithProviders(
       <VectorDBFeatureMappingTearsheet
         {...baseProps}
         open
@@ -1337,5 +1360,815 @@ describe('VectorDBFeatureMappingTearsheet — enrichment & form', () => {
       fireEvent.click(faiss);
     }
     expect(screen.getByTestId('tearsheet')).toBeInTheDocument();
+  });
+
+  // ── Binary vector similarity metric filtering and labels ──────────────────
+
+  it('filters Milvus similarity options to HAMMING and JACCARD when only vector_binary features are present', async () => {
+    mockEnrich.mockResolvedValue({
+      available_resources: [],
+      selected_resource_schema: {},
+      feature_mappings: [],
+      available_features: {
+        binary_emb: {
+          name: 'binary_emb',
+          type: 'vector_binary',
+          description: 'Binary vector embeddings',
+          available_for_filter: false,
+          available_for_vector_db: true,
+          mandatory_for_vector_db: true,
+          node_id: 'node-1',
+          tags: [],
+        },
+      },
+      stored_resource_metadata: null,
+      is_docpipe_supported_resource: null,
+    } as unknown as import('@/types').VectorDBEnrichmentResult);
+
+    renderWithProviders(
+      <VectorDBFeatureMappingTearsheet
+        {...baseProps}
+        open
+        provider="milvus"
+        providerCfg={getProviderConfig('milvus')}
+        engineOptions={[]}
+        savedEngine=""
+        vectorSimilarityOptions={['L2', 'IP', 'COSINE', 'BM25', 'HAMMING', 'JACCARD']}
+        savedVectorSimilarity="HAMMING"
+      />
+    );
+    await waitFor(() => expect(document.getElementById('resource-select')).toBeInTheDocument());
+
+    await waitFor(() => {
+      expect(screen.getByText(/Hamming distance/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Euclidean distance/i)).toBeNull();
+  });
+
+  it('filters Milvus similarity options to Jaccard when saved similarity is JACCARD with binary vectors', async () => {
+    mockEnrich.mockResolvedValue({
+      available_resources: [],
+      selected_resource_schema: {},
+      feature_mappings: [],
+      available_features: {
+        binary_emb: {
+          name: 'binary_emb',
+          type: 'vector_binary',
+          description: 'Binary vector embeddings',
+          available_for_filter: false,
+          available_for_vector_db: true,
+          mandatory_for_vector_db: true,
+          node_id: 'node-1',
+          tags: [],
+        },
+      },
+      stored_resource_metadata: null,
+      is_docpipe_supported_resource: null,
+    } as unknown as import('@/types').VectorDBEnrichmentResult);
+
+    renderWithProviders(
+      <VectorDBFeatureMappingTearsheet
+        {...baseProps}
+        open
+        provider="milvus"
+        providerCfg={getProviderConfig('milvus')}
+        engineOptions={[]}
+        savedEngine=""
+        vectorSimilarityOptions={['L2', 'IP', 'COSINE', 'BM25', 'HAMMING', 'JACCARD']}
+        savedVectorSimilarity="JACCARD"
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/Jaccard distance/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Euclidean distance/i)).toBeNull();
+  });
+
+  it('filters Milvus similarity options to L2, IP, COSINE when only dense vector features are present', async () => {
+    mockEnrich.mockResolvedValue({
+      available_resources: [],
+      selected_resource_schema: {},
+      feature_mappings: [],
+      available_features: {
+        dense_emb: {
+          name: 'dense_emb',
+          type: 'vector',
+          description: 'Dense vector embeddings',
+          available_for_filter: false,
+          available_for_vector_db: true,
+          mandatory_for_vector_db: true,
+          node_id: 'node-1',
+          tags: [],
+        },
+      },
+      stored_resource_metadata: null,
+      is_docpipe_supported_resource: null,
+    } as unknown as import('@/types').VectorDBEnrichmentResult);
+
+    renderWithProviders(
+      <VectorDBFeatureMappingTearsheet
+        {...baseProps}
+        open
+        provider="milvus"
+        providerCfg={getProviderConfig('milvus')}
+        engineOptions={[]}
+        savedEngine=""
+        vectorSimilarityOptions={['L2', 'IP', 'COSINE', 'BM25', 'HAMMING', 'JACCARD']}
+        savedVectorSimilarity="L2"
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/Euclidean distance/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Hamming distance/i)).toBeNull();
+    expect(screen.queryByText(/Jaccard distance/i)).toBeNull();
+  });
+
+  it('includes BM25 in similarity options when sparse vectors are enabled alongside binary vectors', async () => {
+    mockEnrich.mockResolvedValue({
+      available_resources: [],
+      selected_resource_schema: {},
+      feature_mappings: [],
+      available_features: {
+        binary_emb: {
+          name: 'binary_emb',
+          type: 'vector_binary',
+          description: 'Binary vector embeddings',
+          available_for_filter: false,
+          available_for_vector_db: true,
+          mandatory_for_vector_db: true,
+          node_id: 'node-1',
+          tags: [],
+        },
+      },
+      stored_resource_metadata: null,
+      is_docpipe_supported_resource: null,
+    } as unknown as import('@/types').VectorDBEnrichmentResult);
+
+    renderWithProviders(
+      <VectorDBFeatureMappingTearsheet
+        {...baseProps}
+        open
+        provider="milvus"
+        providerCfg={getProviderConfig('milvus')}
+        engineOptions={[]}
+        savedEngine=""
+        vectorSimilarityOptions={['L2', 'IP', 'COSINE', 'BM25', 'HAMMING', 'JACCARD']}
+        savedVectorSimilarity="BM25"
+        addSparseVector={true}
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/BM25/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Euclidean distance/i)).toBeNull();
+  });
+
+  // ── Milvus GPU mode similarity metric filtering ───────────────────────────
+
+  const denseEnrichment = {
+    available_resources: [],
+    selected_resource_schema: {},
+    feature_mappings: [],
+    available_features: {
+      dense_emb: {
+        name: 'dense_emb',
+        type: 'vector',
+        description: 'Dense vector embeddings',
+        available_for_filter: false,
+        available_for_vector_db: true,
+        mandatory_for_vector_db: true,
+        node_id: 'node-1',
+        tags: [],
+      },
+    },
+    stored_resource_metadata: null,
+    is_docpipe_supported_resource: null,
+  } as unknown as import('@/types').VectorDBEnrichmentResult;
+
+  const renderMilvusDense = (
+    parsedProviderConfig: Record<string, unknown>,
+    savedVectorSimilarity: string,
+    addSparseVector = false
+  ) =>
+    renderWithProviders(
+      <VectorDBFeatureMappingTearsheet
+        {...baseProps}
+        open
+        provider="milvus"
+        providerCfg={getProviderConfig('milvus')}
+        engineOptions={[]}
+        savedEngine=""
+        parsedProviderConfig={parsedProviderConfig}
+        vectorSimilarityOptions={['L2', 'IP', 'COSINE', 'BM25', 'HAMMING', 'JACCARD']}
+        savedVectorSimilarity={savedVectorSimilarity}
+        addSparseVector={addSparseVector}
+      />
+    );
+
+  const openMetricOptions = async (): Promise<string[]> => {
+    await waitFor(() => expect(document.getElementById('similarity-metric-select')).toBeInTheDocument());
+    const trigger = document.querySelector('#similarity-metric-select button') as HTMLButtonElement;
+    fireEvent.click(trigger);
+    await waitFor(() => expect(document.querySelectorAll('[role="option"]').length).toBeGreaterThan(0));
+    return Array.from(document.querySelectorAll('[role="option"]')).map((el) => el.textContent ?? '');
+  };
+
+  it('offers only L2 and IP when vector_mode is gpu', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusDense({ vector_mode: 'gpu' }, 'L2');
+
+    const options = await openMetricOptions();
+    expect(options).toHaveLength(2);
+    expect(options.some((o) => /Euclidean/i.test(o))).toBe(true);
+    expect(options.some((o) => /Inner product/i.test(o))).toBe(true);
+    expect(options.some((o) => /Cosine/i.test(o))).toBe(false);
+    expect(options.some((o) => /BM25/i.test(o))).toBe(false);
+  });
+
+  it('offers only L2 and IP when index_type is GPU_CAGRA and vector_mode is unset', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusDense({ index_type: 'GPU_CAGRA' }, 'L2');
+
+    const options = await openMetricOptions();
+    expect(options).toHaveLength(2);
+    expect(options.some((o) => /Cosine/i.test(o))).toBe(false);
+  });
+
+  it('excludes BM25 in gpu mode even when sparse vectors are enabled', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusDense({ vector_mode: 'gpu' }, 'L2', true);
+
+    const options = await openMetricOptions();
+    expect(options.some((o) => /BM25/i.test(o))).toBe(false);
+  });
+
+  it('resets a saved COSINE metric to L2 when gpu mode is active', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusDense({ vector_mode: 'gpu' }, 'COSINE');
+
+    await waitFor(() => {
+      expect(screen.getByText(/Euclidean distance/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Cosine similarity/i)).toBeNull();
+  });
+
+  it('keeps COSINE available when vector_mode is dense even with a GPU index_type', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusDense({ vector_mode: 'dense', index_type: 'GPU_CAGRA' }, 'L2');
+
+    const options = await openMetricOptions();
+    expect(options.some((o) => /Cosine/i.test(o))).toBe(true);
+  });
+
+  it('offers only L2 and IP in gpu mode with mixed dense, binary and sparse features', async () => {
+    const feature = (name: string, type: string) => ({
+      name,
+      type,
+      description: name,
+      available_for_filter: false,
+      available_for_vector_db: true,
+      mandatory_for_vector_db: true,
+      node_id: 'node-1',
+      tags: [],
+    });
+    mockEnrich.mockResolvedValue({
+      ...denseEnrichment,
+      available_features: {
+        dense_emb: feature('dense_emb', 'vector'),
+        binary_emb: feature('binary_emb', 'vector_binary'),
+        sparse_emb: feature('sparse_emb', 'vector_sparse'),
+      },
+    } as unknown as import('@/types').VectorDBEnrichmentResult);
+    renderMilvusDense({ vector_mode: 'gpu' }, 'L2', true);
+
+    const options = await openMetricOptions();
+    expect(options).toHaveLength(2);
+    expect(options.some((o) => /Euclidean/i.test(o))).toBe(true);
+    expect(options.some((o) => /Inner product/i.test(o))).toBe(true);
+    expect(options.some((o) => /Cosine|BM25|Hamming|Jaccard/i.test(o))).toBe(false);
+  });
+
+  it('keeps binary metrics in gpu mode when only vector_binary features are present', async () => {
+    mockEnrich.mockResolvedValue({
+      ...denseEnrichment,
+      available_features: {
+        binary_emb: {
+          name: 'binary_emb',
+          type: 'vector_binary',
+          description: 'Binary vector embeddings',
+          available_for_filter: false,
+          available_for_vector_db: true,
+          mandatory_for_vector_db: true,
+          node_id: 'node-1',
+          tags: [],
+        },
+      },
+    } as unknown as import('@/types').VectorDBEnrichmentResult);
+    renderMilvusDense({ vector_mode: 'gpu' }, 'HAMMING');
+
+    await waitFor(() => {
+      expect(screen.getByText(/Hamming distance/i)).toBeInTheDocument();
+    });
+  });
+
+  // ── Index type / algorithm control ────────────────────────────────────────
+
+  const feature = (name: string, type: string) => ({
+    name,
+    type,
+    description: name,
+    available_for_filter: false,
+    available_for_vector_db: true,
+    mandatory_for_vector_db: true,
+    node_id: 'node-1',
+    tags: [],
+  });
+
+  const enrichmentWith = (
+    features: Record<string, ReturnType<typeof feature>>,
+    overrides: Record<string, unknown> = {}
+  ) =>
+    ({
+      ...denseEnrichment,
+      available_features: features,
+      ...overrides,
+    }) as unknown as import('@/types').VectorDBEnrichmentResult;
+
+  const milvusApplicability = {
+    index_families: [
+      {
+        id: 'cpu_dense',
+        index_types: ['FLAT', 'IVF_FLAT', 'HNSW', 'AUTOINDEX'],
+        metric_types: ['L2', 'IP', 'COSINE'],
+        feature_types: ['vector'],
+      },
+      {
+        id: 'gpu',
+        index_types: ['GPU_CAGRA', 'GPU_IVF_FLAT'],
+        metric_types: ['L2', 'IP'],
+        feature_types: ['vector'],
+      },
+      {
+        id: 'binary',
+        index_types: ['BIN_FLAT', 'BIN_IVF_FLAT'],
+        metric_types: ['HAMMING', 'JACCARD'],
+        feature_types: ['vector_binary'],
+      },
+    ],
+    lite: { index_types: ['FLAT'], default: 'FLAT' },
+  };
+
+  const milvusIndexValues = [
+    'FLAT', 'IVF_FLAT', 'HNSW', 'AUTOINDEX', 'GPU_CAGRA', 'GPU_IVF_FLAT', 'BIN_FLAT', 'BIN_IVF_FLAT',
+  ];
+
+  const renderMilvusIndex = (
+    parsedProviderConfig: Record<string, unknown> = {},
+    extra: Record<string, unknown> = {}
+  ) =>
+    renderWithProviders(
+      <VectorDBFeatureMappingTearsheet
+        {...baseProps}
+        open
+        provider="milvus"
+        providerCfg={getProviderConfig('milvus')}
+        engineOptions={[]}
+        savedEngine=""
+        parsedProviderConfig={parsedProviderConfig}
+        vectorSimilarityOptions={['L2', 'IP', 'COSINE', 'BM25', 'HAMMING', 'JACCARD']}
+        savedVectorSimilarity="L2"
+        indexTypeValidValues={milvusIndexValues}
+        indexTypeDefault="HNSW"
+        applicability={milvusApplicability}
+        {...extra}
+      />
+    );
+
+  const openDropdownOptions = async (id: string): Promise<string[]> => {
+    await waitFor(() => expect(document.getElementById(id)).toBeInTheDocument());
+    const trigger = document.querySelector(`#${id} button`) as HTMLButtonElement;
+    fireEvent.click(trigger);
+    await waitFor(() => expect(document.querySelectorAll('[role="option"]').length).toBeGreaterThan(0));
+    return Array.from(document.querySelectorAll('[role="option"]')).map((el) => el.textContent ?? '');
+  };
+
+  const pickOption = (text: string) => {
+    const option = Array.from(document.querySelectorAll('[role="option"]')).find(
+      (el) => el.textContent === text
+    );
+    expect(option).toBeDefined();
+    fireEvent.click(option as Element);
+  };
+
+  const fillNameAndSave = (name = 'my_collection') => {
+    fireEvent.change(document.getElementById('new-resource-name') as HTMLInputElement, {
+      target: { value: name },
+    });
+    fireEvent.click(screen.getByText('Save'));
+  };
+
+  it('shows an index type dropdown for a new Milvus collection preselected with the metadata default', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex();
+
+    const options = await openDropdownOptions('index-type-select');
+    expect(options).toContain('HNSW');
+    expect(options).toContain('GPU_CAGRA');
+    expect(options.some((o) => /SPARSE_/.test(o))).toBe(false);
+    expect(options.some((o) => /^BIN_/.test(o))).toBe(false);
+  });
+
+  it('saves the preselected default index type for a new collection', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex();
+
+    await waitFor(() => expect(document.getElementById('index-type-select')).toBeInTheDocument());
+    fillNameAndSave();
+
+    expect(baseProps.onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resourceName: 'my_collection', indexType: 'HNSW' })
+    );
+  });
+
+  it('offers FLAT only and preselects it for Milvus Lite', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex({ auth_type: 'lite' });
+
+    const options = await openDropdownOptions('index-type-select');
+    expect(options).toEqual(['FLAT']);
+  });
+
+  it('resets a user-chosen index type to the first offered option when the context changes', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    const props = {
+      ...baseProps,
+      open: true,
+      provider: 'milvus',
+      providerCfg: getProviderConfig('milvus'),
+      engineOptions: [],
+      savedEngine: '',
+      vectorSimilarityOptions: ['L2', 'IP', 'COSINE', 'BM25', 'HAMMING', 'JACCARD'],
+      savedVectorSimilarity: 'L2',
+      indexTypeValidValues: milvusIndexValues,
+      indexTypeDefault: 'HNSW',
+      applicability: milvusApplicability,
+    };
+    const { rerender } = renderWithProviders(
+      <VectorDBFeatureMappingTearsheet {...props} parsedProviderConfig={{}} />
+    );
+
+    await openDropdownOptions('index-type-select');
+    pickOption('IVF_FLAT');
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /Index type/i }).textContent).toContain('IVF_FLAT')
+    );
+
+    // The user switches the connection to Milvus Lite, which only supports FLAT.
+    rerender(
+      <VectorDBFeatureMappingTearsheet {...props} parsedProviderConfig={{ auth_type: 'lite' }} />
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /Index type/i }).textContent).toContain('FLAT')
+    );
+    expect(screen.getByRole('combobox', { name: /Index type/i }).textContent).not.toContain('IVF_FLAT');
+    fillNameAndSave();
+    expect(baseProps.onSave).toHaveBeenLastCalledWith(expect.objectContaining({ indexType: 'FLAT' }));
+  });
+
+  it('offers only BIN_ index types for binary-only features', async () => {
+    mockEnrich.mockResolvedValue(enrichmentWith({ binary_emb: feature('binary_emb', 'vector_binary') }));
+    renderMilvusIndex();
+
+    const options = await openDropdownOptions('index-type-select');
+    expect(options).toEqual(['BIN_FLAT', 'BIN_IVF_FLAT']);
+  });
+
+  it('updates the metric options immediately when a GPU index type is selected', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex();
+
+    await openDropdownOptions('index-type-select');
+    pickOption('GPU_CAGRA');
+
+    const metrics = await openMetricOptions();
+    expect(metrics).toHaveLength(2);
+    expect(metrics.some((o) => /Cosine/i.test(o))).toBe(false);
+  });
+
+  it('resets the metric to the first valid option when the index family changes before saving', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex({}, { savedVectorSimilarity: 'COSINE' });
+
+    // COSINE is valid for the default CPU dense index.
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /Metric type/i }).textContent).toMatch(/Cosine/i)
+    );
+
+    await openDropdownOptions('index-type-select');
+    pickOption('GPU_CAGRA');
+
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: /Metric type/i }).textContent).toMatch(/Euclidean/i)
+    );
+    fillNameAndSave();
+    expect(baseProps.onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ indexType: 'GPU_CAGRA', similarityMetric: 'L2' })
+    );
+  });
+
+  it('never offers BM25 for a dense feature even with sparse vectors enabled', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex({}, { addSparseVector: true });
+
+    const metrics = await openMetricOptions();
+    expect(metrics.some((o) => /BM25/i.test(o))).toBe(false);
+  });
+
+  it('offers BM25 for binary-only features when sparse vectors are enabled', async () => {
+    mockEnrich.mockResolvedValue(enrichmentWith({ binary_emb: feature('binary_emb', 'vector_binary') }));
+    renderMilvusIndex({}, { addSparseVector: true });
+
+    const metrics = await openMetricOptions();
+    expect(metrics.some((o) => /BM25/i.test(o))).toBe(true);
+    expect(metrics.some((o) => /Hamming/i.test(o))).toBe(true);
+  });
+
+  it('shows the saved index type and keeps it when saving unchanged', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex({ index_type: 'IVF_FLAT' });
+
+    await waitFor(() => expect(document.getElementById('index-type-select')).toBeInTheDocument());
+    expect(screen.getByText('IVF_FLAT')).toBeInTheDocument();
+    fillNameAndSave();
+
+    expect(baseProps.onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ indexType: 'IVF_FLAT' })
+    );
+    const payload = vi.mocked(baseProps.onSave).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.clearIndexParameters).toBeUndefined();
+  });
+
+  it('marks a saved index type that is not offered as invalid and blocks save', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex({ index_type: 'BIN_FLAT' });
+
+    await waitFor(() => expect(document.getElementById('index-type-select')).toBeInTheDocument());
+    const invalidText = await screen.findByText(/"BIN_FLAT" is not available/i);
+    expect(invalidText).toBeInTheDocument();
+
+    fireEvent.change(document.getElementById('new-resource-name') as HTMLInputElement, {
+      target: { value: 'my_collection' },
+    });
+    expect((screen.getByText('Save') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('associates the label and invalid message with the index type control', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex({ index_type: 'BIN_FLAT' });
+
+    await waitFor(() => expect(document.getElementById('index-type-select')).toBeInTheDocument());
+    // Label is programmatically associated (accessible name) ...
+    const control = screen.getByRole('combobox', { name: /Index type/i });
+    expect(control).toBeInTheDocument();
+    // ... and the invalid message is referenced through aria-describedby.
+    const describedBy = control.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy as string)?.textContent).toMatch(
+      /"BIN_FLAT" is not available/
+    );
+  });
+
+  it('allows keyboard selection of an index type', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex();
+
+    await waitFor(() => expect(document.getElementById('index-type-select')).toBeInTheDocument());
+    const trigger = screen.getByRole('combobox', { name: /Index type/i });
+    expect(trigger.getAttribute('tabindex')).toBe('0');
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    // Open with the keyboard, move to the first option, choose it with Enter.
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+    fireEvent.keyDown(trigger, { key: 'Home' });
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+
+    await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('false'));
+    // FLAT is the first option of the CPU dense family, so the selection changed from HNSW.
+    expect(trigger.textContent).toContain('FLAT');
+    expect(trigger.textContent).not.toContain('HNSW');
+  });
+
+  it('clears index_parameters and shows a notice when the index type is changed', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex({ index_parameters: { M: 16, efConstruction: 200 } });
+
+    await openDropdownOptions('index-type-select');
+    expect(screen.queryByText(/Index parameters will be reset/i)).toBeNull();
+    pickOption('IVF_FLAT');
+
+    expect(await screen.findByText(/Index parameters will be reset/i)).toBeInTheDocument();
+    fillNameAndSave();
+    expect(baseProps.onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ indexType: 'IVF_FLAT', clearIndexParameters: true })
+    );
+  });
+
+  it('shows no notice when the index type changes and no index_parameters are set', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex();
+
+    await openDropdownOptions('index-type-select');
+    pickOption('IVF_FLAT');
+
+    expect(screen.queryByText(/Index parameters will be reset/i)).toBeNull();
+    fillNameAndSave();
+    const payload = vi.mocked(baseProps.onSave).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.clearIndexParameters).toBeUndefined();
+  });
+
+  it('shows the mixed dense and binary note only when both kinds are mapped', async () => {
+    mockEnrich.mockResolvedValue(
+      enrichmentWith(
+        { dense_emb: feature('dense_emb', 'vector'), binary_emb: feature('binary_emb', 'vector_binary') },
+        {
+          feature_mappings: [
+            { feature_name: 'dense_emb', mapped_column_name: 'dense_emb' },
+            { feature_name: 'binary_emb', mapped_column_name: 'binary_emb' },
+          ],
+        }
+      )
+    );
+    renderMilvusIndex();
+
+    expect(await screen.findByText(/The other vector field uses a default index/i)).toBeInTheDocument();
+  });
+
+  it('does not show the mixed note for dense-only features', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex();
+
+    await waitFor(() => expect(document.getElementById('index-type-select')).toBeInTheDocument());
+    expect(screen.queryByText(/The other vector field uses a default index/i)).toBeNull();
+  });
+
+  it('shows the stored index type read-only for an existing resource', async () => {
+    mockEnrich.mockResolvedValue(
+      enrichmentWith(
+        { dense_emb: feature('dense_emb', 'vector') },
+        {
+          available_resources: ['existing_col'],
+          stored_resource_metadata: { vector_similarity: 'L2', dimension_size: 4, index_type: 'IVF_FLAT' },
+        }
+      )
+    );
+    renderMilvusIndex({ index_type: 'HNSW' }, { savedResourceName: 'existing_col' });
+
+    await waitFor(() => expect(document.getElementById('index-type-readonly')).toBeInTheDocument());
+    expect((document.getElementById('index-type-readonly') as HTMLInputElement).value).toBe('IVF_FLAT');
+    expect(document.getElementById('index-type-select')).toBeNull();
+
+    fireEvent.click(screen.getByText('Save'));
+    const payload = vi.mocked(baseProps.onSave).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.indexType).toBeUndefined();
+  });
+
+  it('removes a saved index type the backend rejects when an existing resource is saved', async () => {
+    mockEnrich.mockResolvedValue(
+      enrichmentWith(
+        { dense_emb: feature('dense_emb', 'vector') },
+        {
+          available_resources: ['existing_col'],
+          stored_resource_metadata: { vector_similarity: 'L2', dimension_size: 4, index_type: 'HNSW' },
+        }
+      )
+    );
+    // A legacy flow saved a sparse index type, which is no longer a valid option at all.
+    renderMilvusIndex({ index_type: 'SPARSE_INVERTED_INDEX' }, { savedResourceName: 'existing_col' });
+
+    expect(await screen.findByText(/"SPARSE_INVERTED_INDEX" is not supported and will be removed/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Save'));
+
+    const payload = vi.mocked(baseProps.onSave).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.removeIndexType).toBe(true);
+    expect(payload.indexType).toBeUndefined();
+  });
+
+  it('keeps a valid saved index type on an existing resource and shows no removal notice', async () => {
+    mockEnrich.mockResolvedValue(
+      enrichmentWith(
+        { dense_emb: feature('dense_emb', 'vector') },
+        {
+          available_resources: ['existing_col'],
+          stored_resource_metadata: { vector_similarity: 'L2', dimension_size: 4, index_type: 'IVF_FLAT' },
+        }
+      )
+    );
+    renderMilvusIndex({ index_type: 'IVF_FLAT' }, { savedResourceName: 'existing_col' });
+
+    await waitFor(() => expect(document.getElementById('index-type-readonly')).toBeInTheDocument());
+    expect(screen.queryByText(/will be removed when you save/i)).toBeNull();
+    fireEvent.click(screen.getByText('Save'));
+    const payload = vi.mocked(baseProps.onSave).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.removeIndexType).toBeUndefined();
+  });
+
+  it('hides the index type control for an existing resource with an unknown index type', async () => {
+    mockEnrich.mockResolvedValue(
+      enrichmentWith(
+        { dense_emb: feature('dense_emb', 'vector') },
+        {
+          available_resources: ['existing_col'],
+          stored_resource_metadata: { vector_similarity: 'L2', dimension_size: 4, index_type: null },
+        }
+      )
+    );
+    renderMilvusIndex({ index_type: 'HNSW' }, { savedResourceName: 'existing_col' });
+
+    await waitFor(() => expect(document.getElementById('similarity-metric-readonly')).toBeInTheDocument());
+    expect(document.getElementById('index-type-select')).toBeNull();
+    expect(document.getElementById('index-type-readonly')).toBeNull();
+
+    fireEvent.click(screen.getByText('Save'));
+    const payload = vi.mocked(baseProps.onSave).mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(payload.indexType).toBeUndefined();
+  });
+
+  it('uses the provider fallback values when metadata is unavailable', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderMilvusIndex({}, { indexTypeValidValues: undefined, indexTypeDefault: undefined, applicability: undefined });
+
+    const options = await openDropdownOptions('index-type-select');
+    expect(options).toContain('HNSW');
+    expect(options).toContain('FLAT');
+    expect(options.some((o) => /SPARSE_/.test(o))).toBe(false);
+  });
+
+  // ── OpenSearch algorithm ──
+
+  const opensearchApplicability = {
+    engine_algorithms: {
+      faiss: ['hnsw', 'ivf'],
+      lucene: ['hnsw'],
+      nmslib: ['hnsw'],
+      jvector: ['hnsw'],
+    },
+  };
+
+  const renderOpenSearchAlgorithm = (
+    parsedProviderConfig: Record<string, unknown> = {},
+    savedEngine = 'faiss'
+  ) =>
+    renderWithProviders(
+      <VectorDBFeatureMappingTearsheet
+        {...baseProps}
+        open
+        parsedProviderConfig={parsedProviderConfig}
+        engineOptions={['faiss', 'lucene', 'nmslib', 'jvector']}
+        savedEngine={savedEngine}
+        indexTypeValidValues={['hnsw', 'ivf']}
+        indexTypeDefault="hnsw"
+        applicability={opensearchApplicability}
+      />
+    );
+
+  it('shows an Algorithm dropdown for a new OpenSearch index filtered by engine', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderOpenSearchAlgorithm();
+
+    const faissOptions = await openDropdownOptions('index-type-select');
+    expect(faissOptions).toEqual(['hnsw', 'ivf']);
+    expect(screen.getByRole('combobox', { name: /Algorithm/i })).toBeInTheDocument();
+  });
+
+  it('offers only hnsw for the lucene engine', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderOpenSearchAlgorithm({}, 'lucene');
+
+    const options = await openDropdownOptions('index-type-select');
+    expect(options).toEqual(['hnsw']);
+  });
+
+  it('resets the algorithm when the engine changes to one that does not allow it', async () => {
+    mockEnrich.mockResolvedValue(denseEnrichment);
+    renderOpenSearchAlgorithm({ algorithm: 'ivf' }, 'faiss');
+
+    await openDropdownOptions('index-type-select');
+    pickOption('ivf');
+
+    await openDropdownOptions('engine-select');
+    const lucene = Array.from(document.querySelectorAll('[role="option"]')).find(
+      (el) => el.textContent === 'Lucene'
+    );
+    expect(lucene).toBeDefined();
+    fireEvent.click(lucene as Element);
+
+    fillNameAndSave('my_index');
+    expect(baseProps.onSave).toHaveBeenLastCalledWith(
+      expect.objectContaining({ engine: 'lucene', indexType: 'hnsw' })
+    );
   });
 });

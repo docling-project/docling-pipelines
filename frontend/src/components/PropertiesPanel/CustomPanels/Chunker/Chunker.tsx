@@ -15,13 +15,13 @@
  *   - Summarization accordion — toggle to enable + JSON textarea when enabled
  */
 
-import React, { useCallback, useState } from 'react';
+import { useCallback, useState, type ChangeEvent, type JSX } from 'react';
+import { useIntl, type MessageDescriptor } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
-import { RequiredParamTooltip } from '@/components/common';
-import { JsonTextArea } from '@/components/common/JsonTextArea/JsonTextArea';
-import { ProviderFieldsForm } from '../shared/ProviderFieldsForm';
+import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
+import { ProviderFieldsForm } from '../shared';
 import {
   Accordion,
   AccordionItem,
@@ -34,80 +34,89 @@ import {
 import {
   CHUNKER_ATTRIBUTE as ATTR,
   CHUNKER_DEFAULTS,
-  CHUNKER_LABELS as LABEL,
   CHUNK_TYPES,
-  CHUNK_TYPE_LABELS,
   BREAKPOINT_THRESHOLD_TYPES,
-  BREAKPOINT_THRESHOLD_TYPE_LABELS,
-  SUMMARIZATION_DESCRIPTION,
   type ChunkType,
   type BreakpointThresholdType,
 } from './constants';
+import { getChunkSizeRange, isChunkSizeOutOfRange } from './chunkSizeValidation';
+import { buildRangeText } from '../shared/rangeValidation';
+import { messages } from './Chunker.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
+const DOCLING_SERVE_CONFIG_EXAMPLE =
+  '{"api_base": "https://docling-serve.example.com", "api_key": "...", "timeout": 300}';
+const SUMMARIZATION_CONFIG_EXAMPLE =
+  '{"provider": "litellm", "provider_config": {"model_id": "ollama/llama3.2", "api_base": "http://localhost:11434/v1"}}';
+
+/** Maps backend chunk_type value -> translated dropdown label. */
+const CHUNK_TYPE_MESSAGES: Record<ChunkType, MessageDescriptor> = {
+  simple: messages.chunkTypeSimple,
+  semantic: messages.chunkTypeSemantic,
+  hybrid: messages.chunkTypeHybrid,
+};
+
+/** Maps backend breakpoint_threshold_type value -> translated dropdown label. */
+const BREAKPOINT_THRESHOLD_TYPE_MESSAGES: Record<BreakpointThresholdType, MessageDescriptor> = {
+  percentile: messages.thresholdTypePercentile,
+  standard_deviation: messages.thresholdTypeStandardDeviation,
+  interquartile: messages.thresholdTypeInterquartile,
+  gradient: messages.thresholdTypeGradient,
+};
+
 interface ChunkerPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
-export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.JSX.Element {
+export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Element {
+  const intl = useIntl();
 
   // ── Operator attribute metadata ──────────────────────────────────────────
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.CHUNKER]?.attributes ?? {};
 
   // ── Read persisted values ────────────────────────────────────────────────
 
   const chunkType: ChunkType =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_TYPE }) as ChunkType | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_TYPE }) as ChunkType | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_TYPE;
 
   const chunkSize: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_SIZE }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_SIZE }) as number | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_SIZE;
 
   const chunkOverlap: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_OVERLAP }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_OVERLAP }) as number | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_OVERLAP;
 
   const chunkOverlapPercentage: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_OVERLAP_PERCENTAGE }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_OVERLAP_PERCENTAGE }) as number | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_OVERLAP_PERCENTAGE;
 
   const semanticEmbeddingsModel: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.SEMANTIC_EMBEDDINGS_MODEL }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.SEMANTIC_EMBEDDINGS_MODEL }) as string | undefined)
     ?? '';
 
   const breakpointThresholdType: BreakpointThresholdType =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.BREAKPOINT_THRESHOLD_TYPE }) as BreakpointThresholdType | undefined)
+    (controller.getPropertyValue({ name: ATTR.BREAKPOINT_THRESHOLD_TYPE }) as BreakpointThresholdType | undefined)
     ?? CHUNKER_DEFAULTS.BREAKPOINT_THRESHOLD_TYPE;
 
   const breakpointThresholdAmount: number | undefined =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.BREAKPOINT_THRESHOLD_AMOUNT }) as number | undefined;
+    controller.getPropertyValue({ name: ATTR.BREAKPOINT_THRESHOLD_AMOUNT }) as number | undefined;
 
   const doclingTokenizer: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.DOCLING_TOKENIZER }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.DOCLING_TOKENIZER }) as string | undefined)
     ?? CHUNKER_DEFAULTS.DOCLING_TOKENIZER;
 
   const retainOriginalContent: boolean =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.RETAIN_ORIGINAL_CONTENT }) as boolean | undefined)
+    (controller.getPropertyValue({ name: ATTR.RETAIN_ORIGINAL_CONTENT }) as boolean | undefined)
     ?? CHUNKER_DEFAULTS.RETAIN_ORIGINAL_CONTENT;
 
   // summarization: controller stores an object (or null when disabled).
   // null/undefined = disabled.
   const summarizationStored =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.SUMMARIZATION }) as Record<string, unknown> | null | undefined;
+    controller.getPropertyValue({ name: ATTR.SUMMARIZATION }) as Record<string, unknown> | null | undefined;
 
   // ── Summarization schema from operator metadata ──────────────────────────
   const summarizationProperties = nodeAttributes[ATTR.SUMMARIZATION]?.properties ?? {};
@@ -118,14 +127,12 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
     (summarizationProperties['provider']?.valid_values) ?? [];
 
   const provider: string | null =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.PROVIDER }) as string | undefined)
     ?? null;
 
   // provider_config: controller stores an object; stringify only for display.
   const providerConfigStored =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG }) as Record<string, unknown> | null | undefined;
+    controller.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as Record<string, unknown> | null | undefined;
 
   // ── Derived state ────────────────────────────────────────────────────────
 
@@ -158,6 +165,10 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
   const validate = getRequiredParamValidator(nodeAttributes);
   const chunkTypeValidation = validate(ATTR.CHUNK_TYPE, chunkType);
   const chunkSizeValidation = validate(ATTR.CHUNK_SIZE, chunkSize);
+  // Range is per chunk type (simple: characters, hybrid: tokens); revalidates on chunk type change
+  const chunkSizeRange = getChunkSizeRange(chunkType);
+  const chunkSizeOutOfRange = isChunkSizeOutOfRange(chunkType, chunkSize);
+  const chunkSizeRangeText = buildRangeText(intl, chunkSizeRange?.min, chunkSizeRange?.max);
   const chunkOverlapValidation = validate(ATTR.CHUNK_OVERLAP, chunkOverlap);
   const chunkOverlapPercentageValidation = validate(
     ATTR.CHUNK_OVERLAP_PERCENTAGE, chunkOverlapPercentage
@@ -176,8 +187,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
   const providerConfigValidation = validate(ATTR.PROVIDER_CONFIG, providerConfigStored);
 
   const update = useCallback((name: string, value: unknown): void => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.updatePropertyValue?.({ name }, value);
+    controller.updatePropertyValue({ name }, value);
   }, [controller]);
 
   const handleChunkTypeChange = useCallback(
@@ -225,19 +235,19 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
       <div className={common.formField}>
         <div className={common.labelWithTooltip}>
           <DefinitionTooltip
-            definition="Route chunking to a remote Docling Serve API. When enabled, Chunk type is set to 'hybrid' (recommended) but can still be changed. Provider configuration must include at minimum an api_base URL."
+            definition={intl.formatMessage(messages.useDoclingServeDescription)}
             openOnHover
             align="right"
           >
-            {LABEL.USE_DOCLING_SERVE}
+            {intl.formatMessage(messages.useDoclingServe)}
           </DefinitionTooltip>
         </div>
         <Toggle
           id="chunker-use-docling-serve"
-          labelText={LABEL.USE_DOCLING_SERVE}
+          labelText={intl.formatMessage(messages.useDoclingServe)}
           hideLabel
-          labelA="Off"
-          labelB="On"
+          labelA={intl.formatMessage(messages.off)}
+          labelB={intl.formatMessage(messages.on)}
           toggled={doclingServeEnabled}
           onToggle={handleDoclingServeToggle}
         />
@@ -251,14 +261,14 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
               <RequiredParamTooltip
                 paramId={ATTR.PROVIDER_CONFIG}
                 nodeAttributes={nodeAttributes}
-                definition='Docling Serve connection settings as a JSON object. At minimum provide api_base. E.g. {"api_base": "https://docling-serve.example.com", "api_key": "...", "timeout": 300}'
+                definition={intl.formatMessage(messages.providerConfigDescription, { example: DOCLING_SERVE_CONFIG_EXAMPLE })}
               >
-                {LABEL.PROVIDER_CONFIG}
+                {intl.formatMessage(messages.providerConfig)}
               </RequiredParamTooltip>
             </div>
             <JsonTextArea
               id="chunker-provider-config"
-              labelText={LABEL.PROVIDER_CONFIG}
+              labelText={intl.formatMessage(messages.providerConfig)}
               rows={4}
               storedValue={providerConfigStored ?? null}
               placeholder='{"api_base": "https://docling-serve.example.com"}'
@@ -280,19 +290,19 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
           <RequiredParamTooltip
             paramId={ATTR.CHUNK_TYPE}
             nodeAttributes={nodeAttributes}
-            definition="The strategy used to split document text into chunks."
+            definition={intl.formatMessage(messages.chunkTypeDescription)}
           >
-            {LABEL.CHUNK_TYPE}
+            {intl.formatMessage(messages.chunkType)}
           </RequiredParamTooltip>
         </div>
         <Dropdown
           id="chunker-chunk-type"
-          titleText={LABEL.CHUNK_TYPE}
+          titleText={intl.formatMessage(messages.chunkType)}
           hideLabel
-          label="Select chunk type"
+          label={intl.formatMessage(messages.selectChunkType)}
           items={[...CHUNK_TYPES]}
           selectedItem={chunkType}
-          itemToString={(item: ChunkType | null) => (item ? CHUNK_TYPE_LABELS[item] : '')}
+          itemToString={(item: ChunkType | null) => (item ? intl.formatMessage(CHUNK_TYPE_MESSAGES[item]) : '')}
           invalid={chunkTypeValidation.isInvalid}
           invalidText={chunkTypeValidation.errorMessage}
           onChange={handleChunkTypeChange}
@@ -311,26 +321,27 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
                 nodeAttributes={nodeAttributes}
                 definition={
                   isHybrid
-                    ? 'Chunk size in tokens (100–2048).'
-                    : 'Chunk size in characters (500–5000).'
+                    ? intl.formatMessage(messages.chunkSizeTokensDescription)
+                    : intl.formatMessage(messages.chunkSizeCharsDescription)
                 }
               >
-                {LABEL.CHUNK_SIZE}
+                {intl.formatMessage(messages.chunkSize)}
               </RequiredParamTooltip>
             </div>
             <NumberInput
               id="chunker-chunk-size"
-              label={LABEL.CHUNK_SIZE}
+              label={intl.formatMessage(messages.chunkSize)}
               hideLabel
               value={chunkSize}
-              min={isHybrid ? 100 : 500}
-              max={isHybrid ? 2048 : 5000}
-              step={isHybrid ? 64 : 100}
-              invalid={chunkSizeValidation.isInvalid}
-              invalidText={chunkSizeValidation.errorMessage}
+              min={chunkSizeRange?.min}
+              max={chunkSizeRange?.max}
+              step={chunkSizeRange?.step}
+              invalid={chunkSizeValidation.isInvalid || chunkSizeOutOfRange}
+              invalidText={chunkSizeOutOfRange ? chunkSizeRangeText : chunkSizeValidation.errorMessage}
               onChange={(_e: unknown, { value }: { value: number | string }) => {
                 const n = Number(value);
-                if (Number.isFinite(n) && n > 0) { update(ATTR.CHUNK_SIZE, n); }
+                // Out-of-range values are stored on purpose so they are flagged and block Save
+                if (value !== '' && Number.isFinite(n)) { update(ATTR.CHUNK_SIZE, n); }
               }}
             />
           </div>
@@ -340,14 +351,14 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
               <RequiredParamTooltip
                 paramId={ATTR.CHUNK_OVERLAP}
                 nodeAttributes={nodeAttributes}
-                definition="Number of characters/tokens shared between consecutive chunks (0–512)."
+                definition={intl.formatMessage(messages.chunkOverlapDescription)}
               >
-                {LABEL.CHUNK_OVERLAP}
+                {intl.formatMessage(messages.chunkOverlap)}
               </RequiredParamTooltip>
             </div>
             <NumberInput
               id="chunker-chunk-overlap"
-              label={LABEL.CHUNK_OVERLAP}
+              label={intl.formatMessage(messages.chunkOverlap)}
               hideLabel
               value={chunkOverlap}
               min={0}
@@ -367,14 +378,14 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
               <RequiredParamTooltip
                 paramId={ATTR.CHUNK_OVERLAP_PERCENTAGE}
                 nodeAttributes={nodeAttributes}
-                definition="Overlap expressed as a percentage of Chunk size (0–40). Values above 20 produce a warning."
+                definition={intl.formatMessage(messages.chunkOverlapPercentageDescription)}
               >
-                {LABEL.CHUNK_OVERLAP_PERCENTAGE}
+                {intl.formatMessage(messages.chunkOverlapPercentage)}
               </RequiredParamTooltip>
             </div>
             <NumberInput
               id="chunker-chunk-overlap-percentage"
-              label={LABEL.CHUNK_OVERLAP_PERCENTAGE}
+              label={intl.formatMessage(messages.chunkOverlapPercentage)}
               hideLabel
               value={chunkOverlapPercentage}
               min={0}
@@ -400,20 +411,20 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
             <RequiredParamTooltip
               paramId={ATTR.DOCLING_TOKENIZER}
               nodeAttributes={nodeAttributes}
-              definition="HuggingFace tokenizer model used for Docling chunking."
+              definition={intl.formatMessage(messages.doclingTokenizerDescription)}
             >
-              {LABEL.DOCLING_TOKENIZER}
+              {intl.formatMessage(messages.doclingTokenizer)}
             </RequiredParamTooltip>
           </div>
           <TextInput
             id="chunker-docling-tokenizer"
-            labelText={LABEL.DOCLING_TOKENIZER}
+            labelText={intl.formatMessage(messages.doclingTokenizer)}
             hideLabel
             placeholder="sentence-transformers/all-MiniLM-L6-v2"
             value={doclingTokenizer}
             invalid={doclingTokenizerValidation.isInvalid}
             invalidText={doclingTokenizerValidation.errorMessage}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
               update(ATTR.DOCLING_TOKENIZER, e.target.value);
             }}
           />
@@ -430,24 +441,24 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
               <RequiredParamTooltip
                 paramId={ATTR.SEMANTIC_EMBEDDINGS_MODEL}
                 nodeAttributes={nodeAttributes}
-                definition="Ollama model used to generate embeddings in semantic chunking."
+                definition={intl.formatMessage(messages.semanticEmbeddingsModelDescription)}
               >
-                {LABEL.SEMANTIC_EMBEDDINGS_MODEL}
+                {intl.formatMessage(messages.semanticEmbeddingsModel)}
               </RequiredParamTooltip>
             </div>
             <TextInput
               id="chunker-semantic-embeddings-model"
-              labelText={LABEL.SEMANTIC_EMBEDDINGS_MODEL}
+              labelText={intl.formatMessage(messages.semanticEmbeddingsModel)}
               hideLabel
-              placeholder="e.g. nomic-embed-text"
+              placeholder={intl.formatMessage(messages.semanticEmbeddingsModelPlaceholder)}
               value={semanticEmbeddingsModel}
               invalid={semanticEmbeddingsModelValidation.isInvalid || semanticEmbeddingsModel.trim() === ''}
               invalidText={
                 semanticEmbeddingsModelValidation.isInvalid
                   ? semanticEmbeddingsModelValidation.errorMessage
-                  : 'Embeddings model is required for semantic chunking.'
+                  : intl.formatMessage(messages.semanticEmbeddingsModelRequired)
               }
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              onChange={(e: ChangeEvent<HTMLInputElement>) => {
                 update(ATTR.SEMANTIC_EMBEDDINGS_MODEL, e.target.value);
               }}
             />
@@ -458,20 +469,20 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
               <RequiredParamTooltip
                 paramId={ATTR.BREAKPOINT_THRESHOLD_TYPE}
                 nodeAttributes={nodeAttributes}
-                definition="Method used to determine semantic chunk boundaries."
+                definition={intl.formatMessage(messages.breakpointThresholdTypeDescription)}
               >
-                {LABEL.BREAKPOINT_THRESHOLD_TYPE}
+                {intl.formatMessage(messages.breakpointThresholdType)}
               </RequiredParamTooltip>
             </div>
             <Dropdown
               id="chunker-breakpoint-threshold-type"
-              titleText={LABEL.BREAKPOINT_THRESHOLD_TYPE}
+              titleText={intl.formatMessage(messages.breakpointThresholdType)}
               hideLabel
-              label="Select threshold type"
+              label={intl.formatMessage(messages.selectThresholdType)}
               items={[...BREAKPOINT_THRESHOLD_TYPES]}
               selectedItem={breakpointThresholdType}
               itemToString={(item: BreakpointThresholdType | null) =>
-                item ? BREAKPOINT_THRESHOLD_TYPE_LABELS[item] : ''
+                item ? intl.formatMessage(BREAKPOINT_THRESHOLD_TYPE_MESSAGES[item]) : ''
               }
               invalid={breakpointThresholdTypeValidation.isInvalid}
               invalidText={breakpointThresholdTypeValidation.errorMessage}
@@ -484,14 +495,14 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
               <RequiredParamTooltip
                 paramId={ATTR.BREAKPOINT_THRESHOLD_AMOUNT}
                 nodeAttributes={nodeAttributes}
-                definition="Threshold value for the selected breakpoint type (e.g., 95.0 for 95th percentile)."
+                definition={intl.formatMessage(messages.breakpointThresholdAmountDescription)}
               >
-                {LABEL.BREAKPOINT_THRESHOLD_AMOUNT}
+                {intl.formatMessage(messages.breakpointThresholdAmount)}
               </RequiredParamTooltip>
             </div>
             <NumberInput
               id="chunker-breakpoint-threshold-amount"
-              label={LABEL.BREAKPOINT_THRESHOLD_AMOUNT}
+              label={intl.formatMessage(messages.breakpointThresholdAmount)}
               hideLabel
               value={breakpointThresholdAmount ?? ''}
               min={0}
@@ -515,17 +526,17 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
           <RequiredParamTooltip
             paramId={ATTR.RETAIN_ORIGINAL_CONTENT}
             nodeAttributes={nodeAttributes}
-            definition="Keep the original content column after chunking."
+            definition={intl.formatMessage(messages.retainOriginalContentDescription)}
           >
-            {LABEL.RETAIN_ORIGINAL_CONTENT}
+            {intl.formatMessage(messages.retainOriginalContent)}
           </RequiredParamTooltip>
         </div>
         <Toggle
           id="chunker-retain-original-content"
-          labelText={LABEL.RETAIN_ORIGINAL_CONTENT}
+          labelText={intl.formatMessage(messages.retainOriginalContent)}
           hideLabel
-          labelA="Off"
-          labelB="On"
+          labelA={intl.formatMessage(messages.off)}
+          labelB={intl.formatMessage(messages.on)}
           toggled={retainOriginalContent}
           onToggle={(checked: boolean) => { update(ATTR.RETAIN_ORIGINAL_CONTENT, checked); }}
         />
@@ -535,27 +546,29 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
           SUMMARIZATION
       ═══════════════════════════════════════════════════════════════════ */}
      <Accordion align="start">
-        <AccordionItem title="Summarization">
+        <AccordionItem title={intl.formatMessage(messages.summarizationAccordion)}>
           <div className={common.accordionContent}>
 
-            <p className={common.accordionDescription}>{SUMMARIZATION_DESCRIPTION}</p>
+            <p className={common.accordionDescription}>
+              {intl.formatMessage(messages.summarizationAccordionDescription)}
+            </p>
 
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
               <RequiredParamTooltip
                 paramId={ATTR.SUMMARIZATION}
                 nodeAttributes={nodeAttributes}
-                definition="Generate a summary for each chunk using LiteLLM or watsonx."
+                definition={intl.formatMessage(messages.summarizationDescription)}
               >
-                {LABEL.SUMMARIZATION}
+                {intl.formatMessage(messages.summarization)}
               </RequiredParamTooltip>
             </div>
             <Toggle
               id="chunker-summarization-toggle"
-              labelText={LABEL.SUMMARIZATION}
+              labelText={intl.formatMessage(messages.summarization)}
               hideLabel
-              labelA="Off"
-              labelB="On"
+              labelA={intl.formatMessage(messages.off)}
+              labelB={intl.formatMessage(messages.on)}
               toggled={summarizationEnabled}
               onToggle={handleSummarizationToggle}
             />
@@ -573,14 +586,14 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
                         openOnHover
                         align="right"
                       >
-                        Provider
+                        {intl.formatMessage(messages.provider)}
                       </DefinitionTooltip>
                     </div>
                     <Dropdown
                       id="chunker-summarization-provider"
-                      titleText="Provider"
+                      titleText={intl.formatMessage(messages.provider)}
                       hideLabel
-                      label="Select provider"
+                      label={intl.formatMessage(messages.selectProvider)}
                       items={summarizationProviderItems}
                       selectedItem={summarizationProvider}
                       itemToString={(item: string | null) => item ?? ''}
@@ -616,14 +629,14 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
                     <RequiredParamTooltip
                       paramId={ATTR.SUMMARIZATION}
                       nodeAttributes={nodeAttributes}
-                      definition='Summarization configuration as a JSON object. E.g. {"provider": "litellm", "provider_config": {"model_id": "ollama/llama3.2", "api_base": "http://localhost:11434/v1"}}'
+                      definition={intl.formatMessage(messages.summarizationConfigDescription, { example: SUMMARIZATION_CONFIG_EXAMPLE })}
                     >
-                      {LABEL.SUMMARIZATION_CONFIG}
+                      {intl.formatMessage(messages.summarizationConfig)}
                     </RequiredParamTooltip>
                   </div>
                   <JsonTextArea
                     id="chunker-summarization-config"
-                    labelText={LABEL.SUMMARIZATION_CONFIG}
+                    labelText={intl.formatMessage(messages.summarizationConfig)}
                     rows={5}
                     storedValue={summarizationStored ?? null}
                     invalid={summarizationValidation.isInvalid}

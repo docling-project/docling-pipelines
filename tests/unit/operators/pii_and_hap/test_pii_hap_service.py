@@ -1,5 +1,5 @@
-# Copyright IBM Corp. 2026
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
 
 """Tests for PIIHAPService - independent PII/HAP port injection and composition."""
 
@@ -132,6 +132,15 @@ def test_detect_raises_when_requested_capability_has_no_adapter():
     service = PIIHAPService(pii_adapter=_make_adapter(PIIDetectionPort))
     with pytest.raises(ValueError, match="HAP detection was requested but no HAP provider is configured"):
         service.detect_pii_hap(payload=_payload(hap=0.8))
+
+
+def test_detect_raises_when_pii_requested_without_pii_adapter():
+    """A PII request to a service built with only a HAP adapter raises ValueError and calls no adapter."""
+    hap_adapter = _make_adapter(HAPDetectionPort)
+    service = PIIHAPService(hap_adapter=hap_adapter)
+    with pytest.raises(ValueError, match="PII detection was requested but no PII provider is configured"):
+        service.detect_pii_hap(payload=_payload(pii=0.5, hap=0.8))
+    hap_adapter.detect_hap.assert_not_called()
 
 
 def test_detect_with_no_detectors_returns_empty_and_calls_nothing():

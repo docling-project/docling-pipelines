@@ -38,6 +38,10 @@ export interface ModelsResponse {
 export interface OperatorFeature {
   type: string;
   name?: string;
+  /**
+   * Human-readable description served by the backend operator metadata. It is
+   * English-only and not part of the react-intl catalog.
+   */
   description?: string | null;
   required?: boolean | null;
   default?: unknown;
@@ -123,10 +127,23 @@ export interface VectorDBEnrichmentResult {
   available_resources: string[];
   selected_resource_schema: Record<string, unknown>;
   feature_mappings: FeatureMappingRow[];
-  is_docpipe_supported_resource: { supported?: boolean; resource_name?: string };
+  is_docpipe_supported_resource: {
+    supported?: boolean;
+    resource_name?: string;
+    /** Why the resource is unsupported, when the provider reports it. */
+    reason?: string;
+    /** True when the incompatibility is caused by the Weaviate feature mappings. */
+    mapping_error?: boolean;
+    /** Redacted reason when the deployment was unreachable or rejected the request. */
+    error?: string;
+    /** True when the resource could be supported once sparse (BM25) retrieval is enabled. */
+    sparse_eligible?: boolean;
+  };
   stored_resource_metadata: {
     vector_similarity: string | null;
     dimension_size: number | null;
+    /** Index algorithm of an existing resource (Milvus `index_type`, OpenSearch `algorithm`); null when unknown. */
+    index_type: string | null;
   };
   available_features: Record<string, FeatureAttributes>;
 }

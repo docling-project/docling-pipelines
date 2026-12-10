@@ -1,15 +1,20 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for retry helper functions and decorator behaviour."""
 
 from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.exceptions.docpipe_exceptions import DocpipeException, FlowExecutionFailedException, LockTimeoutError
 from docpipe.utils.infrastructure.retry import (
     _DEFAULT_ERROR_MESSAGE,
     _parse_retry_result,
     _raise_on_exhaustion,
     retry_with_exponential_backoff,
+    should_retry_on_lock_timeout,
+    should_retry_on_result,
 )
 
 # ---------------------------------------------------------------------------
@@ -164,3 +169,69 @@ class TestRetryDecoratorIntegration:
 
         assert result == "ok"
         assert call_count == 3
+
+
+# ---------------------------------------------------------------------------
+# Decorator without retry_logic and the default advisory-lock retry logic
+# ---------------------------------------------------------------------------
+
+
+class TestRetryDecoratorWithoutRetryLogic:
+    def test_warns_at_decoration_time(self):
+        with patch("docpipe.utils.infrastructure.retry.logger") as mock_logger:
+            retry_with_exponential_backoff()(lambda: None)
+
+        mock_logger.warning.assert_called_once_with("No retry logic provided. Function will not retry on failure.")
+
+    def test_returns_result_without_retrying(self):
+        func = MagicMock(return_value="done")
+
+        with patch("docpipe.utils.infrastructure.retry.time.sleep") as mock_sleep:
+            result = retry_with_exponential_backoff(max_retries=3)(func)()
+
+        assert result == "done"
+        func.assert_called_once_with()
+        mock_sleep.assert_not_called()
+
+    def test_raises_first_exception_without_retrying(self):
+        func = MagicMock(side_effect=RuntimeError("boom"))
+
+        with patch("docpipe.utils.infrastructure.retry.time.sleep") as mock_sleep:
+            with pytest.raises(RuntimeError, match="boom"):
+                retry_with_exponential_backoff(max_retries=3)(func)()
+
+        func.assert_called_once_with()
+        mock_sleep.assert_not_called()
+
+
+class TestShouldRetryOnResult:
+    @pytest.mark.parametrize(("result", "expected"), [(True, False), (1, False), (False, True), (None, True)])
+    def test_retries_only_on_falsy_result(self, result, expected):
+        should_retry, msg = should_retry_on_result(result, None)
+
+        assert should_retry is expected
+        assert msg == "Error in acquiring postgres advisory lock"
+
+
+# ---------------------------------------------------------------------------
+# should_retry_on_lock_timeout
+# ---------------------------------------------------------------------------
+
+
+class TestShouldRetryOnLockTimeout:
+    def test_lock_timeout_error_triggers_retry(self):
+        exc = LockTimeoutError("Lock timeout for job_123")
+        should_retry, msg = should_retry_on_lock_timeout(result=None, exception=exc)
+        assert should_retry is True
+        assert "Lock timeout for job_123" in msg
+
+    def test_other_flow_execution_failure_does_not_retry(self):
+        exc = FlowExecutionFailedException("Generic execution failure")
+        should_retry, msg = should_retry_on_lock_timeout(result=None, exception=exc)
+        assert should_retry is False
+        assert msg == ""
+
+    def test_no_exception_does_not_retry(self):
+        should_retry, msg = should_retry_on_lock_timeout(result="ok", exception=None)
+        assert should_retry is False
+        assert msg == ""

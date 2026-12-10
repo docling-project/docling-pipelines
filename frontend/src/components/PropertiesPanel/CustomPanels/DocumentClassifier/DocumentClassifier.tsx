@@ -22,10 +22,10 @@
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useIntl } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import { RequiredParamTooltip } from '@/components/common';
-import { JsonTextArea } from '@/components/common/JsonTextArea/JsonTextArea';
-import { ProviderFieldsForm } from '../shared/ProviderFieldsForm';
+import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
+import { ProviderFieldsForm } from '../shared';
 import {
   Accordion,
   AccordionItem,
@@ -39,15 +39,11 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { OperatorFeature, OperatorMetadata, DocumentClassItem } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata, DocumentClassItem } from '@/types';
 import { getDocumentClasses } from '@/services/api';
 import { NodeOperator } from '@/constants/operators';
-import {
-  DOCUMENT_CLASSIFIER_ATTRIBUTE as ATTR,
-  DOCUMENT_CLASSIFIER_LABELS as LABEL,
-  PROVIDER_CONFIG_DESCRIPTION,
-  CLASSIFICATION_CONFIG_DESCRIPTION,
-} from './constants';
+import { DOCUMENT_CLASSIFIER_ATTRIBUTE as ATTR } from './constants';
+import { messages } from './DocumentClassifier.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
@@ -64,13 +60,13 @@ import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
  * - `controller.updatePropertyValue({ name }, value)` — writes a node parameter
  */
 interface DocumentClassifierPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 export function DocumentClassifierPanelBody({
   controller,
 }: DocumentClassifierPanelBodyProps): React.JSX.Element {
+  const intl = useIntl();
 
   // ── Document classes fetched from API ────────────────────────────────
   const [documentClassItems, setDocumentClassItems] = useState<DocumentClassItem[]>([]);
@@ -90,7 +86,7 @@ export function DocumentClassifierPanelBody({
       })
       .catch(() => {
         if (!cancelled) {
-          setClassesError('Failed to load document types. You can type them manually below.');
+          setClassesError(intl.formatMessage(messages.loadDocumentTypesError));
         }
       })
       .finally(() => {
@@ -100,10 +96,12 @@ export function DocumentClassifierPanelBody({
       });
 
     return () => { cancelled = true; };
+    // Fetch once on mount; re-running on intl change would trigger a redundant request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ── Read operator attribute metadata from Redux (passed in via Canvas.tsx) ──
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller?.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.DOCUMENT_CLASSIFIER]?.attributes ?? {};
 
   // ── Provider dropdown: items and default come entirely from operator metadata ──
@@ -117,10 +115,10 @@ export function DocumentClassifierPanelBody({
   // ── Read current saved values from Elyra, falling back to backend defaults ──
 
   const provider: string | undefined =
-    (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as string | undefined)
+    (controller?.getPropertyValue({ name: ATTR.PROVIDER }) as string | undefined)
     ?? (nodeAttributes[ATTR.PROVIDER]?.default as string | undefined);
 
-  const providerConfigRaw = controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG }) as
+  const providerConfigRaw = controller?.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as
     | Record<string, unknown>
     | null
     | undefined;
@@ -133,21 +131,26 @@ export function DocumentClassifierPanelBody({
   );
 
   // document_types stored as a string array
-  const documentTypesRaw = controller?.getPropertyValue?.({ name: ATTR.DOCUMENT_TYPES })
+  const documentTypesRaw = controller?.getPropertyValue({ name: ATTR.DOCUMENT_TYPES })
     ?? nodeAttributes[ATTR.DOCUMENT_TYPES]?.default
     ?? [];
 
+  // Stable key to avoid re-memoizing on every render when documentTypesRaw is an array
+  const documentTypesKey = Array.isArray(documentTypesRaw)
+    ? (documentTypesRaw as unknown[]).map(String).join(',')
+    : (typeof documentTypesRaw === 'string' ? documentTypesRaw : '');
   const selectedDocumentTypes: string[] = useMemo(
     () => {
       if (Array.isArray(documentTypesRaw)) {
-        return documentTypesRaw.map(String);
+        return (documentTypesRaw as unknown[]).map(String);
       }
       if (typeof documentTypesRaw === 'string' && documentTypesRaw.trim()) {
         return documentTypesRaw.split(',').map((s) => s.trim()).filter(Boolean);
       }
       return [];
     },
-    [documentTypesRaw]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- stable key avoids array identity churn
+    [documentTypesKey]
   );
 
   const initialSelectedItems = useMemo(
@@ -155,19 +158,19 @@ export function DocumentClassifierPanelBody({
     [documentClassItems, selectedDocumentTypes]
   );
 
-  const confidenceThreshold = (controller?.getPropertyValue?.({ name: ATTR.CONFIDENCE_THRESHOLD }) as number | undefined)
+  const confidenceThreshold = (controller?.getPropertyValue({ name: ATTR.CONFIDENCE_THRESHOLD }) as number | undefined)
     ?? (nodeAttributes[ATTR.CONFIDENCE_THRESHOLD]?.default as number | undefined);
 
-  const outputColumn = (controller?.getPropertyValue?.({ name: ATTR.OUTPUT_COLUMN }) as string | undefined)
+  const outputColumn = (controller?.getPropertyValue({ name: ATTR.OUTPUT_COLUMN }) as string | undefined)
     ?? (nodeAttributes[ATTR.OUTPUT_COLUMN]?.default as string | undefined);
 
-  const includeConfidence = (controller?.getPropertyValue?.({ name: ATTR.INCLUDE_CONFIDENCE }) as boolean | undefined)
+  const includeConfidence = (controller?.getPropertyValue({ name: ATTR.INCLUDE_CONFIDENCE }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.INCLUDE_CONFIDENCE]?.default as boolean | undefined);
 
-  const includeReasoning = (controller?.getPropertyValue?.({ name: ATTR.INCLUDE_REASONING }) as boolean | undefined)
+  const includeReasoning = (controller?.getPropertyValue({ name: ATTR.INCLUDE_REASONING }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.INCLUDE_REASONING]?.default as boolean | undefined);
 
-  const docColumn = (controller?.getPropertyValue?.({ name: ATTR.DOC_COLUMN }) as string | undefined)
+  const docColumn = (controller?.getPropertyValue({ name: ATTR.DOC_COLUMN }) as string | undefined)
     ?? (nodeAttributes[ATTR.DOC_COLUMN]?.default as string | undefined);
 
   useProviderConfigDefaults(controller, nodeAttributes);
@@ -192,20 +195,20 @@ export function DocumentClassifierPanelBody({
             nodeAttributes={nodeAttributes}
             definition={nodeAttributes[ATTR.PROVIDER]?.description ?? ''}
           >
-            {LABEL.PROVIDER}
+            {intl.formatMessage(messages.provider)}
           </RequiredParamTooltip>
         </div>
         <Dropdown
           id="provider"
-          titleText={LABEL.PROVIDER}
+          titleText={intl.formatMessage(messages.provider)}
           hideLabel
-          label="Select provider"
+          label={intl.formatMessage(messages.selectProvider)}
           items={providerItems}
           selectedItem={provider}
           onChange={({ selectedItem }: { selectedItem: string | null }) => {
             if (selectedItem) {
-              controller?.updatePropertyValue?.({ name: ATTR.PROVIDER }, selectedItem);
-              controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, null);
+              controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
+              controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
               setProviderFieldValues({});
             }
           }}
@@ -217,10 +220,12 @@ export function DocumentClassifierPanelBody({
       <Accordion align="start">
 
         {/* ── Provider configuration ──────────────────────────────────── */}
-        <AccordionItem title="Provider configuration">
+        <AccordionItem title={intl.formatMessage(messages.providerConfigAccordion)}>
           <div className={common.accordionContent}>
 
-            <p className={common.accordionDescription}>{PROVIDER_CONFIG_DESCRIPTION}</p>
+            <p className={common.accordionDescription}>
+              {intl.formatMessage(messages.providerConfigAccordionDescription)}
+            </p>
 
             {/* Structured fields when provider schema is available */}
             {provider && (
@@ -232,7 +237,7 @@ export function DocumentClassifierPanelBody({
                     onChange={(fieldKey, value) => {
                       const updated = { ...providerFieldValues, [fieldKey]: value };
                       setProviderFieldValues(updated);
-                      controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, updated);
+                      controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, updated);
                     }}
                   />
                 )}
@@ -245,19 +250,19 @@ export function DocumentClassifierPanelBody({
                         nodeAttributes={nodeAttributes}
                         definition={nodeAttributes[ATTR.PROVIDER_CONFIG]?.description ?? ''}
                       >
-                        {LABEL.PROVIDER_CONFIG}
+                        {intl.formatMessage(messages.providerConfig)}
                       </RequiredParamTooltip>
                     </div>
                     <JsonTextArea
                       id="provider_config"
-                      labelText={LABEL.PROVIDER_CONFIG}
+                      labelText={intl.formatMessage(messages.providerConfig)}
                       placeholder='{"model": "ollama/mistral", "api_base": "http://localhost:11434"}'
                       storedValue={typeof providerConfigRaw === 'object' ? providerConfigRaw : null}
                       rows={3}
                       invalid={providerConfigValidation.isInvalid}
                       invalidText={providerConfigValidation.errorMessage}
                       onChange={(value) => {
-                        controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, value);
+                        controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
                       }}
                     />
                   </div>
@@ -269,10 +274,12 @@ export function DocumentClassifierPanelBody({
         </AccordionItem>
 
         {/* ── Classification configuration ─────────────────────────────── */}
-        <AccordionItem title="Classification configuration">
+        <AccordionItem title={intl.formatMessage(messages.classificationConfigAccordion)}>
           <div className={common.accordionContent}>
 
-            <p className={common.accordionDescription}>{CLASSIFICATION_CONFIG_DESCRIPTION}</p>
+            <p className={common.accordionDescription}>
+              {intl.formatMessage(messages.classificationConfigDescription)}
+            </p>
 
             {/* Document types */}
             <div className={common.formField}>
@@ -282,12 +289,12 @@ export function DocumentClassifierPanelBody({
                   nodeAttributes={nodeAttributes}
                   definition={nodeAttributes[ATTR.DOCUMENT_TYPES]?.description ?? ''}
                 >
-                  {LABEL.DOCUMENT_TYPES}
+                  {intl.formatMessage(messages.documentTypes)}
                 </RequiredParamTooltip>
               </div>
 
               {classesLoading && (
-                <InlineLoading description="Loading document types..." />
+                <InlineLoading description={intl.formatMessage(messages.loadingDocumentTypes)} />
               )}
 
               {!classesLoading && classesError && (
@@ -301,14 +308,14 @@ export function DocumentClassifierPanelBody({
                   />
                   <TextArea
                     id="document_types_fallback"
-                    labelText={LABEL.DOCUMENT_TYPES}
+                    labelText={intl.formatMessage(messages.documentTypes)}
                     hideLabel
-                    placeholder="invoice, contract, report, email"
+                    placeholder={intl.formatMessage(messages.documentTypesFallbackPlaceholder)}
                     value={Array.isArray(documentTypesRaw) ? documentTypesRaw.join(', ') : (typeof documentTypesRaw === 'string' ? documentTypesRaw : '')}
                     rows={2}
                     onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
                       const types = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
-                      controller?.updatePropertyValue?.({ name: ATTR.DOCUMENT_TYPES }, types);
+                      controller?.updatePropertyValue({ name: ATTR.DOCUMENT_TYPES }, types);
                     }}
                   />
                 </>
@@ -317,15 +324,15 @@ export function DocumentClassifierPanelBody({
               {!classesLoading && !classesError && (
                 <FilterableMultiSelect
                   id="document_types"
-                  titleText={LABEL.DOCUMENT_TYPES}
+                  titleText={intl.formatMessage(messages.documentTypes)}
                   hideLabel
-                  placeholder="Select document types"
+                  placeholder={intl.formatMessage(messages.documentTypesPlaceholder)}
                   items={documentClassItems}
                   itemToString={(item: DocumentClassItem | null) => item?.document_type ?? ''}
                   initialSelectedItems={initialSelectedItems}
                   onChange={({ selectedItems }: { selectedItems: DocumentClassItem[] }) => {
                     const value = selectedItems.map((item) => item.document_type);
-                    controller?.updatePropertyValue?.({ name: ATTR.DOCUMENT_TYPES }, value);
+                    controller?.updatePropertyValue({ name: ATTR.DOCUMENT_TYPES }, value);
                   }}
                   invalid={documentTypesValidation.isInvalid}
                   invalidText={documentTypesValidation.errorMessage}
@@ -341,19 +348,19 @@ export function DocumentClassifierPanelBody({
                   nodeAttributes={nodeAttributes}
                   definition={nodeAttributes[ATTR.CONFIDENCE_THRESHOLD]?.description ?? ''}
                 >
-                  {LABEL.CONFIDENCE_THRESHOLD}
+                  {intl.formatMessage(messages.confidenceThreshold)}
                 </RequiredParamTooltip>
               </div>
               <NumberInput
                 id="confidence_threshold"
-                label={LABEL.CONFIDENCE_THRESHOLD}
+                label={intl.formatMessage(messages.confidenceThreshold)}
                 hideLabel
                 value={confidenceThreshold}
                 min={1}
                 max={10}
                 step={0.5}
                 onChange={(_e: unknown, { value }: { value: number | string }) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.CONFIDENCE_THRESHOLD }, Number(value));
+                  controller?.updatePropertyValue({ name: ATTR.CONFIDENCE_THRESHOLD }, Number(value));
                 }}
                 invalid={confidenceThresholdValidation.isInvalid}
                 invalidText={confidenceThresholdValidation.errorMessage}
@@ -368,16 +375,16 @@ export function DocumentClassifierPanelBody({
                   nodeAttributes={nodeAttributes}
                   definition={nodeAttributes[ATTR.OUTPUT_COLUMN]?.description ?? ''}
                 >
-                  {LABEL.OUTPUT_COLUMN}
+                  {intl.formatMessage(messages.outputColumn)}
                 </RequiredParamTooltip>
               </div>
               <TextInput
                 id="output_column"
-                labelText={LABEL.OUTPUT_COLUMN}
+                labelText={intl.formatMessage(messages.outputColumn)}
                 hideLabel
                 value={outputColumn}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.OUTPUT_COLUMN }, e.target.value);
+                  controller?.updatePropertyValue({ name: ATTR.OUTPUT_COLUMN }, e.target.value);
                 }}
                 invalid={outputColumnValidation.isInvalid}
                 invalidText={outputColumnValidation.errorMessage}
@@ -392,18 +399,18 @@ export function DocumentClassifierPanelBody({
                   openOnHover
                   align="right"
                 >
-                  {LABEL.INCLUDE_CONFIDENCE}
+                  {intl.formatMessage(messages.includeConfidence)}
                 </DefinitionTooltip>
               </div>
               <Toggle
                 id="include_confidence"
-                labelText={LABEL.INCLUDE_CONFIDENCE}
+                labelText={intl.formatMessage(messages.includeConfidence)}
                 hideLabel
-                labelA="Off"
-                labelB="On"
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
                 toggled={includeConfidence}
                 onToggle={(checked: boolean) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.INCLUDE_CONFIDENCE }, checked);
+                  controller?.updatePropertyValue({ name: ATTR.INCLUDE_CONFIDENCE }, checked);
                 }}
               />
             </div>
@@ -416,18 +423,18 @@ export function DocumentClassifierPanelBody({
                   openOnHover
                   align="right"
                 >
-                  {LABEL.INCLUDE_REASONING}
+                  {intl.formatMessage(messages.includeReasoning)}
                 </DefinitionTooltip>
               </div>
               <Toggle
                 id="include_reasoning"
-                labelText={LABEL.INCLUDE_REASONING}
+                labelText={intl.formatMessage(messages.includeReasoning)}
                 hideLabel
-                labelA="Off"
-                labelB="On"
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
                 toggled={includeReasoning}
                 onToggle={(checked: boolean) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.INCLUDE_REASONING }, checked);
+                  controller?.updatePropertyValue({ name: ATTR.INCLUDE_REASONING }, checked);
                 }}
               />
             </div>
@@ -440,16 +447,16 @@ export function DocumentClassifierPanelBody({
                   nodeAttributes={nodeAttributes}
                   definition={nodeAttributes[ATTR.DOC_COLUMN]?.description ?? ''}
                 >
-                  {LABEL.DOC_COLUMN}
+                  {intl.formatMessage(messages.docColumn)}
                 </RequiredParamTooltip>
               </div>
               <TextInput
                 id="doc_column"
-                labelText={LABEL.DOC_COLUMN}
+                labelText={intl.formatMessage(messages.docColumn)}
                 hideLabel
                 value={docColumn}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue?.({ name: ATTR.DOC_COLUMN }, e.target.value);
+                  controller?.updatePropertyValue({ name: ATTR.DOC_COLUMN }, e.target.value);
                 }}
                 invalid={docColumnValidation.isInvalid}
                 invalidText={docColumnValidation.errorMessage}

@@ -1,5 +1,5 @@
-# Copyright IBM Corp. 2026
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
 
 """Unit tests for the capability-scoped PII/HAP ports and detection classification helpers."""
 
@@ -125,6 +125,17 @@ def test_validate_provider_config_requires_model_id():
 
 def test_validate_provider_config_passes_with_model_id():
     assert _RecordingCombinedAdapter.validate_provider_config(provider_config={"model_id": "m"}, config_key="c") == []
+
+
+def test_validate_provider_config_accepts_anything_when_model_id_not_required():
+    """Adapters with REQUIRES_MODEL_ID = False accept an empty config or one without model_id."""
+
+    class _NoModelAdapter(_RecordingCombinedAdapter):
+        ADAPTER_NAME = "nomodel"
+        REQUIRES_MODEL_ID = False
+
+    assert _NoModelAdapter.validate_provider_config(provider_config={}, config_key="provider_config") == []
+    assert _NoModelAdapter.validate_provider_config(provider_config={"x": 1}, config_key="provider_config") == []
 
 
 # ---------------------------------------------------------------------------

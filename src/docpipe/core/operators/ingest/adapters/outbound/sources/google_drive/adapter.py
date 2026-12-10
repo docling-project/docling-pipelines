@@ -1,9 +1,12 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Google Drive source adapter using Google Drive API."""
 
-import hashlib
 import json
 from collections import deque
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
@@ -11,6 +14,7 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google.oauth2.service_account import Credentials as ServiceAccountCredentials
 from google_auth_oauthlib.flow import InstalledAppFlow
+from pydantic import ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.ingest.adapters.outbound.sources.factories.source_factory import register_source_adapter
@@ -18,6 +22,9 @@ from docpipe.core.operators.ingest.adapters.outbound.sources.google_drive.config
 from docpipe.core.operators.ingest.domain.models import Document
 from docpipe.core.operators.ingest.ports.outbound.document_source import DocumentSourcePort
 from docpipe.core.operators.operator_utils import resolve_env_var
+from docpipe.integrations.secrets.registry import cache_key_digest
+from docpipe.integrations.secrets.secret_value import reveal_value
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -54,6 +61,20 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
         self._service_cache: dict[str, tuple[Any, Any]] = {}
 
     @staticmethod
+    def bind_file_reference(*, provider_config: dict[str, Any], file_reference: str) -> None:
+        """Set a Google Drive file ID as the single file to ingest.
+
+        ``file_reference`` is the Drive file ID the producer supplies for the
+        event; batch ingestion (``fetch_documents``) already accepts a file ID
+        via ``file_id`` and fetches/validates it against the Drive API, so this
+        only does basic input validation rather than duplicating that call here.
+        """
+        if not file_reference or not file_reference.strip():
+            raise ValueError("File reference must be a non-empty Google Drive file ID")
+
+        provider_config["file_id"] = file_reference
+
+    @staticmethod
     def _credentials_cache_key(config: GoogleDriveSourceConfig) -> str:
         """Return a stable cache key for the given credentials configuration."""
         sa_json_str = ""
@@ -82,7 +103,7 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
             },
             sort_keys=True,
         )
-        return hashlib.sha256(key_material.encode()).hexdigest()
+        return cache_key_digest(namespace="google_drive_client", parts=[key_material])
 
     @staticmethod
     def _load_service_account_credentials(config: GoogleDriveSourceConfig) -> ServiceAccountCredentials:
@@ -580,12 +601,7 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
         Returns:
             bytes | None: Binary content of the Google Drive file, or None if not found or error occurred
         """
-        try:
-            from io import BytesIO
-        except ImportError:
-            logger.error("Google API client not installed. Install with: pip install google-api-python-client")
-            return None
-
+        provider_config = reveal_value(provider_config)
         try:
             service_account_json = provider_config.get("service_account_json")
             service_account_json_path = provider_config.get("service_account_json_path")
@@ -613,7 +629,14 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
                 config_dict["credentials_path"] = credentials_path
                 config_dict["token_path"] = provider_config.get("token_path", "~/.docpipe/google_drive_token.json")
 
-            temp_config = GoogleDriveSourceConfig(**config_dict)
+            try:
+                temp_config = GoogleDriveSourceConfig(**config_dict)
+            except ValidationError as exc:
+                logger.error(
+                    "Invalid Google Drive configuration: %s",
+                    sanitize_exception(exc=exc, config_key="google_drive"),
+                )
+                return None
 
             # Reuse cached service — avoids repeated _get_credentials() + build() per document
             service = self._get_drive_service(config=temp_config)
@@ -660,8 +683,9 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
             logger.info("Successfully downloaded %s bytes from Google Drive: %s", len(content), source_id)
             return content
 
-        except Exception as e:
-            logger.error("Error fetching binary content from Google Drive %s: %s", source_id, e, exc_info=True)
+        except Exception:
+            # SDK error text and its traceback can include credentials or request details.
+            logger.error("Google Drive binary fetch failed")
             return None
 
     def build_config_from_operator_params(
@@ -685,6 +709,7 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
         Raises:
             ValueError: If required parameters are missing or invalid
         """
+        provider_config = reveal_value(provider_config)
         config_dict = {
             "folder_id": resolve_env_var(provider_config.get("folder_id")),
             "recursive": provider_config.get("recursive", False),
@@ -699,11 +724,17 @@ class GoogleDriveSourceAdapter(DocumentSourcePort):
         if credentials_path:
             config_dict["credentials_path"] = resolve_env_var(credentials_path)
             config_dict["token_path"] = resolve_env_var(token_path)
+        # Inline OAuth client JSON (a dict or JSON text), for example resolved from a secret provider
+        if provider_config.get("credentials_json"):
+            config_dict["credentials_json"] = provider_config["credentials_json"]
 
         # Add Service Account credentials if provided
         service_account_json_path = provider_config.get("service_account_json_path")
         if service_account_json_path:
             config_dict["service_account_json_path"] = resolve_env_var(service_account_json_path)
+        # Inline service account JSON (a dict or JSON text), for example resolved from a secret provider
+        if provider_config.get("service_account_json"):
+            config_dict["service_account_json"] = provider_config["service_account_json"]
 
         # Add optional fields only if they exist
         if "drive_id" in provider_config:

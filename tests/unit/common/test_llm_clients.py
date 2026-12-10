@@ -1,5 +1,5 @@
-# Copyright IBM Corp. 2025
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
 
 """
 Unit tests for LLM clients.
@@ -9,6 +9,7 @@ Tests cover base client functionality, retry logic, and provider-specific implem
 
 import importlib.util
 import os
+import sys
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -249,6 +250,20 @@ class TestHuggingFaceLLMClient:
         assert client.use_local is True
         mock_st.assert_called_once()
 
+    def test_missing_sentence_transformers_names_huggingface_extra(self, monkeypatch):
+        """Without sentence-transformers, local mode raises DependencyError naming both huggingface extras."""
+        # A None entry makes ``import sentence_transformers`` raise ImportError.
+        monkeypatch.setitem(sys.modules, "sentence_transformers", None)
+
+        with pytest.raises(DependencyError) as error:
+            HuggingFaceLLMClient(model_name="sentence-transformers/all-MiniLM-L6-v2", use_local=True)
+
+        message = str(error.value)
+        assert "sentence_transformers package not installed" in message
+        assert '"docling-pipelines[huggingface]"' in message
+        assert '"docling-pipelines-slim[huggingface]"' in message
+        assert "pip install sentence-transformers" not in message
+
     @patch("sentence_transformers.SentenceTransformer")
     def test_initialization_local_uses_cached_model(self, mock_st):
         """Test that a second client with the same model uses the cached instance."""
@@ -458,26 +473,26 @@ class TestLiteLLMLLMClient:
             assert client.api_key == "test-key"  # pragma: allowlist secret
 
     @patch("litellm.embedding")
-    def test_initialization_with_api_base_sets_litellm(self, mock_embedding):
-        """Test that api_base is applied to litellm when provided."""
-        import litellm
-
+    def test_initialization_with_api_base_stored_on_instance(self, mock_embedding):
+        """Test that api_base is stored on the client instance and not written to litellm global."""
         client = LiteLLMLLMClient(
             model_name="text-embedding-ada-002",
+            api_key="test-key",  # pragma: allowlist secret
             api_base="http://localhost:8080",
         )
         assert client.api_base == "http://localhost:8080"
-        assert litellm.api_base == "http://localhost:8080"
 
     @patch("litellm.embedding")
-    def test_initialization_sets_provider_api_key(self, mock_embedding):
-        """Test that api_key parameter sets the provider env var."""
-        client = LiteLLMLLMClient(
-            model_name="text-embedding-ada-002",
-            api_key="explicit-key",  # pragma: allowlist secret
-        )
-        assert client.api_key == "explicit-key"  # pragma: allowlist secret
-        assert os.environ.get("OPENAI_API_KEY") == "explicit-key"  # pragma: allowlist secret
+    def test_initialization_stores_api_key_on_instance(self, mock_embedding):
+        """Test that api_key parameter is stored on the instance and not written to os.environ."""
+        with patch.dict(os.environ, {}, clear=True):
+            before = dict(os.environ)
+            client = LiteLLMLLMClient(
+                model_name="text-embedding-ada-002",
+                api_key="explicit-key",  # pragma: allowlist secret
+            )
+            assert client.api_key == "explicit-key"  # pragma: allowlist secret
+            assert dict(os.environ) == before
 
     @patch("litellm.embedding")
     def test_generate_embeddings(self, mock_embedding):
@@ -486,7 +501,7 @@ class TestLiteLLMLLMClient:
         mock_response.data = [{"embedding": [0.1, 0.2, 0.3]}]
         mock_embedding.return_value = mock_response
 
-        client = LiteLLMLLMClient(model_name="text-embedding-ada-002")
+        client = LiteLLMLLMClient(model_name="text-embedding-ada-002", api_key="test-key")  # pragma: allowlist secret
 
         embeddings = client.generate_embeddings("test text")
 
@@ -498,7 +513,7 @@ class TestLiteLLMLLMClient:
         """Test embeddings generation with dict-style response."""
         mock_embedding.return_value = {"data": [{"embedding": [0.4, 0.5]}]}
 
-        client = LiteLLMLLMClient(model_name="text-embedding-ada-002")
+        client = LiteLLMLLMClient(model_name="text-embedding-ada-002", api_key="test-key")  # pragma: allowlist secret
         embeddings = client.generate_embeddings("test")
 
         assert embeddings == [0.4, 0.5]
@@ -510,7 +525,7 @@ class TestLiteLLMLLMClient:
 
         mock_embedding.return_value = "bad-response"
 
-        client = LiteLLMLLMClient(model_name="text-embedding-ada-002")
+        client = LiteLLMLLMClient(model_name="text-embedding-ada-002", api_key="test-key")  # pragma: allowlist secret
         with pytest.raises(ExternalServiceError):
             client.generate_embeddings("test")
 
@@ -521,7 +536,9 @@ class TestLiteLLMLLMClient:
         mock_response.data = [{"embedding": [0.1, 0.2]}, {"embedding": [0.3, 0.4]}]
         mock_embedding.return_value = mock_response
 
-        client = LiteLLMLLMClient(model_name="text-embedding-ada-002", batch_size=10)
+        client = LiteLLMLLMClient(
+            model_name="text-embedding-ada-002", api_key="test-key", batch_size=10
+        )  # pragma: allowlist secret
         result = client.generate_embeddings_batch(["a", "b"])
 
         assert result == [[0.1, 0.2], [0.3, 0.4]]
@@ -531,7 +548,7 @@ class TestLiteLLMLLMClient:
         """Test batch embeddings with dict-style response."""
         mock_embedding.return_value = {"data": [{"embedding": [0.9, 0.8]}]}
 
-        client = LiteLLMLLMClient(model_name="text-embedding-ada-002")
+        client = LiteLLMLLMClient(model_name="text-embedding-ada-002", api_key="test-key")  # pragma: allowlist secret
         result = client.generate_embeddings_batch(["hello"])
 
         assert result == [[0.9, 0.8]]
@@ -543,21 +560,21 @@ class TestLiteLLMLLMClient:
 
         mock_embedding.return_value = "bad-response"
 
-        client = LiteLLMLLMClient(model_name="text-embedding-ada-002")
+        client = LiteLLMLLMClient(model_name="text-embedding-ada-002", api_key="test-key")  # pragma: allowlist secret
         with pytest.raises(ExternalServiceError):
             client.generate_embeddings_batch(["text"])
 
     @patch("litellm.embedding")
     def test_generate_embeddings_batch_empty_raises(self, mock_embedding):
         """Test that empty batch raises ConfigurationError."""
-        client = LiteLLMLLMClient(model_name="text-embedding-ada-002")
+        client = LiteLLMLLMClient(model_name="text-embedding-ada-002", api_key="test-key")  # pragma: allowlist secret
         with pytest.raises(ConfigurationError, match="non-empty list"):
             client.generate_embeddings_batch([])
 
     @patch("litellm.embedding")
     def test_generate_embeddings_batch_invalid_text_raises(self, mock_embedding):
         """Test that batch with empty string raises ConfigurationError."""
-        client = LiteLLMLLMClient(model_name="text-embedding-ada-002")
+        client = LiteLLMLLMClient(model_name="text-embedding-ada-002", api_key="test-key")  # pragma: allowlist secret
         with pytest.raises(ConfigurationError, match="non-empty strings"):
             client.generate_embeddings_batch(["ok", ""])
 
@@ -568,7 +585,7 @@ class TestLiteLLMLLMClient:
         mock_response.choices = [MagicMock(message=MagicMock(content="response text"))]
         mock_completion.return_value = mock_response
 
-        client = LiteLLMLLMClient(model_name="gpt-4")
+        client = LiteLLMLLMClient(model_name="gpt-4", api_key="test-key")  # pragma: allowlist secret
 
         messages = [{"role": "user", "content": "test"}]
         response = client.chat(messages)
@@ -585,7 +602,7 @@ class TestLiteLLMLLMClient:
         chunk2.choices = [MagicMock(delta=MagicMock(content="world"))]
         mock_completion.return_value = iter([chunk1, chunk2])
 
-        client = LiteLLMLLMClient(model_name="gpt-4")
+        client = LiteLLMLLMClient(model_name="gpt-4", api_key="test-key")  # pragma: allowlist secret
         response = client.chat([{"role": "user", "content": "hi"}], stream=True)
 
         assert response == "hello world"
@@ -595,7 +612,7 @@ class TestLiteLLMLLMClient:
         """Test chat with dict-style non-streaming response."""
         mock_completion.return_value = {"choices": [{"message": {"content": "dict reply"}}]}
 
-        client = LiteLLMLLMClient(model_name="gpt-4")
+        client = LiteLLMLLMClient(model_name="gpt-4", api_key="test-key")  # pragma: allowlist secret
         response = client.chat([{"role": "user", "content": "hi"}])
 
         assert response == "dict reply"
@@ -607,14 +624,14 @@ class TestLiteLLMLLMClient:
 
         mock_completion.return_value = "bad"
 
-        client = LiteLLMLLMClient(model_name="gpt-4")
+        client = LiteLLMLLMClient(model_name="gpt-4", api_key="test-key")  # pragma: allowlist secret
         with pytest.raises(ExternalServiceError):
             client.chat([{"role": "user", "content": "hi"}])
 
     @patch("litellm.completion")
     def test_chat_empty_messages_raises(self, mock_completion):
         """Test that empty messages list raises ConfigurationError."""
-        client = LiteLLMLLMClient(model_name="gpt-4")
+        client = LiteLLMLLMClient(model_name="gpt-4", api_key="test-key")  # pragma: allowlist secret
         with pytest.raises(ConfigurationError, match="non-empty list"):
             client.chat([])
 
@@ -627,7 +644,7 @@ class TestLiteLLMLLMClient:
         mock_response.choices = [MagicMock(message=MagicMock(content=""))]
         mock_completion.return_value = mock_response
 
-        client = LiteLLMLLMClient(model_name="gpt-4")
+        client = LiteLLMLLMClient(model_name="gpt-4", api_key="test-key")  # pragma: allowlist secret
         with pytest.raises(ExternalServiceError, match="Empty response"):
             client.chat([{"role": "user", "content": "hi"}])
 
@@ -638,7 +655,7 @@ class TestLiteLLMLLMClient:
         mock_response.choices = [MagicMock(message=MagicMock(content="generated"))]
         mock_completion.return_value = mock_response
 
-        client = LiteLLMLLMClient(model_name="gpt-4")
+        client = LiteLLMLLMClient(model_name="gpt-4", api_key="test-key")  # pragma: allowlist secret
         result = client.generate("my prompt")
 
         assert result == "generated"
@@ -646,7 +663,7 @@ class TestLiteLLMLLMClient:
     @patch("litellm.embedding")
     def test_validate_configuration(self, mock_embedding):
         """Test validate_configuration runs without error for a valid client."""
-        client = LiteLLMLLMClient(model_name="text-embedding-ada-002")
+        client = LiteLLMLLMClient(model_name="text-embedding-ada-002", api_key="test-key")  # pragma: allowlist secret
         client.validate_configuration()  # should not raise
 
     def test_get_embedding_dimension_returns_zero(self):

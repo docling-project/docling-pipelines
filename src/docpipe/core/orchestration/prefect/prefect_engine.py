@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Prefect Flow Engine - Prefect-specific implementation of FlowEnginePort.
 
@@ -50,7 +53,8 @@ P = ParamSpec("P")
 class SupportsSubmit(Protocol):
     """Supportssubmit."""
 
-    def submit(self, *args: Any, **kwargs: Any) -> PrefectFuture: ...
+    def submit(self, *args: Any, **kwargs: Any) -> PrefectFuture:
+        """Submit the task for execution and return its future."""
 
 
 class BatchFuture:
@@ -254,23 +258,32 @@ class PrefectEngine(FlowEnginePort):
             if batch_semaphore:
                 batch_semaphore.acquire()
                 self.logger.info(
-                    f"Batch {batch_num} (ID: {batch_id}): acquired batch semaphore slot",
+                    "Batch %s (ID: %s): acquired batch semaphore slot",
+                    batch_num,
+                    batch_id,
                     extra=self.common_log_arguments,
                 )
 
             try:
                 self.logger.info(
-                    f"Batch {batch_num} (ID: {batch_id}): starting execution", extra=self.common_log_arguments
+                    "Batch %s (ID: %s): starting execution",
+                    batch_num,
+                    batch_id,
+                    extra=self.common_log_arguments,
                 )
                 from docpipe.core.constants.operator_constants import OperatorConstants
 
                 self.logger.debug(
-                    f"Batch {batch_num}: global_config has ingest_source={OperatorConstants.Config.INGEST_SOURCE in global_config}",
+                    "Batch %s: global_config has ingest_source=%s",
+                    batch_num,
+                    OperatorConstants.Config.INGEST_SOURCE in global_config,
                     extra=self.common_log_arguments,
                 )
                 batch_global_config = global_config.copy()
                 self.logger.debug(
-                    f"Batch {batch_num}: batch_global_config (after copy) has ingest_source={OperatorConstants.Config.INGEST_SOURCE in batch_global_config}",
+                    "Batch %s: batch_global_config (after copy) has ingest_source=%s",
+                    batch_num,
+                    OperatorConstants.Config.INGEST_SOURCE in batch_global_config,
                     extra=self.common_log_arguments,
                 )
                 if global_config.get(DocpipeConstants.ENABLE_MICRO_BATCHING, False):
@@ -288,7 +301,10 @@ class PrefectEngine(FlowEnginePort):
                     global_config=batch_global_config,
                 )
                 self.logger.info(
-                    f"Batch {batch_num} (ID: {batch_id}): completed execution", extra=self.common_log_arguments
+                    "Batch %s (ID: %s): completed execution",
+                    batch_num,
+                    batch_id,
+                    extra=self.common_log_arguments,
                 )
                 return result
             finally:
@@ -296,7 +312,9 @@ class PrefectEngine(FlowEnginePort):
                 if batch_semaphore:
                     batch_semaphore.release()
                     self.logger.info(
-                        f"Batch {batch_num} (ID: {batch_id}): released batch semaphore slot",
+                        "Batch %s (ID: %s): released batch semaphore slot",
+                        batch_num,
+                        batch_id,
                         extra=self.common_log_arguments,
                     )
                 # Last-resort drop of this batch's non-recoverable-docs bucket.
@@ -334,7 +352,10 @@ class PrefectEngine(FlowEnginePort):
             )
             batch_futures.append(batch_future)
             self.logger.info(
-                f"Submitted batch {batch_future.batch_num} (ID: {batch_future.batch_id}) future: {batch_future.describe_state()}",
+                "Submitted batch %s (ID: %s) future: %s",
+                batch_future.batch_num,
+                batch_future.batch_id,
+                batch_future.describe_state(),
                 extra=self.common_log_arguments,
             )
 
@@ -523,6 +544,26 @@ class PrefectEngine(FlowEnginePort):
 
     def __flow_impl(self, op_flow, data_access, global_config):
         """
+        Run one batch and report its end to the flow execution event handler.
+
+        The handler is called exactly once per batch from ``finally``, so no exit path can skip it.
+        """
+        try:
+            return self.__run_batch(op_flow=op_flow, data_access=data_access, global_config=global_config)
+        finally:
+            try:
+                self.orchestrator.flow_execution_event_handler.after_batch_complete(global_config=global_config)
+            except Exception:
+                # A handler bug must not fail the batch or mask the batch's own exception.
+                self.logger.warning(
+                    "after_batch_complete handler failed for batch %s",
+                    global_config.get(DocpipeConstants.BATCH_NUM, "single"),
+                    exc_info=True,
+                    extra=self.common_log_arguments,
+                )
+
+    def __run_batch(self, *, op_flow, data_access, global_config):
+        """
         Execute the inner flow with Prefect task orchestration.
 
         This method builds and executes a DAG of operators using Prefect tasks,
@@ -533,7 +574,10 @@ class PrefectEngine(FlowEnginePort):
         batch_num = global_config.get(DocpipeConstants.BATCH_NUM)
 
         self.logger.info(
-            f"inner_flow: batch_num={batch_num}, ingest_node_id={ingest_node_id}, op_flow_length={len(op_flow)}",
+            "inner_flow: batch_num=%s, ingest_node_id=%s, op_flow_length=%s",
+            batch_num,
+            ingest_node_id,
+            len(op_flow),
             extra=self.common_log_arguments,
         )
 
@@ -549,19 +593,25 @@ class PrefectEngine(FlowEnginePort):
 
                 if node_id_ref not in node_id_to_index_map:
                     self.logger.debug(
-                        f"Node {node_id_ref} not in node_id_to_index_map. Checking: ingest_node_id={ingest_node_id}, match={node_id_ref == ingest_node_id}",
+                        "Node %s not in node_id_to_index_map. Checking: ingest_node_id=%s, match=%s",
+                        node_id_ref,
+                        ingest_node_id,
+                        node_id_ref == ingest_node_id,
                         extra=self.common_log_arguments,
                     )
 
                     if ingest_node_id and node_id_ref == ingest_node_id:
                         self.logger.debug(
-                            f"Found ingest node dependency {node_id_ref} - will use batch data",
+                            "Found ingest node dependency %s - will use batch data",
+                            node_id_ref,
                             extra=self.common_log_arguments,
                         )
                         has_ingest_dependency = True
                         continue
                     self.logger.error(
-                        f"Node {node_id_ref} not found in flow. ingest_node_id={ingest_node_id}",
+                        "Node %s not found in flow. ingest_node_id=%s",
+                        node_id_ref,
+                        ingest_node_id,
                         extra=self.common_log_arguments,
                     )
                     raise FlowExecutionFailedException(f"Node {node_id_ref} not found in flow")
@@ -601,8 +651,12 @@ class PrefectEngine(FlowEnginePort):
         results: FuturedList = FuturedList.from_size(len(op_flow))
         destinations: list[tuple[PrefectFuture, Any]] = []
         node_id_to_index_map = create_node_id_to_index_map(flow_def=op_flow)
-        deleted_docs_count = 0
         incremental_update_util = get_incremental_update_service()
+        deleted_docs_count = (
+            len(incremental_update_util.get_soft_deleted_doc_ids(job_id=self.orchestrator.job_id))
+            if self.orchestrator.job_id
+            else 0
+        )
 
         is_sequential_flow = (
             False
@@ -624,6 +678,8 @@ class PrefectEngine(FlowEnginePort):
             index = node_id_to_index_map[op_def[OperatorConstants.Columns.ID]]
             try:
                 link_id = op_def.get(OperatorConstants.Misc.LINK_ID, None)
+                # The batch result for root nodes, otherwise upstream future(s).
+                prev_results: Any
                 if prev_index is None:
                     prev_results = initial_batch_result
                 else:
@@ -696,7 +752,6 @@ class PrefectEngine(FlowEnginePort):
             failed_doc_ids=failed_doc_ids,
             non_recoverable_docs_table=non_recoverable_docs_table,
         )
-
         # Reset non-recoverable docs for micro-batching support
         self.orchestrator._reset_non_recoverable_docs_for_batch(
             global_config=global_config, common_log_arguments=self.common_log_arguments
@@ -718,14 +773,13 @@ class PrefectEngine(FlowEnginePort):
         main_task = self.__create_main_task(main_task=inner_task, retries=task_retries, persist_result=persist_result)
         results: FuturedList = FuturedList.from_size(len(op_flow))
         destinations: list[tuple[PrefectFuture, Any]] = []
-        final_destination = None
+        final_destination: PrefectFuture | None = None
         node_id_to_index_map = create_node_id_to_index_map(flow_def=op_flow)
-        stop_submission = False
         submitted_futures: list[tuple[PrefectFuture, Any]] = []
         result = copy.copy(local_result)
 
         for op_def in op_flow:
-            if stop_submission:
+            if final_destination is not None:
                 continue
             index = node_id_to_index_map[op_def.get("id")]
             try:
@@ -755,24 +809,25 @@ class PrefectEngine(FlowEnginePort):
 
                 if kwargs.get("stop_node_id") == op_def.get(OperatorConstants.Columns.ID):
                     logger.info(
-                        f"Stop node reached: {op_def.get(OperatorConstants.Columns.NAME)} id:{op_def.get(OperatorConstants.Columns.ID)}"
+                        "Stop node reached: %s id:%s",
+                        op_def.get(OperatorConstants.Columns.NAME),
+                        op_def.get(OperatorConstants.Columns.ID),
                     )
                     logger.info(
-                        f"No more tasks will be submitted, waiting for current tasks: {len(submitted_futures)} to complete"
+                        "No more tasks will be submitted, waiting for current tasks: %s to complete",
+                        len(submitted_futures),
                     )
-                    stop_submission = True
                     final_destination = future
 
             except Exception as e:
                 error = f"Branched flow task execution failed for {task_type.value} in non operator execution flow with error:{e!s}"
-                logger.error(error, stack_info=True, exc_info=True)
+                logger.exception(error, stack_info=True)
                 raise PrefectFlowFailed(message=error, error_code=ErrorCode.PREFECT_FLOW_TASK_FAILED) from e
 
         self.__wait_for_tasks_with_exceptions(destinations=submitted_futures, task_type=task_type)
         self.__wait_for_tasks_with_exceptions(destinations=destinations, task_type=task_type)
-        if stop_submission:
-            if final_destination is not None:
-                local_result.update_final_result(final_destination.result())
+        if final_destination is not None:
+            local_result.update_final_result(final_destination.result())
             return Completed(
                 message=f"Flow stopped after node but allowed {len(submitted_futures)} tasks to complete",
                 name="EarlyStopped",
@@ -794,11 +849,11 @@ class PrefectEngine(FlowEnginePort):
                 future.result()
         except FlowValidationException as se:
             error = f"Branched flow task execution failed for {task_type.value} in non operator execution flow with error:{se!s}"
-            logger.error(error, stack_info=True, exc_info=True)
+            logger.exception(error, stack_info=True)
             raise se
         except Exception as e:
             error = f"Branched flow task execution failed for {task_type.value} in non operator execution flow with error:{e!s}"
-            logger.error(error, stack_info=True, exc_info=True)
+            logger.exception(error, stack_info=True)
             raise PrefectFlowFailed(message=error, error_code=ErrorCode.PREFECT_FLOW_TASK_FAILED) from e
 
     def _collect_failed_doc_ids(self, *, batch_id: str | None) -> list[str]:

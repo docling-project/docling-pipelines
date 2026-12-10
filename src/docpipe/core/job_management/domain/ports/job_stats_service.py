@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 JobStatsService Port - Interface for job statistics service operations
 
@@ -46,9 +49,11 @@ class JobStatsService(ABC):
         initial_status: ExecutionStatus = ExecutionStatus.RUNNING,
     ) -> "JobStats":
         """
-        Start tracking a new job run with initial statistics.
+        Start tracking a new job run with initial statistics, or transition an
+        already-tracked job run (e.g. from QUEUED to RUNNING) without losing
+        previously recorded identity or metadata fields.
 
-        Called by orchestrator when job execution begins.
+        Called when a job run is queued or when the orchestrator begins execution.
 
         Args:
             job_id: Unique job identifier
@@ -59,7 +64,8 @@ class JobStatsService(ABC):
                 Snapshotted here; historical runs preserve the name even if the
                 flow is later renamed. None is acceptable (e.g. CLI/Library runs
                 where the flow has no registered name).
-            user_id: Optional user identifier
+            user_id: Optional user identifier. Preserved if already set on an
+                existing record.
             metadata: Optional metadata dictionary
             initial_status: Initial status for the job stats record.
                 Defaults to ExecutionStatus.RUNNING for backward compatibility.
@@ -68,9 +74,6 @@ class JobStatsService(ABC):
 
         Returns:
             JobStats with the given initial_status
-
-        Raises:
-            JobRunAlreadyExistsException: If job_run_id already exists
         """
         ...
 
@@ -170,6 +173,7 @@ class JobStatsService(ABC):
         node_metadata: dict[str, Any] | None = None,
         batch_id: str | None = None,
         batch_num: int | None = None,
+        deferred_execution_docs: list[str] | None = None,
     ) -> None:
         """
         Finalize node execution with completion statistics.
@@ -190,6 +194,7 @@ class JobStatsService(ABC):
             node_metadata: Optional operator-specific metadata
             batch_id: Optional batch identifier for micro-batch execution
             batch_num: Optional batch number for micro-batch execution
+            deferred_execution_docs: Documents scheduled for resumption at a downstream node
 
         Raises:
             JobRunNotFoundException: If job_run_id not found
@@ -533,6 +538,27 @@ class JobStatsService(ABC):
 
         Returns:
             List of JobStats matching filters (sorted by start_time desc)
+        """
+        ...
+
+    @abstractmethod
+    def count_job_runs(
+        self,
+        *,
+        job_id: str | None = None,
+        job_ids: list[str] | None = None,
+        status: ExecutionStatus | str | None = None,
+    ) -> int:
+        """
+        Count job runs using the same filters as list_job_runs.
+
+        Args:
+            job_id: Optional filter by a single job_id
+            job_ids: Optional filter by a set of job_ids
+            status: Optional filter by status
+
+        Returns:
+            Number of matching job runs, with no result limit
         """
         ...
 

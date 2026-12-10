@@ -15,25 +15,26 @@ import React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { NumberInput } from '@carbon/react';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import { useIntl } from 'react-intl';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
-import { NOOP_ATTRIBUTE as ATTR, NOOP_LABELS as LABEL, NOOP_DEFAULTS } from './constants';
+import { NOOP_ATTRIBUTE as ATTR, NOOP_DEFAULTS } from './constants';
+import { messages } from './Noop.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface NoopPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 export function NoopPanelBody({ controller }: NoopPanelBodyProps): React.JSX.Element {
+  const intl = useIntl();
   // ── Read operator attribute metadata from Redux (passed in via Canvas.tsx) ──
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.NOOP]?.attributes ?? {};
 
   // ── Read current saved value, falling back to backend default then frontend default ──
   const sleepSec: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.SLEEP_SEC }) as number | undefined) ??
+    (controller.getPropertyValue({ name: ATTR.SLEEP_SEC }) as number | undefined) ??
     (nodeAttributes[ATTR.SLEEP_SEC]?.default as number | undefined) ??
     NOOP_DEFAULTS.SLEEP_SEC;
 
@@ -52,15 +53,15 @@ export function NoopPanelBody({ controller }: NoopPanelBodyProps): React.JSX.Ele
             nodeAttributes={nodeAttributes}
             definition={
               (nodeAttributes[ATTR.SLEEP_SEC]?.description as string | undefined) ??
-              LABEL.SLEEP_SEC_DESCRIPTION
+              intl.formatMessage(messages.sleepSecDescription)
             }
           >
-            {LABEL.SLEEP_SEC}
+            {intl.formatMessage(messages.sleepSec)}
           </RequiredParamTooltip>
         </div>
         <NumberInput
           id="sleep_sec"
-          label={LABEL.SLEEP_SEC}
+          label={intl.formatMessage(messages.sleepSec)}
           hideLabel
           value={sleepSec}
           min={0}
@@ -68,8 +69,7 @@ export function NoopPanelBody({ controller }: NoopPanelBodyProps): React.JSX.Ele
           onChange={(_e: unknown, { value }: { value: number | string }) => {
             const parsedNumInput = Number(value);
             if (!Number.isNaN(parsedNumInput)) {
-              // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-              controller?.updatePropertyValue?.({ name: ATTR.SLEEP_SEC }, parsedNumInput);
+              controller.updatePropertyValue({ name: ATTR.SLEEP_SEC }, parsedNumInput);
             }
           }}
           invalid={sleepSecValidation.isInvalid}

@@ -3,12 +3,11 @@
  * © Copyright IBM Corp. 2024, 2026.
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useEffect, useRef, useState } from 'react';
-import BottomNotificationPanel from './BottomNotificationPanel/BottomNotificationPanel';
-import type { NotificationItem } from './BottomNotificationPanel/BottomNotificationPanel';
-import TopNotificationBar from './TopNotificationBar/TopNotificationBar';
+import BottomNotificationPanel, { type NotificationItem } from './BottomNotificationPanel';
+import TopNotificationBar from './TopNotificationBar';
 import { VALIDATION_STATUS, HIGHLIGHT_MESSAGE_CODES } from '@/constants/notificationPanel';
+import type { CanvasController } from '@elyra/canvas';
 import type { FlowValidationResponse, ValidationActionType } from '@/services/api';
 
 // ── Module-level persistent store ────────────────────────────────────────────
@@ -33,7 +32,7 @@ interface NotificationPanelProps {
   /** The latest validation response from the API (or null/undefined). */
   validationData: FlowValidationResponse | null | undefined;
   /** Elyra canvas controller ref — used for node selection. */
-  canvasControllerRef: React.RefObject<any>;
+  canvasControllerRef: React.RefObject<CanvasController | null>;
   /** Callback to open a node's properties panel. */
   openNodeProperties?: (nodeId: string) => void;
   /** State setter to track which node's panel is open. */
@@ -210,7 +209,6 @@ export function NotificationPanel({
     if (shouldHighlight) {
       // Close any open properties panel, then select/highlight the node
       if (setActivePanelNodeId) { setActivePanelNodeId(null); }
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
       setTimeout(() => { canvasController.setSelections([nodeId]); }, 0);
     } else if (openNodeProperties) {
       openNodeProperties(nodeId);

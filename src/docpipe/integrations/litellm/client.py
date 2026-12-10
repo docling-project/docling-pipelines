@@ -1,5 +1,5 @@
-# Copyright IBM Corp. 2025
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
 
 """
 LiteLLM Client for unified multi-provider LLM operations.
@@ -95,16 +95,6 @@ class LiteLLMLLMClient(BaseLLMClient):
         # Validate API key availability
         self._validate_api_key()
 
-        # Configure API base if provided
-        if self.api_base:
-            litellm.api_base = self.api_base
-
-        # Set API key if provided (LiteLLM will use env vars otherwise)
-        if self.api_key:
-            # Determine provider from model name
-            provider = self._get_provider_from_model(model_name)
-            self._set_provider_api_key(provider, self.api_key)
-
         logger.info("Initialized LiteLLM client with model '%s'", model_name)
 
     def _get_provider_from_model(self, model_name: str) -> str:
@@ -128,8 +118,6 @@ class LiteLLMLLMClient(BaseLLMClient):
             return "anthropic"
         if model_name.startswith(("command-", "embed-")):
             return "cohere"
-        if model_name.startswith("ollama/"):
-            return "ollama"
 
         # Default to openai
         return "openai"
@@ -175,25 +163,6 @@ class LiteLLMLLMClient(BaseLLMClient):
                 provider,
                 env_var,
             )
-
-    def _set_provider_api_key(self, provider: str, api_key: str) -> None:
-        """
-        Set API key for specific provider.
-
-        Args:
-            provider: Provider name
-            api_key: API key to set
-        """
-        env_var_map = {
-            "openai": "OPENAI_API_KEY",
-            "anthropic": "ANTHROPIC_API_KEY",
-            "cohere": "COHERE_API_KEY",
-            "huggingface": "HUGGINGFACE_API_KEY",
-        }
-
-        env_var = env_var_map.get(provider)
-        if env_var:
-            os.environ[env_var] = api_key
 
     @retry_with_backoff(max_retries=3, initial_delay=1.0)
     def generate_embeddings(self, text: str) -> list[float]:

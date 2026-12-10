@@ -59,6 +59,14 @@ This architecture enables:
 
 Standard document extraction using the Docling library locally. Supports optional VLM (Vision-Language Model) pipeline for enhanced extraction and ASR (Automatic Speech Recognition) pipeline for audio/video processing.
 
+Local extraction supports CSV, EPUB, EML, MSG, LaTeX (`tex`, `latex`), AsciiDoc (`adoc`, `asciidoc`, `asc`), WebVTT, HTML variants (`htm`, `xhtml`, `mhtml`, `mht`), Markdown/text variants (`markdown`, `text`, `qmd`, `rmd`), and Office templates and macro-enabled variants (`pptm`, `xlsm`, `xltx`, `xltm`) in addition to PDF, DOCX, PPTX, XLSX, HTML, MD, TXT, and images. Extensionless EML and MHTML cannot be reliably identified as such from text bytes; supply a filename extension or `document_format`.
+
+Word variants `.dotx`, `.docm`, `.dotm` and PowerPoint variants `.potx`, `.ppsx`, `.potm`, `.ppsm` are not supported because Docling 2.142.1's underlying readers reject their internal content types.
+
+MKV and WebM are supported for video transcription. Available codecs depend on the ffmpeg installation. Optional speaker diarization has a dependency incompatibility with the current setuptools version.
+
+`docling_serve` keeps the original PDF, DOCX, PPTX, XLSX, MD, TXT, HTML and image extensions. The additional document formats and audio/video formats are local-library only.
+
 **Basic Configuration:**
 ```json
 {
@@ -101,7 +109,7 @@ Enable VLM pipeline for enhanced extraction with vision-language models:
 
 **GPU Acceleration Configuration:**
 
-Enable GPU-accelerated standard pipeline processing for PDF and image documents. The adapter builds one `DocumentConverter` at initialization and reuses it across all documents — model weights are loaded onto the GPU once per adapter execution.
+Enable GPU-accelerated standard pipeline processing for PDF and image documents. The GPU `DocumentConverter` is taken from the process-wide converter pool (see [Converter Reuse and Pool Sizing](#converter-reuse-and-pool-sizing)), so model weights are loaded onto the GPU once per configuration and reused across documents and micro-batches.
 
 > **Note:** Cannot be combined with `vlm_pipeline`. Requires `max_workers: 1` and `use_processes: false`.
 
@@ -275,6 +283,64 @@ REST API-based extraction using the Docling-Serve service for scalable, producti
   }
 }
 ```
+
+**Docling Serve with VLM Pipeline (e.g., Granite Docling V2):**
+
+Configure `vlm_pipeline` inside `docling_serve` `provider_config` to run `pipeline="vlm"` on `docling-serve`.
+
+**Server-side preset only (`granite_docling`):**
+
+```json
+{
+  "text_extraction": {
+    "provider": "docling_serve",
+    "provider_config": {
+      "base_url": "http://localhost:5001",
+      "timeout": 300,
+      "vlm_pipeline": {
+        "preset": "granite_docling"
+      }
+    }
+  },
+  "entity_extraction": {
+    "provider": "none"
+  }
+}
+```
+
+**Remote OpenAI-compatible VLM pod (`ibm-granite/granite-docling-v2-2b`):**
+
+Point `docling-serve` at a dedicated OpenAI-compatible VLM pod via `api` (for high-throughput workloads, `ibm-granite/granite-docling-v2-500m` can be used instead; `chandra_ocr2` with `datalab-to/chandra-ocr-2` is also supported as an alternative):
+
+```json
+{
+  "text_extraction": {
+    "provider": "docling_serve",
+    "provider_config": {
+      "base_url": "http://localhost:5001",
+      "timeout": 300,
+      "vlm_pipeline": {
+        "preset": "granite_docling",
+        "api": {
+          "url": "http://granite-docling-vllm:8000",
+          "model": "ibm-granite/granite-docling-v2-2b",
+          "response_format": "doclang",
+          "timeout": 300
+        }
+      }
+    }
+  },
+  "entity_extraction": {
+    "provider": "none"
+  }
+}
+```
+
+> **Notes:**
+> - When `vlm_pipeline` is configured on `docling_serve`, standard `ocr` parameters are omitted because VLM replaces standard OCR.
+> - When `vlm_pipeline.api` is set, `vlm_pipeline.preset` is **not** forwarded to `docling-serve` (it only selects the default `response_format`). If `api.response_format` is omitted, it defaults to `"chandra_html"` for `chandra_ocr2`, `"doctags"` for `granite_docling`, and `"markdown"` otherwise.
+> - Remote VLM API mode requires `DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true` on the `docling-serve` server. It maps to `vlm_pipeline_model_api` (verified on `docling-serve` `v1.40.0`; flagged upstream for deprecation in favor of server-side presets / `vlm_pipeline_custom_config`).
+> - Only `vlm_pipeline.api.api_key` and `vlm_pipeline.api.url` are vault-aware (`api.headers` is a free-form dict, so use `api_key` for `vault://` tokens). Any credentials configured in `vlm_pipeline.api.api_key` or `vlm_pipeline.api.headers` are forwarded by `docling-serve` to the remote VLM endpoint. <!-- pragma: allowlist secret -->
 
 **File Handling:**
 - `.txt` files are processed locally using basic text extraction (not sent to Docling Serve)
@@ -616,13 +682,13 @@ IBM WatsonX.ai LLM-based entity extraction for enterprise deployments.
 | Parameter             | Type    | Default             | Description                                                         |
 |-----------------------|---------|---------------------|---------------------------------------------------------------------|
 | `text_extraction.provider_config.vlm_pipeline`        | object  | `null`              | VLM (Vision-Language Model) pipeline configuration object. Provide empty dict `{}` to enable with defaults, or omit to disable. |
-| `text_extraction.provider_config.vlm_pipeline.preset` | string  | `"granite_docling"` | VLM preset name. Valid presets: `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`, `got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`, `lightonocr`, `falcon_ocr` |
-| `text_extraction.provider_config.vlm_pipeline.engine` | string  | `"api_ollama"`      | VLM engine type. Valid engines: `api_ollama`, `api_openai`, `api_watsonx`, `api_lmstudio`, `api` (generic), `transformers` (local), `mlx` (macOS) |
-| `text_extraction.provider_config.vlm_pipeline.engine_options` | object | `{}`        | Engine-specific options (api_base, model_id, etc.)                  |
+| `text_extraction.provider_config.vlm_pipeline.preset` | string  | `"granite_docling"` | VLM preset name. Valid presets: `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`, `got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`, `lightonocr`, `falcon_ocr`, `chandra_ocr2` |
+| `text_extraction.provider_config.vlm_pipeline.engine` | string  | `"transformers"`    | (`docling_library`-only) VLM engine type. Valid engines: `api_ollama`, `api_openai`, `api_watsonx`, `api_lmstudio`, `api` (generic), `transformers` (local), `mlx` (macOS) |
+| `text_extraction.provider_config.vlm_pipeline.engine_options` | object | `{}`        | (`docling_library`-only) Engine-specific options (`api_base`, `model_id`, etc.) |
 | `text_extraction.provider_config.asr_pipeline`        | object  | `null`              | ASR (Automatic Speech Recognition) pipeline configuration object. Provide empty dict `{}` to enable with defaults, or omit to disable. |
 | `text_extraction.provider_config.asr_pipeline.model_id` | string | `"whisper_turbo"` | ASR model name. Valid values: `whisper_tiny`, `whisper_small`, `whisper_medium`, `whisper_base`, `whisper_large`, `whisper_turbo`, and their `_mlx`/`_native` variants (e.g., `whisper_tiny_mlx`, `whisper_tiny_native`) |
 | `text_extraction.provider_config.standard_pipeline` | object | `null` | Standard pipeline acceleration block. Omit entirely to use default Docling behaviour. |
-| `text_extraction.provider_config.standard_pipeline.accelerator` | object | `null` | GPU accelerator options. When present, one `DocumentConverter` is built at init and reused. **Requires `max_workers: 1` and `use_processes: false`. Cannot be combined with `vlm_pipeline`.** |
+| `text_extraction.provider_config.standard_pipeline.accelerator` | object | `null` | GPU accelerator options. When present, the GPU `DocumentConverter` is pooled process-wide and reused across documents and micro-batches. **Requires `max_workers: 1` and `use_processes: false`. Cannot be combined with `vlm_pipeline`.** |
 | `text_extraction.provider_config.standard_pipeline.accelerator.device` | string | auto-detected | GPU device. Accepted: `mps`, `cuda`, `cuda:<index>` (e.g. `cuda:0`), `xpu`. When omitted, best available device is auto-detected via torch (CUDA → MPS → XPU). Validated at runtime via torch backends. |
 | `text_extraction.provider_config.standard_pipeline.accelerator.num_threads` | int | `4` | CPU-side pipeline thread count. Must be a positive integer (booleans rejected). |
 
@@ -640,6 +706,9 @@ IBM WatsonX.ai LLM-based entity extraction for enterprise deployments.
 | `text_extraction.provider_config.pdf_backend`          | string   | `"dlparse_v2"`            | PDF backend: `"dlparse_v4"`, `"dlparse_v3"`, or `"pypdfium2"` |
 | `text_extraction.provider_config.table_mode`           | string   | `null`                    | Table extraction mode: `"accurate"` or `"fast"`. Not set by default; the Docling Serve instance uses its own default. |
 | `text_extraction.provider_config.image_export_mode`    | string   | `"placeholder"`           | Image export mode: `"placeholder"`, `"embedded"`, `"referenced"`, or `"none"` |
+| `text_extraction.provider_config.vlm_pipeline`         | object   | `null`                    | Optional VLM pipeline configuration (`preset` and/or remote `api` block; replaces standard OCR when set) |
+| `text_extraction.provider_config.vlm_pipeline.preset`  | string   | `"granite_docling"`       | Server-side VLM preset name. When `api` is set, `preset` is not forwarded and only selects the default `response_format`. |
+| `text_extraction.provider_config.vlm_pipeline.api`     | object   | `null`                    | Remote OpenAI-compatible VLM API config (`url`, `model`, `api_key`, `headers`, `params`, `timeout`, `prompt`, `response_format`, `concurrency`). Requires `DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true` on `docling-serve`; `api_key`/`headers` are forwarded to the VLM endpoint. | <!-- pragma: allowlist secret -->
 
 
 ### OCR Configuration
@@ -729,35 +798,61 @@ RapidOCR is included in the default PyPI install, and `ocr.engine: "rapidocr"` i
 
 Only `"inline"` models (HuggingFace) are supported. API model types are not supported by Docling's `DocumentExtractor`; use `entity_extraction.provider: "litellm"` for API-based extraction instead.
 
-Example (all fields shown with their defaults; only `repo_id` is required):
+The adapter builds `VlmExtractionPipelineOptions` starting from its built-in defaults (pre-set for `numind/NuExtract-2.0-2B`) and then applies only the fields you supply in `inline_model` on top. This means **only `repo_id` is strictly required** when using a different model; all other fields fall back to the preset defaults. Any `inline_model` key that is not in the recognised field list below is dropped and a `WARNING`-level log entry is emitted listing the ignored keys.
+
+When `repo_id` differs from the preset (`numind/NuExtract-2.0-2B`), `revision` defaults to `"main"` instead of the preset's pinned commit hash (which only exists in the NuExtract repository). Set `revision` explicitly to pin a branch, tag or commit. `trust_remote_code` is `false` by default; enabling it executes code from the model repository and logs a `WARNING`, so enable it only for trusted sources.
+
+Example (all recognised fields shown; only `repo_id` is required):
 ```json
 {
   "model_type": "inline",
   "inline_model": {
     "repo_id": "numind/NuExtract-2.0-2B",
     "inference_framework": "transformers",
+    "transformers_model_type": "automodel-imagetexttotext",
+    "transformers_prompt_style": "chat",
     "scale": 2.0,
+    "max_size": 1920,
     "temperature": 0.0,
     "max_new_tokens": 4096,
     "load_in_8bit": true,
+    "llm_int8_threshold": 6.0,
+    "quantized": false,
+    "use_kv_cache": true,
     "torch_dtype": "bfloat16",
     "prompt": "",
-    "response_format": "markdown"
+    "response_format": "plaintext",
+    "stop_strings": ["<|endoftext|>", "<|im_end|>"],
+    "extra_generation_config": {"top_p": 0.95, "repetition_penalty": 1.05},
+    "extra_processor_kwargs": {"do_resize": true}
   }
 }
 ```
 
-| `inline_model` field      | Type    | Default        | Description                                                              |
-|---------------------------|---------|----------------|--------------------------------------------------------------------------|
-| `repo_id`                 | string  | required       | HuggingFace repository ID (e.g., `"numind/NuExtract-2.0-2B"`)           |
-| `inference_framework`     | string  | `"transformers"` | Inference backend: `"transformers"`, `"vllm"`, or `"mlx"`             |
-| `scale`                   | float   | `2.0`          | Image scale factor for rendering                                         |
-| `temperature`             | float   | `0.0`          | Sampling temperature                                                     |
-| `max_new_tokens`          | integer | `4096`         | Maximum tokens to generate                                               |
-| `load_in_8bit`            | boolean | `false`        | Load model in 8-bit quantization                                         |
-| `torch_dtype`             | string  | `"bfloat16"`   | Torch data type: `"bfloat16"`, `"float16"`, `"float32"`                 |
-| `prompt`                  | string  | `""`           | Custom prompt override (leave empty to use model default)                |
-| `response_format`         | string  | `"markdown"`   | Expected response format from the model                                  |
+| `inline_model` field        | Type    | Default              | Description                                                                          |
+|-----------------------------|---------|----------------------|--------------------------------------------------------------------------------------|
+| `repo_id`                   | string  | required             | HuggingFace repository ID (e.g., `"numind/NuExtract-2.0-2B"`)                       |
+| `inference_framework`       | string  | `"transformers"`     | Inference backend: `"transformers"`, `"vllm"`, or `"mlx"`                           |
+| `transformers_model_type`   | string  | preset default       | Transformers model class, e.g. `"automodel-imagetexttotext"`                         |
+| `transformers_prompt_style` | string  | preset default       | Prompt formatting style, e.g. `"chat"`                                               |
+| `scale`                     | float   | `2.0`                | Image scale factor for rendering                                                     |
+| `max_size`                  | integer | `1920`               | Maximum image dimension (pixels) before downscaling                                  |
+| `temperature`               | float   | `0.0`                | Sampling temperature                                                                 |
+| `max_new_tokens`            | integer | `4096`               | Maximum tokens to generate                                                           |
+| `load_in_8bit`              | boolean | `true`               | Load model in 8-bit quantization                                                     |
+| `llm_int8_threshold`        | float   | `6.0`                | Threshold for LLM.int8() quantization (only used when `load_in_8bit` is `true`)     |
+| `quantized`                 | boolean | `false`              | Use pre-quantized model weights                                                      |
+| `use_kv_cache`              | boolean | `true`               | Enable key-value cache for faster autoregressive generation                          |
+| `revision`                  | string  | `"main"` (other `repo_id`) / preset hash (default `repo_id`) | Git branch, tag or commit of the model repository |
+| `trust_remote_code`         | boolean | `false`              | Allow execution of custom code from the model repository (trusted sources only)     |
+| `torch_dtype`               | string  | `"bfloat16"`         | Torch data type: `"bfloat16"`, `"float16"`, `"float32"`                             |
+| `prompt`                    | string  | `""`                 | Custom prompt override (leave empty to use model default)                            |
+| `response_format`           | string  | `"plaintext"`        | Expected response format from the model: `"plaintext"` or `"markdown"`              |
+| `stop_strings`              | list    | preset default       | Token strings that halt generation, e.g. `["<\|endoftext\|>", "<\|im_end\|>"]`      |
+| `extra_generation_config`   | object  | `{}`                 | Additional generation kwargs forwarded to the model, e.g. `{"top_p": 0.95}`         |
+| `extra_processor_kwargs`    | object  | `{}`                 | Additional processor kwargs, e.g. `{"do_resize": true}`                             |
+
+> **Note:** Any key not listed in the table above is unrecognised and will be dropped. A `WARNING` log entry is emitted listing the ignored key names.
 
 ### LiteLLM Entity Extraction Parameters
 
@@ -1014,21 +1109,15 @@ When `expand_extracted_data: true`, entity fields are expanded into individual c
 
 ### ASR Dependencies (for Audio/Video Processing)
 
-**Requirement:** ASR (Automatic Speech Recognition) dependencies must be installed to process audio and video files
+Install the optional group for audio and video processing:
 
-**Installation:**
 ```bash
-# Install ASR dependencies
-uv pip install -e '.[asr]'
+uv pip install -e '.[vlm_asr]'
 ```
 
-**Supported Audio/Video Formats (when ASR is installed):**
-- Audio: MP3, WAV, M4A, FLAC, OGG
-- Video: MP4, AVI, MOV, MKV
+Audio support covers WAV, MP3, M4A, AAC, OGG, and FLAC when audio dependencies are available. MP4, AVI, MOV, MKV, and WebM files are accepted by extension; processing requires the video dependencies, an ASR model, and ffmpeg on `PATH`. Missing conversion dependencies are reported as document failures and do not disable audio processing.
 
-**Note:** If ASR dependencies are not installed, the operator will only support standard document formats (PDF, DOCX, PPTX, etc.) and will log a warning if `use_asr_pipeline=true` is configured.
-
-**Used By:** Text extraction with ASR when `use_asr_pipeline=true`
+When the ASR pipeline is enabled, the selected ASR model is applied to both Docling audio and video input formats. If the model name is explicitly empty or null, video uses Docling's default model.
 
 ### ffmpeg (for Audio/Video Processing)
 
@@ -1036,7 +1125,7 @@ uv pip install -e '.[asr]'
 
 **Required For:**
 - Audio formats: M4A, AAC, OGG, FLAC
-- All video formats: MP4, AVI, MOV, etc.
+- All video formats: MP4, AVI, MOV, MKV, WebM
 
 **Not Required For:**
 - Audio formats: WAV, MP3
@@ -1189,6 +1278,27 @@ curl http://localhost:5001/health
    - Set top-level `use_processes: true` for CPU-intensive tasks
    - Use `use_processes: false` (default) for I/O-bound tasks
 
+#### Converter Reuse and Pool Sizing
+
+The `docling_library` text provider and the `docling` entity provider lease Docling `DocumentConverter` / `DocumentExtractor` instances from a process-wide pool instead of building new ones per worker thread and micro-batch. Each instance keeps its initialised model pipelines (layout, TableFormer, OCR, VLM), so models are loaded once per configuration and reused by later batches and operator instances. An instance is only ever used by one worker at a time, and configurations that differ in any option value never share an instance.
+
+Because the pool is shared by every flow and job in the process (CLI, Python library and REST API alike), its limits are process-wide runtime settings, not flow or operator parameters. Set them in the `docling.converter_pool` section of the runtime config file `docling-pipelines-config.yaml` (path override: `DOCPIPE_CONFIG_PATH`) or with environment variables. An environment variable takes precedence over the config file, which takes precedence over the built-in default; an invalid value is ignored with a warning and the next source is used. Settings are read when the pool is first used, so changes take effect after a restart.
+
+```yaml
+docling:
+  converter_pool:
+    size: 8                 # default: min(2 x CPU count, 16)
+    idle_ttl_seconds: 600   # 0 = keep idle converters until the process exits
+```
+
+| Environment variable | Config file key | Default | Description |
+|----------------------|-----------------|---------|-------------|
+| `DOCPIPE_DOCLING_CONVERTER_POOL_SIZE` | `docling.converter_pool.size` | `min(2 x CPU count, 16)` | Maximum number of live converters/extractors in the process, across all configurations and concurrent micro-batches. When all are busy, workers wait for a free one instead of loading more models. Minimum `1`. |
+| `DOCPIPE_DOCLING_CONVERTER_IDLE_TTL_SECONDS` | `docling.converter_pool.idle_ttl_seconds` | `600` | Idle converters are released after this many seconds so a long-running API server frees model memory between jobs. `0` keeps them until the process exits. |
+
+- The default pool size equals the default text-extraction worker count, so a single batch at default settings never waits. If you set `max_workers` higher than the pool size, the extra workers wait for a converter; raise the pool size together with `max_workers` if you have the memory for more converters.
+- Each converter runs its models with Docling's own thread count (`AcceleratorOptions.num_threads`, default `4`, overridable with `DOCLING_NUM_THREADS` or `OMP_NUM_THREADS`). Up to `pool size x num_threads` inference threads can run at once (for example 16 x 4 = 64 on a 16-core host). If CPU usage is oversubscribed, lower `DOCLING_NUM_THREADS` or the pool size so that their product is close to the number of cores. These settings change throughput only, not the extracted content.
+
 ## Execution Metadata
 
 The operator provides the following metadata after execution:
@@ -1246,8 +1356,12 @@ Complete sample flows are available in [`sample_flows/`](../../../sample_flows/)
 - Install ffmpeg if missing:
   - macOS: `brew install ffmpeg`
   - Linux: `sudo apt install ffmpeg` or `sudo dnf install ffmpeg`
-- Supported formats requiring ffmpeg: M4A, AAC, OGG, FLAC (audio), MP4, AVI, MOV (video)
+- Supported formats requiring ffmpeg: M4A, AAC, OGG, FLAC (audio), MP4, AVI, MOV, MKV, WebM (video)
 - WAV and MP3 audio files do not require ffmpeg
+
+**Issue: Extraction workers stall or memory stays high after a job**
+- Workers wait when every pooled converter is busy; the log shows `Docling converter pool is at capacity` once. Raise `DOCPIPE_DOCLING_CONVERTER_POOL_SIZE` or lower `max_workers`
+- Idle converters keep model memory until the idle TTL (`DOCPIPE_DOCLING_CONVERTER_IDLE_TTL_SECONDS` or `docling.converter_pool.idle_ttl_seconds`) elapses; lower it to free memory sooner (see [Converter Reuse and Pool Sizing](#converter-reuse-and-pool-sizing))
 
 **Issue: "ffmpeg not found" error during audio/video extraction**
 - Verify ffmpeg installation: `ffmpeg -version`

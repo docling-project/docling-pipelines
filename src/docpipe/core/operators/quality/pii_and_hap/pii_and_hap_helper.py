@@ -1,5 +1,5 @@
-# Copyright IBM Corp. 2025
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
 
 """
 Helper functions and classes for PII and HAP detection.
@@ -98,9 +98,7 @@ def initialize_table_columns(
         if field == METADATA_HAP_FIELD_NAME:
             table_columns[OperatorConstants.PIIHAP.HAP_FIELD_NAME] = []
         elif field in DEFAULT_PII_TO_COLUMN_MAPPING:
-            table_column_name = DEFAULT_PII_TO_COLUMN_MAPPING.get(field, "")
-            if not table_column_name:
-                continue
+            table_column_name = DEFAULT_PII_TO_COLUMN_MAPPING[field]
             pii_column_name = PII_COLUMN_PREFIX + table_column_name + COLUMN_NAME_SUFFIX
             table_columns[pii_column_name] = []
 
