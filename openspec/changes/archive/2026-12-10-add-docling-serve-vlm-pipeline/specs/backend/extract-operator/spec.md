@@ -32,7 +32,7 @@ When `text_extraction.provider` is `"docling_serve"` and `provider_config.vlm_pi
 When `provider_config.vlm_pipeline.api` is provided for `docling_serve`, the operator SHALL enable remote services (`enable_remote_services=True`), set `pipeline="vlm"`, omit `vlm_pipeline_preset`, and forward `vlm_pipeline_model_api` (`url`, `params`, `headers`, `timeout`, `response_format`, and optional `prompt`/`concurrency`) as a JSON string in multipart/form-data, defaulting `response_format` to `"chandra_html"` for `chandra_ocr2` or `"markdown"` otherwise.
 
 #### Scenario: Remote VLM pod URL and model are forwarded as JSON in multipart form-data
-- **WHEN** `vlm_pipeline` is configured with `preset="chandra_ocr2"` and `api={"url": "http://chandra-vllm:8000", "model": "datalab-to/chandra-ocr-2", "api_key": "secret", "timeout": 300}`
+- **WHEN** `vlm_pipeline` is configured with `preset="chandra_ocr2"` and `api={"url": "http://chandra-vllm:8000", "model": "datalab-to/chandra-ocr-2", "api_key": "secret", "timeout": 300}` <!-- pragma: allowlist secret -->
 - **THEN** the multipart form-data includes `pipeline="vlm"`, `enable_remote_services=True`, and `vlm_pipeline_model_api` (without `vlm_pipeline_preset`, which `docling-serve` forbids mixing) serialized as a JSON string with `url="http://chandra-vllm:8000/v1/chat/completions"`, `params={"model": "datalab-to/chandra-ocr-2"}`, `headers={"Authorization": "Bearer secret"}`, `response_format="chandra_html"`, and `timeout=300`
 
 #### Scenario: Default response_format falls back to markdown for non-Chandra presets
@@ -62,7 +62,7 @@ When `provider_config.vlm_pipeline.api` is provided for `docling_serve`, the ope
 When `text_extraction.provider` is `"docling_library"` with `vlm_pipeline.engine="api_openai"`, the provider SHALL pass `"model"` (not `"model_name"`) in `ApiVlmEngineOptions.params`.
 
 #### Scenario: OpenAI-compatible VLM request sends model key
-- **WHEN** `vlm_pipeline` is configured with `engine="api_openai"`, `api_key="test-key"`, `model_id="datalab-to/chandra-ocr-2"`, and `api_base="http://localhost:8000"`
+- **WHEN** `vlm_pipeline` is configured with `engine="api_openai"`, `api_key="test-key"`, `model_id="datalab-to/chandra-ocr-2"`, and `api_base="http://localhost:8000"` <!-- pragma: allowlist secret -->
 - **THEN** `ApiVlmEngineOptions.params` contains `"model": "datalab-to/chandra-ocr-2"` and does not use `"model_name"`
 
 ### Requirement: Thread-local DocumentConverter cache isolates distinct pipeline configurations

@@ -1627,7 +1627,12 @@ class TestDoclingServeAdapterVlmPipeline:
                     "do_ocr": True,
                     "ocr_engine": "rapidocr",
                     "ocr_languages": ["en"],
-                    "ocr": {"enabled": True, "engine": "rapidocr", "mode": "full_page", "engine_options": {"lang": ["en"]}},
+                    "ocr": {
+                        "enabled": True,
+                        "engine": "rapidocr",
+                        "mode": "full_page",
+                        "engine_options": {"lang": ["en"]},
+                    },
                     "vlm_pipeline": {"preset": "chandra_ocr2"},
                 }
             }

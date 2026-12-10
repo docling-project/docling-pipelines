@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """End-to-end reuse of pooled Docling converters through the real text-extraction path.
 
 A stub ``DocumentConverter`` replaces Docling's (no models are downloaded). Each

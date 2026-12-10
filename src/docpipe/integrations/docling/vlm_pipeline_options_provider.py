@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 VLM Pipeline Options Providers
 Base class and implementations for creating VLM pipeline options for different engines.
@@ -99,7 +102,8 @@ class VlmPipelineOptionsProvider(ABC):
 
         if vlm_options.model_spec.response_format == ResponseFormat.DOCTAGS:
             logger.info(
-                f"Preset '{preset}' uses DOCTAGS format. Converting to MARKDOWN for universal API compatibility."
+                "Preset '%s' uses DOCTAGS format. Converting to MARKDOWN for universal API compatibility.",
+                preset,
             )
             vlm_options.model_spec.response_format = ResponseFormat.MARKDOWN
             vlm_options.model_spec.prompt = (
@@ -178,7 +182,7 @@ class WatsonxPipelineOptionsProvider(VlmPipelineOptionsProvider):
             "https://us-south.ml.cloud.ibm.com/ml/v1/text/chat?version=2023-05-29",
         )
 
-        logger.info(f"Using watsonx.ai model: {vlm_model_name} with {container_kind}_id: {container_id}")
+        logger.info("Using watsonx.ai model: %s with %s_id: %s", vlm_model_name, container_kind, container_id)
 
         # Get timeout from config, default to 90 seconds
         timeout = config.get(OperatorConstants.Config.REQUEST_TIMEOUT, 90)
@@ -325,7 +329,7 @@ class OpenAIPipelineOptionsProvider(VlmPipelineOptionsProvider):
         # Ensure MARKDOWN format for API engines
         self._ensure_markdown_format(vlm_options=vlm_options, preset=preset)
 
-        logger.info(f"Using OpenAI engine with API base URL: {api_base_url}")
+        logger.info("Using OpenAI engine with API base URL: %s", api_base_url)
 
         return VlmPipelineOptions(vlm_options=vlm_options, enable_remote_services=True)
 
@@ -372,7 +376,7 @@ class OllamaPipelineOptionsProvider(VlmPipelineOptionsProvider):
         if vlm_model_name:
             # Use 'model' key for OpenAI-compatible API
             params[OperatorConstants.Config.MODEL] = vlm_model_name
-            logger.info(f"Using Ollama model: {vlm_model_name}")
+            logger.info("Using Ollama model: %s", vlm_model_name)
 
         # Get timeout from config, default to 90 seconds
         timeout = config.get(OperatorConstants.Config.REQUEST_TIMEOUT, 90)
@@ -389,7 +393,7 @@ class OllamaPipelineOptionsProvider(VlmPipelineOptionsProvider):
         # Ensure MARKDOWN format for API engines
         self._ensure_markdown_format(vlm_options=vlm_options, preset=preset)
 
-        logger.info(f"Using Ollama engine with API base URL: {api_base_url}")
+        logger.info("Using Ollama engine with API base URL: %s", api_base_url)
 
         return VlmPipelineOptions(vlm_options=vlm_options, enable_remote_services=True)
 
@@ -438,7 +442,7 @@ class LMStudioPipelineOptionsProvider(VlmPipelineOptionsProvider):
         # Ensure MARKDOWN format for API engines
         self._ensure_markdown_format(vlm_options=vlm_options, preset=preset)
 
-        logger.info(f"Using LM Studio engine with API base URL: {api_base_url}")
+        logger.info("Using LM Studio engine with API base URL: %s", api_base_url)
 
         return VlmPipelineOptions(vlm_options=vlm_options, enable_remote_services=True)
 
@@ -504,7 +508,7 @@ class GenericApiPipelineOptionsProvider(VlmPipelineOptionsProvider):
         # Ensure MARKDOWN format for API engines
         self._ensure_markdown_format(vlm_options=vlm_options, preset=preset)
 
-        logger.info(f"Using generic API engine with URL: {api_base_url}")
+        logger.info("Using generic API engine with URL: %s", api_base_url)
 
         return VlmPipelineOptions(vlm_options=vlm_options, enable_remote_services=True)
 
@@ -540,7 +544,7 @@ class TransformersPipelineOptionsProvider(VlmPipelineOptionsProvider):
         vlm_options = VlmConvertOptions.from_preset(preset, engine_options=engine_options)
 
         if vlm_model_name:
-            logger.info(f"Using Transformers engine for local inference with model: {vlm_model_name}")
+            logger.info("Using Transformers engine for local inference with model: %s", vlm_model_name)
         else:
             logger.info("Using Transformers engine for local inference")
 

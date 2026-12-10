@@ -676,7 +676,11 @@ class TestBuildOptionsVlmAndMultipart:
         mock_rest_client_instance.call_rest_multipart.return_value = {"task_id": "vlm-task-1"}
         mock_rest_client_class.return_value = mock_rest_client_instance
 
-        model_api = {"url": "http://chandra-vllm:8000/v1/chat/completions", "params": {"model": "chandra"}, "timeout": 90}
+        model_api = {
+            "url": "http://chandra-vllm:8000/v1/chat/completions",
+            "params": {"model": "chandra"},
+            "timeout": 90,
+        }
         client = DoclingServeClient(base_url="http://localhost:5001")
         task_id = client.submit_document(
             binary_content=b"%PDF-1.4",

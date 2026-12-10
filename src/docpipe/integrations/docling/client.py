@@ -268,11 +268,7 @@ class DoclingServeClient:
 
         # Strip None values — requests serialises None as the string "None" which the server rejects.
         # JSON-serialize dict values so RestClient.call_rest_multipart() sends valid JSON strings.
-        return {
-            k: (json.dumps(v) if isinstance(v, dict) else v)
-            for k, v in default_options.items()
-            if v is not None
-        }
+        return {k: (json.dumps(v) if isinstance(v, dict) else v) for k, v in default_options.items() if v is not None}
 
     def submit_document(
         self,
