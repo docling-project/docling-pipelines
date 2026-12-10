@@ -199,8 +199,12 @@ mounted starts no new request, so a failed fetch must keep showing its error the
 The form will not be rendered in the loading and error states, so the panel's
 required-field evaluation will have nothing to read. The panel will call
 `controller.setSaveButtonDisable(true)` for those branches and re-evaluate required fields
-when the form appears. This does not apply to operators that do not depend on operator
-metadata, because their form is always rendered.
+when the form appears. Modifying the state of the Save button is only applicable when the
+properties panel is editable; when the properties panel is in read-only state due to
+permission-based restrictions, the Save button remains disabled and is not re-enabled by
+metadata loading or form evaluation. This does not apply to operators that do not depend on
+operator metadata, because their form is always rendered (though their Save button and panel state still respect
+permission-based restrictions).
 
 ### Error code and intl message
 

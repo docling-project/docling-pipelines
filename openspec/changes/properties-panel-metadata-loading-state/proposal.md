@@ -21,7 +21,9 @@ map, so metadata-driven options are missing. This causes several problems:
   operator metadata. Operators whose panel does not read it, such as Branching, Merging,
   Ededup, and Document Quality, will keep rendering their panel immediately.
 - When the operator metadata arrives while the panel is open, the loading state will be replaced by the
-  configuration form with populated options from the operator metadata.
+  configuration form with populated options from the operator metadata. When the properties panel is
+  in read-only state due to permission-based restrictions, rendered form controls, display name editing,
+  and the Save button remain in their disabled or read-only state.
 - When the operator metadata fetch fails, the Configuration tab will show an error state instead of an
   empty or partial form, and will not stay in the loading state indefinitely. The fetch action
   will store an error code in the `operators` slice, and the component will show the intl
@@ -32,8 +34,10 @@ map, so metadata-driven options are missing. This causes several problems:
   Configuration tab will show the loading state and not the previous error. The fetch action
   will clear the previous error when the new request starts.
 - While the Configuration tab is in the loading or error state, the panel Save button will be
-  disabled, so an unrendered form cannot be saved over the node's existing configuration. Save
-  is not affected for operators whose panel does not depend on operator metadata.
+  disabled, so an unrendered form cannot be saved over the node's existing configuration. Modifying
+  the state of the Save button is only applicable when the properties panel is editable; when the
+  properties panel is in read-only state due to permission-based restrictions, the Save button remains
+  disabled regardless of metadata availability or operator type.
 - When the operator metadata is already loaded, the form will continue to render immediately with no
   loading flash. This is the current behavior. It will be specified so it is not regressed.
 - Any usage of the operator metadata in the properties panel components will read it from the
@@ -66,6 +70,7 @@ This change is frontend-only. It will not affect:
 - Routing under `/ui`
 - BFF proxy routes
 - Backend REST API routes, operators, or storage adapters
+- Permission-based restrictions and authorization gating
 
 Current state of Redux: the `operators` slice defines `loading` and `error` for the operator
 metadata fetch lifecycle, but the fetch action does not use them. No component under
@@ -103,6 +108,9 @@ Affected frontend areas:
 
 ## Non-goals
 
+- This change will not modify permission-based restrictions. When the properties panel is in
+  read-only state due to permission-based restrictions (such as viewer access or non-owner editing), the disabled or read-only state of form components, display name, and the
+  Save button is preserved and not modified by metadata loading or form rendering.
 - This change will not alter the Input and Output tabs. They already show their own
   loading state.
 - This change will not modify `frontend/canvas-page`, and will not change the behavior of

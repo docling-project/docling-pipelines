@@ -14,7 +14,8 @@ must merge after PR 1.
 - [ ] 1.1 In `CommonPropertiesPanel`, read the operator metadata from the
   `operators` slice with `useAppSelector` and `selectOperatorMetadata`
   instead of `controller.getAppData()`. This feeds the required-field evaluation that
-  controls the Save button. Verify the Save button scenarios in the `CommonPropertiesPanel`
+  controls the Save button when the panel is not in read-only state due to permission-based
+  restrictions. Verify the Save button scenarios in the `CommonPropertiesPanel`
   tests still pass.
 - [ ] 1.2 Make any usage of operator metadata in the custom panels under
   `CustomPanels/` read it from the `operators` slice with `selectOperatorMetadata` instead of
@@ -71,8 +72,10 @@ must merge after PR 1.
   form, and from the loading state to the error state, when the slice changes.
 - [ ] 2.5 Call `controller.setSaveButtonDisable(true)` while the loading or error
   state is shown, and re-evaluate required fields when the form renders. Verify Save is
-  disabled in both states, that the saved parameters of an existing node are unchanged, and
-  that Save is not disabled by the metadata request for an operator in the set from task 2.3.
+  disabled in both states, that the saved parameters of an existing node are unchanged,
+  that Save is not disabled by the metadata request for an operator in the set from task 2.3,
+  and that form controls, display name editing, and the Save button remain disabled or read-only
+  when the properties panel is in read-only state due to permission-based restrictions.
 - [ ] 2.6 Verify the accessibility scenarios: the loading indicator exposes a
   status message and the error is announced as an alert.
 - [ ] 2.7 Run `npm run lint` and `npm run test:coverage` in `frontend/` and verify
