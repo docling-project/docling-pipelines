@@ -132,3 +132,40 @@ Add `-v` to delete persistent data volumes:
 ```bash
 docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml down -v
 ```
+
+---
+
+## 8. Run the Sample Flow from the UI
+
+### Start Stack
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml up --build -d
+```
+
+### Pull Embedding Model
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml \
+  exec ollama ollama pull nomic-embed-text
+```
+
+### Open the UI
+
+Browse to `http://localhost:8080/ui` and log in as `admin` with the password you hashed in Step 2.
+
+### Create & Run the Sample Flow
+
+1. On **Home**, click **Start** on the **Get started with sample data** tile.
+2. The canvas opens with the pre-built pipeline for the new project `Default_Docling_Pipeline_Project` and flow `Sample_Ingestion_Flow_<timestamp>`.
+3. Click **Run flow** in the canvas toolbar.
+4. The flow run page opens and the run completes with all nodes green.
+
+### Stop Stack
+
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml down
+```
+
+Add `-v` to delete persistent data volumes:
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml down -v
+```
