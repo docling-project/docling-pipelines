@@ -194,8 +194,7 @@ class TableFileSystemStorage(AbstractFileSystemStorage, TableStoragePort):
         try:
             for table_name in self._referenced_tables(query=query):
                 self._register_table(conn=conn, table_name=table_name)
-            cursor = conn.execute(query, params or [])
-            result = cast(pa.Table, cursor.fetch_arrow_table())
+            result = cast(pa.Table, conn.execute(query, params or []).to_arrow_table())
             logger.debug("Executed query, returned %s rows", len(result))
             return result
         except duckdb.Error as e:
