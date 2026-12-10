@@ -755,6 +755,17 @@ class TestCallbackEndpoint:
         assert response.status_code == 401
         assert "docpipe_access_token" not in response.headers.get("set-cookie", "")
 
+    @pytest.mark.parametrize("blank_username", ["", "   "])
+    def test_empty_username_from_provider_returns_502_without_session_cookie(
+        self, *, client, stub_provider, blank_username
+    ):
+        stub_provider.user = User(username=blank_username, email="", full_name="No Subject")
+
+        response = client.get("/auth/oauth2/callback", params={"code": "c", "state": _issue_state()})
+
+        assert response.status_code == 502
+        assert "docpipe_access_token" not in response.headers.get("set-cookie", "")
+
     def test_authorize_sends_pkce_challenge_and_callback_forwards_verifier_and_nonce(self, *, client, stub_provider):
         client.cookies.clear()
         authorize = client.get("/auth/oauth2/authorize")
