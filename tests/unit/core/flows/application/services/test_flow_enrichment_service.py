@@ -843,7 +843,11 @@ class TestBuildNodeFeatureMetadataVectorDB:
                 {"feature_name": "doc_id", "mapped_column_name": "doc_id"}
             ],
             OperatorConstants.VectorDB.IS_DOCPIPE_SUPPORTED_RESOURCE: {"index_name": "my-docs", "supported": True},
-            OperatorConstants.VectorDB.STORED_RESOURCE_METADATA: {"vector_similarity": "l2", "dimension_size": 384},
+            OperatorConstants.VectorDB.STORED_RESOURCE_METADATA: {
+                "vector_similarity": "l2",
+                "dimension_size": 384,
+                "index_type": "hnsw",
+            },
         }
         nfr = _make_node_feature_result(
             operator_config={
@@ -859,6 +863,7 @@ class TestBuildNodeFeatureMetadataVectorDB:
         assert block[OperatorConstants.VectorDB.STORED_RESOURCE_METADATA] == {
             "vector_similarity": "l2",
             "dimension_size": 384,
+            "index_type": "hnsw",
         }
         assert block[OperatorConstants.VectorDB.FEATURE_MAPPINGS_RESPONSE] == [
             {"feature_name": "doc_id", "mapped_column_name": "doc_id"}
@@ -878,6 +883,7 @@ class TestBuildNodeFeatureMetadataVectorDB:
         assert block[OperatorConstants.VectorDB.STORED_RESOURCE_METADATA] == {
             "vector_similarity": None,
             "dimension_size": None,
+            "index_type": None,
         }
 
     def test_vectordb_projects_and_normalizes_available_features(self):
@@ -1005,6 +1011,40 @@ class TestVectorDBEnrichmentIntegration:
         assert "content" in block[OperatorConstants.Config.AVAILABLE_FEATURES]
         assert "sparse_embeddings" in block[OperatorConstants.Config.INPUT_FEATURES]
         assert block[OperatorConstants.VectorDB.AVAILABLE_RESOURCES] == ["Alpha"]
+
+    @staticmethod
+    def _weaviate_block(*, add_sparse_vector: bool) -> tuple[dict[str, Any], dict[str, Any]]:
+        service = FlowEnrichmentService.__new__(FlowEnrichmentService)
+        content = _make_feature()
+        content[OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB] = False
+        features = {"content": content}
+        nfr = _make_node_feature_result(
+            available=features,
+            inputs=features,
+            operator_config={
+                "provider": OperatorConstants.VectorDB.WEAVIATE,
+                "add_sparse_vector": add_sparse_vector,
+            },
+        )
+        block = service._build_node_feature_metadata(
+            node_id="node-vdb",
+            node_feature_result=nfr,
+            operator_type=OperatorConstants.Operators.VECTORDB,
+        )
+        return block, features
+
+    def test_weaviate_bm25_on_marks_content_mandatory_without_mutating_upstream(self):
+        block, features = self._weaviate_block(add_sparse_vector=True)
+
+        flagged = block[OperatorConstants.Config.AVAILABLE_FEATURES]["content"]
+        assert flagged[OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB] is True
+        assert features["content"][OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB] is False
+
+    def test_weaviate_bm25_off_leaves_content_optional(self):
+        block, _ = self._weaviate_block(add_sparse_vector=False)
+
+        flagged = block[OperatorConstants.Config.AVAILABLE_FEATURES]["content"]
+        assert flagged[OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB] is False
 
 
 # ---------------------------------------------------------------------------
@@ -1384,6 +1424,7 @@ class TestEnrichFlowSecretHandling:
         assert by_id["vdb"][OperatorConstants.VectorDB.STORED_RESOURCE_METADATA] == {
             "vector_similarity": None,
             "dimension_size": None,
+            "index_type": None,
         }
         assert "content" in by_id["ing"][OperatorConstants.Config.OUTPUT_FEATURES]
         text = json.dumps(response, default=str).lower()

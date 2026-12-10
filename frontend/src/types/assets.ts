@@ -33,7 +33,7 @@ export interface JobRunAsset {
   /** Current execution status */
   status?: string;
   /** Historical execution records */
-  executionHistory?: any[];
+  executionHistory?: unknown[];
   /** Additional dynamic properties */
   [key: string]: unknown;
 }

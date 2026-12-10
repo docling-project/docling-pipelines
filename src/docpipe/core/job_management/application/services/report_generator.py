@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Job Report Generator Module
 
@@ -22,6 +25,7 @@ from fastapi.responses import StreamingResponse
 
 from docpipe.core.job_management.domain.models.job_stats import JobStats
 from docpipe.core.job_management.domain.models.node_stats import NodeStats
+from docpipe.core.orchestration.application.services.resumption_service import RETRIES_EXHAUSTED_PREFIX
 from docpipe.exceptions.docpipe_exceptions import JobRunInvalidStateException, JobRunNotFoundException
 from docpipe.utils.infrastructure.filesystem import get_data_path
 from docpipe.utils.infrastructure.logging import get_logger
@@ -256,6 +260,7 @@ class JobReportGenerator:
 
         # Step 1: Initialize documents from ingest operator
         all_docs = self._initialize_docs_from_ingest()
+        self._add_resumption_documents(all_docs)
 
         if not all_docs:
             logger.warning("No documents found in ingest operator")
@@ -851,7 +856,6 @@ class JobReportGenerator:
                 "Ensure the flow completed successfully and generated parquet output files.",
                 ingest_node_id,
             )
-            return all_docs
 
         # Initialize documents from parquet data
         for doc_id, row_data in ingest_data.items():
@@ -870,8 +874,44 @@ class JobReportGenerator:
             )
 
         logger.info("Initialized %s documents from ingest operator parquet file", len(all_docs))
+        self._add_ingest_skipped_docs(all_docs=all_docs, ingest_node_id=ingest_node_id)
         logger.info("Sample document entry: %s", next(iter(all_docs.values())) if all_docs else "No docs")
         return all_docs
+
+    def _add_ingest_skipped_docs(self, *, all_docs: dict[str, dict[str, Any]], ingest_node_id: str) -> None:
+        """
+        Add entries for documents the ingest node skipped.
+
+        The ingest operator records extension-filtered and already-processed documents
+        as skipped and drops them, so they never reach its parquet output. The file name
+        comes from the skip entry in the node metadata when it is there.
+
+        Args:
+            all_docs: Dictionary of document information to update
+            ingest_node_id: ID of the ingest node
+        """
+        node_stats = self.job_stats.node_stats.get(ingest_node_id)
+        if not node_stats or not node_stats.skipped_docs:
+            return
+
+        skip_entries = ((node_stats.node_metadata or {}).get("node_metadata") or {}).get("skipped_docs") or []
+        names = {
+            entry.get("id"): entry.get("name")
+            for entry in skip_entries
+            if isinstance(entry, dict) and entry.get("name")
+        }
+
+        added = 0
+        for doc_id in node_stats.skipped_docs:
+            if doc_id in all_docs:
+                continue
+            all_docs[doc_id] = self._create_doc_entry(
+                doc_name=names.get(doc_id, doc_id), modified_time=None, timestamp_str=""
+            )
+            added += 1
+
+        if added:
+            logger.info("Added %s documents skipped by the ingest node", added)
 
     def _update_page_count_from_parquet(self, all_docs: dict[str, dict[str, Any]], doc_id: str, row_data: dict) -> bool:
         """Update page count for a single document from parquet data."""
@@ -1042,9 +1082,47 @@ class JobReportGenerator:
         return None
 
     def _find_failure_reason(self, doc_id: str) -> str:
-        """Find failure reason for a document from node_metadata_list."""
+        """Find failure reason for a document from node_metadata_list.
+
+        A retry-exhausted reason takes precedence because it names the failure node and the last error.
+        """
+        for node_meta in self.node_metadata_list:
+            nested = node_meta.get("node_metadata") if isinstance(node_meta, dict) else None
+            if not isinstance(nested, dict):
+                continue
+            exhausted = self._extract_reason_from_docs_list(nested.get("failed_docs", []), doc_id)
+            if exhausted and exhausted.startswith(RETRIES_EXHAUSTED_PREFIX):
+                return exhausted
         reason = self._extract_reason_from_node_metadata(doc_id, "failed_docs")
         return reason if reason else GENERIC_FAILURE_MESSAGE
+
+    def _add_resumption_documents(self, all_docs: dict[str, dict[str, Any]]) -> None:
+        """Add documents known only through node stats: resumed (deferred) and retry-exhausted ones.
+
+        Such documents are not part of the ingest output table, so they would otherwise be missing from the report.
+        """
+        names: dict[str, str] = {}
+        for node_meta in self.node_metadata_list:
+            nested = node_meta.get("node_metadata") if isinstance(node_meta, dict) else None
+            if not isinstance(nested, dict):
+                continue
+            for key in ("failed_docs", "skipped_docs"):
+                for doc in nested.get(key, []) or []:
+                    if isinstance(doc, dict) and doc.get("id"):
+                        names.setdefault(doc["id"], str(doc.get("name", "")))
+
+        candidates: set[str] = set(names)
+        for node_stats in self.job_stats.node_stats.values():
+            candidates.update(getattr(node_stats, "deferred_execution_docs", None) or [])
+        for node_id in self._get_destination_node_ids():
+            node_stats = self.job_stats.node_stats.get(node_id)
+            if node_stats and node_stats.docs_completed:
+                candidates.update(node_stats.docs_completed)
+
+        for doc_id in candidates - set(all_docs):
+            all_docs[doc_id] = self._create_doc_entry(
+                doc_name=names.get(doc_id) or doc_id, modified_time=None, timestamp_str=""
+            )
 
     def _find_skip_reason(self, doc_id: str) -> str:
         """Find skip reason for a document from node_metadata_list."""
