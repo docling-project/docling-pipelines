@@ -38,16 +38,21 @@ class TestIncrementalMetadataFactory:
         assert isinstance(store, FilesystemIncrementalMetadataStore)
         assert store._base_dir == tmp_path
 
-    def test_empty_base_dir_falls_back_to_default_data_path(self, *, tmp_path, monkeypatch):
-        """Test that an empty base_dir is treated as not configured (issue #864)."""
+    @pytest.mark.parametrize("base_dir", ["", "   "])
+    def test_empty_base_dir_falls_back_to_default_data_path(self, *, tmp_path, monkeypatch, caplog, base_dir):
+        """A blank base_dir is not resolved against the working directory."""
+        monkeypatch.chdir(tmp_path)
         monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path / "data"))
 
-        factory = IncrementalMetadataFactory(storage_type="filesystem", config={"base_dir": ""})
-        store = factory.get_store()
+        factory = IncrementalMetadataFactory(storage_type="filesystem", config={"base_dir": base_dir})
+        with caplog.at_level("INFO"):
+            store = factory.get_store()
 
         assert isinstance(store, FilesystemIncrementalMetadataStore)
         assert store._base_dir == Path(get_data_path())
         assert "base_dir" not in factory._config
+        assert list(tmp_path.iterdir()) == [tmp_path / "data"]
+        assert caplog.messages.count("Using the default data path because base_dir is blank") == 1
 
     def test_create_store_with_lock_timeout(self, *, tmp_path):
         """Test that config is passed through to the store."""
