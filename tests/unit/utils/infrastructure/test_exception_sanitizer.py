@@ -26,16 +26,10 @@ from docpipe.utils.infrastructure.exception_sanitizer import (
     format_pydantic_errors,
     sanitize_exception,
 )
+from tests.unit.ingest_helpers import process_one
 
 CANARY = "CANARY-7c1e9b52-secret"
 KEY = "ingest_source.provider_config"
-
-
-def _process_one(operator, doc, idx, metadata):
-    """Run one document through the runtime batch path and return its row, or None if not emitted."""
-    doc_data: list = []
-    operator._process_doc_batch(batch=[doc], total_fetched=idx + 1, metadata=metadata, doc_data=doc_data, max_limit=1)
-    return doc_data[0] if doc_data else None
 
 
 class _Model(BaseModel):
@@ -456,7 +450,7 @@ class TestIngestCatchSites:
         doc.metadata.get.side_effect = [requests.exceptions.ConnectionError(CANARY), "file.txt"]
 
         with caplog.at_level("DEBUG"):
-            assert _process_one(operator, doc, 0, metadata) is None
+            assert process_one(operator, doc, 0, metadata) is None
 
         assert CANARY not in str(metadata["failed_docs"])
         assert CANARY not in caplog.text

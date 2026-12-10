@@ -29,15 +29,9 @@ from docpipe.core.operators.ingest.adapters.outbound.sources.sharepoint.adapter 
 from docpipe.core.operators.ingest.adapters.outbound.sources.sharepoint.config import SharePointSourceConfig
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
 from docpipe.core.operators.storage.storage_output_operator import StorageOutputOperator
+from tests.unit.ingest_helpers import process_one
 
 CREDENTIAL_KEYS = ("client_id", "client_secret", "tenant_id")
-
-
-def _process_one(operator, doc, idx, metadata):
-    """Run one document through the runtime batch path and return its row, or None if not emitted."""
-    doc_data: list = []
-    operator._process_doc_batch(batch=[doc], total_fetched=idx + 1, metadata=metadata, doc_data=doc_data, max_limit=1)
-    return doc_data[0] if doc_data else None
 
 
 _ITEM = {
@@ -91,7 +85,7 @@ def _ingest_row(*, document: Any, tmp_path: Path) -> dict[str, Any]:
     """Run a domain document through the ingest operator's real row conversion."""
     operator = IngestSourceOperator({"provider": "filesystem", "provider_config": {"paths": [str(tmp_path)]}})
     langchain_doc = operator._domain_doc_to_langchain(document)
-    row = _process_one(operator, langchain_doc, 0, operator.create_base_metadata(total_docs_count=1))
+    row = process_one(operator, langchain_doc, 0, operator.create_base_metadata(total_docs_count=1))
     assert row is not None
     return row
 

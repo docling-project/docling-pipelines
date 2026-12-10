@@ -39,8 +39,8 @@ class ResumptionFactory:
     def create_resumption_service(cls, *, config: dict[str, Any]) -> ResumptionService | None:
         """Create a ResumptionService for the given flow/operator config, or None when resumption is inactive.
 
-        Failure records live in the configured record_repository. The node outputs are read from the configured
-        table_repository.
+        Failure records live in the configured record_repository. The node outputs are read from the table
+        repository, which is rooted at DOCPIPE_DATA_PATH, below ``<job_id>/<job_run_id>/data``.
         """
         cls._ensure_registered()
         if not ResumptionFactory.is_resumption_enabled(config=config):
@@ -85,7 +85,14 @@ class ResumptionFactory:
 
     @classmethod
     def create_table_repository(cls) -> TableStoragePort:
-        """Create a table repository instance from docling-pipelines-config.yaml."""
+        """Create a table repository instance from docling-pipelines-config.yaml.
+
+        The node outputs are always saved under DOCPIPE_DATA_PATH, so the repository is rooted there and
+        ``base_dir`` must not be configured.
+
+        Raises:
+            DocpipeException: If the repository type is unknown or ``base_dir`` is configured.
+        """
         cls._ensure_registered()
         resumption_config = DocpipeConfigLoader.get(key=DocpipeConfigKeys.RESUMPTION, default={}) or {}
         table_config = resumption_config.get(DocpipeConfigKeys.TABLE_REPOSITORY, {}) or {}
@@ -98,9 +105,14 @@ class ResumptionFactory:
                 f"Unknown resumption table repository type: '{repository_type}'. Available: {available}"
             )
 
+        if config.get(DocpipeConfigKeys.BASE_DIR):
+            raise DocpipeException(
+                "resumption.table_repository.config.base_dir is not supported: node outputs are always saved "
+                "under DOCPIPE_DATA_PATH. Remove base_dir from docling-pipelines-config.yaml."
+            )
+
         store_class = cls._table_repositories[repository_type]
-        base_dir = config.get(DocpipeConfigKeys.BASE_DIR) or get_data_path()
-        return store_class(base_dir=base_dir)
+        return store_class(base_dir=get_data_path())
 
     @classmethod
     def register_resumption_record_repository(cls, store_class: type[KeyValueStoragePort]) -> type[KeyValueStoragePort]:
@@ -159,12 +171,6 @@ class ResumptionFactory:
         return store_class
 
     @classmethod
-    def clear_registry(cls) -> None:
-        """Clear all registered repositories. Intended for test teardown only."""
-        cls._record_repositories.clear()
-        cls._table_repositories.clear()
-
-    @classmethod
     def list_record_repositories(cls) -> list[str]:
         """Return all registered record repository backend names."""
         cls._ensure_registered()
@@ -178,7 +184,7 @@ class ResumptionFactory:
 
     @classmethod
     def _ensure_registered(cls) -> None:
-        """Ensure built-in storage classes are imported and registered."""
+        """Ensure built-in storage classes are imported so their registration decorators run."""
         if not cls._record_repositories or not cls._table_repositories:
             # Lazy import to avoid circular dependencies during module loading
             from docpipe.storage.file_system.key_value_file_system_storage import (  # noqa: F401

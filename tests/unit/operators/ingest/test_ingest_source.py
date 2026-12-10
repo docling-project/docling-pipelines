@@ -14,12 +14,7 @@ import pyarrow as pa
 import pytest
 from langchain_core.documents import Document
 
-
-def _process_one(operator, doc, idx, metadata):
-    """Run one document through the runtime batch path and return its row, or None if not emitted."""
-    doc_data: list = []
-    operator._process_doc_batch(batch=[doc], total_fetched=idx + 1, metadata=metadata, doc_data=doc_data, max_limit=1)
-    return doc_data[0] if doc_data else None
+from tests.unit.ingest_helpers import process_one
 
 
 @pytest.fixture
@@ -782,7 +777,7 @@ class TestTransform:
             docs = mock_load_documents_via_adapter()
             doc_data = []
             for idx, doc in enumerate(docs):
-                processed_doc = _process_one(operator, doc, idx, metadata_dict)
+                processed_doc = process_one(operator, doc, idx, metadata_dict)
                 if processed_doc:
                     doc_data.append(processed_doc)
             return doc_data
@@ -1027,7 +1022,7 @@ class TestIngestSourceOperatorProcessDocumentUrlExtensionFallback:
             },
         )
 
-        result = _process_one(operator, doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is not None, "Document should not be filtered out"
 
     def test_box_url_with_unsupported_name_filtered_when_pdf_included(self):
@@ -1043,7 +1038,7 @@ class TestIngestSourceOperatorProcessDocumentUrlExtensionFallback:
             },
         )
 
-        result = _process_one(operator, doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is None, "Document with unsupported extension via name should be filtered"
 
     def test_plain_filepath_source_uses_source_directly(self):
@@ -1059,7 +1054,7 @@ class TestIngestSourceOperatorProcessDocumentUrlExtensionFallback:
             },
         )
 
-        result = _process_one(operator, doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is not None
 
     def test_box_url_with_no_name_metadata_falls_through(self):
@@ -1076,7 +1071,7 @@ class TestIngestSourceOperatorProcessDocumentUrlExtensionFallback:
         )
 
         # Should not raise; the URL has no extension so it won't match .pdf — document is skipped
-        result = _process_one(operator, doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is None
 
 
@@ -1264,7 +1259,7 @@ class TestIngestSourceOperatorAdditionalCoverage:
         metadata = operator.create_base_metadata(total_docs_count=1)
         excluded_doc = Document(page_content="", metadata={"source": "file.pdf", "name": "file.pdf"})
 
-        assert _process_one(operator, excluded_doc, 0, metadata) is None
+        assert process_one(operator, excluded_doc, 0, metadata) is None
         assert metadata["skipped_docs_count"] == 1
 
         operator.previously_processed_docs_dict = {"dummy": {}}
@@ -1282,7 +1277,7 @@ class TestIngestSourceOperatorAdditionalCoverage:
             "docpipe.core.operators.ingest.ingest_source.is_doc_previously_processed",
             return_value=True,
         ):
-            assert _process_one(operator, already_done_doc, 1, processed_metadata) is None
+            assert process_one(operator, already_done_doc, 1, processed_metadata) is None
 
         assert processed_metadata["skipped_docs_count"] == 1
 
@@ -1306,7 +1301,7 @@ class TestIngestSourceOperatorAdditionalCoverage:
         doc = Mock()
         doc.metadata = BrokenMetadata()
 
-        assert _process_one(operator, doc, 2, metadata) is None
+        assert process_one(operator, doc, 2, metadata) is None
         assert metadata["failed_docs_count"] == 1
 
     def test_is_hidden_path_detects_hidden_components(self):
@@ -1465,7 +1460,7 @@ class TestProcessDocumentStringModifiedTime:
             },
         )
 
-        result = _process_one(operator, doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is not None
         # modified_time should have been parsed from string to int
         assert isinstance(result["modified_time"], int)
@@ -1488,7 +1483,7 @@ class TestProcessDocumentStringModifiedTime:
             },
         )
 
-        result = _process_one(operator, doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is not None
         assert result["modified_time"] == 0
 
@@ -2057,7 +2052,7 @@ def test_float_timestamp_does_not_skip_a_changed_document():
     metadata = operator.create_base_metadata(total_docs_count=0)
     document = Document(page_content="", metadata={"source": source, "last_modified": 100.5})
 
-    result = _process_one(operator, document, 0, metadata)
+    result = process_one(operator, document, 0, metadata)
 
     assert result is not None
     assert metadata["skipped_docs_count"] == 0

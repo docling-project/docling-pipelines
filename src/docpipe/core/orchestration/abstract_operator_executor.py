@@ -469,9 +469,13 @@ class AbstractOperatorExecutor:
                 failures=failed_entries,
                 batch_num=batch_num,
             )
-            for doc, record in zip(doc_refs, records, strict=False):
+            docs_by_id: dict[Any, list[dict[str, Any]]] = {}
+            for doc in doc_refs:
+                docs_by_id.setdefault(doc.get("id"), []).append(doc)
+            for record in records:
                 if record.exhausted:
-                    doc["reason"] = service.format_exhausted_reason(record=record)
+                    for doc in docs_by_id.get(record.doc_id, []):
+                        doc["reason"] = service.format_exhausted_reason(record=record)
                     exhausted.append(record)
         self._persist_exhausted(records=exhausted)
 

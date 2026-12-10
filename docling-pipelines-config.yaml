@@ -122,10 +122,9 @@ resumption:
       base_dir: ./data
   table_repository:
     type: filesystem
-    config:
-      # Must match the root where node outputs are written (DOCPIPE_DATA_PATH, default ./data),
-      # because resumption reads <base_dir>/<job_id>/<job_run_id>/data/<node>. Defaults to that root when omitted.
-      base_dir: ./data
+    # Node outputs are always read from DOCPIPE_DATA_PATH (default ./data), so base_dir must not be set here;
+    # creating the resumption service fails if it is.
+    config: {}
 
 # Secret provider configuration.
 # Enable Vault to allow flow configs to use vault:// references for secrets.

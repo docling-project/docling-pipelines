@@ -88,7 +88,7 @@ def _fail(
         node_id=node_id,
         node_name=node_name,
         input_table=_input_table(doc_id, "other", modified_time=modified_time),
-        failures=[{"doc_id": doc_id, "": "d1.pdf", "reason": reason}],
+        failures=[{"doc_id": doc_id, "doc_name": "d1.pdf", "reason": reason}],
         batch_num=batch_num,
     )[0]
 

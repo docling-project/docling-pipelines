@@ -13,14 +13,7 @@ from docpipe.core.constants.constants import DocpipeConstants, Metrics
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
 from docpipe.core.orchestration.application.services.resumption_service import ResumptionService
 from docpipe.storage.file_system.key_value_file_system_storage import KeyValueFileSystemStorage
-
-
-def _process_one(operator, doc, idx, metadata):
-    """Run one document through the runtime batch path and return its row, or None if not emitted."""
-    doc_data: list = []
-    operator._process_doc_batch(batch=[doc], total_fetched=idx + 1, metadata=metadata, doc_data=doc_data, max_limit=1)
-    return doc_data[0] if doc_data else None
-
+from tests.unit.ingest_helpers import process_one
 
 JOB_ID = "job-ingest"
 NODE_ID = "node-4"
@@ -99,7 +92,7 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100)
         metadata = _metadata(operator)
 
-        row = _process_one(operator, _document("a.txt", 100), 0, metadata)
+        row = process_one(operator, _document("a.txt", 100), 0, metadata)
 
         assert row is None
         assert [e["doc_id"] for e in operator._deferred_entries] == [_doc_id("a.txt")]
@@ -115,7 +108,7 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100, node_id="branch-b", node_name="name-b", job_run_id="run-2")
         metadata = _metadata(operator)
 
-        row = _process_one(operator, _document("a.txt", 100), 0, metadata)
+        row = process_one(operator, _document("a.txt", 100), 0, metadata)
 
         assert row is None
         entries = {e["target_node_id"]: e["job_run_id"] for e in operator._deferred_entries}
@@ -124,14 +117,14 @@ class TestDeferredEmission:
     def test_modified_source_is_ingested_fresh(self, operator, service):
         _fail(service, "a.txt", modified_time=100)
 
-        row = _process_one(operator, _document("a.txt", 101), 0, _metadata(operator))
+        row = process_one(operator, _document("a.txt", 101), 0, _metadata(operator))
 
         assert row is not None
         assert row["id"] == _doc_id("a.txt")
         assert operator._deferred_entries == []
 
     def test_unknown_document_is_ingested_fresh(self, operator):
-        row = _process_one(operator, _document("new.txt", 5), 0, _metadata(operator))
+        row = process_one(operator, _document("new.txt", 5), 0, _metadata(operator))
 
         assert row is not None
         assert operator._deferred_entries == []
@@ -140,7 +133,7 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100, times=MAX_RETRIES + 1)
         metadata = _metadata(operator)
 
-        row = _process_one(operator, _document("a.txt", 100), 0, metadata)
+        row = process_one(operator, _document("a.txt", 100), 0, metadata)
 
         assert row is None
         assert operator._deferred_entries == []
@@ -153,7 +146,7 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100)
         operator.force_ingest = True
 
-        row = _process_one(operator, _document("a.txt", 100), 0, _metadata(operator))
+        row = process_one(operator, _document("a.txt", 100), 0, _metadata(operator))
 
         assert row is not None
         assert operator._deferred_entries == []
@@ -162,7 +155,7 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100)
         operator._resumption_service = None
 
-        row = _process_one(operator, _document("a.txt", 100), 0, _metadata(operator))
+        row = process_one(operator, _document("a.txt", 100), 0, _metadata(operator))
 
         assert row is not None
 

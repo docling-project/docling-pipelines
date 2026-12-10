@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from docpipe.core.constants.constants import DocpipeConstants
-from docpipe.core.models.session_info import create_session_info
+from docpipe.core.models.session_info import create_session_info, session_info_var
 from docpipe.core.orchestration.adapters.resumption_factory import (
     ResumptionFactory,
     create_resumption_service,
@@ -31,6 +31,7 @@ def restore_registries():
     orig_records = dict(ResumptionFactory._record_repositories)
     orig_tables = dict(ResumptionFactory._table_repositories)
     yield
+    session_info_var.set(None)
     DocpipeConfigLoader.reset()
     ResumptionFactory._record_repositories.clear()
     ResumptionFactory._record_repositories.update(orig_records)
@@ -182,11 +183,6 @@ class TestResumptionFactoryRegistration:
         with pytest.raises(TypeError, match="must define STORE_BACKEND or STORAGE_BACKEND"):
             ResumptionFactory.register_resumption_table_repository(NoBackendTable)  # type: ignore
 
-    def test_clear_registry(self):
-        ResumptionFactory.clear_registry()
-        assert ResumptionFactory._record_repositories == {}
-        assert ResumptionFactory._table_repositories == {}
-
 
 class TestResumptionFactoryCreate:
     def test_create_record_repository_default(self, tmp_path, monkeypatch):
@@ -206,6 +202,33 @@ class TestResumptionFactoryCreate:
         repo = ResumptionFactory.create_table_repository()
         assert isinstance(repo, TableFileSystemStorage)
         assert repo.base_dir == tmp_path
+
+    def test_create_table_repository_with_base_dir_raises(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump(
+                {"resumption": {"table_repository": {"type": "filesystem", "config": {"base_dir": str(tmp_path)}}}}, f
+            )
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        with pytest.raises(DocpipeException, match="base_dir is not supported"):
+            ResumptionFactory.create_table_repository()
+
+    def test_create_resumption_service_with_table_base_dir_raises(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump(
+                {"resumption": {"table_repository": {"type": "filesystem", "config": {"base_dir": str(tmp_path)}}}}, f
+            )
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        with pytest.raises(DocpipeException, match="base_dir is not supported"):
+            create_resumption_service(
+                config={
+                    DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True,
+                    DocpipeConstants.DATA_STORAGE_TYPE: "local",
+                }
+            )
 
     def test_create_table_repository_unknown_type_raises(self, tmp_path, monkeypatch):
         config_path = tmp_path / "docling-pipelines-config.yaml"
@@ -232,17 +255,14 @@ class TestResumptionFactoryCreate:
                     "type": "mock_kv",
                     "config": {"base_dir": str(tmp_path / "rec_dir")},
                 },
-                "table_repository": {
-                    "type": "mock_table",
-                    "config": {"base_dir": str(tmp_path / "tbl_dir")},
-                },
+                "table_repository": {"type": "mock_table", "config": {}},
             }
         }
         config_path = tmp_path / "docling-pipelines-config.yaml"
         with Path(config_path).open("w") as f:
             yaml.dump(config_data, f)
         monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
-        monkeypatch.delenv("DOCPIPE_DATA_PATH", raising=False)
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path / "data"))
 
         ResumptionFactory.register_resumption_record_repository(_MockKeyValueStore)
         ResumptionFactory.register_resumption_table_repository(_MockTableStore)
@@ -253,7 +273,7 @@ class TestResumptionFactoryCreate:
         assert isinstance(rec_repo, _MockKeyValueStore)
         assert rec_repo.base_dir == str(tmp_path / "rec_dir")
         assert isinstance(tbl_repo, _MockTableStore)
-        assert tbl_repo.base_dir == str(tmp_path / "tbl_dir")
+        assert tbl_repo.base_dir == str(tmp_path / "data")
 
     def test_create_resumption_service_with_factory(self, tmp_path, monkeypatch):
         monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
