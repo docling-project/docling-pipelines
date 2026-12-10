@@ -120,6 +120,7 @@ from docpipe.core.constants.constants import (
     Metrics,
 )
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.data_access.data_access_utils import DataAccessConstants
 from docpipe.core.job_management.adapters.config import get_default_factory
 from docpipe.core.job_management.adapters.stores.json.json_job_stats_store import JsonJobStatsStore
 from docpipe.core.job_management.domain.models.node_stats import NodeMetadataItem, NodeStats
@@ -265,6 +266,19 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
             self.document_passwords_errors = e.messages
             self.document_passwords_config = DocumentPasswordsConfig()
         self.document_decryptor = DocumentDecryptor(passwords_config=self.document_passwords_config)
+
+        # Warn once at startup when passwords are configured and intermediate data is written to
+        # persistent storage. Extracted text is not re-encrypted; only the input bytes are protected.
+        # Users who need the output to remain protected should use ``global_config.storage: in-memory``.
+        _has_passwords = bool(self.document_passwords_config.rules or self.document_passwords_config.default)
+        _storage_type = config.get(DataAccessConstants.DATA_STORAGE_TYPE)
+        if _has_passwords and _storage_type and _storage_type != DataAccessConstants.MEMORY:
+            logger.warning(
+                "document_passwords is configured: encrypted source documents are decrypted in memory, "
+                "but extracted text is written to intermediate storage (%s) without re-encryption. "
+                "If the extracted content must remain protected, set storage: in-memory in global_config.",
+                _storage_type,
+            )
 
         # Parse text extraction mode
         text_mode_str = self.text_extraction_config.get(

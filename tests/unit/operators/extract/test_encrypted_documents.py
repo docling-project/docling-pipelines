@@ -786,6 +786,49 @@ def _operator_config(**extra: Any) -> dict[str, Any]:
 
 
 @pytest.mark.unit
+def test_operator_warns_when_passwords_configured_and_storage_is_persistent(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A one-time WARNING is emitted at init when passwords are set and storage is not in-memory."""
+    from docpipe.core.operators.extract.extract_operator import ExtractOperator
+
+    config = _operator_config(
+        document_passwords={"default": [PASSWORD]},
+        data_storage_type="local",
+    )
+    with caplog.at_level(logging.WARNING):
+        ExtractOperator(config=config)
+
+    assert any(
+        "document_passwords" in r.message and "without re-encryption" in r.message
+        for r in caplog.records
+        if r.levelno == logging.WARNING
+    )
+    assert PASSWORD not in caplog.text
+
+
+@pytest.mark.unit
+def test_operator_no_warning_when_storage_is_in_memory(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """No persistent-storage warning when intermediate storage is in-memory."""
+    from docpipe.core.operators.extract.extract_operator import ExtractOperator
+
+    config = _operator_config(
+        document_passwords={"default": [PASSWORD]},
+        data_storage_type="memory",
+    )
+    with caplog.at_level(logging.WARNING):
+        ExtractOperator(config=config)
+
+    assert not any(
+        "document_passwords" in r.message and "without re-encryption" in r.message
+        for r in caplog.records
+        if r.levelno == logging.WARNING
+    )
+
+
+@pytest.mark.unit
 def test_operator_attaches_decryptor_to_text_adapter() -> None:
     from docpipe.core.operators.extract.extract_operator import ExtractOperator
 
