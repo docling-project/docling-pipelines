@@ -2,59 +2,40 @@
 
 Single stack with the Docling Pipelines backend and web UI, Docling Serve, Ollama, OpenSearch, and PostgreSQL.
 
+This README covers the All-in-One deployment and its All-in-One Distributed deployment variant. Both share the same Compose base and the same environment file:
+
+| Deployment | Compose files | Steps |
+|------------|---------------|-------|
+| All-in-One | `docker-compose.yml` | [All-in-One Docker Setup](#all-in-one-docker-setup) |
+| All-in-One Distributed | `docker-compose.yml` + `docker-compose.distributed.yml` | [All-in-One Distributed Setup](#all-in-one-distributed-setup) |
+
 > **Beta Notice:** This deployment includes the Docling Pipelines web UI, which is **experimental and not yet production-ready**. For production workloads, use the CLI, Python API, or REST API directly.
-
-## Prerequisites
-
-- Docker Engine 24.0+
-- Docker Compose 2.24+
-- uv 0.13+
-- At least 6GB RAM available for containers
 
 ## Services
 
-| Service | Port | Description |
-|---------|------|-------------|
-| **docpipe** | `127.0.0.1:8080` | Docling Pipelines API and UI |
-| **bff** | internal (3001) | Backend-For-Frontend proxy |
-| **postgres** | internal (5432) | PostgreSQL database |
-| **docling-serve** | `127.0.0.1:5001` | Docling Serve document conversion |
-| **ollama** | `127.0.0.1:11434` | Ollama model service  |
-| **opensearch** | `127.0.0.1:9200` | OpenSearch vector database |
-
-## Environment Variables
-
-`JWT_SECRET_KEY`, `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH`, `POSTGRES_PASSWORD`, and `OPENSEARCH_PASSWORD` are required in `docker/all-in-one-deployment/.env`. All four are empty in `.env.example`, and Compose refuses to start until each one is set.
-
-Wrap every value in single quotes. Docker Compose and bash (`source .env`) both read single-quoted values literally, so the same file works for either. Do not use a single quote inside a value.
-
-### OpenSearch Password
-
-`OPENSEARCH_PASSWORD` must be at least 8 characters with an upper-case letter, a lower-case letter, a digit and a special character. It must also not be easy to guess, so a common pattern such as `Password1!` can also be rejected.
-
-### PostgreSQL Password
-
-`POSTGRES_PASSWORD` must be non-empty. The below rules apply to `POSTGRES_PASSWORD` for now and will be removed from this document once fixed.
-
-1. **Restriction:** do not use `@` or `%` in the password. They break the PostgreSQL connection.
-2. **Workaround:** `docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not substitute `${POSTGRES_PASSWORD}`. Set `job_management.storage.config.password` to the `POSTGRES_PASSWORD` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
-
-### SeaweedFS Secret Key
-
-`SEAWEEDFS_SECRET_KEY` (distributed setup only) must be non-empty. The below rule applies to `SEAWEEDFS_SECRET_KEY` for now and will be removed from this document once fixed.
-
-1. **Workaround:** `sample_flows/quickstart/docker_distributed_full_flow.json` does not substitute `${SEAWEEDFS_SECRET_KEY}`. Set `global_config.prefect.batch_execution.batch_storage.secret_access_key` to the `SEAWEEDFS_SECRET_KEY` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
+| Service | Host address | Deployment | Description |
+|---------|--------------|------------|-------------|
+| **docpipe** | `127.0.0.1:8080` | all-in-one and distributed | Docling Pipelines API and UI. The exposed port serves the REST API, the web UI, and the health check. |
+| **bff** | not exposed | all-in-one and distributed | Backend-For-Frontend proxy between the web UI and the API. |
+| **postgres** | not exposed | all-in-one and distributed | PostgreSQL database for flows, job runs, incremental metadata, and document libraries. |
+| **docling-serve** | not exposed | all-in-one and distributed | Docling Serve document conversion and remote hybrid chunking, used by the extract operator and the chunker. |
+| **ollama** | `127.0.0.1:11434` | all-in-one and distributed | Ollama model service. The exposed port serves the OpenAI-compatible API that flows run from the host. |
+| **opensearch** | `127.0.0.1:9200` | all-in-one and distributed | OpenSearch vector database. The exposed port serves the REST API for queries and index inspection. |
+| **prefect-server** | `127.0.0.1:4200` | distributed only | Prefect API and UI. The exposed port serves the Prefect UI and the API the work pool polls. |
+| **prefect-worker** | not exposed | distributed only | Two workers polling the `docpipe-pool` work pool and executing the batch subflows. |
+| **seaweedfs** | not exposed | distributed only | S3-compatible storage holding the staged batch parquet files in the `docpipe-batches` bucket. |
 
 ## Data Persistence
 
 Data is stored in named Docker volumes:
 
-| Volume | Contents |
-|--------|----------|
-| `docpipe-data` | Job run reports, flow definition snapshots, intermediate job run data, projects, and the Hugging Face model cache |
-| `postgres-data` | Flows, job runs, incremental metadata, document sets, and document libraries |
-| `ollama-data` | Ollama models, including `nomic-embed-text` |
-| `opensearch-data` | OpenSearch indexes with the document chunks and embeddings |
+| Volume | Deployment | Contents |
+|--------|------------|----------|
+| `docpipe-data` | all-in-one and distributed | Job run reports, flow definition snapshots, intermediate job run data, projects, and the Hugging Face model cache |
+| `postgres-data` | all-in-one and distributed | Flows, job runs, incremental metadata, document sets, and document libraries |
+| `ollama-data` | all-in-one and distributed | Ollama models, including `nomic-embed-text` |
+| `opensearch-data` | all-in-one and distributed | OpenSearch indexes with the document chunks and embeddings |
+| `seaweedfs-data` | distributed only | Staged batch parquet files in the `docpipe-batches` bucket |
 
 ## Troubleshooting
 
@@ -68,26 +49,61 @@ Change the host side of the `ports:` mapping in `docker-compose.yml`, for exampl
 
 ## Related Deployments
 
-- [`Distributed`](#docker-setup-for-docling-pipelines---distributed)
-- [`OpenTelemetry`](../opentelemetry/README.md)
-- [`OpenLineage`](../openlineage/README.md)
-- [`Event streaming`](../event-streaming/README.md)
+- [All-in-One](#all-in-one-docker-setup)
+- [All-in-One Distributed](#all-in-one-distributed-setup)
+- [OpenTelemetry](../opentelemetry/README.md)
+- [OpenLineage](../openlineage/README.md)
+- [Event streaming](../event-streaming/README.md)
 
 ---
 
-# Docker Setup for Docling Pipelines
+## Ingest Your Own Documents
 
-Flows run inside the `docpipe` container. Run all commands from the repository root.
+Ingest runs in the `docpipe` container for both deployments, so the volume and the allowed path below go in `docker-compose.yml`.
 
-## 1. Setup Environment
+1. Copy your documents into a folder on your machine, for example `/home/user/custom-documents`.
+2. In `docker/all-in-one-deployment/docker-compose.yml`, under `docpipe` > `volumes`, add the line:
+   ```yaml
+   - /home/user/custom-documents:/custom-documents:ro
+   ```
+3. In the same file, add `/custom-documents` to the end of `DOCPIPE_INGEST_ALLOWED_PATHS`, separated by a comma:
+   ```yaml
+   DOCPIPE_INGEST_ALLOWED_PATHS: /data,/documents,/opt/app-root/src/sample_documents,/custom-documents
+   ```
+4. In your flow's `ingest_source` node, set `provider_config.paths` to `["/custom-documents"]`.
 
-Create the environment file:
+---
+
+# Environment Setup
+
+## Prerequisites
+
+- Docker Engine 24.0+
+- Docker Compose 2.24+
+- uv 0.13+
+- At least 6GB RAM available for containers
+
+Both deployments read the same environment file, `docker/all-in-one-deployment/.env`.
+
+| Variable | Required by |
+|----------|-------------|
+| `JWT_SECRET_KEY` | all-in-one and distributed |
+| `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` | all-in-one and distributed |
+| `POSTGRES_PASSWORD` | all-in-one and distributed |
+| `OPENSEARCH_PASSWORD` | all-in-one and distributed |
+| `SEAWEEDFS_SECRET_KEY` | distributed only |
+
+`.env.example` ships with every value empty. Fill in each value the table marks for your deployment before starting the stack.
+
+Wrap every value in single quotes. Docker Compose and bash (`source .env`) both read single-quoted values literally, so the same file works for either. Values must not contain single quotes.
+
+## 1. Create the Environment File
 
 ```bash
 cp -n docker/all-in-one-deployment/.env.example docker/all-in-one-deployment/.env
 ```
 
-### Generate JWT Signing Secret
+## 2. Generate JWT Signing Secret
 
 Replace the `JWT_SECRET_KEY` line in `docker/all-in-one-deployment/.env` with the printed line:
 
@@ -95,13 +111,62 @@ Replace the `JWT_SECRET_KEY` line in `docker/all-in-one-deployment/.env` with th
 python3 -c 'import secrets; print("JWT_SECRET_KEY=\x27" + secrets.token_hex(32) + "\x27")'
 ```
 
-### Generate Administrator Password Hash
+## 3. Generate Administrator Password Hash
 
 Prompts for the password. Replace the `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` line in `docker/all-in-one-deployment/.env` with the printed line:
 
 ```bash
 uv run --no-project --with bcrypt python3 -c 'import bcrypt, getpass; print("DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=\x27" + bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode() + "\x27")'
 ```
+
+## 4. Set the PostgreSQL Password
+
+Set `POSTGRES_PASSWORD` in `docker/all-in-one-deployment/.env`.
+
+**Requirements**
+
+- Must be non-empty.
+- Must not contain `@`. It splits the connection URL at the wrong place, so the host is misread.
+- Must not contain `%`. It breaks the migration configuration, which runs at startup.
+
+> **Note:** `docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.
+>
+> **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
+
+## 5. Set the OpenSearch Password
+
+Set `OPENSEARCH_PASSWORD` in `docker/all-in-one-deployment/.env`.
+
+**Requirements**
+
+- At least 8 characters.
+- At least one upper-case letter.
+- At least one lower-case letter.
+- At least one digit.
+- At least one special character.
+
+## 6. Set the SeaweedFS Secret Key
+
+Set `SEAWEEDFS_SECRET_KEY` in `docker/all-in-one-deployment/.env`.
+
+**Requirements**
+
+- Must be non-empty.
+- Must not contain `"` or `\`. The value is written into a flow JSON file, where both need escaping.
+
+> **Note:** `sample_flows/quickstart/docker_distributed_full_flow.json` does not expand `${SEAWEEDFS_SECRET_KEY}`, because environment resolution is temporarily unavailable for the flow definition.
+>
+> **Workaround:** set `global_config.prefect.batch_execution.batch_storage.secret_access_key` in the flow definition to the `SEAWEEDFS_SECRET_KEY` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
+
+---
+
+# All-in-One Docker Setup
+
+Flows run inside the `docpipe` container. Run all commands from the repository root.
+
+## 1. Setup Environment
+
+Create and fill `docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup).
 
 ---
 
@@ -202,52 +267,13 @@ docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one
 
 ---
 
-## 6. Ingest Your Own Documents
-
-1. Copy your documents into a folder on your machine, for example `/home/user/custom-documents`.
-2. In `docker/all-in-one-deployment/docker-compose.yml`, under `docpipe` > `volumes`, add the line:
-   ```yaml
-   - /home/user/custom-documents:/custom-documents:ro
-   ```
-3. In the same file, add `/custom-documents` to the end of `DOCPIPE_INGEST_ALLOWED_PATHS`, separated by a comma:
-   ```yaml
-   DOCPIPE_INGEST_ALLOWED_PATHS: /data,/documents,/opt/app-root/src/sample_documents,/custom-documents
-   ```
-4. Restart the stack:
-   ```bash
-   docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml up -d
-   ```
-5. In your flow's `ingest_source` node, set `provider_config.paths` to `["/custom-documents"]`.
-
----
-
-# Docker Setup for Docling Pipelines - Distributed
+# All-in-One Distributed Setup
 
 Adds a Prefect server, two Prefect workers, and SeaweedFS to the stack, so flow batches run on the workers instead of inside the `docpipe` container. Run all commands from the repository root.
 
 ## 1. Setup Environment
 
-Create the environment file:
-
-```bash
-cp -n docker/all-in-one-deployment/.env.example docker/all-in-one-deployment/.env
-```
-
-### Generate JWT Signing Secret
-
-Replace the `JWT_SECRET_KEY` line in `docker/all-in-one-deployment/.env` with the printed line:
-
-```bash
-python3 -c 'import secrets; print("JWT_SECRET_KEY=\x27" + secrets.token_hex(32) + "\x27")'
-```
-
-### Generate Administrator Password Hash
-
-Prompts for the password. Replace the `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` line in `docker/all-in-one-deployment/.env` with the printed line:
-
-```bash
-uv run --no-project --with bcrypt python3 -c 'import bcrypt, getpass; print("DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=\x27" + bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode() + "\x27")'
-```
+Create and fill `docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup), including `SEAWEEDFS_SECRET_KEY`. Replace the `secret_access_key` placeholder in `sample_flows/quickstart/docker_distributed_full_flow.json` with that value before uploading the flow.
 
 ---
 

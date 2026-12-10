@@ -105,8 +105,6 @@ services:
       AWS_ACCESS_KEY_ID: seaweedadmin
       AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY:?Set SEAWEEDFS_SECRET_KEY}
       S3_BUCKET: docpipe-batches
-    ports:
-      - "127.0.0.1:8333:8333"
     volumes:
       - seaweedfs-data:/data
     restart: unless-stopped
