@@ -30,7 +30,7 @@ Wrap every value in single quotes. Docker Compose and bash (`source .env`) both 
 
 ### OpenSearch Password
 
-`OPENSEARCH_PASSWORD` must be at least 8 characters with an upper-case letter, a lower-case letter, a digit and a special character. It must also not be easy to guess, so a common pattern such as `Password1!` is rejected.
+`OPENSEARCH_PASSWORD` must be at least 8 characters with an upper-case letter, a lower-case letter, a digit and a special character. It must also not be easy to guess, so a common pattern such as `Password1!` can also be rejected.
 
 ### PostgreSQL Password
 
@@ -38,6 +38,10 @@ The following apply to `POSTGRES_PASSWORD` for now and will be removed from this
 
 1. **Restriction:** do not use `@` or `%` in the password. They break the PostgreSQL connection.
 2. **Workaround:** `docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not substitute `${POSTGRES_PASSWORD}`. Set `job_management.storage.config.password` to the `POSTGRES_PASSWORD` value from `docker/all-in-one-deployment/.env`, wrapped in single quotes.
+
+### MinIO Password
+
+`MINIO_ROOT_PASSWORD` (distributed setup only) must be at least 8 characters, with no whitespace and none of `*`, `?`, `[`, `]`.
 
 ## Data Persistence
 
@@ -62,16 +66,18 @@ Change the host side of the `ports:` mapping in `docker-compose.yml`, for exampl
 
 ## Related Deployments
 
-- [`Distributed`](../docker-compose.distributed.yml)
+- [`Distributed`](#docker-setup-for-docling-pipelines---distributed)
 - [`OpenTelemetry`](../opentelemetry/README.md)
 - [`OpenLineage`](../openlineage/README.md)
 - [`Event streaming`](../event-streaming/README.md)
 
 ---
 
-## 1. Setup Environment
+# Docker Setup for Docling Pipelines
 
->> Run all commands from repository root.
+Flows run inside the `docpipe` container. Run all commands from the repository root.
+
+## 1. Setup Environment
 
 Create the environment file:
 
@@ -210,3 +216,134 @@ docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one
    docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml up -d
    ```
 5. In your flow's `ingest_source` node, set `provider_config.paths` to `["/custom-documents"]`.
+
+---
+
+# Docker Setup for Docling Pipelines - Distributed
+
+Adds a Prefect server, two Prefect workers, and MinIO to the stack, so flow batches run on the workers instead of inside the `docpipe` container. Run all commands from the repository root.
+
+## 1. Setup Environment
+
+Create the environment file:
+
+```bash
+cp -n docker/all-in-one-deployment/.env.example docker/all-in-one-deployment/.env
+```
+
+### Generate JWT Signing Secret
+
+Replace the `JWT_SECRET_KEY` line in `docker/all-in-one-deployment/.env` with the printed line:
+
+```bash
+python3 -c 'import secrets; print("JWT_SECRET_KEY=\x27" + secrets.token_hex(32) + "\x27")'
+```
+
+### Generate Administrator Password Hash
+
+Prompts for the password. Replace the `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` line in `docker/all-in-one-deployment/.env` with the printed line:
+
+```bash
+uv run --no-project --with bcrypt python3 -c 'import bcrypt, getpass; print("DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=\x27" + bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode() + "\x27")'
+```
+
+---
+
+## 2. Start Stack
+
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env \
+  -f docker/all-in-one-deployment/docker-compose.yml \
+  -f docker/all-in-one-deployment/docker-compose.distributed.yml up --build -d
+```
+
+Verify backend health:
+```bash
+curl -fs http://localhost:8080/health
+```
+
+Open the Prefect UI at `http://localhost:4200`. Under **Work Pools**, `docpipe-pool` shows two workers once they are up.
+
+---
+
+## 3. Run the Sample Flow with the API
+
+### Log In
+
+Store the administrator password, then request a token:
+```bash
+read -rs ADMIN_PASSWORD
+```
+
+```bash
+TOKEN=$(ADMIN_PASSWORD="$ADMIN_PASSWORD" python3 -c 'import json, os; print(json.dumps({"username": "admin", "password": os.environ["ADMIN_PASSWORD"]}))' \
+  | curl --fail-with-body -sS -X POST http://localhost:8080/auth/login \
+    -H 'Content-Type: application/json' -d @- \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+echo "TOKEN=${TOKEN:0:24}..."
+```
+
+### Upload Flow Definition
+
+Uses the distributed Docker flow (`sample_flows/quickstart/docker_distributed_full_flow.json`):
+`ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`, with batches run on the workers.
+
+```bash
+FLOW_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/flows \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data-binary @sample_flows/quickstart/docker_distributed_full_flow.json \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["flow_id"])')
+echo "FLOW_ID=$FLOW_ID"
+```
+
+### Trigger Job Run
+```bash
+JOB_RUN_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/job_runs \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"entity\":{\"job\":{\"asset_ref\":\"$FLOW_ID\"}}}" \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["job_run_id"])')
+echo "JOB_RUN_ID=$JOB_RUN_ID"
+```
+
+### Check Run Status
+Repeat until `status` is `Completed`. `Failed`, `Canceled` and `Aborted` are final failures:
+```bash
+curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" \
+  -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
+```
+
+### Verify Workers
+
+Open the Prefect UI at `http://localhost:4200` and check that the batch runs under **Runs** are completed. Or check the worker logs:
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env \
+  -f docker/all-in-one-deployment/docker-compose.yml \
+  -f docker/all-in-one-deployment/docker-compose.distributed.yml logs prefect-worker
+```
+
+### Verify OpenSearch Documents
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env \
+  -f docker/all-in-one-deployment/docker-compose.yml \
+  -f docker/all-in-one-deployment/docker-compose.distributed.yml \
+  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-e2e-documents/_count'
+```
+
+---
+
+## 4. Stop Stack
+
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env \
+  -f docker/all-in-one-deployment/docker-compose.yml \
+  -f docker/all-in-one-deployment/docker-compose.distributed.yml down
+```
+
+Add `-v` to delete persistent data volumes, including the MinIO data:
+```bash
+docker compose --env-file docker/all-in-one-deployment/.env \
+  -f docker/all-in-one-deployment/docker-compose.yml \
+  -f docker/all-in-one-deployment/docker-compose.distributed.yml down -v
+```
