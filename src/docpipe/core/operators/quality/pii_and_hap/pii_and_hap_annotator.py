@@ -113,7 +113,7 @@ class PIIAndHAPAnnotator(AbstractOperator):  # type: ignore[misc]
         expected_redactions (set): Set of redactions to perform
     """
 
-    short_name: str = "pii_and_hap"
+    short_name: str = OperatorConstants.Operators.PII_AND_HAP_EXTRACT_REDACT
     category: OperatorCategory = OperatorCategory.Quality
     owner = DocpipeConstants.OWNER_DOCPIPE
 

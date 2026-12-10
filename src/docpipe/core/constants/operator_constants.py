@@ -64,7 +64,7 @@ class OperatorConstants:
         READABILITY: Final[str] = "readability"
         REDACTION: Final[str] = "redaction"
         REGEX_ANNOTATOR: Final[str] = "regex_annotator"
-        PII_AND_HAP: Final[str] = "pii_and_hap"
+        PII_AND_HAP_EXTRACT_REDACT: Final[str] = "pii_and_hap_extract_redact"
         SQL_FILTER: Final[str] = "sql_filter"
 
         # Keyword Count Operator
@@ -975,7 +975,6 @@ Example format: {"customer": {"name": "John Doe", "email": "john@example.com"}, 
         DEFAULT_MODEL_NAME: Final[str] = "granite4"
 
         # PII Configuration
-        PII_AND_HAP_EXTRACT_REDACT: Final[str] = "pii_and_hap_extract_redact"
         PII_FIELD_NAME: Final[str] = "pii"
         PII_LIST: Final[str] = "pii_list"
         PII_REDACTION_CHARACTER_KEY: Final[str] = "redaction_character"

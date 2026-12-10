@@ -1307,7 +1307,7 @@ The ExtractOperator uses hexagonal architecture (ports and adapters pattern) wit
 
 **Category:** Quality
 
-**Short Name:** `pii_and_hap`
+**Short Name:** `pii_and_hap_extract_redact`
 
 **Class:** `core.operators.quality.pii_and_hap.pii_and_hap_annotator.PIIAndHAPAnnotator`
 
@@ -1371,7 +1371,7 @@ The ExtractOperator uses hexagonal architecture (ports and adapters pattern) wit
 | `local_files_only` | boolean | No | Load only from the local Hugging Face cache (default: `false`) |
 
 Unknown `huggingface` keys are rejected by flow validation. Detections are sentence spans with exact offsets; see the
-[PII and HAP documentation](../operators/quality/pii_and_hap_readme.md#hugging-face-provider_config) for choosing
+[PII and HAP documentation](../operators/quality/pii_and_hap_extract_redact_readme.md#hugging-face-provider_config) for choosing
 `toxic_labels`.
 
 A provider selected for a capability it does not support (e.g. `hap_provider: "presidio"` or `pii_provider: "huggingface"`) fails validation before any document is processed.
@@ -1397,7 +1397,7 @@ A provider selected for a capability it does not support (e.g. `hap_provider: "p
 
 When `display_pii: true`, additional `*_info` columns are appended for each PII type. **Never enable in production.**
 
-**See Also:** [PII and HAP Documentation](../operators/quality/pii_and_hap_readme.md)
+**See Also:** [PII and HAP Documentation](../operators/quality/pii_and_hap_extract_redact_readme.md)
 
 ---
 

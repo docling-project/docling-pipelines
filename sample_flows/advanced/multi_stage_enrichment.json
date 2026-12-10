@@ -83,7 +83,7 @@
     },
     {
       "name": "pii_and_hap",
-      "type": "pii_and_hap",
+      "type": "pii_and_hap_extract_redact",
       "config": {
         "provider": "litellm",
         "provider_config": {
