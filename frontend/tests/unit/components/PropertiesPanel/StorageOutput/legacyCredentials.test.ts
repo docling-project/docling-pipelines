@@ -1,5 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { migrateLegacyCredentials } from '@/components/PropertiesPanel/CustomPanels/StorageOutput/legacyCredentials';
+import {
+  hasLegacyCredentials,
+  migrateLegacyCredentials,
+} from '@/components/PropertiesPanel/CustomPanels/StorageOutput/legacyCredentials';
+
+describe('hasLegacyCredentials', () => {
+  it('is true only for a non-empty credentials object', () => {
+    expect(hasLegacyCredentials({ credentials: { access_key: 'AK' } })).toBe(true);
+    expect(hasLegacyCredentials({ credentials: {} })).toBe(false);
+    expect(hasLegacyCredentials({ credentials: 'vault://hashicorp/x' })).toBe(false);
+    expect(hasLegacyCredentials({ provider: 's3' })).toBe(false);
+    expect(hasLegacyCredentials(undefined)).toBe(false);
+  });
+});
 
 describe('migrateLegacyCredentials', () => {
   it.each([

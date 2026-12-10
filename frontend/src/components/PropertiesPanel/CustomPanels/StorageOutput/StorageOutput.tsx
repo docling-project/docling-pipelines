@@ -10,7 +10,7 @@
  * panel opens (see `legacyCredentials.ts`).
  */
 
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Accordion,
@@ -40,7 +40,7 @@ import {
   type OutputStructureType,
   type WriteMode,
 } from './constants';
-import { migrateLegacyCredentials } from './legacyCredentials';
+import { hasLegacyCredentials, migrateLegacyCredentials } from './legacyCredentials';
 import { messages } from './StorageOutput.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
@@ -109,7 +109,7 @@ export function StorageOutputPanelBody({
 
   const providerConfig: Record<string, unknown> =
     (destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER_CONFIG] as Record<string, unknown> | undefined) ?? {};
-  const hasLegacyCredentials = migrateLegacyCredentials(destinationConfig) !== null;
+  const shouldMigrateCredentials = hasLegacyCredentials(destinationConfig);
 
   // ── Read saved output_format values ──────────────────────────────────────
 
@@ -221,7 +221,7 @@ export function StorageOutputPanelBody({
   // Move a legacy `credentials` block into provider_config. The current value is read
   // from the controller so it sees any defaults seeded above.
   useEffect(() => {
-    if (!hasLegacyCredentials) { return; }
+    if (!shouldMigrateCredentials) { return; }
     const current = controller?.getPropertyValue?.({ name: ATTR.DESTINATION_CONFIG }) as
       | Record<string, unknown>
       | undefined;
@@ -229,7 +229,7 @@ export function StorageOutputPanelBody({
     if (migrated) {
       controller?.updatePropertyValue?.({ name: ATTR.DESTINATION_CONFIG }, migrated);
     }
-  }, [controller, hasLegacyCredentials]);
+  }, [controller, shouldMigrateCredentials]);
 
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = getRequiredParamValidator(nodeAttributes);

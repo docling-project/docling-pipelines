@@ -30,6 +30,15 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * True when `destination_config.credentials` is a non-empty object, meaning there is something to migrate.
+ * Cheap check that does not build the migrated config.
+ */
+export function hasLegacyCredentials(destinationConfig: Record<string, unknown> | null | undefined): boolean {
+  const credentials = destinationConfig?.[DESTINATION_CONFIG_KEY.CREDENTIALS];
+  return isPlainObject(credentials) && Object.keys(credentials).length > 0;
+}
+
+/**
  * Moves `destination_config.credentials` into `destination_config.provider_config`.
  *
  * Rules:
@@ -45,10 +54,11 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 export function migrateLegacyCredentials(
   destinationConfig: Record<string, unknown> | null | undefined
 ): Record<string, unknown> | null {
-  const credentials = destinationConfig?.[DESTINATION_CONFIG_KEY.CREDENTIALS];
-  if (!destinationConfig || !isPlainObject(credentials) || Object.keys(credentials).length === 0) {
+  if (!destinationConfig || !hasLegacyCredentials(destinationConfig)) {
     return null;
   }
+
+  const credentials = destinationConfig[DESTINATION_CONFIG_KEY.CREDENTIALS] as Record<string, unknown>;
 
   const provider = destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER];
   const aliases = (typeof provider === 'string' ? LEGACY_KEY_ALIASES[provider] : undefined) ?? {};
