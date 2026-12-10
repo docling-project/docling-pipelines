@@ -1,5 +1,9 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for ClassificationAdapterFactory (registry-based dispatcher)."""
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -250,3 +254,17 @@ class TestDeprecationMessage:
 
     def test_returns_none_for_supported_provider(self) -> None:
         assert ClassificationAdapterFactory.get_deprecation_message("litellm") is None
+
+
+class TestMissingBuiltinAdapter:
+    """Aliases whose built-in adapter has not been registered (its module was never imported)."""
+
+    def test_alias_without_registered_builtin_raises_unknown_provider(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """'litellm' is a known alias, but with no built-in 'standard' adapter registered it is rejected."""
+        monkeypatch.setattr(ClassificationAdapterFactory, "_BUILTIN_REGISTRY", {})
+
+        with pytest.raises(ValueError, match=re.escape("Unknown classification provider: 'litellm'")) as exc_info:
+            ClassificationAdapterFactory.create_adapter(provider="litellm", config=_LITELLM_CONFIG)
+
+        assert "Supported values: " in str(exc_info.value)
+        assert "'watsonx'" in str(exc_info.value)
