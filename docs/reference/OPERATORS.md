@@ -268,12 +268,12 @@ For full details on the priority system, override behaviour, and registering cus
 | `text_extraction.provider_config.additional_formats`          | array  |          No | `[]`                    | All                             | Additional output formats beyond the primary format: `html`, `json`, `text`, `doctags`, `doclang`, `markdown`. When `doc_format=doclang`, add `"markdown"` here to also produce a `content_markdown` column. |
 | `text_extraction.provider_config.vlm_pipeline`                | object |          No | `null`                  | `docling_library`, `docling_serve` | VLM (Vision-Language Model) pipeline configuration. When present, VLM processing is enabled. |
 | `text_extraction.provider_config.vlm_pipeline.preset`         | string |          No | `granite_docling`       | `docling_library`, `docling_serve` | VLM preset name. Valid presets: `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`, `got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`, `lightonocr`, `falcon_ocr`, `chandra_ocr2`. For `docling_serve`, when `api` is set, `preset` is not forwarded and only selects the default `response_format`. |
-| `text_extraction.provider_config.vlm_pipeline.engine`         | string |          No | `api_ollama`            | `docling_library`               | VLM engine type. Valid engines: `api_ollama`, `api_openai`, `api_watsonx`, `api_lmstudio`, `api` (generic), `transformers` (local), `mlx` (macOS) |
+| `text_extraction.provider_config.vlm_pipeline.engine`         | string |          No | `transformers`          | `docling_library`               | VLM engine type. Valid engines: `api_ollama`, `api_openai`, `api_watsonx`, `api_lmstudio`, `api` (generic), `transformers` (local), `mlx` (macOS) |
 | `text_extraction.provider_config.vlm_pipeline.engine_options` | object |          No | `{}`                    | `docling_library`               | Engine-specific options (api_base, model_id, etc.)                                                 |
-| `text_extraction.provider_config.vlm_pipeline.api`            | object |          No | `null`                  | `docling_serve`                 | Optional per-request remote OpenAI-compatible VLM API configuration. |
+| `text_extraction.provider_config.vlm_pipeline.api`            | object |          No | `null`                  | `docling_serve`                 | Optional per-request remote OpenAI-compatible VLM API configuration (maps to `vlm_pipeline_model_api`, tested on `docling-serve` `v1.40.0` and flagged upstream for deprecation in favor of server-side presets / `vlm_pipeline_custom_config`). |
 | `text_extraction.provider_config.vlm_pipeline.api.url`        | string |         Yes | None                    | `docling_serve`                 | OpenAI-compatible chat completions endpoint URL (required when `vlm_pipeline.api` is provided). |
 | `text_extraction.provider_config.vlm_pipeline.api.model`      | string |          No | `null`                  | `docling_serve`                 | Model identifier passed in `params['model']` when not already set in `params`. |
-| `text_extraction.provider_config.vlm_pipeline.api.api_key`    | string |          No | `null`                  | `docling_serve`                 | Bearer API key mapped to `headers['Authorization']` when not already set in `headers`. |
+| `text_extraction.provider_config.vlm_pipeline.api.api_key`    | string |          No | `null`                  | `docling_serve`                 | Bearer API key mapped to `headers['Authorization']` when not already set in `headers` (vault-aware; `api.headers` is a free-form dict, so use `api_key` for `vault://` tokens). | <!-- pragma: allowlist secret -->
 | `text_extraction.provider_config.vlm_pipeline.api.headers`    | object |          No | `{}`                    | `docling_serve`                 | Additional HTTP headers sent to the remote VLM endpoint. |
 | `text_extraction.provider_config.vlm_pipeline.api.params`     | object |          No | `{}`                    | `docling_serve`                 | Additional request parameters forwarded to the remote VLM endpoint. |
 | `text_extraction.provider_config.vlm_pipeline.api.timeout`    | int    |          No | `90`                    | `docling_serve`                 | Request timeout in seconds for remote VLM API calls. |
@@ -444,6 +444,37 @@ The operator provides the following metadata after execution:
           "engine": "easyocr"
         },
         "pdf_backend": "dlparse_v4"
+      }
+    },
+    "entity_extraction": {
+      "provider": "none"
+    }
+  }
+}
+```
+
+**Example: Docling Serve with VLM Pipeline (Granite Docling V2 Pod)**
+
+```json
+{
+  "id": "extract-node",
+  "name": "extract",
+  "operator": "extract_operator",
+  "config": {
+    "text_extraction": {
+      "provider": "docling_serve",
+      "provider_config": {
+        "base_url": "http://localhost:5001",
+        "timeout": 300,
+        "vlm_pipeline": {
+          "preset": "granite_docling",
+          "api": {
+            "url": "http://vllm-server:8000",
+            "model": "ibm-granite/granite-docling-v2-2b",
+            "response_format": "doclang",
+            "timeout": 300
+          }
+        }
       }
     },
     "entity_extraction": {
@@ -1009,6 +1040,37 @@ The operator provides the following metadata after execution:
           "engine": "easyocr"
         },
         "pdf_backend": "dlparse_v4"
+      }
+    },
+    "entity_extraction": {
+      "provider": "none"
+    }
+  }
+}
+```
+
+**Example: Docling Serve with VLM Pipeline (Granite Docling V2 Pod)**
+
+```json
+{
+  "id": "extract-node",
+  "name": "extract",
+  "operator": "extract_operator",
+  "config": {
+    "text_extraction": {
+      "provider": "docling_serve",
+      "provider_config": {
+        "base_url": "http://localhost:5001",
+        "timeout": 300,
+        "vlm_pipeline": {
+          "preset": "granite_docling",
+          "api": {
+            "url": "http://vllm-server:8000",
+            "model": "ibm-granite/granite-docling-v2-2b",
+            "response_format": "doclang",
+            "timeout": 300
+          }
+        }
       }
     },
     "entity_extraction": {

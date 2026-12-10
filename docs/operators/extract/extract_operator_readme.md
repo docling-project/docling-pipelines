@@ -339,8 +339,8 @@ Point `docling-serve` at a dedicated OpenAI-compatible VLM pod via `api` (for hi
 > **Notes:**
 > - When `vlm_pipeline` is configured on `docling_serve`, standard `ocr` parameters are omitted because VLM replaces standard OCR.
 > - When `vlm_pipeline.api` is set, `vlm_pipeline.preset` is **not** forwarded to `docling-serve` (it only selects the default `response_format`). If `api.response_format` is omitted, it defaults to `"chandra_html"` for `chandra_ocr2`, `"doctags"` for `granite_docling`, and `"markdown"` otherwise.
-> - Remote VLM API mode requires `DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true` on the `docling-serve` server.
-> - Any credentials configured in `vlm_pipeline.api.api_key` or `vlm_pipeline.api.headers` are forwarded by `docling-serve` to the remote VLM endpoint.
+> - Remote VLM API mode requires `DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true` on the `docling-serve` server. It maps to `vlm_pipeline_model_api` (verified on `docling-serve` `v1.40.0`; flagged upstream for deprecation in favor of server-side presets / `vlm_pipeline_custom_config`).
+> - Only `vlm_pipeline.api.api_key` and `vlm_pipeline.api.url` are vault-aware (`api.headers` is a free-form dict, so use `api_key` for `vault://` tokens). Any credentials configured in `vlm_pipeline.api.api_key` or `vlm_pipeline.api.headers` are forwarded by `docling-serve` to the remote VLM endpoint. <!-- pragma: allowlist secret -->
 
 **File Handling:**
 - `.txt` files are processed locally using basic text extraction (not sent to Docling Serve)

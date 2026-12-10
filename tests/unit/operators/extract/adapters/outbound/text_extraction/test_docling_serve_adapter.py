@@ -1808,6 +1808,7 @@ class TestDoclingServeAdapterVlmPipeline:
         [
             {"ocr": {"enabled": True, "engine": "rapidocr"}},
             {"ocr_engine": "rapidocr"},
+            {"do_ocr": True},
         ],
     )
     def test_warns_when_both_vlm_pipeline_and_ocr_provided(self, ocr_overrides, caplog):

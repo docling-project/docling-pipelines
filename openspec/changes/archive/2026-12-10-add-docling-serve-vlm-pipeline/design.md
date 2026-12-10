@@ -12,7 +12,7 @@ See `proposal.md` for motivation and scope. Currently in `src/docpipe/core/opera
 **Goals:**
 - Allow `docling_serve` users (via CLI, REST service, or Python lib) to select `docling-serve`'s VLM pipeline (`pipeline="vlm"`) using either a server-side preset (`vlm_pipeline_preset`) or a per-request remote VLM endpoint (`vlm_pipeline_model_api` + `enable_remote_services=True`), enabling Chandra OCR 2 (`chandra_ocr2`) running in a separate VLM pod.
 - Expose the new `vlm_pipeline` schema cleanly through `ExtractOperator.get_metadata()` and `ExtractOperator.validate()` via `DoclingServeConfig`.
-- Fix `OpenAIPipelineOptionsProvider` (`"model"` key) and `_converter_cache_key()` (`pipeline_cls` + serialized `pipeline_options`).
+- Add `OperatorConstants.Config.MODEL` (`"model"`) for `OpenAIPipelineOptionsProvider` and `OllamaPipelineOptionsProvider`, and add VLM regression tests for `_converter_cache_key()` (`options_fingerprint()`).
 
 **Non-Goals:**
 - No frontend Properties Panel UI changes.
@@ -39,7 +39,10 @@ class DoclingServeVlmApiConfig(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     timeout: int = 90
     prompt: str | None = None
-    response_format: str | None = None  # e.g., "chandra_html", "markdown", "doctags"
+    response_format: Literal[
+        "doctags", "doclang", "markdown", "deepseekocr_markdown",
+        "html", "otsl", "plaintext", "chandra_html", "dots_json",
+    ] | None = None
     concurrency: int | None = None
 
 class DoclingServeVlmPipelineConfig(BaseModel):
@@ -47,7 +50,7 @@ class DoclingServeVlmPipelineConfig(BaseModel):
     api: DoclingServeVlmApiConfig | None = None
 ```
 - **Preset-only mode** (`api is None`): Sets `pipeline="vlm"` and `vlm_pipeline_preset=preset`. When `preset == "chandra_ocr2"` and the `docling-serve` instance has `chandra_ocr2` configured, `docling-serve` handles prompt/response format (`CHANDRA_HTML`) and `parse_chandra_html()` natively.
-- **Remote API mode** (`api is not None`): Sets `pipeline="vlm"`, `enable_remote_services=True`, and `vlm_pipeline_model_api={...}` (without `vlm_pipeline_preset`, since `docling-serve` rejects mixing `vlm_pipeline_preset` and `vlm_pipeline_model_api`) with normalized `url`, merged `params`/`headers`, `timeout`, defaulted `response_format` (`"chandra_html"` when `preset == "chandra_ocr2"`, else `"markdown"`), and any optional `prompt`/`concurrency` fields.
+- **Remote API mode** (`api is not None`): Sets `pipeline="vlm"`, `enable_remote_services=True`, and `vlm_pipeline_model_api={...}` (without `vlm_pipeline_preset`, since `docling-serve` rejects mixing `vlm_pipeline_preset` and `vlm_pipeline_model_api`) with normalized `url`, merged `params`/`headers`, `timeout`, defaulted `response_format` (`"chandra_html"` when `preset == "chandra_ocr2"`, `"doctags"` when `preset == "granite_docling"`, else `"markdown"`), and any optional `prompt`/`concurrency` fields.
 
 *Alternative considered:* Reusing `VlmPipelineConfig` (`engine` + untyped `engine_options`) from `docling_library`. Rejected because `docling-serve` does not accept `docling_library` local engine types (`transformers`, `mlx`); a dedicated `DoclingServeVlmApiConfig` makes required fields (`url`) and optional overrides explicit in the JSON schema.
 

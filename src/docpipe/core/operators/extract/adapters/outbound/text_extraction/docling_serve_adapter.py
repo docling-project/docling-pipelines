@@ -96,6 +96,10 @@ class DoclingServeAdapter(TextExtractionPort):
         "doclang": OperatorConstants.Extraction.OUTPUT_FORMAT_DOCLANG,
     }
 
+    # Default response_format per preset when vlm_pipeline.api.response_format is omitted.
+    # granite_docling on Docling 2.142.1 / docling-serve v1.40.0 targets granite-docling-258M (doctags);
+    # Granite Docling V2 (granite-docling-v2-2b) uses response_format="doclang" explicitly.
+    # Unlisted presets (e.g. smoldocling, qwen) intentionally fall back to "markdown".
     _PRESET_DEFAULT_RESPONSE_FORMAT: ClassVar[dict[str, str]] = {
         "chandra_ocr2": "chandra_html",
         "granite_docling": "doctags",
@@ -446,6 +450,7 @@ class DoclingServeAdapter(TextExtractionPort):
             docling_serve_config.get("ocr")
             or docling_serve_config.get("ocr_engine")
             or docling_serve_config.get("ocr_languages")
+            or OperatorConstants.Config.DO_OCR in docling_serve_config
         ):
             logger.warning(
                 "Both vlm_pipeline and ocr settings were provided for docling_serve; "

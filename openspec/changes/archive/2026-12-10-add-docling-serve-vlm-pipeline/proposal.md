@@ -10,12 +10,12 @@ Deployments running `docling-pipelines` as a service alongside `docling-serve` a
 - **`docling_serve` VLM pipeline configuration & forwarding**:
   - Add a typed `vlm_pipeline` configuration block (`DoclingServeVlmPipelineConfig` and `DoclingServeVlmApiConfig`) to `DoclingServeConfig` supporting both:
     1. **Preset mode**: `vlm_pipeline.preset` mapped to `pipeline="vlm"` and `vlm_pipeline_preset=<preset>` (e.g., `"granite_docling"`, `"chandra_ocr2"`, or a server-defined custom preset).
-    2. **Per-request remote VLM API mode**: `vlm_pipeline.api` mapped to `pipeline="vlm"`, `enable_remote_services=True`, and `vlm_pipeline_model_api` (`url`, `params`, `headers`, `timeout`, `response_format`, optional `prompt`, `concurrency`), omitting `vlm_pipeline_preset` (since `docling-serve` forbids mixing legacy `vlm_pipeline_model*` and `vlm_pipeline_preset`). When `response_format` is omitted, it defaults to `"chandra_html"` for `chandra_ocr2` and `"markdown"` otherwise.
+    2. **Per-request remote VLM API mode**: `vlm_pipeline.api` mapped to `pipeline="vlm"`, `enable_remote_services=True`, and `vlm_pipeline_model_api` (`url`, `params`, `headers`, `timeout`, `response_format`, optional `prompt`, `concurrency`), omitting `vlm_pipeline_preset` (since `docling-serve` forbids mixing legacy `vlm_pipeline_model*` and `vlm_pipeline_preset`). When `response_format` (a `Literal` of supported Docling formats) is omitted, it defaults to `"chandra_html"` for `chandra_ocr2`, `"doctags"` for `granite_docling`, and `"markdown"` otherwise.
   - Omit standard OCR parameters when `vlm_pipeline` is active (VLM replaces standard OCR, matching `docling_library`).
   - Update `DoclingServeClient._build_options()` to JSON-serialize nested dict values (such as `vlm_pipeline_model_api`) for multipart/form-data submission.
 - **`docling_library` VLM fixes & constants**:
   - Add `OperatorConstants.Config.MODEL = "model"` and update `OpenAIPipelineOptionsProvider.create_pipeline_options()` (plus `OllamaPipelineOptionsProvider` and `DoclingServeAdapter`) to use it instead of `"model_name"` or literal `"model"`.
-  - Confirm `_converter_cache_key()` in `operator_utils.py` delegates to `options_fingerprint()` in `converter_pool.py` on `main` and add VLM regression tests ensuring distinct VLM presets and `VlmPipeline` vs `StandardPdfPipeline` never collide.
+  - Add VLM regression tests confirming `_converter_cache_key()` (which delegates to `options_fingerprint()` in `converter_pool.py` on `main`) ensures distinct VLM presets and `VlmPipeline` vs `StandardPdfPipeline` never collide.
 
 ## Non-goals
 

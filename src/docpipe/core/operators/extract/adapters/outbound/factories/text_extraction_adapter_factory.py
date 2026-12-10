@@ -247,6 +247,8 @@ class TextExtractionAdapterFactory:
 
         elif mode == TextExtractionMode.DOCLING_SERVE:
             # Build docling_serve_config dictionary from provider_config
+            vlm_raw = provider_config.get(OperatorConstants.Config.VLM_PIPELINE)
+
             docling_serve_config = {
                 OperatorConstants.Config.BASE_URL: provider_config.get(
                     OperatorConstants.Config.BASE_URL, "http://localhost:5001"
@@ -261,7 +263,6 @@ class TextExtractionAdapterFactory:
                 OperatorConstants.Processing.VERIFY_SSL: provider_config.get(
                     OperatorConstants.Processing.VERIFY_SSL, True
                 ),
-                OperatorConstants.Config.DO_OCR: provider_config.get(OperatorConstants.Config.DO_OCR, True),
                 OperatorConstants.Config.PDF_BACKEND: provider_config.get(
                     OperatorConstants.Config.PDF_BACKEND, "dlparse_v2"
                 ),
@@ -269,6 +270,10 @@ class TextExtractionAdapterFactory:
                     OperatorConstants.Config.IMAGE_EXPORT_MODE, "placeholder"
                 ),
             }
+            if vlm_raw is None or OperatorConstants.Config.DO_OCR in provider_config:
+                docling_serve_config[OperatorConstants.Config.DO_OCR] = provider_config.get(
+                    OperatorConstants.Config.DO_OCR, True
+                )
 
             # Add optional parameters if provided
             if provider_config.get(OperatorConstants.Config.API_KEY):
