@@ -1,188 +1,168 @@
 services:
-  # ============================================================================
-  # POSTGRESQL DATABASE
-  # ============================================================================
-
-  postgres:
-    image: postgres:17-alpine
-    container_name: docpipe-postgres
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-docpipe}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-docpipe}
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    networks:
-      - docpipe-net
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-docpipe}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  # ============================================================================
-  # OLLAMA - LLM SERVICE
-  # ============================================================================
-
-  ollama:
-    image: ollama/ollama:0.5.4
-    container_name: docpipe-ollama
-    ports:
-      - "${OLLAMA_PORT:-11434}:11434"
-    volumes:
-      - ollama-data:/root/.ollama
-    networks:
-      - docpipe-net
-    healthcheck:
-      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 20
-      start_period: 180s
-    restart: unless-stopped
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        ollama serve &
-        sleep 10
-        ollama pull llama3.2 || echo "Failed to pull llama3.2"
-        ollama pull nomic-embed-text || echo "Failed to pull nomic-embed-text"
-        wait
-
-  # ============================================================================
-  # OPENSEARCH - VECTOR DATABASE
-  # ============================================================================
-
-  opensearch:
-    image: opensearchproject/opensearch:3.6.0
-    container_name: docpipe-opensearch
-    environment:
-      - cluster.name=docpipe-cluster
-      - node.name=docpipe-node
-      - discovery.type=single-node
-      - plugins.security.disabled=false
-      - plugins.security.ssl.http.enabled=false
-      - plugins.security.ssl.transport.enabled=true
-      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_PASSWORD}
-      - OPENSEARCH_JAVA_OPTS=${OPENSEARCH_JAVA_OPTS:--Xms1g -Xmx1g}
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-      nofile:
-        soft: 65536
-        hard: 65536
-    ports:
-      - "${OPENSEARCH_PORT:-9200}:9200"
-      - "${OPENSEARCH_PERF_PORT:-9600}:9600"
-    volumes:
-      - opensearch-data:/usr/share/opensearch/data
-    networks:
-      - docpipe-net
-    healthcheck:
-      test: ["CMD-SHELL", "curl -u admin:${OPENSEARCH_PASSWORD} http://localhost:9200/_cluster/health || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 60s
-    restart: unless-stopped
-
-  # ============================================================================
-  # BACKEND-FOR-FRONTEND (BFF) SERVICE
-  # ============================================================================
-
-  bff:
-    build:
-      context: ../..
-      dockerfile: docker/bff.Dockerfile
-    image: docpipe-bff:latest
-    container_name: docpipe-bff
-    environment:
-      BACKEND_API_URL: http://docpipe:8080
-    networks:
-      - docpipe-net
-    restart: unless-stopped
-
-  # ============================================================================
-  # DOCPIPE APPLICATION
-  # ============================================================================
-
   docpipe:
     build:
       context: ../..
       dockerfile: docker/Dockerfile
-    image: docling-pipelines:latest
-    container_name: docpipe-app
-    user: "1000:1000"
-    environment:
-      # BFF Configuration
-      BFF_URL: http://bff:3001
-
-      # Database Configuration
-      DATABASE_URL: postgresql://${POSTGRES_USER:-docpipe}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-docpipe}
-
-      # Python Configuration
-      PYTHONPATH: /opt/app-root/src
-
-      # External Services
-      OLLAMA_HOST: http://ollama:11434
-      OPENSEARCH_HOST: opensearch
-      OPENSEARCH_PORT: 9200
-      OPENSEARCH_USERNAME: admin
-      OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD}
-      OPENSEARCH_USE_SSL: "false"
-      OPENSEARCH_VERIFY_CERTS: "false"
-
-      # Application & Repository Configuration
-      DOCPIPE_DATA_PATH: /opt/app-root/src/data
-      DOCPIPE_CONFIG_PATH: /opt/app-root/src/config/docling-pipelines-config.yaml
-
-      # Authentication is on by default. Set DOCPIPE_AUTH_ENABLED=false only for a local, trusted setup.
-      DOCPIPE_AUTH_ENABLED: ${DOCPIPE_AUTH_ENABLED:-true}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
-      # Allowed root directories for filesystem ingestion while authentication is on.
-      DOCPIPE_INGEST_ALLOWED_PATHS: ${DOCPIPE_INGEST_ALLOWED_PATHS:-/opt/app-root/src/data,/opt/app-root/src/sample_documents}
-      # Optional break-glass administrator. Supply a bcrypt hash; no default is shipped.
-      DOCPIPE_AUTH_BOOTSTRAP_USERNAME: ${DOCPIPE_AUTH_BOOTSTRAP_USERNAME:-}
-      DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ${DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH:-}
+      args:
+        BUILD_PROFILE: cpu
     ports:
-      - "${DOCPIPE_PORT:-8080}:8080"
+      - "127.0.0.1:8080:8080"
+    environment:
+      # auth
+      DOCPIPE_AUTH_ENABLED: "true"
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
+      DOCPIPE_AUTH_BOOTSTRAP_USERNAME: admin
+      DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ${DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH:?Set DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH}
+      # ui
+      BFF_URL: http://bff:3001
+      # config
+      DOCPIPE_CONFIG_PATH: /opt/app-root/src/config/docling-pipelines-config.yaml
+      # storage
+      DOCPIPE_DATA_PATH: /data
+      HF_HOME: /data/models/huggingface
+      # ingest
+      DOCPIPE_INGEST_ALLOWED_PATHS: /data,/documents,/opt/app-root/src/sample_documents
+      # embeddings
+      OLLAMA_HOST: http://ollama:11434
+      # vector_store
+      OPENSEARCH_HOST: opensearch
+      OPENSEARCH_USERNAME: admin
+      OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD:?Set OPENSEARCH_PASSWORD}
+    volumes:
+      - docpipe-data:/data
+      - ./config/docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
+      - ../../tests/fixtures/invoices:/documents:ro
+      - ../../sample_documents:/opt/app-root/src/sample_documents:ro
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     depends_on:
       bff:
         condition: service_healthy
       postgres:
         condition: service_healthy
-      ollama:
-        condition: service_started
+      docling-serve:
+        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
       opensearch:
         condition: service_healthy
-    networks:
-      - docpipe-net
-    volumes:
-      - ./data:/opt/app-root/src/data:rw
-      - ./logs:/opt/app-root/src/logs:rw
-      - ./docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
-      - ../../sample_documents:/opt/app-root/src/sample_documents:ro
+
+  bff:
+    image: docpipe-bff:latest
+    build:
+      context: ../..
+      dockerfile: docker/bff.Dockerfile
+    environment:
+      BACKEND_API_URL: http://docpipe:8080
+    restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"]
-      interval: 30s
-      timeout: 10s
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fs http://localhost:3001/health || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  postgres:
+    image: postgres:19.0
+    environment:
+      POSTGRES_DB: docpipe
+      POSTGRES_USER: docpipe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  docling-serve:
+    image: ghcr.io/docling-project/docling-serve-cpu:v1.41.0
+    ports:
+      - "127.0.0.1:5001:5001"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS http://127.0.0.1:5001/ready
+      interval: 10s
+      timeout: 5s
       retries: 5
       start_period: 60s
+
+  ollama:
+    image: ollama/ollama:0.40.21
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
     restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          ollama list
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  ollama-pull:
+    image: ollama/ollama:0.40.21
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "nomic-embed-text"]
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1
+    ports:
+      - "127.0.0.1:9200:9200"
+    environment:
+      discovery.type: single-node
+      plugins.security.ssl.http.enabled: "false"
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_PASSWORD:?Set OPENSEARCH_PASSWORD}
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS -u "admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://127.0.0.1:9200/_cluster/health
+          | grep -qE '"status"[[:space:]]*:[[:space:]]*"(green|yellow)"'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
 volumes:
+  docpipe-data:
   postgres-data:
-    driver: local
   ollama-data:
-    driver: local
   opensearch-data:
-    driver: local
-
-networks:
-  docpipe-net:
-    driver: bridge
-    name: docpipe-net
