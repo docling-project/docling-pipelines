@@ -86,7 +86,7 @@ class TestReadabilityOperator(unittest.TestCase):
 
         self.assertEqual(errors, ["At least one readability score must be selected"])
         self.assertEqual(warnings, [])
-        
+
     def test_readability_all_scores(self):
         config = {
             "doc_column": "content",
