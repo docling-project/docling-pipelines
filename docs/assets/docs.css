@@ -80,6 +80,7 @@ body  {
   font-family: var(--mono); font-weight: 700; font-size: 13px;
   color: var(--bg); letter-spacing: -.5px;
 }
+.logo-img { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; }
 .logo-text { font-size: 16px; font-weight: 700; color: var(--text-head); letter-spacing: -.3px; }
 .logo-sub  { font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: .6px; }
 
@@ -274,6 +275,14 @@ html.light .theme-btn .icon-sun  { display: block; }
   width: 280px; height: 280px;
   background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
   pointer-events: none;
+}
+.hero-logo { display: none; }
+@media (min-width: 1100px) {
+  .hero { padding-right: 340px; }
+  .hero-logo {
+    display: block; position: absolute; top: 50%; right: 40px; transform: translateY(-50%);
+    width: 220px; height: auto; max-height: 85%; object-fit: contain; pointer-events: none;
+  }
 }
 .hero h1 {
   font-size: 2.4rem; font-weight: 700; margin-bottom: .35em; line-height: 1.2;

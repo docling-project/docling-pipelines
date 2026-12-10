@@ -81,6 +81,8 @@ body {
   text-decoration: none;
 }
 
+.site-header .logo-img { width: 40px; height: 40px; object-fit: contain; flex-shrink: 0; }
+
 .site-header .logo-mark {
   width: 32px; height: 32px;
   background: var(--color-accent);
