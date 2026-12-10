@@ -214,10 +214,6 @@ class TestScopeAccounting:
             "docpipe.core.operators.ingest.ingest_source.SourceAdapterFactory.is_registered", lambda _name: False
         )
         monkeypatch.setattr(operator, "_resumption_service", service, raising=False)
-        # transform() recreates the service from config; keep the test service
-        monkeypatch.setattr(
-            "docpipe.core.operators.ingest.ingest_source.create_resumption_service", lambda *, config: service
-        )
         monkeypatch.setattr(
             "docpipe.core.operators.ingest.ingest_source.get_incremental_update_service",
             lambda: type("S", (), {"get_all_processed_docs": staticmethod(lambda *, job_id: {})})(),

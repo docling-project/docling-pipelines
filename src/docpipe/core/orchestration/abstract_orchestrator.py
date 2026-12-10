@@ -1017,6 +1017,12 @@ class AbstractOrchestrator(ABC):
             | operator_config_params
         )
 
+        from docpipe.core.orchestration.adapters.resumption_factory import create_resumption_service
+
+        resumption_service = create_resumption_service(config=config)
+        if resumption_service is not None:
+            config["resumption_service"] = resumption_service
+
         return self.create_executor_impl(
             name=operator_name,
             operator=op_def[OperatorConstants.Misc.OPERATOR],

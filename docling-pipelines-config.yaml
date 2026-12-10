@@ -118,10 +118,13 @@ resumption:
   record_repository:
     type: filesystem
     config:
+      # Failure records. Defaults to DOCPIPE_DATA_PATH (or ./data) when omitted.
       base_dir: ./data
   table_repository:
     type: filesystem
     config:
+      # Must match the root where node outputs are written (DOCPIPE_DATA_PATH, default ./data),
+      # because resumption reads <base_dir>/<job_id>/<job_run_id>/data/<node>. Defaults to that root when omitted.
       base_dir: ./data
 
 # Secret provider configuration.

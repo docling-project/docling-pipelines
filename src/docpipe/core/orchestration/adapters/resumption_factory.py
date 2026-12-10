@@ -45,7 +45,8 @@ class ResumptionFactory:
         cls._ensure_registered()
         if not ResumptionFactory.is_resumption_enabled(config=config):
             return None
-        job_id = get_session_info().job_id
+        session_info = get_session_info()
+        job_id = (session_info.job_id if session_info else None) or str(config.get(DocpipeConstants.JOB_ID, ""))
 
         def output_table_name(*, job_run_id: str, node_name: str, output_index: int, batch_num: int | None) -> str:
             folder = ResumptionFactory._node_folder(node_name=node_name, output_index=output_index, batch_num=batch_num)
@@ -65,10 +66,8 @@ class ResumptionFactory:
 
     @classmethod
     def create_record_repository(cls) -> KeyValueStoragePort:
-        """Create a record repository instance based on configuration.
-
-        If repository_type or config is not provided, reads from docling-pipelines-config.yaml.
-        """
+        """Create a record repository instance from docling-pipelines-config.yaml."""
+        cls._ensure_registered()
         resumption_config = DocpipeConfigLoader.get(key=DocpipeConfigKeys.RESUMPTION, default={}) or {}
         record_config = resumption_config.get(DocpipeConfigKeys.RECORD_REPOSITORY, {}) or {}
         repository_type = record_config.get(DocpipeConfigKeys.TYPE, "filesystem")
@@ -86,10 +85,8 @@ class ResumptionFactory:
 
     @classmethod
     def create_table_repository(cls) -> TableStoragePort:
-        """Create a table repository instance based on configuration.
-
-        If repository_type or config is not provided, reads from docling-pipelines-config.yaml.
-        """
+        """Create a table repository instance from docling-pipelines-config.yaml."""
+        cls._ensure_registered()
         resumption_config = DocpipeConfigLoader.get(key=DocpipeConfigKeys.RESUMPTION, default={}) or {}
         table_config = resumption_config.get(DocpipeConfigKeys.TABLE_REPOSITORY, {}) or {}
         repository_type = table_config.get(DocpipeConfigKeys.TYPE, "filesystem")

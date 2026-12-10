@@ -32,7 +32,6 @@ from docpipe.core.operators.ingest.ingest_utils import (
     is_doc_previously_processed,
 )
 from docpipe.core.operators.operator_utils import OperatorUtils
-from docpipe.core.orchestration.adapters.resumption_factory import create_resumption_service
 from docpipe.core.orchestration.application.services.resumption_service import (
     ResumptionDecision,
     ResumptionService,
@@ -410,7 +409,7 @@ class IngestSourceOperator(AbstractOperator):
         self.previously_processed_docs_dict: dict[str, Any] | None = None
         # Node-level failure resumption: documents deferred to a downstream node of this run
         self._deferred_entries: list[dict[str, Any]] = []
-        self._resumption_service: ResumptionService | None = None
+        self._resumption_service: ResumptionService | None = config.get("resumption_service")
 
         # Validate extensions
         self._validate_extensions()
@@ -469,7 +468,8 @@ class IngestSourceOperator(AbstractOperator):
         job_id_for_tracking: str = self.context_id or self.job_id or ""
 
         self._deferred_entries = []
-        self._resumption_service = create_resumption_service(config=self.config)
+        if self._resumption_service is None:
+            self._resumption_service = self.config.get("resumption_service")
         if self._resumption_service is not None and self.force_ingest:
             # Force ingest discards all saved failure state, including exhausted records
             self._resumption_service.discard_all(job_id=job_id_for_tracking)

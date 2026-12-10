@@ -190,28 +190,40 @@ class TestResumptionFactoryRegistration:
 
 class TestResumptionFactoryCreate:
     def test_create_record_repository_default(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        config_path.write_text("resumption:\n  record_repository:\n    type: filesystem\n    config: {}\n")
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
         monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
         repo = ResumptionFactory.create_record_repository()
         assert isinstance(repo, KeyValueFileSystemStorage)
         assert repo.base_dir == tmp_path
 
     def test_create_table_repository_default(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        config_path.write_text("resumption:\n  table_repository:\n    type: filesystem\n    config: {}\n")
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
         monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
         repo = ResumptionFactory.create_table_repository()
         assert isinstance(repo, TableFileSystemStorage)
         assert repo.base_dir == tmp_path
 
-    def test_create_table_repository_custom_registered(self):
-        ResumptionFactory.register_resumption_table_repository(_MockTableStore)
-        repo = ResumptionFactory.create_table_repository(
-            repository_type="mock_table", config={"base_dir": "/custom_tbl"}
-        )
-        assert isinstance(repo, _MockTableStore)
-        assert repo.base_dir == "/custom_tbl"
+    def test_create_table_repository_unknown_type_raises(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump({"resumption": {"table_repository": {"type": "unknown_table"}}}, f)
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
 
-    def test_create_table_repository_unknown_type_raises(self):
         with pytest.raises(DocpipeException, match="Unknown resumption table repository type"):
-            ResumptionFactory.create_table_repository(repository_type="unknown_table")
+            ResumptionFactory.create_table_repository()
+
+    def test_create_record_repository_unknown_type_raises(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump({"resumption": {"record_repository": {"type": "unknown_record"}}}, f)
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        with pytest.raises(DocpipeException, match="Unknown resumption record repository type"):
+            ResumptionFactory.create_record_repository()
 
     def test_create_repositories_from_config_yaml(self, tmp_path, monkeypatch):
         config_data = {

@@ -341,6 +341,14 @@ class AbstractOperatorExecutor:
         inject, _ = self._resumption_entries()
         return bool(inject)
 
+    @property
+    def _resumption_service(self):
+        """Return the resumption service for this executor, if enabled."""
+        service = self._params.get("resumption_service")
+        if service is not None:
+            return service
+        return create_resumption_service(config=self._params)
+
     def _inject_resumed_documents(self, *, tables):
         """Append the saved input rows of deferred documents when this node is their resumption target.
 
@@ -351,7 +359,7 @@ class AbstractOperatorExecutor:
         self._carried_deferred_ids = list(dict.fromkeys(entry["doc_id"] for entry in carried))
         if not inject:
             return tables
-        service = create_resumption_service(config=self._params)
+        service = self._resumption_service
         if service is None or not isinstance(tables, pa.Table):
             self._unavailable_resumed_entries = inject
             return tables
@@ -410,7 +418,7 @@ class AbstractOperatorExecutor:
         """Drop the failure entry of this node for resumed documents that did not fail again."""
         if not self._injected_resumed_ids:
             return
-        service = create_resumption_service(config=self._params)
+        service = self._resumption_service
         if service is None:
             return
         failed_docs = metadata.get(Metrics.External.FAILED_DOCS, []) or []
@@ -424,7 +432,7 @@ class AbstractOperatorExecutor:
 
     def _record_failures_from_metadata(self, *, metadata: dict[str, Any]) -> None:
         """Record every document the operator reported as failed, with its error (recoverable failures only)."""
-        service = create_resumption_service(config=self._params)
+        service = self._resumption_service
         if service is None or self._resumption_input is None:
             return
         non_recoverable_ids: set[Any] = set()
@@ -472,7 +480,7 @@ class AbstractOperatorExecutor:
         if self._resumption_input is None:
             return
         try:
-            service = create_resumption_service(config=self._params)
+            service = self._resumption_service
             if service is None:
                 return
             job_id = self._resumption_job_id()
