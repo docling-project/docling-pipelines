@@ -4,6 +4,60 @@ Single stack with the Docling Pipelines backend, Docling Serve, Ollama, OpenSear
 
 Run all commands from repository root.
 
+> **Beta notice:** This deployment includes the Docling Pipelines web UI, which is **experimental and not yet production-ready**. The UI may change significantly between releases. For production workloads, use the CLI, Python API, or REST API directly.
+
+## Prerequisites
+
+- Docker Engine 20.10+
+- Docker Compose v2.0+
+- At least 6GB RAM available for containers
+
+## Services
+
+| Service | Port | Description |
+|---------|------|-------------|
+| **docpipe** | `127.0.0.1:8080` | Docling Pipelines API and UI |
+| **bff** | internal (3001) | Backend-For-Frontend proxy |
+| **postgres** | internal (5432) | PostgreSQL database |
+| **docling-serve** | `127.0.0.1:5001` | Docling Serve document conversion |
+| **ollama** | `127.0.0.1:11434` | Ollama LLM and embeddings service |
+| **opensearch** | `127.0.0.1:9200` | OpenSearch vector database |
+
+## Environment Variables
+
+`JWT_SECRET_KEY`, `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH`, `POSTGRES_PASSWORD`, and `OPENSEARCH_PASSWORD` are required in `docker/all-in-one-deployment/.env`. The `POSTGRES_PASSWORD` and `OPENSEARCH_PASSWORD` values in `.env.example` are placeholders. Replace them with your own strong values.
+
+## Ingesting Your Own Documents
+
+Flows can only ingest from these paths inside the `docpipe` container:
+
+- `/data` - the `docpipe-data` volume
+- `/documents` - mounted read-only from `tests/fixtures/invoices`
+- `/opt/app-root/src/sample_documents` - mounted read-only from `sample_documents`
+
+To ingest other files, add a volume for them under `docpipe` in `docker-compose.yml` and add the container path to `DOCPIPE_INGEST_ALLOWED_PATHS`.
+
+## Data Persistence
+
+Data is stored in named Docker volumes: `docpipe-data`, `postgres-data`, `ollama-data`, and `opensearch-data`.
+
+## Troubleshooting
+
+### OpenSearch memory errors
+
+The JVM heap is set to `-Xms512m -Xmx512m` in `docker-compose.yml`. Increase `OPENSEARCH_JAVA_OPTS` under the `opensearch` service, for example `-Xms1g -Xmx1g`.
+
+### Port conflicts
+
+Change the host side of the `ports:` mapping in `docker-compose.yml`, for example `"127.0.0.1:8081:8080"` for `docpipe`.
+
+## Related Deployments
+
+- [`Distributed`](../docker-compose.distributed.yml)
+- [`OpenTelemetry`](../opentelemetry/README.md)
+- [`OpenLineage`](../openlineage/README.md)
+- [`Event streaming`](../event-streaming/README.md)
+
 ---
 
 ## 1. Install Dependencies
