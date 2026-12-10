@@ -5,6 +5,7 @@
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from docpipe.core.incremental_metadata.adapters.stores.filesystem import FilesystemIncrementalMetadataStore
 from docpipe.core.incremental_metadata.domain.models import IncrementalMetadataRecord
 from docpipe.exceptions import FlowExecutionFailedException, JobStatsStoreInitializationException, LockTimeoutError
+from docpipe.utils.infrastructure.filesystem import get_data_path
 
 
 @pytest.fixture
@@ -405,6 +407,17 @@ class TestFilesystemIncrementalMetadataStore:
         """Test that lock_timeout defaults to 30.0 seconds when not configured."""
         default_store = FilesystemIncrementalMetadataStore(config={"base_dir": str(tmp_path)})
         assert default_store._lock_timeout == 30.0
+
+    def test_empty_base_dir_falls_back_to_default_data_path(self, *, tmp_path, monkeypatch):
+        """Test that an empty base_dir behaves like a missing one (issue #864)."""
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path / "data"))
+
+        empty_store = FilesystemIncrementalMetadataStore(config={"base_dir": ""})
+        missing_store = FilesystemIncrementalMetadataStore(config={"base_dir": None})
+
+        assert empty_store._base_dir == Path(get_data_path())
+        assert empty_store._base_dir == missing_store._base_dir
+        assert empty_store._base_dir != Path.cwd()
 
     def test_custom_lock_timeout_is_applied(self, *, tmp_path):
         """Test that valid int and float lock_timeout values are accepted."""

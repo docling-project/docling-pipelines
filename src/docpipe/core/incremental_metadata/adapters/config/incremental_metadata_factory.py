@@ -125,6 +125,11 @@ class IncrementalMetadataFactory:
                     )
                     resolved_base_dir.mkdir(parents=True, exist_ok=True)
                     self._config["base_dir"] = str(resolved_base_dir)
+                else:
+                    # An empty base_dir counts as "not configured": drop it so
+                    # the store falls back to the default data path instead of
+                    # resolving "" to the current working directory.
+                    del self._config["base_dir"]
 
             self._store = store_class(config=self._config)  # type: ignore[call-arg]
             logger.info("Created IncrementalMetadataStore: backend=%s", normalized_type)
