@@ -72,7 +72,7 @@ If you change scopes later, reinstall the app and copy the new `xoxb-...` token.
 ```bash
 uv venv --python 3.12 .venv
 source .venv/bin/activate
-uv pip install -e ".[dev,slack]"
+uv pip install -e ".[dev]"
 ```
 
 ## 3. Create `.env`
@@ -192,7 +192,6 @@ The bot replies in the thread with an answer and links to its sources. In pollin
 | Problem | Fix |
 |---|---|
 | `--socket-mode needs SLACK_APP_TOKEN` | Add the `xapp-...` token to `.env` (step 1.5) |
-| `--socket-mode needs the slack extra` | `uv pip install -e ".[dev,slack]"` |
 | `missing_scope (needed=...)` | Add that scope to the app, reinstall, update `SLACK_TOKEN` |
 | `channel ... not found or is not accessible` | `/invite @slack-rag-bot` in that channel |
 | Bot does not answer | It only answers @mentions and DMs; check `scripts/slack_bot.sh status` |

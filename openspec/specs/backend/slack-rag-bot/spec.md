@@ -8,8 +8,8 @@ The reference Slack RAG bot ingests Slack channel history and live messages into
 ### Requirement: Slack RAG bot execution modes and vector store backends
 The Slack RAG bot SHALL support Socket Mode (`--socket-mode`), channel polling (`--channel`), and one-shot terminal/Slack querying (`--ask`, `--post-to-slack`), and SHALL connect to either local Milvus Lite (`.db` path) or standalone Milvus (`http(s)://` URI) using `BAAI/bge-base-en-v1.5` as the default embedding model.
 
-#### Scenario: Socket Mode requires SLACK_APP_TOKEN and slack extra
-- **WHEN** the bot is started with `--socket-mode` without a valid `xapp-` `SLACK_APP_TOKEN`
+#### Scenario: Socket Mode requires SLACK_APP_TOKEN
+- **WHEN** the bot is started with `--socket-mode` without a valid `xapp-` `SLACK_APP_TOKEN` (`slack-sdk` is included in default dependencies)
 - **THEN** startup fails fast with a clear configuration error explaining the missing token
 
 #### Scenario: Standalone Milvus client defaults MILVUS_DATABASE

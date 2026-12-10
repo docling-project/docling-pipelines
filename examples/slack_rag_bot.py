@@ -46,6 +46,9 @@ from typing import Any, Literal
 import requests
 from dotenv import load_dotenv
 from pymilvus import DataType, MilvusClient
+from slack_sdk.socket_mode import SocketModeClient
+from slack_sdk.socket_mode.response import SocketModeResponse
+from slack_sdk.web import WebClient
 
 # Ensure src/ is importable when running directly from the repository root
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -2731,9 +2734,6 @@ class _SlackSocketBot:
     """Ack Slack events immediately and process ingests and answers on one worker thread."""
 
     def __init__(self, *, args: argparse.Namespace, bot_token: str, app_token: str) -> None:
-        from slack_sdk.socket_mode import SocketModeClient
-        from slack_sdk.web import WebClient
-
         from docpipe.core.assets.flows.application.services import AuthoringCompiler
         from docpipe.core.assets.flows.domain.models.authoring_flow import AuthoringFlow
 
@@ -2921,8 +2921,6 @@ class _SlackSocketBot:
             self._ask_executor.shutdown(wait=False, cancel_futures=False)
 
     def _on_request(self, client: Any, req: Any) -> None:
-        from slack_sdk.socket_mode.response import SocketModeResponse
-
         client.send_socket_mode_response(SocketModeResponse(envelope_id=req.envelope_id))
         event = (req.payload or {}).get("event") or {}
         event_type = event.get("type")
@@ -3157,10 +3155,6 @@ def _run_socket_mode(*, args: argparse.Namespace) -> None:
         raise SystemExit(
             "--socket-mode needs SLACK_APP_TOKEN (xapp-..., scope connections:write) in the environment or .env"
         )
-    try:
-        import slack_sdk  # noqa: F401
-    except ImportError as exc:
-        raise SystemExit('--socket-mode needs the slack extra: uv pip install -e ".[dev,slack]"') from exc
     bot = _SlackSocketBot(args=args, bot_token=_resolve_slack_token(), app_token=app_token)
     try:
         bot.run()

@@ -1434,6 +1434,7 @@ dependencies = [
     { name = "requests" },
     { name = "sentence-transformers" },
     { name = "setuptools" },
+    { name = "slack-sdk" },
     { name = "spacy" },
     { name = "sqlalchemy" },
     { name = "sqlglot" },
@@ -1501,9 +1502,6 @@ presidio = [
 ]
 rapidocr = [
     { name = "docling", extra = ["rapidocr"] },
-]
-slack = [
-    { name = "slack-sdk" },
 ]
 telemetry = [
     { name = "opentelemetry-api" },
@@ -1648,7 +1646,7 @@ requires-dist = [
     { name = "seaborn", marker = "extra == 'notebooks'", specifier = "==0.13.2" },
     { name = "sentence-transformers", specifier = "==6.3.0" },
     { name = "setuptools", specifier = "==84.2.1" },
-    { name = "slack-sdk", marker = "extra == 'slack'", specifier = "==3.48.0" },
+    { name = "slack-sdk", specifier = "==3.48.0" },
     { name = "spacy", specifier = ">=3.7.4" },
     { name = "sqlalchemy", specifier = "==2.1.9" },
     { name = "sqlglot", specifier = "==30.36.0" },
@@ -1664,7 +1662,7 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = "==0.54.0" },
     { name = "weaviate-client", specifier = "==4.25.1" },
 ]
-provides-extras = ["benchmark", "dev", "easyocr", "event-streaming", "huggingface", "lineage", "notebooks", "ocrmac", "presidio", "rapidocr", "slack", "telemetry", "tesserocr", "vlm-asr"]
+provides-extras = ["benchmark", "dev", "easyocr", "event-streaming", "huggingface", "lineage", "notebooks", "ocrmac", "presidio", "rapidocr", "telemetry", "tesserocr", "vlm-asr"]
 
 [package.metadata.requires-dev]
 dev = [

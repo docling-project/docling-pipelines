@@ -86,6 +86,7 @@ dependencies = [
     "requests==2.34.2",
     "sentence-transformers==6.3.0",
     "setuptools==84.2.1",
+    "slack-sdk==3.48.0",
     "spacy>=3.7.4",
     "sqlalchemy==2.1.9",
     "sqlglot==30.36.0",
@@ -110,10 +111,6 @@ event-streaming = [
 ]
 lineage = [
     "openlineage-python==1.55.0",
-]
-# Slack Socket Mode for the live Slack ingest + RAG demo (examples/slack_rag_bot.py --socket-mode).
-slack = [
-    "slack-sdk==3.48.0",
 ]
 # Optional local PII provider for the pii_and_hap operator (pii_provider: "presidio").
 # Also requires a spaCy model wheel matching the installed spaCy minor version, from spaCy's model releases

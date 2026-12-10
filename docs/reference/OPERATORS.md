@@ -164,7 +164,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 #### IngestSourceOperator
 
-**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, web pages, and filesystem adapters.
+**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack, web pages, and filesystem adapters.
 
 **Category:** Ingest
 
@@ -172,7 +172,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 | Parameter          | Type   | Required | Default | Description                                                                  |
 | ------------------ | ------ | -------: | ------- | ---------------------------------------------------------------------------- |
-| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `web` |
+| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
 | `provider_config`  | object |      Yes | -       | All provider-specific parameters including credentials in a single dict      |
 | `connection_params`| object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
 | `credentials`      | object |       No | -       | **Deprecated.** Use `provider_config` instead                                |

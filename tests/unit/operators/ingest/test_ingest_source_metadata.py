@@ -13,6 +13,7 @@ EXPECTED_PROVIDERS = {
     "sharepoint",
     "box_driver",
     "dropbox",
+    "slack",
     "web",
 }
 
@@ -30,6 +31,7 @@ EXPECTED_SENSITIVE_FIELDS: dict[str, set[str]] = {
     },
     "box_driver": {"credentials_path", "credentials_json"},
     "dropbox": {"access_token", "refresh_token", "app_key", "app_secret"},
+    "slack": {"api_token"},
     "filesystem": set(),
     "web": set(),
 }

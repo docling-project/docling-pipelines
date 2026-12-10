@@ -506,6 +506,16 @@ class TestEmbeddingProvidersAndMilvusDir:
 class TestSocketMode:
     """Verify --socket-mode message classification and CLI wiring."""
 
+    @pytest.fixture(autouse=True)
+    def _mock_slack_sdk(self) -> Any:
+        """Replace every Slack SDK entry point with mocks; these tests never talk to Slack."""
+        with (
+            patch.object(slack_rag_bot, "SocketModeResponse", MagicMock(name="SocketModeResponse")) as response_cls,
+            patch.object(slack_rag_bot, "SocketModeClient", MagicMock(name="SocketModeClient")),
+            patch.object(slack_rag_bot, "WebClient", MagicMock(name="WebClient")),
+        ):
+            yield response_cls
+
     @staticmethod
     def _channel(**message: object) -> dict:
         return {"type": "message", "channel_type": "channel", **message}
