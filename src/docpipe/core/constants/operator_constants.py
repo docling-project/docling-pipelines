@@ -310,6 +310,11 @@ class OperatorConstants:
         IMAGE_EXPORT_MODE: Final[str] = "image_export_mode"
         OUTPUT_FORMATS: Final[str] = "output_formats"
         FORMAT_OPTIONS: Final[str] = "format_options"
+        PIPELINE: Final[str] = "pipeline"
+        PIPELINE_VLM: Final[str] = "vlm"
+        VLM_PIPELINE_PRESET: Final[str] = "vlm_pipeline_preset"
+        VLM_PIPELINE_MODEL_API: Final[str] = "vlm_pipeline_model_api"
+        ENABLE_REMOTE_SERVICES: Final[str] = "enable_remote_services"
 
         # Processing Configuration
         ALWAYS_RETRIEVE_DOCUMENT: Final[str] = "always_retrieve_document"
@@ -323,6 +328,7 @@ class OperatorConstants:
 
         # Model Configuration
         EMBEDDINGS_MODEL_ID: Final[str] = "embeddings_model_id"
+        MODEL: Final[str] = "model"
         MODEL_ID: Final[str] = "model_id"
         MODEL_NAME: Final[str] = "model_name"
 

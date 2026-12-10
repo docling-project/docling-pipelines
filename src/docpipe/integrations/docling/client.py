@@ -8,6 +8,7 @@ Provides async API support with submit → poll → retrieve pattern for
 processing documents through docling-serve service.
 """
 
+import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -22,6 +23,8 @@ from docpipe.integrations.rest_client import RestClient, RestClientConfig, RestM
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
+
+_JSON_FORM_FIELDS: frozenset[str] = frozenset({OperatorConstants.Config.VLM_PIPELINE_MODEL_API})
 
 
 class _TaskNotFoundRetry(Exception):
@@ -259,8 +262,19 @@ class DoclingServeClient:
                     to_formats_list.append(fmt)
             default_options["to_formats"] = to_formats_list
 
-        # Strip None values — requests serialises None as the string "None" which the server rejects
-        return {k: v for k, v in default_options.items() if v is not None}
+        # VLM pipeline does not use standard OCR unless explicitly requested by the caller
+        if default_options.get(OperatorConstants.Config.PIPELINE) == OperatorConstants.Config.PIPELINE_VLM and not (
+            options and OperatorConstants.Config.DO_OCR in options
+        ):
+            default_options.pop(OperatorConstants.Config.DO_OCR, None)
+
+        # Strip None values — requests serialises None as the string "None" which the server rejects.
+        # JSON-serialize dict values in _JSON_FORM_FIELDS so RestClient.call_rest_multipart() sends valid JSON strings.
+        return {
+            k: (json.dumps(v) if isinstance(v, dict) and k in _JSON_FORM_FIELDS else v)
+            for k, v in default_options.items()
+            if v is not None
+        }
 
     def submit_document(
         self,
