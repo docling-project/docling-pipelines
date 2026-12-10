@@ -6,11 +6,12 @@ must merge after PR 1.
 
 ## 1. PR 1: Redux as the single source of operator metadata
 
-- [ ] 1.0 Rename all six selectors in `frontend/src/slices/operatorsSlice.ts` from `getX` to
-  `selectX` (the list is in `design.md`) and update every import, including `Canvas.tsx`. Keep
-  the API action `getOperatorMetadata` in `operator-actions.ts` as it is. Verify with a search
-  that no old selector name is still used, that the only edit to `Canvas.tsx` is the selector
-  import, and that the tests of the slice pass.
+- [x] 1.0 Consolidate all operator selectors in `frontend/src/selectors/operatorsSelectors.ts`
+  under canonical `selectX` names (the list is in `design.md`), remove legacy selector
+  declarations from `frontend/src/slices/operatorsSlice.ts`, and update every import, including
+  `Canvas.tsx`. Keep the API action `getOperatorMetadata` in `operator-actions.ts` as it is. Verify
+  with a search that no old selector name is still used, that the only edit to `Canvas.tsx` is the
+  selector import, and that the tests of the selectors pass.
 - [ ] 1.1 In `CommonPropertiesPanel`, read the operator metadata from the
   `operators` slice with `useAppSelector` and `selectOperatorMetadata`
   instead of `controller.getAppData()`. This feeds the required-field evaluation that
