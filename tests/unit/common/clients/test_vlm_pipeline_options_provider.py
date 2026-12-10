@@ -4,7 +4,8 @@
 """Unit tests for VLM pipeline options providers."""
 
 import pytest
-from docling.datamodel.pipeline_options import VlmPipelineOptions
+from docling.datamodel.pipeline_options import VlmConvertOptions, VlmPipelineOptions
+from docling.datamodel.vlm_engine_options import ApiVlmEngineOptions
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.integrations.docling.vlm_pipeline_options_provider import (
@@ -179,6 +180,8 @@ class TestOpenAIPipelineOptionsProvider:
 
         assert isinstance(options, VlmPipelineOptions)
         assert options.enable_remote_services is True
+        assert isinstance(options.vlm_options, VlmConvertOptions)
+        assert isinstance(options.vlm_options.engine_options, ApiVlmEngineOptions)
         params = options.vlm_options.engine_options.params
         assert params["model"] == "gpt-4-vision-preview"
         assert "model_name" not in params
@@ -194,6 +197,9 @@ class TestOpenAIPipelineOptionsProvider:
 
         options = provider.create_pipeline_options(preset="chandra_ocr2", config=config)
 
+        assert isinstance(options, VlmPipelineOptions)
+        assert isinstance(options.vlm_options, VlmConvertOptions)
+        assert isinstance(options.vlm_options.engine_options, ApiVlmEngineOptions)
         params = options.vlm_options.engine_options.params
         assert params == {"model": "datalab-to/chandra-ocr-2"}
         assert "model_name" not in params
