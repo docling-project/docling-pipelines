@@ -10,7 +10,8 @@
  *  - Failed run with no node_sequence shows InlineNotification + job_stats.message
  */
 
-import React, { useMemo, useEffect, useRef, useCallback } from 'react';
+import type React from 'react';
+import { useMemo, useEffect, useRef, useCallback } from 'react';
 import { Accordion, AccordionItem, Button, CopyButton, InlineNotification } from '@carbon/react';
 import { Document, Download } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';

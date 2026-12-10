@@ -8,7 +8,8 @@
  * display component — it renders whatever is in Redux executionLogs.
  */
 
-import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
+import type React from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { Provider, useDispatch, useStore } from 'react-redux';
 import { useIntl } from 'react-intl';
 import { useAppSelector } from '@/hooks';

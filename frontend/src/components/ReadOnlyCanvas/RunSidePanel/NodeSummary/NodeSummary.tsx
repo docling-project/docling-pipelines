@@ -9,7 +9,8 @@
  *  - Skipped Docs / Failed Docs arrays shown as clickable count → tearsheet
  */
 
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import {
   CheckmarkFilled,
   ErrorFilled,

@@ -8,7 +8,8 @@
  *  - "Show detailed log" modal includes a CopyButton for one-click clipboard copy
  */
 
-import React, { useState, useCallback } from 'react';
+import type React from 'react';
+import { useState, useCallback } from 'react';
 import { CopyButton } from '@carbon/react';
 import { Close } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
