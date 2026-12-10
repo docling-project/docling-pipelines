@@ -1,16 +1,14 @@
 # All-in-One Setup for Docling Pipelines
 
-Single stack with the Docling Pipelines backend, Docling Serve, Ollama, OpenSearch, and PostgreSQL.
+Single stack with the Docling Pipelines backend and web UI, Docling Serve, Ollama, OpenSearch, and PostgreSQL.
 
-Run all commands from repository root.
-
-> **Beta notice:** This deployment includes the Docling Pipelines web UI, which is **experimental and not yet production-ready**. The UI may change significantly between releases. For production workloads, use the CLI, Python API, or REST API directly.
+> **Beta Notice:** This deployment includes the Docling Pipelines web UI, which is **experimental and not yet production-ready**. For production workloads, use the CLI, Python API, or REST API directly.
 
 ## Prerequisites
 
-- Docker Engine 20.10+
-- Docker Compose v2.0+
-- uv 0.5+
+- Docker Engine 24.0+
+- Docker Compose 2.24+
+- uv 0.13+
 - At least 6GB RAM available for containers
 
 ## Services
@@ -21,36 +19,44 @@ Run all commands from repository root.
 | **bff** | internal (3001) | Backend-For-Frontend proxy |
 | **postgres** | internal (5432) | PostgreSQL database |
 | **docling-serve** | `127.0.0.1:5001` | Docling Serve document conversion |
-| **ollama** | `127.0.0.1:11434` | Ollama LLM and embeddings service |
+| **ollama** | `127.0.0.1:11434` | Ollama model service  |
 | **opensearch** | `127.0.0.1:9200` | OpenSearch vector database |
 
 ## Environment Variables
 
 `JWT_SECRET_KEY`, `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH`, `POSTGRES_PASSWORD`, and `OPENSEARCH_PASSWORD` are required in `docker/all-in-one-deployment/.env`. All four are empty in `.env.example`, and Compose refuses to start until each one is set.
 
-Wrap every value in single quotes, for example `NAME='value$with$dollars'`. Docker Compose and bash (`source .env`) both read single-quoted values literally, so the same file works for either. Do not use a single quote inside a value.
+Wrap every value in single quotes. Docker Compose and bash (`source .env`) both read single-quoted values literally, so the same file works for either. Do not use a single quote inside a value.
 
-## Ingesting Your Own Documents
+### OpenSearch Password
 
-Flows can only ingest from these paths inside the `docpipe` container:
+`OPENSEARCH_PASSWORD` must be at least 8 characters with an upper-case letter, a lower-case letter, a digit and a special character. It must also not be easy to guess, so a common pattern such as `Password1!` is rejected.
 
-- `/data` - the `docpipe-data` volume
-- `/documents` - mounted read-only from `tests/fixtures/invoices`
-- `/opt/app-root/src/sample_documents` - mounted read-only from `sample_documents`
+### PostgreSQL Password
 
-To ingest other files, add a volume for them under `docpipe` in `docker-compose.yml` and add the container path to `DOCPIPE_INGEST_ALLOWED_PATHS`.
+The following apply to `POSTGRES_PASSWORD` for now and will be removed from this document once fixed.
+
+1. **Restriction:** do not use `@` or `%` in the password. They break the PostgreSQL connection.
+2. **Workaround:** `docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not substitute `${POSTGRES_PASSWORD}`. Set `job_management.storage.config.password` to the `POSTGRES_PASSWORD` value from `docker/all-in-one-deployment/.env`, wrapped in single quotes.
 
 ## Data Persistence
 
-Data is stored in named Docker volumes: `docpipe-data`, `postgres-data`, `ollama-data`, and `opensearch-data`.
+Data is stored in named Docker volumes:
+
+| Volume | Contents |
+|--------|----------|
+| `docpipe-data` | Job run reports, flow definition snapshots, intermediate job run data, projects, and the Hugging Face model cache |
+| `postgres-data` | Flows, job runs, incremental metadata, document sets, and document libraries |
+| `ollama-data` | Ollama models, including `nomic-embed-text` |
+| `opensearch-data` | OpenSearch indexes with the document chunks and embeddings |
 
 ## Troubleshooting
 
-### OpenSearch memory errors
+### OpenSearch Heap Size
 
-The JVM heap is set to `-Xms512m -Xmx512m` in `docker-compose.yml`. Increase `OPENSEARCH_JAVA_OPTS` under the `opensearch` service, for example `-Xms1g -Xmx1g`.
+The JVM heap is set to `-Xms512m -Xmx512m` in `docker-compose.yml`. To change it, edit `OPENSEARCH_JAVA_OPTS` under the `opensearch` service, for example `-Xms1g -Xmx1g`.
 
-### Port conflicts
+### Port Conflicts
 
 Change the host side of the `ports:` mapping in `docker-compose.yml`, for example `"127.0.0.1:8081:8080"` for `docpipe`.
 
@@ -65,6 +71,8 @@ Change the host side of the `ports:` mapping in `docker-compose.yml`, for exampl
 
 ## 1. Setup Environment
 
+>> Run all commands from repository root.
+
 Create the environment file:
 
 ```bash
@@ -73,7 +81,7 @@ cp -n docker/all-in-one-deployment/.env.example docker/all-in-one-deployment/.en
 
 ### Generate JWT Signing Secret
 
-Paste the printed line into `docker/all-in-one-deployment/.env`:
+Replace the `JWT_SECRET_KEY` line in `docker/all-in-one-deployment/.env` with the printed line:
 
 ```bash
 python3 -c 'import secrets; print("JWT_SECRET_KEY=\x27" + secrets.token_hex(32) + "\x27")'
@@ -81,15 +89,11 @@ python3 -c 'import secrets; print("JWT_SECRET_KEY=\x27" + secrets.token_hex(32) 
 
 ### Generate Administrator Password Hash
 
-Prompts for the password. Paste the printed line into `docker/all-in-one-deployment/.env`:
+Prompts for the password. Replace the `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` line in `docker/all-in-one-deployment/.env` with the printed line:
 
 ```bash
 uv run --no-project --with bcrypt python3 -c 'import bcrypt, getpass; print("DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=\x27" + bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode() + "\x27")'
 ```
-
-### PostgreSQL Password (WorkAround)
-
-Environment substitution is not supported currently in `docker/all-in-one-deployment/config/docling-pipelines-config.yaml`, so `password: ${POSTGRES_PASSWORD}` is used as literal text. For now, set `job_management.storage.config.password` to the value of `POSTGRES_PASSWORD` from `docker/all-in-one-deployment/.env`.
 
 ---
 
@@ -148,7 +152,7 @@ echo "JOB_RUN_ID=$JOB_RUN_ID"
 ```
 
 ### Check Run Status
-Repeat until status is `Completed`:
+Repeat until `status` is `Completed`. `Failed`, `Canceled` and `Aborted` are final failures:
 ```bash
 curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" \
   -H "Authorization: Bearer $TOKEN" | python3 -m json.tool
@@ -171,7 +175,7 @@ Browse to `http://localhost:8080/ui` and log in as `admin` with the password you
 ### Create & Run the Sample Flow
 
 1. On **Home**, click **Start** on the **Get started with sample data** tile.
-2. The canvas opens with the pre-built pipeline for the new project `Default_Docling_Pipeline_Project` and flow `Sample_Ingestion_Flow_<timestamp>`.
+2. The canvas opens with the pre-built pipeline in project `Default_Docling_Pipeline_Project`, in a flow named `Sample_Ingestion_Flow_<timestamp>`.
 3. Click **Run flow** in the canvas toolbar.
 4. The flow run page opens and the run completes with all nodes green.
 
@@ -187,3 +191,22 @@ Add `-v` to delete persistent data volumes:
 ```bash
 docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml down -v
 ```
+
+---
+
+## 6. Ingest Your Own Documents
+
+1. Copy your documents into a folder on your machine, for example `/home/user/custom-documents`.
+2. In `docker/all-in-one-deployment/docker-compose.yml`, under `docpipe` > `volumes`, add the line:
+   ```yaml
+   - /home/user/custom-documents:/custom-documents:ro
+   ```
+3. In the same file, add `/custom-documents` to the end of `DOCPIPE_INGEST_ALLOWED_PATHS`, separated by a comma:
+   ```yaml
+   DOCPIPE_INGEST_ALLOWED_PATHS: /data,/documents,/opt/app-root/src/sample_documents,/custom-documents
+   ```
+4. Restart the stack:
+   ```bash
+   docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml up -d
+   ```
+5. In your flow's `ingest_source` node, set `provider_config.paths` to `["/custom-documents"]`.
