@@ -1015,6 +1015,33 @@ def test_resolved_secret_values_are_accepted_as_passwords() -> None:
 
 
 @pytest.mark.unit
+def test_operator_accepts_resolved_secret_value_passwords() -> None:
+    """ExtractOperator works when document_passwords contains resolved SecretValue objects.
+
+    ``prepare_operator_config`` replaces ``vault://`` references with ``SecretValue`` objects
+    before the operator constructor runs. ``DocumentPasswordsConfig.from_config`` calls
+    ``reveal_value`` before passing the dict to Pydantic, so ``SecretValue`` items are
+    unwrapped correctly and no ``ValidationError`` is raised.
+    """
+    from docpipe.core.operators.extract.extract_operator import ExtractOperator
+    from docpipe.integrations.secrets.secret_value import SecretValue
+
+    config = _operator_config(
+        document_passwords={
+            "rules": [{"match": "*.pdf", "passwords": [SecretValue(value="vault-secret")]}],
+            "default": [SecretValue(value="vault-default")],
+        }
+    )
+    operator = ExtractOperator(config=config)
+
+    assert operator.document_passwords_config.rules[0].passwords[0].get_secret_value() == "vault-secret"
+    assert operator.document_passwords_config.default[0].get_secret_value() == "vault-default"
+    # The raw secret does not appear anywhere in the operator's repr or the config model repr.
+    assert "vault-secret" not in repr(operator.document_passwords_config)
+    assert "vault-default" not in repr(operator.document_passwords_config)
+
+
+@pytest.mark.unit
 def test_flow_validator_placeholder_matches_shared_constant() -> None:
     from docpipe.core.orchestration.flow_validator import FlowValidator
 
