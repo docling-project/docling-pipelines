@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for ExtractOperator (unified extraction operator).
 Tests the operator with sample PDF files from the fixtures directory.

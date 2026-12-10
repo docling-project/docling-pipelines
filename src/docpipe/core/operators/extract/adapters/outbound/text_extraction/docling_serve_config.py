@@ -28,6 +28,7 @@ class DoclingServeVlmApiConfig(BaseModel):
     api_key: str | None = Field(
         default=None,
         description="Bearer API key mapped to headers['Authorization'] when not already set in headers.",
+        json_schema_extra={"sensitive": True},
     )
     headers: dict[str, str] = Field(
         default_factory=dict,

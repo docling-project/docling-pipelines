@@ -708,7 +708,7 @@ IBM WatsonX.ai LLM-based entity extraction for enterprise deployments.
 | `text_extraction.provider_config.image_export_mode`    | string   | `"placeholder"`           | Image export mode: `"placeholder"`, `"embedded"`, `"referenced"`, or `"none"` |
 | `text_extraction.provider_config.vlm_pipeline`         | object   | `null`                    | Optional VLM pipeline configuration (`preset` and/or remote `api` block; replaces standard OCR when set) |
 | `text_extraction.provider_config.vlm_pipeline.preset`  | string   | `"granite_docling"`       | Server-side VLM preset name. When `api` is set, `preset` is not forwarded and only selects the default `response_format`. |
-| `text_extraction.provider_config.vlm_pipeline.api`     | object   | `null`                    | Remote OpenAI-compatible VLM API config (`url`, `model`, `api_key`, `headers`, `params`, `timeout`, `prompt`, `response_format`, `concurrency`). Requires `DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true` on `docling-serve`; `api_key`/`headers` are forwarded to the VLM endpoint. |
+| `text_extraction.provider_config.vlm_pipeline.api`     | object   | `null`                    | Remote OpenAI-compatible VLM API config (`url`, `model`, `api_key`, `headers`, `params`, `timeout`, `prompt`, `response_format`, `concurrency`). Requires `DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true` on `docling-serve`; `api_key`/`headers` are forwarded to the VLM endpoint. | <!-- pragma: allowlist secret -->
 
 
 ### OCR Configuration
