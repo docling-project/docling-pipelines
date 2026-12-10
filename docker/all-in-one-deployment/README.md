@@ -34,14 +34,16 @@ Wrap every value in single quotes. Docker Compose and bash (`source .env`) both 
 
 ### PostgreSQL Password
 
-The following apply to `POSTGRES_PASSWORD` for now and will be removed from this document once fixed.
+`POSTGRES_PASSWORD` must be non-empty. The below rules apply to `POSTGRES_PASSWORD` for now and will be removed from this document once fixed.
 
 1. **Restriction:** do not use `@` or `%` in the password. They break the PostgreSQL connection.
-2. **Workaround:** `docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not substitute `${POSTGRES_PASSWORD}`. Set `job_management.storage.config.password` to the `POSTGRES_PASSWORD` value from `docker/all-in-one-deployment/.env`, wrapped in single quotes.
+2. **Workaround:** `docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not substitute `${POSTGRES_PASSWORD}`. Set `job_management.storage.config.password` to the `POSTGRES_PASSWORD` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
-### MinIO Password
+### SeaweedFS Secret Key
 
-`MINIO_ROOT_PASSWORD` (distributed setup only) must be at least 8 characters, with no whitespace and none of `*`, `?`, `[`, `]`.
+`SEAWEEDFS_SECRET_KEY` (distributed setup only) must be non-empty. The below rule applies to `SEAWEEDFS_SECRET_KEY` for now and will be removed from this document once fixed.
+
+1. **Workaround:** `sample_flows/quickstart/docker_distributed_full_flow.json` does not substitute `${SEAWEEDFS_SECRET_KEY}`. Set `global_config.prefect.batch_execution.batch_storage.secret_access_key` to the `SEAWEEDFS_SECRET_KEY` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
 ## Data Persistence
 
@@ -221,7 +223,7 @@ docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one
 
 # Docker Setup for Docling Pipelines - Distributed
 
-Adds a Prefect server, two Prefect workers, and MinIO to the stack, so flow batches run on the workers instead of inside the `docpipe` container. Run all commands from the repository root.
+Adds a Prefect server, two Prefect workers, and SeaweedFS to the stack, so flow batches run on the workers instead of inside the `docpipe` container. Run all commands from the repository root.
 
 ## 1. Setup Environment
 
@@ -341,7 +343,7 @@ docker compose --env-file docker/all-in-one-deployment/.env \
   -f docker/all-in-one-deployment/docker-compose.distributed.yml down
 ```
 
-Add `-v` to delete persistent data volumes, including the MinIO data:
+Add `-v` to delete persistent data volumes, including the SeaweedFS data:
 ```bash
 docker compose --env-file docker/all-in-one-deployment/.env \
   -f docker/all-in-one-deployment/docker-compose.yml \

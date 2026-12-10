@@ -9,7 +9,7 @@ job_management:
       port: 5432
       database: docpipe
       user: docpipe
-      password: ${POSTGRES_PASSWORD}
+      password: "${POSTGRES_PASSWORD}"
       run_migrations: true
 
 incremental_metadata:
