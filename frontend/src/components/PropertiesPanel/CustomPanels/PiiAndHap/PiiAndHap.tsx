@@ -29,7 +29,8 @@
  * 3. `controller.updatePropertyValue({ name }, value)` — writes on change
  */
 
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';

@@ -4,7 +4,7 @@
  * @module utils/paletteEnhancer
  */
 
-import React from 'react';
+import type React from 'react';
 import {
   DocumentDownload,
   TextIndent,

@@ -1,7 +1,10 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Integration tests for end-to-end 8-node DocLang pipeline execution.
 
 Validates the full DAG:
-  ingest_source -> extract_operator -> doc_quality -> pii_and_hap -> redaction -> chunker -> embeddings -> vectordb
+  ingest_source -> extract_operator -> doc_quality -> pii_and_hap_extract_redact -> redaction -> chunker -> embeddings -> vectordb
 
 Tests both doc_format="doclang" and doc_format="markdown" workflows to ensure:
 - DocLang XML is preserved across quality operators
@@ -33,7 +36,7 @@ _FIXTURES_DIR = Path(__file__).parents[1] / "fixtures" / "customer_support_docs"
 
 
 def _skip_if_no_fixtures() -> None:
-    import importlib
+    import importlib.util
 
     if importlib.util.find_spec("docling") is None:
         pytest.skip("docling not installed")
