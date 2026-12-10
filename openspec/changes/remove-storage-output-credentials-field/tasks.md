@@ -9,6 +9,8 @@
 - [ ] 2.1 Remove the Credentials field and its unused imports, variables and i18n messages from `StorageOutput.tsx`, `StorageOutput.messages.ts` and `messages_en.json`; stop writing `credentials: {}` on provider change.
 - [ ] 2.2 Run the migration in a `useEffect` on panel open; verify manually that an old flow shows its values in the provider fields, cancel keeps the stored `credentials`, and save removes the key.
 
+- [ ] 2.3 [frontend] Show a non-blocking warning when `destination_config.credentials` is a non-empty string; verify with a unit test for the string check and manually with a flow that has `"credentials": "vault://..."`.
+
 ## 3. Validation
 
 - [ ] 3.1 Run `npx vitest run`, `npm run lint` and `npm run build` in `frontend/`; verify no new failures.

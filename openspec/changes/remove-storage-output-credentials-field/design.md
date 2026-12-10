@@ -26,6 +26,9 @@ StorageOutputPanelBody
   `provider_config` cannot erase real values.
 - **Box alias.** Older backends read only `credentials_json_path`; the panel and metadata use `credentials_path`, so the
   migration renames the key for provider `box`.
+- **Whole-object references are warned, not migrated.** A string `credentials` value (for example a whole-object
+  `vault://` reference, once supported and now rejected by the secrets rework) cannot be split into fields in the UI,
+  so the panel shows a non-blocking warning pointing users to one reference per provider field.
 - **Key removed, not emptied.** The result omits `credentials`; the backend treats it as optional (default `{}`).
 
 ## Risks

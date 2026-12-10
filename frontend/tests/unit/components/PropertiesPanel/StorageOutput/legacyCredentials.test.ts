@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   hasLegacyCredentials,
+  hasStringCredentials,
   migrateLegacyCredentials,
 } from '@/components/PropertiesPanel/CustomPanels/StorageOutput/legacyCredentials';
 
@@ -11,6 +12,16 @@ describe('hasLegacyCredentials', () => {
     expect(hasLegacyCredentials({ credentials: 'vault://hashicorp/x' })).toBe(false);
     expect(hasLegacyCredentials({ provider: 's3' })).toBe(false);
     expect(hasLegacyCredentials(undefined)).toBe(false);
+  });
+});
+
+describe('hasStringCredentials', () => {
+  it('is true only for a non-empty string credentials value', () => {
+    expect(hasStringCredentials({ credentials: 'vault://hashicorp/x' })).toBe(true);
+    expect(hasStringCredentials({ credentials: '   ' })).toBe(false);
+    expect(hasStringCredentials({ credentials: { secret_key: 'vault://hashicorp/x#k' } })).toBe(false); // pragma: allowlist secret
+    expect(hasStringCredentials({ provider: 's3' })).toBe(false);
+    expect(hasStringCredentials(undefined)).toBe(false);
   });
 });
 
@@ -58,6 +69,17 @@ describe('migrateLegacyCredentials', () => {
       expect(result?.provider_config).toEqual({ access_key: 'keep-me', bucket: 'b' });
     }
   );
+
+  it('copies per-key vault references unchanged', () => {
+    const ref = 'vault://hashicorp/docpipe/s3#secret_key'; // pragma: allowlist secret
+    const result = migrateLegacyCredentials({
+      provider: 's3',
+      provider_config: {},
+      credentials: { secret_key: ref }, // pragma: allowlist secret
+    });
+
+    expect(result?.provider_config).toEqual({ secret_key: ref }); // pragma: allowlist secret
+  });
 
   it('overrides null values seeded in provider_config', () => {
     const result = migrateLegacyCredentials({

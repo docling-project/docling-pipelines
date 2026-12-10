@@ -153,6 +153,10 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.scopesHelperText',
     defaultMessage: 'Press Enter or comma to add a scope.',
   },
+  stringCredentialsWarning: {
+    id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.stringCredentialsWarning',
+    defaultMessage: 'A whole-object credentials reference is no longer supported. Set one vault:// reference per field in the provider fields below.',
+  },
   chunkSizeMb: {
     id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.chunkSizeMb',
     defaultMessage: 'Upload chunk size (MB)',

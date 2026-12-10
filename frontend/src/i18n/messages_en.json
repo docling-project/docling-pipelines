@@ -607,6 +607,7 @@
   "src.components.PropertiesPanel.CustomPanels.StorageOutput.selectVersion": "Select version",
   "src.components.PropertiesPanel.CustomPanels.StorageOutput.serviceAccountJsonPath": "Service account JSON path",
   "src.components.PropertiesPanel.CustomPanels.StorageOutput.spDriveId": "Drive ID",
+  "src.components.PropertiesPanel.CustomPanels.StorageOutput.stringCredentialsWarning": "A whole-object credentials reference is no longer supported. Set one vault:// reference per field in the provider fields below.",
   "src.components.PropertiesPanel.CustomPanels.StorageOutput.structureFlat": "Flat",
   "src.components.PropertiesPanel.CustomPanels.StorageOutput.structureHierarchical": "Hierarchical",
   "src.components.PropertiesPanel.CustomPanels.StorageOutput.structureType": "Structure type",

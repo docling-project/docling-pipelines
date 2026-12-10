@@ -20,3 +20,8 @@ The StorageOutput panel SHALL dynamically render connection and credential field
 #### Scenario: Cancelling keeps the stored credentials
 - **WHEN** the user closes the panel without saving after the migration ran
 - **THEN** the saved node parameters, including `credentials`, are unchanged
+
+#### Scenario: Whole-object credentials reference shows a warning
+- **WHEN** the panel opens a node whose `destination_config.credentials` is a non-empty string, such as a whole-object `vault://` reference
+- **THEN** the panel shows a warning that whole-object credentials references are no longer supported and asks for one `vault://` reference per provider field
+- **AND** the stored value is left unchanged, because a resolved secret cannot be read or split in the UI

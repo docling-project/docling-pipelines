@@ -16,6 +16,7 @@ import {
   Accordion,
   AccordionItem,
   Dropdown,
+  InlineNotification,
   NumberInput,
   TextInput,
   Toggle,
@@ -40,7 +41,7 @@ import {
   type OutputStructureType,
   type WriteMode,
 } from './constants';
-import { hasLegacyCredentials, migrateLegacyCredentials } from './legacyCredentials';
+import { hasLegacyCredentials, hasStringCredentials, migrateLegacyCredentials } from './legacyCredentials';
 import { messages } from './StorageOutput.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
@@ -110,6 +111,7 @@ export function StorageOutputPanelBody({
   const providerConfig: Record<string, unknown> =
     (destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER_CONFIG] as Record<string, unknown> | undefined) ?? {};
   const shouldMigrateCredentials = hasLegacyCredentials(destinationConfig);
+  const showStringCredentialsWarning = hasStringCredentials(destinationConfig);
 
   // ── Read saved output_format values ──────────────────────────────────────
 
@@ -351,6 +353,16 @@ export function StorageOutputPanelBody({
           }}
         />
       </div>
+
+      {showStringCredentialsWarning && (
+        <InlineNotification
+          kind="warning"
+          title=""
+          subtitle={intl.formatMessage(messages.stringCredentialsWarning)}
+          lowContrast
+          hideCloseButton
+        />
+      )}
 
       {/* ── filesystem provider_config ──────────────────────────────────── */}
       {provider === 'filesystem' && (

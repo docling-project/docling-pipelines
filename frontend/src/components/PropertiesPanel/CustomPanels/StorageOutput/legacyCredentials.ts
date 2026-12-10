@@ -39,6 +39,15 @@ export function hasLegacyCredentials(destinationConfig: Record<string, unknown> 
 }
 
 /**
+ * True when `destination_config.credentials` is a non-empty string, for example a whole-object
+ * `vault://` reference.
+ */
+export function hasStringCredentials(destinationConfig: Record<string, unknown> | null | undefined): boolean {
+  const credentials = destinationConfig?.[DESTINATION_CONFIG_KEY.CREDENTIALS];
+  return typeof credentials === 'string' && credentials.trim() !== '';
+}
+
+/**
  * Moves `destination_config.credentials` into `destination_config.provider_config`.
  *
  * Rules:
