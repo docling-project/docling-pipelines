@@ -292,7 +292,7 @@ class AssetNotFoundException(DocpipeException):
         asset_type: str | None = None,
     ):
         if asset_id and asset_type and not message:
-            message = f"{asset_type.capitalize()} {asset_id} not found"
+            message = f"{asset_type[:1].upper()}{asset_type[1:]} {asset_id} not found"
 
         # Determine error code based on asset type
         error_code = self._ERROR_CODE_MAP.get(asset_type or "Flow", ErrorCode.FLOW_NOT_FOUND)
