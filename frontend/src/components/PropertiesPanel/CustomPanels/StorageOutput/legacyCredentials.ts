@@ -48,6 +48,24 @@ export function hasStringCredentials(destinationConfig: Record<string, unknown> 
 }
 
 /**
+ * Removes a string-valued `credentials` key. UI cannot split a resolved secret into fields, so the
+ * value cannot be migrated.
+ *
+ * @returns the destination config without `credentials`, or `null` when `credentials` is not a non-empty string.
+ */
+export function removeStringCredentials(
+  destinationConfig: Record<string, unknown> | null | undefined
+): Record<string, unknown> | null {
+  if (!destinationConfig || !hasStringCredentials(destinationConfig)) {
+    return null;
+  }
+
+  const { [DESTINATION_CONFIG_KEY.CREDENTIALS]: _stringCredentials, ...rest } = destinationConfig;
+
+  return rest;
+}
+
+/**
  * Moves `destination_config.credentials` into `destination_config.provider_config`.
  *
  * Rules:

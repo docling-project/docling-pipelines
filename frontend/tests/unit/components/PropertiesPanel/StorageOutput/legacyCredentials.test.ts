@@ -3,6 +3,7 @@ import {
   hasLegacyCredentials,
   hasStringCredentials,
   migrateLegacyCredentials,
+  removeStringCredentials,
 } from '@/components/PropertiesPanel/CustomPanels/StorageOutput/legacyCredentials';
 
 describe('hasLegacyCredentials', () => {
@@ -22,6 +23,26 @@ describe('hasStringCredentials', () => {
     expect(hasStringCredentials({ credentials: { secret_key: 'vault://hashicorp/x#k' } })).toBe(false); // pragma: allowlist secret
     expect(hasStringCredentials({ provider: 's3' })).toBe(false);
     expect(hasStringCredentials(undefined)).toBe(false);
+  });
+});
+
+describe('removeStringCredentials', () => {
+  it('removes a string credentials key and keeps the rest', () => {
+    const result = removeStringCredentials({
+      provider: 's3',
+      provider_config: { bucket: 'b' },
+      credentials: 'vault://hashicorp/x',
+    });
+
+    expect(result).toEqual({ provider: 's3', provider_config: { bucket: 'b' } });
+  });
+
+  it.each([
+    ['object credentials', { provider: 's3', credentials: { access_key: 'AK' } }],
+    ['no credentials', { provider: 's3' }],
+    ['blank string', { provider: 's3', credentials: '  ' }],
+  ])('returns null when there is no string to remove: %s', (_label, config) => {
+    expect(removeStringCredentials(config)).toBeNull();
   });
 });
 

@@ -10,7 +10,7 @@
  * panel opens (see `legacyCredentials.ts`).
  */
 
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Accordion,
@@ -41,7 +41,12 @@ import {
   type OutputStructureType,
   type WriteMode,
 } from './constants';
-import { hasLegacyCredentials, hasStringCredentials, migrateLegacyCredentials } from './legacyCredentials';
+import {
+  hasLegacyCredentials,
+  hasStringCredentials,
+  migrateLegacyCredentials,
+  removeStringCredentials,
+} from './legacyCredentials';
 import { messages } from './StorageOutput.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
@@ -111,7 +116,9 @@ export function StorageOutputPanelBody({
   const providerConfig: Record<string, unknown> =
     (destinationConfig[DESTINATION_CONFIG_KEY.PROVIDER_CONFIG] as Record<string, unknown> | undefined) ?? {};
   const shouldMigrateCredentials = hasLegacyCredentials(destinationConfig);
-  const showStringCredentialsWarning = hasStringCredentials(destinationConfig);
+  const hasStringCredentialsValue = hasStringCredentials(destinationConfig);
+  // Captured once on open: the string is dropped below, but the warning stays visible for this session.
+  const [showStringCredentialsWarning] = useState<boolean>(() => hasStringCredentialsValue);
 
   // ── Read saved output_format values ──────────────────────────────────────
 
@@ -220,18 +227,18 @@ export function StorageOutputPanelBody({
 
   useProviderConfigDefaults(controller, nodeAttributes);
 
-  // Move a legacy `credentials` block into provider_config. The current value is read
-  // from the controller so it sees any defaults seeded above.
+  // Move a legacy object `credentials` block into provider_config, or drop a string one that cannot be
+  // migrated. The current value is read from the controller so it sees any defaults seeded above.
   useEffect(() => {
-    if (!shouldMigrateCredentials) { return; }
+    if (!shouldMigrateCredentials && !hasStringCredentialsValue) { return; }
     const current = controller?.getPropertyValue?.({ name: ATTR.DESTINATION_CONFIG }) as
       | Record<string, unknown>
       | undefined;
-    const migrated = migrateLegacyCredentials(current);
-    if (migrated) {
-      controller?.updatePropertyValue?.({ name: ATTR.DESTINATION_CONFIG }, migrated);
+    const updated = migrateLegacyCredentials(current) ?? removeStringCredentials(current);
+    if (updated) {
+      controller?.updatePropertyValue?.({ name: ATTR.DESTINATION_CONFIG }, updated);
     }
-  }, [controller, shouldMigrateCredentials]);
+  }, [controller, shouldMigrateCredentials, hasStringCredentialsValue]);
 
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = getRequiredParamValidator(nodeAttributes);

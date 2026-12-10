@@ -24,4 +24,5 @@ The StorageOutput panel SHALL dynamically render connection and credential field
 #### Scenario: Whole-object credentials reference shows a warning
 - **WHEN** the panel opens a node whose `destination_config.credentials` is a non-empty string, such as a whole-object `vault://` reference
 - **THEN** the panel shows a warning that whole-object credentials references are no longer supported and asks for one `vault://` reference per provider field
-- **AND** the stored value is left unchanged, because a resolved secret cannot be read or split in the UI
+- **AND** the string is removed from the node parameters once the user saves, because a resolved secret cannot be read or split in the UI
+- **AND** closing the panel without saving keeps the stored value, so the warning shows again on the next open
