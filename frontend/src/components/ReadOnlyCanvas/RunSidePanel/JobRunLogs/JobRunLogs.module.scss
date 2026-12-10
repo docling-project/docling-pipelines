@@ -11,8 +11,32 @@
 .logsContainer {
   flex: 1;
   overflow-y: auto;
-  /* No horizontal padding — accordion items + log blocks fill full width */
-  padding-bottom: calc(spacing.$spacing-09 * 2);
+  /* Accordion items + log blocks fill full width */
+  padding: spacing.$spacing-04 spacing.$spacing-05 calc(spacing.$spacing-09 * 2) spacing.$spacing-05;
+}
+
+.downloadLogButtonWrapper {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: spacing.$spacing-04;
+}
+
+.runErrorIcon {
+  color: themes.$icon-primary;
+  fill: none;
+  stroke: currentColor;
+  flex-shrink: 0;
+}
+
+.accordionTitleRow {
+  display: flex;
+  align-items: center;
+  gap: spacing.$spacing-02;
+}
+
+.nodeLogIcon {
+  fill: themes.$icon-primary;
+  flex-shrink: 0;
 }
 
 /* Log row: pre-wrap text on the left, CopyButton on the right */
@@ -53,6 +77,7 @@
     /* Item background = layer-01 (gray) so the white .logContent stands out */
     .cds--accordion__item {
       background-color: themes.$layer-01;
+      border-top: calc(spacing.$spacing-01 / 4) solid themes.$border-subtle-01;
     }
 
     /* No top border on first item */

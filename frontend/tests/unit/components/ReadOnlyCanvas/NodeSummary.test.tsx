@@ -257,8 +257,8 @@ describe('NodeSummary', () => {
     expect(matches.length).toBeGreaterThan(0);
   });
 
-  // ── 19. "No metadata available" when no metadata and no nodeStat ──────────
-  it('shows "No metadata available" when no metadata and no nodeStat', () => {
+  // ── 19. "No output available" when no metadata and no nodeStat ──────────
+  it('shows "No output available" when no metadata and no nodeStat', () => {
     const id = 'node-no-stat';
     const jobStats = makeJobStats('other-node');
     renderWithProviders(
@@ -267,7 +267,8 @@ describe('NodeSummary', () => {
         jobStats={jobStats}
       />
     );
-    expect(screen.getByText(/no metadata available/i)).toBeDefined();
+    expect(screen.getByRole('heading', { name: /no output available/i })).toBeInTheDocument();
+    expect(screen.getByText(/This node did not generate any data/i)).toBeInTheDocument();
   });
 
   // ── 20. Renders metadata table with string value rows ─────────────────────

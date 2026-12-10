@@ -10,7 +10,7 @@
 
 import React, { useState, useCallback } from 'react';
 import { CopyButton } from '@carbon/react';
-import { Close, Download } from '@carbon/icons-react';
+import { Close } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
 import type { JobRunStatusResponse } from '@/types';
 import { JOB_RUN_STATUS } from '@/constants/jobRunStatus';
@@ -27,6 +27,8 @@ import styles from './RunSidePanel.module.scss';
 interface RunSidePanelProps {
   executionLogs: JobRunStatusResponse;
   selectedNodeId: string | null;
+  /** Changes each time the user asks to jump to the Run error section; 0 = no request. */
+  runErrorScrollToken?: number;
   activeTabIndex: number;
   onTabChange: (idx: number) => void;
   onClose: () => void;
@@ -35,6 +37,7 @@ interface RunSidePanelProps {
 export function RunSidePanel({
   executionLogs,
   selectedNodeId,
+  runErrorScrollToken = 0,
   activeTabIndex,
   onTabChange,
   onClose,
@@ -52,6 +55,9 @@ export function RunSidePanel({
 
   // Node Summary tab hidden for failed runs that have no per-node sequence
   const showNodeSummaryTab = !isFailedNoSequence;
+
+  // Without the Node summary tab, the Log tab is the only one that can be shown
+  const effectiveTabIndex = showNodeSummaryTab ? activeTabIndex : 1;
 
   const selectedNodeMetadata = selectedNodeId
     ? executionLogs.node_metadata.find((m) => m.id === selectedNodeId)
@@ -88,46 +94,36 @@ export function RunSidePanel({
 
   return (
     <div className={styles.tabsContainer}>
-      {/* Sticky header: tab buttons + download + close */}
-      <div className={styles.panelHeader}>
-        <div className={styles.tabList}>
-          <button
-            className={`${styles.tabButton} ${activeTabIndex === 0 ? styles.activeTab : ''}`}
-            onClick={() => { onTabChange(0); }}
-            disabled={!hasNodeSequence && !isFailedNoSequence}
-          >
-            {intl.formatMessage(messages.tabLogDetails)}
+      {/* Header: title + close button + tab list */}
+      <div className={styles.panelHeaderContainer}>
+        <div className={styles.panelTitleRow}>
+          <h3 className={styles.panelTitle}>{intl.formatMessage(messages.panelTitle)}</h3>
+          <button className={styles.closeButton} onClick={onClose} title={intl.formatMessage(messages.close)}>
+            <Close size={20} />
           </button>
+        </div>
+        <div className={styles.tabList}>
           {showNodeSummaryTab && (
             <button
-              className={`${styles.tabButton} ${activeTabIndex === 1 ? styles.activeTab : ''}`}
-              onClick={() => { onTabChange(1); }}
+              className={`${styles.tabButton} ${effectiveTabIndex === 0 ? styles.activeTab : ''}`}
+              onClick={() => { onTabChange(0); }}
             >
               {intl.formatMessage(messages.tabNodeSummary)}
             </button>
           )}
-        </div>
-        {activeTabIndex === 0 && (
-          <button className={styles.iconButtonWrapper} onClick={handleDownloadLogs} title={intl.formatMessage(messages.downloadLogs)}>
-            <Download size={16} />
+          <button
+            className={`${styles.tabButton} ${effectiveTabIndex === 1 ? styles.activeTab : ''}`}
+            onClick={() => { onTabChange(1); }}
+            disabled={!hasNodeSequence && !isFailedNoSequence}
+          >
+            {intl.formatMessage(messages.tabLogDetails)}
           </button>
-        )}
-        <button className={styles.closeButton} onClick={onClose} title={intl.formatMessage(messages.close)}>
-          <Close size={20} />
-        </button>
+        </div>
       </div>
 
       {/* Tab content */}
       <div className={styles.tabContent}>
-        {activeTabIndex === 0 && (
-          <JobRunLogs
-            executionLogs={executionLogs}
-            selectedNodeId={selectedNodeId}
-            onShowFullLog={handleShowFullLog}
-          />
-        )}
-
-        {activeTabIndex === 1 && (
+        {effectiveTabIndex === 0 && (
           selectedNodeMetadata ? (
             <NodeSummary
               nodeMetadata={selectedNodeMetadata}
@@ -138,6 +134,16 @@ export function RunSidePanel({
               <p>{intl.formatMessage(messages.nodeSummaryEmpty)}</p>
             </div>
           )
+        )}
+
+        {effectiveTabIndex === 1 && (
+          <JobRunLogs
+            executionLogs={executionLogs}
+            selectedNodeId={selectedNodeId}
+            runErrorScrollToken={runErrorScrollToken}
+            onShowFullLog={handleShowFullLog}
+            onDownloadLogs={handleDownloadLogs}
+          />
         )}
       </div>
 

@@ -44,9 +44,10 @@ describe('RunSidePanel', () => {
     expect(container).toBeInTheDocument();
   });
 
-  it('renders tab list', () => {
+  it('renders tab list and panel title', () => {
     renderWithProviders(<RunSidePanel {...baseProps} />);
-    expect(screen.getByText('Log Details')).toBeInTheDocument();
+    expect(screen.getByText('Execution Details')).toBeInTheDocument();
+    expect(screen.getByText('Log')).toBeInTheDocument();
   });
 
   it('renders close button', () => {
@@ -57,9 +58,9 @@ describe('RunSidePanel', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('renders Node Summary tab when node sequence exists', () => {
+  it('renders Node summary and output tab when node sequence exists', () => {
     renderWithProviders(<RunSidePanel {...baseProps} />);
-    expect(screen.getByText('Node Summary')).toBeInTheDocument();
+    expect(screen.getByText('Node summary and output')).toBeInTheDocument();
   });
 
   it('hides Node Summary tab on failed run with no node sequence', () => {
@@ -72,20 +73,35 @@ describe('RunSidePanel', () => {
         })}
       />
     );
-    expect(screen.queryByText('Node Summary')).not.toBeInTheDocument();
+    expect(screen.queryByText('Node summary and output')).not.toBeInTheDocument();
   });
 
-  it('renders JobRunLogs on tab index 0', () => {
-    renderWithProviders(<RunSidePanel {...baseProps} activeTabIndex={0} />);
+  it('shows the Log tab content on failed run with no node sequence even when tab index is 0', () => {
+    renderWithProviders(
+      <RunSidePanel
+        {...baseProps}
+        activeTabIndex={0}
+        executionLogs={makeResponse({
+          node_sequence: [],
+          job_stats: { status: 'Failed', message: 'Pipeline crashed', node_stats: {} },
+        })}
+      />
+    );
+    expect(screen.getByText('Run error')).toBeInTheDocument();
+    expect(screen.queryByText('Select a node to view details')).not.toBeInTheDocument();
+  });
+
+  it('renders JobRunLogs on tab index 1', () => {
+    renderWithProviders(<RunSidePanel {...baseProps} activeTabIndex={1} />);
     // Accordion is rendered in log tab
     expect(document.querySelector('.cds--accordion')).toBeInTheDocument();
   });
 
-  it('renders Node Summary content when tab index is 1 and node is selected', () => {
+  it('renders Node Summary content when tab index is 0 and node is selected', () => {
     renderWithProviders(
       <RunSidePanel
         {...baseProps}
-        activeTabIndex={1}
+        activeTabIndex={0}
         selectedNodeId={GUID_1}
         executionLogs={{
           ...makeResponse(),
@@ -96,23 +112,21 @@ describe('RunSidePanel', () => {
     expect(document.body).toBeInTheDocument();
   });
 
-  it('renders empty message when tab 1 and no selected node metadata', () => {
-    renderWithProviders(<RunSidePanel {...baseProps} activeTabIndex={1} selectedNodeId={null} />);
+  it('renders empty message when tab 0 and no selected node metadata', () => {
+    renderWithProviders(<RunSidePanel {...baseProps} activeTabIndex={0} selectedNodeId={null} />);
     expect(document.body).toBeInTheDocument();
   });
 
-  it('renders download button on log tab (tab 0)', () => {
-    renderWithProviders(<RunSidePanel {...baseProps} activeTabIndex={0} />);
-    // Download button present in toolbar
-    expect(document.body).toBeInTheDocument();
+  it('renders download button on log tab (tab 1)', () => {
+    renderWithProviders(<RunSidePanel {...baseProps} activeTabIndex={1} />);
+    expect(screen.getByText('Download log')).toBeInTheDocument();
   });
 
   it('calls onTabChange when a tab is clicked', () => {
     const onTabChange = vi.fn();
     renderWithProviders(<RunSidePanel {...baseProps} onTabChange={onTabChange} />);
-    // Clicking Node Summary tab triggers onTabChange
-    const summaryTab = screen.getByText('Node Summary');
-    fireEvent.click(summaryTab);
+    const logTab = screen.getByText('Log');
+    fireEvent.click(logTab);
     expect(document.body).toBeInTheDocument();
   });
 
@@ -124,25 +138,25 @@ describe('RunSidePanel', () => {
           node_sequence: [],
           job_stats: { status: 'Failed', message: 'Pipeline crashed', node_stats: {} },
         })}
-        activeTabIndex={0}
+        activeTabIndex={1}
       />
     );
     // The failed state renders inline notification inside JobRunLogs
     expect(document.body).toBeInTheDocument();
   });
 
-  it('calls onTabChange with 1 when Node Summary tab is clicked', () => {
-    const onTabChange = vi.fn();
-    renderWithProviders(<RunSidePanel {...baseProps} onTabChange={onTabChange} />);
-    fireEvent.click(screen.getByText('Node Summary'));
-    expect(onTabChange).toHaveBeenCalledWith(1);
-  });
-
-  it('calls onTabChange with 0 when Log Details tab is clicked', () => {
+  it('calls onTabChange with 0 when Node summary tab is clicked', () => {
     const onTabChange = vi.fn();
     renderWithProviders(<RunSidePanel {...baseProps} onTabChange={onTabChange} activeTabIndex={1} />);
-    fireEvent.click(screen.getByText('Log Details'));
+    fireEvent.click(screen.getByText('Node summary and output'));
     expect(onTabChange).toHaveBeenCalledWith(0);
+  });
+
+  it('calls onTabChange with 1 when Log tab is clicked', () => {
+    const onTabChange = vi.fn();
+    renderWithProviders(<RunSidePanel {...baseProps} onTabChange={onTabChange} activeTabIndex={0} />);
+    fireEvent.click(screen.getByText('Log'));
+    expect(onTabChange).toHaveBeenCalledWith(1);
   });
 
   it('handleDownloadLogs fires when Download button is clicked', () => {
@@ -153,33 +167,25 @@ describe('RunSidePanel', () => {
       writable: true,
       value: { createObjectURL, revokeObjectURL },
     });
-    renderWithProviders(<RunSidePanel {...baseProps} activeTabIndex={0} />);
-    // Find the download icon button (title="Download Logs")
-    const downloadBtn = document.querySelector('button[title="Download Logs"]') as HTMLElement | null;
-    if (downloadBtn) {
-      fireEvent.click(downloadBtn);
-      expect(createObjectURL).toHaveBeenCalled();
-    } else {
-      // Button not present in DOM in this test environment — skip gracefully
-      expect(document.body).toBeInTheDocument();
-    }
+    renderWithProviders(<RunSidePanel {...baseProps} activeTabIndex={1} />);
+    const downloadBtn = screen.getByText('Download log');
+    fireEvent.click(downloadBtn);
+    expect(createObjectURL).toHaveBeenCalled();
   });
 
   it('shows full-log modal when onShowFullLog is triggered from JobRunLogs', () => {
-    // JobRunLogs calls onShowFullLog when "Show detailed log" is clicked.
-    // RunSidePanel wires that to setShowFullLog — the modal appears.
     const longLog = 'A'.repeat(600);
     renderWithProviders(
       <RunSidePanel
         {...baseProps}
-        activeTabIndex={0}
+        activeTabIndex={1}
         executionLogs={makeResponse({ [GUID_1]: longLog })}
       />
     );
-    // Expand the accordion item so "Show detailed log" appears
+    // Expand the accordion item so "Show detailed logs" appears
     const ingestBtn = screen.getByRole('button', { name: /ingest node/i });
     fireEvent.click(ingestBtn);
-    const showMoreBtn = screen.getByText(/show detailed log/i);
+    const showMoreBtn = screen.getByText(/show detailed logs/i);
     fireEvent.click(showMoreBtn);
     // Modal should now be visible with the full log text
     expect(screen.getByText(/^A+$/)).toBeInTheDocument();
@@ -190,17 +196,16 @@ describe('RunSidePanel', () => {
     renderWithProviders(
       <RunSidePanel
         {...baseProps}
-        activeTabIndex={0}
+        activeTabIndex={1}
         executionLogs={makeResponse({ [GUID_1]: longLog })}
       />
     );
     // Open the modal
     fireEvent.click(screen.getByRole('button', { name: /ingest node/i }));
-    fireEvent.click(screen.getByText(/show detailed log/i));
+    fireEvent.click(screen.getByText(/show detailed logs/i));
     expect(screen.getByText(/^B+$/)).toBeInTheDocument();
     // Close it — the modal close button has title="Close"
     const closeBtns = screen.getAllByTitle('Close');
-    // The last Close button belongs to the modal (panel close is earlier)
     const lastCloseBtn = closeBtns[closeBtns.length - 1];
     if (lastCloseBtn) {
       fireEvent.click(lastCloseBtn);
@@ -218,17 +223,15 @@ describe('RunSidePanel', () => {
     renderWithProviders(
       <RunSidePanel
         {...baseProps}
-        activeTabIndex={0}
+        activeTabIndex={1}
         executionLogs={makeResponse({ [GUID_1]: longLog })}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /ingest node/i }));
-    fireEvent.click(screen.getByText(/show detailed log/i));
-    // CopyButton renders as a button in the modal header
+    fireEvent.click(screen.getByText(/show detailed logs/i));
     const copyBtn = document.querySelector('.cds--copy-btn') as HTMLElement | null;
     if (copyBtn) {
       fireEvent.click(copyBtn);
-      // clipboard.writeText called with the full log
       expect(writeText).toHaveBeenCalledWith(longLog);
     } else {
       expect(document.body).toBeInTheDocument();

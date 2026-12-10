@@ -43,6 +43,72 @@
   box-shadow: -#{spacing.$spacing-01} 0 spacing.$spacing-03 themes.$shadow;
 }
 
+.rightLogsPanelContainerMinimized {
+  top: calc(layout.$spacing-09 + layout.$spacing-03);
+}
+
+/* ── Run-level failure inline notification banner ─────────────────────────── */
+.runFailedNotificationBanner {
+  position: absolute;
+  top: calc(layout.$spacing-13 * 1.4);
+  left: 0;
+  right: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: layout.$spacing-09;
+  padding: spacing.$spacing-04 spacing.$spacing-05;
+  background-color: var(--cds-notification-background-error);
+  border-top: 1px solid rgba(themes.$support-error, 0.2);
+  border-bottom: 1px solid rgba(themes.$support-error, 0.2);
+  border-left: 4px solid themes.$support-error;
+  @include type.type-style('body-compact-01');
+  box-sizing: border-box;
+}
+
+.runFailedNotificationBannerMinimized {
+  top: layout.$spacing-09;
+}
+
+.bannerWithLogsOpen {
+  right: calc(layout.$spacing-13 * 3);
+}
+
+.bannerLeft {
+  display: flex;
+  align-items: center;
+  gap: spacing.$spacing-03;
+}
+
+.bannerText {
+  display: inline;
+}
+
+.bannerTitle {
+  font-weight: 600;
+  color: themes.$text-primary;
+}
+
+.bannerSubtitle {
+  color: themes.$text-secondary;
+}
+
+.bannerViewButton {
+  background: none;
+  border: none;
+  padding: 0;
+  color: themes.$link-primary;
+  cursor: pointer;
+  font-weight: 500;
+  @include type.type-style('body-compact-01');
+
+  &:hover {
+    color: themes.$link-primary-hover;
+    text-decoration: underline;
+  }
+}
+
 /* ── Toolbar slots (rendered inside Elyra's toolbar JSX prop) ─────────────── */
 
 /* Back button in read-only toolbar */

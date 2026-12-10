@@ -8,7 +8,7 @@
  * display component — it renders whatever is in Redux executionLogs.
  */
 
-import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { Provider, useDispatch, useStore } from 'react-redux';
 import { useIntl } from 'react-intl';
 import { useAppSelector } from '@/hooks';
@@ -121,6 +121,8 @@ export function ReadOnlyCanvas({
   const [logsPanelVisible, setLogsPanelVisible] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [activeTabIndex, setActiveTabIndex] = useState(0);
+  // Incremented each time the failure banner's "View" is clicked; 0 = no request pending.
+  const [runErrorScrollToken, setRunErrorScrollToken] = useState(0);
   // Initial stop-button state: only trust executionLogs if they belong to THIS run.
   // Stale logs from a previous run must not set the wrong disabled state.
   const knownStatusAtMount = logsMatchCurrentRun ? (executionLogs?.job_stats?.status ?? null) : null;
@@ -133,6 +135,47 @@ export function ReadOnlyCanvas({
   // be applied because the canvas controller wasn't ready yet (first-render race).
   const pendingDecorationsRef = useRef<JobStats | null>(null);
   const canvasControllerRef = useRef<CanvasController | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [topPanelBottom, setTopPanelBottom] = useState<number | undefined>(undefined);
+
+  // Measure top-panel bottom position dynamically so the failure banner stays flush against it with no gap
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) { return; }
+
+    const updateTopOffset = (): void => {
+      const topPanelEl = container.querySelector('.top-panel');
+      if (topPanelEl) {
+        const containerRect = container.getBoundingClientRect();
+        const topPanelRect = topPanelEl.getBoundingClientRect();
+        const offset = topPanelRect.bottom - containerRect.top;
+        if (offset > 0) {
+          setTopPanelBottom(offset);
+        }
+      }
+    };
+
+    updateTopOffset();
+
+    const topPanelEl = container.querySelector('.top-panel');
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        updateTopOffset();
+      });
+      if (topPanelEl) {
+        observer.observe(topPanelEl);
+      }
+      observer.observe(container);
+    }
+
+    window.addEventListener('resize', updateTopOffset);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateTopOffset);
+    };
+  }, [isMinimized, displayJobStats]);
 
   const applyNodeDecorations = useCallback((jobStats: JobStats): void => {
     const controller = canvasControllerRef.current;
@@ -272,21 +315,29 @@ export function ReadOnlyCanvas({
   }, [jobId, dispatch, onRunAgain, clearNodeDecorations]);
 
   // Single-click on a node:
-  //   • Different node  → open panel, keep current tab, show that node's data
-  //   • Same node again → toggle between Log Details (0) and Node Summary (1)
+  //   • Different node  → open panel, show Node Summary and output (tab 0), show that node's data
+  //   • Same node again → toggle between Node summary (0) and Log (1)
   const handleNodeClick = useCallback((source: { id?: string }) => {
     if (!source.id) { return; }
     const nodeId = String(source.id);
+    // A node click supersedes any pending "scroll to Run error" request
+    setRunErrorScrollToken(0);
     if (nodeId === selectedNodeId && logsPanelVisible) {
       // Toggle between the two tabs
       setActiveTabIndex((prev) => (prev === 0 ? 1 : 0));
     } else {
       setSelectedNodeId(nodeId);
       setLogsPanelVisible(true);
-      // Switch to Node Summary tab (index 1) so stats are immediately visible
-      setActiveTabIndex(1);
+      // Switch to Node summary and output tab (index 0) so stats/summary are immediately visible
+      setActiveTabIndex(0);
     }
   }, [selectedNodeId, logsPanelVisible]);
+
+  const handleViewLogs = useCallback(() => {
+    setLogsPanelVisible(true);
+    setActiveTabIndex(1);
+    setRunErrorScrollToken((prev) => prev + 1);
+  }, []);
 
   // Context toolbar on node hover — shows "Node Summary" action.
   // Returns [] for all non-node types so the toolbar stays clean everywhere else.
@@ -312,7 +363,7 @@ export function ReadOnlyCanvas({
         // Context toolbar icon clicked on a DIFFERENT node — open panel and show that node
         setSelectedNodeId(nodeId);
         setLogsPanelVisible(true);
-        // Keep whatever tab is currently active
+        setActiveTabIndex(0);
       } else if (nodeId && nodeId === selectedNodeId) {
         // Context toolbar icon clicked on the SAME node — toggle between tabs
         setActiveTabIndex((prev) => (prev === 0 ? 1 : 0));
@@ -419,7 +470,7 @@ export function ReadOnlyCanvas({
   }), [logsPanelVisible, onExit, intl]);
 
   return (
-    <div className={styles.readOnlyCanvasContainer}>
+    <div className={styles.readOnlyCanvasContainer} ref={containerRef}>
       {/* Canvas fills the full container */}
       <div className={styles.canvasWrapper}>
         <ElyraCanvas
@@ -450,12 +501,59 @@ export function ReadOnlyCanvas({
         />
       </div>
 
+      {/* Run-level failure inline banner — separate from top panel, spans full width or fits next to open logs panel */}
+      {(() => {
+        const statusLower = displayJobStats?.status?.toLowerCase() ?? '';
+        const isRunFailed = statusLower === JOB_RUN_STATUS.FAILED.toLowerCase() ||
+          statusLower === 'completedwitherrors' ||
+          statusLower === 'completed_with_errors';
+        const hasRunErrorMessage = (displayJobStats?.message ?? '').trim().length > 0;
+        const isSidePanelOpen = logsPanelVisible && !!executionLogs && logsMatchCurrentRun;
+
+        // Only show the banner when the run failed AND there is an error message to view
+        if (!isRunFailed || !hasRunErrorMessage) { return null; }
+
+        return (
+          <div
+            className={`${styles.runFailedNotificationBanner} ${
+              isSidePanelOpen ? styles.bannerWithLogsOpen : ''
+            } ${isMinimized ? styles.runFailedNotificationBannerMinimized : ''}`}
+            style={topPanelBottom !== undefined ? { top: `${topPanelBottom}px` } : undefined}
+            role="alert"
+          >
+            <div className={styles.bannerLeft}>
+              <ErrorFilled size={20} className={styles.errorFilled} />
+              <div className={styles.bannerText}>
+                <span className={styles.bannerTitle}>
+                  {intl.formatMessage(messages.runFailedTitle)}
+                </span>{' '}
+                <span className={styles.bannerSubtitle}>
+                  {intl.formatMessage(messages.runFailedSubtitle)}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={styles.bannerViewButton}
+              onClick={handleViewLogs}
+            >
+              {intl.formatMessage(messages.view)}
+            </button>
+          </div>
+        );
+      })()}
+
       {/* Right logs panel — only render when logs belong to THIS run */}
       {logsPanelVisible && executionLogs && logsMatchCurrentRun && (
-        <div className={styles.rightLogsPanelContainer}>
+        <div
+          className={`${styles.rightLogsPanelContainer} ${
+            isMinimized ? styles.rightLogsPanelContainerMinimized : ''
+          }`}
+        >
           <RunSidePanel
             executionLogs={executionLogs}
             selectedNodeId={selectedNodeId}
+            runErrorScrollToken={runErrorScrollToken}
             activeTabIndex={activeTabIndex}
             onTabChange={setActiveTabIndex}
             onClose={() => { setLogsPanelVisible(false); }}

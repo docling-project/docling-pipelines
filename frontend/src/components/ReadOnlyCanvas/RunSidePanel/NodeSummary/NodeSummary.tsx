@@ -32,6 +32,7 @@ import {
   TableCell,
   Tooltip,
 } from '@carbon/react';
+import { NoDataEmptyState } from '@carbon/ibm-products';
 import { useIntl } from 'react-intl';
 import type { NodeMetadataItem, JobStats } from '@/types';
 import { JOB_RUN_STATUS } from '@/constants/jobRunStatus';
@@ -169,7 +170,7 @@ function getStatusIconComponent(status: string): CarbonIconType | null {
     return CheckmarkFilled;
   }
   if (s === JOB_RUN_STATUS.FAILED.toLowerCase()) { return ErrorFilled; }
-  if (s === 'warning' || s === 'completedwitherrors' || s === 'completedwithwarnings') {
+  if (s === 'warning' || s === 'completedwitherrors' || s === 'completedwithwarnings' || s === JOB_RUN_STATUS.SKIPPED.toLowerCase()) {
     return WarningFilled;
   }
   if (
@@ -181,8 +182,7 @@ function getStatusIconComponent(status: string): CarbonIconType | null {
     s === 'notstarted' ||
     s === 'queued' ||
     s === JOB_RUN_STATUS.PENDING.toLowerCase() ||
-    s === JOB_RUN_STATUS.CANCELED.toLowerCase() ||
-    s === JOB_RUN_STATUS.SKIPPED.toLowerCase()
+    s === JOB_RUN_STATUS.CANCELED.toLowerCase()
   ) { return CircleDash; }
   return null;
 }
@@ -405,19 +405,22 @@ export function NodeSummary({
 
       {/* Content */}
       <div className={styles.nodeSummaryContent}>
-
         {/* Node Metadata — filtered properties from the metadata object */}
-        {metadataRows.length > 0 && (
+        {metadataRows.length > 0 ? (
           <>
             <div className={styles.sectionHeader}>
               <span className={styles.sectionTitle}>{intl.formatMessage(messages.nodeSectionTitle)}</span>
             </div>
             <MetadataDataTable rows={metadataRows} />
           </>
-        )}
-
-        {!nodeStat && metadataRows.length === 0 && (
-          <p className={styles.nodeDescription}>{intl.formatMessage(messages.noMetadata)}</p>
+        ) : (
+          <div className={styles.emptyStateContainer} data-testid="node-empty-state">
+            <NoDataEmptyState
+              title={intl.formatMessage(messages.noOutputTitle)}
+              subtitle={intl.formatMessage(messages.noOutputSubtitle)}
+              size="sm"
+            />
+          </div>
         )}
       </div>
 

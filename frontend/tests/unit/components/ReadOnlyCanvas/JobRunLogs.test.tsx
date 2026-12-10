@@ -152,7 +152,7 @@ describe('JobRunLogs', () => {
         onShowFullLog={vi.fn()}
       />
     );
-    expect(screen.getByText('Show detailed log')).toBeDefined();
+    expect(screen.getByText(/show detailed logs?/i)).toBeDefined();
   });
 
   // ── 7. Calls onShowFullLog when "Show detailed log" is clicked ─────────────
@@ -167,7 +167,7 @@ describe('JobRunLogs', () => {
         onShowFullLog={onShowFullLog}
       />
     );
-    fireEvent.click(screen.getByText('Show detailed log'));
+    fireEvent.click(screen.getByText(/show detailed logs?/i));
     expect(onShowFullLog).toHaveBeenCalledOnce();
     expect(onShowFullLog).toHaveBeenCalledWith(longLog, 'Node 1');
   });
@@ -182,7 +182,7 @@ describe('JobRunLogs', () => {
         onShowFullLog={vi.fn()}
       />
     );
-    expect(screen.queryByText('Show detailed log')).toBeNull();
+    expect(screen.queryByText(/show detailed logs?/i)).toBeNull();
   });
 
   // ── 9. Renders failed state with InlineNotification ───────────────────────
@@ -487,5 +487,98 @@ describe('JobRunLogs', () => {
       />
     );
     expect(container).toBeInTheDocument();
+  });
+
+  // ── 21. runErrorScrollToken scrolls to the Run error section ──────────────
+  describe('runErrorScrollToken', () => {
+    const RUN_ERROR_MESSAGE = 'Batch 1 timed out after 3 hours.';
+
+    function makeFailedLogs(): JobRunStatusResponse {
+      const logs = makeLogs([NODE_ID], undefined, 'CompletedWithErrors');
+      (logs.job_stats as { message: string }).message = RUN_ERROR_MESSAGE;
+      return logs;
+    }
+
+    function mockScrollGeometry(): { scrollTo: ReturnType<typeof vi.fn>; restore: () => void } {
+      const scrollTo = vi.fn();
+      const container = {
+        getBoundingClientRect: () => ({ top: 100, bottom: 600 }),
+        scrollTop: 200,
+        scrollTo,
+      };
+      // The accordion <li> sits 50px below the top of the scroll container
+      const item = { getBoundingClientRect: () => ({ top: 150, bottom: 250 }) };
+      const closestSpy = vi.spyOn(Element.prototype, 'closest').mockImplementation(
+        (selector: string) => (selector === 'li' ? item : container) as unknown as Element
+      );
+      const bcrSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+        top: 150, bottom: 250, left: 0, right: 100, width: 100, height: 100, x: 0, y: 150, toJSON: () => ({}),
+      } as DOMRect);
+      return { scrollTo, restore: () => { closestSpy.mockRestore(); bcrSpy.mockRestore(); } };
+    }
+
+    it('scrolls the Run error section into view when the token is set', async () => {
+      vi.useFakeTimers();
+      const { scrollTo, restore } = mockScrollGeometry();
+
+      renderWithProviders(
+        <JobRunLogs
+          executionLogs={makeFailedLogs()}
+          selectedNodeId={null}
+          runErrorScrollToken={1}
+          onShowFullLog={vi.fn()}
+        />
+      );
+      await act(async () => { vi.advanceTimersByTime(150); });
+
+      expect(screen.getByText(RUN_ERROR_MESSAGE)).toBeDefined();
+      // scrollTop (200) + (item.top 150 - container.top 100) - 20 = 230
+      expect(scrollTo).toHaveBeenCalledWith({ top: 230, behavior: 'smooth' });
+
+      restore();
+      vi.useRealTimers();
+    });
+
+    it('does not scroll to the Run error section when the token is 0', async () => {
+      vi.useFakeTimers();
+      const { scrollTo, restore } = mockScrollGeometry();
+
+      renderWithProviders(
+        <JobRunLogs
+          executionLogs={makeFailedLogs()}
+          selectedNodeId={null}
+          runErrorScrollToken={0}
+          onShowFullLog={vi.fn()}
+        />
+      );
+      await act(async () => { vi.advanceTimersByTime(150); });
+
+      expect(scrollTo).not.toHaveBeenCalled();
+
+      restore();
+      vi.useRealTimers();
+    });
+
+    it('prefers the Run error section over the selected node when the token is set', async () => {
+      vi.useFakeTimers();
+      const { scrollTo, restore } = mockScrollGeometry();
+
+      renderWithProviders(
+        <JobRunLogs
+          executionLogs={makeFailedLogs()}
+          selectedNodeId={NODE_ID}
+          runErrorScrollToken={1}
+          onShowFullLog={vi.fn()}
+        />
+      );
+      await act(async () => { vi.advanceTimersByTime(150); });
+
+      // Only the Run error scroll runs; the selected-node scroll is suppressed
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo).toHaveBeenCalledWith({ top: 230, behavior: 'smooth' });
+
+      restore();
+      vi.useRealTimers();
+    });
   });
 });
