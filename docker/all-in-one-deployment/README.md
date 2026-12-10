@@ -232,7 +232,7 @@ curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" \
 ### Verify OpenSearch Documents
 ```bash
 docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml \
-  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-e2e-documents/_count'
+  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-full-flow/_count'
 ```
 
 ---
@@ -354,7 +354,7 @@ docker compose --env-file docker/all-in-one-deployment/.env \
 docker compose --env-file docker/all-in-one-deployment/.env \
   -f docker/all-in-one-deployment/docker-compose.yml \
   -f docker/all-in-one-deployment/docker-compose.distributed.yml \
-  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-e2e-documents/_count'
+  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-distributed-full-flow/_count'
 ```
 
 ---

@@ -22,7 +22,7 @@ The stack SHALL enable OpenLineage and send run events over HTTP to `http://marq
 #### Scenario: Flow events in Marquez
 
 - **WHEN** the `docker_full_flow` sample completes with the default environment settings
-- **THEN** Marquez shows the `docker-e2e-documents` flow job in the `docpipe` namespace with its input and output datasets and recorded schemas.
+- **THEN** Marquez shows the `docker-full-flow` flow job in the `docpipe` namespace with its input and output datasets and recorded schemas.
 
 #### Scenario: Operator events in Marquez
 

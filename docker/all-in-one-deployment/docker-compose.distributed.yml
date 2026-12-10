@@ -100,7 +100,7 @@ services:
       replicas: 2
 
   seaweedfs:
-    image: chrislusf/seaweedfs:latest
+    image: chrislusf/seaweedfs:4.57
     environment:
       AWS_ACCESS_KEY_ID: seaweedadmin
       AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY:?Set SEAWEEDFS_SECRET_KEY}
