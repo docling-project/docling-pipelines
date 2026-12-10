@@ -45,10 +45,11 @@ Each tracked task is scoped to at most two hours. Tests and documentation land w
 - [ ] 4.6 [backend] Expose lightweight `docpipe.config` imports and add the 22-public-operator coverage matrix; verify optional runtime packages can be absent and `doc_id_hash` has no public typed export. (2h)
 - [ ] 4.7 [backend] Update storage/vector-store parameter reference examples and migration notes for stricter fields; verify schema-only fixture parity and links without updating CHANGELOG.md. (1h)
 - [ ] 4.8 [backend] Add EntityStore configuration (`data_backend`, `database_path`, `schema`, `table_prefix`) matching the operator's constructor checks, including rejection of PostgreSQL connection settings in operator configuration; verify the backend enum and table-prefix pattern statically, with no database opened. (2h)
+- [ ] 4.9 [backend] Adapt the existing Weaviate provider configuration schema (`WeaviateConfig`) for pure static validation without connecting to a server; verify Python, CLI, and REST accept valid Weaviate settings and flag the same invalid fields. (2h)
 
 ## 5. Shared static validation and metadata
 
-- [ ] 5.1 [backend] Add the pure flow parameter validation service with normalized diagnostic aggregation and partial-editor mode; verify effective settings, reference deferral, and no runtime constructors using spies. (2h)
+- [ ] 5.1 [backend] Add the pure flow parameter validation service with normalized diagnostic aggregation and partial-editor mode, reusing existing offline Vault field, path, and destination policy checks (`inspect_node_references`); verify effective settings, reference deferral, permitted password references passing while Vault references in `index_name` or disallowed paths fail without contacting Vault, and no runtime constructors using spies. (2h)
 - [ ] 5.2 [backend] Extract pure input/output feature resolution for ingestion, extraction, embeddings, and chunking; verify propagation fixtures match current metadata, including configured column names. (2h)
 - [ ] 5.3 [backend] Extract pure branch/merge and quality/functional feature checks; verify missing filter columns, join keys, merge schema compatibility, and overlapping branch fixtures. (2h)
 - [ ] 5.4 [backend] Extract pure storage/vector/ACL feature checks and wire static validation through FlowValidator; verify existing DAG constraints, terminal warnings, and custom coverage warnings without constructing operators. (2h)
@@ -58,9 +59,9 @@ Each tracked task is scoped to at most two hours. Tests and documentation land w
 ## 6. Entrypoint and execution integration
 
 - [ ] 6.1 [backend] Route manager and CLI validation through the pure service while preserving existing result dictionaries and exit behavior; verify focused manager/CLI tests, offline paths, and missing-provider diagnostics. (2h)
-- [ ] 6.2 [backend] Integrate shared schemas into REST authoring/Elyra validation and metadata services; verify HTTP envelopes, node/field errors, no persistence, and equivalent Python/JSON/Elyra fixtures. (2h)
-- [ ] 6.3 [backend] Preserve feature-enrichment tolerance for incomplete editor flows using the pure path; verify warnings, partial enrichment, and request deep-copy tests. (2h)
-- [ ] 6.4 [backend] Add parameter preflight after cancellation and before runtime resource initialization; verify invalid parameters fail before adapters, graph-validation bypass retains parameter checks, and cancelled runs skip preflight. (2h)
+- [ ] 6.2 [backend] Integrate shared schemas into REST authoring/Elyra validation and metadata services; verify HTTP envelopes, node/field errors, no persistence, offline `validate_flow` when OpenSearch is down, and equivalent Python/JSON/Elyra fixtures. (2h)
+- [ ] 6.3 [backend] Preserve feature-enrichment tolerance for incomplete editor flows and retain the editor's live OpenSearch/VectorDB index schema lookup in `FlowEnrichmentService` for populating field mappings; verify warnings, partial enrichment, live schema lookup behavior, and request deep-copy tests. (2h)
+- [ ] 6.4 [backend] Add parameter preflight on the final merged settings (saved flow + job-run overrides) after cancellation and before runtime resource initialization; verify invalid parameters and overrides (e.g., saved `chunk_size=512` with `disable_validation=True` overridden to `"large"`) fail before initializing operators or adapters, graph-validation bypass retains parameter checks, and cancelled runs skip preflight. (2h)
 - [ ] 6.5 [backend] Revalidate resolved references, accepting `SecretValue` in secret-bearing fields without `str` coercion, and retain resource availability/runtime checks; verify referenced type errors, redacted failures, missing-source runtime errors, and schema-less custom hooks. (2h)
 - [ ] 6.6 [backend] Update validation documentation for the stricter behavior and graph-bypass distinction; verify documented CLI/REST cases against entrypoint tests. (1h)
 
@@ -78,7 +79,7 @@ Each tracked task is scoped to at most two hours. Tests and documentation land w
 ## 8. Integration verification
 
 - [ ] 8.1 [backend] Run differential builder-versus-dictionary execution tests using local fixtures and stubbed expensive services; verify equivalent table schemas/content/metadata, independent branch matches, duplicate-ID row rejection, both column join modes, and separate output leaves. (2h)
-- [ ] 8.2 [backend] Run cross-surface validation parity and resource-side-effect tests across public schemas, metadata, CLI, manager, REST, and configuration imports; verify literal/reference combinations, globals, aliases, provider passthrough, and partial editor flows. (2h)
+- [ ] 8.2 [backend] Run cross-surface validation parity and resource-side-effect tests across public schemas, metadata, CLI, manager, REST, and configuration imports; verify literal/reference combinations, offline Vault field/path checks, Weaviate cross-surface parity, globals, aliases, provider passthrough, and partial editor flows. (2h)
 - [ ] 8.3 [backend] Activate the venv and run focused existing manager/compiler/config/operator/API tests plus affected backend regressions; verify failures introduced by strict validation are corrected or documented without changing runtime algorithms. (2h)
 - [ ] 8.4 [backend] Run required backend Ruff/mypy checks and a wheel build using the existing project tooling; verify public imports and guide examples from the built package and record unrelated baseline failures separately. (2h)
 - [ ] 8.5 [backend] Run `openspec validate add-python-flow-builder --strict`, verify documentation links and catalog coverage, and review the final diff for scope; verify no main specs, archived changes, frontend files, or CHANGELOG.md were modified. (1h)

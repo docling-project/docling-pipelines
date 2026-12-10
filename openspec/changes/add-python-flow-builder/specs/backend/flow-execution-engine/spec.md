@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Parameter preflight precedes runtime resource initialization
-After the existing cancellation check, execution SHALL validate effective built-in operator parameters using the shared configuration contracts before initializing operator resources. Parameter failures SHALL identify the node and field. Existing graph-validation controls SHALL NOT bypass mandatory parameter safety checks.
+After the existing cancellation check, execution SHALL validate the final merged effective built-in operator parameters (flow `global_config`, saved node configuration, and job-run parameter overrides) using the shared configuration contracts before initializing operator resources. Parameter failures SHALL identify the node and field. Existing graph-validation controls (`disable_validation`) SHALL NOT bypass mandatory parameter safety checks.
 
 #### Scenario: Invalid value before vector connection
 - **WHEN** a flow contains an invalid built-in parameter and its vector database is unavailable
@@ -16,6 +16,10 @@ After the existing cancellation check, execution SHALL validate effective built-
 #### Scenario: Graph validation disabled
 - **WHEN** a flow disables graph validation and supplies an invalid built-in parameter
 - **THEN** mandatory parameter preflight still rejects that parameter while the configured graph-validation bypass remains effective
+
+#### Scenario: Invalid job override with graph validation disabled
+- **WHEN** a saved flow sets `chunk_size=512` and disables graph validation, and a job run overrides `chunk_size="large"`
+- **THEN** parameter preflight validates the final merged settings and rejects the invalid override before initializing operator resources
 
 ### Requirement: Resolved values receive execution checks
 Execution SHALL retain existing environment and provider checks after secret resolution. Deferred schema constraints SHALL be checked against resolved values before the affected resource is used. Diagnostics SHALL NOT reveal resolved secret values.

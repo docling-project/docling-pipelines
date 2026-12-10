@@ -59,11 +59,19 @@ Configuration construction, schema inspection, serialization, and static validat
 - **THEN** no model loading or downloads occur
 
 ### Requirement: Preserve deferred secret references
-Existing environment and vault reference syntax SHALL survive static validation and serialization unchanged. Checks requiring resolved values SHALL be deferred and repeated after existing secret resolution. A reference SHALL defer only dependent checks, not validation of unrelated literal fields.
+Existing environment and vault reference syntax SHALL survive static validation and serialization unchanged. Static validation SHALL reuse the existing offline Vault field, path, and destination policy checks without contacting Vault. Checks requiring resolved values SHALL be deferred and repeated after existing secret resolution. A reference SHALL defer only dependent checks, not validation of unrelated literal fields.
 
 #### Scenario: Reference credentials
-- **WHEN** a provider credential is `${OPENSEARCH_PASSWORD}` or a supported vault reference
-- **THEN** static validation retains the reference without contacting its resolver
+- **WHEN** a provider credential field (such as `password`) holds `${OPENSEARCH_PASSWORD}` or a permitted vault reference within allowed paths
+- **THEN** static validation retains the reference and passes without contacting its resolver
+
+#### Scenario: Vault reference in non-secret field rejected offline
+- **WHEN** a Vault reference is supplied in a non-secret field such as `index_name`
+- **THEN** static validation rejects it using the existing secret-field policy (`VAULT_FIELD_NOT_SECRET_CAPABLE`) without contacting Vault
+
+#### Scenario: Vault reference to disallowed path rejected offline
+- **WHEN** a permitted secret field such as `password` holds a Vault reference outside `secrets.vault.allowed_paths`
+- **THEN** static validation rejects it using the existing path policy (`VAULT_PATH_NOT_PERMITTED`) without contacting Vault
 
 #### Scenario: Invalid literal alongside reference
 - **WHEN** a provider has referenced credentials and a literal port with an invalid type
@@ -83,6 +91,10 @@ Equivalent built-in configurations SHALL have the same parameter acceptance and 
 #### Scenario: Runtime-injected metadata
 - **WHEN** compiled nodes contain generated link data or injected available-feature metadata
 - **THEN** strict authored-key validation does not reject those recognized runtime fields
+
+#### Scenario: Consistent Weaviate validation across surfaces
+- **WHEN** equivalent Python, CLI, and REST flows configure the Weaviate vector-store provider with valid settings or the same invalid fields
+- **THEN** all three surfaces accept the valid settings and flag the same invalid fields without connecting to a Weaviate server
 
 ### Requirement: Preserve global inheritance and overrides
 Validation SHALL use the effective configuration formed by recognized global settings and node overrides. Explicit node values SHALL take precedence. Schema defaults SHALL NOT accidentally mask inherited values. Unknown operator keys SHALL NOT be hidden by moving them into global configuration.
