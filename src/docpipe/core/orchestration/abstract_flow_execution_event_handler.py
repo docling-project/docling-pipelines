@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Abstract event handler for flow execution lifecycle hooks."""
 
 from abc import ABC, abstractmethod
@@ -10,7 +13,7 @@ class AbstractFlowExecutionEventHandler(ABC):
     """
 
     @abstractmethod
-    def before_flow_execution_start(self, *, orchestrator, flow_def: dict | None = None):
+    def before_flow_execution_start(self, *, orchestrator, flow_def: dict | None = None, user_id: str | None = None):
         """Before flow execution start."""
         ...
 

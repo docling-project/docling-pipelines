@@ -15,6 +15,8 @@ from __future__ import annotations
 from typing import Any
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.integrations.secrets.secret_value import reveal_value
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.vectordb_utils import is_binary_vector_feature
 
@@ -31,6 +33,11 @@ class MilvusResourceMetadata:
     All helper methods are stateless and receive the raw PyMilvusClient so the
     connection is established once by fetch() and reused across calls.
     """
+
+    @staticmethod
+    def project_mappable_features(*, available_features: dict[str, Any]) -> dict[str, Any]:
+        """Project Milvus mappable features (all features are mappable)."""
+        return dict(available_features)
 
     def fetch(
         self,
@@ -65,6 +72,8 @@ class MilvusResourceMetadata:
         """
         from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import MilvusClient
 
+        provider_config = reveal_value(provider_config)
+
         has_host = bool(provider_config.get(OperatorConstants.VectorDB.HOST))
         has_uri = bool(provider_config.get(OperatorConstants.VectorDB.URI))
         if not (has_host or has_uri):
@@ -89,7 +98,11 @@ class MilvusResourceMetadata:
 
             collection_name: str = provider_config.get(OperatorConstants.VectorDB.COLLECTION_NAME, "")
             selected_resource_schema: dict[str, Any] = {}
-            stored_resource_metadata: dict[str, Any] = {"vector_similarity": None, "dimension_size": None}
+            stored_resource_metadata: dict[str, Any] = {
+                "vector_similarity": None,
+                "dimension_size": None,
+                "index_type": None,
+            }
 
             if collection_name and collection_name in available_resources:
                 desc = client.describe_collection(collection_name)
@@ -125,7 +138,10 @@ class MilvusResourceMetadata:
                 OperatorConstants.VectorDB.STORED_RESOURCE_METADATA: stored_resource_metadata,
             }
         except Exception as exc:
-            logger.warning("Failed to fetch Milvus metadata: %s", exc)
+            logger.warning(
+                "Failed to fetch Milvus metadata: %s",
+                sanitize_exception(exc=exc, config_key="provider_config"),
+            )
             return empty_result()
 
     @staticmethod
@@ -226,20 +242,25 @@ class MilvusResourceMetadata:
 
     @staticmethod
     def _stored_metadata(schema: dict[str, Any]) -> dict[str, Any]:
-        """Derive vector_similarity and dimension_size from the FLOAT_VECTOR field.
+        """Derive vector_similarity, dimension_size and index_type from the vector field.
 
-        Scans schema for the first field that carries a 'dimension' key (set by
-        _collection_columns for FLOAT_VECTOR fields) and reads metric_type from
-        its index_info.
+        Reads the first field that carries a 'dimension' key (set by _collection_columns for FLOAT_VECTOR and
+        BINARY_VECTOR fields) and takes metric_type and index_type from its index_info. In a collection that
+        has both kinds, the dense (FLOAT_VECTOR) field is preferred, because it is the field the configured
+        index type and metric apply to; the binary fields use fixed defaults. ``index_type`` is None when the
+        chosen field has no readable index.
         """
-        for field_meta in schema.values():
-            if "dimension" in field_meta:
-                metric_type = field_meta.get("index_info", {}).get("metric_type")
-                return {
-                    "vector_similarity": metric_type,
-                    "dimension_size": field_meta["dimension"],
-                }
-        return {"vector_similarity": None, "dimension_size": None}
+        vector_fields = [field_meta for field_meta in schema.values() if "dimension" in field_meta]
+        dense_fields = [field_meta for field_meta in vector_fields if "FLOAT_VECTOR" in str(field_meta.get("type"))]
+        chosen = (dense_fields or vector_fields or [None])[0]
+        if chosen is None:
+            return {"vector_similarity": None, "dimension_size": None, "index_type": None}
+        index_info = chosen.get("index_info", {})
+        return {
+            "vector_similarity": index_info.get("metric_type"),
+            "dimension_size": chosen["dimension"],
+            "index_type": index_info.get("index_type"),
+        }
 
     @staticmethod
     def _is_supported(

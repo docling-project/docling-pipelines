@@ -43,7 +43,7 @@ class StorageFactory:
             **config: Storage-specific configuration
 
         Returns:
-            KeyValueStorage instance
+            KeyValueStoragePort instance
 
         Raises:
             ValueError: If storage_type is not supported
@@ -74,12 +74,12 @@ class StorageFactory:
         backends are ignored; ``None`` values are left to the backend defaults.
 
         Args:
-            storage_type: Type of storage ("duckdb" or "postgres")
+            storage_type: Type of storage ("duckdb" or "postgres"), matched case-insensitively
             **config: Storage settings: ``database_path`` (duckdb), ``schema`` and
                 ``postgres`` connection settings (postgres)
 
         Returns:
-            TableStorage instance
+            TableStoragePort instance
 
         Raises:
             ValueError: If storage_type is not supported or a setting is unknown
@@ -92,9 +92,13 @@ class StorageFactory:
         """
         logger.debug("Creating table storage: %s", storage_type)
 
+        original_type = storage_type
+        if isinstance(storage_type, str):
+            storage_type = storage_type.lower()
+
         if storage_type not in StorageFactory.TABLE_STORAGE_SETTINGS:
             raise ValueError(
-                f"Unsupported table storage type: '{storage_type}'. "
+                f"Unsupported table storage type: '{original_type}'. "
                 f"Supported types: {', '.join(StorageFactory.SUPPORTED_TABLE_TYPES)}"
             )
 

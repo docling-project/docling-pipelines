@@ -23,7 +23,7 @@
 }
 
 .statusDropdown {
-  width: 160px;
+  width: $spacing-13;
 
   // Remove Carbon's default bottom border on the dropdown trigger button
   :global(.cds--dropdown) {

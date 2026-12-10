@@ -38,7 +38,7 @@ Each storage-backed factory used to open and parse the config YAML itself, resol
 - **Rationale**: Job stats historically persisted nothing when unconfigured. Changing that would silently start writing run history to disk.
 
 ### 4. Environment overrides for backend selection are removed
-- **Decision**: `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` are not read by `JobManagementFactory`. `resolve_worker_env()` still writes them, and `DOCPIPE_CONFIG_PATH` is forwarded to workers.
+- **Decision**: `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` are not read by `JobManagementFactory`. `resolve_worker_env()` no longer writes them (nor `base_dir` or PostgreSQL connection settings); it forwards only `DOCPIPE_ENABLE_CUSTOM_OPERATORS` when set, and `DOCPIPE_CONFIG_PATH` is forwarded to workers.
 - **Rationale**: One source of truth for backend choice. Workers select their backend from the same config file as the submitter.
 - **Risk**: A worker that cannot read the config file falls back to `inmemory`. Mitigated by documenting that workers must receive the config file, and by forwarding `DOCPIPE_CONFIG_PATH`.
 

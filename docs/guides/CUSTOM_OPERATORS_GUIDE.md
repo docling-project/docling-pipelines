@@ -106,7 +106,7 @@ export DOCPIPE_CUSTOM_OPERATORS="./examples/custom_operators/hello_operator.py"
 export DOCPIPE_CUSTOM_OPERATORS="$HOME/my_custom_operators"
 ```
 
-Custom operators run arbitrary Python inside the pipeline process, so enable them only where the operator sources are trusted. The `/api/v1/custom_operators` routes additionally require a bearer token, and every token holder can run code on the server once loading is enabled (see [Security Best Practices](SECURITY_BEST_PRACTICES.md#validate-custom-operators-before-use)). While loading is disabled, an upload or a script replacement returns 409 and nothing is stored.
+Custom operators run arbitrary Python inside the pipeline process, so enable them only where the operator sources are trusted. The `/api/v1/custom_operators` routes additionally require a bearer token, and every token holder can run code on the server once loading is enabled (see [Security Best Practices](SECURITY_BEST_PRACTICES.md#validate-custom-operators-before-use)). While loading is disabled, an upload or a script replacement returns 409 and nothing is stored. For secret access, trust classes, isolation and the uploader allowlist, see the [Secrets Guide](SECRETS_GUIDE.md#custom-operators).
 
 ### Step 3: Use in a Flow
 
@@ -910,7 +910,7 @@ You can also explicitly register packages in flow configuration:
 from docpipe.lib.docpipe_flow_manager import DocpipeFlowManager
 
 manager = DocpipeFlowManager(flow_file="flow.json")
-manager.register_custom_operators(paths=["my_custom_operators"])
+manager.register_custom_operators(package_names=["my_custom_operators"])
 result = manager.execute()
 ```
 
@@ -1032,7 +1032,7 @@ uppercase_operator = "operators.uppercase_operator:UppercaseOperator"
 
 ```python
 # When registering with DocpipeFlowManager
-manager.register_custom_operators(packages=["my_custom_operators"])
+manager.register_custom_operators(package_names=["my_custom_operators"])
 
 # Entry point value must start with "my_custom_operators"
 ```
@@ -1106,11 +1106,10 @@ docling-pipelines --list-operators
 3. **Test operator loading directly**:
    ```python
    from docpipe.core.orchestration.operator_factory import OperatorFactory
-   factory = OperatorFactory()
-   factory.register_custom_operators(packages=["my_custom_operators"])
+   factory = OperatorFactory("python", ["my_custom_operators"], enable_custom_operators=True)
 
-   # Try to get your operator
-   operator = factory.get_operator("my_operator_id")
+   # Try to get your operator (None if it was not loaded)
+   operator = factory.get_operator(operator_name="my_operator_id")
    ```
 
 4. **Enable debug logging**:

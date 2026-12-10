@@ -19,7 +19,6 @@ from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import We
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import (
     ADAPTER_NAME,
     WeaviateConfig,
-    format_config_errors,
 )
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.index_manager import (
     WeaviateIndexManager,
@@ -29,6 +28,8 @@ from docpipe.core.operators.vectordb.adapters.outbound.weaviate.index_manager im
 from docpipe.core.operators.vectordb.ports.outbound.vector_store import VectorStorePort
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
+from docpipe.integrations.secrets.secret_value import reveal_value
+from docpipe.utils.infrastructure.exception_sanitizer import format_pydantic_errors
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.vectordb_utils import (
     detect_all_vector_dimensions,
@@ -56,6 +57,7 @@ class WeaviateAdapter(VectorStorePort):
     def __init__(self, **adapter_config: Any) -> None:
         # Light construction (same as the OpenSearch and Milvus adapters): read keys, parse provider_config,
         # connect and build the managers. Mapping validation lives in validate_configuration().
+        adapter_config = reveal_value(adapter_config)
         self.collection_name: str = adapter_config.get("collection_name", "")
         self.embeddings_column = adapter_config.get(
             OperatorConstants.Columns.EMBEDDINGS_COLUMN,
@@ -85,7 +87,7 @@ class WeaviateAdapter(VectorStorePort):
                 return
             # from None: the pydantic error text carries the offending input values (possibly credentials).
             raise DocpipeException(
-                message="; ".join(format_config_errors(exc)),
+                message="; ".join(format_pydantic_errors(exc=exc)),
                 status_code=400,
                 error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
             ) from None
@@ -124,6 +126,7 @@ class WeaviateAdapter(VectorStorePort):
             timeout_query=config_model.timeout_query,
             timeout_insert=config_model.timeout_insert,
             skip_init_checks=config_model.skip_init_checks,
+            trust_env=config_model.trust_env,
         )
 
         client = self.client_manager.connect()
@@ -206,6 +209,9 @@ class WeaviateAdapter(VectorStorePort):
                 entry.get("collection_column", entry.get("mapped_column_name")),
             )
             feat_name = entry.get(OperatorConstants.Misc.FEATURE_NAME, entry.get("feature_name"))
+            # A row without a feature name writes nothing, so it must not count toward duplicate targets.
+            if not feat_name or not feat_name.strip():
+                continue
             if col_name and col_name != _PK and feat_name != _SPARSE_FEATURE:
                 property_names.append(col_name)
 

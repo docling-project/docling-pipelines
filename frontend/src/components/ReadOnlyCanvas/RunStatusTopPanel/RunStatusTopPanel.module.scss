@@ -9,9 +9,11 @@
 @use '@carbon/react/scss/spacing' as spacing;
 @use '@carbon/react/scss/type' as type;
 
-/* Override Elyra's top-panel border */
-:global(.top-panel) {
-  border-bottom: none !important;
+/* Override Elyra's .top-panel bottom border. Compounding with
+   .common-canvas-drop-div (0,3,0) strictly outranks Elyra's rule regardless of
+   CSS import order, while :has(.topPanelContent) scopes it to this panel. */
+:global(.common-canvas-drop-div) :global(.top-panel):has(.topPanelContent) {
+  border-bottom: none;
 }
 
 /* Top panel content wrapper */

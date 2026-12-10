@@ -7,11 +7,16 @@ Milvus Index Manager
 Handles collection creation, validation, and schema management for Milvus.
 """
 
-from typing import Any, ClassVar
+from typing import Any
 
 from pymilvus import CollectionSchema, DataType, FieldSchema, Function, FunctionType, MilvusClient
 
 from docpipe.core.constants import OperatorConstants
+from docpipe.core.operators.vectordb.adapters.outbound.milvus.constants import (
+    MilvusIndexTypes,
+    MilvusMetricTypes,
+    MilvusVectorModes,
+)
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.utils.infrastructure.logging import get_logger
@@ -23,97 +28,24 @@ from docpipe.utils.operators.vectordb_utils import (
 
 logger = get_logger()
 
+# Milvus caps VARCHAR values at 65,535 UTF-8 bytes; the server rejects longer values instead of truncating them.
+VARCHAR_MAX_LENGTH: int = 65535
 
-class MilvusVectorModes:
-    """Vector modes supported by the Milvus vector store adapter."""
-
-    DENSE: str = "dense"
-    SPARSE: str = "sparse"
-    BINARY: str = "binary"
-    GPU: str = "gpu"
-
-    ALL_MODES: ClassVar[list[str]] = [DENSE, SPARSE, BINARY, GPU]
-
-    @staticmethod
-    def infer_from_index_type(*, index_type: str | None) -> str:
-        """Infer the vector mode from the index type when no mode is configured explicitly.
-
-        Keeps existing flows that only set a ``BIN_*`` or ``GPU_*`` ``index_type`` working.
-        """
-        if index_type in MilvusIndexTypes.ALL_BINARY_TYPES:
-            return MilvusVectorModes.BINARY
-        if index_type in MilvusIndexTypes.ALL_GPU_TYPES:
-            return MilvusVectorModes.GPU
-        return MilvusVectorModes.DENSE
-
-
-class MilvusMetricTypes:
-    """Vector similarity metrics supported by Milvus"""
-
-    # Dense vector similarity metrics
-    L2: str = "L2"
-    IP: str = "IP"  # Inner Product
-    COSINE: str = "COSINE"
-    BM25: str = "BM25"  # BM25 for sparse vectors
-    ALL_DENSE_METRIC_TYPES: ClassVar[list[str]] = [L2, IP, COSINE]
-
-    # Binary vector similarity metrics (Milvus 2.6 supports only HAMMING and JACCARD for BIN_* indexes)
-    HAMMING: str = "HAMMING"
-    JACCARD: str = "JACCARD"
-    ALL_BINARY_METRIC_TYPES: ClassVar[list[str]] = [HAMMING, JACCARD]
-
-    # GPU vector similarity metrics (Milvus GPU indexes support only L2 and IP)
-    GPU_VALID_METRICS: ClassVar[list[str]] = [L2, IP]
-
-    ALL_TYPES: ClassVar[list[str]] = [L2, IP, COSINE, BM25, *ALL_BINARY_METRIC_TYPES]
-
-
-class MilvusIndexTypes:
-    """Index types supported by Milvus"""
-
-    # Dense vector index types - CPU
-    FLAT: str = "FLAT"
-    IVF_FLAT: str = "IVF_FLAT"
-    IVF_SQ8: str = "IVF_SQ8"
-    IVF_PQ: str = "IVF_PQ"
-    HNSW: str = "HNSW"
-    DISKANN: str = "DISKANN"
-    AUTOINDEX: str = "AUTOINDEX"
-
-    # Dense vector index types - GPU
-    GPU_CAGRA: str = "GPU_CAGRA"
-    GPU_IVF_FLAT: str = "GPU_IVF_FLAT"
-    GPU_IVF_PQ: str = "GPU_IVF_PQ"
-    GPU_BRUTE_FORCE: str = "GPU_BRUTE_FORCE"
-
-    # Sparse vector index types
-    SPARSE_INVERTED_INDEX: str = "SPARSE_INVERTED_INDEX"
-    SPARSE_WAND: str = "SPARSE_WAND"
-
-    # Binary vector index types
-    BIN_FLAT: str = "BIN_FLAT"
-    BIN_IVF_FLAT: str = "BIN_IVF_FLAT"
-
-    ALL_DENSE_TYPES: ClassVar[list[str]] = [
-        FLAT,
-        IVF_FLAT,
-        IVF_SQ8,
-        IVF_PQ,
-        HNSW,
-        DISKANN,
-        AUTOINDEX,
-    ]
-    ALL_GPU_TYPES: ClassVar[list[str]] = [
-        GPU_CAGRA,
-        GPU_IVF_FLAT,
-        GPU_IVF_PQ,
-        GPU_BRUTE_FORCE,
-    ]
-    ALL_SPARSE_TYPES: ClassVar[list[str]] = [SPARSE_INVERTED_INDEX, SPARSE_WAND]
-    ALL_BINARY_TYPES: ClassVar[list[str]] = [BIN_FLAT, BIN_IVF_FLAT]
-    ALL_TYPES: ClassVar[list[str]] = ALL_DENSE_TYPES + ALL_GPU_TYPES + ALL_SPARSE_TYPES + ALL_BINARY_TYPES
-    # Milvus Lite only supports FLAT for dense vectors
-    LITE_SUPPORTED_DENSE_TYPES: ClassVar[list[str]] = [FLAT]
+# Feature type -> Milvus DataType for non-vector fields declared from feature_mappings.
+FEATURE_TYPE_TO_MILVUS_DTYPE: dict[str, DataType] = {
+    "text": DataType.VARCHAR,
+    "string": DataType.VARCHAR,
+    "keyword": DataType.VARCHAR,
+    "long": DataType.INT64,
+    "integer": DataType.INT32,
+    "short": DataType.INT16,
+    "byte": DataType.INT8,
+    "double": DataType.DOUBLE,
+    "float": DataType.FLOAT,
+    "boolean": DataType.BOOL,
+    "date": DataType.VARCHAR,  # Store as string
+    "json": DataType.JSON,
+}
 
 
 # Default parameters for index types
@@ -731,7 +663,7 @@ class MilvusIndexManager:
         content_field_params: dict[str, Any] = {
             "name": content_field_name,
             "dtype": DataType.VARCHAR,
-            "max_length": 65535,
+            "max_length": VARCHAR_MAX_LENGTH,
             "enable_analyzer": self._is_sparse,  # Enable analyzer only for BM25 sparse mode
         }
         if not self._is_sparse:
@@ -772,9 +704,12 @@ class MilvusIndexManager:
             if not feature_config.get(OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB, True):
                 continue
 
-            # Skip vector type features (should have been in dimension_mapping)
+            # Skip dense and binary vector features (should have been in dimension_mapping).
+            # Without a known dimension Milvus can't declare either kind of vector field.
             feature_type = feature_config.get(OperatorConstants.Misc.TYPE, OperatorConstants.Types.TYPE_TEXT)
-            if feature_type == OperatorConstants.Types.TYPE_VECTOR:
+            if feature_type == OperatorConstants.Types.TYPE_VECTOR or is_binary_vector_feature(
+                feature_config=feature_config
+            ):
                 continue
 
             # Map feature type to Milvus DataType
@@ -785,7 +720,7 @@ class MilvusIndexManager:
 
                 # Add max_length for VARCHAR fields
                 if dtype == DataType.VARCHAR:
-                    field_params["max_length"] = 65535
+                    field_params["max_length"] = VARCHAR_MAX_LENGTH
 
                 # Make field nullable if not mandatory
                 # Milvus requires all fields to be present unless nullable=True or default_value is set
@@ -810,22 +745,7 @@ class MilvusIndexManager:
         if feature_type == OperatorConstants.Types.TYPE_VECTOR_BINARY:
             return DataType.BINARY_VECTOR
 
-        type_mapping: dict[str, DataType] = {
-            "text": DataType.VARCHAR,
-            "string": DataType.VARCHAR,
-            "keyword": DataType.VARCHAR,
-            "long": DataType.INT64,
-            "integer": DataType.INT32,
-            "short": DataType.INT16,
-            "byte": DataType.INT8,
-            "double": DataType.DOUBLE,
-            "float": DataType.FLOAT,
-            "boolean": DataType.BOOL,
-            "date": DataType.VARCHAR,  # Store as string
-            "json": DataType.JSON,
-        }
-
-        return type_mapping.get(feature_type)
+        return FEATURE_TYPE_TO_MILVUS_DTYPE.get(feature_type)
 
     def collection_exists(self) -> bool:
         """

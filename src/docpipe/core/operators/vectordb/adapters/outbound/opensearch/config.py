@@ -1,8 +1,13 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Pydantic config model for the OpenSearch vector store adapter."""
 
-from typing import Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from docpipe.core.operators.vectordb.adapters.outbound.opensearch.constants import ENGINE_ALGORITHM_SUPPORT
 
 ADAPTER_NAME = "opensearch"
 
@@ -13,6 +18,15 @@ class OpenSearchConfig(BaseModel):
     Describes the fields the user writes inside ``provider_config`` when
     selecting the ``opensearch`` provider in a VectorDB operator node.
     """
+
+    # Secret-capable keys (design D2); see docpipe.core.operators.secret_fields.
+    SECRET_FIELDS: ClassVar[tuple[str, ...]] = (
+        "host",
+        "username",
+        "password",
+        "jwt_token",
+        "aws_region",
+    )
 
     model_config = ConfigDict(extra="ignore")
 
@@ -83,3 +97,15 @@ class OpenSearchConfig(BaseModel):
         default=None,
         description="JWT bearer token for authentication.",
     )
+
+    @staticmethod
+    def applicability() -> dict[str, Any]:
+        """Describe which ``algorithm`` values each KNN ``engine`` supports.
+
+        Built from the map the index manager validates against, so the operator
+        metadata and the runtime rules cannot drift apart.
+        """
+
+        return {
+            "engine_algorithms": {engine: list(algorithms) for engine, algorithms in ENGINE_ALGORITHM_SUPPORT.items()}
+        }

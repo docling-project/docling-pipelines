@@ -626,7 +626,7 @@ curl http://localhost:8080/v1/.well-known/ready
 # Expected: HTTP 200 with an empty body
 ```
 
-**Point a flow at it:** use `"connection_type": "on-prem"`, `"host": "localhost"`, `"port": 8080`, `"grpc_port": 50051`, `"auth_type": "none"`, and a `collection_name` that starts with an uppercase letter (for example `DocpipeChunks`). A complete flow is in [`sample_flows/vectordb/weaviate_integration.json`](sample_flows/vectordb/weaviate_integration.json):
+**Point a flow at it:** use `"connection_type": "custom"`, `"host": "localhost"`, `"port": 8080`, `"grpc_port": 50051`, `"auth_type": "none"`, and a `collection_name` that starts with an uppercase letter (for example `DocpipeChunks`). A complete flow is in [`sample_flows/vectordb/weaviate_integration.json`](sample_flows/vectordb/weaviate_integration.json):
 
 ```bash
 docling-pipelines --flow-file sample_flows/vectordb/weaviate_integration.json --validate
@@ -992,6 +992,7 @@ result = manager.execute()
 - **[Flow Configuration Guide](docs/guides/FLOW_CONFIGURATION_GUIDE.md)** - Creating and configuring flows
 - **[Python API Guide](docs/guides/PYTHON_API_GUIDE.md)** - Programmatic usage
 - **[Advanced Configuration](docs/guides/ADVANCED_CONFIGURATION.md)** - Production deployment
+- **[Authentication and Authorization Guide](docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.md)** - REST API and UI sign-in (on by default), roles, LDAP/OIDC, and the `DOCPIPE_AUTH_ENABLED=false` opt-out
 - **[Operator Reference](docs/reference/OPERATORS.md)** - Complete operator specifications
 - **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** - Comprehensive troubleshooting
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** - System design and architecture

@@ -1,7 +1,6 @@
 # Spec Delta
 
 ## Purpose
-
 The config-loader capability is the single reader of `docling-pipelines-config.yaml`. It locates, parses and caches the file and resolves, for each storage-backed service, which storage type and which backend settings apply. Job management, incremental metadata, job run reports and flow definition snapshots all select their backend through it.
 
 ## ADDED Requirements
@@ -85,7 +84,7 @@ When neither the service nor `global_storage` configures a storage block, the lo
 `JobManagementFactory` SHALL select its storage backend and framework type from `job_management.storage`, `job_management.framework`, `global_storage` and defaults only. `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` SHALL NOT override these values. The legacy keys `job_management.storage_backend` and `job_management.storage_config` SHALL be ignored. An unsupported storage type or framework type SHALL fail with an error naming the supported values.
 
 #### Scenario: Environment variable does not override
-- **WHEN** `DOCPIPE_STORAGE_BACKEND=postgresql` is set and the config file selects `filesystem`
+- **WHEN** `DOCPIPE_STORAGE_BACKEND=postgres` is set and the config file selects `filesystem`
 - **THEN** job management uses `filesystem`
 
 #### Scenario: Legacy storage_backend key ignored
@@ -97,7 +96,7 @@ When neither the service nor `global_storage` configures a storage block, the lo
 - **THEN** factory creation raises an error listing the supported backends
 
 ### Requirement: Worker propagation of job management settings
-`JobManagementFactory.resolve_worker_env()` SHALL return the resolved storage backend and framework type under `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE`. The Prefect work pool adapter SHALL forward `DOCPIPE_CONFIG_PATH` to workers when the config file exists. Workers SHALL select their job management backend from that config file, not from the forwarded backend variables.
+`JobManagementFactory.resolve_worker_env()` SHALL NOT write the storage backend, the framework type, `base_dir` or PostgreSQL connection settings into the worker environment. It SHALL forward only `DOCPIPE_ENABLE_CUSTOM_OPERATORS`, and only when that variable is set. The Prefect work pool adapter SHALL forward `DOCPIPE_CONFIG_PATH` to workers when the config file exists. Workers SHALL select their job management backend and read its settings from that config file.
 
 #### Scenario: Config path forwarded
 - **WHEN** the work pool adapter builds a worker environment and the config file exists
@@ -108,11 +107,15 @@ When neither the service nor `global_storage` configures a storage block, the lo
 - **THEN** its job management backend is the job management default, `inmemory`
 
 ### Requirement: Job management storage settings stay flat
-`JobManagementFactory.create_default_factory()` SHALL expose the resolved storage config keys (such as `base_dir`, `lock_timeout`) at the top level of the factory configuration, together with `job_management.postgres` when present and any framework config.
+`JobManagementFactory.create_default_factory()` SHALL expose the resolved storage config keys (such as `base_dir`, `lock_timeout` and the PostgreSQL connection keys) at the top level of the factory configuration, together with any framework config. `job_management.postgres` SHALL NOT be merged into it. The storage type SHALL be matched case-insensitively.
 
 #### Scenario: Filesystem settings reach the store
 - **WHEN** `job_management.storage.config` sets `base_dir`
 - **THEN** the factory configuration contains `base_dir` at its top level
+
+#### Scenario: Legacy job_management.postgres section not merged
+- **WHEN** `job_management.postgres` is set
+- **THEN** the factory configuration does not contain its values
 
 ### Requirement: Removed incremental metadata directory override
 The filesystem incremental metadata store SHALL take its base directory from `incremental_metadata.storage.config.base_dir` or its default only. `DOCPIPE_INCREMENTAL_BASE_DIR` SHALL have no effect.

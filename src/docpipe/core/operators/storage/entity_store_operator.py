@@ -9,12 +9,14 @@ from typing import Any
 
 import pyarrow as pa
 
-from docpipe.core.constants.constants import AttributeDataTypes, ExecutionStatus, Metrics
+from docpipe.core.constants.constants import AttributeDataTypes, DocpipeConfigKeys, ExecutionStatus, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
 from docpipe.storage.factory import StorageFactory
 from docpipe.storage.interfaces.table_storage_port import TableStoragePort
 from docpipe.types import FlowConfig, OperatorMetadata, OperatorOutputMetadata, TransformResult
+from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
@@ -47,10 +49,14 @@ class EntityStoreOperator(AbstractOperator):
     def __init__(self, config: FlowConfig) -> None:
         super().__init__(config)
 
-        self.data_backend = config.get(
+        raw_backend = config.get(
             OperatorConstants.Storage.DATA_BACKEND,
             OperatorConstants.Storage.DEFAULT_DATA_BACKEND,
         )
+        if isinstance(raw_backend, str):
+            raw_backend = raw_backend.lower()
+        self.data_backend = raw_backend
+
         self.database_path = config.get(
             OperatorConstants.Storage.DATABASE_PATH,
             OperatorConstants.Storage.DEFAULT_DATABASE_PATH,
@@ -72,17 +78,24 @@ class EntityStoreOperator(AbstractOperator):
             # The flow configuration is stored with every run, so it must not hold credentials.
             raise ValueError(
                 "PostgreSQL connection settings are not accepted in the operator configuration. "
-                "Set them with the DOCPIPE_POSTGRES_* environment variables."
+                "Set them under global_storage.config in docling-pipelines-config.yaml."
             )
 
         if not isinstance(self.table_prefix, str) or not _TABLE_PREFIX_RE.match(self.table_prefix):
             raise ValueError(f"Invalid table_prefix: '{self.table_prefix}'. Use only letters, digits and underscores.")
+
+        # PostgreSQL connection settings come from global_storage.config in docling-pipelines-config.yaml.
+        storage_settings: dict[str, Any] = {}
+        if self.data_backend == OperatorConstants.Storage.BACKEND_POSTGRES:
+            global_storage = DocpipeConfigLoader.get(key=DocpipeConfigKeys.GLOBAL_STORAGE, default={}) or {}
+            storage_settings["postgres"] = global_storage.get(DocpipeConfigKeys.CONFIG) or None
 
         # One storage block for every backend: the factory passes each backend its own settings.
         self.storage: TableStoragePort = StorageFactory.create_table_storage(
             storage_type=self.data_backend,
             database_path=self.database_path,
             schema=self.schema,
+            **storage_settings,
         )
 
     def transform(self, table: pa.Table) -> TransformResult:
@@ -135,7 +148,7 @@ class EntityStoreOperator(AbstractOperator):
                     metadata=metadata,
                     doc_id=doc_id,
                     doc_name=doc_name,
-                    reason=str(exc),
+                    reason=sanitize_exception(exc=exc, config_key=f"{self.short_name}.storage"),
                 )
 
         write_errors = self._write_tables(rows_by_table=rows_by_table, docs_by_table=docs_by_table)
@@ -186,14 +199,15 @@ class EntityStoreOperator(AbstractOperator):
                         self.storage.create_table(table_name=table_name, schema=entity_table.schema)
                     self.storage.upsert_data(table_name=table_name, data=entity_table)
                 except Exception as exc:
+                    safe_error = sanitize_exception(exc=exc, config_key=f"{self.short_name}.storage")
                     logger.warning(
                         "Failed to store entity table %s: %s",
                         table_name,
-                        exc,
+                        safe_error,
                         extra=self.common_log_arguments,
                     )
                     for doc_id in docs_by_table[table_name]:
-                        errors.setdefault(doc_id, []).append(f"Failed to store table {table_name}: {exc}")
+                        errors.setdefault(doc_id, []).append(f"Failed to store table {table_name}: {safe_error}")
         finally:
             self.storage.close()
         return errors
@@ -330,7 +344,7 @@ class EntityStoreOperator(AbstractOperator):
                     OperatorConstants.Misc.NAME: "Data Backend",
                     OperatorConstants.Config.DESCRIPTION: (
                         "Database that stores the curated entities. The postgres backend connects "
-                        "with the DOCPIPE_POSTGRES_* environment variables."
+                        "with the global_storage.config settings in docling-pipelines-config.yaml."
                     ),
                     OperatorConstants.Config.REQUIRED: False,
                     OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,

@@ -210,6 +210,17 @@ The Milvus adapter SHALL reject binary vector field creation and binary index ty
 - **WHEN** `auth_type="lite"` is configured with `FLAT` and an upstream embeddings operator sets `quantization` to `binary` or `ubinary`
 - **THEN** flow validation fails with an invalid configuration exception stating that binary vector features are not supported by Milvus Lite
 
+### Requirement: Soft-deleted document chunk cleanup
+When running in an incremental flow with soft-deleted documents present in the incremental metadata repository, the VectorDB operator SHALL resolve all soft-deleted source document IDs to their stored chunk primary keys across configured vector backends (OpenSearch, Milvus) and delete those chunks. If chunk deletion fails, the operator SHALL unmark the soft-deleted records in the incremental repository and fail the operator execution step.
+
+#### Scenario: Soft-deleted source documents chunks removed from vector store
+- **WHEN** the VectorDB operator executes and soft-deleted document IDs are present in the incremental repository
+- **THEN** all stored chunk primary keys corresponding to those source document IDs are identified and deleted from the vector store
+
+#### Scenario: VectorDB deletion failure triggers unmark rollback
+- **WHEN** deleting chunks for soft-deleted documents fails in the vector store
+- **THEN** the operator unmarks the soft-deleted records in the incremental metadata repository and raises an exception marking the node status as `FAILED`
+
 ### Requirement: Milvus vector mode
 
 The Milvus adapter SHALL accept `vector_mode` with the values `dense`, `sparse`, `binary` and `gpu`. When `vector_mode` is not provided, the adapter SHALL resolve it from `add_sparse_vector` (`true` -> `sparse`), then from `index_type` (`BIN_*` -> `binary`, `GPU_*` -> `gpu`), and otherwise use `dense`.
@@ -321,3 +332,136 @@ When index creation fails after the collection was created, the adapter SHALL dr
 #### Scenario: Cleanup drop fails
 - **WHEN** dropping the collection also fails
 - **THEN** the drop failure is logged and the original index error is still raised
+
+### Requirement: Milvus dense mode unmapped content fallback
+In dense vector mode, when the collection's content field is unmapped and `content` is available for vector DB, the Milvus adapter SHALL populate the content field from `content` if it fits within the 65,535 UTF-8 byte limit. If explicitly mapped, this fallback SHALL be skipped; if over-limit, the text SHALL be omitted with a warning.
+
+#### Scenario: Dense mode with unmapped content within limit
+- **WHEN** a dense-mode Milvus node processes documents without an explicit feature mapping targeting the collection's content field, and `content` is within 65,535 UTF-8 bytes
+- **THEN** each document is indexed with its `content` text populated in the collection's content field alongside its vector embeddings
+
+#### Scenario: Dense mode with explicit feature mapping targeting content
+- **WHEN** a feature mapping explicitly targets the collection's content field
+- **THEN** the automatic content fallback is skipped and the mapped feature's value is used
+
+#### Scenario: Dense mode with unmapped content exceeding VARCHAR limit
+- **WHEN** unmapped `content` text exceeds 65,535 UTF-8 bytes
+- **THEN** the content field is left empty for that document with a warning logged, and the document is still indexed with its vector embeddings without failing
+
+#### Scenario: Content feature unavailable for vector DB
+- **WHEN** the `content` feature in `available_features` has `available_for_vector_db` set to `false`
+- **THEN** the unmapped content fallback is not applied and the content field remains empty
+
+### Requirement: Milvus per-row isolation of oversized VARCHAR values
+The Milvus adapter SHALL validate the UTF-8 byte length of all `VARCHAR` fields against the 65,535 byte limit before batch insertion. When a row contains an explicitly mapped `VARCHAR` field exceeding this limit, the adapter SHALL reject only that row before batch submission, record it in `failed_docs`, and retain all other rows in the batch for insertion.
+
+#### Scenario: Explicitly mapped over-limit text rejects only that row
+- **WHEN** a batch contains a document whose explicitly mapped `content` or `VARCHAR` field exceeds 65,535 UTF-8 bytes alongside valid documents
+- **THEN** the oversized document is rejected before insertion and recorded in `failed_docs` with its chunk ID and reason, while valid documents in the batch are inserted successfully
+
+#### Scenario: Multi-byte text measured in UTF-8 bytes
+- **WHEN** a document's `VARCHAR` field contains multi-byte characters that exceed 65,535 UTF-8 bytes even if the character count is below 65,535
+- **THEN** the document is identified as oversized based on UTF-8 byte length and handled according to the VARCHAR length policy
+
+#### Scenario: Non-VARCHAR fields bypass VARCHAR length check
+- **WHEN** a document contains large text in a field mapped to a non-VARCHAR data type such as `JSON`
+- **THEN** the field is not checked against the 65,535 UTF-8 byte `VARCHAR` limit and the document is batched normally
+
+### Requirement: Sparse index types are not selectable for Milvus
+The Milvus `index_type` provider setting SHALL accept only index types that can be used for a dense, GPU or binary vector field. `SPARSE_INVERTED_INDEX` and `SPARSE_WAND` SHALL NOT be accepted, because the sparse field always uses a fixed `SPARSE_INVERTED_INDEX` with `BM25`.
+
+#### Scenario: Sparse index type rejected at schema validation
+- **WHEN** a Milvus `provider_config` sets `index_type` to `SPARSE_INVERTED_INDEX` or `SPARSE_WAND`
+- **THEN** flow validation fails with an error naming `index_type` and listing the accepted values
+
+#### Scenario: Operator metadata omits sparse index types
+- **WHEN** `GET /api/v1/operators/metadata` is called
+- **THEN** the Milvus `index_type` `valid_values` contain `FLAT`, `IVF_FLAT`, `IVF_SQ8`, `IVF_PQ`, `HNSW`, `DISKANN`, `AUTOINDEX`, `GPU_CAGRA`, `GPU_IVF_FLAT`, `GPU_IVF_PQ`, `GPU_BRUTE_FORCE`, `BIN_FLAT`, `BIN_IVF_FLAT` and no sparse type
+
+#### Scenario: Accepted values match the supported dense, GPU and binary types
+- **WHEN** the accepted `index_type` values are compared with the dense, GPU and binary index types the Milvus adapter supports
+- **THEN** the two sets are identical, so a supported type is never unselectable and an unsupported type is never selectable
+
+#### Scenario: Hybrid collection still uses the fixed sparse index
+- **WHEN** `add_sparse_vector=true` is configured with a valid dense `index_type`
+- **THEN** the sparse field is still indexed with `SPARSE_INVERTED_INDEX` and `BM25`
+
+### Requirement: Index selection applicability metadata
+The operator metadata SHALL describe when each Milvus `index_type` and OpenSearch `algorithm` applies, in an additive `applicability` block under the matching `providers` entry. The existing `valid_values` and `default` of every attribute SHALL NOT change.
+
+#### Scenario: Milvus index families and metrics
+- **WHEN** `GET /api/v1/operators/metadata` is called
+- **THEN** `providers.milvus.applicability` lists the families `cpu_dense` (`FLAT`, `IVF_FLAT`, `IVF_SQ8`, `IVF_PQ`, `HNSW`, `DISKANN`, `AUTOINDEX`; metrics `L2`, `IP`, `COSINE`), `gpu` (`GPU_CAGRA`, `GPU_IVF_FLAT`, `GPU_IVF_PQ`, `GPU_BRUTE_FORCE`; metrics `L2`, `IP`) and `binary` (`BIN_FLAT`, `BIN_IVF_FLAT`; metrics `HAMMING`, `JACCARD`)
+
+#### Scenario: Binary family requires a binary feature
+- **WHEN** the metadata is read
+- **THEN** the `binary` family is marked as requiring an upstream feature of type `vector_binary`, and the `cpu_dense` and `gpu` families as applying to features of type `vector`
+
+#### Scenario: Milvus Lite subset and default
+- **WHEN** the metadata is read
+- **THEN** `providers.milvus.applicability` states that `auth_type` `lite` allows only `FLAT` and defaults to `FLAT`
+
+#### Scenario: OpenSearch engine to algorithm map
+- **WHEN** the metadata is read
+- **THEN** `providers.opensearch.applicability` maps `faiss` to `hnsw` and `ivf`, and `lucene`, `nmslib` and `jvector` to `hnsw` only
+
+#### Scenario: Existing metadata is unchanged
+- **WHEN** the metadata is read before and after this change
+- **THEN** every existing attribute keeps the same `valid_values` and `default`, except the Milvus `index_type` `valid_values`, which lose the two sparse types
+
+#### Scenario: Applicability matches the adapter validation
+- **WHEN** an `index_type`, `metric_type` or `algorithm` combination is allowed by the `applicability` block for a given context
+- **THEN** flow validation of the same combination reports no index-related error
+
+### Requirement: Stored index type in resource metadata
+For the Milvus and OpenSearch providers, `stored_resource_metadata` returned by flow enrichment SHALL include an `index_type` entry holding the index algorithm of an existing resource, or `null` when it cannot be determined. For Milvus it is the index type of the dense vector field; for OpenSearch it is the stored `algorithm`.
+
+#### Scenario: Existing Milvus collection
+- **WHEN** enrichment selects an existing Milvus collection whose dense vector field has an index of type `IVF_FLAT`
+- **THEN** `stored_resource_metadata.index_type` is `IVF_FLAT`
+
+#### Scenario: Existing OpenSearch index
+- **WHEN** enrichment selects an existing OpenSearch index created with the `ivf` algorithm
+- **THEN** `stored_resource_metadata.index_type` is `ivf`
+
+#### Scenario: Index type unknown
+- **WHEN** the selected resource has no readable index information, or no resource is selected
+- **THEN** `stored_resource_metadata.index_type` is `null` and the existing `vector_similarity` and `dimension_size` entries are unaffected
+
+#### Scenario: Unreachable vector store
+- **WHEN** the vector store is unreachable during enrichment
+- **THEN** the fallback `stored_resource_metadata` includes `index_type` as `null`
+
+### Requirement: Milvus Lite default index type
+When `auth_type` is `lite` and the user did not set `index_type`, the Milvus adapter SHALL use `FLAT`, so a Lite deployment works without an explicit index type. An explicitly set `index_type` SHALL be honored and validated as before.
+
+#### Scenario: Lite without an index type
+- **WHEN** a Milvus `provider_config` has `auth_type="lite"` and no `index_type`
+- **THEN** flow validation passes and the collection index is created with `FLAT`
+
+#### Scenario: Lite with an explicit unsupported index type
+- **WHEN** `auth_type="lite"` and `index_type="HNSW"` are both set explicitly
+- **THEN** flow validation fails with an error stating that `HNSW` is not supported by Milvus Lite and that `FLAT` is
+
+#### Scenario: Non-Lite default is unchanged
+- **WHEN** `auth_type` is not `lite` and `index_type` is not set
+- **THEN** the index type is `HNSW` as before
+
+### Requirement: Index configuration mismatches are reported by flow validation
+Flow validation SHALL report an OpenSearch `engine`/`algorithm` mismatch and a Milvus index type that does not fit its metric type, deployment or upstream feature types, naming the offending values and the accepted alternatives, before any index or collection is created.
+
+#### Scenario: OpenSearch algorithm not supported by the engine
+- **WHEN** an OpenSearch node sets `engine="lucene"` and `algorithm="ivf"`
+- **THEN** validation fails with an error naming both values and stating that `lucene` supports only `hnsw`
+
+#### Scenario: Milvus index type with an incompatible metric
+- **WHEN** a Milvus node sets a GPU `index_type` with `metric_type="COSINE"`, or a binary `index_type` with `metric_type="L2"`
+- **THEN** validation fails with an error naming the index type, the metric and the metrics the index family accepts
+
+#### Scenario: Milvus index type with an unsupported deployment or feature set
+- **WHEN** a Milvus node sets a `BIN_*` index with no upstream `vector_binary` feature, or a GPU or non-`FLAT` index with `auth_type="lite"`
+- **THEN** validation fails with an error naming the index type and the reason
+
+#### Scenario: Valid selection from the applicability metadata
+- **WHEN** a Milvus or OpenSearch node uses an `index_type` / `algorithm` and metric offered by the `applicability` block for its context
+- **THEN** flow validation reports no error for that combination

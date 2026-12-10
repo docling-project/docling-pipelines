@@ -45,7 +45,7 @@ repos:
 
   # Python linting and formatting
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.20
+    rev: v0.17.5
     hooks:
       - id: ruff-format
         files: ^.*\.py$
@@ -92,6 +92,12 @@ repos:
   # OpenSpec spec and change validation
   - repo: local
     hooks:
+      - id: check-secret-reveal
+        name: Secret reveal guard (reveal only in adapters, credential fields declared)
+        entry: python3 scripts/check_secret_reveal.py
+        language: system
+        types: [python]
+        files: ^(src/docpipe/|scripts/check_secret_reveal\.py$)
       - id: openspec-validate
         name: OpenSpec validate (strict)
         entry: openspec validate --all --strict --no-interactive

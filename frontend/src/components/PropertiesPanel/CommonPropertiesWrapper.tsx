@@ -3,14 +3,15 @@
  * validation listeners, and properties configuration.
  */
 
-import React, { useCallback, useRef } from 'react';
+import { useCallback, useRef, type JSX } from 'react';
 import {
   type CanvasController,
   type CommonPropertiesController,
+  type CommonPropertiesProps,
   CommonProperties,
 } from '@elyra/canvas';
 import CommonPropertiesPanelWrapper from './CommonPropertiesPanelWrapper';
-import { hasAnyRequiredParamMissing } from '@/utils/requiredParamValidation';
+import { shouldDisableSave } from './saveValidation';
 import type { OperatorFeature, OperatorMetadata } from '@/types';
 
 // Correcting Elyra's typing for getPropertyValues as it does not internally type `options` as optional
@@ -29,6 +30,7 @@ export interface CommonPropertiesWrapperProps {
   operatorMetadata: Record<string, OperatorMetadata>;
   setIsDirty: (dirty: boolean) => void;
   onClose: () => void;
+  readOnly?: boolean;
 }
 
 export function CommonPropertiesWrapper({
@@ -38,18 +40,25 @@ export function CommonPropertiesWrapper({
   operatorMetadata,
   setIsDirty,
   onClose,
-}: CommonPropertiesWrapperProps): React.JSX.Element {
+  readOnly = false,
+}: CommonPropertiesWrapperProps): JSX.Element {
   const controllerRef = useRef<PropertiesController | null>(null);
 
   const handleControllerHandler = useCallback(
     (propertiesController: CommonPropertiesController) => {
       controllerRef.current = propertiesController;
+      if (readOnly) {
+        propertiesController.setSaveButtonDisable?.(true);
+      }
     },
-    []
+    [readOnly]
   );
 
   const handleApplyPropertyChanges = useCallback(
     (propertySet: Record<string, unknown>, appData?: Record<string, unknown>) => {
+      if (readOnly) {
+        return;
+      }
       const nodeId = (appData as { nodeId?: string } | undefined)?.nodeId;
       if (!nodeId || !canvasController) {
         return;
@@ -65,7 +74,7 @@ export function CommonPropertiesWrapper({
 
       setIsDirty(true);
     },
-    [canvasController, setIsDirty]
+    [canvasController, setIsDirty, readOnly]
   );
 
   const handleClosePropertiesDialog = useCallback(() => {
@@ -80,20 +89,23 @@ export function CommonPropertiesWrapper({
         return;
       }
 
+      if (readOnly) {
+        controller.setSaveButtonDisable?.(true);
+        return;
+      }
+
       const propertyValues = (controller.getPropertyValues?.() ?? {}) as Record<string, unknown>;
       const attrs: Record<string, OperatorFeature> =
         selectedOperator ? (operatorMetadata[selectedOperator]?.attributes ?? {}) : {};
 
-      const shouldDisable = hasAnyRequiredParamMissing(attrs, propertyValues);
-
-      controller.setSaveButtonDisable?.(shouldDisable);
+      controller.setSaveButtonDisable?.(shouldDisableSave(selectedOperator, attrs, propertyValues));
     },
-    [operatorMetadata, selectedOperator]
+    [operatorMetadata, selectedOperator, readOnly]
   );
 
   return (
     <CommonProperties
-      propertiesInfo={propertiesInfo as any}
+      propertiesInfo={propertiesInfo as CommonPropertiesProps['propertiesInfo']}
       propertiesConfig={{ containerType: 'Custom', rightFlyout: true, applyPropertiesWithoutEdit: true }}
       customPanels={[CommonPropertiesPanelWrapper]}
       callbacks={{
