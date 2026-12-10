@@ -301,7 +301,7 @@ class OpenAIPipelineOptionsProvider(VlmPipelineOptionsProvider):
             raise ValueError(f"'{OperatorConstants.Config.MODEL_ID}' is required for OpenAI")
 
         headers = {"Authorization": f"Bearer {api_key}"}
-        params = {OperatorConstants.Config.MODEL_NAME: vlm_model_name}
+        params = {OperatorConstants.Config.MODEL: vlm_model_name}
 
         # Normalize API base URL
         api_base_url = self._normalize_openai_compatible_url(
@@ -371,7 +371,7 @@ class OllamaPipelineOptionsProvider(VlmPipelineOptionsProvider):
         params = {}
         if vlm_model_name:
             # Use 'model' key for OpenAI-compatible API
-            params["model"] = vlm_model_name
+            params[OperatorConstants.Config.MODEL] = vlm_model_name
             logger.info(f"Using Ollama model: {vlm_model_name}")
 
         # Get timeout from config, default to 90 seconds

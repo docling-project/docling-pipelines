@@ -3,13 +3,81 @@
 
 """Pydantic config model for the Docling Serve text extraction adapter."""
 
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from docpipe.core.operators.extract.adapters.outbound.text_extraction.ocr_config import OcrConfig
 
 ADAPTER_NAME = "docling_serve"
+
+
+class DoclingServeVlmApiConfig(BaseModel):
+    """Remote OpenAI-compatible VLM API configuration for docling_serve."""
+
+    SECRET_FIELDS: ClassVar[tuple[str, ...]] = ("api_key",)
+
+    model_config = ConfigDict(extra="ignore")
+
+    url: str = Field(
+        description="OpenAI-compatible chat completions endpoint URL (e.g., http://chandra-vllm:8000).",
+    )
+    model: str | None = Field(
+        default=None,
+        description="Model identifier passed in params['model'] when not already set in params.",
+    )
+    api_key: str | None = Field(
+        default=None,
+        description="Bearer API key mapped to headers['Authorization'] when not already set in headers.",
+    )
+    headers: dict[str, str] = Field(
+        default_factory=dict,
+        description="Additional HTTP headers sent to the remote VLM endpoint.",
+    )
+    params: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Additional request parameters forwarded to the remote VLM endpoint.",
+    )
+    timeout: int = Field(
+        default=90,
+        description="Request timeout in seconds for remote VLM API calls.",
+    )
+    prompt: str | None = Field(
+        default=None,
+        description="Optional prompt override for the remote VLM model.",
+    )
+    response_format: str | None = Field(
+        default=None,
+        description="Optional VLM response format (e.g., 'chandra_html', 'markdown', 'doctags').",
+    )
+    concurrency: int | None = Field(
+        default=None,
+        description="Optional maximum concurrent requests to the remote VLM endpoint.",
+    )
+
+    @field_validator("url")
+    @classmethod
+    def _validate_url_non_empty(cls, value: str) -> str:
+        """Ensure url is non-empty and not whitespace-only."""
+        if not value or not value.strip():
+            msg = "vlm_pipeline.api.url must be a non-empty string"
+            raise ValueError(msg)
+        return value.strip()
+
+
+class DoclingServeVlmPipelineConfig(BaseModel):
+    """VLM pipeline configuration for the docling_serve text extraction provider."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    preset: str = Field(
+        default="granite_docling",
+        description="Docling Serve VLM preset name (e.g., 'granite_docling', 'chandra_ocr2').",
+    )
+    api: DoclingServeVlmApiConfig | None = Field(
+        default=None,
+        description="Optional per-request remote OpenAI-compatible VLM API configuration.",
+    )
 
 
 class DoclingServeConfig(BaseModel):
@@ -78,4 +146,8 @@ class DoclingServeConfig(BaseModel):
     image_export_mode: Literal["placeholder", "embedded"] = Field(
         default="placeholder",
         description="How to export images found in the document.",
+    )
+    vlm_pipeline: DoclingServeVlmPipelineConfig | None = Field(
+        default=None,
+        description="Optional VLM pipeline configuration (server preset and/or remote OpenAI-compatible VLM API).",
     )

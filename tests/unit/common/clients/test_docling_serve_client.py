@@ -5,6 +5,7 @@
 Unit tests for DoclingServeClient.
 """
 
+import json
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -629,3 +630,69 @@ class TestBuildOptionsFormats:
         assert caller_options == {"to_formats": ["doctags"], "additional_formats": ["json"], "do_ocr": False}
         assert first == second
         assert first["to_formats"] is not to_formats
+
+
+class TestBuildOptionsVlmAndMultipart:
+    """Tests for VLM option handling and JSON serialization of nested dicts."""
+
+    def test_vlm_pipeline_omits_default_do_ocr(self):
+        client = DoclingServeClient(base_url="http://localhost:5001")
+        options = client._build_options({"pipeline": "vlm", "vlm_pipeline_preset": "chandra_ocr2"})
+
+        assert options["pipeline"] == "vlm"
+        assert options["vlm_pipeline_preset"] == "chandra_ocr2"
+        assert "do_ocr" not in options
+
+    def test_vlm_pipeline_preserves_explicit_do_ocr(self):
+        client = DoclingServeClient(base_url="http://localhost:5001")
+        options = client._build_options({"pipeline": "vlm", "do_ocr": False})
+
+        assert options["pipeline"] == "vlm"
+        assert options["do_ocr"] is False
+
+    def test_nested_dict_options_are_json_serialized(self):
+        client = DoclingServeClient(base_url="http://localhost:5001")
+        model_api = {
+            "url": "http://chandra-vllm:8000/v1/chat/completions",
+            "params": {"model": "datalab-to/chandra-ocr-2"},
+            "headers": {"Authorization": "Bearer secret"},
+            "timeout": 300,
+        }
+        options = client._build_options(
+            {
+                "pipeline": "vlm",
+                "enable_remote_services": True,
+                "vlm_pipeline_model_api": model_api,
+            }
+        )
+
+        serialized = options["vlm_pipeline_model_api"]
+        assert isinstance(serialized, str)
+        assert json.loads(serialized) == model_api
+
+    @patch("docpipe.integrations.docling.client.RestClient")
+    def test_submit_document_sends_json_serialized_vlm_model_api(self, mock_rest_client_class):
+        mock_rest_client_instance = MagicMock()
+        mock_rest_client_instance.call_rest_multipart.return_value = {"task_id": "vlm-task-1"}
+        mock_rest_client_class.return_value = mock_rest_client_instance
+
+        model_api = {"url": "http://chandra-vllm:8000/v1/chat/completions", "params": {"model": "chandra"}, "timeout": 90}
+        client = DoclingServeClient(base_url="http://localhost:5001")
+        task_id = client.submit_document(
+            binary_content=b"%PDF-1.4",
+            filename="doc.pdf",
+            options={
+                "pipeline": "vlm",
+                "vlm_pipeline_preset": "chandra_ocr2",
+                "enable_remote_services": True,
+                "vlm_pipeline_model_api": model_api,
+            },
+        )
+
+        assert task_id == "vlm-task-1"
+        form_data = mock_rest_client_instance.call_rest_multipart.call_args.kwargs["form_data"]
+        assert "do_ocr" not in form_data
+        assert form_data["pipeline"] == "vlm"
+        assert form_data["enable_remote_services"] is True
+        assert isinstance(form_data["vlm_pipeline_model_api"], str)
+        assert json.loads(form_data["vlm_pipeline_model_api"]) == model_api

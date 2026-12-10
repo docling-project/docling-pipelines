@@ -299,6 +299,25 @@ class TextExtractionAdapterFactory:
                 TextExtractionAdapterFactory._validate_ocr_config(ocr_raw)
                 docling_serve_config[OperatorConstants.Config.OCR_BLOCK] = ocr_raw
 
+            # Validate and forward vlm_pipeline block if present
+            vlm_pipeline_raw = provider_config.get(OperatorConstants.Config.VLM_PIPELINE)
+            if vlm_pipeline_raw is not None:
+                if not isinstance(vlm_pipeline_raw, dict):
+                    msg = f"provider_config.vlm_pipeline must be a JSON object, got {type(vlm_pipeline_raw).__name__}"
+                    raise ValueError(msg)
+                from pydantic import ValidationError
+
+                from docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_config import (
+                    DoclingServeVlmPipelineConfig,
+                )
+
+                try:
+                    validated_vlm = DoclingServeVlmPipelineConfig.model_validate(vlm_pipeline_raw)
+                except ValidationError as exc:
+                    msg = f"Invalid provider_config.vlm_pipeline: {exc}"
+                    raise ValueError(msg) from exc
+                docling_serve_config[OperatorConstants.Config.VLM_PIPELINE] = validated_vlm.model_dump()
+
             adapter_config[OperatorConstants.Config.DOCLING_SERVE_CONFIG] = docling_serve_config
 
         else:

@@ -24,6 +24,10 @@ from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.extract.adapters.outbound.factories.text_extraction_adapter_factory import (
     register_text_extraction_adapter,
 )
+from docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_config import (
+    DoclingServeVlmApiConfig,
+    DoclingServeVlmPipelineConfig,
+)
 from docpipe.core.operators.extract.ports.outbound.text_extraction import TextExtractionPort
 from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.integrations.docling.client import DoclingServeClient
@@ -137,26 +141,43 @@ class DoclingServeAdapter(TextExtractionPort):
         if formats_to_request:
             self.processing_options["additional_formats"] = formats_to_request
 
-        # OCR wiring — new canonical ocr block takes precedence over flat fields
-        ocr_block = docling_serve_config.get("ocr")
-        if ocr_block:
-            self.processing_options["do_ocr"] = ocr_block.get("enabled", True)
-            engine = ocr_block.get("engine", "rapidocr")
-            # docling-serve expects ocr_preset for engine selection
-            self.processing_options["ocr_preset"] = engine
-            ocr_mode = ocr_block.get("mode")
-            if ocr_mode and ocr_mode != "default":
-                self.processing_options["ocr_mode"] = ocr_mode
-            engine_options = ocr_block.get("engine_options") or {}
-            if engine_options.get("lang"):
-                self.processing_options["ocr_languages"] = engine_options["lang"]
+        vlm_raw = docling_serve_config.get(OperatorConstants.Config.VLM_PIPELINE)
+        if vlm_raw is not None:
+            vlm_cfg = (
+                vlm_raw
+                if isinstance(vlm_raw, DoclingServeVlmPipelineConfig)
+                else DoclingServeVlmPipelineConfig.model_validate(vlm_raw)
+            )
+            self.processing_options[OperatorConstants.Config.PIPELINE] = OperatorConstants.Config.PIPELINE_VLM
+            if vlm_cfg.api is not None:
+                self.processing_options[OperatorConstants.Config.ENABLE_REMOTE_SERVICES] = True
+                self.processing_options[OperatorConstants.Config.VLM_PIPELINE_MODEL_API] = self._build_vlm_model_api(
+                    api=vlm_cfg.api,
+                    preset=vlm_cfg.preset,
+                )
+            else:
+                self.processing_options[OperatorConstants.Config.VLM_PIPELINE_PRESET] = vlm_cfg.preset
         else:
-            # Backward compatibility: honour flat fields
-            self.processing_options["do_ocr"] = docling_serve_config.get("do_ocr", True)
-            if "ocr_engine" in docling_serve_config:
-                self.processing_options["ocr_preset"] = docling_serve_config["ocr_engine"]
-            if "ocr_languages" in docling_serve_config:
-                self.processing_options["ocr_languages"] = docling_serve_config["ocr_languages"]
+            # OCR wiring — new canonical ocr block takes precedence over flat fields
+            ocr_block = docling_serve_config.get("ocr")
+            if ocr_block:
+                self.processing_options["do_ocr"] = ocr_block.get("enabled", True)
+                engine = ocr_block.get("engine", "rapidocr")
+                # docling-serve expects ocr_preset for engine selection
+                self.processing_options["ocr_preset"] = engine
+                ocr_mode = ocr_block.get("mode")
+                if ocr_mode and ocr_mode != "default":
+                    self.processing_options["ocr_mode"] = ocr_mode
+                engine_options = ocr_block.get("engine_options") or {}
+                if engine_options.get("lang"):
+                    self.processing_options["ocr_languages"] = engine_options["lang"]
+            else:
+                # Backward compatibility: honour flat fields
+                self.processing_options["do_ocr"] = docling_serve_config.get("do_ocr", True)
+                if "ocr_engine" in docling_serve_config:
+                    self.processing_options["ocr_preset"] = docling_serve_config["ocr_engine"]
+                if "ocr_languages" in docling_serve_config:
+                    self.processing_options["ocr_languages"] = docling_serve_config["ocr_languages"]
 
         # Add remaining optional parameters if present
         if "table_mode" in docling_serve_config:
@@ -444,6 +465,39 @@ class DoclingServeAdapter(TextExtractionPort):
             )
 
         return result_dict, formats_generated
+
+    @staticmethod
+    def _build_vlm_model_api(*, api: DoclingServeVlmApiConfig, preset: str | None = None) -> dict[str, Any]:
+        """Build the ``vlm_pipeline_model_api`` payload from a validated API config."""
+        normalized_url = api.url.rstrip("/")
+        if not normalized_url.endswith("/v1/chat/completions"):
+            normalized_url = f"{normalized_url}/v1/chat/completions"
+
+        params = dict(api.params)
+        if api.model and OperatorConstants.Config.MODEL not in params:
+            params[OperatorConstants.Config.MODEL] = api.model
+
+        headers = dict(api.headers)
+        if api.api_key and "Authorization" not in headers:
+            headers["Authorization"] = f"Bearer {api.api_key}"
+
+        response_format = api.response_format
+        if response_format is None:
+            response_format = "chandra_html" if preset == "chandra_ocr2" else "markdown"
+
+        model_api: dict[str, Any] = {
+            "url": normalized_url,
+            "params": params,
+            "headers": headers,
+            "timeout": api.timeout,
+            "response_format": response_format,
+        }
+        if api.prompt is not None:
+            model_api["prompt"] = api.prompt
+        if api.concurrency is not None:
+            model_api["concurrency"] = api.concurrency
+
+        return model_api
 
     @staticmethod
     def _v2_failure(*, error: str) -> dict[str, Any]:

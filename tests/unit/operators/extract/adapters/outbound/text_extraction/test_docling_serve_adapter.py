@@ -1614,3 +1614,148 @@ class TestDoclingLibraryConfigAdditionalFormats:
 
         with pytest.raises(ValidationError):
             DoclingLibraryConfig(additional_formats=["xml"])
+
+
+class TestDoclingServeAdapterVlmPipeline:
+    """Tests for DoclingServeAdapter VLM pipeline configuration."""
+
+    def test_preset_only_sets_vlm_and_omits_ocr(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "do_ocr": True,
+                    "ocr_engine": "rapidocr",
+                    "ocr_languages": ["en"],
+                    "ocr": {"enabled": True, "engine": "rapidocr", "mode": "full_page", "engine_options": {"lang": ["en"]}},
+                    "vlm_pipeline": {"preset": "chandra_ocr2"},
+                }
+            }
+        )
+
+        assert adapter.processing_options["pipeline"] == "vlm"
+        assert adapter.processing_options["vlm_pipeline_preset"] == "chandra_ocr2"
+        assert "enable_remote_services" not in adapter.processing_options
+        assert "vlm_pipeline_model_api" not in adapter.processing_options
+        for ocr_key in ("do_ocr", "ocr_preset", "ocr_mode", "ocr_languages"):
+            assert ocr_key not in adapter.processing_options
+
+    def test_empty_vlm_pipeline_uses_default_preset(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {},
+                }
+            }
+        )
+
+        assert adapter.processing_options["pipeline"] == "vlm"
+        assert adapter.processing_options["vlm_pipeline_preset"] == "granite_docling"
+        assert "do_ocr" not in adapter.processing_options
+
+    def test_remote_vlm_api_sets_enable_remote_services_and_model_api(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "preset": "chandra_ocr2",
+                        "api": {
+                            "url": "http://chandra-vllm:8000",
+                            "model": "datalab-to/chandra-ocr-2",
+                            "api_key": "secret",  # pragma: allowlist secret
+                            "timeout": 300,
+                            "prompt": "Convert to HTML",
+                            "response_format": "chandra_html",
+                            "concurrency": 4,
+                        },
+                    },
+                }
+            }
+        )
+
+        assert adapter.processing_options["pipeline"] == "vlm"
+        assert "vlm_pipeline_preset" not in adapter.processing_options
+        assert adapter.processing_options["enable_remote_services"] is True
+        model_api = adapter.processing_options["vlm_pipeline_model_api"]
+        assert model_api == {
+            "url": "http://chandra-vllm:8000/v1/chat/completions",
+            "params": {"model": "datalab-to/chandra-ocr-2"},
+            "headers": {"Authorization": "Bearer secret"},
+            "timeout": 300,
+            "prompt": "Convert to HTML",
+            "response_format": "chandra_html",
+            "concurrency": 4,
+        }
+
+    @pytest.mark.parametrize(
+        ("input_url", "expected_url"),
+        [
+            ("http://chandra-vllm:8000", "http://chandra-vllm:8000/v1/chat/completions"),
+            ("http://chandra-vllm:8000/", "http://chandra-vllm:8000/v1/chat/completions"),
+            ("http://chandra-vllm:8000/v1/chat/completions", "http://chandra-vllm:8000/v1/chat/completions"),
+            ("http://chandra-vllm:8000/v1/chat/completions/", "http://chandra-vllm:8000/v1/chat/completions"),
+        ],
+    )
+    def test_remote_vlm_api_url_normalization(self, input_url, expected_url):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {"api": {"url": input_url}},
+                }
+            }
+        )
+
+        assert adapter.processing_options["vlm_pipeline_model_api"]["url"] == expected_url
+
+    def test_explicit_params_and_headers_preserved(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "api": {
+                            "url": "http://chandra-vllm:8000/v1/chat/completions",
+                            "model": "ignored-model",
+                            "api_key": "ignored-key",  # pragma: allowlist secret
+                            "params": {"model": "custom", "max_tokens": 12384},
+                            "headers": {"Authorization": "Bearer custom-token", "X-Custom": "1"},
+                        }
+                    },
+                }
+            }
+        )
+
+        model_api = adapter.processing_options["vlm_pipeline_model_api"]
+        assert model_api["params"] == {"model": "custom", "max_tokens": 12384}
+        assert model_api["headers"] == {"Authorization": "Bearer custom-token", "X-Custom": "1"}
+        assert "prompt" not in model_api
+        assert model_api["response_format"] == "markdown"
+        assert "concurrency" not in model_api
+
+    def test_chandra_preset_defaults_response_format_to_chandra_html(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "preset": "chandra_ocr2",
+                        "api": {"url": "http://chandra-vllm:8000", "model": "datalab-to/chandra-ocr-2"},
+                    },
+                }
+            }
+        )
+
+        assert adapter.processing_options["vlm_pipeline_model_api"]["response_format"] == "chandra_html"
+
+    def test_schema_exposes_vlm_pipeline(self):
+        schema = DoclingServeAdapter.get_config_schema().model_json_schema()
+        assert "vlm_pipeline" in schema["properties"]
+        defs = schema.get("$defs", {})
+        assert "DoclingServeVlmPipelineConfig" in defs
+        assert "preset" in defs["DoclingServeVlmPipelineConfig"]["properties"]
+        assert "api" in defs["DoclingServeVlmPipelineConfig"]["properties"]
+        assert "DoclingServeVlmApiConfig" in defs
+        assert "url" in defs["DoclingServeVlmApiConfig"]["properties"]

@@ -284,6 +284,60 @@ REST API-based extraction using the Docling-Serve service for scalable, producti
 }
 ```
 
+**Docling Serve with VLM Pipeline (e.g., Granite Docling V2):**
+
+Configure `vlm_pipeline` inside `docling_serve` `provider_config` to run `pipeline="vlm"` on `docling-serve`.
+
+**Server-side preset only (`granite_docling`):**
+
+```json
+{
+  "text_extraction": {
+    "provider": "docling_serve",
+    "provider_config": {
+      "base_url": "http://localhost:5001",
+      "timeout": 300,
+      "vlm_pipeline": {
+        "preset": "granite_docling"
+      }
+    }
+  },
+  "entity_extraction": {
+    "provider": "none"
+  }
+}
+```
+
+**Remote OpenAI-compatible VLM pod (`ibm-granite/granite-docling-v2-2b`):**
+
+Point `docling-serve` at a dedicated OpenAI-compatible VLM pod via `api` (for high-throughput workloads, `ibm-granite/granite-docling-v2-500m` can be used instead; `chandra_ocr2` with `datalab-to/chandra-ocr-2` is also supported as an alternative):
+
+```json
+{
+  "text_extraction": {
+    "provider": "docling_serve",
+    "provider_config": {
+      "base_url": "http://localhost:5001",
+      "timeout": 300,
+      "vlm_pipeline": {
+        "preset": "granite_docling",
+        "api": {
+          "url": "http://granite-docling-vllm:8000",
+          "model": "ibm-granite/granite-docling-v2-2b",
+          "response_format": "doclang",
+          "timeout": 300
+        }
+      }
+    }
+  },
+  "entity_extraction": {
+    "provider": "none"
+  }
+}
+```
+
+> **Note:** When `vlm_pipeline` is configured on `docling_serve`, standard `ocr` parameters are omitted because VLM replaces standard OCR. If `api.response_format` is omitted, it defaults to `"chandra_html"` for `chandra_ocr2` and `"markdown"` otherwise.
+
 **File Handling:**
 - `.txt` files are processed locally using basic text extraction (not sent to Docling Serve)
 - Binary content submissions preserve the original filename for proper MIME type detection
@@ -624,7 +678,7 @@ IBM WatsonX.ai LLM-based entity extraction for enterprise deployments.
 | Parameter             | Type    | Default             | Description                                                         |
 |-----------------------|---------|---------------------|---------------------------------------------------------------------|
 | `text_extraction.provider_config.vlm_pipeline`        | object  | `null`              | VLM (Vision-Language Model) pipeline configuration object. Provide empty dict `{}` to enable with defaults, or omit to disable. |
-| `text_extraction.provider_config.vlm_pipeline.preset` | string  | `"granite_docling"` | VLM preset name. Valid presets: `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`, `got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`, `lightonocr`, `falcon_ocr` |
+| `text_extraction.provider_config.vlm_pipeline.preset` | string  | `"granite_docling"` | VLM preset name. Valid presets: `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`, `got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`, `lightonocr`, `falcon_ocr`, `chandra_ocr2` |
 | `text_extraction.provider_config.vlm_pipeline.engine` | string  | `"api_ollama"`      | VLM engine type. Valid engines: `api_ollama`, `api_openai`, `api_watsonx`, `api_lmstudio`, `api` (generic), `transformers` (local), `mlx` (macOS) |
 | `text_extraction.provider_config.vlm_pipeline.engine_options` | object | `{}`        | Engine-specific options (api_base, model_id, etc.)                  |
 | `text_extraction.provider_config.asr_pipeline`        | object  | `null`              | ASR (Automatic Speech Recognition) pipeline configuration object. Provide empty dict `{}` to enable with defaults, or omit to disable. |

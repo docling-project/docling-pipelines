@@ -86,6 +86,7 @@ Focused examples demonstrating individual operator capabilities.
 | Flow | Operator | Description | Provider |
 |------|----------|-------------|----------|
 | `classification_ollama.json` | document_classifier | Document classification workflow | LiteLLM/Ollama |
+| [docling_serve_vlm_extraction.json](operators/docling_serve_vlm_extraction.json) | extract_operator | Text extraction via Docling Serve VLM pipeline using Granite Docling V2 | Docling Serve / VLM |
 | `entity_extraction_litellm.json` | extract_operator | Entity extraction without predefined schema | LiteLLM/Ollama |
 | `entity_extraction_watsonx.json` | extract_operator | Entity extraction with cloud provider | Watsonx |
 | `entity_curation_ollama.json` | entity_curation | Classification → extraction → entity curation pipeline | LiteLLM/Ollama |
