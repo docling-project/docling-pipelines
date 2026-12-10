@@ -24,6 +24,8 @@ from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
 
+_JSON_FORM_FIELDS: frozenset[str] = frozenset({OperatorConstants.Config.VLM_PIPELINE_MODEL_API})
+
 
 class _TaskNotFoundRetry(Exception):
     """
@@ -267,8 +269,12 @@ class DoclingServeClient:
             default_options.pop(OperatorConstants.Config.DO_OCR, None)
 
         # Strip None values — requests serialises None as the string "None" which the server rejects.
-        # JSON-serialize dict values so RestClient.call_rest_multipart() sends valid JSON strings.
-        return {k: (json.dumps(v) if isinstance(v, dict) else v) for k, v in default_options.items() if v is not None}
+        # JSON-serialize dict values in _JSON_FORM_FIELDS so RestClient.call_rest_multipart() sends valid JSON strings.
+        return {
+            k: (json.dumps(v) if isinstance(v, dict) and k in _JSON_FORM_FIELDS else v)
+            for k, v in default_options.items()
+            if v is not None
+        }
 
     def submit_document(
         self,

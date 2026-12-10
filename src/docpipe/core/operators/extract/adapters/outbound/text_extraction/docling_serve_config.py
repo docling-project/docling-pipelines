@@ -4,6 +4,7 @@
 """Pydantic config model for the Docling Serve text extraction adapter."""
 
 from typing import Any, ClassVar, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -15,12 +16,10 @@ ADAPTER_NAME = "docling_serve"
 class DoclingServeVlmApiConfig(BaseModel):
     """Remote OpenAI-compatible VLM API configuration for docling_serve."""
 
-    SECRET_FIELDS: ClassVar[tuple[str, ...]] = ("api_key",)
-
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     url: str = Field(
-        description="OpenAI-compatible chat completions endpoint URL (e.g., http://chandra-vllm:8000).",
+        description="OpenAI-compatible chat completions endpoint URL (e.g., http://vllm-server:8000).",
     )
     model: str | None = Field(
         default=None,
@@ -40,44 +39,81 @@ class DoclingServeVlmApiConfig(BaseModel):
     )
     timeout: int = Field(
         default=90,
+        gt=0,
         description="Request timeout in seconds for remote VLM API calls.",
     )
     prompt: str | None = Field(
         default=None,
         description="Optional prompt override for the remote VLM model.",
     )
-    response_format: str | None = Field(
+    response_format: (
+        Literal[
+            "doctags",
+            "doclang",
+            "markdown",
+            "deepseekocr_markdown",
+            "html",
+            "otsl",
+            "plaintext",
+            "chandra_html",
+            "dots_json",
+        ]
+        | None
+    ) = Field(
         default=None,
-        description="Optional VLM response format (e.g., 'chandra_html', 'markdown', 'doctags').",
+        description=(
+            "Optional VLM response format (e.g., 'doclang', 'doctags', 'markdown', 'chandra_html', "
+            "'html', 'plaintext', 'otsl', 'deepseekocr_markdown', 'dots_json')."
+        ),
     )
     concurrency: int | None = Field(
         default=None,
+        ge=1,
         description="Optional maximum concurrent requests to the remote VLM endpoint.",
     )
 
     @field_validator("url")
     @classmethod
     def _validate_url_non_empty(cls, value: str) -> str:
-        """Ensure url is non-empty and not whitespace-only."""
-        if not value or not value.strip():
+        """Ensure url is a non-empty HTTP(S) URL with a valid network location."""
+        stripped = value.strip() if value else ""
+        if not stripped:
             msg = "vlm_pipeline.api.url must be a non-empty string"
             raise ValueError(msg)
-        return value.strip()
+        parsed = urlparse(stripped)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            msg = f"vlm_pipeline.api.url must be a valid http(s) URL with a host, got: {stripped!r}"
+            raise ValueError(msg)
+        return stripped
 
 
 class DoclingServeVlmPipelineConfig(BaseModel):
     """VLM pipeline configuration for the docling_serve text extraction provider."""
 
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     preset: str = Field(
         default="granite_docling",
-        description="Docling Serve VLM preset name (e.g., 'granite_docling', 'chandra_ocr2').",
+        description=(
+            "Docling Serve VLM preset name (e.g., 'granite_docling', 'chandra_ocr2'). "
+            "When 'api' is set, 'preset' is NOT forwarded to docling-serve and only selects "
+            "the default 'response_format'."
+        ),
     )
     api: DoclingServeVlmApiConfig | None = Field(
         default=None,
         description="Optional per-request remote OpenAI-compatible VLM API configuration.",
     )
+
+    @field_validator("preset")
+    @classmethod
+    def _validate_preset_non_empty(cls, value: str) -> str:
+        """Ensure preset is non-empty and not whitespace-only."""
+        stripped = value.strip() if value else ""
+        if not stripped:
+            msg = "vlm_pipeline.preset must be a non-empty string"
+            raise ValueError(msg)
+        return stripped
 
 
 class DoclingServeConfig(BaseModel):
@@ -91,6 +127,8 @@ class DoclingServeConfig(BaseModel):
     SECRET_FIELDS: ClassVar[tuple[str, ...]] = (
         "api_key",
         "base_url",
+        "vlm_pipeline.api.api_key",
+        "vlm_pipeline.api.url",
     )
 
     model_config = ConfigDict(extra="ignore")

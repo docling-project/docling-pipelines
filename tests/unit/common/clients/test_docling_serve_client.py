@@ -670,6 +670,23 @@ class TestBuildOptionsVlmAndMultipart:
         assert isinstance(serialized, str)
         assert json.loads(serialized) == model_api
 
+    def test_only_json_form_fields_are_json_serialized(self):
+        client = DoclingServeClient(base_url="http://localhost:5001")
+        model_api = {"url": "http://vllm:8000/v1/chat/completions", "timeout": 90}
+        arbitrary_dict = {"nested": "value"}
+
+        options = client._build_options(
+            {
+                "vlm_pipeline_model_api": model_api,
+                "custom_dict_option": arbitrary_dict,
+            }
+        )
+
+        assert isinstance(options["vlm_pipeline_model_api"], str)
+        assert json.loads(options["vlm_pipeline_model_api"]) == model_api
+        assert options["custom_dict_option"] == arbitrary_dict
+        assert isinstance(options["custom_dict_option"], dict)
+
     @patch("docpipe.integrations.docling.client.RestClient")
     def test_submit_document_sends_json_serialized_vlm_model_api(self, mock_rest_client_class):
         mock_rest_client_instance = MagicMock()

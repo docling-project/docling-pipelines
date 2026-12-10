@@ -28,10 +28,10 @@ Deployments running `docling-pipelines` as a service alongside `docling-serve` a
 ## Capabilities
 
 ### New Capabilities
-- `backend/extract-operator`: `ExtractOperator` text extraction provider contracts, including `docling_serve` VLM pipeline (`preset` and remote `vlm_pipeline_model_api`) configuration/forwarding, `docling_library` OpenAI VLM parameter mapping, and thread-local `DocumentConverter` cache isolation.
+<!-- None: backend/extract-operator already exists under openspec/specs/. -->
 
 ### Modified Capabilities
-<!-- None: no existing canonical spec under openspec/specs/ covers ExtractOperator text extraction configuration. -->
+- `backend/extract-operator`: `ExtractOperator` text extraction provider contracts, including `docling_serve` VLM pipeline (`preset` and remote `vlm_pipeline_model_api`) configuration/forwarding, `docling_library` OpenAI VLM parameter mapping, and thread-local `DocumentConverter` cache isolation.
 
 ## Impact
 

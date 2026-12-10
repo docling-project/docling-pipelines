@@ -121,17 +121,6 @@ When a document's `name` and `path` lack a file suffix, the extraction utility S
 - **WHEN** an extensionless document stream begins with `RIFF` at bytes `0..4` and `WEBP` at bytes `8..12`
 - **THEN** magic-byte detection resolves the extension to `.webp`
 
-### Requirement: ExtractOperator PyArrow table and metadata contract
-`ExtractOperator.transform(table)` SHALL accept a PyArrow `Table` containing document rows with binary content or source references, emit a PyArrow `Table` containing the configured primary `doc_column` and any requested `additional_formats` columns, and return `(tables, metadata)` with `total_docs_count`, `processed_docs_count`, and per-document failure/skip records.
-
-#### Scenario: Successful extraction returns populated doc_column and metadata
-- **WHEN** `ExtractOperator.transform(table)` processes a valid document row using `docling_serve` or `docling_library`
-- **THEN** the output `pa.Table` contains the extracted text in `doc_column` (and any requested `additional_formats` columns) and `metadata` records `total_docs_count` and `processed_docs_count`
-
-#### Scenario: Failed document extraction is recorded in metadata
-- **WHEN** extraction fails for a document row
-- **THEN** `ExtractOperator.transform(table)` records the failure in `metadata` via `record_failed_document()` with `doc_id`, `doc_name`, and `reason`
-
 ### Requirement: Docling Serve VLM preset pipeline configuration
 When `text_extraction.provider` is `"docling_serve"` and `provider_config.vlm_pipeline` specifies a `preset` without a per-request remote `api` block, the operator SHALL submit `pipeline="vlm"` and `vlm_pipeline_preset=<preset>` to the Docling Serve conversion endpoint and SHALL omit standard OCR parameters.
 
@@ -144,15 +133,15 @@ When `text_extraction.provider` is `"docling_serve"` and `provider_config.vlm_pi
 - **THEN** the submitted Docling Serve request options include `pipeline="vlm"` and `vlm_pipeline_preset="granite_docling"`
 
 ### Requirement: Docling Serve per-request remote VLM API configuration
-When `provider_config.vlm_pipeline.api` is provided for `docling_serve`, the operator SHALL enable remote services (`enable_remote_services=True`), set `pipeline="vlm"`, omit `vlm_pipeline_preset`, and forward `vlm_pipeline_model_api` (`url`, `params`, `headers`, `timeout`, `response_format`, and optional `prompt`/`concurrency`) as a JSON string in multipart/form-data, defaulting `response_format` to `"chandra_html"` for `chandra_ocr2` or `"markdown"` otherwise.
+When `provider_config.vlm_pipeline.api` is provided for `docling_serve`, the operator SHALL enable remote services, set `pipeline="vlm"`, omit `vlm_pipeline_preset`, and forward `vlm_pipeline_model_api` (`url`, `params`, `headers`, `timeout`, `response_format`, optional `prompt`/`concurrency`) as JSON in multipart/form-data, defaulting `response_format` by preset (`"chandra_html"` for `chandra_ocr2`, `"doctags"` for `granite_docling`, `"markdown"` otherwise).
 
 #### Scenario: Remote VLM pod URL and model are forwarded as JSON in multipart form-data
 - **WHEN** `vlm_pipeline` is configured with `preset="chandra_ocr2"` and `api={"url": "http://chandra-vllm:8000", "model": "datalab-to/chandra-ocr-2", "api_key": "secret", "timeout": 300}` <!-- pragma: allowlist secret -->
 - **THEN** the multipart form-data includes `pipeline="vlm"`, `enable_remote_services=True`, and `vlm_pipeline_model_api` (without `vlm_pipeline_preset`, which `docling-serve` forbids mixing) serialized as a JSON string with `url="http://chandra-vllm:8000/v1/chat/completions"`, `params={"model": "datalab-to/chandra-ocr-2"}`, `headers={"Authorization": "Bearer secret"}`, `response_format="chandra_html"`, and `timeout=300`
 
-#### Scenario: Default response_format falls back to markdown for non-Chandra presets
+#### Scenario: Default response_format falls back to doctags for granite_docling and markdown for other presets
 - **WHEN** `vlm_pipeline` is configured with `preset="granite_docling"` and `api={"url": "http://vllm:8000"}` without `response_format`
-- **THEN** `vlm_pipeline_model_api["response_format"]` defaults to `"markdown"`
+- **THEN** `vlm_pipeline_model_api["response_format"]` defaults to `"doctags"`, and for other or unknown presets (e.g., `"qwen"`) it defaults to `"markdown"`
 
 #### Scenario: Existing /v1/chat/completions suffix is not duplicated
 - **WHEN** `vlm_pipeline.api.url` already ends with `/v1/chat/completions`

@@ -13,6 +13,7 @@ import logging
 from typing import Any, ClassVar
 
 import re2 as re
+from pydantic import ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.extract.domain.models import DoclingServeConfig, TextExtractionMode
@@ -305,8 +306,6 @@ class TextExtractionAdapterFactory:
                 if not isinstance(vlm_pipeline_raw, dict):
                     msg = f"provider_config.vlm_pipeline must be a JSON object, got {type(vlm_pipeline_raw).__name__}"
                     raise ValueError(msg)
-                from pydantic import ValidationError
-
                 from docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_config import (
                     DoclingServeVlmPipelineConfig,
                 )

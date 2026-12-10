@@ -142,6 +142,18 @@ def test_docling_serve_vlm_pipeline_preset_and_api_forwarded() -> None:
         {"api": {}},
         {"api": {"url": ""}},
         {"api": {"url": "   "}},
+        {"api": {"url": "ftp://vllm:8000"}},
+        {"api": {"url": "file:///tmp/model"}},
+        {"api": {"url": "http://"}},
+        {"preset": ""},
+        {"preset": "   "},
+        {"preset": "granite_docling", "engine": "vllm"},
+        {"api": {"url": "http://vllm:8000", "response_fromat": "markdown"}},
+        {"api": {"url": "http://vllm:8000", "response_format": "xml"}},
+        {"api": {"url": "http://vllm:8000", "timeout": 0}},
+        {"api": {"url": "http://vllm:8000", "timeout": -1}},
+        {"api": {"url": "http://vllm:8000", "concurrency": 0}},
+        {"api": {"url": "http://vllm:8000", "concurrency": -2}},
     ],
 )
 def test_docling_serve_vlm_pipeline_invalid_raises(invalid_vlm: object) -> None:

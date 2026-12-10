@@ -1699,6 +1699,8 @@ class TestDoclingServeAdapterVlmPipeline:
         [
             ("http://chandra-vllm:8000", "http://chandra-vllm:8000/v1/chat/completions"),
             ("http://chandra-vllm:8000/", "http://chandra-vllm:8000/v1/chat/completions"),
+            ("http://vllm:8000/v1", "http://vllm:8000/v1/chat/completions"),
+            ("http://vllm:8000/v1/", "http://vllm:8000/v1/chat/completions"),
             ("http://chandra-vllm:8000/v1/chat/completions", "http://chandra-vllm:8000/v1/chat/completions"),
             ("http://chandra-vllm:8000/v1/chat/completions/", "http://chandra-vllm:8000/v1/chat/completions"),
         ],
@@ -1737,23 +1739,90 @@ class TestDoclingServeAdapterVlmPipeline:
         assert model_api["params"] == {"model": "custom", "max_tokens": 12384}
         assert model_api["headers"] == {"Authorization": "Bearer custom-token", "X-Custom": "1"}
         assert "prompt" not in model_api
-        assert model_api["response_format"] == "markdown"
+        assert model_api["response_format"] == "doctags"
         assert "concurrency" not in model_api
 
-    def test_chandra_preset_defaults_response_format_to_chandra_html(self):
+    def test_lowercase_authorization_header_not_duplicated(self):
         adapter = DoclingServeAdapter(
             config={
                 "docling_serve_config": {
                     "base_url": "http://localhost:5001",
                     "vlm_pipeline": {
-                        "preset": "chandra_ocr2",
-                        "api": {"url": "http://chandra-vllm:8000", "model": "datalab-to/chandra-ocr-2"},
+                        "api": {
+                            "url": "http://vllm:8000/v1",
+                            "api_key": "ignored-key",  # pragma: allowlist secret
+                            "headers": {"authorization": "Bearer lower-token"},
+                        }
                     },
                 }
             }
         )
 
-        assert adapter.processing_options["vlm_pipeline_model_api"]["response_format"] == "chandra_html"
+        headers = adapter.processing_options["vlm_pipeline_model_api"]["headers"]
+        assert headers == {"authorization": "Bearer lower-token"}
+
+    def test_api_key_merged_with_non_auth_custom_header(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "api": {
+                            "url": "http://vllm:8000/v1",
+                            "api_key": "secret",  # pragma: allowlist secret
+                            "headers": {"X-Custom": "1"},
+                        }
+                    },
+                }
+            }
+        )
+
+        headers = adapter.processing_options["vlm_pipeline_model_api"]["headers"]
+        assert headers == {"X-Custom": "1", "Authorization": "Bearer secret"}
+
+    @pytest.mark.parametrize(
+        ("preset", "expected_response_format"),
+        [
+            ("granite_docling", "doctags"),
+            ("chandra_ocr2", "chandra_html"),
+            ("qwen", "markdown"),
+        ],
+    )
+    def test_preset_default_response_format(self, preset, expected_response_format):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "preset": preset,
+                        "api": {"url": "http://vllm:8000", "model": "test-model"},
+                    },
+                }
+            }
+        )
+
+        assert adapter.processing_options["vlm_pipeline_model_api"]["response_format"] == expected_response_format
+
+    @pytest.mark.parametrize(
+        "ocr_overrides",
+        [
+            {"ocr": {"enabled": True, "engine": "rapidocr"}},
+            {"ocr_engine": "rapidocr"},
+        ],
+    )
+    def test_warns_when_both_vlm_pipeline_and_ocr_provided(self, ocr_overrides, caplog):
+        with caplog.at_level("WARNING"):
+            DoclingServeAdapter(
+                config={
+                    "docling_serve_config": {
+                        "base_url": "http://localhost:5001",
+                        "vlm_pipeline": {"preset": "granite_docling"},
+                        **ocr_overrides,
+                    }
+                }
+            )
+
+        assert "Both vlm_pipeline and ocr settings were provided for docling_serve" in caplog.text
 
     def test_schema_exposes_vlm_pipeline(self):
         schema = DoclingServeAdapter.get_config_schema().model_json_schema()
@@ -1764,3 +1833,24 @@ class TestDoclingServeAdapterVlmPipeline:
         assert "api" in defs["DoclingServeVlmPipelineConfig"]["properties"]
         assert "DoclingServeVlmApiConfig" in defs
         assert "url" in defs["DoclingServeVlmApiConfig"]["properties"]
+
+    def test_metadata_and_secret_fields_expose_vlm_pipeline_secrets(self):
+        from docpipe.core.operators.extract.extract_operator import ExtractOperator
+        from docpipe.core.operators.secret_fields import effective_secret_fields
+
+        metadata = ExtractOperator.get_metadata()
+        docling_serve_props = metadata["attributes"]["text_extraction"]["properties"]["provider_config"]["providers"][
+            "docling_serve"
+        ]["properties"]
+        assert "vlm_pipeline" in docling_serve_props
+
+        by_provider = metadata["secret_fields_by_provider"]["text_extraction.provider"]["docling_serve"]
+        assert "text_extraction.provider_config.vlm_pipeline.api.api_key" in by_provider
+        assert "text_extraction.provider_config.vlm_pipeline.api.url" in by_provider
+
+        effective = effective_secret_fields(
+            metadata=metadata,
+            providers={"text_extraction.provider": "docling_serve"},
+        )
+        assert "text_extraction.provider_config.vlm_pipeline.api.api_key" in effective
+        assert "text_extraction.provider_config.vlm_pipeline.api.url" in effective
