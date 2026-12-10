@@ -9,7 +9,6 @@ services:
       # Auth is on by default. This sample disables it for local telemetry testing.
       DOCPIPE_AUTH_ENABLED: "false"
       DOCPIPE_DATA_PATH: /data
-      FLOW_REPOSITORY_BASE_DIR: /data/flows
       HF_HOME: /data/models/huggingface
       OLLAMA_HOST: http://ollama:11434
       OPENSEARCH_HOST: opensearch

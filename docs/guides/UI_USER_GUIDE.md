@@ -255,16 +255,16 @@ The BFF bundle was not included in the wheel. Run `python scripts/build_frontend
 **A service is not healthy**
 
 ```bash
-docker compose -f docker/all-in-one-deployment/docker-compose.yml ps
-docker compose -f docker/all-in-one-deployment/docker-compose.yml logs bff
-docker compose -f docker/all-in-one-deployment/docker-compose.yml logs docpipe
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml ps
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml logs bff
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml logs docpipe
 ```
 
 **Canvas shows no operators after the stack is healthy**
 
 The `docpipe` container depends on `bff` being healthy before it starts. If the BFF container restarted after `docpipe` came up, FastAPI may have lost its BFF URL. Restart the `docpipe` container:
 ```bash
-docker compose -f docker/all-in-one-deployment/docker-compose.yml restart docpipe
+docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml restart docpipe
 ```
 
 ---

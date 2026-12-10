@@ -238,7 +238,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install System Dependencies
-        run: sudo apt-get install -y libldap2-dev libsasl2-dev
+        run: sudo apt-get update && sudo apt-get install -y libldap2-dev libsasl2-dev
 
       - name: Install Dependencies
         run: uv pip install --system -e ".[dev,event-streaming]"
@@ -382,7 +382,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install System Dependencies
-        run: sudo apt-get install -y libldap2-dev libsasl2-dev
+        run: sudo apt-get update && sudo apt-get install -y libldap2-dev libsasl2-dev
 
       - name: Install Dependencies
         run: |
@@ -453,7 +453,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install System Dependencies
-        run: sudo apt-get install -y libldap2-dev libsasl2-dev
+        run: sudo apt-get update && sudo apt-get install -y libldap2-dev libsasl2-dev
 
       - name: Install Dependencies
         run: |
@@ -467,7 +467,7 @@ jobs:
         run: python -m pytest tests/unit/secrets_conformance/test_conformance_matrix.py -m "unit and not integration" -v
 
   postgres-integration-test:
-    name: PostgreSQL Integration Tests (PostgreSQL 16)
+    name: PostgreSQL Integration Tests (PostgreSQL 19)
     runs-on: ubuntu-latest
     needs: lint
     if: >
@@ -476,7 +476,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:19
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: docpipe-ci-only # pragma: allowlist secret
@@ -514,7 +514,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install System Dependencies
-        run: sudo apt-get install -y libldap2-dev libsasl2-dev
+        run: sudo apt-get update && sudo apt-get install -y libldap2-dev libsasl2-dev
 
       - name: Install Dependencies
         run: |
@@ -532,3 +532,23 @@ jobs:
           tests/integration/assets
           tests/integration/test_ededup_postgres.py
           tests/integration/test_postgres_incremental_metadata.py
+
+  all-in-one-compose-validate:
+    name: All-in-One Compose Validation
+    runs-on: ubuntu-latest
+    needs: verify-commits
+    if: >
+      !cancelled() &&
+      (needs.verify-commits.result == 'success' || needs.verify-commits.result == 'skipped')
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate Compose File
+        env:
+          JWT_SECRET_KEY: ci-only # pragma: allowlist secret
+          DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ci-only # pragma: allowlist secret
+          POSTGRES_PASSWORD: ci-only # pragma: allowlist secret
+          OPENSEARCH_PASSWORD: ci-only # pragma: allowlist secret
+        run: docker compose -f docker/all-in-one-deployment/docker-compose.yml config --quiet
