@@ -212,7 +212,8 @@ class TestOpenAIProvider:
         engine = options.vlm_options.engine_options
         assert engine.engine_type == VlmEngineType.API_OPENAI
         assert engine.headers == {"Authorization": "Bearer sk-test"}
-        assert engine.params == {OperatorConstants.Config.MODEL_NAME: "gpt-4o"}
+        assert engine.params == {"model": "gpt-4o"}
+        assert "model_name" not in engine.params
         assert str(engine.url) == "https://proxy.example/v1/chat/completions"
         assert engine.timeout == 15
 
