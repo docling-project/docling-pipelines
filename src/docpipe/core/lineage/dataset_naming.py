@@ -261,12 +261,10 @@ def _resolve_value(*, value: Any) -> Any:
         return value
 
 
-def _resolve_config(*, config: Any) -> dict[str, Any]:
+def _resolve_config(*, config: dict[str, Any]) -> dict[str, Any]:
     """Return a shallow copy of a config dict with string (and list-of-string) values resolved.
 
     A value holding a ``vault://`` reference is replaced by :data:`REFERENCE_PLACEHOLDER` first, so the
     reference is never expanded, parsed or copied into a dataset ID.
     """
-    if not isinstance(config, dict):
-        return {}
     return {k: _resolve_value(value=_mask_references(value=v)) for k, v in config.items()}

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for DuckDBKeyValueStorage."""
 
 import pytest
@@ -57,6 +60,19 @@ class TestDuckDBKeyValueStorageBasicOperations:
         """Test deleting a non-existent record returns False."""
         storage = DuckDBKeyValueStorage(database_path=str(tmp_path / "test.db"))
         deleted = storage.delete_record(collection="test", key="nonexistent")
+        assert deleted is False
+
+    @pytest.mark.xfail(
+        strict=True, reason="#820: delete_record reports True for a key missing from an existing collection"
+    )
+    def test_delete_missing_key_in_existing_collection_returns_false(self, tmp_path):
+        """Deleting a key that is not in an existing collection returns False and keeps the other records."""
+        storage = DuckDBKeyValueStorage(database_path=str(tmp_path / "test.db"))
+        storage.save_record(collection="test", key="kept", data={"id": "kept"})
+
+        deleted = storage.delete_record(collection="test", key="nonexistent")
+
+        assert storage.record_exists(collection="test", key="kept")
         assert deleted is False
 
 
