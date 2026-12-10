@@ -10,12 +10,12 @@ extraction provider and configuration. It supports multiple extraction strategie
 """
 
 import logging
-from typing import Any, ClassVar
+from typing import Any, ClassVar, get_args
 
 import re2 as re
 
 from docpipe.core.constants.operator_constants import OperatorConstants
-from docpipe.core.operators.extract.domain.models import DoclingServeConfig, TextExtractionMode
+from docpipe.core.operators.extract.domain.models import TextExtractionMode
 from docpipe.core.operators.extract.ports.outbound.text_extraction import TextExtractionPort
 from docpipe.integrations.secrets.secret_value import reveal_value
 from docpipe.utils.infrastructure.logging import get_logger
@@ -377,7 +377,6 @@ class TextExtractionAdapterFactory:
                     max_workers,
                 )
             else:
-                TextExtractionAdapterFactory._validate_docling_config(adapter_config)
                 logger.info("Creating DoclingAdapter for provider: %s with %s workers", mode.value, max_workers)
 
             return DoclingAdapter(config=full_config)
@@ -396,8 +395,12 @@ class TextExtractionAdapterFactory:
             )
             return DoclingServeAdapter(config=full_config)
 
-        msg = f"Unsupported extraction provider: {mode}. Supported providers: {[m.value for m in TextExtractionMode]}"
-        raise ValueError(msg)
+        # Fail-safe for a mode that build_adapter_config accepts but this method
+        # has no adapter for yet; build_adapter_config rejects every other mode today.
+        msg = (  # pragma: no cover
+            f"Unsupported extraction provider: {mode}. Supported providers: {[m.value for m in TextExtractionMode]}"
+        )
+        raise ValueError(msg)  # pragma: no cover
 
     @staticmethod
     def _validate_gpu_config(*, adapter_config: dict[str, Any], max_workers: int, use_processes: bool) -> None:
@@ -536,34 +539,11 @@ class TextExtractionAdapterFactory:
                     "XPU requires Intel hardware and a compatible PyTorch build."
                 )
                 raise ValueError(msg)
-
-    @staticmethod
-    def _validate_docling_config(config: dict[str, Any]) -> None:
-        """Validate configuration for DoclingAdapter.
-
-        Args:
-            config: Configuration dictionary to validate
-
-        Raises:
-            ValueError: If required configuration is missing or invalid
-        """
-        # Optional parameters - no strict validation needed
-        # DoclingAdapter handles defaults internally
-        use_template = config.get(OperatorConstants.Config.USE_TEMPLATE, False)
-
-        if use_template:
-            template = config.get(OperatorConstants.Config.TEMPLATE)
-            if template is not None and not isinstance(template, dict):
-                msg = "DoclingAdapter 'template' must be a dictionary when provided"
-                raise ValueError(msg)
-
-        # Validate boolean flags if present
-        for flag in [
-            OperatorConstants.Config.EXPAND_EXTRACTED_DATA,
-        ]:
-            if flag in config and not isinstance(config[flag], bool):
-                msg = f"DoclingAdapter '{flag}' must be a boolean"
-                raise ValueError(msg)
+        else:  # pragma: no cover
+            # Fail-safe for a device that _validate_gpu_config accepts but this method
+            # cannot check yet; today it only lets mps, cuda, cuda:<index> and xpu through.
+            msg = f"Unsupported GPU device: {normalised_device}"
+            raise ValueError(msg)
 
     @staticmethod
     def _validate_vlm_config(config: dict[str, Any]) -> None:
@@ -603,15 +583,8 @@ class TextExtractionAdapterFactory:
         Raises:
             ValueError: If required configuration is missing or invalid
         """
-        docling_serve_config = config.get(OperatorConstants.Config.DOCLING_SERVE_CONFIG)
-
-        if not docling_serve_config:
-            msg = "DoclingServeAdapter requires 'docling_serve_config' dictionary"
-            raise ValueError(msg)
-
-        if not isinstance(docling_serve_config, dict):
-            msg = "DoclingServeAdapter 'docling_serve_config' must be a dictionary"
-            raise ValueError(msg)
+        # build_adapter_config always sets docling_serve_config to a populated dict.
+        docling_serve_config = config[OperatorConstants.Config.DOCLING_SERVE_CONFIG]
 
         # Validate base_url if present
         base_url = docling_serve_config.get(OperatorConstants.Config.BASE_URL)
@@ -637,31 +610,6 @@ class TextExtractionAdapterFactory:
             raise ValueError(msg)
 
     @staticmethod
-    def _build_docling_serve_config(config: dict[str, Any]) -> DoclingServeConfig:
-        """Build DoclingServeConfig from configuration dictionary.
-
-        This helper method constructs a DoclingServeConfig dataclass instance
-        from the configuration dictionary, applying defaults where needed.
-
-        Args:
-            config: Configuration dictionary containing docling_serve_config
-
-        Returns:
-            DoclingServeConfig instance
-
-        Raises:
-            ValueError: If required configuration is missing
-        """
-        docling_serve_config = config.get(OperatorConstants.Config.DOCLING_SERVE_CONFIG, {})
-
-        return DoclingServeConfig(
-            url=docling_serve_config.get(OperatorConstants.Config.BASE_URL, "http://localhost:8080"),
-            timeout=docling_serve_config.get(OperatorConstants.Processing.TIMEOUT, 300),
-            max_retries=docling_serve_config.get(OperatorConstants.Processing.MAX_RETRIES, 3),
-            additional_params=docling_serve_config.get("additional_params", {}),
-        )
-
-    @staticmethod
     def _validate_ocr_config(ocr_block: dict[str, Any]) -> None:
         """Validate an OCR config block from provider_config.ocr.
 
@@ -673,8 +621,8 @@ class TextExtractionAdapterFactory:
         """
         from docpipe.core.operators.extract.adapters.outbound.text_extraction.ocr_config import OcrConfig
 
-        valid_engines = set(OcrConfig.model_fields["engine"].annotation.__args__)
-        valid_modes = set(OcrConfig.model_fields["mode"].annotation.__args__)
+        valid_engines = set(get_args(OcrConfig.model_fields["engine"].annotation))
+        valid_modes = set(get_args(OcrConfig.model_fields["mode"].annotation))
 
         engine = ocr_block.get("engine", "rapidocr")
         if engine not in valid_engines:

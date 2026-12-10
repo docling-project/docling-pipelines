@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for EntityExtractionService.
 
 Covers:
@@ -15,12 +18,16 @@ Covers:
 - _submit_extraction_task: custom_schema used, schema_template used, fallback
 - transform: end-to-end with mocked adapter
 - _update_extraction_progress: skipped when no job_run_id
+- transform with job context: running/completed entity stage, failed documents, merge with an
+  existing text extraction stage, unusable or unreadable existing node stats
+- transform: template fallback to custom_schema, existing doc_id_hash column kept
 """
 
 import json
 from concurrent.futures import Future
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import pyarrow as pa
 import pytest
@@ -551,7 +558,7 @@ def test_expand_entities_columns_non_dict_entity_skipped():
     """Non-dict entries in entities_list don't contribute keys."""
     service = _make_service()
     table = _make_table(n=2)
-    entities_list = [{"title": "Doc A"}, None]  # type: ignore[list-item]
+    entities_list: list[Any] = [{"title": "Doc A"}, None]
 
     result = service.expand_entities_columns(table=table, entities_list=entities_list)
 
@@ -804,3 +811,254 @@ def test_transform_mixed_success_and_failure():
     assert result_meta[Metrics.External.PROCESSED_DOCS] == 1
     assert result_meta[Metrics.External.FAILED_DOCS_COUNT] == 1
     assert result_meta[Metrics.External.NODE_STATUS] == ExecutionStatus.COMPLETED_WITH_ERRORS.value
+
+
+# ---------------------------------------------------------------------------
+# transform — progress reporting with job tracking context
+# ---------------------------------------------------------------------------
+
+_FACTORY_PATH = "docpipe.core.job_management.adapters.config.job_management_factory.get_default_factory"
+_STAGE_PROGRESS = OperatorConstants.Metadata.EXTRACTION_STAGE_PROGRESS
+_ENTITY_STAGE = OperatorConstants.Extraction.STAGE_ENTITY_EXTRACTION
+_TEXT_STAGE = OperatorConstants.Extraction.STAGE_TEXT_EXTRACTION
+_TEXT_STAGE_PROGRESS = {
+    OperatorConstants.Extraction.STAGE_STATUS: OperatorConstants.Extraction.STAGE_STATUS_COMPLETED,
+    OperatorConstants.Extraction.STAGE_DOCUMENTS_TOTAL: 2,
+}
+
+
+def _job_tracking(*, existing_node: Any = None, read_error: Exception | None = None) -> tuple[Any, Any, Any]:
+    """Return an autospecced job management factory with its stats service and stats store."""
+    from docpipe.core.job_management.adapters.config.job_management_factory import JobManagementFactory
+    from docpipe.core.job_management.domain.ports.job_stats_service import JobStatsService
+    from docpipe.core.job_management.domain.ports.job_stats_store import JobStatsStore
+
+    factory = create_autospec(JobManagementFactory, instance=True)
+    job_tracker = create_autospec(JobStatsService, instance=True)
+    store = create_autospec(JobStatsStore, instance=True)
+    factory.create_job_stats_service.return_value = job_tracker
+    factory.create_job_stats_store.return_value = store
+    if read_error is not None:
+        store.get_node_stats_by_batch_and_node.side_effect = read_error
+    else:
+        store.get_node_stats_by_batch_and_node.return_value = existing_node
+    return factory, job_tracker, store
+
+
+def _reported_node_stats(job_tracker: Any) -> list[dict[str, Any]]:
+    """Return the node_stats payload of every update_node_stats call, in call order."""
+    for call in job_tracker.update_node_stats.call_args_list:
+        assert call.kwargs["job_run_id"] == "jr-1"
+        assert call.kwargs["node_id"] == "n-1"
+        assert call.kwargs["batch_id"] == "b-1"
+    return [call.kwargs["node_stats"] for call in job_tracker.update_node_stats.call_args_list]
+
+
+def _stage_progress(node_stats: dict[str, Any]) -> dict[str, Any]:
+    """Return the extraction_stage_progress dict of one reported node_stats payload."""
+    return node_stats[OperatorConstants.Metadata.NODE_METADATA][OperatorConstants.Metadata.NODE_METADATA][
+        _STAGE_PROGRESS
+    ]
+
+
+def _entity_stage(*, status: str, completed: int, failed: int, percentage: float) -> dict[str, Any]:
+    """Return the expected entity extraction stage entry for two documents."""
+    return {
+        OperatorConstants.Extraction.STAGE_STATUS: status,
+        OperatorConstants.Extraction.STAGE_DOCUMENTS_TOTAL: 2,
+        OperatorConstants.Extraction.STAGE_DOCUMENTS_COMPLETED: completed,
+        OperatorConstants.Extraction.STAGE_DOCUMENTS_FAILED: failed,
+        OperatorConstants.Extraction.STAGE_PROGRESS_PERCENTAGE: percentage,
+    }
+
+
+@pytest.mark.unit
+def test_transform_reports_running_then_completed_entity_stage():
+    """With job context the entity stage is reported as running after the first and completed after the last doc."""
+    factory, job_tracker, _ = _job_tracking()
+    service = _make_service(max_workers=1, job_run_id="jr-1", node_id="n-1", node_name="extractor", batch_id="b-1")
+
+    with patch(_FACTORY_PATH, return_value=factory):
+        service.transform(table=_make_table(n=2), metadata=_make_metadata(n=2))
+
+    reports = _reported_node_stats(job_tracker)
+    assert [_stage_progress(r) for r in reports] == [
+        {
+            _ENTITY_STAGE: _entity_stage(
+                status=OperatorConstants.Extraction.STAGE_STATUS_RUNNING, completed=1, failed=0, percentage=50.0
+            )
+        },
+        {
+            _ENTITY_STAGE: _entity_stage(
+                status=OperatorConstants.Extraction.STAGE_STATUS_COMPLETED, completed=2, failed=0, percentage=100.0
+            )
+        },
+    ]
+    node_metadata = reports[-1][OperatorConstants.Metadata.NODE_METADATA]
+    assert node_metadata["id"] == "n-1"
+    assert node_metadata["operator"] == "extractor"
+
+
+@pytest.mark.unit
+def test_transform_counts_adapter_exceptions_as_failed_documents():
+    """Documents whose extraction raises are recorded as failed and reported as failed in the entity stage."""
+    factory, job_tracker, _ = _job_tracking()
+    adapter = _make_adapter()
+    adapter.extract_entities_single.side_effect = RuntimeError("model crashed")
+    service = _make_service(adapter=adapter, max_workers=1, job_run_id="jr-1", node_id="n-1", batch_id="b-1")
+
+    with patch(_FACTORY_PATH, return_value=factory):
+        [table], metadata = service.transform(table=_make_table(n=2), metadata=_make_metadata(n=2))
+
+    assert metadata[Metrics.External.FAILED_DOCS_COUNT] == 2
+    assert [doc["reason"] for doc in metadata[Metrics.External.FAILED_DOCS]] == ["model crashed", "model crashed"]
+    assert metadata[Metrics.External.NODE_STATUS] == ExecutionStatus.COMPLETED_WITH_ERRORS.value
+    assert OperatorConstants.Misc.ENTITIES not in table.column_names
+    final_stage = _stage_progress(_reported_node_stats(job_tracker)[-1])[_ENTITY_STAGE]
+    assert final_stage[OperatorConstants.Extraction.STAGE_DOCUMENTS_COMPLETED] == 0
+    assert final_stage[OperatorConstants.Extraction.STAGE_DOCUMENTS_FAILED] == 2
+    assert final_stage[OperatorConstants.Extraction.STAGE_PROGRESS_PERCENTAGE] == 100.0
+
+
+@pytest.mark.unit
+@pytest.mark.xfail(strict=True, reason="#818: final entity stage stays 'running' when any document failed")
+def test_transform_final_entity_stage_is_completed_when_documents_failed():
+    """Once every document was processed the final entity stage is completed, even if some documents failed."""
+    factory, job_tracker, _ = _job_tracking()
+    adapter = _make_adapter()
+    adapter.extract_entities_single.side_effect = [
+        {OperatorConstants.Extraction.SUCCESS: True, OperatorConstants.Misc.ENTITIES: {"title": "ok"}},
+        {OperatorConstants.Extraction.SUCCESS: False, OperatorConstants.Misc.ENTITIES: {}, "error": "bad doc"},
+    ]
+    service = _make_service(adapter=adapter, max_workers=1, job_run_id="jr-1", node_id="n-1", batch_id="b-1")
+
+    with patch(_FACTORY_PATH, return_value=factory):
+        service.transform(table=_make_table(n=2), metadata=_make_metadata(n=2))
+
+    final_stage = _stage_progress(_reported_node_stats(job_tracker)[-1])[_ENTITY_STAGE]
+    assert final_stage == _entity_stage(
+        status=OperatorConstants.Extraction.STAGE_STATUS_COMPLETED, completed=1, failed=1, percentage=100.0
+    )
+
+
+@pytest.mark.unit
+def test_transform_keeps_existing_text_extraction_stage():
+    """An existing text extraction stage of the node is kept next to the reported entity stage."""
+    existing_node = SimpleNamespace(
+        node_metadata={OperatorConstants.Metadata.NODE_METADATA: {_STAGE_PROGRESS: {_TEXT_STAGE: _TEXT_STAGE_PROGRESS}}}
+    )
+    factory, job_tracker, store = _job_tracking(existing_node=existing_node)
+    service = _make_service(max_workers=1, job_run_id="jr-1", node_id="n-1", batch_id="b-1")
+
+    with patch(_FACTORY_PATH, return_value=factory):
+        service.transform(table=_make_table(n=2), metadata=_make_metadata(n=2))
+
+    store.get_node_stats_by_batch_and_node.assert_called_with(job_run_id="jr-1", node_id="n-1", batch_id="b-1")
+    final = _reported_node_stats(job_tracker)[-1]
+    assert _stage_progress(final) == {
+        _TEXT_STAGE: _TEXT_STAGE_PROGRESS,
+        _ENTITY_STAGE: _entity_stage(
+            status=OperatorConstants.Extraction.STAGE_STATUS_COMPLETED, completed=2, failed=0, percentage=100.0
+        ),
+    }
+    assert final[OperatorConstants.Metadata.NODE_METADATA]["operator"] == "ExtractOperator"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "existing_node",
+    [
+        None,
+        SimpleNamespace(node_metadata=None),
+        SimpleNamespace(node_metadata=[_TEXT_STAGE_PROGRESS]),
+        SimpleNamespace(node_metadata={OperatorConstants.Metadata.NODE_METADATA: [_TEXT_STAGE_PROGRESS]}),
+        SimpleNamespace(node_metadata={OperatorConstants.Metadata.NODE_METADATA: {_STAGE_PROGRESS: {}}}),
+        SimpleNamespace(node_metadata={OperatorConstants.Metadata.NODE_METADATA: {_STAGE_PROGRESS: ["stale"]}}),
+    ],
+    ids=[
+        "no_node",
+        "no_node_metadata",
+        "node_metadata_not_dict",
+        "inner_metadata_not_dict",
+        "empty_stage_progress",
+        "stage_progress_not_dict",
+    ],
+)
+def test_transform_reports_only_entity_stage_without_usable_existing_progress(existing_node):
+    """Without a usable existing stage progress the report contains only the entity extraction stage."""
+    factory, job_tracker, _ = _job_tracking(existing_node=existing_node)
+    service = _make_service(max_workers=1, job_run_id="jr-1", node_id="n-1", batch_id="b-1")
+
+    with patch(_FACTORY_PATH, return_value=factory):
+        service.transform(table=_make_table(n=2), metadata=_make_metadata(n=2))
+
+    assert list(_stage_progress(_reported_node_stats(job_tracker)[-1])) == [_ENTITY_STAGE]
+
+
+@pytest.mark.unit
+def test_transform_reports_progress_when_existing_node_stats_cannot_be_read():
+    """A failing read of the existing node stats does not stop the entity stage from being reported."""
+    factory, job_tracker, _ = _job_tracking(read_error=RuntimeError("store offline"))
+    service = _make_service(max_workers=1, job_run_id="jr-1", node_id="n-1", batch_id="b-1")
+
+    with patch(_FACTORY_PATH, return_value=factory):
+        _, metadata = service.transform(table=_make_table(n=2), metadata=_make_metadata(n=2))
+
+    assert metadata[Metrics.External.PROCESSED_DOCS] == 2
+    assert _stage_progress(_reported_node_stats(job_tracker)[-1]) == {
+        _ENTITY_STAGE: _entity_stage(
+            status=OperatorConstants.Extraction.STAGE_STATUS_COMPLETED, completed=2, failed=0, percentage=100.0
+        )
+    }
+
+
+# ---------------------------------------------------------------------------
+# transform — schema selection and doc_id_hash column
+# ---------------------------------------------------------------------------
+
+_SCHEMA_UTILS_PATH = (
+    "docpipe.core.operators.extract.services.entity_extraction_service.DocumentClassUtils.get_schema_templates"
+)
+
+
+def _schemas_by_doc_id(adapter: MagicMock) -> dict[str, Any]:
+    """Map each doc_id the adapter was called for to the schema it received."""
+    return {call.kwargs["doc_id"]: call.kwargs["schema"] for call in adapter.extract_entities_single.call_args_list}
+
+
+@pytest.mark.unit
+def test_transform_falls_back_to_custom_schema_for_document_type_without_template():
+    """A document whose type has no loaded template is extracted with the custom_schema."""
+    adapter = _make_adapter()
+    service = _make_service(adapter=adapter, config={"custom_schema": {"title": "string"}})
+
+    with patch(_SCHEMA_UTILS_PATH, return_value={"type_0": {"amount": "number"}}):
+        service.transform(table=_make_table(n=2, with_document_type=True), metadata=_make_metadata(n=2))
+
+    assert _schemas_by_doc_id(adapter) == {"doc_0": {"amount": "number"}, "doc_1": {"title": "string"}}
+
+
+@pytest.mark.unit
+def test_transform_uses_custom_schema_when_no_template_loads():
+    """When no template loads for any document type, every document is extracted with the custom_schema."""
+    adapter = _make_adapter()
+    service = _make_service(adapter=adapter, config={"custom_schema": {"title": "string"}})
+
+    with patch(_SCHEMA_UTILS_PATH, return_value={}):
+        _, metadata = service.transform(table=_make_table(n=2, with_document_type=True), metadata=_make_metadata(n=2))
+
+    assert _schemas_by_doc_id(adapter) == {"doc_0": {"title": "string"}, "doc_1": {"title": "string"}}
+    assert metadata[Metrics.External.PROCESSED_DOCS] == 2
+
+
+@pytest.mark.unit
+def test_transform_keeps_existing_doc_id_hash_column():
+    """An existing doc_id_hash column is kept as is instead of being regenerated."""
+    table = _make_table(n=2).append_column(OperatorConstants.Columns.DOC_ID_HASH_DEFAULT, pa.array(["h0", "h1"]))
+    service = _make_service()
+
+    [out], _ = service.transform(table=table, metadata=_make_metadata(n=2))
+
+    assert out.column(OperatorConstants.Columns.DOC_ID_HASH_DEFAULT).to_pylist() == ["h0", "h1"]
+    assert out.column_names.count(OperatorConstants.Columns.DOC_ID_HASH_DEFAULT) == 1
+    assert OperatorConstants.Misc.ENTITIES in out.column_names
