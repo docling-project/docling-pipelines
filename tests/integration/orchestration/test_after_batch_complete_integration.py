@@ -53,8 +53,8 @@ def _run(*, tmp_path: Path, micro_batching: bool) -> list[dict]:
         (tmp_path / f"doc{n}.txt").write_text(f"document {n}")
     events: list[dict] = []
 
-    def record(_self, *, global_config, success):
-        events.append({"global_config": dict(global_config), "success": success})
+    def record(_self, *, global_config):
+        events.append({"global_config": dict(global_config)})
 
     with patch.object(FlowExecutionEventHandler, "after_batch_complete", record):
         DocpipeFlowManager(
@@ -71,7 +71,6 @@ class TestAfterBatchCompleteIntegration:
         events = _run(tmp_path=tmp_path, micro_batching=True)
 
         assert len(events) == 3
-        assert all(e["success"] for e in events)
         assert sorted(e["global_config"][DocpipeConstants.BATCH_NUM] for e in events) == [0, 1, 2]
         batch_ids = {e["global_config"][DocpipeConstants.BATCH_ID] for e in events}
         assert len(batch_ids) == 3 and None not in batch_ids
@@ -80,5 +79,4 @@ class TestAfterBatchCompleteIntegration:
         events = _run(tmp_path=tmp_path, micro_batching=False)
 
         assert len(events) == 1
-        assert events[0]["success"] is True
         assert events[0]["global_config"].get(DocpipeConstants.BATCH_ID) is None

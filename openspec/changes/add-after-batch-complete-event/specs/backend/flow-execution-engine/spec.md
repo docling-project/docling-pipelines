@@ -8,32 +8,27 @@ handler is told that a batch finished and what it receives.
 ## ADDED Requirements
 
 ### Requirement: Batch completion reported to the flow execution event handler
-The engine SHALL call `flow_execution_event_handler.after_batch_complete(global_config=..., success=...)`
-exactly once for every batch it runs, including the single batch of a run with micro-batching off.
-`success` SHALL be `False` when the batch raised, or when micro-batching is off and a node failed.
-It SHALL be `True` otherwise.
-`global_config` SHALL be the batch's own configuration, passed unchanged. The default handler
-implementation SHALL do nothing.
+The engine SHALL call `flow_execution_event_handler.after_batch_complete(global_config=...)`
+exactly once for every batch it runs, however the batch ends, including the single batch of a run
+with micro-batching off. `global_config` SHALL be the batch's own configuration, passed unchanged.
+The engine SHALL NOT report how the batch ended; an override decides that from the job status and
+`global_config`. The default handler implementation SHALL do nothing.
 
 #### Scenario: Successful batch
 - **WHEN** a batch finishes and its results and incremental metadata are saved
-- **THEN** `after_batch_complete` is called once with `success=True`, after the metadata is saved
+- **THEN** `after_batch_complete` is called once, after the metadata is saved
 
 #### Scenario: Failed batch
 - **WHEN** a batch ends in the fail-fast or failed-batch branch
-- **THEN** `after_batch_complete` is called once with `success=False` and `FlowExecutionFailedException` is still raised from the batch
-
-#### Scenario: Node failure without micro-batching in continue mode
-- **WHEN** micro-batching is off, `continue_on_batch_failure` is true, and a node fails, so the batch returns without raising
-- **THEN** `after_batch_complete` is called once with `success=False`
+- **THEN** `after_batch_complete` is called once and `FlowExecutionFailedException` is still raised from the batch
 
 #### Scenario: Cancelled batch
 - **WHEN** the user cancels the job while a batch runs, so the batch skips its remaining nodes and returns without raising
-- **THEN** `after_batch_complete` is called once with `success=True`, because the cancellation came from the user and not from a failure
+- **THEN** `after_batch_complete` is called once
 
 #### Scenario: Unexpected exception in a batch
 - **WHEN** an exception escapes the batch before the success or failure branch, for example while waiting on tasks
-- **THEN** `after_batch_complete` is called once with `success=False` and the original exception propagates
+- **THEN** `after_batch_complete` is called once and the original exception propagates
 
 #### Scenario: Micro-batched run
 - **WHEN** a flow runs with micro-batching enabled and N batches
@@ -54,3 +49,7 @@ SHALL NOT change the batch result or replace the batch's own exception.
 #### Scenario: Handler override raises
 - **WHEN** a handler override of `after_batch_complete` raises on an otherwise successful batch
 - **THEN** a warning with the traceback is logged and the batch still succeeds
+
+#### Scenario: Handler override raises on a failed batch
+- **WHEN** a handler override of `after_batch_complete` raises on a batch that is already failing
+- **THEN** a warning with the traceback is logged and the batch's own `FlowExecutionFailedException` is raised

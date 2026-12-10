@@ -548,26 +548,16 @@ class PrefectEngine(FlowEnginePort):
 
         The handler is called exactly once per batch from ``finally``, so no exit path can skip it.
         """
-        succeeded = False
         try:
-            result = self.__run_batch(op_flow=op_flow, data_access=data_access, global_config=global_config)
-            # Without micro-batching, a node failure in continue mode returns instead of raising,
-            # but the run still ends FAILED; there is only one batch, so job_status belongs to it.
-            succeeded = (
-                global_config.get(DocpipeConstants.ENABLE_MICRO_BATCHING, False)
-                or self.orchestrator.job_status != ExecutionStatus.FAILING
-            )
-            return result
+            return self.__run_batch(op_flow=op_flow, data_access=data_access, global_config=global_config)
         finally:
             try:
-                self.orchestrator.flow_execution_event_handler.after_batch_complete(
-                    global_config=global_config, success=succeeded
-                )
+                self.orchestrator.flow_execution_event_handler.after_batch_complete(global_config=global_config)
             except Exception:
                 # A handler bug must not fail the batch or mask the batch's own exception.
                 self.logger.warning(
                     "after_batch_complete handler failed for batch %s",
-                    global_config.get(DocpipeConstants.BATCH_NUM),
+                    global_config.get(DocpipeConstants.BATCH_NUM, "single"),
                     exc_info=True,
                     extra=self.common_log_arguments,
                 )

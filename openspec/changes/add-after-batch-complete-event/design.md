@@ -16,7 +16,7 @@ Every batch runs through `PrefectEngine.__flow_impl`:
 - **Wrapper, not re-indentation.** `__flow_impl` keeps its name and signature (Prefect wraps it and
   tests call it) and becomes a `try/finally` wrapper around the unchanged body, now `__run_batch`.
   The `finally` covers every exit: the success return, the fail-fast raise, any unexpected exception,
-  and the ingest-only early return (reported as `success=True`).
+  and the ingest-only early return.
 - **Called from the engine.** The engine already reaches into the orchestrator for batch bookkeeping;
   the orchestrator has no per-batch hook, and adding one is out of scope. So the engine calls
   `self.orchestrator.flow_execution_event_handler.after_batch_complete(...)` directly.
@@ -24,14 +24,15 @@ Every batch runs through `PrefectEngine.__flow_impl`:
   `_reset_non_recoverable_docs_for_batch` on success, and after the reset (but before the exception
   leaves the batch) on failure. The handler sees a batch whose work and bookkeeping are complete,
   and the reset never depends on the handler.
-- **Success without micro-batching.** With micro-batching off and `continue_on_batch_failure` true, a
-  node failure sets `job_status = FAILING` but the batch returns instead of raising, and the run then
-  ends FAILED. There is only one batch in that mode, so the engine reports `success=False` when
-  `job_status` is `FAILING` after the batch returns. With micro-batching on, a failed batch already
-  raises, and `job_status` can be changed by another batch, so it is not read there.
-- **Cancellation reports success.** A cancelled batch skips its remaining nodes and returns without
-  raising, and the engine reports `success=True`. Cancellation is a user action, not a platform
-  failure, so it is not reported as one. Handlers that need to tell a cancelled batch apart can
-  check the job status.
+- **No outcome from the engine.** The hook takes only `global_config`. Reviewers preferred to keep
+  the hook generic and let each override decide what a batch's end means. The override reads the
+  in-memory job status from the orchestrator (`get_session_info().orchestrator.job_status`, or the
+  reference passed to `before_flow_execution_start`). With micro-batching on and
+  `continue_on_batch_failure` true, a failed batch leaves the job status unchanged; the override can
+  check `orchestrator.has_batch_failed(batch_num=...)` for that case. The handler docstring says this.
+- **Concurrency.** With micro-batching on, batches run on parallel threads and call the hook on the
+  same handler instance, so overrides must be thread-safe. The handler docstring says this.
 - **Handler errors.** Caught as `Exception` around the handler call only and logged with
   `exc_info=True`. Because the call sits in `finally`, the batch's own exception is re-raised after it.
+  The warning names the batch by `BATCH_NUM`, or `single` when micro-batching is off and there is no
+  batch number.

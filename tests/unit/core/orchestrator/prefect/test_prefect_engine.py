@@ -806,7 +806,7 @@ class TestAfterBatchCompleteEvent:
                 op_flow=[op], data_access=TestFlowImpl()._data_access(), global_config=global_config
             )
 
-    def test_success_fires_once_with_success_true_after_metadata_saved(self):
+    def test_success_fires_once_after_metadata_saved(self):
         orch = self._orchestrator()
         engine = _make_engine(orchestrator=orch)
         calls = Mock()
@@ -817,12 +817,10 @@ class TestAfterBatchCompleteEvent:
 
         assert self._run(engine=engine, global_config=global_config, incremental_svc=svc) is None
 
-        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(
-            global_config=global_config, success=True
-        )
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config=global_config)
         assert [c[0] for c in calls.mock_calls] == ["save_metadata", "event"]
 
-    def test_failure_branch_fires_once_with_success_false_and_still_raises(self):
+    def test_failure_branch_fires_once_and_still_raises(self):
         orch = self._orchestrator(status=ExecutionStatus.FAILING)
         engine = _make_engine(orchestrator=orch)
         global_config = {DocpipeConstants.CONTINUE_ON_BATCH_FAILURE: False}
@@ -830,39 +828,20 @@ class TestAfterBatchCompleteEvent:
         with pytest.raises(FlowExecutionFailedException, match=r"One or more operators failed"):
             self._run(engine=engine, global_config=global_config)
 
-        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(
-            global_config=global_config, success=False
-        )
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config=global_config)
         orch._reset_non_recoverable_docs_for_batch.assert_called_once()
 
-    def test_node_failure_without_micro_batching_in_continue_mode_reports_success_false(self):
-        """The batch returns instead of raising here, but the run ends FAILED, so the event says so."""
-        orch = self._orchestrator(status=ExecutionStatus.FAILING)
-        engine = _make_engine(orchestrator=orch)
-        global_config = {
-            DocpipeConstants.ENABLE_MICRO_BATCHING: False,
-            DocpipeConstants.CONTINUE_ON_BATCH_FAILURE: True,
-        }
-
-        assert self._run(engine=engine, global_config=global_config) is None
-
-        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(
-            global_config=global_config, success=False
-        )
-
-    def test_cancelled_batch_reports_success_true(self):
-        """Cancellation is a user action, so a cancelled batch is not reported as a failure."""
+    def test_cancelled_batch_still_fires_once(self):
+        """A cancelled batch skips its remaining nodes and returns; the hook must still run."""
         orch = self._orchestrator(status=ExecutionStatus.CANCELING)
         engine = _make_engine(orchestrator=orch)
         global_config = {DocpipeConstants.ENABLE_MICRO_BATCHING: False}
 
         assert self._run(engine=engine, global_config=global_config) is None
 
-        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(
-            global_config=global_config, success=True
-        )
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config=global_config)
 
-    def test_micro_batch_failure_fires_once_with_success_false(self):
+    def test_micro_batch_failure_fires_once(self):
         orch = self._orchestrator()
         orch.has_batch_failed.return_value = True
         engine = _make_engine(orchestrator=orch)
@@ -876,18 +855,16 @@ class TestAfterBatchCompleteEvent:
         with pytest.raises(FlowExecutionFailedException, match=r"Batch 3"):
             self._run(engine=engine, global_config=global_config)
 
-        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(
-            global_config=global_config, success=False
-        )
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config=global_config)
 
-    def test_exception_escaping_batch_fires_once_with_success_false(self):
+    def test_exception_escaping_batch_fires_once(self):
         orch = self._orchestrator()
         engine = _make_engine(orchestrator=orch)
 
         with pytest.raises(RuntimeError, match="task wait blew up"):
             self._run(engine=engine, global_config={}, wait_side_effect=RuntimeError("task wait blew up"))
 
-        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config={}, success=False)
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config={})
         orch._merge_non_recoverable_docs.assert_not_called()
 
     def test_micro_batches_fire_once_each_with_their_batch_ids(self):
@@ -908,8 +885,7 @@ class TestAfterBatchCompleteEvent:
         handler_calls = orch.flow_execution_event_handler.after_batch_complete.call_args_list
         assert len(handler_calls) == 3
         for cfg, call in zip(configs, handler_calls, strict=True):
-            assert call.kwargs["global_config"] is cfg
-            assert call.kwargs["success"] is True
+            assert call.kwargs == {"global_config": cfg}
 
     def test_no_micro_batching_fires_once_without_batch_id(self):
         orch = self._orchestrator()
@@ -921,14 +897,14 @@ class TestAfterBatchCompleteEvent:
         passed = orch.flow_execution_event_handler.after_batch_complete.call_args.kwargs["global_config"]
         assert passed.get(DocpipeConstants.BATCH_ID) is None
 
-    def test_ingest_only_batch_fires_once_with_success_true(self):
+    def test_ingest_only_batch_fires_once(self):
         orch = self._orchestrator()
         engine = _make_engine(orchestrator=orch)
 
         with patch("docpipe.core.orchestration.prefect.prefect_engine.get_session_info", return_value=Mock()):
             engine._PrefectEngine__flow_impl(op_flow=[], data_access=TestFlowImpl()._data_access(), global_config={})
 
-        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config={}, success=True)
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config={})
 
     def test_raising_handler_does_not_fail_successful_batch(self):
         orch = self._orchestrator()
@@ -942,14 +918,22 @@ class TestAfterBatchCompleteEvent:
         svc.save_metadata_for_incremental_update.assert_called_once()
         mock_warning.assert_called_once()
         assert mock_warning.call_args.kwargs["exc_info"] is True
+        # Without micro-batching there is no BATCH_NUM; the log names the single batch instead of None.
+        assert mock_warning.call_args.args[1] == "single"
 
     def test_raising_handler_does_not_replace_batch_failure(self):
         orch = self._orchestrator(status=ExecutionStatus.FAILING)
         orch.flow_execution_event_handler.after_batch_complete.side_effect = ValueError("handler bug")
         engine = _make_engine(orchestrator=orch)
 
-        with pytest.raises(FlowExecutionFailedException):
+        with (
+            patch.object(engine.logger, "warning") as mock_warning,
+            pytest.raises(FlowExecutionFailedException),
+        ):
             self._run(engine=engine, global_config={DocpipeConstants.CONTINUE_ON_BATCH_FAILURE: False})
+
+        mock_warning.assert_called_once()
+        assert mock_warning.call_args.kwargs["exc_info"] is True
 
     def test_real_handler_subclass_without_override_still_works(self):
         from docpipe.core.orchestration.flow_execution_event_handler import FlowExecutionEventHandler
@@ -979,4 +963,4 @@ class TestAfterBatchCompleteEvent:
         minimal = type(
             "Minimal", (AbstractFlowExecutionEventHandler,), dict.fromkeys(abstract_names, lambda *a, **k: None)
         )
-        assert minimal().after_batch_complete(global_config={}, success=True) is None
+        assert minimal().after_batch_complete(global_config={}) is None
