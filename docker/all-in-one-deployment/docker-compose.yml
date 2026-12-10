@@ -33,6 +33,7 @@ services:
       - ./config/docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
       - ../../tests/fixtures/invoices:/documents:ro
       - ../../sample_documents:/opt/app-root/src/sample_documents:ro
+    restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL
@@ -49,8 +50,8 @@ services:
         condition: service_healthy
       docling-serve:
         condition: service_healthy
-      ollama:
-        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
       opensearch:
         condition: service_healthy
 
@@ -61,6 +62,7 @@ services:
       dockerfile: docker/bff.Dockerfile
     environment:
       BACKEND_API_URL: http://docpipe:8080
+    restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL
@@ -79,6 +81,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
     volumes:
       - postgres-data:/var/lib/postgresql
+    restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL
@@ -93,6 +96,7 @@ services:
     image: ghcr.io/docling-project/docling-serve-cpu:v1.41.0
     ports:
       - "127.0.0.1:5001:5001"
+    restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL
@@ -109,6 +113,7 @@ services:
       - "127.0.0.1:11434:11434"
     volumes:
       - ollama-data:/root/.ollama
+    restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL
@@ -118,6 +123,16 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+
+  ollama-pull:
+    image: ollama/ollama:0.40.21
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "nomic-embed-text"]
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
 
   opensearch:
     image: opensearchproject/opensearch:3.10.1
@@ -134,6 +149,7 @@ services:
       nofile:
         soft: 65536
         hard: 65536
+    restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL

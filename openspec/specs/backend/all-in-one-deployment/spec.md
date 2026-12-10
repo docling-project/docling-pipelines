@@ -12,7 +12,7 @@ The stack SHALL run from `docker/all-in-one-deployment/` and provide the Docpipe
 
 #### Scenario: End-to-end sample flow execution
 
-- **WHEN** a user starts the documented stack, pulls the embedding model, logs in, uploads `sample_flows/quickstart/docker_full_flow.json`, and triggers a job run
+- **WHEN** a user starts the documented stack, logs in, uploads `sample_flows/quickstart/docker_full_flow.json`, and triggers a job run
 - **THEN** Docpipe reads the mounted invoice files, extracts text with Docling Serve, chunks the text, generates embeddings with Ollama, and indexes the chunks in OpenSearch.
 
 ### Requirement: Explicit Dependency Ordering and Health Checks
@@ -22,7 +22,7 @@ The deployment SHALL define health checks for all services and use health-based 
 #### Scenario: Service startup order
 
 - **WHEN** the all-in-one Compose stack starts
-- **THEN** the Docpipe backend waits for the BFF, PostgreSQL, Docling Serve, Ollama, and OpenSearch to become healthy before starting.
+- **THEN** the Docpipe backend waits for the BFF, PostgreSQL, Docling Serve, and OpenSearch to become healthy, and for the Ollama embedding model pull to complete, before starting.
 
 ### Requirement: PostgreSQL Persistence
 
@@ -32,11 +32,6 @@ The stack SHALL use PostgreSQL for job management, incremental metadata, and the
 
 - **WHEN** a user stops and restarts the stack without removing volumes
 - **THEN** existing flows and job runs remain available.
-
-#### Scenario: PostgreSQL password in the config file
-
-- **WHEN** the config file does not substitute environment variables
-- **THEN** the documented setup instructs the user to set the PostgreSQL password in `config/docling-pipelines-config.yaml` to the value of `POSTGRES_PASSWORD`.
 
 ### Requirement: Local Access and Required Configuration
 
