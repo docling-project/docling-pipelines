@@ -70,7 +70,7 @@ if not database_url or database_url.startswith("driver://"):  # "driver://" is t
     database_url = get_postgres_connection_string(config=store_config)
 
 if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+    config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:
