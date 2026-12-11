@@ -9,6 +9,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+def get_npm_command():
+    if sys.platform == "win32":
+        return ["cmd", "/c", "npm"]
+    return ["npm"]
 
 def run_command(cmd: list[str], cwd: Path) -> None:
     """Run a command and handle errors."""
@@ -28,6 +32,7 @@ def main():
     bff_out = frontend_dir / "bff" / "server.cjs"
     static_target = project_root / "src" / "docpipe" / "api" / "static"
     bff_target = project_root / "src" / "docpipe" / "api" / "bff"
+    npm = get_npm_command()
 
     print("=" * 60)
     print("Building React Frontend and BFF for Python Package")
