@@ -95,10 +95,7 @@ class PostgresAssetRepository[T: Asset](AssetRepository[T]):
         else:
             tables = PostgresStorageUtils.get_tables(schema=schema)
         self._table: Table = tables.records
-        if hasattr(asset_type, "get_collection_name"):
-            self._collection = asset_type.get_collection_name()
-        else:
-            self._collection = f"{asset_type.__name__.lower()}s"
+        self._collection = asset_type.get_collection_name()
         logger.info(
             "PostgresAssetRepository initialized for %s with collection '%s' in schema '%s'",
             asset_type.__name__,
@@ -335,8 +332,6 @@ class PostgresAssetRepository[T: Asset](AssetRepository[T]):
 
             return deleted
 
-        except DocpipeException:
-            raise
         except Exception as e:
             raise DocpipeException(
                 f"Failed to delete {self._asset_type.__name__}: {e!s}",
@@ -421,8 +416,6 @@ class PostgresAssetRepository[T: Asset](AssetRepository[T]):
             )
             with self._engine.connect() as connection:
                 return bool(connection.execute(statement).scalar())
-        except DocpipeException:
-            raise
         except Exception as e:
             raise DocpipeException(
                 f"Failed to check {self._asset_type.__name__} existence: {e!s}",
