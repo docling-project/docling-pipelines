@@ -28,7 +28,7 @@ Clicking a node SHALL open the logs panel showing that node's data on the Node s
 
 #### Scenario: Click on new node opens panel
 - **WHEN** the user clicks a node that is not currently selected
-- **THEN** the logs panel opens showing the Node summary and output tab for that node, whichever tab was active before
+- **THEN** the logs panel opens showing the Node summary and output tab for that node
 
 #### Scenario: Click on same node toggles tabs
 - **WHEN** the user clicks the already-selected node with the panel open

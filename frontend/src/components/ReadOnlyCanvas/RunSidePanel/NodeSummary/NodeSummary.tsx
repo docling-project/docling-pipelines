@@ -9,8 +9,7 @@
  *  - Skipped Docs / Failed Docs arrays shown as clickable count → tearsheet
  */
 
-import type React from 'react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode, type ComponentProps, type JSX } from 'react';
 import {
   CheckmarkFilled,
   ErrorFilled,
@@ -64,7 +63,7 @@ interface NodeSummaryProps {
 interface MetadataRow {
   id: string;
   name: string;
-  value: React.ReactNode;
+  value: ReactNode;
 }
 
 // Keys that should never appear as metadata table rows — they're shown elsewhere
@@ -97,7 +96,7 @@ function formatNumericValue(value: number): string {
  * Truncate a long string with an ellipsis and wrap in a Carbon Tooltip so the
  * full value is visible on hover.
  */
-function truncateWithTooltip(text: string): React.ReactNode {
+function truncateWithTooltip(text: string): ReactNode {
   if (text.length <= CELL_VALUE_MAX_LENGTH) { return text; }
   const truncated = `${text.slice(0, CELL_VALUE_MAX_LENGTH)}...`;
   return (
@@ -113,7 +112,7 @@ function truncateWithTooltip(text: string): React.ReactNode {
  *  - Floats (non-integer, < 1000) → 4 decimal places
  *  - Long strings → truncated with tooltip at 100 chars
  */
-function formatCellValue(_key: string, value: unknown): React.ReactNode {
+function formatCellValue(_key: string, value: unknown): ReactNode {
   if (value === null || value === undefined) { return ''; }
 
   if (typeof value === 'number') { return formatNumericValue(value); }
@@ -162,38 +161,55 @@ function getStatusClass(nodeStatus: string): string {
   return (styles as Record<string, string>)[key] ?? (styles.statusNotStarted as string) ?? '';
 }
 
+/** Normalised (lower-case, no spaces) node statuses, grouped by the icon they use. */
+const normaliseStatus = (status: string): string => status.toLowerCase().replace(/\s+/g, '');
+
+const SUCCESS_STATUSES = new Set<string>([normaliseStatus(JOB_RUN_STATUS.COMPLETED), 'succeeded']);
+const WARNING_STATUSES = new Set<string>([
+  normaliseStatus(JOB_RUN_STATUS.WARNING),
+  normaliseStatus(JOB_RUN_STATUS.COMPLETED_WITH_ERRORS),
+  normaliseStatus(JOB_RUN_STATUS.COMPLETED_WITH_WARNINGS),
+  normaliseStatus(JOB_RUN_STATUS.SKIPPED),
+]);
+const IN_PROGRESS_STATUSES = new Set<string>([
+  normaliseStatus(JOB_RUN_STATUS.RUNNING),
+  normaliseStatus(JOB_RUN_STATUS.STARTING),
+  normaliseStatus(JOB_RUN_STATUS.CANCELING),
+]);
+const INACTIVE_STATUSES = new Set<string>([
+  'notstarted',
+  'queued',
+  normaliseStatus(JOB_RUN_STATUS.PENDING),
+  normaliseStatus(JOB_RUN_STATUS.CANCELED),
+]);
+
+/** Node statuses for which "no output" is expected and the empty state is shown instead of a blank body. */
+const NO_OUTPUT_STATUSES = new Set<string>([
+  normaliseStatus(JOB_RUN_STATUS.FAILED),
+  normaliseStatus(JOB_RUN_STATUS.SKIPPED),
+  normaliseStatus(JOB_RUN_STATUS.COMPLETED_WITH_ERRORS),
+  normaliseStatus(JOB_RUN_STATUS.CANCELED),
+]);
+
 /**
  * Returns the Carbon icon component for a given node status.
  */
 function getStatusIconComponent(status: string): CarbonIconType | null {
-  const s = status.toLowerCase().replace(/\s+/g, '');
-  if (s === JOB_RUN_STATUS.COMPLETED.toLowerCase() || s === 'succeeded') {
-    return CheckmarkFilled;
-  }
-  if (s === JOB_RUN_STATUS.FAILED.toLowerCase()) { return ErrorFilled; }
-  if (s === 'warning' || s === 'completedwitherrors' || s === 'completedwithwarnings' || s === JOB_RUN_STATUS.SKIPPED.toLowerCase()) {
-    return WarningFilled;
-  }
-  if (
-    s === JOB_RUN_STATUS.RUNNING.toLowerCase() ||
-    s === JOB_RUN_STATUS.STARTING.toLowerCase() ||
-    s === JOB_RUN_STATUS.CANCELING.toLowerCase()
-  ) { return InProgress; }
-  if (
-    s === 'notstarted' ||
-    s === 'queued' ||
-    s === JOB_RUN_STATUS.PENDING.toLowerCase() ||
-    s === JOB_RUN_STATUS.CANCELED.toLowerCase()
-  ) { return CircleDash; }
+  const s = normaliseStatus(status);
+  if (SUCCESS_STATUSES.has(s)) { return CheckmarkFilled; }
+  if (s === normaliseStatus(JOB_RUN_STATUS.FAILED)) { return ErrorFilled; }
+  if (WARNING_STATUSES.has(s)) { return WarningFilled; }
+  if (IN_PROGRESS_STATUSES.has(s)) { return InProgress; }
+  if (INACTIVE_STATUSES.has(s)) { return CircleDash; }
   return null;
 }
 
 /**
  * Renders a Carbon DataTable for a list of name/value metadata rows.
  */
-function MetadataDataTable({ rows }: { rows: MetadataRow[] }): React.JSX.Element {
+function MetadataDataTable({ rows }: { rows: MetadataRow[] }): JSX.Element {
   const intl = useIntl();
-  const dtRows = rows as unknown as React.ComponentProps<typeof DataTable>['rows'];
+  const dtRows = rows as unknown as ComponentProps<typeof DataTable>['rows'];
   const metadataTableHeaders = [
     { key: 'name',  header: intl.formatMessage(messages.metadataHeaderName)  },
     { key: 'value', header: intl.formatMessage(messages.metadataHeaderValue) },
@@ -238,7 +254,7 @@ interface DocsTearsheetProps {
   onClose: () => void;
 }
 
-function DocsTearsheet({ open, title, docs, downloadFilename, onClose }: DocsTearsheetProps): React.JSX.Element {
+function DocsTearsheet({ open, title, docs, downloadFilename, onClose }: DocsTearsheetProps): JSX.Element {
   const intl = useIntl();
   const docTableHeaders = [
     { key: 'documentId', header: intl.formatMessage(messages.documentIdHeader) },
@@ -286,7 +302,7 @@ function DocsTearsheet({ open, title, docs, downloadFilename, onClose }: DocsTea
 export function NodeSummary({
   nodeMetadata,
   jobStats,
-}: NodeSummaryProps): React.JSX.Element {
+}: NodeSummaryProps): JSX.Element {
   const intl = useIntl();
   const [skippedDocsOpen, setSkippedDocsOpen] = useState(false);
   const [failedDocsOpen, setFailedDocsOpen] = useState(false);
@@ -301,6 +317,8 @@ export function NodeSummary({
   const statusBadgeClass = `${styles.nodeStatus} ${getStatusClass(nodeStatus)}`;
   const StatusIcon = getStatusIconComponent(nodeStatus);
   const nodeStatusLabel = nodeStat?.node_status ?? intl.formatMessage(messages.statusNotStarted);
+  // A node with no output rows: explain it only when "no output" is expected (no stats, failed, skipped, ...)
+  const showNoOutputState = !nodeStat || NO_OUTPUT_STATUSES.has(normaliseStatus(nodeStat.node_status));
 
   // Parse doc arrays from node_metadata once
   const skippedDocs = useMemo(
@@ -414,7 +432,7 @@ export function NodeSummary({
             </div>
             <MetadataDataTable rows={metadataRows} />
           </>
-        ) : (
+        ) : showNoOutputState && (
           <div className={styles.emptyStateContainer} data-testid="node-empty-state">
             <NoDataEmptyState
               title={intl.formatMessage(messages.noOutputTitle)}

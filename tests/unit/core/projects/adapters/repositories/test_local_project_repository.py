@@ -123,6 +123,20 @@ class TestLocalProjectRepositoryGet:
         result = repo.get(project_id="nonexistent")
         assert result is None
 
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param("{invalid json", id="invalid-json"),
+            pytest.param('{"project_id": "bad-1", "name": "Bad", "created_on": "not-a-date"}', id="invalid-timestamp"),
+        ],
+    )
+    def test_get_returns_none_for_unreadable_file(self, repo, tmp_path, content):
+        """get() returns None for a file that cannot be loaded as a project, and leaves the file in place."""
+        (tmp_path / "bad-1.json").write_text(content, encoding="utf-8")
+
+        assert repo.get(project_id="bad-1") is None
+        assert (tmp_path / "bad-1.json").read_text(encoding="utf-8") == content
+
     def test_get_preserves_timestamps(self, repo, saved_project):
         """Timestamps survive a round-trip through the JSON file."""
         result = repo.get(project_id=saved_project.project_id)
@@ -191,6 +205,17 @@ class TestLocalProjectRepositoryDelete:
         """delete() returns False when the project file does not exist."""
         result = repo.delete(project_id="ghost-id")
         assert result is False
+
+    def test_delete_project_without_lock_file(self, repo, tmp_path):
+        """delete() removes a project file that was written without a lock file and creates no lock file."""
+        project = Project(project_id="nolock-1", name="Copied In")
+        (tmp_path / "nolock-1.json").write_text(json.dumps(project.to_dict()), encoding="utf-8")
+        assert repo.get(project_id="nolock-1") is not None
+
+        assert repo.delete(project_id="nolock-1") is True
+
+        assert list(tmp_path.iterdir()) == []
+        assert repo.get(project_id="nolock-1") is None
 
     def test_deleted_project_not_returned_by_get(self, repo, saved_project):
         """After deletion, get() returns None."""

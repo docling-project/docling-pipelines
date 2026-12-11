@@ -1,5 +1,5 @@
 /**
- * Attribute key names for the `pii_and_hap` operator.
+ * Attribute key names for the `pii_and_hap_extract_redact` operator.
  *
  * These must exactly match the backend attribute keys returned by
  * `PIIAndHAPAnnotator.get_metadata()["attributes"]`.
@@ -32,7 +32,7 @@ export const PII_AND_HAP_ATTRIBUTE = {
 } as const;
 
 /**
- * Union type of all valid `pii_and_hap` attribute key strings.
+ * Union type of all valid `pii_and_hap_extract_redact` attribute key strings.
  * Derived from {@link PII_AND_HAP_ATTRIBUTE} so it stays in sync automatically.
  */
 export type PiiAndHapAttributeKey =

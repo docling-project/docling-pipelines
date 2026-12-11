@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for ExtractOperator (unified extraction operator).
 Tests the operator with sample PDF files from the fixtures directory.
@@ -2757,6 +2760,7 @@ def test_get_text_extraction_provider_schemas_structure_and_fields():
         "ocr",
         "table_mode",
         "image_export_mode",
+        "vlm_pipeline",
     }
     assert set(serve_props.keys()) == expected_serve_fields
 

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """End-to-end reuse of pooled Docling converters through the real text-extraction path.
 
 A stub ``DocumentConverter`` replaces Docling's (no models are downloaded). Each
@@ -144,3 +147,62 @@ def test_different_ocr_settings_get_separate_converters(stub_converter):
     pdf_options = [opts for opts in stub_converter.format_options if opts]
     do_ocr_values = {next(iter(opts.values())).pipeline_options.do_ocr for opts in pdf_options}
     assert do_ocr_values == {False, True}
+
+
+def _vlm_pdf_config(*, preset: str) -> dict:
+    """Build a format_options dict for a VlmPipeline preset."""
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import VlmConvertOptions, VlmPipelineOptions
+    from docling.document_converter import PdfFormatOption
+    from docling.pipeline.vlm_pipeline import VlmPipeline
+
+    return {
+        OperatorConstants.Config.FORMAT_OPTIONS: {
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_cls=VlmPipeline,
+                pipeline_options=VlmPipelineOptions(vlm_options=VlmConvertOptions.from_preset(preset)),
+            )
+        }
+    }
+
+
+def test_converter_cache_key_differs_for_different_vlm_presets():
+    """Different VLM presets (e.g. chandra_ocr2 vs granite_docling) produce distinct cache keys."""
+    from docpipe.core.operators.operator_utils import _converter_cache_key
+
+    assert _converter_cache_key(_vlm_pdf_config(preset="chandra_ocr2")) != _converter_cache_key(
+        _vlm_pdf_config(preset="granite_docling")
+    )
+
+
+def test_converter_cache_key_differs_for_vlm_vs_standard_pdf_pipeline():
+    """VlmPipeline and StandardPdfPipeline PdfFormatOption produce distinct cache keys."""
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.document_converter import PdfFormatOption
+    from docling.pipeline.standard_pdf_pipeline import StandardPdfPipeline
+
+    from docpipe.core.operators.operator_utils import _converter_cache_key
+
+    vlm_key = _converter_cache_key(_vlm_pdf_config(preset="granite_docling"))
+    standard_key = _converter_cache_key(
+        {
+            OperatorConstants.Config.FORMAT_OPTIONS: {
+                InputFormat.PDF: PdfFormatOption(
+                    pipeline_cls=StandardPdfPipeline,
+                    pipeline_options=PdfPipelineOptions(),
+                )
+            }
+        }
+    )
+
+    assert vlm_key != standard_key
+
+
+def test_converter_cache_key_identical_for_equivalent_format_options():
+    """Identical format_options configurations produce identical cache keys."""
+    from docpipe.core.operators.operator_utils import _converter_cache_key
+
+    assert _converter_cache_key(_vlm_pdf_config(preset="chandra_ocr2")) == _converter_cache_key(
+        _vlm_pdf_config(preset="chandra_ocr2")
+    )

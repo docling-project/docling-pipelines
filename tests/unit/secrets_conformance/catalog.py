@@ -400,7 +400,7 @@ CASES: tuple[Case, ...] = (
     ),
     *(
         Case(
-            "pii_and_hap",
+            "pii_and_hap_extract_redact",
             selector,
             "litellm",
             f"{prefix}_config.",
@@ -422,7 +422,7 @@ CASES: tuple[Case, ...] = (
     ),
     *(
         Case(
-            "pii_and_hap",
+            "pii_and_hap_extract_redact",
             selector,
             "watsonx",
             f"{prefix}_config.",
@@ -460,8 +460,13 @@ CASES: tuple[Case, ...] = (
         "docling_serve",
         "text_extraction.provider_config.",
         {"text_extraction": {"provider": "docling_serve", "provider_config": {}}},
-        {"api_key": S, "base_url": D},
-        defaults={"api_key": "k", "base_url": "http://h.example.test"},
+        {"api_key": S, "base_url": D, "vlm_pipeline.api.api_key": S, "vlm_pipeline.api.url": D},
+        defaults={
+            "api_key": "k",
+            "base_url": "http://h.example.test",
+            "vlm_pipeline.api.api_key": "k",
+            "vlm_pipeline.api.url": "http://h.example.test",
+        },
         row=_DOC_ROW,
     ),
     *(
@@ -543,6 +548,12 @@ SUCCESS_NEEDS_REAL_SERVER: dict[str, str] = {
         "The do-nothing fake client returns no HTTP response, so the extraction legitimately fails."
     ),
     "extract_operator:docling_serve:text_extraction.provider_config.base_url": (
+        "The do-nothing fake client returns no HTTP response, so the extraction legitimately fails."
+    ),
+    "extract_operator:docling_serve:text_extraction.provider_config.vlm_pipeline.api.api_key": (
+        "The do-nothing fake client returns no HTTP response, so the extraction legitimately fails."
+    ),
+    "extract_operator:docling_serve:text_extraction.provider_config.vlm_pipeline.api.url": (
         "The do-nothing fake client returns no HTTP response, so the extraction legitimately fails."
     ),
 }

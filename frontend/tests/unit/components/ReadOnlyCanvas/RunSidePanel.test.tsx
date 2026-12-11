@@ -125,9 +125,46 @@ describe('RunSidePanel', () => {
   it('calls onTabChange when a tab is clicked', () => {
     const onTabChange = vi.fn();
     renderWithProviders(<RunSidePanel {...baseProps} onTabChange={onTabChange} />);
-    const logTab = screen.getByText('Log');
-    fireEvent.click(logTab);
-    expect(document.body).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Log' }));
+    expect(onTabChange).toHaveBeenCalledWith(1);
+  });
+
+  it('exposes the tabs with role tab and aria-selected, and labels the close button', () => {
+    renderWithProviders(<RunSidePanel {...baseProps} activeTabIndex={1} />);
+    expect(screen.getByRole('tablist')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Log' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Node summary and output' })).toHaveAttribute('aria-selected', 'false');
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+  });
+
+  it('enables the Log tab for a CompletedWithErrors run with no node sequence', () => {
+    renderWithProviders(
+      <RunSidePanel
+        {...baseProps}
+        activeTabIndex={1}
+        executionLogs={makeResponse({
+          node_sequence: [],
+          job_stats: { status: 'CompletedWithErrors', message: 'Batch timed out', node_stats: {} },
+        })}
+      />
+    );
+    expect(screen.getByRole('tab', { name: 'Log' })).toBeEnabled();
+    expect(screen.queryByRole('tab', { name: 'Node summary and output' })).toBeNull();
+    expect(screen.getByText('Batch timed out')).toBeInTheDocument();
+  });
+
+  it('shows the Log tab content for a CompletedWithErrors run with no sequence even when tab index is 0', () => {
+    renderWithProviders(
+      <RunSidePanel
+        {...baseProps}
+        activeTabIndex={0}
+        executionLogs={makeResponse({
+          node_sequence: [],
+          job_stats: { status: 'CompletedWithErrors', message: 'Batch timed out', node_stats: {} },
+        })}
+      />
+    );
+    expect(screen.getByText('Run error')).toBeInTheDocument();
   });
 
   it('renders with inline notification for failed run with no sequence', () => {

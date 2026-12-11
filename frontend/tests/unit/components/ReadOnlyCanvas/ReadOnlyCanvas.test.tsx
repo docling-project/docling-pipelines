@@ -1,6 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
@@ -1227,7 +1227,7 @@ describe('ReadOnlyCanvas', () => {
         job_stats: {
           ...jobRunStatusResponseFixture.job_stats,
           job_run_id: 'run-1',
-          status: 'completed_with_errors',
+          status: JOB_RUN_STATUS.COMPLETED_WITH_ERRORS,
           message: 'Batch 1 timed out after 3 hours.',
         },
         node_sequence: [],
@@ -1255,7 +1255,7 @@ describe('ReadOnlyCanvas', () => {
 
     it.each([
       ['failed', JOB_RUN_STATUS.FAILED],
-      ['completed with errors', 'CompletedWithErrors'],
+      ['completed with errors', JOB_RUN_STATUS.COMPLETED_WITH_ERRORS],
     ])('does not render error banner when run is %s but has no message', (_label, status) => {
       const noMessageLogs = {
         ...jobRunStatusResponseFixture,
@@ -1305,39 +1305,79 @@ describe('ReadOnlyCanvas', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
-    it('clicking View button opens the side panel on the log tab', () => {
-      const failedLogs = {
-        ...jobRunStatusResponseFixture,
-        job_stats: {
-          ...jobRunStatusResponseFixture.job_stats,
-          job_run_id: 'run-1',
-          status: JOB_RUN_STATUS.FAILED,
-          message: 'Batch 3 timed out after 3 hours.',
-        },
-        node_sequence: ['node-1'],
-        'node-1': 'ERROR: something went wrong',
-      };
-      renderCanvas(
-        { jobRunId: 'run-1' },
-        {
-          jobRun: {
-            items: {},
-            byJobId: {},
-            selectedRunId: null,
-            logs: {},
-            statistics: {},
-            loading: false,
-            error: null,
-            isRunning: false,
-            currentJobRunId: 'run-1',
-            currentJobId: 'job-1',
-            executionLogs: failedLogs,
+    describe('View action', () => {
+      const RUN_MESSAGE = 'Batch 3 timed out after 3 hours.';
+      let scrollIntoView: ReturnType<typeof vi.fn>;
+      let originalScrollIntoView: typeof Element.prototype.scrollIntoView;
+
+      function renderFailedRunWithNodeLogs(): void {
+        const failedLogs = {
+          ...jobRunStatusResponseFixture,
+          job_stats: {
+            ...jobRunStatusResponseFixture.job_stats,
+            job_run_id: 'run-1',
+            status: JOB_RUN_STATUS.COMPLETED_WITH_ERRORS,
+            message: RUN_MESSAGE,
           },
-        }
-      );
-      const viewBtn = screen.getByRole('button', { name: /view/i });
-      fireEvent.click(viewBtn);
-      expect(screen.getByText('Execution Details')).toBeInTheDocument();
+          node_sequence: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
+          'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': 'ERROR: something went wrong',
+        };
+        renderCanvas(
+          { jobRunId: 'run-1' },
+          {
+            jobRun: {
+              items: {},
+              byJobId: {},
+              selectedRunId: null,
+              logs: {},
+              statistics: {},
+              loading: false,
+              error: null,
+              isRunning: false,
+              currentJobRunId: 'run-1',
+              currentJobId: 'job-1',
+              executionLogs: failedLogs,
+            },
+          }
+        );
+      }
+
+      beforeEach(() => {
+        originalScrollIntoView = Element.prototype.scrollIntoView;
+        scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView as unknown as typeof Element.prototype.scrollIntoView;
+      });
+
+      afterEach(() => {
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+      });
+
+      it('opens the Log tab on the Run error section when View is clicked', async () => {
+        renderFailedRunWithNodeLogs();
+        // The panel auto-opens on the Node summary tab, so the Log tab content is not shown yet
+        expect(screen.queryByText('Download log')).toBeNull();
+        expect(screen.queryByText(RUN_MESSAGE)).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'View' }));
+
+        expect(screen.getByRole('tab', { name: 'Log' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByText('Download log')).toBeInTheDocument();
+        expect(screen.getByText(RUN_MESSAGE)).toBeInTheDocument();
+        await waitFor(() => { expect(scrollIntoView).toHaveBeenCalledTimes(1); });
+      });
+
+      it('does not replay the scroll when the user returns to the Log tab', async () => {
+        renderFailedRunWithNodeLogs();
+        fireEvent.click(screen.getByRole('button', { name: 'View' }));
+        await waitFor(() => { expect(scrollIntoView).toHaveBeenCalledTimes(1); });
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Node summary and output' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Log' }));
+        await new Promise((resolve) => { setTimeout(resolve, 300); });
+
+        expect(screen.getByText(RUN_MESSAGE)).toBeInTheDocument();
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });

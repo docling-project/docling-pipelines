@@ -4,7 +4,9 @@
 
 - [x] 1.1 Show the "Run failed" banner with a **View** action in `ReadOnlyCanvas` when the status is
   `Failed` or `CompletedWithErrors` and `job_stats.message` is not empty.
-- [x] 1.2 Make **View** open the logs panel on the Log tab and scroll to the Run error section.
+- [x] 1.2 Make **View** open the logs panel on the Log tab and scroll to the Run error section once.
+- [x] 1.3 Render the banner as a Carbon `ActionableNotification` inside the top-panel content.
+- [x] 1.4 Add `isRunFailureStatus()` and `getRunErrorMessage()` and use them in the banner and logs.
 
 ## 2. Run side panel
 
@@ -16,7 +18,8 @@
 
 ## 3. Node empty state
 
-- [x] 3.1 Show the "No output available" empty state in `NodeSummary` for a node with no metadata.
+- [x] 3.1 Show the "No output available" empty state in `NodeSummary` for a node with no metadata and
+  no stats or a `Failed`, `Skipped`, `CompletedWithErrors` or `Canceled` status.
 - [x] 3.2 Style `Skipped` nodes as warnings.
 
 ## 4. Verification

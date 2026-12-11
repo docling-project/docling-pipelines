@@ -1,18 +1,6 @@
 import { defineMessages } from 'react-intl';
 
 export const messages = defineMessages({
-  runFailedTitle: {
-    id: 'src.components.ReadOnlyCanvas.runFailedTitle',
-    defaultMessage: 'Run failed',
-  },
-  runFailedSubtitle: {
-    id: 'src.components.ReadOnlyCanvas.runFailedSubtitle',
-    defaultMessage: 'This run encountered one or more pipeline-level errors. View the logs for details.',
-  },
-  view: {
-    id: 'src.components.ReadOnlyCanvas.view',
-    defaultMessage: 'View',
-  },
   back: {
     id: 'src.components.ReadOnlyCanvas.back',
     defaultMessage: 'Back',

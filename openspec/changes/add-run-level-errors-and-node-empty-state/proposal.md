@@ -19,9 +19,12 @@ which does not tell the user where to look next.
   first failed node. When none of these has content, no Run error section and no banner are shown.
 - The run side panel gets an "Execution Details" title, and its tabs are renamed and reordered:
   "Node summary and output" first, "Log" second. The "Download log" button moves into the Log tab.
-- Clicking a node opens the panel on the Node summary and output tab, not on the previous tab.
+- Clicking a node opens the panel on the Node summary and output tab.
 - A node with no output metadata shows a "No output available" empty state that points to the run
-  logs, in place of the plain "No metadata" text.
+  logs, in place of the plain "No metadata" text. It is shown only for a node with no stats or with
+  status `Failed`, `Skipped`, `CompletedWithErrors` or `Canceled`.
+- A run with status `CompletedWithErrors` and no node sequence is handled like a failed run: the Log
+  tab is enabled and shown.
 - A node with status `Skipped` uses the warning style and icon instead of the neutral one.
 
 ## Capabilities

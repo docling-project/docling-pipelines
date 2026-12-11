@@ -26,11 +26,15 @@ The Log tab SHALL show a collapsible "Run error" section, before the per-node se
 - **THEN** the section shows the truncated text and a "Show detailed logs" action that opens the full message
 
 ### Requirement: Node empty state
-The Node summary and output tab SHALL show a "No output available" empty state that refers the user to the run logs when the selected node has no metadata to display.
+The Node summary and output tab SHALL show a "No output available" empty state that refers the user to the run logs when the selected node has no metadata and either has no stats or has a status of `Failed`, `Skipped`, `CompletedWithErrors` or `Canceled`.
 
 #### Scenario: Node without output
-- **WHEN** the selected node has no metadata rows
+- **WHEN** the selected node has no metadata rows and has no stats or one of the statuses above
 - **THEN** the tab shows the "No output available" empty state
+
+#### Scenario: Completed node without output
+- **WHEN** the selected node has no metadata rows and its status is `Completed`
+- **THEN** the empty state is not shown
 
 #### Scenario: Node with output
 - **WHEN** the selected node has metadata rows
@@ -54,21 +58,21 @@ The panel SHALL have an "Execution Details" title and provide two tabs, in this 
 - **THEN** an empty state message is shown
 
 ### Requirement: Log Details tab disabled when no logs
-The Log tab SHALL be disabled when the job run has no per-node execution sequence AND the run has not failed. For a failed run with no sequence, the tab is enabled (so the user can still see the panel); it is only disabled when there is no sequence and the run is not in a failed state.
+The Log tab SHALL be disabled when the job run has no per-node execution sequence and the run status is neither `Failed` nor `CompletedWithErrors`. For those two statuses the tab stays enabled.
 
 #### Scenario: Tab disabled with no node sequence on non-failed run
-- **WHEN** the execution logs contain no node_sequence and the run status is not "failed"
+- **WHEN** the execution logs contain no node_sequence and the run status is not `Failed` or `CompletedWithErrors`
 - **THEN** the Log tab is disabled and not interactive
 
 #### Scenario: Tab enabled for failed run with no sequence
-- **WHEN** the run status is "failed" and node_sequence is empty
+- **WHEN** the run status is `Failed` or `CompletedWithErrors` and node_sequence is empty
 - **THEN** the Log tab is enabled and is the tab shown (the panel renders with whatever content is available)
 
 ### Requirement: Node Summary tab hidden for failed runs without sequence
-The Node summary and output tab SHALL not be shown when the run has failed and has no per-node execution sequence.
+The Node summary and output tab SHALL not be shown when the run status is `Failed` or `CompletedWithErrors` and the run has no per-node execution sequence.
 
 #### Scenario: Node Summary hidden for failed no-sequence run
-- **WHEN** the run status is "failed" and node_sequence is empty
+- **WHEN** the run status is `Failed` or `CompletedWithErrors` and node_sequence is empty
 - **THEN** the Node summary and output tab is not rendered
 
 ### Requirement: Log download

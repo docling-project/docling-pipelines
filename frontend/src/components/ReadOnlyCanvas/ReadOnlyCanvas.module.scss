@@ -9,6 +9,9 @@
 @use '@carbon/react/scss/spacing' as spacing;
 @use '@carbon/react/scss/type' as type;
 
+/* Width of the right logs panel (3 × layout.$spacing-13); shared with the failure banner */
+$logs-panel-width: calc(layout.$spacing-13 * 3);
+
 /* Fills the overflow:hidden canvasContainer — no page scroll possible */
 .readOnlyCanvasContainer {
   position: absolute;
@@ -31,8 +34,7 @@
   top: calc(layout.$spacing-13 * 1.4 + layout.$spacing-03);
   right: 0;
   bottom: 0;
-  /* 3 × layout.$spacing-13 */
-  width: calc(layout.$spacing-13 * 3);
+  width: $logs-panel-width;
   background-color: themes.$layer-01;
   border-left: 1px solid themes.$border-subtle-01;
   /* NO overflow here — only .tabContent inside RunSidePanel scrolls */
@@ -47,66 +49,16 @@
   top: calc(layout.$spacing-09 + layout.$spacing-03);
 }
 
-/* ── Run-level failure inline notification banner ─────────────────────────── */
-.runFailedNotificationBanner {
-  position: absolute;
-  top: calc(layout.$spacing-13 * 1.4);
-  left: 0;
-  right: 0;
-  z-index: 90;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: layout.$spacing-09;
-  padding: spacing.$spacing-04 spacing.$spacing-05;
-  background-color: var(--cds-notification-background-error);
-  border-top: 1px solid rgba(themes.$support-error, 0.2);
-  border-bottom: 1px solid rgba(themes.$support-error, 0.2);
-  border-left: 4px solid themes.$support-error;
-  @include type.type-style('body-compact-01');
-  box-sizing: border-box;
+/* ── Run-level failure banner (Carbon ActionableNotification inside the top panel) ── */
+/* Carbon caps the inline notification width per breakpoint; the banner spans the canvas instead.
+   While the logs panel is open the banner is narrowed so it does not sit under the panel. */
+.runFailedBanner:global(.cds--actionable-notification) {
+  inline-size: 100%;
+  max-inline-size: none;
 }
 
-.runFailedNotificationBannerMinimized {
-  top: layout.$spacing-09;
-}
-
-.bannerWithLogsOpen {
-  right: calc(layout.$spacing-13 * 3);
-}
-
-.bannerLeft {
-  display: flex;
-  align-items: center;
-  gap: spacing.$spacing-03;
-}
-
-.bannerText {
-  display: inline;
-}
-
-.bannerTitle {
-  font-weight: 600;
-  color: themes.$text-primary;
-}
-
-.bannerSubtitle {
-  color: themes.$text-secondary;
-}
-
-.bannerViewButton {
-  background: none;
-  border: none;
-  padding: 0;
-  color: themes.$link-primary;
-  cursor: pointer;
-  font-weight: 500;
-  @include type.type-style('body-compact-01');
-
-  &:hover {
-    color: themes.$link-primary-hover;
-    text-decoration: underline;
-  }
+.runFailedBannerWithLogsOpen:global(.cds--actionable-notification) {
+  inline-size: calc(100% - #{$logs-panel-width});
 }
 
 /* ── Toolbar slots (rendered inside Elyra's toolbar JSX prop) ─────────────── */

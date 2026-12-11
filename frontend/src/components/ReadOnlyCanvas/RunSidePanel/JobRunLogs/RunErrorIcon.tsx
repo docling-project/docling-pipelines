@@ -1,21 +1,22 @@
-import type React from 'react';
+import type { JSX } from 'react';
 
 interface RunErrorIconProps {
   size?: number | string;
   className?: string;
   'aria-hidden'?: boolean | 'true' | 'false';
-  id?: string;
 }
 
+/**
+ * Run error icon from the design (a bug under a spotlight cone). Carbon has no icon with this drawing.
+ * Line art that follows the text color through currentColor.
+ */
 export function RunErrorIcon({
   size = 18,
   className,
   'aria-hidden': ariaHidden = 'true',
-  id,
-}: RunErrorIconProps): React.JSX.Element {
+}: RunErrorIconProps): JSX.Element {
   return (
     <svg
-      id={id}
       width={size}
       height={size}
       viewBox="0 0 32 32"
@@ -99,5 +100,3 @@ export function RunErrorIcon({
     </svg>
   );
 }
-
-export default RunErrorIcon;

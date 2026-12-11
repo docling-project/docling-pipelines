@@ -8,8 +8,7 @@
  * display component — it renders whatever is in Redux executionLogs.
  */
 
-import type React from 'react';
-import { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo, type JSX, type ReactNode } from 'react';
 import { Provider, useDispatch, useStore } from 'react-redux';
 import { useIntl } from 'react-intl';
 import { useAppSelector } from '@/hooks';
@@ -28,6 +27,7 @@ import { InlineLoading } from '@carbon/react';
 import { ElyraCanvas } from '@/components/ElyraCanvas';
 import { RunStatusTopPanel } from './RunStatusTopPanel';
 import { RunSidePanel } from './RunSidePanel';
+import { RunFailedBanner } from './RunFailedBanner';
 import { createJobRun } from '@/services/api/actions/job-run-actions';
 import {
   setExecutionLogs,
@@ -68,7 +68,7 @@ export function ReadOnlyCanvas({
   onExit,
   onRunAgain,
   onStop,
-}: ReadOnlyCanvasProps): React.JSX.Element {
+}: ReadOnlyCanvasProps): JSX.Element {
   const intl = useIntl();
   const dispatch = useDispatch<AppDispatch>();
   const store = useStore();
@@ -136,47 +136,6 @@ export function ReadOnlyCanvas({
   // be applied because the canvas controller wasn't ready yet (first-render race).
   const pendingDecorationsRef = useRef<JobStats | null>(null);
   const canvasControllerRef = useRef<CanvasController | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [topPanelBottom, setTopPanelBottom] = useState<number | undefined>(undefined);
-
-  // Measure top-panel bottom position dynamically so the failure banner stays flush against it with no gap
-  useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!container) { return; }
-
-    const updateTopOffset = (): void => {
-      const topPanelEl = container.querySelector('.top-panel');
-      if (topPanelEl) {
-        const containerRect = container.getBoundingClientRect();
-        const topPanelRect = topPanelEl.getBoundingClientRect();
-        const offset = topPanelRect.bottom - containerRect.top;
-        if (offset > 0) {
-          setTopPanelBottom(offset);
-        }
-      }
-    };
-
-    updateTopOffset();
-
-    const topPanelEl = container.querySelector('.top-panel');
-    let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => {
-        updateTopOffset();
-      });
-      if (topPanelEl) {
-        observer.observe(topPanelEl);
-      }
-      observer.observe(container);
-    }
-
-    window.addEventListener('resize', updateTopOffset);
-
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener('resize', updateTopOffset);
-    };
-  }, [isMinimized, displayJobStats]);
 
   const applyNodeDecorations = useCallback((jobStats: JobStats): void => {
     const controller = canvasControllerRef.current;
@@ -191,7 +150,7 @@ export function ReadOnlyCanvas({
       const stat = jobStats.node_stats[node.id];
       const status = stat?.node_status?.toLowerCase();
 
-      let jsx: React.ReactNode = null;
+      let jsx: ReactNode = null;
       if (!stat) {
         jsx = RUNNING_STATUSES.has(jobStats.status) ? <InlineLoading status="active" className={styles.nodeLevelSpinner} /> : null;
       } else if (status === JOB_RUN_STATUS.COMPLETED.toLowerCase()) {
@@ -315,6 +274,8 @@ export function ReadOnlyCanvas({
     });
   }, [jobId, dispatch, onRunAgain, clearNodeDecorations]);
 
+  const isSidePanelOpen = logsPanelVisible && !!executionLogs && logsMatchCurrentRun;
+
   // Single-click on a node:
   //   • Different node  → open panel, show Node Summary and output (tab 0), show that node's data
   //   • Same node again → toggle between Node summary (0) and Log (1)
@@ -333,6 +294,12 @@ export function ReadOnlyCanvas({
       setActiveTabIndex(0);
     }
   }, [selectedNodeId, logsPanelVisible]);
+
+  // The scroll request is one-shot: JobRunLogs calls this once it has scrolled, so a later remount
+  // of the Log tab (tab switch, panel reopen) does not replay the scroll.
+  const handleRunErrorScrolled = useCallback(() => {
+    setRunErrorScrollToken(0);
+  }, []);
 
   const handleViewLogs = useCallback(() => {
     setLogsPanelVisible(true);
@@ -471,7 +438,7 @@ export function ReadOnlyCanvas({
   }), [logsPanelVisible, onExit, intl]);
 
   return (
-    <div className={styles.readOnlyCanvasContainer} ref={containerRef}>
+    <div className={styles.readOnlyCanvasContainer}>
       {/* Canvas fills the full container */}
       <div className={styles.canvasWrapper}>
         <ElyraCanvas
@@ -497,52 +464,15 @@ export function ReadOnlyCanvas({
                 onStop={handleStop}
                 onRunAgain={handleRunAgain}
               />
+              <RunFailedBanner
+                jobStats={displayJobStats}
+                onView={handleViewLogs}
+                className={`${styles.runFailedBanner} ${isSidePanelOpen ? styles.runFailedBannerWithLogsOpen : ''}`}
+              />
             </Provider>
           }
         />
       </div>
-
-      {/* Run-level failure inline banner — separate from top panel, spans full width or fits next to open logs panel */}
-      {(() => {
-        const statusLower = displayJobStats?.status?.toLowerCase() ?? '';
-        const isRunFailed = statusLower === JOB_RUN_STATUS.FAILED.toLowerCase() ||
-          statusLower === 'completedwitherrors' ||
-          statusLower === 'completed_with_errors';
-        const hasRunErrorMessage = (displayJobStats?.message ?? '').trim().length > 0;
-        const isSidePanelOpen = logsPanelVisible && !!executionLogs && logsMatchCurrentRun;
-
-        // Only show the banner when the run failed AND there is an error message to view
-        if (!isRunFailed || !hasRunErrorMessage) { return null; }
-
-        return (
-          <div
-            className={`${styles.runFailedNotificationBanner} ${
-              isSidePanelOpen ? styles.bannerWithLogsOpen : ''
-            } ${isMinimized ? styles.runFailedNotificationBannerMinimized : ''}`}
-            style={topPanelBottom !== undefined ? { top: `${topPanelBottom}px` } : undefined}
-            role="alert"
-          >
-            <div className={styles.bannerLeft}>
-              <ErrorFilled size={20} className={styles.errorFilled} />
-              <div className={styles.bannerText}>
-                <span className={styles.bannerTitle}>
-                  {intl.formatMessage(messages.runFailedTitle)}
-                </span>{' '}
-                <span className={styles.bannerSubtitle}>
-                  {intl.formatMessage(messages.runFailedSubtitle)}
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              className={styles.bannerViewButton}
-              onClick={handleViewLogs}
-            >
-              {intl.formatMessage(messages.view)}
-            </button>
-          </div>
-        );
-      })()}
 
       {/* Right logs panel — only render when logs belong to THIS run */}
       {logsPanelVisible && executionLogs && logsMatchCurrentRun && (
@@ -555,6 +485,7 @@ export function ReadOnlyCanvas({
             executionLogs={executionLogs}
             selectedNodeId={selectedNodeId}
             runErrorScrollToken={runErrorScrollToken}
+            onRunErrorScrolled={handleRunErrorScrolled}
             activeTabIndex={activeTabIndex}
             onTabChange={setActiveTabIndex}
             onClose={() => { setLogsPanelVisible(false); }}
