@@ -83,6 +83,21 @@ class TestConstruction:
         assert default_path.is_dir()
         assert repo.health_check()["storage_path"] == str(default_path)
 
+    @pytest.mark.parametrize("config", [{"base_dir": None}, {"base_dir": ""}], ids=["none", "empty"])
+    def test_from_config_without_base_dir_stores_under_the_default_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: dict
+    ) -> None:
+        """With base_dir None or "", from_config stores assets below ~/Documents/pipeline/assets and reads them back."""
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+        repo = LocalAssetRepository.from_config(asset_type=Flow, config=config)
+        saved = repo.save(asset=_flow(name="Default"))
+
+        storage_path = Path(repo.health_check()["storage_path"])
+        assert storage_path.is_relative_to(tmp_path / "Documents" / "pipeline" / "assets")
+        assert [path.stem for path in storage_path.glob("*.json")] == [saved.asset_id]
+        assert [flow.name for flow in repo.find_all()] == ["Default"]
+
 
 class TestSaveAndFind:
     """Round trip through JSON files."""
@@ -140,6 +155,7 @@ class TestListAll:
             # save() refreshes modified_on, so pin it on disk afterwards
             repo.save(asset=flow)
             flow.modified_on = datetime(2024, month, 1, tzinfo=UTC)
+            assert flow.asset_id is not None
             path = repo._get_file_path(asset_id=flow.asset_id)
             path.write_text(json.dumps(flow.to_dict()))
 
