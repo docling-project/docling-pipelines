@@ -1038,6 +1038,60 @@ def test_get_metadata_features_include_all_supported_types():
         assert f"pii_{col}" in features, f"Feature key 'pii_{col}' missing from get_metadata() FEATURES"
 
 
+def test_short_name_is_pii_and_hap_extract_redact():
+    """The class attribute comes from the constant and is the only registered name."""
+    from docpipe.core.operators.operator_registry import get_docpipe_operators
+
+    assert PIIAndHAPAnnotator.short_name == OperatorConstants.Operators.PII_AND_HAP_EXTRACT_REDACT
+
+    registered = [operator_class.short_name for operator_class in get_docpipe_operators()]
+    assert registered.count("pii_and_hap_extract_redact") == 1
+    assert "pii_and_hap" not in registered
+
+
+def _unknown_operator_errors(*, operator_name: str) -> list[str]:
+    """Validate ingest_source -> extract_operator -> <operator_name> and return 'not available' errors."""
+    from docpipe.core.orchestration.flow_validator import FlowValidator
+    from docpipe.core.orchestration.orchestrator_factory import OrchestratorFactory
+    from docpipe.exceptions.docpipe_exceptions import FlowValidationException
+
+    def node(*, node_id: str, operator: str, parent: str | None, child: str | None) -> dict:
+        return {
+            "id": node_id,
+            "name": node_id,
+            "operator": operator,
+            "config": {},
+            "input_edges": [{"node_id_ref": parent}] if parent else [],
+            "output_edges": [{"node_id_ref": child}] if child else [],
+        }
+
+    flow_def = {
+        "dag": [
+            node(node_id="ingest", operator="ingest_source", parent=None, child="extract"),
+            node(node_id="extract", operator="extract_operator", parent="ingest", child="pii"),
+            node(node_id="pii", operator=operator_name, parent="extract", child=None),
+        ]
+    }
+    validator = FlowValidator(orchestrator=OrchestratorFactory.create_orchestrator(orchestrator_name="python"))
+    try:
+        validator.validate_dag(flow_def=flow_def, global_config={})
+    except FlowValidationException as exc:
+        return [str(error) for error in exc.errors or [] if "is not available" in str(error)]
+    return []
+
+
+def test_flow_validation_rejects_old_short_name():
+    """A node with type 'pii_and_hap' fails validation with an error naming that value."""
+    errors = _unknown_operator_errors(operator_name="pii_and_hap")
+
+    assert any("'pii_and_hap'" in error for error in errors), errors
+
+
+def test_flow_validation_accepts_new_short_name():
+    """A node with type 'pii_and_hap_extract_redact' produces no unknown-operator error."""
+    assert _unknown_operator_errors(operator_name="pii_and_hap_extract_redact") == []
+
+
 def test_helper_get_fields_to_redact():
     """Test get_fields_to_redact helper function."""
     fields = get_fields_to_redact(

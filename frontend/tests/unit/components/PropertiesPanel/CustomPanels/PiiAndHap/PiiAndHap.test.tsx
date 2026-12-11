@@ -482,7 +482,7 @@ describe('PiiAndHapPanelBody', () => {
 
   it('calls updatePropertyValue when provider dropdown selection changes', () => {
     const metadata = {
-      pii_and_hap: {
+      pii_and_hap_extract_redact: {
         attributes: {
           provider: { valid_values: ['litellm', 'watsonx'] },
         },
@@ -508,7 +508,7 @@ describe('PiiAndHapPanelBody', () => {
 
   it('populates provider items from metadata valid_values', () => {
     const metadata = {
-      pii_and_hap: {
+      pii_and_hap_extract_redact: {
         attributes: {
           provider: { valid_values: ['litellm', 'watsonx'] },
         },

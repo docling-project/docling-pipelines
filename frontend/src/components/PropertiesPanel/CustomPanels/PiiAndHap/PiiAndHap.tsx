@@ -1,7 +1,7 @@
 /**
  * @file PiiAndHap.tsx
  *
- * Configuration panel body for the `pii_and_hap` operator node.
+ * Configuration panel body for the `pii_and_hap_extract_redact` operator node.
  *
  * **Parameters** (from PIIAndHAPAnnotator.get_metadata()["attributes"]):
  * - `expected_redactions`     — list; which targets to redact: ["PII", "HAP"]
@@ -66,7 +66,7 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
   const intl = useIntl();
   // ── Read operator attribute metadata from Redux ──
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
-  const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.PII_AND_HAP]?.attributes ?? {};
+  const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.PII_AND_HAP_EXTRACT_REDACT]?.attributes ?? {};
 
   // ── Provider-specific field schema from provider_config metadata ──
   const providerConfigAttr = nodeAttributes[ATTR.PROVIDER_CONFIG];
