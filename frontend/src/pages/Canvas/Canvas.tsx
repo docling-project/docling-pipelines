@@ -3,7 +3,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import type React from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { CanvasConfig, ToolbarConfig } from '@elyra/canvas';
 import { IconButton, InlineLoading } from '@carbon/react';
 import type { CanvasController } from '@elyra/canvas';
