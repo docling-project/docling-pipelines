@@ -10,6 +10,7 @@ from docpipe.core.operators.functional.entity_curation.entity_curation_operator 
 from docpipe.core.operators.functional.keyword_count import KeywordCountOperator
 from docpipe.core.operators.functional.merge import MergeOperator
 from docpipe.core.operators.functional.noop import NOOPOperator
+from docpipe.core.operators.functional.summarization import SummarizationOperator
 
 __all__ = [
     "BranchingOperator",
@@ -19,4 +20,5 @@ __all__ = [
     "KeywordCountOperator",
     "MergeOperator",
     "NOOPOperator",
+    "SummarizationOperator",
 ]

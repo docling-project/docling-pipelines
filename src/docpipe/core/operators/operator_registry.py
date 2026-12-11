@@ -28,6 +28,7 @@ from docpipe.core.operators.functional.embeddings.embeddings_operator import Emb
 from docpipe.core.operators.functional.keyword_count import KeywordCountOperator
 from docpipe.core.operators.functional.merge import MergeOperator
 from docpipe.core.operators.functional.noop import NOOPOperator
+from docpipe.core.operators.functional.summarization import SummarizationOperator
 
 # Ingest Operators
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
@@ -66,6 +67,7 @@ DOCPIPE_OPERATORS = frozenset(
         KeywordCountOperator,
         MergeOperator,
         NOOPOperator,
+        SummarizationOperator,
         # Quality
         EntityCurationOperator,
         DocumentClassifierOperator,
