@@ -90,7 +90,7 @@ Focused examples demonstrating individual operator capabilities.
 | `entity_extraction_litellm.json` | extract_operator | Entity extraction without predefined schema | LiteLLM/Ollama |
 | `entity_extraction_watsonx.json` | extract_operator | Entity extraction with cloud provider | Watsonx |
 | `entity_curation_ollama.json` | entity_curation | Classification → extraction → entity curation pipeline | LiteLLM/Ollama |
-| `pii_hap_detection.json` | pii_and_hap | PII and HAP detection with redaction | LiteLLM/Ollama |
+| `pii_hap_detection.json` | pii_and_hap_extract_redact | PII and HAP detection with redaction | LiteLLM/Ollama |
 
 **Start here if:** You want to understand specific operator configurations.
 

@@ -29,7 +29,7 @@ It connects to cloud document sources (S3, OneDrive, SharePoint, Google Drive, B
 - **[Milvus GPU and binary indexes](docs/operators/vectordb/milvus.md)** — configure GPU index acceleration, binary vector indexes, and embedding quantization.
 - **[Streaming orchestration](docs/guides/EVENT_STREAMING_GUIDE.md)** — execute event-driven pipelines via the graph execution engine and streaming orchestrator integrated with Kafka.
 - **[Additional Docling formats](docs/operators/extract/extract_operator_readme.md)** — extract content from expanded Docling-supported file formats.
-- **[Local HAP detection](docs/operators/quality/pii_and_hap_readme.md)** — run local Hugging Face HAP detection in `PIIAndHAPAnnotator` (with new `presidio` and `huggingface` extras in [`docling-pipelines-slim`](docs/guides/SLIM_VARIANT.md)).
+- **[Local HAP detection](docs/operators/quality/pii_and_hap_extract_redact_readme.md)** — run local Hugging Face HAP detection in `PIIAndHAPAnnotator` (with new `presidio` and `huggingface` extras in [`docling-pipelines-slim`](docs/guides/SLIM_VARIANT.md)).
 - **[Slim Docker builds](docs/deployment/DOCKER_COMPOSE.md)** — build lightweight Docling Serve and event-streaming images with `BUILD_PROFILE=slim`.
 
 **Upgrade note:** Authentication is now enabled by default (requiring `JWT_SECRET_KEY`, or `DOCPIPE_AUTH_ENABLED=false` for local unauthenticated use), and custom operators are disabled by default (requiring `DOCPIPE_ENABLE_CUSTOM_OPERATORS=true`). See the [changelog](CHANGELOG.md#211---2026-11-30) for more details.
@@ -196,7 +196,7 @@ Check out the full [documentation](docs/README.md) for installation, flow author
 | **Ingest** | Local Filesystem & Remote Source Ingest (`ingest_source`) — [filesystem, S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, web](docs/operators/ingest/ingest_source_readme.md) |
 | **Extract** | Document Extractor (`extract_operator`), ACL Extraction (`acl_operator`) |
 | **Functional** | Chunking (`chunker`), Embeddings (`embeddings`), Branching Operator (`branching`), Merge Operator (`merge`), Document ID Hash (`doc_id_hash`), Entity Curation (`entity_curation`), No-op (`noop`), Keyword Count (`keyword_count`) |
-| **Quality** | Language Annotator (`lang_detect`), Readability Operator (`readability`), PII and HAP Annotator (`pii_and_hap`), Document Classifier (`document_classifier`), Annotation Filter (`sql_filter`), Redaction (`redaction`), De-duplicator (`ededup`), ML Text Enrichment (`ml_enrichment`), Document Quality (`doc_quality`) |
+| **Quality** | Language Annotator (`lang_detect`), Readability Operator (`readability`), PII and HAP Annotator (`pii_and_hap_extract_redact`), Document Classifier (`document_classifier`), Annotation Filter (`sql_filter`), Redaction (`redaction`), De-duplicator (`ededup`), ML Text Enrichment (`ml_enrichment`), Document Quality (`doc_quality`) |
 | **VectorDB** | Vector Database (`vectordb`) — OpenSearch, Milvus, Milvus Lite, and Weaviate |
 | **Storage** | Document Set (`document_set`) — DuckDB/PostgreSQL-backed document collections, Storage Output (`storage_output`) — write pipeline output to filesystem, S3, IBM COS, SharePoint, OneDrive, and Google Drive |
 

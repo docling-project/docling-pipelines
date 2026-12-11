@@ -1,0 +1,51 @@
+job_management:
+  framework:
+    type: default
+    config: {}
+  storage:
+    type: postgres
+    config: &postgres
+      host: postgres
+      port: 5432
+      database: docpipe
+      user: docpipe
+      password: ${POSTGRES_PASSWORD}
+      run_migrations: true
+
+incremental_metadata:
+  storage:
+    type: postgres
+    config:
+      <<: *postgres
+
+assets_management:
+  flow_repository:
+    type: postgres
+    config:
+      <<: *postgres
+
+  documentset_repository:
+    type: postgres
+    config:
+      <<: *postgres
+
+  documentlibrary_repository:
+    type: postgres
+    config:
+      <<: *postgres
+
+job_run_report:
+  storage:
+    type: filesystem
+    config: {}
+
+flow_definition_snapshot:
+  storage:
+    type: filesystem
+    config: {}
+
+projects_management:
+  project_repository:
+    type: local
+    config:
+      base_dir: /data

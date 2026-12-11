@@ -111,13 +111,13 @@ event-streaming = [
 lineage = [
     "openlineage-python==1.55.0",
 ]
-# Optional local PII provider for the pii_and_hap operator (pii_provider: "presidio").
+# Optional local PII provider for the pii_and_hap_extract_redact operator (pii_provider: "presidio").
 # Also requires a spaCy model wheel matching the installed spaCy minor version, from spaCy's model releases
 # on GitHub, e.g. the en_core_web_sm-3.8.0 wheel.
 presidio = [
     "presidio-analyzer==2.2.366",
 ]
-# Optional local Hugging Face provider (HAP detection in pii_and_hap, local embeddings in embeddings).
+# Optional local Hugging Face provider (HAP detection in pii_and_hap_extract_redact, local embeddings in embeddings).
 # Empty on purpose: torch, transformers and sentence-transformers are core dependencies of this
 # distribution. It exists so `<distribution>[huggingface]` works for both this package and the slim one.
 huggingface = []

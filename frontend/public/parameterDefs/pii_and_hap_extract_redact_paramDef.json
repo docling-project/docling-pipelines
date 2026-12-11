@@ -15,7 +15,7 @@
   ],
   "uihints": {
     "editor_size": "medium",
-    "id": "pii_and_hap_cpd_uihints",
+    "id": "pii_and_hap_extract_redact_cpd_uihints",
     "parameter_info": [
       { "parameter_ref": "expected_redactions" },
       { "parameter_ref": "pii_list" },
