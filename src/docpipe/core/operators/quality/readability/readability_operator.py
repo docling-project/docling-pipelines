@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Readability operator implementation using pyphen-based metrics."""
 
 from typing import Any
@@ -227,6 +230,6 @@ class ReadabilityOperator(AbstractOperator):
     def validate(self, errors: list[str], warnings: list[str], available_features: list[str]) -> None:
         """Validate."""
         if not self.score_list:
-            warnings.append("At least one readability score must be selected")
+            errors.append("At least one readability score must be selected")
         elif not set(self.score_list).issubset(set(DEFAULT_READABILITY_SCORES)):
-            warnings.append("Invalid readability scores provided.")
+            errors.append("Invalid readability scores provided.")

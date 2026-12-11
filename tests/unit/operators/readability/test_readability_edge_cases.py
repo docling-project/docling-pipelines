@@ -162,13 +162,3 @@ def test_validate_accepts_supported_scores() -> None:
     operator.validate([], warnings, ["content"])
 
     assert warnings == []
-
-
-@pytest.mark.xfail(strict=True, reason="#803: empty readability_score_list makes transform() raise IndexError")
-def test_empty_score_list_returns_table_unchanged() -> None:
-    """With no scores selected (validate() only warns), transform() returns the input columns unchanged."""
-    table = pa.table({"content": ["Some text."]})
-
-    out, _ = ReadabilityOperator(config={"readability_score_list": []}).transform(table)
-
-    assert out[0].equals(table)
