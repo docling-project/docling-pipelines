@@ -1,5 +1,5 @@
 {
-  "flow_name": "docker-e2e-documents",
+  "flow_name": "docker-full-flow",
   "description": "Local PDFs to Docling extraction, simple chunks, Ollama embeddings, and OpenSearch.",
   "global_config": {
     "doc_column": "content",
@@ -81,7 +81,7 @@
         "provider": "opensearch",
         "doc_id_column": "doc_id_hash",
         "provider_config": {
-          "index_name": "docker-e2e-documents",
+          "index_name": "docker-full-flow",
           "host": "opensearch",
           "port": 9200,
           "username": "${OPENSEARCH_USERNAME}",

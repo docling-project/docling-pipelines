@@ -541,14 +541,23 @@ jobs:
       !cancelled() &&
       (needs.verify-commits.result == 'success' || needs.verify-commits.result == 'skipped')
 
+    env:
+      JWT_SECRET_KEY: ci-only # pragma: allowlist secret
+      DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ci-only # pragma: allowlist secret
+      POSTGRES_PASSWORD: ci-only # pragma: allowlist secret
+      OPENSEARCH_PASSWORD: ci-only # pragma: allowlist secret
+      SEAWEEDFS_SECRET_KEY: ci-only # pragma: allowlist secret
+
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Validate Compose File
-        env:
-          JWT_SECRET_KEY: ci-only # pragma: allowlist secret
-          DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ci-only # pragma: allowlist secret
-          POSTGRES_PASSWORD: ci-only # pragma: allowlist secret
-          OPENSEARCH_PASSWORD: ci-only # pragma: allowlist secret
+      - name: Validate All-in-One Compose File
         run: docker compose -f docker/all-in-one-deployment/docker-compose.yml config --quiet
+
+      - name: Validate All-in-One Distributed Compose Files
+        run: >
+          docker compose
+          -f docker/all-in-one-deployment/docker-compose.yml
+          -f docker/all-in-one-deployment/docker-compose.distributed.yml
+          config --quiet
