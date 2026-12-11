@@ -4,7 +4,7 @@ import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { PiiAndHapPanelBody } from '@/components/PropertiesPanel/CustomPanels/PiiAndHap';
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
-  getAppData: vi.fn(() => ({ operatorMetadata: {} })),
+  getAppData: vi.fn(() => ({})),
   getPropertyValue: vi.fn(() => undefined),
   updatePropertyValue: vi.fn(),
   setSaveButtonDisable: vi.fn(),
@@ -481,39 +481,57 @@ describe('PiiAndHapPanelBody', () => {
   });
 
   it('calls updatePropertyValue when provider dropdown selection changes', () => {
-    const controller = makeController({
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          pii_and_hap: {
-            attributes: {
-              provider: { valid_values: ['litellm', 'watsonx'] },
-            },
-          },
+    const metadata = {
+      pii_and_hap: {
+        attributes: {
+          provider: { valid_values: ['litellm', 'watsonx'] },
         },
-      })),
+      },
+    };
+    const controller = makeController({
       getPropertyValue: vi.fn(() => undefined),
     });
-    renderWithProviders(<PiiAndHapPanelBody controller={controller} />);
+    renderWithProviders(<PiiAndHapPanelBody controller={controller} />, {
+      preloadedState: {
+        operators: {
+          metadata,
+          featureOptions: {},
+          nodeFeatures: {},
+          loading: false,
+          featuresLoading: false,
+          error: null,
+        },
+      },
+    });
     expect(document.getElementById('provider')).toBeTruthy();
   });
 
   it('populates provider items from metadata valid_values', () => {
-    const controller = makeController({
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          pii_and_hap: {
-            attributes: {
-              provider: { valid_values: ['litellm', 'watsonx'] },
-            },
-          },
+    const metadata = {
+      pii_and_hap: {
+        attributes: {
+          provider: { valid_values: ['litellm', 'watsonx'] },
         },
-      })),
+      },
+    };
+    const controller = makeController({
       getPropertyValue: vi.fn((prop: { name: string }) => {
         if (prop.name === 'provider') return 'watsonx';
         return undefined;
       }),
     });
-    renderWithProviders(<PiiAndHapPanelBody controller={controller} />);
+    renderWithProviders(<PiiAndHapPanelBody controller={controller} />, {
+      preloadedState: {
+        operators: {
+          metadata,
+          featureOptions: {},
+          nodeFeatures: {},
+          loading: false,
+          featuresLoading: false,
+          error: null,
+        },
+      },
+    });
     expect(document.getElementById('provider')).toBeTruthy();
   });
 

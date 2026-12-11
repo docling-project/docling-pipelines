@@ -41,7 +41,6 @@ interface PanelState {
   providerConfig?: Record<string, unknown> | string;
   featureMappings?: unknown[];
   addSparseVector?: boolean;
-  operatorMetadata?: Record<string, unknown>;
 }
 
 const makeController = ({
@@ -49,10 +48,8 @@ const makeController = ({
   providerConfig = {},
   featureMappings = [],
   addSparseVector,
-  operatorMetadata = PROVIDERS_METADATA,
 }: PanelState = {}) => ({
   getAppData: vi.fn(() => ({
-    operatorMetadata,
     nodeId: 'node-1',
     pipelineFlow: { pipelines: [{ nodes: [] }] },
     nodeFeatureMap: {},
@@ -83,6 +80,31 @@ const selectOption = (dropdownName: RegExp, optionName: string): void => {
   fireEvent.click(screen.getByRole('option', { name: optionName }));
 };
 
+function createOperatorsState(metadata: Record<string, unknown> = PROVIDERS_METADATA) {
+  return {
+    operators: {
+      metadata: metadata as any,
+      featureOptions: {},
+      nodeFeatures: {},
+      loading: false,
+      featuresLoading: false,
+      error: null,
+    },
+  };
+}
+
+const renderPanel = (
+  ui: React.ReactElement,
+  options?: Parameters<typeof renderWithProviders>[1]
+) =>
+  renderWithProviders(ui, {
+    preloadedState: {
+      ...createOperatorsState(PROVIDERS_METADATA),
+      ...options?.preloadedState,
+    },
+    ...options,
+  });
+
 describe('VectorDBPanelBody provider selection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -90,7 +112,7 @@ describe('VectorDBPanelBody provider selection', () => {
   });
 
   it('lists the providers declared in operator metadata', () => {
-    renderWithProviders(<VectorDBPanelBody controller={makeController()} />);
+    renderPanel(<VectorDBPanelBody controller={makeController()} />);
 
     fireEvent.click(screen.getByRole('combobox', { name: /^provider$/i }));
 
@@ -107,7 +129,7 @@ describe('VectorDBPanelBody provider selection', () => {
       providerConfig: { host: 'h', collection_name: 'c' },
       featureMappings: [{ feature_name: 'content', mapped_column_name: 'text' }],
     });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
 
     selectOption(/^provider$/i, 'weaviate');
 
@@ -117,7 +139,7 @@ describe('VectorDBPanelBody provider selection', () => {
   });
 
   it('renders Weaviate controls, not another provider\'s, for the weaviate provider', () => {
-    renderWithProviders(<VectorDBPanelBody controller={makeController()} />);
+    renderPanel(<VectorDBPanelBody controller={makeController()} />);
 
     expect(screen.getByRole('combobox', { name: /connection type/i })).toBeInTheDocument();
     expect(document.getElementById('weaviate-host')).toBeInTheDocument();
@@ -135,7 +157,7 @@ describe('VectorDBPanelBody Weaviate configuration writes', () => {
     const controller = makeController({
       providerConfig: { host: 'db', port: 8080, grpc_port: 50051, collection_name: 'Docs' },
     });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
 
     selectOption(/connection type/i, 'Weaviate Cloud');
 
@@ -146,7 +168,7 @@ describe('VectorDBPanelBody Weaviate configuration writes', () => {
     const controller = makeController({
       providerConfig: { host: 'db', secure: true, auth_type: 'api_key', api_key: 'k' },
     });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
 
     selectOption(/authentication method/i, 'Bearer token');
 
@@ -157,7 +179,7 @@ describe('VectorDBPanelBody Weaviate configuration writes', () => {
 
   it('stores an explicit gRPC TLS choice and removes it again for "Same as HTTP"', () => {
     const controller = makeController({ providerConfig: { host: 'db', grpc_secure: false } });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
 
     selectOption(/grpc tls/i, 'Same as HTTP');
 
@@ -166,7 +188,7 @@ describe('VectorDBPanelBody Weaviate configuration writes', () => {
 
   it('keeps an unset gRPC host out of the saved configuration', () => {
     const controller = makeController({ providerConfig: { host: 'db', grpc_host: 'g' } });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
 
     fireEvent.change(document.getElementById('weaviate-grpc-host') as HTMLElement, { target: { value: '' } });
 
@@ -181,7 +203,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('opens the tearsheet for a valid configuration', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody controller={makeController({ providerConfig: { host: 'db', port: 8080 } })} />
     );
 
@@ -192,7 +214,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
 
   it('blocks an unsupported connection type and focuses the selector', async () => {
     const controller = makeController({ providerConfig: { connection_type: 'self-hosted' } });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
     clickAddFeatureMappings();
     const selector = screen.getByRole('combobox', { name: /connection type/i });
     expect(screen.queryByTestId('tearsheet')).toBeNull();
@@ -205,7 +227,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
 
   it.each([undefined, 'vault://provider/'])('focuses the auth selector when a saved client password is invalid (%s)', async (password) => {
     const controller = makeController({ providerConfig: { auth_type: 'client_password', secure: true, username: 'alice', password } });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
 
     clickAddFeatureMappings();
 
@@ -219,7 +241,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   it('allows a valid backend-only auth configuration without rewriting it', () => {
     const providerConfig = { auth_type: 'client_password', secure: true, username: '$WEAVIATE_USER', password: '$WEAVIATE_PASSWORD' };
     const controller = makeController({ providerConfig });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
 
     clickAddFeatureMappings();
 
@@ -228,7 +250,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('blocks the open for a missing cluster URL, shows the error, and focuses the field', async () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody controller={makeController({ providerConfig: { connection_type: 'cloud' } })} />
     );
 
@@ -242,7 +264,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('focuses the first invalid field in visual order', async () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({
           providerConfig: { host: 'db', port: 70000, auth_type: 'api_key', secure: true, api_key: '' },
@@ -257,7 +279,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('expands a collapsed Authentication section and focuses the invalid credential field', async () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({
           providerConfig: { host: 'db', secure: true, auth_type: 'api_key', api_key: '' },
@@ -276,7 +298,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('expands a collapsed Connection section and focuses the invalid connection field', async () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody controller={makeController({ providerConfig: { connection_type: 'cloud' } })} />
     );
     const connectionHeading = screen.getByRole('button', { name: /^connection$/i });
@@ -290,7 +312,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('blocks the open when authentication is configured without TLS and explains why', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({
           providerConfig: { host: 'db', auth_type: 'api_key', api_key: 'k' },
@@ -309,7 +331,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
 
   it('announces the TLS error in Authentication when a method is selected with Connection collapsed', () => {
     const controller = makeController({ providerConfig: { host: 'db' } });
-    const { rerender } = renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    const { rerender } = renderPanel(<VectorDBPanelBody controller={controller} />);
     const connection = screen.getByRole('button', { name: /^connection$/i });
     const authentication = screen.getByRole('button', { name: /^authentication$/i });
     fireEvent.click(connection);
@@ -328,7 +350,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('blocks opening mappings for a padded gRPC host and focuses that field', async () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody controller={makeController({ providerConfig: { grpc_host: ' grpc.example.com ' } })} />
     );
 
@@ -343,7 +365,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it.each([123, true, {}])('blocks opening mappings for a non-string host (%j)', async (host) => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody controller={makeController({ providerConfig: { host } })} />
     );
 
@@ -357,7 +379,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('blocks the open for a credential left as an empty Vault reference and marks the field invalid', async () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({
           providerConfig: { host: 'db', secure: true, auth_type: 'api_key', api_key: 'vault://' },
@@ -374,7 +396,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('blocks the open for a Vault reference without a path and shows the field error', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({
           providerConfig: { host: 'db', secure: true, auth_type: 'api_key', api_key: 'vault://hashicorp' },
@@ -389,7 +411,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('accepts a complete Vault reference as a present credential', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({
           providerConfig: {
@@ -408,7 +430,7 @@ describe('VectorDBPanelBody Weaviate validation gating', () => {
   });
 
   it('shows no field errors before the user edits or attempts to open', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody controller={makeController({ providerConfig: { connection_type: 'cloud' } })} />
     );
 
@@ -436,7 +458,7 @@ describe('VectorDBPanelBody Weaviate Advanced JSON and enrichment payload', () =
     JSON.parse((document.getElementById('vectordb-provider-config-textarea') as HTMLTextAreaElement).value) as Record<string, unknown>;
 
   it('shows index_type, index_parameters and unrelated keys in Advanced JSON but not managed keys', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody controller={makeController({ providerConfig: savedConfig })} />
     );
 
@@ -449,7 +471,7 @@ describe('VectorDBPanelBody Weaviate Advanced JSON and enrichment payload', () =
 
   it('keeps managed keys winning and preserves index_parameters when Advanced JSON is edited', () => {
     const controller = makeController({ providerConfig: savedConfig });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
 
     fireEvent.change(document.getElementById('vectordb-provider-config-textarea') as HTMLElement, {
       target: { value: JSON.stringify({ host: 'evil', index_parameters: { ef: 128 }, custom_option: 'y' }) },
@@ -468,7 +490,7 @@ describe('VectorDBPanelBody Weaviate Advanced JSON and enrichment payload', () =
 
   it('keeps index_parameters across a connection type switch', () => {
     const controller = makeController({ providerConfig: savedConfig });
-    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+    renderPanel(<VectorDBPanelBody controller={controller} />);
 
     selectOption(/connection type/i, 'Weaviate Cloud');
 
@@ -479,7 +501,7 @@ describe('VectorDBPanelBody Weaviate Advanced JSON and enrichment payload', () =
   });
 
   it('sends displayed defaults to enrichment and omits index settings and unset gRPC fields', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({ providerConfig: { ...savedConfig, host: 'db' } })}
       />
@@ -503,7 +525,7 @@ describe('VectorDBPanelBody OpenSearch and Milvus regressions', () => {
   });
 
   it('keeps the OpenSearch algorithm and index name out of Advanced JSON but retains its parameters', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({
           provider: 'opensearch',
@@ -522,7 +544,7 @@ describe('VectorDBPanelBody OpenSearch and Milvus regressions', () => {
   });
 
   it('keeps the Milvus index type out of Advanced JSON but retains its parameters', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({
           provider: 'milvus',
@@ -541,18 +563,18 @@ describe('VectorDBPanelBody OpenSearch and Milvus regressions', () => {
   });
 
   it('does not render Weaviate controls for OpenSearch or Milvus', () => {
-    const { unmount } = renderWithProviders(
+    const { unmount } = renderPanel(
       <VectorDBPanelBody controller={makeController({ provider: 'opensearch' })} />
     );
     expect(document.getElementById('weaviate-host')).toBeNull();
     unmount();
 
-    renderWithProviders(<VectorDBPanelBody controller={makeController({ provider: 'milvus' })} />);
+    renderPanel(<VectorDBPanelBody controller={makeController({ provider: 'milvus' })} />);
     expect(document.getElementById('weaviate-host')).toBeNull();
   });
 
   it('does not gate the tearsheet on Weaviate validation for other providers', () => {
-    renderWithProviders(
+    renderPanel(
       <VectorDBPanelBody
         controller={makeController({ provider: 'opensearch', providerConfig: { host: 'h' } })}
       />

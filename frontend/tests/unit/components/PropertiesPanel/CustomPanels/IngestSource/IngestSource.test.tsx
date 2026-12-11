@@ -35,14 +35,40 @@ const FILESYSTEM_METADATA = {
   },
 };
 
+function createOperatorsState(metadata: Record<string, unknown> = FILESYSTEM_METADATA) {
+  return {
+    operators: {
+      metadata: metadata as any,
+      featureOptions: {},
+      nodeFeatures: {},
+      loading: false,
+      featuresLoading: false,
+      error: null,
+    },
+  };
+}
+
 function makeController(overrides: Record<string, unknown> = {}) {
   return {
-    getAppData: vi.fn(() => ({ operatorMetadata: FILESYSTEM_METADATA })),
+    getAppData: vi.fn(() => ({})),
     getPropertyValue: vi.fn(() => undefined),
     updatePropertyValue: vi.fn(),
     setSaveButtonDisable: vi.fn(),
     ...overrides,
   };
+}
+
+function renderIngestSource(
+  ui: React.ReactElement,
+  options?: Parameters<typeof renderWithProviders>[1]
+) {
+  return renderWithProviders(ui, {
+    preloadedState: {
+      ...createOperatorsState(FILESYSTEM_METADATA),
+      ...options?.preloadedState,
+    },
+    ...options,
+  });
 }
 
 describe('IngestSourcePanelBody', () => {
@@ -51,27 +77,27 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders without crashing', () => {
-    const { container } = renderWithProviders(
+    const { container } = renderIngestSource(
       <IngestSourcePanelBody controller={makeController()} />
     );
     expect(container).toBeInTheDocument();
   });
 
   it('renders with null controller gracefully', () => {
-    const { container } = renderWithProviders(
+    const { container } = renderIngestSource(
       <IngestSourcePanelBody controller={null as any} />
     );
     expect(container).toBeInTheDocument();
   });
 
   it('renders provider dropdown with provider items from metadata', () => {
-    renderWithProviders(<IngestSourcePanelBody controller={makeController()} />);
+    renderIngestSource(<IngestSourcePanelBody controller={makeController()} />);
     // The Dropdown label text is "Provider" (exact match avoids false positives from ARIA)
     expect(screen.getAllByText(/provider/i).length).toBeGreaterThanOrEqual(1);
   });
 
   it('renders filesystem provider with accordion when provider is set', () => {
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
@@ -85,7 +111,7 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders COS provider without crashing', () => {
-    const { container } = renderWithProviders(
+    const { container } = renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
@@ -98,7 +124,7 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders custom provider with JSON textarea fallback', () => {
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
@@ -112,7 +138,7 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders with include_filter as array', () => {
-    const { container } = renderWithProviders(
+    const { container } = renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) => {
@@ -127,7 +153,7 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders with include_filter as comma-separated string', () => {
-    const { container } = renderWithProviders(
+    const { container } = renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) => {
@@ -142,7 +168,7 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders with max_files set to custom value', () => {
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) => {
@@ -157,7 +183,7 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders with provider_config as object', () => {
-    const { container } = renderWithProviders(
+    const { container } = renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) => {
@@ -172,15 +198,11 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders without metadata for operator (empty attributes)', () => {
-    const { container } = renderWithProviders(
-      <IngestSourcePanelBody
-        controller={{
-          getAppData: vi.fn(() => ({ operatorMetadata: {} })),
-          getPropertyValue: vi.fn(() => undefined),
-          updatePropertyValue: vi.fn(),
-          setSaveButtonDisable: vi.fn(),
-        }}
-      />
+    const { container } = renderIngestSource(
+      <IngestSourcePanelBody controller={makeController()} />,
+      {
+        preloadedState: createOperatorsState({}),
+      }
     );
     expect(container).toBeInTheDocument();
   });
@@ -191,7 +213,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     const input = document.getElementById('max_files') as HTMLInputElement | null;
     if (input) {
       fireEvent.change(input, { target: { value: '25' } });
@@ -207,7 +229,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     // FilterableMultiSelect renders the include_filter field
     expect(document.getElementById('include_filter')).not.toBeNull();
   });
@@ -218,7 +240,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     expect(document.getElementById('exclude_filter')).not.toBeNull();
   });
 
@@ -228,7 +250,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     const toggle = document.getElementById('ignore_hidden_files') as HTMLElement | null;
     if (toggle) {
       fireEvent.click(toggle);
@@ -239,76 +261,75 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders ProviderFieldsForm for filesystem provider with schema', () => {
-    const controllerWithSchema = {
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          ingest_source: {
-            attributes: {
-              provider: {
-                description: 'Storage provider',
-                default: 'filesystem',
-                valid_values: ['filesystem'],
-                required: false,
-              },
-              provider_config: {
-                description: 'Provider configuration',
-                providers: {
-                  filesystem: {
-                    properties: {
-                      paths: { type: 'list', description: 'Paths to ingest' },
-                    },
-                  },
+    const metadata = {
+      ingest_source: {
+        attributes: {
+          provider: {
+            description: 'Storage provider',
+            default: 'filesystem',
+            valid_values: ['filesystem'],
+            required: false,
+          },
+          provider_config: {
+            description: 'Provider configuration',
+            providers: {
+              filesystem: {
+                properties: {
+                  paths: { type: 'list', description: 'Paths to ingest' },
                 },
               },
             },
           },
         },
-      })),
+      },
+    };
+    const controllerWithSchema = makeController({
       getPropertyValue: vi.fn((prop: { name: string }) =>
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
-      updatePropertyValue: vi.fn(),
-      setSaveButtonDisable: vi.fn(),
-    };
-    const { container } = renderWithProviders(<IngestSourcePanelBody controller={controllerWithSchema} />);
+    });
+    const { container } = renderIngestSource(
+      <IngestSourcePanelBody controller={controllerWithSchema} />,
+      {
+        preloadedState: createOperatorsState(metadata),
+      }
+    );
     expect(container).toBeInTheDocument();
     // ProviderFieldsForm should render a field for 'paths'
     expect(document.getElementById('provider-field-paths')).not.toBeNull();
   });
 
   it('updates providerFieldValues and calls updatePropertyValue when ProviderFieldsForm onChange fires', () => {
-    const controller = {
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          ingest_source: {
-            attributes: {
-              provider: {
-                description: 'Storage provider',
-                default: 'filesystem',
-                valid_values: ['filesystem'],
-                required: false,
-              },
-              provider_config: {
-                description: 'Provider configuration',
-                providers: {
-                  filesystem: {
-                    properties: {
-                      paths: { type: 'list', description: 'Paths', name: 'paths' },
-                    },
-                  },
+    const metadata = {
+      ingest_source: {
+        attributes: {
+          provider: {
+            description: 'Storage provider',
+            default: 'filesystem',
+            valid_values: ['filesystem'],
+            required: false,
+          },
+          provider_config: {
+            description: 'Provider configuration',
+            providers: {
+              filesystem: {
+                properties: {
+                  paths: { type: 'list', description: 'Paths', name: 'paths' },
                 },
               },
             },
           },
         },
-      })),
+      },
+    };
+    const controller = makeController({
       getPropertyValue: vi.fn((prop: { name: string }) =>
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
-      updatePropertyValue: vi.fn(),
-      setSaveButtonDisable: vi.fn(),
-    };
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    });
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />, {
+      preloadedState: createOperatorsState(metadata),
+    });
     expect(controller.updatePropertyValue).toBeDefined();
   });
 
@@ -318,7 +339,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'custom' : undefined
       ),
     });
-    const { container } = renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    const { container } = renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     expect(container).toBeInTheDocument();
     // JSON fallback textarea should be present for custom provider
     expect(document.getElementById('provider_config')).not.toBeNull();
@@ -326,39 +347,40 @@ describe('IngestSourcePanelBody', () => {
 
   it('renders JSON fallback when provider has no schema', () => {
     // Use a provider that exists in valid_values but has no entry in provider_config.providers
-    const controllerNoSchema = {
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          ingest_source: {
-            attributes: {
-              provider: {
-                description: 'Storage provider',
-                default: 'filesystem',
-                valid_values: ['filesystem', 'sharepoint'],
-                required: false,
-              },
-              provider_config: {
-                description: 'Provider configuration',
-                providers: {
-                  filesystem: {
-                    properties: {
-                      paths: { type: 'list', description: 'Paths to ingest' },
-                    },
-                  },
-                  // 'sharepoint' deliberately omitted — triggers JSON fallback
+    const metadata = {
+      ingest_source: {
+        attributes: {
+          provider: {
+            description: 'Storage provider',
+            default: 'filesystem',
+            valid_values: ['filesystem', 'sharepoint'],
+            required: false,
+          },
+          provider_config: {
+            description: 'Provider configuration',
+            providers: {
+              filesystem: {
+                properties: {
+                  paths: { type: 'list', description: 'Paths to ingest' },
                 },
               },
+              // 'sharepoint' deliberately omitted — triggers JSON fallback
             },
           },
         },
-      })),
+      },
+    };
+    const controllerNoSchema = makeController({
       getPropertyValue: vi.fn((prop: { name: string }) =>
         prop.name === 'provider' ? 'sharepoint' : undefined
       ),
-      updatePropertyValue: vi.fn(),
-      setSaveButtonDisable: vi.fn(),
-    };
-    const { container } = renderWithProviders(<IngestSourcePanelBody controller={controllerNoSchema} />);
+    });
+    const { container } = renderIngestSource(
+      <IngestSourcePanelBody controller={controllerNoSchema} />,
+      {
+        preloadedState: createOperatorsState(metadata),
+      }
+    );
     expect(container).toBeInTheDocument();
     expect(document.getElementById('provider_config')).not.toBeNull();
   });
@@ -369,7 +391,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     // Simulate provider change — button click on the dropdown trigger
     const dropdown = document.getElementById('provider');
     if (dropdown) {
@@ -387,7 +409,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
 
     // Get the dropdown and simulate changing to a different provider
     const dropdown = document.getElementById('provider');
@@ -404,14 +426,14 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'ibm_cos' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     expect(document.body).toBeInTheDocument();
   });
 
   // ── Provider configuration accordion (lines 178-221) ──────────────────────
 
   it('renders provider configuration accordion with description for filesystem', () => {
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
@@ -426,7 +448,7 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders provider configuration accordion with description for COS', () => {
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
@@ -440,32 +462,33 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders ProviderFieldsForm for provider with schema (filesystem)', () => {
-    renderWithProviders(
-      <IngestSourcePanelBody
-        controller={makeController({
-          getAppData: vi.fn(() => ({
-            operatorMetadata: {
-              ingest_source: {
-                attributes: {
-                  provider: { default: 'filesystem', valid_values: ['filesystem'] },
-                  provider_config: {
-                    providers: {
-                      filesystem: {
-                        properties: {
-                          paths: { type: 'string', description: 'Path to files' },
-                        },
-                      },
-                    },
-                  },
+    const metadata = {
+      ingest_source: {
+        attributes: {
+          provider: { default: 'filesystem', valid_values: ['filesystem'] },
+          provider_config: {
+            providers: {
+              filesystem: {
+                properties: {
+                  paths: { type: 'string', description: 'Path to files' },
                 },
               },
             },
-          })),
+          },
+        },
+      },
+    };
+    renderIngestSource(
+      <IngestSourcePanelBody
+        controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
             prop.name === 'provider' ? 'filesystem' : undefined
           ),
         })}
-      />
+      />,
+      {
+        preloadedState: createOperatorsState(metadata),
+      }
     );
     // ProviderFieldsForm should render paths field
     expect(document.getElementById('provider-field-paths')).not.toBeNull();
@@ -498,17 +521,17 @@ describe('IngestSourcePanelBody', () => {
         },
       },
     };
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
-        controller={{
-          getAppData: vi.fn(() => ({ operatorMetadata: s3Metadata })),
+        controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
             prop.name === 'provider' ? 's3' : undefined
           ),
-          updatePropertyValue: vi.fn(),
-          setSaveButtonDisable: vi.fn(),
-        }}
-      />
+        })}
+      />,
+      {
+        preloadedState: createOperatorsState(s3Metadata),
+      }
     );
     expect(screen.getByText('Provider configuration')).toBeInTheDocument();
     // S3 fields should render
@@ -519,7 +542,7 @@ describe('IngestSourcePanelBody', () => {
   // ── Custom provider JSON fallback (lines 203-218) ──────────────────────────
 
   it('renders JSON fallback for custom provider with provider_config object', () => {
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) => {
@@ -557,17 +580,17 @@ describe('IngestSourcePanelBody', () => {
         },
       },
     };
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
-        controller={{
-          getAppData: vi.fn(() => ({ operatorMetadata: noSchemaMetadata })),
+        controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
             prop.name === 'provider' ? 'sharepoint' : undefined
           ),
-          updatePropertyValue: vi.fn(),
-          setSaveButtonDisable: vi.fn(),
-        }}
-      />
+        })}
+      />,
+      {
+        preloadedState: createOperatorsState(noSchemaMetadata),
+      }
     );
     expect(document.getElementById('provider_config')).not.toBeNull();
   });
@@ -578,7 +601,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'custom' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     // JsonTextArea is rendered - check it exists
     expect(document.getElementById('provider_config')).not.toBeNull();
   });
@@ -591,7 +614,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     // FilterableMultiSelect is rendered
     expect(document.getElementById('include_filter')).not.toBeNull();
   });
@@ -602,7 +625,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     expect(document.getElementById('exclude_filter')).not.toBeNull();
   });
 
@@ -631,13 +654,10 @@ describe('IngestSourcePanelBody', () => {
         },
       },
     };
-    const controller = {
-      getAppData: vi.fn(() => ({ operatorMetadata: metadataWithRequired })),
-      getPropertyValue: vi.fn(() => undefined),
-      updatePropertyValue: vi.fn(),
-      setSaveButtonDisable: vi.fn(),
-    };
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    const controller = makeController();
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />, {
+      preloadedState: createOperatorsState(metadataWithRequired),
+    });
     // Provider dropdown should show invalid state when required but empty
     expect(document.body).toBeInTheDocument();
   });
@@ -653,7 +673,7 @@ describe('IngestSourcePanelBody', () => {
         return undefined;
       }),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     expect(document.body).toBeInTheDocument();
     // Conflict warning should be present in DOM (warn prop on FilterableMultiSelect)
   });
@@ -661,7 +681,7 @@ describe('IngestSourcePanelBody', () => {
   // ── Ingestion settings accordion (lines 224-335) ──────────────────────────
 
   it('renders ingestion settings accordion with description', () => {
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
@@ -675,7 +695,7 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders max_files NumberInput with validation', () => {
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
@@ -688,7 +708,7 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('renders ignore_hidden_files Toggle', () => {
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
         controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
@@ -710,7 +730,7 @@ describe('IngestSourcePanelBody', () => {
         return undefined;
       }),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
     expect(document.body).toBeInTheDocument();
   });
 
@@ -740,17 +760,17 @@ describe('IngestSourcePanelBody', () => {
         },
       },
     };
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
-        controller={{
-          getAppData: vi.fn(() => ({ operatorMetadata: webMetadata })),
+        controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
             prop.name === 'provider' ? 'web' : undefined
           ),
-          updatePropertyValue: vi.fn(),
-          setSaveButtonDisable: vi.fn(),
-        }}
-      />
+        })}
+      />,
+      {
+        preloadedState: createOperatorsState(webMetadata),
+      }
     );
     expect(document.getElementById('provider-field-urls')).not.toBeNull();
     expect(document.getElementById('provider-field-depth')).not.toBeNull();
@@ -783,17 +803,17 @@ describe('IngestSourcePanelBody', () => {
         },
       },
     };
-    renderWithProviders(
+    renderIngestSource(
       <IngestSourcePanelBody
-        controller={{
-          getAppData: vi.fn(() => ({ operatorMetadata: spMetadata })),
+        controller={makeController({
           getPropertyValue: vi.fn((prop: { name: string }) =>
             prop.name === 'provider' ? 'sharepoint' : undefined
           ),
-          updatePropertyValue: vi.fn(),
-          setSaveButtonDisable: vi.fn(),
-        }}
-      />
+        })}
+      />,
+      {
+        preloadedState: createOperatorsState(spMetadata),
+      }
     );
     expect(document.getElementById('provider-field-site_url')).not.toBeNull();
     expect(document.getElementById('provider-field-client_secret')).not.toBeNull();
@@ -807,7 +827,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
 
     // The Carbon Dropdown renders a <button> with id="provider".
     // Clicking it opens the list; we exercise the handler directly via the
@@ -835,36 +855,36 @@ describe('IngestSourcePanelBody', () => {
   // ── Lines 190-199: ProviderFieldsForm onChange → updatePropertyValue ─────
 
   it('calls updatePropertyValue when ProviderFieldsForm TextInput field changes', () => {
-    const controller = makeController({
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          ingest_source: {
-            attributes: {
-              provider: {
-                description: 'Storage provider',
-                default: 'filesystem',
-                valid_values: ['filesystem'],
-                required: false,
-              },
-              provider_config: {
-                description: 'Provider configuration',
-                providers: {
-                  filesystem: {
-                    properties: {
-                      base_path: { type: 'string', description: 'Base path' },
-                    },
-                  },
+    const metadata = {
+      ingest_source: {
+        attributes: {
+          provider: {
+            description: 'Storage provider',
+            default: 'filesystem',
+            valid_values: ['filesystem'],
+            required: false,
+          },
+          provider_config: {
+            description: 'Provider configuration',
+            providers: {
+              filesystem: {
+                properties: {
+                  base_path: { type: 'string', description: 'Base path' },
                 },
               },
             },
           },
         },
-      })),
+      },
+    };
+    const controller = makeController({
       getPropertyValue: vi.fn((prop: { name: string }) =>
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />, {
+      preloadedState: createOperatorsState(metadata),
+    });
 
     const field = document.getElementById('provider-field-base_path') as HTMLInputElement | null;
     if (field) {
@@ -879,36 +899,36 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('calls updatePropertyValue when ProviderFieldsForm NumberInput field changes', () => {
-    const controller = makeController({
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          ingest_source: {
-            attributes: {
-              provider: {
-                description: 'Storage provider',
-                default: 'myp',
-                valid_values: ['myp'],
-                required: false,
-              },
-              provider_config: {
-                description: 'Provider configuration',
-                providers: {
-                  myp: {
-                    properties: {
-                      batch_size: { type: 'int64', description: 'Batch size' },
-                    },
-                  },
+    const metadata = {
+      ingest_source: {
+        attributes: {
+          provider: {
+            description: 'Storage provider',
+            default: 'myp',
+            valid_values: ['myp'],
+            required: false,
+          },
+          provider_config: {
+            description: 'Provider configuration',
+            providers: {
+              myp: {
+                properties: {
+                  batch_size: { type: 'int64', description: 'Batch size' },
                 },
               },
             },
           },
         },
-      })),
+      },
+    };
+    const controller = makeController({
       getPropertyValue: vi.fn((prop: { name: string }) =>
         prop.name === 'provider' ? 'myp' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />, {
+      preloadedState: createOperatorsState(metadata),
+    });
 
     const field = document.getElementById('provider-field-batch_size') as HTMLInputElement | null;
     if (field) {
@@ -920,36 +940,36 @@ describe('IngestSourcePanelBody', () => {
   });
 
   it('calls updatePropertyValue when ProviderFieldsForm Toggle field changes', () => {
-    const controller = makeController({
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          ingest_source: {
-            attributes: {
-              provider: {
-                description: 'Storage provider',
-                default: 'myp',
-                valid_values: ['myp'],
-                required: false,
-              },
-              provider_config: {
-                description: 'Provider configuration',
-                providers: {
-                  myp: {
-                    properties: {
-                      recursive: { type: 'boolean', description: 'Recurse into subdirs', default: false },
-                    },
-                  },
+    const metadata = {
+      ingest_source: {
+        attributes: {
+          provider: {
+            description: 'Storage provider',
+            default: 'myp',
+            valid_values: ['myp'],
+            required: false,
+          },
+          provider_config: {
+            description: 'Provider configuration',
+            providers: {
+              myp: {
+                properties: {
+                  recursive: { type: 'boolean', description: 'Recurse into subdirs', default: false },
                 },
               },
             },
           },
         },
-      })),
+      },
+    };
+    const controller = makeController({
       getPropertyValue: vi.fn((prop: { name: string }) =>
         prop.name === 'provider' ? 'myp' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />, {
+      preloadedState: createOperatorsState(metadata),
+    });
 
     const toggleBtn = document.getElementById('provider-field-recursive') as HTMLElement | null;
     if (toggleBtn) {
@@ -971,7 +991,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'custom' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
 
     const textarea = document.getElementById('provider_config') as HTMLTextAreaElement | null;
     if (textarea) {
@@ -991,7 +1011,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
 
     // Open the include_filter multi-select (the trigger button is the combobox input sibling)
     const combobox = document.querySelector('#include_filter input[role="combobox"]') as HTMLElement | null;
@@ -1020,7 +1040,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
 
     // Open the exclude_filter multi-select
     const combobox = document.querySelector('#exclude_filter input[role="combobox"]') as HTMLElement | null;
@@ -1050,7 +1070,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
 
     const toggleBtn = document.getElementById('ignore_hidden_files') as HTMLElement | null;
     if (toggleBtn) {
@@ -1075,7 +1095,7 @@ describe('IngestSourcePanelBody', () => {
         return undefined;
       }),
     });
-    renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+    renderIngestSource(<IngestSourcePanelBody controller={controller} />);
 
     // The warnText prop is passed to FilterableMultiSelect — Carbon renders it
     // inside a <div class="*--form-requirement"> sibling to the field wrapper.

@@ -3,7 +3,7 @@
  * This wrapper is required by Elyra's CommonProperties component to render custom panels
  */
 
-import React from 'react';
+import type React from 'react';
 import { Provider } from 'react-redux';
 import { store } from '@/store';
 import type { ElyraController } from '@/types';

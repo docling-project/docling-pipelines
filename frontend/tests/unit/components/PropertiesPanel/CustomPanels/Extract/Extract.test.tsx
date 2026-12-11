@@ -7,9 +7,9 @@ import { ExtractPanelBody } from '@/components/PropertiesPanel/CustomPanels/Extr
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeController(propValues: Record<string, unknown> = {}, metaOverride = {}) {
+function makeController(propValues: Record<string, unknown> = {}) {
   return {
-    getAppData: vi.fn(() => ({ operatorMetadata: metaOverride })),
+    getAppData: vi.fn(() => ({})),
     getPropertyValue: vi.fn(({ name }: { name: string }) => propValues[name]),
     updatePropertyValue: vi.fn(),
     setSaveButtonDisable: vi.fn(),
@@ -346,33 +346,42 @@ describe('ExtractPanelBody', () => {
   // ── Operator metadata defaults ────────────────────────────────────────────
 
   it('renders with full operator metadata without crashing', () => {
-    const controller = makeController(
-      {},
-      {
-        extract_operator: {
-          attributes: {
-            text_extraction: {
-              description: 'Text extraction config',
-              default: { provider: 'docling_library' },
-              properties: {
-                provider: { description: 'Provider', default: 'docling_library' },
-                doc_column: { description: 'Doc column', default: 'content' },
-              },
+    const metadata = {
+      extract_operator: {
+        attributes: {
+          text_extraction: {
+            description: 'Text extraction config',
+            default: { provider: 'docling_library' },
+            properties: {
+              provider: { description: 'Provider', default: 'docling_library' },
+              doc_column: { description: 'Doc column', default: 'content' },
             },
-            entity_extraction: {
-              description: 'Entity extraction',
-              default: { provider: 'none' },
-              properties: {
-                provider: { description: 'Provider', default: 'none' },
-              },
-            },
-            max_workers: { description: 'Workers', default: 1 },
-            use_processes: { description: 'Use processes', default: false },
           },
+          entity_extraction: {
+            description: 'Entity extraction',
+            default: { provider: 'none' },
+            properties: {
+              provider: { description: 'Provider', default: 'none' },
+            },
+          },
+          max_workers: { description: 'Workers', default: 1 },
+          use_processes: { description: 'Use processes', default: false },
         },
-      }
-    );
-    renderWithProviders(<ExtractPanelBody controller={controller} />);
+      },
+    };
+    const controller = makeController();
+    renderWithProviders(<ExtractPanelBody controller={controller} />, {
+      preloadedState: {
+        operators: {
+          metadata: metadata as any,
+          featureOptions: {},
+          nodeFeatures: {},
+          loading: false,
+          featuresLoading: false,
+          error: null,
+        },
+      },
+    });
     expect(document.body).toBeInTheDocument();
   });
 

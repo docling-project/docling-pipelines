@@ -12,7 +12,6 @@ function makeController(overrides: Record<string, unknown> = {}) {
       },
       nodeFeatureMap: {},
       featuresLoading: false,
-      operatorMetadata: {},
       ...overrides,
     })),
     getPropertyValue: vi.fn(() => undefined),
