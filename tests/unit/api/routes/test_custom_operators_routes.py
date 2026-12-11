@@ -351,7 +351,9 @@ class TestOperatorFileValidation:
         assert not seen["operator_file_path"].exists()
 
 
-_OPERATOR_ID = str(uuid.uuid4())
+# Fixed, not uuid4(): it is part of the parametrized test IDs, and pytest-xdist
+# needs every worker to collect the same IDs.
+_OPERATOR_ID = "3f2b8c1e-6d4a-4b9e-9c7f-2a1d5e8b0c64"
 
 # (method, path) for every route on the router, with a body where the route needs one.
 _ALL_ROUTES = [
