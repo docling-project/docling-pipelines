@@ -3,15 +3,17 @@
 
 """Route tests for login, logout, auth config and the current-user lookup."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 import bcrypt
 import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+import docpipe.api.main as api_main
 from docpipe.api.auth.bootstrap_auth import BootstrapAdminAuthenticator
 from docpipe.api.auth.jwt_handler import JWTConfig, create_access_token
+from docpipe.api.auth.ldap_auth import LDAPAuthenticator
 from docpipe.api.auth.models import User
 from docpipe.api.auth.roles import Role
 from docpipe.api.main import app
@@ -190,6 +192,79 @@ class TestLogin:
         assert response.status_code == 502
         assert "set-cookie" not in response.headers
         record_failed_login.assert_not_called()
+
+    def test_unexpected_authenticator_error_returns_generic_500_without_cookie(self, jwt_config):
+        """An authenticator that raises an unexpected error yields a generic 500 and no session cookie."""
+        failing = create_autospec(LDAPAuthenticator, instance=True)
+        failing.authenticate.side_effect = RuntimeError("directory exploded")
+        with (
+            patch("docpipe.api.main.ldap_authenticator", failing),
+            patch("docpipe.api.main.bootstrap_authenticator", None),
+            patch("docpipe.api.main.jwt_config", jwt_config),
+        ):
+            response = TestClient(app, raise_server_exceptions=False).post(
+                "/auth/login", json={"username": "alice", "password": _USER_PASSWORD}
+            )
+
+        assert response.status_code == 500
+        assert response.json()["errors"][0]["message"] == "Authentication service error"
+        assert "directory exploded" not in response.text
+        assert "set-cookie" not in response.headers
+
+
+class TestLazyAuthInitialization:
+    """Without the lifespan, login builds the LDAP authenticator and JWT config from the environment."""
+
+    @pytest.fixture
+    def lazy_globals(self, monkeypatch, tmp_path):
+        """Reset the lifespan-initialized globals; monkeypatch restores them afterwards."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("LDAP_SERVER", raising=False)
+        monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+        monkeypatch.setattr(api_main, "ldap_authenticator", api_main._UNINITIALIZED)
+        monkeypatch.setattr(api_main, "jwt_config", api_main._UNINITIALIZED)
+        monkeypatch.setattr(api_main, "bootstrap_authenticator", None)
+        monkeypatch.setattr(api_main, "ldap_config", None)
+
+    @pytest.mark.usefixtures("lazy_globals")
+    def test_configured_ldap_server_builds_the_authenticator_and_jwt_config_from_env(self, monkeypatch, ldap_user):
+        """With LDAP_SERVER and JWT_SECRET_KEY set, login authenticates through a lazily built LDAP authenticator."""
+        monkeypatch.setenv("LDAP_SERVER", "ldap://ldap.example.test")
+        monkeypatch.setenv("JWT_SECRET_KEY", _SECRET)
+        authenticator_cls = create_autospec(LDAPAuthenticator)
+        authenticator_cls.return_value.authenticate.return_value = ldap_user
+        monkeypatch.setattr(api_main, "LDAPAuthenticator", authenticator_cls)
+
+        response = _login(TestClient(app))
+
+        assert response.status_code == 200
+        (config,) = authenticator_cls.call_args.args
+        assert config.ldap_server == "ldap://ldap.example.test"
+        claims = jwt.decode(response.json()["access_token"], _SECRET, algorithms=["HS256"])
+        assert claims["username"] == "alice"
+
+    @pytest.mark.usefixtures("lazy_globals")
+    def test_unreadable_ldap_configuration_leaves_login_unconfigured(self, monkeypatch):
+        """An LDAP configuration that fails to load disables LDAP, so login answers 503."""
+        monkeypatch.setenv("JWT_SECRET_KEY", _SECRET)
+        monkeypatch.setattr(api_main, "LDAPConfig", MagicMock(side_effect=ValueError("bad LDAP settings")))
+
+        response = _login(TestClient(app))
+
+        assert response.status_code == 503
+        assert api_main.ldap_config is None
+
+    @pytest.mark.usefixtures("lazy_globals")
+    def test_without_jwt_secret_login_is_unavailable_while_auth_is_disabled(self, monkeypatch, ldap_user):
+        """With auth disabled and no JWT_SECRET_KEY, the lazily validated JWT config is absent and login answers 503."""
+        authenticator = create_autospec(LDAPAuthenticator, instance=True)
+        authenticator.authenticate.return_value = ldap_user
+        monkeypatch.setattr(api_main, "ldap_authenticator", authenticator)
+
+        response = _login(TestClient(app))
+
+        assert response.status_code == 503
+        authenticator.authenticate.assert_not_called()
 
 
 class TestLogout:
