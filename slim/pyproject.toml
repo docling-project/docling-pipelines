@@ -33,7 +33,7 @@ dependencies = [
     "google-auth-httplib2==0.4.4",
     "google-auth-oauthlib==1.5.0",
     "google-cloud-storage==3.17.2",
-    "google-re2==1.1.20251105",
+    "google-re2==1.1.20261208",
     "griffe==2.4.1",
     "httpx==0.28.1",
     "ibm-cos-sdk==2.14.3",
