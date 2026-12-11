@@ -385,12 +385,12 @@
           }
         },
         {
-          "id": "pii_and_hap",
+          "id": "pii_and_hap_extract_redact",
           "type": "execution_node",
-          "op": "pii_and_hap",
+          "op": "pii_and_hap_extract_redact",
           "inputs": [
             {
-              "id": "pii_and_hap_inPort",
+              "id": "pii_and_hap_extract_redact_inPort",
               "app_data": {
                 "ui_data": {
                   "cardinality": {
@@ -404,7 +404,7 @@
           ],
           "outputs": [
             {
-              "id": "pii_and_hap_outPort",
+              "id": "pii_and_hap_extract_redact_outPort",
               "app_data": {
                 "ui_data": {
                   "cardinality": {

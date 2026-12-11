@@ -400,7 +400,7 @@ CASES: tuple[Case, ...] = (
     ),
     *(
         Case(
-            "pii_and_hap",
+            "pii_and_hap_extract_redact",
             selector,
             "litellm",
             f"{prefix}_config.",
@@ -422,7 +422,7 @@ CASES: tuple[Case, ...] = (
     ),
     *(
         Case(
-            "pii_and_hap",
+            "pii_and_hap_extract_redact",
             selector,
             "watsonx",
             f"{prefix}_config.",

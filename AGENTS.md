@@ -83,7 +83,7 @@ DocQuality::doc_quality::Quality::core/operators/quality/doc_quality.py
 EdedupOperator::ededup::Quality::core/operators/quality/ededup.py
 LanguageDetect::lang_detect::Quality::core/operators/quality/language_detection/lang_id.py
 MLEnrichmentOperator::ml_enrichment::Quality::core/operators/quality/ml_enrichment.py
-PIIAndHAPAnnotator::pii_and_hap::Quality::core/operators/quality/pii_and_hap/pii_and_hap_annotator.py
+PIIAndHAPAnnotator::pii_and_hap_extract_redact::Quality::core/operators/quality/pii_and_hap/pii_and_hap_annotator.py
 ReadabilityOperator::readability::Quality::core/operators/quality/readability/readability_operator.py
 RedactionOperator::redaction::Quality::core/operators/quality/redaction.py
 SQLFilterOperator::sql_filter::Quality::core/operators/quality/sql_filter.py

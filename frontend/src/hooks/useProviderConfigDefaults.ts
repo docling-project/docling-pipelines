@@ -16,7 +16,7 @@
  *   ingest_source        provider → provider_config
  *   embeddings           provider → provider_config
  *   document_classifier  provider → provider_config
- *   pii_and_hap          provider → provider_config
+ *   pii_and_hap_extract_redact provider → provider_config
  *
  * Nested (provider + provider_config both live inside one parent param):
  *   storage_output       destination_config.provider → destination_config.provider_config
@@ -151,7 +151,7 @@ export function useProviderConfigDefaults(
       nodeOp === NodeOperator.INGEST_SOURCE ||
       nodeOp === NodeOperator.EMBEDDINGS ||
       nodeOp === NodeOperator.DOCUMENT_CLASSIFIER ||
-      nodeOp === NodeOperator.PII_AND_HAP
+      nodeOp === NodeOperator.PII_AND_HAP_EXTRACT_REDACT
     ) {
       seedFlat(PROVIDER_CONFIG);
     }
