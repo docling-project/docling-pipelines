@@ -46,7 +46,7 @@ dependencies = [
     "langchain-text-splitters==1.2.0",
     "langdetect==1.0.9",
     "langsmith==0.16.2",
-    "litellm==1.110.3",
+    "litellm==1.112.3",
     "lxml==6.2.1",
     "mako==1.4.3",
     "milvus-lite==3.2.2",
