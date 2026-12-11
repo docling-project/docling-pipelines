@@ -73,6 +73,19 @@ class S3SourceAdapter(DocumentSourcePort):
         # most once per unique set of credentials rather than once per document.
         self._account_id_cache: dict[tuple, str | None] = {}
 
+    @staticmethod
+    def bind_file_reference(*, provider_config: dict[str, Any], file_reference: str) -> None:
+        """Set one S3 object key as the only object to ingest.
+
+        ``file_reference`` is the object key in the bucket already configured
+        on the flow, for example ``invoices/TR-INV_001.pdf``. The ``s3`` and
+        ``ibm_cos`` providers share this adapter. Bucket, endpoint, and
+        credentials stay in ``provider_config`` and are never read from the
+        event. ``fetch_documents`` loads and checks that key, so this method
+        only validates the reference.
+        """
+        provider_config["object_key"] = S3SourceConfig.normalize_object_key(file_reference)
+
     async def fetch_documents(self, config: S3SourceConfig) -> AsyncGenerator[Document, None]:  # type: ignore[override]
         """
         Fetch documents from S3 bucket with batched parallel downloads.
@@ -89,7 +102,7 @@ class S3SourceAdapter(DocumentSourcePort):
         Raises:
             ClientError: If S3 API calls fail
             BotoCoreError: If boto3 encounters errors
-            ValueError: If bucket or credentials are invalid
+            ValueError: If bucket or credentials are invalid, or a configured object key is unavailable
         """
         try:
             # Create S3 client
@@ -98,7 +111,17 @@ class S3SourceAdapter(DocumentSourcePort):
             # Cache AWS account ID once for all operations
             self._cached_account_id = self._get_aws_account_id(config)
 
-            logger.info("Streaming S3 objects from bucket '%s' with prefix '%s' ", config.bucket, config.prefix)
+            if config.object_key:
+                document = await self._fetch_single_object(s3_client=s3_client, config=config)
+                if document is not None:
+                    yield document
+                return
+
+            logger.info(
+                "Streaming S3 objects from bucket '%s' with prefix '%s'",
+                config.bucket,
+                config.prefix,
+            )
 
             # Process in batches to avoid loading all objects into memory
             batch_size = config.max_concurrent_downloads * 5  # Process 5x concurrency at a time
@@ -124,7 +147,7 @@ class S3SourceAdapter(DocumentSourcePort):
 
                 # Process batch when it reaches batch_size
                 if len(batch) >= batch_size:
-                    logger.info("Processing batch of %s objects (total listed: %s)", len(batch), total_listed)
+                    logger.info("Processing batch of %d objects (total listed: %d)", len(batch), total_listed)
 
                     # Create tasks for this batch
                     tasks = [download_with_semaphore(obj) for obj in batch]
@@ -141,7 +164,7 @@ class S3SourceAdapter(DocumentSourcePort):
 
             # Process remaining objects in final batch
             if batch:
-                logger.info("Processing final batch of %s objects (total listed: %s)", len(batch), total_listed)
+                logger.info("Processing final batch of %d objects (total listed: %d)", len(batch), total_listed)
                 tasks = [download_with_semaphore(obj) for obj in batch]
 
                 # Gather results in order to maintain deterministic ordering
@@ -152,7 +175,7 @@ class S3SourceAdapter(DocumentSourcePort):
                         yield document
 
             logger.info(
-                "Completed streaming from S3 bucket '%s': listed %s objects, fetched %s documents",
+                "Completed streaming from S3 bucket '%s': listed %d objects, fetched %d documents",
                 config.bucket,
                 total_listed,
                 fetched_count,
@@ -275,6 +298,12 @@ class S3SourceAdapter(DocumentSourcePort):
             "verify_expected_bucket_owner": provider_config.get("verify_expected_bucket_owner", False),
         }
 
+        # File events set object_key. Leave it unset for a normal bucket scan;
+        # an explicit value, including an empty string, is validated rather than ignored.
+        object_key = provider_config.get("object_key")
+        if object_key is not None:
+            config_dict["object_key"] = object_key
+
         return S3SourceConfig(**config_dict)
 
     def _create_s3_client(self, config: S3SourceConfig) -> Any:
@@ -359,7 +388,7 @@ class S3SourceAdapter(DocumentSourcePort):
             total_listed += len(page_contents)
 
             logger.debug(
-                "Received S3 page %s with %s object(s) (total listed: %s, yielded: %s)",
+                "Received S3 page %d with %d object(s) (total listed: %d, yielded: %d)",
                 page_number,
                 len(page_contents),
                 total_listed,
@@ -377,19 +406,23 @@ class S3SourceAdapter(DocumentSourcePort):
                 yield obj
 
         logger.info(
-            "Completed listing S3 bucket '%s': listed %s objects, yielded %s after filtering",
+            "Completed listing S3 bucket '%s': listed %d objects, yielded %d after filtering",
             config.bucket,
             total_listed,
             total_yielded,
         )
 
-    def _should_skip_object(self, obj: dict[str, Any], config: S3SourceConfig) -> bool:
+    def _should_skip_object(
+        self, obj: dict[str, Any], config: S3SourceConfig, *, check_extensions: bool = True
+    ) -> bool:
         """
         Check if S3 object should be skipped based on filters.
 
         Args:
             obj: S3 object metadata
             config: S3 configuration
+            check_extensions: Apply the extension filter. Single-object fetches
+                leave this to the shared ingest layer, which reapplies it.
 
         Returns:
             True if object should be skipped, False otherwise
@@ -408,7 +441,7 @@ class S3SourceAdapter(DocumentSourcePort):
         # Skip files exceeding max size
         max_size_bytes = config.get_max_file_size_bytes()
         if max_size_bytes and size > max_size_bytes:
-            logger.debug("Skipping %s: size %s exceeds max %s bytes", key, size, max_size_bytes)
+            logger.debug("Skipping %s: size %d exceeds max %s bytes", key, size, max_size_bytes)
             return True
 
         # Skip hidden files/directories
@@ -416,7 +449,7 @@ class S3SourceAdapter(DocumentSourcePort):
             return True
 
         # Apply file extension filter
-        if config.file_extensions:
+        if check_extensions and config.file_extensions:
             file_ext = Path(key).suffix.lower()
             if file_ext not in config.file_extensions:
                 return True
@@ -443,6 +476,52 @@ class S3SourceAdapter(DocumentSourcePort):
         """
         path_parts = key.split("/")
         return any(part.startswith(".") and part not in [".", ".."] for part in path_parts)
+
+    async def _fetch_single_object(self, *, s3_client: Any, config: S3SourceConfig) -> Document | None:
+        """Fetch the one object named by ``config.object_key``.
+
+        HeadObject addresses that key only, so a configured prefix cannot
+        widen the result to other objects. The object is subject to the same
+        hidden, empty, exclude-pattern, and size filters as a prefix scan;
+        skipped objects yield nothing. A missing or unreadable key raises
+        ``ValueError``. The message and log record the key and error code,
+        never credentials or the endpoint.
+        """
+        key = config.object_key
+        if not key:
+            raise ValueError("File reference must be a non-empty S3 object key")
+
+        head_kwargs: dict[str, Any] = {"Bucket": config.bucket, "Key": key}
+        if self._cached_account_id:
+            head_kwargs["ExpectedBucketOwner"] = self._cached_account_id
+
+        logger.info("Fetching single S3 object: key=%s", key)
+        try:
+            head = s3_client.head_object(**head_kwargs)
+        except ClientError as exc:
+            error_code = exc.response.get("Error", {}).get("Code", "Unknown")
+            # Drop the client exception. Its text can include the endpoint.
+            logger.error("S3 object key is not available: key=%s error_code=%s", key, error_code)
+            raise ValueError(f"S3 object key is not available: {key}") from None
+        except BotoCoreError:
+            logger.error("S3 object key is not available: key=%s", key)
+            raise ValueError(f"S3 object key is not available: {key}") from None
+
+        s3_obj = {
+            "Key": key,
+            "Size": head.get("ContentLength", 0),
+            "LastModified": head.get("LastModified"),
+            "ETag": head.get("ETag", ""),
+            "StorageClass": head.get("StorageClass", "STANDARD"),
+        }
+        if self._should_skip_object(s3_obj, config, check_extensions=False):
+            logger.info("Skipping single S3 object due to configured filters: key=%s", key)
+            return None
+
+        document = await self._download_s3_object(s3_client, config, s3_obj)
+        if document is None:
+            raise ValueError(f"S3 object key is not available: {key}")
+        return document
 
     async def _download_s3_object(
         self, s3_client: Any, config: S3SourceConfig, s3_obj: dict[str, Any]
@@ -510,7 +589,7 @@ class S3SourceAdapter(DocumentSourcePort):
                 },
             )
 
-            logger.debug("Created document metadata for S3 object: %s (%s bytes)", key, size)
+            logger.debug("Created document metadata for S3 object: %s (%d bytes)", key, size)
             return document
 
         except ClientError as e:
@@ -610,6 +689,6 @@ class S3SourceAdapter(DocumentSourcePort):
         except BotoCoreError as e:
             logger.error("S3 BotoCoreError fetching %s: %s", source_id, e)
             return None
-        except Exception as e:
-            logger.exception("Unexpected error fetching binary content from S3 %s: %s", source_id, e)
+        except Exception:
+            logger.exception("Unexpected error fetching binary content from S3 %s", source_id)
             return None

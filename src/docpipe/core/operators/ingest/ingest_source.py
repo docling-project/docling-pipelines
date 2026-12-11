@@ -1047,6 +1047,14 @@ class IngestSourceOperator(AbstractOperator):
         }
 
     @staticmethod
+    def _get_no_references() -> list[str]:
+        """Aggregate provider fields that look like credentials but take no references."""
+        from docpipe.core.operators.ingest.adapters.outbound.sources.s3.config import S3SourceConfig
+        from docpipe.core.operators.secret_fields import provider_no_references
+
+        return provider_no_references(config_cls=S3SourceConfig, prefix=PROVIDER_CONFIG_KEY)
+
+    @staticmethod
     def _get_secret_fields_by_provider() -> dict[str, dict[str, list[str]]]:
         """Aggregate each source adapter config class's secret-capable declarations per provider."""
         from docpipe.core.operators.ingest.adapters.outbound.sources.box.config import BoxSourceConfig
@@ -1147,6 +1155,7 @@ class IngestSourceOperator(AbstractOperator):
 
         return {
             "secret_fields": [],
+            "no_references": IngestSourceOperator._get_no_references(),
             "secret_fields_by_provider": IngestSourceOperator._get_secret_fields_by_provider(),
             OperatorConstants.Misc.SDK: True,
             OperatorConstants.Misc.CATEGORY: IngestSourceOperator.category.value,
