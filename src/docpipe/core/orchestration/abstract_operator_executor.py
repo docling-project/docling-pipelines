@@ -411,8 +411,8 @@ class AbstractOperatorExecutor:
         if not self._injected_resumed_ids:
             return
         service = create_resumption_service(config=self._params)
-        if service is None:
-            return
+        # Documents are only injected when the same params created a service in _inject_resumed_documents
+        assert service is not None
         failed_docs = metadata.get(Metrics.External.FAILED_DOCS, []) or []
         failed_ids = {doc.get("id") for doc in failed_docs if isinstance(doc, dict)}
         service.clear_node_success(
@@ -508,7 +508,7 @@ class AbstractOperatorExecutor:
         )
         get_incremental_update_service().save_metadata_for_incremental_update(
             job_id=self._resumption_job_id(),
-            job_run_id=self._params.get(DocpipeConstants.JOB_RUN_ID),
+            job_run_id=self._params.get(DocpipeConstants.JOB_RUN_ID),  # type: ignore[arg-type]  # job ids are always set in executor params
             tables=[table],
             failed_doc_ids=None,
         )
@@ -602,10 +602,6 @@ class AbstractOperatorExecutor:
             else:
                 is_empty_mask = is_zero_byte
 
-        # If no mask was created (shouldn't happen due to earlier check), return table
-        if is_empty_mask is None:
-            return table
-
         # Get indices of empty documents for metadata tracking
         empty_doc_indices = pc.indices_nonzero(is_empty_mask).to_pylist()  # type: ignore[attr-defined]
 
@@ -647,8 +643,8 @@ class AbstractOperatorExecutor:
 
             # Save empty documents to incremental metadata
             incremental_service.save_metadata_for_incremental_update(
-                job_id=self._params.get(DocpipeConstants.JOB_ID),
-                job_run_id=self._params.get(DocpipeConstants.JOB_RUN_ID),
+                job_id=self._params.get(DocpipeConstants.JOB_ID),  # type: ignore[arg-type]  # job ids are always set in executor params
+                job_run_id=self._params.get(DocpipeConstants.JOB_RUN_ID),  # type: ignore[arg-type]  # job ids are always set in executor params
                 tables=[empty_docs_table],
                 failed_doc_ids=None,
             )
@@ -717,12 +713,11 @@ class AbstractOperatorExecutor:
                 empty_doc_indices
             )
 
-        # Update node status to indicate completion with warnings if there are skipped docs
-        if empty_doc_indices:
-            metadata[Metrics.External.NODE_STATUS] = OperatorUtils.merge_status(
-                metadata.get(Metrics.External.NODE_STATUS, ExecutionStatus.COMPLETED.value),
-                ExecutionStatus.COMPLETED_WITH_WARNINGS.value,
-            )
+        # Skipped docs (always present here, see the early return above) mean completion with warnings
+        metadata[Metrics.External.NODE_STATUS] = OperatorUtils.merge_status(
+            metadata.get(Metrics.External.NODE_STATUS, ExecutionStatus.COMPLETED.value),
+            ExecutionStatus.COMPLETED_WITH_WARNINGS.value,  # type: ignore[arg-type]  # merge_status compares status values (StrEnum)
+        )
 
     def _handle_empty_documents(
         self, *, out_tables: list[pa.Table], metadata: dict[str, Any]
