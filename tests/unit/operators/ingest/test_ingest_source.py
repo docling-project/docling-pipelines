@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for IngestSourceOperator.
 Tests the operator with various providers and configurations using mocks.
@@ -10,6 +13,8 @@ from unittest.mock import MagicMock, Mock, patch
 import pyarrow as pa
 import pytest
 from langchain_core.documents import Document
+
+from tests.unit.ingest_helpers import process_one
 
 
 @pytest.fixture
@@ -772,7 +777,7 @@ class TestTransform:
             docs = mock_load_documents_via_adapter()
             doc_data = []
             for idx, doc in enumerate(docs):
-                processed_doc = operator.process_document(doc, idx, metadata_dict)
+                processed_doc = process_one(operator, doc, idx, metadata_dict)
                 if processed_doc:
                     doc_data.append(processed_doc)
             return doc_data
@@ -986,7 +991,7 @@ class TestIntegrationScenarios:
 
 
 class TestIngestSourceOperatorProcessDocumentUrlExtensionFallback:
-    """Test process_document fallback to metadata['name'] for URL-based sources without extension."""
+    """Test document processing fallback to metadata['name'] for URL-based sources without extension."""
 
     def _make_operator(self, include_filter: str | None = None):
         from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
@@ -1017,7 +1022,7 @@ class TestIngestSourceOperatorProcessDocumentUrlExtensionFallback:
             },
         )
 
-        result = operator.process_document(doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is not None, "Document should not be filtered out"
 
     def test_box_url_with_unsupported_name_filtered_when_pdf_included(self):
@@ -1033,7 +1038,7 @@ class TestIngestSourceOperatorProcessDocumentUrlExtensionFallback:
             },
         )
 
-        result = operator.process_document(doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is None, "Document with unsupported extension via name should be filtered"
 
     def test_plain_filepath_source_uses_source_directly(self):
@@ -1049,7 +1054,7 @@ class TestIngestSourceOperatorProcessDocumentUrlExtensionFallback:
             },
         )
 
-        result = operator.process_document(doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is not None
 
     def test_box_url_with_no_name_metadata_falls_through(self):
@@ -1066,7 +1071,7 @@ class TestIngestSourceOperatorProcessDocumentUrlExtensionFallback:
         )
 
         # Should not raise; the URL has no extension so it won't match .pdf — document is skipped
-        result = operator.process_document(doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is None
 
 
@@ -1254,7 +1259,7 @@ class TestIngestSourceOperatorAdditionalCoverage:
         metadata = operator.create_base_metadata(total_docs_count=1)
         excluded_doc = Document(page_content="", metadata={"source": "file.pdf", "name": "file.pdf"})
 
-        assert operator.process_document(excluded_doc, 0, metadata) is None
+        assert process_one(operator, excluded_doc, 0, metadata) is None
         assert metadata["skipped_docs_count"] == 1
 
         operator.previously_processed_docs_dict = {"dummy": {}}
@@ -1272,7 +1277,7 @@ class TestIngestSourceOperatorAdditionalCoverage:
             "docpipe.core.operators.ingest.ingest_source.is_doc_previously_processed",
             return_value=True,
         ):
-            assert operator.process_document(already_done_doc, 1, processed_metadata) is None
+            assert process_one(operator, already_done_doc, 1, processed_metadata) is None
 
         assert processed_metadata["skipped_docs_count"] == 1
 
@@ -1296,7 +1301,7 @@ class TestIngestSourceOperatorAdditionalCoverage:
         doc = Mock()
         doc.metadata = BrokenMetadata()
 
-        assert operator.process_document(doc, 2, metadata) is None
+        assert process_one(operator, doc, 2, metadata) is None
         assert metadata["failed_docs_count"] == 1
 
     def test_is_hidden_path_detects_hidden_components(self):
@@ -1455,7 +1460,7 @@ class TestProcessDocumentStringModifiedTime:
             },
         )
 
-        result = operator.process_document(doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is not None
         # modified_time should have been parsed from string to int
         assert isinstance(result["modified_time"], int)
@@ -1478,7 +1483,7 @@ class TestProcessDocumentStringModifiedTime:
             },
         )
 
-        result = operator.process_document(doc, 0, metadata)
+        result = process_one(operator, doc, 0, metadata)
         assert result is not None
         assert result["modified_time"] == 0
 
@@ -2023,13 +2028,13 @@ def test_batches_skip_filtered_documents_and_stop_at_limit(*, provider):
     with (
         patch.object(operator, "_get_loader", return_value=loader),
         patch.object(operator, "_build_adapter_config", return_value=(adapter, Mock())),
-        patch.object(operator, "process_document", wraps=operator.process_document) as process,
+        patch.object(operator, "_prepare_document", wraps=operator._prepare_document) as process,
     ):
         result = operator.process_documents(metadata)
 
     assert [doc["name"] for doc in result] == ["first.txt", "second.txt"]
     assert metadata["skipped_docs_count"] == 1
-    assert [call.args[1] for call in process.call_args_list] == [0, 1, 2]
+    assert [call.kwargs["idx"] for call in process.call_args_list] == [0, 1, 2]
     if provider == "filesystem":
         assert fetched == names[:4]
 
@@ -2047,7 +2052,7 @@ def test_float_timestamp_does_not_skip_a_changed_document():
     metadata = operator.create_base_metadata(total_docs_count=0)
     document = Document(page_content="", metadata={"source": source, "last_modified": 100.5})
 
-    result = operator.process_document(document, 0, metadata)
+    result = process_one(operator, document, 0, metadata)
 
     assert result is not None
     assert metadata["skipped_docs_count"] == 0

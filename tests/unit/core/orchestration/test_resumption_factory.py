@@ -1,0 +1,286 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""Unit tests for ResumptionFactory and registration decorators."""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from docpipe.core.constants.constants import DocpipeConstants
+from docpipe.core.models.session_info import create_session_info, session_info_var
+from docpipe.core.orchestration.adapters.resumption_factory import (
+    ResumptionFactory,
+    create_resumption_service,
+    register_resumption_record_repository,
+    register_resumption_table_repository,
+)
+from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.storage.file_system.key_value_file_system_storage import KeyValueFileSystemStorage
+from docpipe.storage.file_system.table_file_system_storage import TableFileSystemStorage
+from docpipe.storage.interfaces.key_value_storage_port import KeyValueStoragePort
+from docpipe.storage.interfaces.table_storage_port import TableStoragePort
+from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
+
+
+@pytest.fixture(autouse=True)
+def restore_registries():
+    """Restore ResumptionFactory registries and reset DocpipeConfigLoader after each test."""
+    DocpipeConfigLoader.reset()
+    orig_records = dict(ResumptionFactory._record_repositories)
+    orig_tables = dict(ResumptionFactory._table_repositories)
+    yield
+    session_info_var.set(None)
+    DocpipeConfigLoader.reset()
+    ResumptionFactory._record_repositories.clear()
+    ResumptionFactory._record_repositories.update(orig_records)
+    ResumptionFactory._table_repositories.clear()
+    ResumptionFactory._table_repositories.update(orig_tables)
+
+
+class _MockKeyValueStore(KeyValueStoragePort):
+    STORE_BACKEND = "mock_kv"
+
+    def __init__(self, *, base_dir: str = ""):
+        self.base_dir = base_dir
+
+    def save_record(self, *, collection: str, key: str, data: dict):
+        pass
+
+    def get_record(self, *, collection: str, key: str):
+        return None
+
+    def list_records(self, *, collection: str, filters: dict | None = None):
+        return []
+
+    def delete_record(self, *, collection: str, key: str):
+        return True
+
+    def collection_exists(self, *, collection: str) -> bool:
+        return False
+
+    def record_exists(self, *, collection: str, key: str):
+        return False
+
+
+class _MockTableStore(TableStoragePort):
+    STORE_BACKEND = "mock_table"
+
+    def __init__(self, *, base_dir: str = ""):
+        self.base_dir = base_dir
+
+    def create_table(self, *, table_name: str, schema):
+        pass
+
+    def upsert_data(self, *, table_name: str, data):
+        pass
+
+    def read_data(self, *, table_name: str, limit=None, offset=None):
+        raise KeyError(table_name)
+
+    def delete_table(self, *, table_name: str):
+        return True
+
+    def table_exists(self, *, table_name: str):
+        return False
+
+    def get_row_count(self, *, table_name: str):
+        return 0
+
+    def execute_query(self, *, query: str, params=None):
+        return None
+
+
+class TestResumptionFactoryRegistration:
+    def test_default_file_based_repositories_registered(self):
+        """KeyValueFileSystemStorage and TableFileSystemStorage are registered by default."""
+        assert "filesystem" in ResumptionFactory.list_record_repositories()
+        assert "filesystem" in ResumptionFactory.list_table_repositories()
+        assert ResumptionFactory._record_repositories["filesystem"] is KeyValueFileSystemStorage
+        assert ResumptionFactory._table_repositories["filesystem"] is TableFileSystemStorage
+
+    def test_register_record_repository(self):
+        ResumptionFactory.register_resumption_record_repository(_MockKeyValueStore)
+        assert "mock_kv" in ResumptionFactory.list_record_repositories()
+        assert ResumptionFactory._record_repositories["mock_kv"] is _MockKeyValueStore
+
+    def test_register_table_repository(self):
+        ResumptionFactory.register_resumption_table_repository(_MockTableStore)
+        assert "mock_table" in ResumptionFactory.list_table_repositories()
+        assert ResumptionFactory._table_repositories["mock_table"] is _MockTableStore
+
+    def test_decorator_register_record_repository(self):
+        @register_resumption_record_repository
+        class CustomKV(KeyValueStoragePort):
+            STORE_BACKEND = "custom_kv"
+
+            def __init__(self, *, base_dir: str = ""):
+                self.base_dir = base_dir
+
+            def save_record(self, *, collection: str, key: str, data: dict):
+                pass
+
+            def get_record(self, *, collection: str, key: str):
+                return None
+
+            def list_records(self, *, collection: str, filters: dict | None = None):
+                return []
+
+            def delete_record(self, *, collection: str, key: str):
+                return True
+
+            def collection_exists(self, *, collection: str) -> bool:
+                return False
+
+            def record_exists(self, *, collection: str, key: str):
+                return False
+
+        assert "custom_kv" in ResumptionFactory.list_record_repositories()
+
+    def test_decorator_register_table_repository(self):
+        @register_resumption_table_repository
+        class CustomTable(TableStoragePort):
+            STORE_BACKEND = "custom_tbl"
+
+            def __init__(self, *, base_dir: str = ""):
+                self.base_dir = base_dir
+
+            def create_table(self, *, table_name: str, schema):
+                pass
+
+            def upsert_data(self, *, table_name: str, data):
+                pass
+
+            def read_data(self, *, table_name: str, limit=None, offset=None):
+                raise KeyError(table_name)
+
+            def delete_table(self, *, table_name: str):
+                return True
+
+            def table_exists(self, *, table_name: str):
+                return False
+
+            def get_row_count(self, *, table_name: str):
+                return 0
+
+            def execute_query(self, *, query: str, params=None):
+                return None
+
+        assert "custom_tbl" in ResumptionFactory.list_table_repositories()
+
+    def test_register_record_repository_missing_backend_raises_type_error(self):
+        class NoBackendKV:
+            pass
+
+        with pytest.raises(TypeError, match="must define STORE_BACKEND or STORAGE_BACKEND"):
+            ResumptionFactory.register_resumption_record_repository(NoBackendKV)  # type: ignore
+
+    def test_register_table_repository_missing_backend_raises_type_error(self):
+        class NoBackendTable:
+            pass
+
+        with pytest.raises(TypeError, match="must define STORE_BACKEND or STORAGE_BACKEND"):
+            ResumptionFactory.register_resumption_table_repository(NoBackendTable)  # type: ignore
+
+
+class TestResumptionFactoryCreate:
+    def test_create_record_repository_default(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        config_path.write_text("resumption:\n  record_repository:\n    type: filesystem\n    config: {}\n")
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
+        repo = ResumptionFactory.create_record_repository()
+        assert isinstance(repo, KeyValueFileSystemStorage)
+        assert repo.base_dir == tmp_path
+
+    def test_create_table_repository_default(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        config_path.write_text("resumption:\n  table_repository:\n    type: filesystem\n    config: {}\n")
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
+        repo = ResumptionFactory.create_table_repository()
+        assert isinstance(repo, TableFileSystemStorage)
+        assert repo.base_dir == tmp_path
+
+    def test_create_table_repository_with_base_dir_raises(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump(
+                {"resumption": {"table_repository": {"type": "filesystem", "config": {"base_dir": str(tmp_path)}}}}, f
+            )
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        with pytest.raises(DocpipeException, match="base_dir is not supported"):
+            ResumptionFactory.create_table_repository()
+
+    def test_create_resumption_service_with_table_base_dir_raises(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump(
+                {"resumption": {"table_repository": {"type": "filesystem", "config": {"base_dir": str(tmp_path)}}}}, f
+            )
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        with pytest.raises(DocpipeException, match="base_dir is not supported"):
+            create_resumption_service(
+                config={
+                    DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True,
+                    DocpipeConstants.DATA_STORAGE_TYPE: "local",
+                }
+            )
+
+    def test_create_table_repository_unknown_type_raises(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump({"resumption": {"table_repository": {"type": "unknown_table"}}}, f)
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        with pytest.raises(DocpipeException, match="Unknown resumption table repository type"):
+            ResumptionFactory.create_table_repository()
+
+    def test_create_record_repository_unknown_type_raises(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump({"resumption": {"record_repository": {"type": "unknown_record"}}}, f)
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+
+        with pytest.raises(DocpipeException, match="Unknown resumption record repository type"):
+            ResumptionFactory.create_record_repository()
+
+    def test_create_repositories_from_config_yaml(self, tmp_path, monkeypatch):
+        config_data = {
+            "resumption": {
+                "record_repository": {
+                    "type": "mock_kv",
+                    "config": {"base_dir": str(tmp_path / "rec_dir")},
+                },
+                "table_repository": {"type": "mock_table", "config": {}},
+            }
+        }
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        with Path(config_path).open("w") as f:
+            yaml.dump(config_data, f)
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path / "data"))
+
+        ResumptionFactory.register_resumption_record_repository(_MockKeyValueStore)
+        ResumptionFactory.register_resumption_table_repository(_MockTableStore)
+
+        rec_repo = ResumptionFactory.create_record_repository()
+        tbl_repo = ResumptionFactory.create_table_repository()
+
+        assert isinstance(rec_repo, _MockKeyValueStore)
+        assert rec_repo.base_dir == str(tmp_path / "rec_dir")
+        assert isinstance(tbl_repo, _MockTableStore)
+        assert tbl_repo.base_dir == str(tmp_path / "data")
+
+    def test_create_resumption_service_with_factory(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
+        create_session_info(job_id="job_id1")
+        service = create_resumption_service(
+            config={DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True, DocpipeConstants.DATA_STORAGE_TYPE: "local"}
+        )
+        assert service is not None
+        assert isinstance(service._record_storage, KeyValueFileSystemStorage)
+        assert isinstance(service._table_storage, TableFileSystemStorage)

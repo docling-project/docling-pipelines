@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Filesystem key-value storage implementation."""
 
 import json
@@ -7,6 +10,7 @@ from typing import IO, Any, ClassVar
 from docpipe.core.job_management.adapters.config.flow_definition_snapshot_storage_factory import (
     register_flow_definition_snapshot_storage,
 )
+from docpipe.core.orchestration.adapters.resumption_factory import register_resumption_record_repository
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.storage.exceptions import StorageValidationError
@@ -18,6 +22,7 @@ logger = get_logger(__name__)
 
 
 @register_flow_definition_snapshot_storage
+@register_resumption_record_repository
 class KeyValueFileSystemStorage(AbstractFileSystemStorage, KeyValueStoragePort):
     """
     Thread-safe singleton filesystem storage for JSON-serializable records.
@@ -120,6 +125,17 @@ class KeyValueFileSystemStorage(AbstractFileSystemStorage, KeyValueStoragePort):
         """Retrieve a record by key."""
         self._validate_key(key=key)
         return self.read_file(collection=collection, file_name=f"{key}.json")
+
+    def get_records(self, *, collection: str, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """Retrieve multiple records by keys."""
+        if not keys:
+            return {}
+        result = {}
+        for key in keys:
+            data = self.get_record(collection=collection, key=key)
+            if data is not None:
+                result[key] = data
+        return result
 
     def list_records(self, *, collection: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """List all records in a collection."""

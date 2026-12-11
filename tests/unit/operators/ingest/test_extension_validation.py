@@ -6,6 +6,7 @@
 import pytest
 
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
+from tests.unit.ingest_helpers import process_one
 
 
 def _filesystem_config(tmp_path, **kwargs) -> dict:
@@ -155,7 +156,7 @@ def test_default_and_excluded_csv(tmp_path, exclude, expected):
     document = Document(
         page_content="name,value\ntest,1", metadata={"source": str(tmp_path / "sample.csv"), "name": "sample.csv"}
     )
-    result = operator.process_document(document, 0, metadata)
+    result = process_one(operator, document, 0, metadata)
     assert (result is not None) is expected
     assert metadata["skipped_docs_count"] == (0 if expected else 1)
 

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Key-value storage port — interface for JSON-serializable record storage."""
 
 from abc import ABC, abstractmethod
@@ -48,6 +51,28 @@ class KeyValueStoragePort(ABC):
             RuntimeError: If storage operation fails
         """
         ...
+
+    def get_records(self, *, collection: str, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """
+        Retrieve multiple records by keys.
+
+        Args:
+            collection: Logical collection name
+            keys: List of unique identifiers for records
+
+        Returns:
+            Dictionary mapping key to record data for found records
+
+        Raises:
+            ValueError: If collection or any key is invalid
+            RuntimeError: If storage operation fails
+        """
+        result = {}
+        for key in keys:
+            data = self.get_record(collection=collection, key=key)
+            if data is not None:
+                result[key] = data
+        return result
 
     @abstractmethod
     def list_records(self, *, collection: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
