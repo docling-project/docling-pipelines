@@ -1,6 +1,10 @@
 import { defineMessages } from 'react-intl';
 
 export const messages = defineMessages({
+  credentials: {
+    id: 'src.components.PropertiesPanel.CustomPanels.ACL.credentials',
+    defaultMessage: 'Credentials',
+  },
   providerConfig: {
     id: 'src.components.PropertiesPanel.CustomPanels.ACL.providerConfig',
     defaultMessage: 'Provider configuration',
