@@ -4,14 +4,21 @@
 """Unit tests for WeaviateClient."""
 
 import logging
+import re
 import traceback
+from collections.abc import Iterator
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import grpc
 import pytest
 from weaviate.exceptions import WeaviateQueryError
 
-from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import WeaviateClient, to_docpipe_exception
+from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import (
+    WeaviateClient,
+    redact_secrets,
+    to_docpipe_exception,
+)
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
 
@@ -37,7 +44,7 @@ class TestWeaviateClient:
             secure=secure,
             grpc_port=50051,
             auth_type="none",
-            **environment,
+            **environment,  # type: ignore[arg-type]
         )
         sdk_client = client.connect()
 
@@ -387,3 +394,123 @@ class TestChainedExceptionsDoNotLeakSecrets:
             except DocpipeException:
                 logging.getLogger("test").exception("failed")
         assert self.SECRET not in caplog.text
+
+
+class TestRedactionHelpers:
+    """redact_secrets and to_docpipe_exception edge cases."""
+
+    def test_redact_secrets_returns_empty_text_unchanged(self) -> None:
+        """Empty text is returned as is."""
+        assert redact_secrets(text="", secrets=["anything"]) == ""
+
+    def test_redact_secrets_ignores_empty_secrets(self) -> None:
+        """An empty entry in the secret list masks nothing; the other secrets are still masked."""
+        assert redact_secrets(text="key abc used", secrets=["", "abc"]) == "key *** used"
+
+    def test_to_docpipe_exception_returns_docpipe_exception_unchanged(self) -> None:
+        """A DocpipeException is returned as the same object, keeping its status and message."""
+        original = DocpipeException(message="already converted", status_code=400)
+
+        assert to_docpipe_exception(exc=original, operation="op", secrets=[]) is original
+
+
+class TestCredentialValidation:
+    """Authenticated custom connections reject missing or unresolvable credentials before connecting."""
+
+    @pytest.mark.parametrize(
+        ("credentials", "message"),
+        [
+            ({"auth_type": "api_key"}, "api_key is required when auth_type is 'api_key'"),
+            ({"auth_type": "bearer_token"}, "bearer_token is required when auth_type is 'bearer_token'"),
+            (
+                {"auth_type": "bearer_token", "bearer_token": "${UNSET_WV_BEARER}"},
+                "Environment variable UNSET_WV_BEARER is not set",
+            ),
+            (
+                {"auth_type": "client_password", "password": "pw"},  # pragma: allowlist secret
+                "username and password are required when auth_type is 'client_password'",
+            ),
+            (
+                {"auth_type": "client_password", "username": "user"},
+                "username and password are required when auth_type is 'client_password'",
+            ),
+            (
+                {"auth_type": "client_password", "username": "user", "password": "${UNSET_WV_PASSWORD}"},
+                "Environment variable UNSET_WV_PASSWORD is not set",
+            ),
+            ({"auth_type": "oauth"}, "Unsupported auth_type: 'oauth'"),
+        ],
+    )
+    def test_invalid_credentials_raise_400_without_connecting(
+        self, *, monkeypatch: pytest.MonkeyPatch, credentials: dict[str, Any], message: str
+    ) -> None:
+        """Each missing, unresolvable or unsupported credential setting is a 400 and no connection is opened."""
+        monkeypatch.delenv("UNSET_WV_BEARER", raising=False)
+        monkeypatch.delenv("UNSET_WV_PASSWORD", raising=False)
+        client = WeaviateClient(connection_type="custom", host="wv-host", secure=True, grpc_secure=True, **credentials)
+
+        with patch("weaviate.connect_to_custom", autospec=True) as connect:
+            with pytest.raises(DocpipeException, match=re.escape(message)) as exc_info:
+                client.connect()
+
+        assert exc_info.value.status_code == 400
+        connect.assert_not_called()
+
+    def test_cloud_without_cluster_url_raises_400_without_connecting(self) -> None:
+        """A cloud connection without cluster_url is a 400 and the cloud SDK entry point is not called."""
+        client = WeaviateClient(connection_type="cloud", auth_type="none")
+
+        with patch("weaviate.connect_to_weaviate_cloud", autospec=True) as connect:
+            with pytest.raises(DocpipeException, match=re.escape("cluster_url is required")) as exc_info:
+                client.connect()
+
+        assert exc_info.value.status_code == 400
+        connect.assert_not_called()
+
+
+class TestClientLifecycle:
+    """connect/get_client reuse one SDK client; close() always forgets it."""
+
+    @pytest.fixture
+    def connect_to_custom(self) -> Iterator[MagicMock]:
+        """Patch the custom-connection SDK entry point with a ready client."""
+        with patch("weaviate.connect_to_custom", autospec=True) as connect:
+            connect.return_value.is_ready.return_value = True
+            yield connect
+
+    def test_connect_twice_reuses_the_first_client(self, *, connect_to_custom: MagicMock) -> None:
+        """A second connect() returns the existing client without opening another connection."""
+        client = WeaviateClient(host="wv-host")
+
+        first = client.connect()
+
+        assert client.connect() is first
+        connect_to_custom.assert_called_once()
+
+    def test_get_client_connects_once(self, *, connect_to_custom: MagicMock) -> None:
+        """get_client() connects on first use and returns the same client afterwards."""
+        client = WeaviateClient(host="wv-host")
+
+        first = client.get_client()
+
+        assert first is connect_to_custom.return_value
+        assert client.get_client() is first
+        connect_to_custom.assert_called_once()
+
+    def test_close_error_is_logged_redacted_and_client_is_released(
+        self, *, connect_to_custom: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A failing SDK close is logged with the credential masked, and the next get_client() reconnects."""
+        secret = "close-time-" + "credential"  # pragma: allowlist secret
+        monkeypatch.setattr(logging.getLogger("docpipe"), "propagate", True)
+        connect_to_custom.return_value.close.side_effect = RuntimeError(f"close failed for {secret}")
+        client = WeaviateClient(host="wv-host", secure=True, grpc_secure=True, auth_type="api_key", api_key=secret)
+        client.connect()
+
+        with caplog.at_level(logging.WARNING):
+            client.close()
+
+        assert "Error closing Weaviate client" in caplog.text
+        assert secret not in caplog.text
+        client.get_client()
+        assert connect_to_custom.call_count == 2

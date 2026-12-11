@@ -3,13 +3,16 @@
 
 """Unit tests for WeaviateIndexManager."""
 
-from unittest.mock import MagicMock, patch
+import re
+from types import SimpleNamespace
+from unittest.mock import MagicMock, create_autospec, patch
 
 import httpx
 import pytest
 from weaviate.classes.config import DataType, Tokenization
 from weaviate.exceptions import UnexpectedStatusCodeError, WeaviateConnectionError
 
+from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import WeaviateClient
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.index_manager import (
     WeaviateIndexManager,
     map_feature_type,
@@ -991,3 +994,165 @@ class TestWeaviateIndexManagerConcurrentSetup:
         client, _ = self._setup_missing_property(after_failure_properties=[])
         with pytest.raises(DocpipeException, match="Failed to add property 'doc_name'"):
             self._manager(client=client).validate_existing_collection(dimension_mapping={"embeddings": 8})
+
+
+def _schema_prop(
+    name: str, *, tokenization: Tokenization | None, data_type: DataType = DataType.TEXT
+) -> SimpleNamespace:
+    """Return an existing collection property as the SDK reports it."""
+    return SimpleNamespace(
+        name=name,
+        data_type=data_type,
+        tokenization=tokenization,
+        index_filterable=True,
+        index_searchable=True,
+    )
+
+
+def _indexed_vector() -> SimpleNamespace:
+    """Return an indexed named-vector configuration."""
+    return SimpleNamespace(vector_index_config=SimpleNamespace(skip=False))
+
+
+def _existing_collection(
+    *,
+    vectors: dict[str, SimpleNamespace],
+    properties: list[SimpleNamespace] | None = None,
+    total_count: int = 0,
+    sample_vectors: list[dict[str, list[float]]] | None = None,
+) -> MagicMock:
+    """Return an SDK client mock with one existing collection (pk and text properties by default)."""
+    client = MagicMock()
+    client.collections.exists.return_value = True
+    collection = client.collections.get.return_value
+    collection.config.get.return_value = SimpleNamespace(
+        vector_config=vectors,
+        properties=properties
+        if properties is not None
+        else [
+            _schema_prop("pk", tokenization=Tokenization.FIELD),
+            _schema_prop("text", tokenization=Tokenization.WORD),
+        ],
+    )
+    collection.aggregate.over_all.return_value = SimpleNamespace(total_count=total_count)
+    collection.query.fetch_objects.return_value = SimpleNamespace(
+        objects=[SimpleNamespace(vector=vector) for vector in (sample_vectors or [])]
+    )
+    return client
+
+
+class TestCreateCollectionSchema:
+    """create_collection declares one property per usable mapping and the configured index type."""
+
+    def test_incomplete_and_duplicate_mappings_declare_no_property(self) -> None:
+        """A mapping without a column, or to a column already declared, adds no property."""
+        client = MagicMock()
+        client.collections.exists.return_value = False
+        manager = WeaviateIndexManager(
+            client=client,
+            collection_name="TestDocs",
+            feature_mappings=[
+                {"feature_name": "title"},
+                {"feature_name": "title", "mapped_column_name": "title"},
+                {"feature_name": "subtitle", "mapped_column_name": "title"},
+            ],
+        )
+
+        manager.create_collection(dimension_mapping={"embeddings": 8})
+
+        names = [prop.name for prop in client.collections.create.call_args.kwargs["properties"]]
+        assert names == ["pk", "title", "text"]
+
+    def test_flat_index_type_builds_flat_vector_index(self) -> None:
+        """index_type 'flat' gives the named vector a flat index."""
+        client = MagicMock()
+        client.collections.exists.return_value = False
+        manager = WeaviateIndexManager(client=client, collection_name="TestDocs", index_type="flat")
+
+        manager.create_collection(dimension_mapping={"embeddings": 8})
+
+        (vector,) = client.collections.create.call_args.kwargs["vector_config"]
+        assert vector.vectorIndexConfig.vector_index_type() == "flat"
+
+    def test_wrapped_client_is_resolved_through_the_wrapper(self) -> None:
+        """A WeaviateClient wrapper is asked for its SDK client, which answers the existence check."""
+        wrapper = create_autospec(WeaviateClient, instance=True)
+        wrapper.get_client.return_value.collections.exists.return_value = True
+        manager = WeaviateIndexManager(client=wrapper, collection_name="TestDocs")
+
+        assert manager.collection_exists() is True
+        wrapper.get_client.return_value.collections.exists.assert_called_once_with("TestDocs")
+
+
+class TestValidateExistingCollectionBranches:
+    """validate_existing_collection outcomes for vector layouts, sampled vectors and property types."""
+
+    def test_sparse_only_run_skips_vector_checks(self) -> None:
+        """Without dense vectors the collection's vectors are neither checked nor sampled."""
+        client = _existing_collection(vectors={})
+        manager = WeaviateIndexManager(client=client, collection_name="TestDocs")
+
+        manager.validate_existing_collection(dimension_mapping={})
+
+        client.collections.get.return_value.aggregate.over_all.assert_not_called()
+
+    def test_collection_without_named_vectors_is_rejected_as_legacy(self) -> None:
+        """A collection with no named vector configuration fails for a dense run."""
+        manager = WeaviateIndexManager(client=_existing_collection(vectors={}), collection_name="TestDocs")
+
+        with pytest.raises(DocpipeException, match=re.escape("is a legacy collection")) as exc_info:
+            manager.validate_existing_collection(dimension_mapping={"embeddings": 8})
+
+        assert exc_info.value.status_code == 400
+
+    @pytest.mark.parametrize(
+        "sample_vectors",
+        [
+            pytest.param([], id="no-sample-object"),
+            pytest.param([{"embeddings": [0.0] * 8}], id="matching-dimension-other-vector-absent"),
+        ],
+    )
+    def test_sample_without_conflicting_dimension_passes(self, *, sample_vectors: list[dict[str, list[float]]]) -> None:
+        """A non-empty collection passes when no sampled vector contradicts the run's dimensions."""
+        client = _existing_collection(
+            vectors={"embeddings": _indexed_vector(), "image": _indexed_vector()},
+            total_count=5,
+            sample_vectors=sample_vectors,
+        )
+        manager = WeaviateIndexManager(client=client, collection_name="TestDocs")
+
+        manager.validate_existing_collection(dimension_mapping={"embeddings": 8, "image": 4})
+
+    def test_property_with_other_data_type_is_rejected(self) -> None:
+        """An existing property whose data type differs from the mapped feature's fails with both types named."""
+        properties = [
+            _schema_prop("pk", tokenization=Tokenization.FIELD),
+            _schema_prop("text", tokenization=Tokenization.WORD),
+            _schema_prop("page", tokenization=None, data_type=DataType.TEXT),
+        ]
+        manager = WeaviateIndexManager(
+            client=_existing_collection(vectors={"embeddings": _indexed_vector()}, properties=properties),
+            collection_name="TestDocs",
+            feature_mappings=[{"feature_name": "page", "mapped_column_name": "page"}],
+            available_features={"page": {"type": "integer"}},
+        )
+
+        with pytest.raises(
+            DocpipeException, match=re.escape("Property 'page' data type mismatch: expected int, found text")
+        ):
+            manager.validate_existing_collection(dimension_mapping={"embeddings": 8})
+
+    def test_add_property_failure_with_unreadable_config_reports_the_failure(self) -> None:
+        """When adding a property fails and the config cannot be re-read, the add failure is raised."""
+        client = _existing_collection(vectors={"embeddings": _indexed_vector()})
+        collection = client.collections.get.return_value
+        collection.config.get.side_effect = [collection.config.get.return_value, RuntimeError("config unavailable")]
+        collection.config.add_property.side_effect = RuntimeError("add rejected")
+        manager = WeaviateIndexManager(
+            client=client,
+            collection_name="TestDocs",
+            feature_mappings=[{"feature_name": "doc_name", "mapped_column_name": "doc_name"}],
+        )
+
+        with pytest.raises(DocpipeException, match=re.escape("Failed to add property 'doc_name'")):
+            manager.validate_existing_collection(dimension_mapping={"embeddings": 8})

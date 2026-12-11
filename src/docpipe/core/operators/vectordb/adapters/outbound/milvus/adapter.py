@@ -304,13 +304,10 @@ class MilvusAdapter(VectorStorePort):
 
         Note: Milvus automatically flushes data, but we can explicitly flush if needed.
         """
-        try:
-            # Milvus client flush is handled automatically, but we can call it explicitly
-            # The MilvusClient doesn't expose a direct flush method in the simplified API
-            # Data is automatically persisted
-            logger.debug("Collection '%s' data is automatically persisted", self.collection_name)
-        except Exception as e:
-            logger.warning("Error during collection refresh: %s", e)
+        # Milvus client flush is handled automatically, but we can call it explicitly
+        # The MilvusClient doesn't expose a direct flush method in the simplified API
+        # Data is automatically persisted
+        logger.debug("Collection '%s' data is automatically persisted", self.collection_name)
 
     def validate_existing_schema(self, *, dimension_mapping: dict[str, int]) -> None:
         """Validate existing Milvus collection schema against runtime vector dimensions."""

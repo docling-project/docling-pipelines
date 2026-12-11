@@ -19,8 +19,6 @@ from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import (
     redact_secrets,
     to_docpipe_exception,
 )
-from docpipe.exceptions.docpipe_exceptions import DocpipeException
-from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.vectordb_utils import (
     build_mapping_dict,
@@ -55,8 +53,7 @@ class WeaviateBatchProcessor:
         add_sparse_vector: bool = False,
         secrets: list[str] | None = None,
     ) -> None:
-        self.client_wrapper = client if isinstance(client, WeaviateClient) else None
-        self._raw_client = client if not isinstance(client, WeaviateClient) else None
+        self._client_source = client
         self.collection_name = collection_name
         self.batch_size = batch_size
         self.available_features = available_features or {}
@@ -69,15 +66,10 @@ class WeaviateBatchProcessor:
 
     @property
     def client(self) -> weaviate.WeaviateClient:
-        if self._raw_client is not None:
-            return self._raw_client
-        if self.client_wrapper is not None:
-            return self.client_wrapper.get_client()
-        raise DocpipeException(
-            message="No Weaviate client available",
-            status_code=500,
-            error_code=ErrorCode.OPERATOR_EXECUTION_FAILED,
-        )
+        """Return the SDK client, resolving it through the wrapper when one was given."""
+        if isinstance(self._client_source, WeaviateClient):
+            return self._client_source.get_client()
+        return self._client_source
 
     def _redact(self, text: str) -> str:
         """Redact secrets and authorization headers from error messages."""

@@ -893,3 +893,108 @@ class TestBm25FetchEnrichment:
         assert [m for m in mappings if m["feature_name"] == "content"] == [
             {"feature_name": "content", "mapped_column_name": "text"}
         ]
+
+
+class TestVectorDimensionSampling:
+    """Dimensions come from one stored object; anything it cannot tell stays unknown."""
+
+    def test_vector_missing_from_sample_has_unknown_dimension(self):
+        """A named vector absent from the sampled object keeps dimension None; the others are measured."""
+        collection = _collection(
+            vectors={"vector_embeddings": _vector(_indexed_index()), "image": _vector(_indexed_index())},
+            stored_vector={"vector_embeddings": [0.1] * 4},
+        )
+
+        result, _ = _fetch(collection=collection)
+
+        schema = result[VB.SELECTED_RESOURCE_SCHEMA]
+        assert schema["vector_embeddings"]["dimension"] == 4
+        assert schema["image"]["dimension"] is None
+
+    def test_sampling_failure_leaves_dimension_unknown_without_failing(self):
+        """A failing sample query gives dimension None and the metadata is still returned as supported."""
+        collection = _collection()
+        collection.query.fetch_objects.side_effect = RuntimeError("sample query failed")
+
+        result, _ = _fetch(collection=collection)
+
+        assert result[VB.SELECTED_RESOURCE_SCHEMA]["vector_embeddings"]["dimension"] is None
+        assert result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]["supported"] is True
+
+
+class TestBm25ContentMappingFromLiveSchema:
+    """Without saved mappings in BM25 mode, the content feature maps to a searchable content property only."""
+
+    def test_unsearchable_content_property_is_not_mapped_from_schema(self):
+        """An unsearchable 'text' property is not used; the content feature is completed to the default 'text'."""
+        props = [*_good_props()[:3], _prop("text", tokenization=Tokenization.WORD, searchable=False)]
+
+        result, _ = _fetch(
+            collection=_collection(props=props),
+            operator_config={OperatorConstants.Config.FEATURE_MAPPINGS: None, VB.ADD_SPARSE_VECTOR: True},
+        )
+
+        mappings = result[VB.FEATURE_MAPPINGS_RESPONSE]
+        assert [row for row in mappings if row["feature_name"] == "content"] == [
+            {"feature_name": "content", "mapped_column_name": "text"}
+        ]
+
+    def test_content_feature_absent_from_metadata_is_not_mapped(self):
+        """When the configured doc_column feature is not propagated, no content mapping is produced."""
+        result, _ = _fetch(
+            collection=_collection(),
+            operator_config={
+                OperatorConstants.Config.FEATURE_MAPPINGS: None,
+                VB.ADD_SPARSE_VECTOR: True,
+                OperatorConstants.Columns.DOC_COLUMN: "body",
+            },
+        )
+
+        mappings = result[VB.FEATURE_MAPPINGS_RESPONSE]
+        assert all(row["mapped_column_name"] != "text" for row in mappings)
+        assert all(row["feature_name"] != "body" for row in mappings)
+
+
+class TestSavedMappingsInBm25Mode:
+    """Saved mappings for a custom doc_column feature are kept as configured."""
+
+    def test_custom_content_feature_mapped_to_other_column_is_kept(self):
+        """A saved mapping of the doc_column feature to a non-content column is not redirected or duplicated."""
+        saved = [PK, {"feature_name": "body", "mapped_column_name": "summary"}]
+
+        result, _ = _fetch(
+            collection=_collection(),
+            operator_config={
+                OperatorConstants.Config.FEATURE_MAPPINGS: saved,
+                VB.ADD_SPARSE_VECTOR: True,
+                OperatorConstants.Columns.DOC_COLUMN: "body",
+            },
+            available_features=BM25_FEATURES,
+        )
+
+        assert result[VB.FEATURE_MAPPINGS_RESPONSE] == saved
+
+    def test_non_dict_saved_mapping_entries_are_ignored_for_projection(self):
+        """Malformed saved mapping entries are skipped; a valid text mapping still marks its source mandatory."""
+        mappings = ["not-a-mapping", {"feature_name": "title", "mapped_column_name": "text"}]
+
+        projected = _project({"add_sparse_vector": True, "feature_mappings": mappings})
+
+        assert projected["title"][MANDATORY] is True
+        assert projected["content"] is BM25_FEATURES["content"]
+
+
+class TestScalarProblemWithoutContentFeatures:
+    """Repair hints only look for alternate content targets when a content feature exists."""
+
+    def test_word_tokenized_pk_without_content_features_is_unsupported_without_mapping_error(self):
+        """A word-tokenized pk is reported, and without content features no mapping repair is suggested."""
+        features = {name: meta for name, meta in FEATURES.items() if name not in ("content", "text")}
+        props = [_prop("pk", tokenization=Tokenization.WORD), *_good_props()[1:]]
+
+        result, _ = _fetch(collection=_collection(props=props), available_features=features)
+
+        supported = result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]
+        assert supported["supported"] is False
+        assert supported["reason"] == "identity property 'pk' must be field-tokenized and filterable"
+        assert "mapping_error" not in supported
