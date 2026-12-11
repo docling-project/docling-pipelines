@@ -20,6 +20,27 @@ from docpipe.utils.infrastructure.logging import get_logger
 logger = get_logger()
 
 
+# pymilvus pings idle channels every 10s by default; the embedded Milvus Lite server answers that
+# with GOAWAY "too_many_pings", so the next client opened in the same process after ~30s idle fails
+# to connect. Lite runs in-process, so idle keepalive pings are not needed.
+MILVUS_LITE_GRPC_OPTIONS: dict[str, bool] = {"grpc.keepalive_permit_without_calls": False}
+
+
+def init_torch_openmp_before_milvus_lite() -> None:
+    """Start PyTorch's OpenMP runtime before Milvus Lite loads faiss into this process.
+
+    milvus-lite 3.x runs in-process and faiss-cpu bundles its own libomp. On macOS, when faiss's
+    OpenMP starts first, the next PyTorch parallel op (e.g. Docling layout inference on a PDF)
+    segfaults. Starting PyTorch's runtime first lets both coexist. No-op without torch.
+    """
+    try:
+        import torch
+    except ImportError:
+        return
+    torch.set_num_threads(torch.get_num_threads())
+    (torch.ones(256, 256) @ torch.ones(256, 256)).sum()
+
+
 class MilvusClient:
     """
     Manages Milvus client connection and authentication.
@@ -201,7 +222,8 @@ class MilvusClient:
                 db_path = Path(self.uri)  # type: ignore[arg-type]
                 db_path.parent.mkdir(parents=True, exist_ok=True)
                 logger.info("Connecting to Milvus Lite at %s", db_path)
-                self._client = PyMilvusClient(str(db_path))
+                init_torch_openmp_before_milvus_lite()
+                self._client = PyMilvusClient(str(db_path), grpc_options=MILVUS_LITE_GRPC_OPTIONS)
                 _ = self._client.list_collections()
                 logger.info("Successfully connected to Milvus Lite at %s", db_path)
                 return self._client

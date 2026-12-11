@@ -12,6 +12,7 @@ import pyarrow as pa
 from pydantic import BaseModel
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.operator_utils import resolve_env_var
 from docpipe.core.operators.vectordb.adapters.outbound.factories.vector_store_factory import register_vector_store
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.batch_processor import MilvusBatchProcessor
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import MilvusClient
@@ -110,13 +111,14 @@ class MilvusAdapter(VectorStorePort):
         self.primary_key_field = OperatorConstants.VectorDB.DEFAULT_PRIMARY_KEY_FIELD
 
         # Extract connection parameters from provider_config in adapter_config
-        host = adapter_config.get(OperatorConstants.VectorDB.HOST, "localhost")
+        # ${VAR} references resolve from the environment, as in the OpenSearch and Weaviate adapters.
+        host = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.HOST, "localhost"))
         port = adapter_config.get(OperatorConstants.VectorDB.PORT, 19530)
-        uri = adapter_config.get(OperatorConstants.VectorDB.URI)
-        token = adapter_config.get(OperatorConstants.VectorDB.TOKEN)
-        username = adapter_config.get(OperatorConstants.VectorDB.USERNAME)
-        password = adapter_config.get(OperatorConstants.VectorDB.PASSWORD)
-        database = adapter_config.get(OperatorConstants.VectorDB.DATABASE, "default")
+        uri = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.URI))
+        token = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.TOKEN))
+        username = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.USERNAME))
+        password = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.PASSWORD))
+        database = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.DATABASE, "default"))
         auth_type = adapter_config.get(OperatorConstants.VectorDB.AUTH_TYPE)
         secure = adapter_config.get(OperatorConstants.VectorDB.SECURE, False)
         batch_size = adapter_config.get(OperatorConstants.Config.BATCH_SIZE, 100)

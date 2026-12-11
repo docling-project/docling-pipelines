@@ -86,6 +86,7 @@ dependencies = [
     "requests==2.34.2",
     "sentence-transformers==6.3.0",
     "setuptools==84.2.1",
+    "slack-sdk==3.48.0",
     "spacy>=3.7.4",
     "sqlalchemy==2.1.9",
     "sqlglot==30.36.0",

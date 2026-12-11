@@ -1,0 +1,121 @@
+# Lean Milvus standalone for small hosts (e.g. the Slack RAG demo VM): one Milvus container with
+# embedded etcd and local-disk storage (no separate etcd / MinIO), auth on, the Attu web UI, ports on localhost by default.
+# For the full etcd + MinIO stack use docker-compose.milvus.yml instead.
+#
+# Credentials come from an env file (never commit it), e.g. the gitignored .slack_env:
+#   MILVUS_USER=milvus
+#   MILVUS_PASSWORD='<password>'
+#   MILVUS_ROOT_PASSWORD='<password>'   # optional; defaults to MILVUS_PASSWORD
+#
+# Usage (from the repo root):
+#   podman-compose --env-file .slack_env -f docker/docker-compose.milvus-embed.yml up -d
+#   docker compose --env-file .slack_env -f docker/docker-compose.milvus-embed.yml up -d
+#   MILVUS_BIND=0.0.0.0                 # optional; expose 19530 to other hosts (default 127.0.0.1)
+#   ATTU_BIND=0.0.0.0                   # optional; expose the Attu UI (default 127.0.0.1)
+#   ATTU_PORT=8000                      # optional; Attu UI port on the host
+#   MILVUS_MEM_LIMIT=8g                 # optional; Milvus memory cap (default 2g)
+# Connect: uri http://localhost:19530, token "<MILVUS_USER>:<MILVUS_PASSWORD>"
+# Attu UI: http://localhost:8000, sign in with MILVUS_USER / MILVUS_PASSWORD
+#   (vectordb operator: auth_type "standalone", host "localhost", port 19530, username, password)
+# Data lives in ${MILVUS_DATA_DIR:-./volumes/milvus-embed}; delete it to start from scratch.
+
+services:
+  milvus:
+    image: docker.io/milvusdb/milvus:v2.6.16
+    container_name: milvus-embed
+    security_opt:
+      - seccomp:unconfined
+    restart: unless-stopped
+    mem_limit: ${MILVUS_MEM_LIMIT:-2g}
+    environment:
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+      DEPLOY_MODE: STANDALONE
+    # Writes the embedded-etcd config and turns on authentication, then starts Milvus.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /milvus/configs
+        printf '%s\n' \
+          'listen-client-urls: http://0.0.0.0:2379' \
+          'advertise-client-urls: http://0.0.0.0:2379' \
+          'quota-backend-bytes: 4294967296' \
+          'auto-compaction-mode: revision' \
+          "auto-compaction-retention: '1000'" > /milvus/configs/embedEtcd.yaml
+        printf '%s\n' 'common:' '  security:' '    authorizationEnabled: true' > /milvus/configs/user.yaml
+        exec milvus run standalone
+    volumes:
+      - ${MILVUS_DATA_DIR:-./volumes/milvus-embed}:/var/lib/milvus
+    ports:
+      # Localhost by default. Set MILVUS_BIND=0.0.0.0 only when clients on other hosts must connect;
+      # auth stays on, but the host firewall may be off, so use a strong password then.
+      - "${MILVUS_BIND:-127.0.0.1}:19530:19530"
+      - "127.0.0.1:9091:9091"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 15s
+      start_period: 90s
+      timeout: 10s
+      retries: 5
+
+  # Attu web UI. It has no login of its own: users sign in with a Milvus user (e.g. MILVUS_USER).
+  attu:
+    image: docker.io/zilliz/attu:v2.6.5
+    container_name: milvus-embed-attu
+    restart: unless-stopped
+    environment:
+      MILVUS_URL: milvus:19530
+    ports:
+      # Plain HTTP: Milvus credentials typed here cross the network unencrypted when ATTU_BIND=0.0.0.0.
+      - "${ATTU_BIND:-127.0.0.1}:${ATTU_PORT:-8000}:3000"
+    depends_on:
+      milvus:
+        condition: service_healthy
+
+  # One-shot: replaces the default root password and creates MILVUS_USER with the admin role.
+  # Safe to re-run; an existing MILVUS_USER keeps its current password.
+  milvus-init:
+    image: docker.io/library/python:3.12-slim
+    container_name: milvus-embed-init
+    restart: "no"
+    depends_on:
+      milvus:
+        condition: service_healthy
+    environment:
+      MILVUS_URI: http://milvus:19530
+      MILVUS_USER: ${MILVUS_USER:?set MILVUS_USER in the env file}
+      MILVUS_PASSWORD: ${MILVUS_PASSWORD:?set MILVUS_PASSWORD in the env file}
+      MILVUS_ROOT_PASSWORD: ${MILVUS_ROOT_PASSWORD:-}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        pip install --quiet --disable-pip-version-check pymilvus==3.0.3 && python - <<'PY'
+        import os
+        from pymilvus import MilvusClient
+
+        uri = os.environ["MILVUS_URI"]
+        user = os.environ["MILVUS_USER"]
+        password = os.environ["MILVUS_PASSWORD"]
+        root_password = os.environ.get("MILVUS_ROOT_PASSWORD") or password
+        try:
+            client = MilvusClient(uri=uri, token="root:" + root_password)
+            client.list_users()
+        except Exception:
+            # First run: root still has the Milvus default password.
+            client = MilvusClient(uri=uri, token="root:Milvus")
+            client.update_password(user_name="root", old_password="Milvus", new_password=root_password)
+            client = MilvusClient(uri=uri, token="root:" + root_password)
+            print("Changed the default root password")
+        if user in client.list_users():
+            print("User " + user + " already exists; password left unchanged")
+        else:
+            client.create_user(user_name=user, password=password)
+            print("Created user " + user)
+        client.grant_role(user_name=user, role_name="admin")
+        MilvusClient(uri=uri, token=user + ":" + password).list_collections()
+        print("Verified login as " + user)
+        PY
