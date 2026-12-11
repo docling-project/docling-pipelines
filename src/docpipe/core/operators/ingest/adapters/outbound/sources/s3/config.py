@@ -22,6 +22,9 @@ class S3SourceConfig(BaseModel):
     - Support for both AWS S3 and S3-compatible storage (e.g., IBM COS, MinIO)
     """
 
+    # Provider fields that look like credentials but are object references, not secrets.
+    NO_REFERENCES: ClassVar[tuple[str, ...]] = ("object_key",)
+
     # Secret-capable keys (design D2); see docpipe.core.operators.secret_fields.
     SECRET_FIELDS: ClassVar[tuple[str, ...]] = (
         "access_key",
@@ -191,8 +194,8 @@ class S3SourceConfig(BaseModel):
 
         json_schema_extra: ClassVar[dict] = {
             "example": {
-                "access_key": "AKIAIOSFODNN7EXAMPLE",  # pragma: allowlist secret  # nosec B105 â€” example AWS key format in docstring, not a real credential
-                "secret_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",  # pragma: allowlist secret  # nosec B105 â€” example AWS key format in docstring, not a real credential
+                "access_key": "AKIAIOSFODNN7EXAMPLE",  # pragma: allowlist secret  # nosec B105 — example AWS key format in docstring, not a real credential
+                "secret_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",  # pragma: allowlist secret  # nosec B105 — example AWS key format in docstring, not a real credential
                 "bucket": "my-documents-bucket",
                 "prefix": "documents/reports/",  # Directory prefix with trailing slash, or "documents/report.pdf" for exact file
                 "endpoint_url": None,

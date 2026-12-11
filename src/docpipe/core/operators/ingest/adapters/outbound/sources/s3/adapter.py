@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """S3 source adapter using boto3."""
 
 import asyncio
@@ -18,6 +21,8 @@ from docpipe.core.operators.ingest.domain.models import Document
 from docpipe.core.operators.ingest.ports.outbound.document_source import DocumentSourcePort
 from docpipe.core.operators.operator_utils import resolve_env_var
 from docpipe.integrations.aws.s3_utils import resolve_aws_account_id
+from docpipe.integrations.secrets.registry import cache_key_digest
+from docpipe.integrations.secrets.secret_value import reveal_value
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -259,6 +264,7 @@ class S3SourceAdapter(DocumentSourcePort):
         Raises:
             ValueError: If required parameters are missing or invalid
         """
+        provider_config = reveal_value(provider_config)
         access_key = resolve_env_var(provider_config.get("access_key"))
         secret_key = resolve_env_var(provider_config.get("secret_key"))
         bucket = resolve_env_var(value=provider_config.get("bucket"))
@@ -332,7 +338,7 @@ class S3SourceAdapter(DocumentSourcePort):
         Always attempts to resolve the account ID so ExpectedBucketOwner can be injected
         into S3 API calls when possible.
 
-        When verify_expected_bucket_owner is True, any failure raises an error â€” the
+        When verify_expected_bucket_owner is True, any failure raises an error — the
         bucket owner check must be enforced. When False, failures are logged and silently
         ignored so S3 operations still proceed.
 
@@ -610,6 +616,7 @@ class S3SourceAdapter(DocumentSourcePort):
         Returns:
             bytes | None: Binary content of the S3 object, or None if not found or error occurred
         """
+        provider_config = reveal_value(provider_config)
         try:
             access_key = resolve_env_var(provider_config.get("access_key"))
             secret_key = resolve_env_var(provider_config.get("secret_key"))
@@ -634,9 +641,13 @@ class S3SourceAdapter(DocumentSourcePort):
             endpoint_url = resolve_env_var(provider_config.get("endpoint_url"))
             region = resolve_env_var(provider_config.get("region"))
 
-            # Reuse cached boto3 client â€” creating a new client per document causes
+            # Reuse cached boto3 client — creating a new client per document causes
             # redundant TCP handshake setup and is the main latency driver here.
-            cache_key = (access_key, endpoint_url or "", region or "")
+            cache_key = (
+                cache_key_digest(namespace="s3_source_client", parts=[access_key, secret_key]),
+                endpoint_url or "",
+                region or "",
+            )
             if cache_key not in self._client_cache:
                 client_kwargs: dict[str, Any] = {
                     "aws_access_key_id": access_key,
@@ -649,7 +660,7 @@ class S3SourceAdapter(DocumentSourcePort):
                 self._client_cache[cache_key] = boto3.client("s3", **client_kwargs)
             s3_client = self._client_cache[cache_key]
 
-            # Reuse cached account_id â€” STS GetCallerIdentity is a network call and
+            # Reuse cached account_id — STS GetCallerIdentity is a network call and
             # returns the same value for the lifetime of the adapter instance.
             if cache_key not in self._account_id_cache:
                 self._account_id_cache[cache_key] = resolve_aws_account_id(

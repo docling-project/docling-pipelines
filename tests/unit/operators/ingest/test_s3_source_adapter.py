@@ -187,6 +187,21 @@ class TestS3SourceAdapter:
         assert config.max_file_size_mb == 50
         assert config.object_key is None
 
+    def test_build_config_reveals_secret_value_credentials(self, adapter):
+        """Secret-backed credentials are revealed at the adapter entry point."""
+        from docpipe.integrations.secrets.secret_value import SecretValue
+
+        provider_config = {
+            "bucket": "my-bucket",
+            "access_key": SecretValue(value="AKIAIOSFODNN7EXAMPLE"),
+            "secret_key": SecretValue(value="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"),  # pragma: allowlist secret
+        }
+
+        config = adapter.build_config_from_operator_params(provider_config=provider_config)
+
+        assert config.access_key == "AKIAIOSFODNN7EXAMPLE"  # pragma: allowlist secret
+        assert config.secret_key == "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # pragma: allowlist secret
+
     def test_build_config_missing_credentials(self, adapter):
         """Test that missing credentials raise ValueError."""
         with pytest.raises(ValueError, match="Missing required parameter: 'access_key'"):
@@ -393,7 +408,7 @@ class TestResolveAwsAccountId:
 
     @pytest.fixture
     def cos_config(self):
-        """S3-compatible (IBM COS) config â€” STS must be skipped."""
+        """S3-compatible (IBM COS) config — STS must be skipped."""
         return S3SourceConfig(
             access_key="AKIAIOSFODNN7EXAMPLE",  # pragma: allowlist secret
             secret_key="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",  # pragma: allowlist secret
@@ -674,7 +689,7 @@ class TestS3CreateClient:
 
 
 # ---------------------------------------------------------------------------
-# _should_skip_object â€” exclude_patterns branch
+# _should_skip_object — exclude_patterns branch
 # ---------------------------------------------------------------------------
 
 
@@ -711,7 +726,7 @@ class TestS3ShouldSkipObjectExcludePatterns:
 
 
 # ---------------------------------------------------------------------------
-# test_connection â€” BotoCoreError and generic error paths
+# test_connection — BotoCoreError and generic error paths
 # ---------------------------------------------------------------------------
 
 
@@ -814,7 +829,7 @@ class TestS3TestConnectionErrorPaths:
 
 
 # ---------------------------------------------------------------------------
-# fetch_binary_content â€” error paths not yet covered
+# fetch_binary_content — error paths not yet covered
 # ---------------------------------------------------------------------------
 
 
