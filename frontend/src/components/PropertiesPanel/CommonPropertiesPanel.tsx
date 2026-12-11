@@ -31,6 +31,8 @@ import {
 } from '@carbon/react';
 import { Edit } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
 import { NodeOperator } from '@/constants/operators';
 import { getOperatorLabel } from '@/constants/operatorLabels';
 import { getIconForOperator } from '@/utils/paletteEnhancer';
@@ -64,7 +66,7 @@ import styles from './CommonPropertiesPanel.module.scss';
 import { PROPERTIES_PANEL_CONSTANTS } from '@/constants/propertiesPanelConstants';
 import { shouldDisableSave } from './saveValidation';
 import { messages } from './CommonPropertiesPanel.messages';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { OperatorFeature } from '@/types';
 
 // ---------------------------------------------------------------------------
 // Operator → ConfigureComponent map
@@ -152,10 +154,7 @@ export function CommonPropertiesPanel({
     setIsEditingLabel(false);
   };
 
-  const operatorMetadata = useMemo(
-    () => (controller?.getAppData().operatorMetadata as Record<string, OperatorMetadata> | undefined) ?? {},
-    [controller]
-  );
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
 
   const nodeAttributes = useMemo(
     (): Record<string, OperatorFeature> => operatorMetadata[operatorName]?.attributes ?? {},

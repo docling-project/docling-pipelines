@@ -4,6 +4,8 @@
  */
 
 import React from 'react';
+import { Provider } from 'react-redux';
+import { store } from '@/store';
 import type { ElyraController } from '@/types';
 import { CommonPropertiesPanel } from './CommonPropertiesPanel';
 
@@ -38,11 +40,13 @@ class CommonPropertiesPanelWrapper {
    */
   renderPanel(): React.ReactElement {
     return (
-      <CommonPropertiesPanel
-        parameters={this.parameters}
-        controller={this.controller}
-        data={this.data}
-      />
+      <Provider store={store}>
+        <CommonPropertiesPanel
+          parameters={this.parameters}
+          controller={this.controller}
+          data={this.data}
+        />
+      </Provider>
     );
   }
 }
