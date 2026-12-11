@@ -130,7 +130,7 @@ benchmark = [
 dev = [
     "black==26.10.1",
     "detect-secrets==1.5.0",
-    "faker==40.54.0",
+    "faker==40.69.0",
     "flake8==7.5.0",
     "httpx==0.28.1",  # For testing FastAPI
     "interrogate==1.7.0",
