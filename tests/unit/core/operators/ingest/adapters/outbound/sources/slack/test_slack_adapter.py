@@ -3,6 +3,7 @@
 
 """Unit tests for the Slack source adapter."""
 
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
@@ -596,3 +597,348 @@ class TestSlackSharedFiles:
             )
 
         assert content is None
+
+
+class TestSlackGroupingModesAndSourceIds:
+    """Cover message/channel_day grouping, day/message source_id fetches, and channel resolution fallbacks."""
+
+    ADAPTER = "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests"
+    DAY1_TS = "1796119600.000100"  # 2026-12-01 UTC
+    DAY1_TS_LATE = "1796119700.000200"  # 2026-12-01 UTC
+    DAY2_TS = "1796206000.000100"  # 2026-12-02 UTC
+
+    @staticmethod
+    def _routes(
+        *,
+        history: list[dict] | None = None,
+        replies: list[dict] | None = None,
+        channels: list[dict] | None = None,
+        channel_info: dict | None = None,
+    ) -> dict:
+        """Build endpoint -> payload routes for the faked Slack Web API."""
+        routes: dict = {
+            "users.list": {
+                "ok": True,
+                "members": [{"id": "U1", "profile": {"display_name": "Alice"}}],
+                "response_metadata": {"next_cursor": ""},
+            },
+            "conversations.list": {
+                "ok": True,
+                "channels": channels
+                if channels is not None
+                else [{"id": "C002", "name": "read-history", "is_member": True}],
+                "response_metadata": {"next_cursor": ""},
+            },
+            "conversations.history": {
+                "ok": True,
+                "messages": history or [],
+                "response_metadata": {"next_cursor": ""},
+            },
+            "conversations.replies": {
+                "ok": True,
+                "messages": replies or [],
+                "response_metadata": {"next_cursor": ""},
+            },
+        }
+        if channel_info is not None:
+            routes["conversations.info"] = {"ok": True, "channel": channel_info}
+        return routes
+
+    def _patch_slack(self, *, routes: dict, calls: list[tuple[str, dict]] | None = None):
+        """Return a context manager that patches requests.post/get with the given routes."""
+
+        def fake_post(url: str, headers: dict, data: dict, timeout: int):
+            return _make_response(
+                payload={
+                    "ok": True,
+                    "team_id": "T01",
+                    "team": "testing",
+                    "url": "https://testing.slack.com/",
+                    "user_id": "UBOT",
+                }
+            )
+
+        def fake_get(url: str, headers: dict, params: dict, timeout: int):
+            endpoint = url.rsplit("/", 1)[-1]
+            if calls is not None:
+                calls.append((endpoint, dict(params)))
+            if endpoint not in routes:
+                raise AssertionError(f"Unexpected endpoint: {endpoint}")
+            return _make_response(payload=routes[endpoint])
+
+        stack = ExitStack()
+        stack.enter_context(patch(f"{self.ADAPTER}.post", side_effect=fake_post))
+        stack.enter_context(patch(f"{self.ADAPTER}.get", side_effect=fake_get))
+        return stack
+
+    def _history(self) -> list[dict]:
+        return [
+            {
+                "ts": self.DAY1_TS,
+                "user": "U1",
+                "text": "Question with replies",
+                "reply_count": 2,
+                "latest_reply": self.DAY1_TS_LATE,
+            },
+            {"ts": self.DAY2_TS, "user": "U1", "text": "Standalone next day", "reply_count": 0},
+        ]
+
+    @pytest.mark.asyncio
+    async def test_message_grouping_yields_one_document_per_message(self) -> None:
+        adapter = SlackSourceAdapter()
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            channel_names=["read-history"],
+            grouping_mode="message",
+        )
+
+        with self._patch_slack(routes=self._routes(history=self._history())):
+            docs = [doc async for doc in adapter.fetch_documents(config)]
+
+        assert [d.id for d in docs] == [
+            f"slack://C002/message/{self.DAY1_TS}",
+            f"slack://C002/message/{self.DAY2_TS}",
+        ]
+        threaded, standalone = docs
+        assert threaded.metadata["message_count"] == 3
+        assert threaded.metadata["thread_ts"] == self.DAY1_TS
+        assert threaded.modified_time == datetime.fromtimestamp(float(self.DAY1_TS_LATE), tz=UTC)
+        assert standalone.metadata["message_count"] == 1
+        assert "thread_ts" not in standalone.metadata
+
+    @pytest.mark.asyncio
+    async def test_message_grouping_honours_max_files(self) -> None:
+        adapter = SlackSourceAdapter()
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            channel_names=["read-history"],
+            grouping_mode="message",
+            max_files=1,
+        )
+
+        with self._patch_slack(routes=self._routes(history=self._history())):
+            docs = [doc async for doc in adapter.fetch_documents(config)]
+
+        assert [d.id for d in docs] == [f"slack://C002/message/{self.DAY1_TS}"]
+
+    @pytest.mark.asyncio
+    async def test_channel_day_grouping_yields_one_document_per_day(self) -> None:
+        adapter = SlackSourceAdapter()
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            channel_names=["read-history"],
+            grouping_mode="channel_day",
+        )
+
+        with self._patch_slack(routes=self._routes(history=self._history())):
+            docs = [doc async for doc in adapter.fetch_documents(config)]
+
+        assert [d.id for d in docs] == ["slack://C002/day/2026-12-01", "slack://C002/day/2026-12-02"]
+        assert docs[0].metadata["message_count"] == 3
+        assert docs[0].modified_time == datetime.fromtimestamp(float(self.DAY1_TS_LATE), tz=UTC)
+        assert docs[1].metadata["message_count"] == 1
+        assert docs[1].metadata["grouping_mode"] == "channel_day"
+
+    @pytest.mark.asyncio
+    async def test_channel_day_grouping_honours_max_files(self) -> None:
+        adapter = SlackSourceAdapter()
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            channel_names=["read-history"],
+            grouping_mode="channel_day",
+            max_files=1,
+        )
+
+        with self._patch_slack(routes=self._routes(history=self._history())):
+            docs = [doc async for doc in adapter.fetch_documents(config)]
+
+        assert [d.id for d in docs] == ["slack://C002/day/2026-12-01"]
+
+    def test_fetch_binary_content_day_with_channel_day_grouping_expands_threads(self) -> None:
+        adapter = SlackSourceAdapter()
+        routes = self._routes(
+            history=[*self._history()[:1], {"ts": self.DAY1_TS_LATE, "user": "U1", "text": "Plain note"}],
+            replies=[
+                {"ts": self.DAY1_TS, "user": "U1", "text": "Question with replies"},
+                {"ts": self.DAY1_TS_LATE, "user": "U1", "text": "Answer in thread"},
+            ],
+        )
+        calls: list[tuple[str, dict]] = []
+
+        with self._patch_slack(routes=routes, calls=calls):
+            raw = adapter.fetch_binary_content(
+                source_id="slack://C002/day/2026-12-01",
+                provider_config={
+                    "api_token": "xoxb-test-token",  # pragma: allowlist secret
+                    "grouping_mode": "channel_day",
+                },
+            )
+
+        assert raw is not None
+        text = raw.decode("utf-8")
+        assert "Daily Messages (2026-12-01)" in text
+        assert "Answer in thread" in text
+        assert "Plain note" in text
+        history_params = next(params for endpoint, params in calls if endpoint == "conversations.history")
+        assert history_params["inclusive"] == "true"
+
+    def test_fetch_binary_content_day_with_thread_grouping_keeps_only_standalone_messages(self) -> None:
+        adapter = SlackSourceAdapter()
+        routes = self._routes(
+            history=[
+                {"ts": self.DAY1_TS, "user": "U1", "text": "Threaded parent", "reply_count": 2},
+                {"ts": self.DAY1_TS_LATE, "user": "U1", "text": "Standalone note", "reply_count": 0},
+            ],
+        )
+
+        with self._patch_slack(routes=routes):
+            raw = adapter.fetch_binary_content(
+                source_id="slack://C002/day/2026-12-01",
+                provider_config={"api_token": "xoxb-test-token"},  # pragma: allowlist secret
+            )
+
+        assert raw is not None
+        text = raw.decode("utf-8")
+        assert "Standalone note" in text
+        assert "Threaded parent" not in text
+
+    def test_fetch_binary_content_looks_up_channel_when_not_accessible_list(self) -> None:
+        adapter = SlackSourceAdapter()
+        routes = self._routes(
+            history=[{"ts": self.DAY1_TS, "user": "U1", "text": "Hello private", "reply_count": 0}],
+            channels=[],
+            channel_info={"id": "C002", "name": "secret-room"},
+        )
+        calls: list[tuple[str, dict]] = []
+
+        with self._patch_slack(routes=routes, calls=calls):
+            raw = adapter.fetch_binary_content(
+                source_id="slack://C002/day/2026-12-01",
+                provider_config={"api_token": "xoxb-test-token"},  # pragma: allowlist secret
+            )
+
+        assert raw is not None
+        assert "#secret-room" in raw.decode("utf-8")
+        assert ("conversations.info", {"channel": "C002"}) in calls
+
+    def test_fetch_binary_content_message_with_threads_fetches_replies(self) -> None:
+        adapter = SlackSourceAdapter()
+        routes = self._routes(
+            replies=[
+                {"ts": self.DAY1_TS, "user": "U1", "text": "Parent message"},
+                {"ts": self.DAY1_TS_LATE, "user": "U1", "text": "Reply message"},
+            ],
+        )
+
+        with self._patch_slack(routes=routes):
+            raw = adapter.fetch_binary_content(
+                source_id=f"slack://C002/message/{self.DAY1_TS}",
+                provider_config={"api_token": "xoxb-test-token"},  # pragma: allowlist secret
+            )
+
+        assert raw is not None
+        text = raw.decode("utf-8")
+        assert f"Message {self.DAY1_TS}" in text
+        assert "Parent message" in text
+        assert "Reply message" in text
+
+    def test_fetch_binary_content_message_without_threads_filters_by_exact_ts(self) -> None:
+        adapter = SlackSourceAdapter()
+        routes = self._routes(
+            history=[
+                {"ts": self.DAY1_TS, "user": "U1", "text": "Exact match"},
+                {"ts": self.DAY1_TS_LATE, "user": "U1", "text": "Neighbour"},
+            ],
+        )
+        calls: list[tuple[str, dict]] = []
+
+        with self._patch_slack(routes=routes, calls=calls):
+            raw = adapter.fetch_binary_content(
+                source_id=f"slack://C002/message/{self.DAY1_TS}",
+                provider_config={
+                    "api_token": "xoxb-test-token",  # pragma: allowlist secret
+                    "include_threads": False,
+                },
+            )
+
+        assert raw is not None
+        text = raw.decode("utf-8")
+        assert "Exact match" in text
+        assert "Neighbour" not in text
+        history_params = next(params for endpoint, params in calls if endpoint == "conversations.history")
+        assert history_params["oldest"] == self.DAY1_TS
+        assert history_params["latest"] == self.DAY1_TS
+
+    def test_fetch_binary_content_unsupported_kind_returns_none(self) -> None:
+        adapter = SlackSourceAdapter()
+
+        with self._patch_slack(routes=self._routes()):
+            raw = adapter.fetch_binary_content(
+                source_id="slack://C002/bogus/abc",
+                provider_config={"api_token": "xoxb-test-token"},  # pragma: allowlist secret
+            )
+
+        assert raw is None
+
+    def test_fetch_binary_content_without_messages_returns_none(self) -> None:
+        adapter = SlackSourceAdapter()
+
+        with self._patch_slack(routes=self._routes(history=[])):
+            raw = adapter.fetch_binary_content(
+                source_id="slack://C002/day/2026-12-01",
+                provider_config={"api_token": "xoxb-test-token"},  # pragma: allowlist secret
+            )
+
+        assert raw is None
+
+    def test_fetch_binary_content_requires_source_id(self) -> None:
+        adapter = SlackSourceAdapter()
+
+        with pytest.raises(ValueError, match="Missing source_id"):
+            adapter.fetch_binary_content(
+                source_id="",
+                provider_config={"api_token": "xoxb-test-token"},  # pragma: allowlist secret
+            )
+
+    @pytest.mark.parametrize("source_id", ["https://example.com/x", "slack://C002/thread"])
+    def test_parse_source_id_rejects_malformed_ids(self, source_id: str) -> None:
+        with pytest.raises(ValueError, match="Slack source_id"):
+            SlackSourceAdapter._parse_source_id(source_id=source_id)
+
+    def test_resolve_channels_defaults_to_joined_channels(self) -> None:
+        adapter = SlackSourceAdapter()
+        routes = self._routes(
+            channels=[
+                {"id": "C001", "name": "general", "is_member": False},
+                {"id": "C002", "name": "read-history", "is_member": True},
+            ]
+        )
+        config = SlackSourceConfig(api_token="xoxb-test-token")  # pragma: allowlist secret
+
+        with self._patch_slack(routes=routes):
+            channels = adapter._resolve_channels(config=config)
+
+        assert [ch["id"] for ch in channels] == ["C002"]
+
+    def test_resolve_channels_falls_back_to_conversations_info_for_unknown_id(self) -> None:
+        adapter = SlackSourceAdapter()
+        routes = self._routes(channel_info={"id": "C777", "name": "hidden"})
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            channel_ids=["C777"],
+        )
+
+        with self._patch_slack(routes=routes):
+            channels = adapter._resolve_channels(config=config)
+
+        assert [ch["id"] for ch in channels] == ["C777"]
+
+    def test_resolve_channels_rejects_unknown_channel_name(self) -> None:
+        adapter = SlackSourceAdapter()
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            channel_names=["does-not-exist"],
+        )
+
+        with self._patch_slack(routes=self._routes()), pytest.raises(ValueError, match="does-not-exist"):
+            adapter._resolve_channels(config=config)
