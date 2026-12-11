@@ -47,7 +47,7 @@ dependencies = [
     "langchain-experimental==0.4.2",
     "langchain-text-splitters==1.2.0",
     "langdetect==1.0.9",
-    "langsmith==0.16.2",
+    "langsmith==0.16.10",
     "litellm==1.110.3",
     "lxml==6.2.1",
     "mako==1.4.3",
