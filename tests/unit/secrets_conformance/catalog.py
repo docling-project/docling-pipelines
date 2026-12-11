@@ -404,7 +404,13 @@ CASES: tuple[Case, ...] = (
             selector,
             "litellm",
             f"{prefix}_config.",
-            {selector: "litellm", f"{prefix}_config": {"model_id": "m"}, "provider_config": {"model_id": "m"}},
+            {
+                selector: "litellm",
+                f"{prefix}_config": {"model_id": "m"},
+                # provider_config is the PII fallback when pii_provider is unset; it needs api_key so
+                # LiteLLMLLMClient can construct without an OPENAI_API_KEY env var (removed in GHSA-jq99).
+                "provider_config": {"model_id": "m", **_LLM_DEFAULTS},
+            },
             {"api_base": D, "api_key": S},
             defaults=_LLM_DEFAULTS,
         )
@@ -420,7 +426,13 @@ CASES: tuple[Case, ...] = (
             selector,
             "watsonx",
             f"{prefix}_config.",
-            {selector: "watsonx", f"{prefix}_config": {"model_id": "m"}, "provider_config": {"model_id": "m"}},
+            {
+                selector: "watsonx",
+                f"{prefix}_config": {"model_id": "m"},
+                # provider_config is the PII fallback when pii_provider is unset; it needs api_key and url so
+                # WatsonXAdapter can construct without env vars (env-var backdoor removed in GHSA-jq99).
+                "provider_config": {"model_id": "m", **_WX_DEFAULTS},
+            },
             {"api_key": S, "url": D},
             defaults=_WX_DEFAULTS,
             env=_WX_ENV,
@@ -448,8 +460,13 @@ CASES: tuple[Case, ...] = (
         "docling_serve",
         "text_extraction.provider_config.",
         {"text_extraction": {"provider": "docling_serve", "provider_config": {}}},
-        {"api_key": S, "base_url": D},
-        defaults={"api_key": "k", "base_url": "http://h.example.test"},
+        {"api_key": S, "base_url": D, "vlm_pipeline.api.api_key": S, "vlm_pipeline.api.url": D},
+        defaults={
+            "api_key": "k",
+            "base_url": "http://h.example.test",
+            "vlm_pipeline.api.api_key": "k",
+            "vlm_pipeline.api.url": "http://h.example.test",
+        },
         row=_DOC_ROW,
     ),
     *(
@@ -531,6 +548,12 @@ SUCCESS_NEEDS_REAL_SERVER: dict[str, str] = {
         "The do-nothing fake client returns no HTTP response, so the extraction legitimately fails."
     ),
     "extract_operator:docling_serve:text_extraction.provider_config.base_url": (
+        "The do-nothing fake client returns no HTTP response, so the extraction legitimately fails."
+    ),
+    "extract_operator:docling_serve:text_extraction.provider_config.vlm_pipeline.api.api_key": (
+        "The do-nothing fake client returns no HTTP response, so the extraction legitimately fails."
+    ),
+    "extract_operator:docling_serve:text_extraction.provider_config.vlm_pipeline.api.url": (
         "The do-nothing fake client returns no HTTP response, so the extraction legitimately fails."
     ),
 }

@@ -16,6 +16,7 @@ from docpipe.core.incremental_metadata.adapters.config.incremental_metadata_fact
 from docpipe.core.incremental_metadata.adapters.stores.filesystem import FilesystemIncrementalMetadataStore
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
+from docpipe.utils.infrastructure.filesystem import get_data_path
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +37,22 @@ class TestIncrementalMetadataFactory:
 
         assert isinstance(store, FilesystemIncrementalMetadataStore)
         assert store._base_dir == tmp_path
+
+    @pytest.mark.parametrize("base_dir", ["", "   "])
+    def test_empty_base_dir_falls_back_to_default_data_path(self, *, tmp_path, monkeypatch, caplog, base_dir):
+        """A blank base_dir is not resolved against the working directory."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path / "data"))
+
+        factory = IncrementalMetadataFactory(storage_type="filesystem", config={"base_dir": base_dir})
+        with caplog.at_level("INFO"):
+            store = factory.get_store()
+
+        assert isinstance(store, FilesystemIncrementalMetadataStore)
+        assert store._base_dir == Path(get_data_path())
+        assert "base_dir" not in factory._config
+        assert list(tmp_path.iterdir()) == [tmp_path / "data"]
+        assert caplog.messages.count("Using the default data path because base_dir is blank") == 1
 
     def test_create_store_with_lock_timeout(self, *, tmp_path):
         """Test that config is passed through to the store."""

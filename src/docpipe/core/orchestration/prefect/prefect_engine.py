@@ -544,6 +544,26 @@ class PrefectEngine(FlowEnginePort):
 
     def __flow_impl(self, op_flow, data_access, global_config):
         """
+        Run one batch and report its end to the flow execution event handler.
+
+        The handler is called exactly once per batch from ``finally``, so no exit path can skip it.
+        """
+        try:
+            return self.__run_batch(op_flow=op_flow, data_access=data_access, global_config=global_config)
+        finally:
+            try:
+                self.orchestrator.flow_execution_event_handler.after_batch_complete(global_config=global_config)
+            except Exception:
+                # A handler bug must not fail the batch or mask the batch's own exception.
+                self.logger.warning(
+                    "after_batch_complete handler failed for batch %s",
+                    global_config.get(DocpipeConstants.BATCH_NUM, "single"),
+                    exc_info=True,
+                    extra=self.common_log_arguments,
+                )
+
+    def __run_batch(self, *, op_flow, data_access, global_config):
+        """
         Execute the inner flow with Prefect task orchestration.
 
         This method builds and executes a DAG of operators using Prefect tasks,

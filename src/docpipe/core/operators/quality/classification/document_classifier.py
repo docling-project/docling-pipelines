@@ -565,7 +565,7 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
                     elif idx not in skipped_indices:
                         logger.warning("Empty content for document %s, skipping classification", doc_name)
                         self.record_skipped_document(
-                            metadata=metadata, doc_id=str(idx), doc_name=doc_name, reason="Empty content"
+                            metadata=metadata, doc_id=str(doc_id), doc_name=doc_name, reason="Empty content"
                         )
                         reasonings[idx] = "Empty content"
                     else:

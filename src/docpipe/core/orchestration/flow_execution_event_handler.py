@@ -67,7 +67,7 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
         self.job_log_path = self._create_log_folders(job_id=self.job_id, type_="job")
         self.common_log_arguments = common_log_arguments
 
-    def before_flow_execution_start(self, *, orchestrator, flow_def: dict | None = None):
+    def before_flow_execution_start(self, *, orchestrator, flow_def: dict | None = None, user_id: str | None = None):
         # Print flow header if output formatter is available
         """Before flow execution start."""
         if self.execution_reporter and flow_def:
@@ -83,12 +83,15 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
                 return
 
             # Start tracking job
-            self.job_stats_service.start_tracking_job(
-                job_id=self.job_id,
-                job_run_id=self.job_run_id,
-                flow_id=self.flow_id or "unknown",
-                flow_name=flow_def.get(DocpipeConstants.NAME) if flow_def else None,
-            )
+            start_kwargs: dict[str, Any] = {
+                "job_id": self.job_id,
+                "job_run_id": self.job_run_id,
+                "flow_id": self.flow_id or "unknown",
+                "flow_name": flow_def.get(DocpipeConstants.NAME) if flow_def else None,
+            }
+            if user_id is not None:
+                start_kwargs["user_id"] = user_id
+            self.job_stats_service.start_tracking_job(**start_kwargs)
             self._update_framework_status(status=ExecutionStatus.RUNNING.value)
 
     def _log_node_stats_debug(self, job_stats):
@@ -430,6 +433,9 @@ class FlowExecutionEventHandler(AbstractFlowExecutionEventHandler):
                 len(downstream_node_ids),
                 extra=self.common_log_arguments,
             )
+
+    def after_batch_complete(self, *, global_config: dict[str, Any]) -> None:
+        """Called once when a batch finishes. Does nothing by default."""
 
     def _get_complete_job_stats(self, *, message: str | None = None) -> dict[str, Any] | None:
         """Return complete job stats including node_stats for framework updates."""

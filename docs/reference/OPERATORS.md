@@ -34,6 +34,7 @@ title: Operator Reference
       - [MergeOperator](#mergeoperator)
       - [NOOPOperator](#noopoperator)
       - [DocIdHashOperator](#docidhashoperator)
+      - [KeywordCountOperator](#keywordcountoperator)
     - [VectorDB Operators](#vectordb-operators)
       - [VectorDBOperator](#vectordboperator)
     - [Storage Operators](#storage-operators)
@@ -265,10 +266,20 @@ For full details on the priority system, override behaviour, and registering cus
 | `text_extraction.doc_column`                                  | string |          No | `content`               | All                             | Column name for storing extracted text content                                                     |
 | `doc_format`                                                  | string |          No | `markdown`              | All                             | Primary content format: `"markdown"` (default) or `"doclang"`. When `"doclang"`, the `content` column contains DocLang XML instead of Markdown. Use `"doclang"` for pipelines that must preserve DocLang's structured element hierarchy through redaction and vector indexing. |
 | `text_extraction.provider_config.additional_formats`          | array  |          No | `[]`                    | All                             | Additional output formats beyond the primary format: `html`, `json`, `text`, `doctags`, `doclang`, `markdown`. When `doc_format=doclang`, add `"markdown"` here to also produce a `content_markdown` column. |
-| `text_extraction.provider_config.vlm_pipeline`                | object |          No | `null`                  | `docling_library`               | VLM (Vision-Language Model) pipeline configuration. When present, VLM processing is enabled. |
-| `text_extraction.provider_config.vlm_pipeline.preset`         | string |          No | `granite_docling`       | `docling_library`               | VLM preset name. Valid presets: `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`, `got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`, `lightonocr`, `falcon_ocr` |
-| `text_extraction.provider_config.vlm_pipeline.engine`         | string |          No | `api_ollama`            | `docling_library`               | VLM engine type. Valid engines: `api_ollama`, `api_openai`, `api_watsonx`, `api_lmstudio`, `api` (generic), `transformers` (local), `mlx` (macOS) |
+| `text_extraction.provider_config.vlm_pipeline`                | object |          No | `null`                  | `docling_library`, `docling_serve` | VLM (Vision-Language Model) pipeline configuration. When present, VLM processing is enabled. |
+| `text_extraction.provider_config.vlm_pipeline.preset`         | string |          No | `granite_docling`       | `docling_library`, `docling_serve` | VLM preset name. Valid presets: `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`, `got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`, `lightonocr`, `falcon_ocr`, `chandra_ocr2`. For `docling_serve`, when `api` is set, `preset` is not forwarded and only selects the default `response_format`. |
+| `text_extraction.provider_config.vlm_pipeline.engine`         | string |          No | `transformers`          | `docling_library`               | VLM engine type. Valid engines: `api_ollama`, `api_openai`, `api_watsonx`, `api_lmstudio`, `api` (generic), `transformers` (local), `mlx` (macOS) |
 | `text_extraction.provider_config.vlm_pipeline.engine_options` | object |          No | `{}`                    | `docling_library`               | Engine-specific options (api_base, model_id, etc.)                                                 |
+| `text_extraction.provider_config.vlm_pipeline.api`            | object |          No | `null`                  | `docling_serve`                 | Optional per-request remote OpenAI-compatible VLM API configuration (maps to `vlm_pipeline_model_api`, tested on `docling-serve` `v1.40.0` and flagged upstream for deprecation in favor of server-side presets / `vlm_pipeline_custom_config`). |
+| `text_extraction.provider_config.vlm_pipeline.api.url`        | string |         Yes | None                    | `docling_serve`                 | OpenAI-compatible chat completions endpoint URL (required when `vlm_pipeline.api` is provided). |
+| `text_extraction.provider_config.vlm_pipeline.api.model`      | string |          No | `null`                  | `docling_serve`                 | Model identifier passed in `params['model']` when not already set in `params`. |
+| `text_extraction.provider_config.vlm_pipeline.api.api_key`    | string |          No | `null`                  | `docling_serve`                 | Bearer API key mapped to `headers['Authorization']` when not already set in `headers` (vault-aware; `api.headers` is a free-form dict, so use `api_key` for `vault://` tokens). | <!-- pragma: allowlist secret -->
+| `text_extraction.provider_config.vlm_pipeline.api.headers`    | object |          No | `{}`                    | `docling_serve`                 | Additional HTTP headers sent to the remote VLM endpoint. |
+| `text_extraction.provider_config.vlm_pipeline.api.params`     | object |          No | `{}`                    | `docling_serve`                 | Additional request parameters forwarded to the remote VLM endpoint. |
+| `text_extraction.provider_config.vlm_pipeline.api.timeout`    | int    |          No | `90`                    | `docling_serve`                 | Request timeout in seconds for remote VLM API calls. |
+| `text_extraction.provider_config.vlm_pipeline.api.prompt`     | string |          No | `null`                  | `docling_serve`                 | Optional prompt override for the remote VLM model. |
+| `text_extraction.provider_config.vlm_pipeline.api.response_format` | string |     No | `null`                  | `docling_serve`                 | Optional VLM response format (`"doctags"`, `"doclang"`, `"markdown"`, `"deepseekocr_markdown"`, `"html"`, `"otsl"`, `"plaintext"`, `"chandra_html"`, `"dots_json"`). Defaults to `"chandra_html"` for `chandra_ocr2`, `"doctags"` for `granite_docling`, and `"markdown"` otherwise. |
+| `text_extraction.provider_config.vlm_pipeline.api.concurrency` | int   |          No | `null`                  | `docling_serve`                 | Optional maximum concurrent requests to the remote VLM endpoint. |
 | `text_extraction.provider_config.asr_pipeline`                | object |          No | `null`                  | `docling_library`               | ASR (Automatic Speech Recognition) pipeline configuration. When present, ASR processing is enabled. |
 | `text_extraction.provider_config.asr_pipeline.model_id`       | string |          No | `whisper_turbo`         | `docling_library`               | ASR model name. Valid values: `whisper_tiny`, `whisper_small`, `whisper_medium`, `whisper_base`, `whisper_large`, `whisper_turbo`, and their `_mlx`/`_native` variants (e.g., `whisper_tiny_mlx`, `whisper_tiny_native`) |
 | `text_extraction.provider_config.standard_pipeline`           | object |          No | `null`                  | `docling_library`               | Standard pipeline acceleration configuration. Omit entirely for default behaviour. |
@@ -433,6 +444,37 @@ The operator provides the following metadata after execution:
           "engine": "easyocr"
         },
         "pdf_backend": "dlparse_v4"
+      }
+    },
+    "entity_extraction": {
+      "provider": "none"
+    }
+  }
+}
+```
+
+**Example: Docling Serve with VLM Pipeline (Granite Docling V2 Pod)**
+
+```json
+{
+  "id": "extract-node",
+  "name": "extract",
+  "operator": "extract_operator",
+  "config": {
+    "text_extraction": {
+      "provider": "docling_serve",
+      "provider_config": {
+        "base_url": "http://localhost:5001",
+        "timeout": 300,
+        "vlm_pipeline": {
+          "preset": "granite_docling",
+          "api": {
+            "url": "http://vllm-server:8000",
+            "model": "ibm-granite/granite-docling-v2-2b",
+            "response_format": "doclang",
+            "timeout": 300
+          }
+        }
       }
     },
     "entity_extraction": {
@@ -998,6 +1040,37 @@ The operator provides the following metadata after execution:
           "engine": "easyocr"
         },
         "pdf_backend": "dlparse_v4"
+      }
+    },
+    "entity_extraction": {
+      "provider": "none"
+    }
+  }
+}
+```
+
+**Example: Docling Serve with VLM Pipeline (Granite Docling V2 Pod)**
+
+```json
+{
+  "id": "extract-node",
+  "name": "extract",
+  "operator": "extract_operator",
+  "config": {
+    "text_extraction": {
+      "provider": "docling_serve",
+      "provider_config": {
+        "base_url": "http://localhost:5001",
+        "timeout": 300,
+        "vlm_pipeline": {
+          "preset": "granite_docling",
+          "api": {
+            "url": "http://vllm-server:8000",
+            "model": "ibm-granite/granite-docling-v2-2b",
+            "response_format": "doclang",
+            "timeout": 300
+          }
+        }
       }
     },
     "entity_extraction": {
@@ -2045,6 +2118,32 @@ Schemas are defined with `target_tables` specifying field mappings and transform
 
 - `doc_id_hash`
 
+#### KeywordCountOperator
+
+**Purpose:** Count keyword and phrase occurrences in each document and write per-document counts to a fixed map column.
+
+**Category:** Functional
+
+**Class:** `core.operators.functional.keyword_count.KeywordCountOperator`
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `keywords` | array | Yes | — | Keywords to count. 1–20 strings, each at most 50 Unicode code points. |
+| `match_mode` | string | No | `literal` | `literal`, `stem`, or `lemma` |
+| `language` | string | No | `english` | Snowball stemmer language (stem mode only) |
+| `lemmatizer_model` | string | No | — | Installed spaCy model package name (lemma mode only) |
+| `case_sensitive` | boolean | No | `false` | Case-sensitive matching (literal mode only) |
+| `whole_word` | boolean | No | `true` | Whole-word boundary enforcement |
+| `unicode_normalization` | string | No | `NFC` | `NFC`, `NFKC`, or `none` |
+| `allow_overlapping` | boolean | No | `false` | Count overlapping matches |
+| `doc_column` | string | No | `content` | Input text column |
+
+**Output Schema**
+
+- `keyword_counts` — `map<string, int64>`: per-keyword occurrence counts
+
+See [`docs/operators/functional/keyword_count_readme.md`](../operators/functional/keyword_count_readme.md) for full details.
+
 ### VectorDB Operators
 
 #### VectorDBOperator
@@ -2093,11 +2192,12 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 2. **Milvus** (`provider: "milvus"`)
    - **Index Types**:
      - Dense: HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX
-     - Sparse: SPARSE_INVERTED_INDEX, SPARSE_WAND
+     - GPU: GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE
      - Binary: BIN_FLAT, BIN_IVF_FLAT (1-bit quantized binary vectors)
+     - The sparse (BM25) field always uses a fixed `SPARSE_INVERTED_INDEX` and is not configurable; `SPARSE_INVERTED_INDEX` and `SPARSE_WAND` are rejected as an `index_type`
    - **Metric Types**:
      - Dense: L2 (Euclidean), IP (Inner Product), COSINE
-     - Sparse: BM25 (required for sparse mode)
+     - Sparse: BM25, applied to the sparse field automatically (not set in `metric_type` for a dense field)
      - Binary: HAMMING, JACCARD
    - **Vector Modes**:
      - Dense vectors only (default)
@@ -2305,8 +2405,8 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 - `database`: Database name (default: "default")
 - `secure` : Required for IBM watsonx.data MilvusDB for https connection and is set to true in this case.
 - `vector_mode`: `dense` (default), `sparse`, `binary` or `gpu`. If omitted, it is `sparse` when `add_sparse_vector: true`, otherwise inferred from `index_type` (`BIN_*` gives `binary`, `GPU_*` gives `gpu`, anything else `dense`). An `index_type` that does not belong to the mode is rejected
-- `index_type`: Index algorithm (HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX for dense; GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE for `gpu` mode; SPARSE_INVERTED_INDEX, SPARSE_WAND for sparse; BIN_FLAT, BIN_IVF_FLAT for binary vectors). GPU types are sent to the Milvus server as configured. Milvus Lite supports only FLAT
-- `metric_type`: Distance metric (L2, IP, COSINE for dense; L2 and IP only for `gpu` mode; HAMMING, JACCARD for binary, required for `BIN_*` index types; BM25 required for sparse mode)
+- `index_type`: Index algorithm (HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX for dense; GPU_CAGRA, GPU_IVF_FLAT, GPU_IVF_PQ, GPU_BRUTE_FORCE for `gpu` mode; BIN_FLAT, BIN_IVF_FLAT for binary vectors). Sparse index types are not accepted because the sparse field uses a fixed index. GPU types are sent to the Milvus server as configured. Milvus Lite supports only FLAT and uses it when `index_type` is not set; other deployments default to HNSW. The operator metadata (`GET /api/v1/operators/metadata`) lists which index types, metrics and feature types apply together under `providers.milvus.applicability`, and the OpenSearch `engine` to `algorithm` map under `providers.opensearch.applicability`
+- `metric_type`: Distance metric (L2, IP, COSINE for dense; L2 and IP only for `gpu` mode; HAMMING, JACCARD for binary, required for `BIN_*` index types; `BM25` is accepted only when sparse is on and no dense field is indexed (for example binary-only plus sparse); with a dense feature it is rejected and the sparse field uses BM25 automatically)
 - `index_parameters`: Index-specific parameters (e.g., M and efConstruction for HNSW). For `GPU_CAGRA`, `graph_degree` must be less than or equal to `intermediate_graph_degree`
 - `add_sparse_vector`: Kept for backward compatibility. `true` is equivalent to `vector_mode: "sparse"`; combining it with another `vector_mode` is rejected
 - `batch_size`: Batch size for bulk operations (default: 100)
@@ -2325,13 +2425,13 @@ See [Milvus GPU indexes](../operators/vectordb/milvus.md#gpu-indexes) for setup 
 
 When `add_sparse_vector: true` is set:
 
-- Requires `metric_type: "BM25"` (validated)
+- `metric_type` is the dense metric (L2, IP or COSINE); `BM25` is rejected for a dense field and is applied to the sparse field automatically
 - Creates BM25 function for automatic sparse vector generation from text content
 - Feature mappings must include:
   - `embeddings` → `vector` (dense embeddings)
   - `sparse_embeddings` → `sparse_vector` (BM25-generated)
   - `content` → `text` (source text for BM25)
-- Index type auto-set to `SPARSE_INVERTED_INDEX` if not specified
+- The sparse field always uses a fixed `SPARSE_INVERTED_INDEX`; `index_type` is not set for it and applies only to dense fields
 - See [`sample_flows/vectordb/milvus_integration.json`](../../sample_flows/vectordb/milvus_integration.json) for complete example
 
 **Weaviate:**
