@@ -3,7 +3,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import type React from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { CanvasConfig, ToolbarConfig } from '@elyra/canvas';
 import { IconButton, InlineLoading } from '@carbon/react';
 import type { CanvasController } from '@elyra/canvas';
@@ -56,7 +57,6 @@ import { enhancePalette } from '@/utils/paletteEnhancer';
 import { getOperatorMetadata as fetchOperatorMetadata, validateFlow } from '@/services/api';
 import { fetchNodeFeatures } from '@/utils/fetchNodeFeatures';
 import type { FlowValidationResponse } from '@/services/api';
-import { getOperatorMetadata as selectOperatorMetadata } from '@/slices/operatorsSlice';
 import { useBreadcrumbActions } from '@/contexts';
 import { fetchFlow, saveFlow, clearFlow, setFlowRunProperties, setCurrentFlow, updateFlow } from '@/slices/flowSlice';
 import { patchFlow } from '@/services/api';
@@ -69,7 +69,7 @@ import {
   useTheme,
   useAuth,
 } from '@/hooks';
-import { selectCurrentFlow, selectFlowError, selectFlowRunProperties } from '@/selectors';
+import { selectCurrentFlow, selectFlowError, selectFlowRunProperties, selectOperatorMetadata } from '@/selectors';
 import { selectCurrentJobRunId, selectCurrentJobId, selectIsRunning } from '@/selectors/jobRunSelectors';
 import { createJobRun, cancelJobRun } from '@/services/api/actions/job-run-actions';
 import { setCurrentRun, setRunning, setExecutionLogs } from '@/slices/jobRunSlice';

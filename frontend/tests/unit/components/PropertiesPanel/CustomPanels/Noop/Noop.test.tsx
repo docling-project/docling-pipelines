@@ -7,7 +7,7 @@ function makeController(overrides: Record<string, unknown> = {}) {
   return {
     getPropertyValue: vi.fn(),
     updatePropertyValue: vi.fn(),
-    getAppData: vi.fn().mockReturnValue({ operatorMetadata: {} }),
+    getAppData: vi.fn().mockReturnValue({}),
     setSaveButtonDisable: vi.fn(),
     ...overrides,
   };
@@ -53,17 +53,25 @@ describe('NoopPanelBody', () => {
   it('uses operator metadata default when available', () => {
     const controller = makeController({
       getPropertyValue: vi.fn().mockReturnValue(undefined),
-      getAppData: vi.fn().mockReturnValue({
-        operatorMetadata: {
-          noop: {
-            attributes: {
-              sleep_sec: { default: 10, required: false },
+    });
+    renderWithProviders(<NoopPanelBody controller={controller} />, {
+      preloadedState: {
+        operators: {
+          metadata: {
+            noop: {
+              attributes: {
+                sleep_sec: { default: 10, required: false },
+              },
             },
           },
+          featureOptions: {},
+          nodeFeatures: {},
+          loading: false,
+          featuresLoading: false,
+          error: null,
         },
-      }),
+      },
     });
-    renderWithProviders(<NoopPanelBody controller={controller} />);
     const input = document.querySelector('input#sleep_sec') as HTMLInputElement;
     expect(Number(input.value)).toBe(10);
   });

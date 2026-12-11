@@ -5,8 +5,21 @@ import { StorageOutputPanelBody } from '@/components/PropertiesPanel/CustomPanel
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
+function createOperatorsState(metadata: Record<string, unknown> = {}) {
+  return {
+    operators: {
+      metadata: metadata as any,
+      featureOptions: {},
+      nodeFeatures: {},
+      loading: false,
+      featuresLoading: false,
+      error: null,
+    },
+  };
+}
+
 const makeController = (overrides: Record<string, unknown> = {}) => ({
-  getAppData: vi.fn(() => ({ operatorMetadata: {} })),
+  getAppData: vi.fn(() => ({})),
   getPropertyValue: vi.fn((_p: { name: string }) => undefined),
   updatePropertyValue: vi.fn(),
   setSaveButtonDisable: vi.fn(),
@@ -65,20 +78,19 @@ describe('StorageOutputPanelBody', () => {
   });
 
   it('renders description text when operatorMetadata provides descriptions', () => {
-    const controller = makeController({
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          storage_output: {
-            attributes: {
-              destination_config: { description: 'Configure where to store output' },
-              output_format: { description: 'Output format settings' },
-              output_structure: { description: 'Directory structure settings' },
-            },
-          },
+    const metadata = {
+      storage_output: {
+        attributes: {
+          destination_config: { description: 'Configure where to store output' },
+          output_format: { description: 'Output format settings' },
+          output_structure: { description: 'Directory structure settings' },
         },
-      })),
+      },
+    };
+    const controller = makeController();
+    const { container } = renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+      preloadedState: createOperatorsState(metadata),
     });
-    const { container } = renderWithProviders(<StorageOutputPanelBody controller={controller} />);
     expect(container).toBeInTheDocument();
     // Accordion descriptions rendered
     expect(screen.queryByText('Configure where to store output')).toBeTruthy();
@@ -185,36 +197,36 @@ describe('StorageOutputPanelBody', () => {
     });
 
     it('uses schema default for root_path when providerConfig has no value', () => {
-      const controller = makeController({
-        getAppData: vi.fn(() => ({
-          operatorMetadata: {
-            storage_output: {
-              attributes: {
-                destination_config: {
-                  properties: {
-                    provider_config: {
-                      providers: {
-                        filesystem: {
-                          properties: {
-                            root_path: { default: '/default/path' },
-                            create_dirs: { default: true },
-                          },
-                        },
+      const metadata = {
+        storage_output: {
+          attributes: {
+            destination_config: {
+              properties: {
+                provider_config: {
+                  providers: {
+                    filesystem: {
+                      properties: {
+                        root_path: { default: '/default/path' },
+                        create_dirs: { default: true },
                       },
                     },
-                    provider: { valid_values: ['filesystem'] },
                   },
                 },
+                provider: { valid_values: ['filesystem'] },
               },
             },
           },
-        })),
+        },
+      };
+      const controller = makeController({
         getPropertyValue: vi.fn((p: { name: string }) => {
           if (p.name === 'destination_config') return { provider: 'filesystem', provider_config: {} };
           return undefined;
         }),
       });
-      renderWithProviders(<StorageOutputPanelBody controller={controller} />);
+      renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+        preloadedState: createOperatorsState(metadata),
+      });
       const el = document.getElementById('fs_root_path') as HTMLInputElement | null;
       if (el) {
         expect(el.value).toBe('/default/path');
@@ -1044,21 +1056,17 @@ describe('StorageOutputPanelBody', () => {
 
   describe('provider config helper schema fallbacks', () => {
     it('pcBool uses schema default (true) when providerConfig has no value', () => {
-      const controller = makeController({
-        getAppData: vi.fn(() => ({
-          operatorMetadata: {
-            storage_output: {
-              attributes: {
-                destination_config: {
-                  properties: {
-                    provider_config: {
-                      providers: {
-                        filesystem: {
-                          properties: {
-                            create_dirs: { default: false },
-                            root_path: { default: '' },
-                          },
-                        },
+      const metadata = {
+        storage_output: {
+          attributes: {
+            destination_config: {
+              properties: {
+                provider_config: {
+                  providers: {
+                    filesystem: {
+                      properties: {
+                        create_dirs: { default: false },
+                        root_path: { default: '' },
                       },
                     },
                   },
@@ -1066,40 +1074,40 @@ describe('StorageOutputPanelBody', () => {
               },
             },
           },
-        })),
+        },
+      };
+      const controller = makeController({
         getPropertyValue: vi.fn((p: { name: string }) => {
           if (p.name === 'destination_config') return { provider: 'filesystem', provider_config: {} };
           return undefined;
         }),
       });
-      renderWithProviders(<StorageOutputPanelBody controller={controller} />);
+      renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+        preloadedState: createOperatorsState(metadata),
+      });
       // create_dirs toggle renders; schema default=false means it should be off
       const toggle = document.getElementById('fs_create_dirs') as HTMLInputElement | null;
       expect(toggle ?? document.body).toBeInTheDocument();
     });
 
     it('pcNum uses schema default when providerConfig has no value', () => {
-      const controller = makeController({
-        getAppData: vi.fn(() => ({
-          operatorMetadata: {
-            storage_output: {
-              attributes: {
-                destination_config: {
-                  properties: {
-                    provider_config: {
-                      providers: {
-                        google_drive: {
-                          properties: {
-                            chunk_size_mb: { default: 8 },
-                            folder_id: { default: '' },
-                            drive_id: {},
-                            service_account_json_path: {},
-                            credentials_path: {},
-                            token_path: {},
-                            scopes: {},
-                            create_dirs: { default: true },
-                          },
-                        },
+      const metadata = {
+        storage_output: {
+          attributes: {
+            destination_config: {
+              properties: {
+                provider_config: {
+                  providers: {
+                    google_drive: {
+                      properties: {
+                        chunk_size_mb: { default: 8 },
+                        folder_id: { default: '' },
+                        drive_id: {},
+                        service_account_json_path: {},
+                        credentials_path: {},
+                        token_path: {},
+                        scopes: {},
+                        create_dirs: { default: true },
                       },
                     },
                   },
@@ -1107,33 +1115,33 @@ describe('StorageOutputPanelBody', () => {
               },
             },
           },
-        })),
+        },
+      };
+      const controller = makeController({
         getPropertyValue: vi.fn((p: { name: string }) => {
           if (p.name === 'destination_config') return { provider: 'google_drive', provider_config: {} };
           return undefined;
         }),
       });
-      renderWithProviders(<StorageOutputPanelBody controller={controller} />);
+      renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+        preloadedState: createOperatorsState(metadata),
+      });
       const el = document.getElementById('gd_chunk_size_mb');
       expect(el ?? document.body).toBeInTheDocument();
     });
 
     it('pcStr uses schema default when providerConfig has no value', () => {
-      const controller = makeController({
-        getAppData: vi.fn(() => ({
-          operatorMetadata: {
-            storage_output: {
-              attributes: {
-                destination_config: {
-                  properties: {
-                    provider_config: {
-                      providers: {
-                        filesystem: {
-                          properties: {
-                            root_path: { default: '/default' },
-                            create_dirs: { default: true },
-                          },
-                        },
+      const metadata = {
+        storage_output: {
+          attributes: {
+            destination_config: {
+              properties: {
+                provider_config: {
+                  providers: {
+                    filesystem: {
+                      properties: {
+                        root_path: { default: '/default' },
+                        create_dirs: { default: true },
                       },
                     },
                   },
@@ -1141,13 +1149,17 @@ describe('StorageOutputPanelBody', () => {
               },
             },
           },
-        })),
+        },
+      };
+      const controller = makeController({
         getPropertyValue: vi.fn((p: { name: string }) => {
           if (p.name === 'destination_config') return { provider: 'filesystem', provider_config: {} };
           return undefined;
         }),
       });
-      renderWithProviders(<StorageOutputPanelBody controller={controller} />);
+      renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+        preloadedState: createOperatorsState(metadata),
+      });
       const el = document.getElementById('fs_root_path') as HTMLInputElement | null;
       if (el) {
         expect(el.value).toBe('/default');
@@ -1195,20 +1207,20 @@ describe('StorageOutputPanelBody', () => {
 
   describe('validation', () => {
     it('shows invalid state on mode dropdown when metadata marks mode required and mode is unset', () => {
-      const controller = makeController({
-        getAppData: vi.fn(() => ({
-          operatorMetadata: {
-            storage_output: {
-              attributes: {
-                mode: { required: true, description: 'Write mode' },
-                destination_config: { required: true },
-              },
-            },
+      const metadata = {
+        storage_output: {
+          attributes: {
+            mode: { required: true, description: 'Write mode' },
+            destination_config: { required: true },
           },
-        })),
+        },
+      };
+      const controller = makeController({
         getPropertyValue: vi.fn(() => undefined),
       });
-      const { container } = renderWithProviders(<StorageOutputPanelBody controller={controller} />);
+      const { container } = renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+        preloadedState: createOperatorsState(metadata),
+      });
       expect(container).toBeInTheDocument();
     });
 
@@ -1221,10 +1233,10 @@ describe('StorageOutputPanelBody', () => {
     });
 
     it('does not crash when operatorMetadata is missing storage_output entry', () => {
-      const controller = makeController({
-        getAppData: vi.fn(() => ({ operatorMetadata: { other_operator: {} } })),
+      const controller = makeController();
+      const { container } = renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+        preloadedState: createOperatorsState({ other_operator: {} }),
       });
-      const { container } = renderWithProviders(<StorageOutputPanelBody controller={controller} />);
       expect(container).toBeInTheDocument();
     });
   });
@@ -1232,21 +1244,20 @@ describe('StorageOutputPanelBody', () => {
   // ── modeItems from metadata valid_values ─────────────────────────────────────
 
   it('modeItems uses valid_values from operatorMetadata when present', () => {
-    const controller = makeController({
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          storage_output: {
-            attributes: {
-              mode: {
-                valid_values: ['processed_content', 'refetch_original'],
-                default: 'processed_content',
-              },
-            },
+    const metadata = {
+      storage_output: {
+        attributes: {
+          mode: {
+            valid_values: ['processed_content', 'refetch_original'],
+            default: 'processed_content',
           },
         },
-      })),
+      },
+    };
+    const controller = makeController();
+    renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+      preloadedState: createOperatorsState(metadata),
     });
-    renderWithProviders(<StorageOutputPanelBody controller={controller} />);
     const btn = document.getElementById('mode');
     if (btn) {
       fireEvent.click(btn);
@@ -1256,48 +1267,46 @@ describe('StorageOutputPanelBody', () => {
   });
 
   it('contentFormatItems uses valid_values from operatorMetadata', () => {
-    const controller = makeController({
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          storage_output: {
-            attributes: {
-              output_format: {
-                properties: {
-                  content_format: {
-                    valid_values: ['md', 'txt'],
-                    default: 'md',
-                  },
-                  include_metadata_sidecar: { default: false },
-                },
+    const metadata = {
+      storage_output: {
+        attributes: {
+          output_format: {
+            properties: {
+              content_format: {
+                valid_values: ['md', 'txt'],
+                default: 'md',
               },
+              include_metadata_sidecar: { default: false },
             },
           },
         },
-      })),
+      },
+    };
+    const controller = makeController();
+    renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+      preloadedState: createOperatorsState(metadata),
     });
-    renderWithProviders(<StorageOutputPanelBody controller={controller} />);
     expect(document.getElementById('content_format') ?? document.body).toBeInTheDocument();
   });
 
   it('structureTypeItems uses valid_values from operatorMetadata', () => {
-    const controller = makeController({
-      getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          storage_output: {
-            attributes: {
-              output_structure: {
-                properties: {
-                  type: { valid_values: ['flat', 'hierarchical'], default: 'flat' },
-                  path_template: {},
-                  overwrite_existing: { default: true },
-                },
-              },
+    const metadata = {
+      storage_output: {
+        attributes: {
+          output_structure: {
+            properties: {
+              type: { valid_values: ['flat', 'hierarchical'], default: 'flat' },
+              path_template: {},
+              overwrite_existing: { default: true },
             },
           },
         },
-      })),
+      },
+    };
+    const controller = makeController();
+    renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+      preloadedState: createOperatorsState(metadata),
     });
-    renderWithProviders(<StorageOutputPanelBody controller={controller} />);
     expect(document.getElementById('structure_type') ?? document.body).toBeInTheDocument();
   });
 

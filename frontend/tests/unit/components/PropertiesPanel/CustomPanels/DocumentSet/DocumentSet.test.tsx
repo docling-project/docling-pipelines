@@ -3,11 +3,11 @@ import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { DocumentSetPanelBody } from '@/components/PropertiesPanel/CustomPanels/DocumentSet';
 
-function makeController(values: Record<string, unknown> = {}, metadata: Record<string, unknown> = {}) {
+function makeController(values: Record<string, unknown> = {}) {
   return {
     getPropertyValue: vi.fn(({ name }: { name: string }) => values[name]),
     updatePropertyValue: vi.fn(),
-    getAppData: vi.fn().mockReturnValue({ operatorMetadata: { document_set: { attributes: metadata } } }),
+    getAppData: vi.fn().mockReturnValue({}),
     setSaveButtonDisable: vi.fn(),
   };
 }
@@ -123,11 +123,26 @@ describe('DocumentSetPanelBody', () => {
   });
 
   it('populates data_backend items from metadata valid_values', () => {
-    const controller = makeController(
-      { data_backend: 'filesystem' },
-      { data_backend: { valid_values: ['duckdb', 'filesystem', 's3'] } }
-    );
-    renderWithProviders(<DocumentSetPanelBody controller={controller} />);
+    const metadata = {
+      data_backend: { valid_values: ['duckdb', 'filesystem', 's3'] },
+    };
+    const controller = makeController({ data_backend: 'filesystem' });
+    renderWithProviders(<DocumentSetPanelBody controller={controller} />, {
+      preloadedState: {
+        operators: {
+          metadata: {
+            document_set: {
+              attributes: metadata,
+            },
+          },
+          featureOptions: {},
+          nodeFeatures: {},
+          loading: false,
+          featuresLoading: false,
+          error: null,
+        },
+      },
+    });
     expect(document.getElementById('data_backend')).toBeTruthy();
   });
 

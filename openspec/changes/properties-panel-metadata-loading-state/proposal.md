@@ -76,14 +76,14 @@ Current state of Redux: the `operators` slice defines `loading` and `error` for 
 metadata fetch lifecycle, but the fetch action does not use them. No component under
 `frontend/src/components/PropertiesPanel` reads Redux. They read `operatorMetadata` through
 `controller.getAppData()`. The name `getOperatorMetadata` is used for both the API action in
-`operator-actions.ts` and the Redux selector in `operatorsSlice.ts`, and all six selectors of
-the slice are named `getX`.
+`operator-actions.ts` and the legacy selector in `operatorsSlice.ts`.
 
 Planned change of Redux (no new slice fields):
-- PR 1: all six selectors in `operatorsSlice.ts` will be renamed from `getX` to `selectX`, for
-  example `getOperatorMetadata` to `selectOperatorMetadata`. The API action keeps the name
-  `getOperatorMetadata`. The properties panel components, including `CommonPropertiesPanel` and
-  the custom panels, will read operator metadata from the `operators` slice instead of
+- PR 1: all operator selectors will be consolidated into `frontend/src/selectors/operatorsSelectors.ts`
+  under the `selectX` naming convention (e.g. `selectOperatorMetadata`), removing legacy selector
+  declarations from `operatorsSlice.ts` to match the rest of the frontend architecture. The API action
+  keeps the name `getOperatorMetadata`. The properties panel components, including `CommonPropertiesPanel`
+  and the custom panels, will read operator metadata from the `operators` slice instead of
   `controller.getAppData()`. Other data in `appData`, such as `nodeId`, `pipelineFlow`, and
   `nodeFeatureMap`, stays on `appData`. The full rename list is in `design.md`.
 - PR 2: the fetch action will clear the previous error and set `loading` before the request,
@@ -98,8 +98,9 @@ Carbon components: `InlineLoading` will render the loading state and `InlineNoti
 `kind="error"` will render the error state. Both will render inside the existing Configuration tab.
 
 Affected frontend areas:
-- PR 1: the six selector declarations in `frontend/src/slices/operatorsSlice.ts`, and the
-  import of the metadata selector in `frontend/src/pages/Canvas/Canvas.tsx`
+- PR 1: selector consolidation in `frontend/src/selectors/operatorsSelectors.ts`, removing legacy
+  selectors from `frontend/src/slices/operatorsSlice.ts`, and updating the import in
+  `frontend/src/pages/Canvas/Canvas.tsx`
 - PR 1: the custom panel components under `frontend/src/components/PropertiesPanel/CustomPanels/` that
   use operator metadata
 - PR 1: the affected unit test files under `frontend/tests/unit/components/PropertiesPanel/`

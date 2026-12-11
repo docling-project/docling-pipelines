@@ -24,7 +24,7 @@
  * - `provider` and `provider_config` are always visible.
  *
  * **Data flow**:
- * 1. `controller.getAppData().operatorMetadata` — backend attribute metadata
+ * 1. `useAppSelector(selectOperatorMetadata)` — backend attribute metadata
  * 2. `controller.getPropertyValue({ name })` — reads saved node parameter
  * 3. `controller.updatePropertyValue({ name }, value)` — writes on change
  */
@@ -45,7 +45,9 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   PII_AND_HAP_ATTRIBUTE as ATTR,
@@ -62,8 +64,8 @@ interface PiiAndHapPanelBodyProps {
 
 export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
-  // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
-  const operatorMetadata = (controller?.getAppData()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Read operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.PII_AND_HAP_EXTRACT_REDACT]?.attributes ?? {};
 
   // ── Provider-specific field schema from provider_config metadata ──

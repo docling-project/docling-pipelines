@@ -6,7 +6,7 @@ import type { ElyraController } from '@/types';
 
 function makeController(): ElyraController {
   return {
-    getAppData: () => ({ operatorMetadata: {} }),
+    getAppData: () => ({}),
     getPropertyValue: () => undefined,
     updatePropertyValue: () => undefined,
     setSaveButtonDisable: () => undefined,

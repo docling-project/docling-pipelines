@@ -29,8 +29,8 @@ Three facts about the current code shape the design:
 The implementation will be delivered in two PRs, in this order.
 
 PR 1, a single source of operator metadata (no user-visible change):
-- All six selectors in `operatorsSlice.ts` will be renamed from `getX` to `selectX` (see
-  Decisions). The API action in `operator-actions.ts` keeps the name `getOperatorMetadata`.
+- All operator selectors are consolidated into `operatorsSelectors.ts` under `selectX` names (see
+  Decisions), removing legacy selector declarations from `operatorsSlice.ts`. The API action in `operator-actions.ts` keeps the name `getOperatorMetadata`.
 - Any usage of operator metadata in the properties panel components, including
   `CommonPropertiesPanel` and the custom panels, will read it from the slice instead of
   `controller.getAppData()`, so there is a single source of truth for the loading state,
@@ -108,13 +108,12 @@ loaded, pending to failed) through the Redux usage, with no extra update to
 The loading and error state depends on the Redux store, so reading the form options from a
 second source could show a form with empty options at the moment the slice flips to loaded.
 
-### Rename all selectors in the operators slice to selectX, and not the API action
+### Consolidate all selectors in operatorsSelectors.ts with selectX naming
 
-`getOperatorMetadata` names both the API action in `operator-actions.ts` and the Redux
-selector in `operatorsSlice.ts`. In PR 1, every selector in `operatorsSlice.ts` will be
-renamed from `getX` to `selectX`, and every use of them will follow:
+`getOperatorMetadata` names both the API action in `operator-actions.ts` and the legacy selector in `operatorsSlice.ts`. In PR 1, all operator selectors are consolidated into
+`frontend/src/selectors/operatorsSelectors.ts` under the canonical `selectX` naming convention, and removed from `operatorsSlice.ts` to match the architecture of all other Redux slices:
 
-| Current name | New name |
+| Legacy name in slice | Canonical name in selectors |
 |---|---|
 | `getOperatorMetadata` | `selectOperatorMetadata` |
 | `getOperatorsLoading` | `selectOperatorsLoading` |
@@ -123,10 +122,7 @@ renamed from `getX` to `selectX`, and every use of them will follow:
 | `getFeaturesLoading` | `selectFeaturesLoading` |
 | `getNodeFeaturesForNode` | `selectNodeFeaturesForNode` |
 
-`selectOperatorMetadata` is the name `Canvas.tsx` already uses through an import alias, so the
-rename removes that alias. Renaming all six keeps one naming convention in the slice. Only
-`getOperatorMetadata` is imported outside the slice file (by `Canvas.tsx`), so the rename is
-safe in one PR. The API action keeps its name.
+`selectOperatorMetadata` is imported directly from `@/selectors`, removing the import alias from `Canvas.tsx`. The API action keeps its name.
 
 ### Spec delta modifies three existing requirements
 

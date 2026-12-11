@@ -4,7 +4,7 @@ import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { ChunkerPanelBody } from '@/components/PropertiesPanel/CustomPanels/Chunker';
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
-  getAppData: vi.fn(() => ({ operatorMetadata: {} })),
+  getAppData: vi.fn(() => ({})),
   getPropertyValue: vi.fn(() => undefined),
   updatePropertyValue: vi.fn(),
   setSaveButtonDisable: vi.fn(),
@@ -130,21 +130,28 @@ describe('ChunkerPanelBody', () => {
   });
 
   it('renders with operator metadata attributes', () => {
+    const metadata = {
+      chunker: {
+        attributes: {
+          chunk_type: { default: 'simple', valid_values: ['simple', 'semantic', 'hybrid'] },
+          chunk_size: { default: 512 },
+        },
+      },
+    };
     const { container } = renderWithProviders(
-      <ChunkerPanelBody
-        controller={makeController({
-          getAppData: vi.fn(() => ({
-            operatorMetadata: {
-              chunker: {
-                attributes: {
-                  chunk_type: { default: 'simple', valid_values: ['simple', 'semantic', 'hybrid'] },
-                  chunk_size: { default: 512 },
-                },
-              },
-            },
-          })),
-        })}
-      />
+      <ChunkerPanelBody controller={makeController()} />,
+      {
+        preloadedState: {
+          operators: {
+            metadata,
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: false,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      }
     );
     expect(container).toBeInTheDocument();
   });

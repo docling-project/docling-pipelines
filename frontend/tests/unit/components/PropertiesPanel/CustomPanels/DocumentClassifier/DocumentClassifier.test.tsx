@@ -9,7 +9,7 @@ vi.mock('@/services/api', () => ({
 }));
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
-  getAppData: vi.fn(() => ({ operatorMetadata: {} })),
+  getAppData: vi.fn(() => ({})),
   getPropertyValue: vi.fn(() => undefined),
   updatePropertyValue: vi.fn(),
   setSaveButtonDisable: vi.fn(),
@@ -179,13 +179,23 @@ describe('DocumentClassifierPanelBody', () => {
       },
     };
     const controller = makeController({
-      getAppData: vi.fn(() => ({ operatorMetadata: metaWithProvider })),
       getPropertyValue: vi.fn((p: { name: string }) =>
         p.name === 'provider' ? 'litellm' : undefined
       ),
     });
     await act(async () => {
-      renderWithProviders(<DocumentClassifierPanelBody controller={controller} />);
+      renderWithProviders(<DocumentClassifierPanelBody controller={controller} />, {
+        preloadedState: {
+          operators: {
+            metadata: metaWithProvider,
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: false,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      });
     });
     // The dropdown renders with available items
     expect(document.getElementById('provider')).toBeTruthy();
