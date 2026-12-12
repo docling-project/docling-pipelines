@@ -3,7 +3,7 @@
 Detects and optionally redacts Personally Identifiable Information (PII) and Hate, Abuse &
 Profanity (HAP) content from document text.
 
-- **Short Name:** `pii_and_hap`
+- **Short Name:** `pii_and_hap_extract_redact`
 - **Category:** Quality
 
 ---
@@ -42,7 +42,7 @@ original content column.
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "detect_pii_hap",
   "config": {
     "provider": "litellm",
@@ -60,6 +60,18 @@ original content column.
   "depends_on": ["extract_documents"]
 }
 ```
+
+### Upgrading from pii_and_hap
+
+Earlier versions registered this operator as `pii_and_hap`. That name is no longer accepted: flow validation rejects a node with `"type": "pii_and_hap"` as an unavailable operator. Change the `type` value to `pii_and_hap_extract_redact`. Node `name` values are free text and do not need to change.
+
+To rewrite the `type` in an existing flow file:
+
+```bash
+jq '(.flow[] | select(.type == "pii_and_hap") | .type) = "pii_and_hap_extract_redact"' flow.json > flow.new.json
+```
+
+Flows stored through the Flows API need the same edit: export the flow, rewrite it with the command above, and save it again.
 
 ### Installing the local providers (including offline images)
 
@@ -278,7 +290,7 @@ When `display_pii: true`, additional `*_info` columns are added for each PII typ
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "detect_pii",
   "config": {
     "provider": "litellm",
@@ -300,7 +312,7 @@ When `display_pii: true`, additional `*_info` columns are added for each PII typ
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "detect_pii_hap",
   "config": {
     "provider": "watsonx",
@@ -325,7 +337,7 @@ When `display_pii: true`, additional `*_info` columns are added for each PII typ
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "detect_pii_hap_mixed",
   "config": {
     "pii_provider": "presidio",
@@ -351,7 +363,7 @@ When `display_pii: true`, additional `*_info` columns are added for each PII typ
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "detect_pii_presidio",
   "config": {
     "provider": "presidio",
@@ -372,7 +384,7 @@ that redacts before chunking, embedding and indexing in Milvus Lite.
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "detect_pii_hap_local",
   "config": {
     "pii_provider": "presidio",
@@ -395,7 +407,7 @@ Use another Hugging Face classifier without code changes. Pin `revision` to a co
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "detect_hap_roberta",
   "config": {
     "hap_provider": "huggingface",
@@ -417,7 +429,7 @@ Use another Hugging Face classifier without code changes. Pin `revision` to a co
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "debug_pii",
   "config": {
     "provider": "litellm",

@@ -13,6 +13,7 @@ import logging
 from typing import Any, ClassVar
 
 import re2 as re
+from pydantic import ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.extract.domain.models import DoclingServeConfig, TextExtractionMode
@@ -246,6 +247,8 @@ class TextExtractionAdapterFactory:
 
         elif mode == TextExtractionMode.DOCLING_SERVE:
             # Build docling_serve_config dictionary from provider_config
+            vlm_raw = provider_config.get(OperatorConstants.Config.VLM_PIPELINE)
+
             docling_serve_config = {
                 OperatorConstants.Config.BASE_URL: provider_config.get(
                     OperatorConstants.Config.BASE_URL, "http://localhost:5001"
@@ -260,7 +263,6 @@ class TextExtractionAdapterFactory:
                 OperatorConstants.Processing.VERIFY_SSL: provider_config.get(
                     OperatorConstants.Processing.VERIFY_SSL, True
                 ),
-                OperatorConstants.Config.DO_OCR: provider_config.get(OperatorConstants.Config.DO_OCR, True),
                 OperatorConstants.Config.PDF_BACKEND: provider_config.get(
                     OperatorConstants.Config.PDF_BACKEND, "dlparse_v2"
                 ),
@@ -268,6 +270,10 @@ class TextExtractionAdapterFactory:
                     OperatorConstants.Config.IMAGE_EXPORT_MODE, "placeholder"
                 ),
             }
+            if vlm_raw is None or OperatorConstants.Config.DO_OCR in provider_config:
+                docling_serve_config[OperatorConstants.Config.DO_OCR] = provider_config.get(
+                    OperatorConstants.Config.DO_OCR, True
+                )
 
             # Add optional parameters if provided
             if provider_config.get(OperatorConstants.Config.API_KEY):
@@ -298,6 +304,23 @@ class TextExtractionAdapterFactory:
                     raise ValueError(msg)
                 TextExtractionAdapterFactory._validate_ocr_config(ocr_raw)
                 docling_serve_config[OperatorConstants.Config.OCR_BLOCK] = ocr_raw
+
+            # Validate and forward vlm_pipeline block if present
+            vlm_pipeline_raw = provider_config.get(OperatorConstants.Config.VLM_PIPELINE)
+            if vlm_pipeline_raw is not None:
+                if not isinstance(vlm_pipeline_raw, dict):
+                    msg = f"provider_config.vlm_pipeline must be a JSON object, got {type(vlm_pipeline_raw).__name__}"
+                    raise ValueError(msg)
+                from docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_config import (
+                    DoclingServeVlmPipelineConfig,
+                )
+
+                try:
+                    validated_vlm = DoclingServeVlmPipelineConfig.model_validate(vlm_pipeline_raw)
+                except ValidationError as exc:
+                    msg = f"Invalid provider_config.vlm_pipeline: {exc}"
+                    raise ValueError(msg) from exc
+                docling_serve_config[OperatorConstants.Config.VLM_PIPELINE] = validated_vlm.model_dump()
 
             adapter_config[OperatorConstants.Config.DOCLING_SERVE_CONFIG] = docling_serve_config
 

@@ -294,7 +294,7 @@ When `add_sparse_vector` is true, the provider SHALL configure keyword (BM25) re
 
 #### Scenario: Sparse mapping not stored
 - **WHEN** the mappings include `sparse_embeddings` mapped to `sparse_embeddings`
-- **THEN** the collection has no `sparse_embeddings` property and no written object carries one
+- **THEN** the collection has no `sparse_embeddings` property, no written object carries one, and enrichment does not return `sparse_embeddings` as an available feature or mapping row (Weaviate's mappable-feature projection excludes `vector_sparse`)
 
 ### Requirement: Existing Weaviate collection validation
 When the collection already exists, the provider SHALL verify vector columns, property types, identity-property tokenization, and that the content property is searchable and word-tokenized, whether or not `add_sparse_vector` is set. A run with no dense vector columns SHALL skip only the vector checks. Missing properties SHALL be added only when no check failed.

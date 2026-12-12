@@ -5,6 +5,7 @@
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pyarrow.parquet as pq
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from docpipe.core.incremental_metadata.adapters.stores.filesystem import FilesystemIncrementalMetadataStore
 from docpipe.core.incremental_metadata.domain.models import IncrementalMetadataRecord
 from docpipe.exceptions import FlowExecutionFailedException, JobStatsStoreInitializationException, LockTimeoutError
+from docpipe.utils.infrastructure.filesystem import get_data_path
 
 
 @pytest.fixture
@@ -405,6 +407,31 @@ class TestFilesystemIncrementalMetadataStore:
         """Test that lock_timeout defaults to 30.0 seconds when not configured."""
         default_store = FilesystemIncrementalMetadataStore(config={"base_dir": str(tmp_path)})
         assert default_store._lock_timeout == 30.0
+
+    @pytest.mark.parametrize("base_dir", [None, "", "   ", "\t\n"])
+    def test_empty_base_dir_falls_back_to_default_data_path(self, *, tmp_path, monkeypatch, caplog, base_dir):
+        """A blank base_dir uses the default without creating a directory in cwd."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path / "data"))
+
+        with caplog.at_level("INFO"):
+            store = FilesystemIncrementalMetadataStore(config={"base_dir": base_dir})
+            missing_store = FilesystemIncrementalMetadataStore()
+
+        assert store._base_dir == missing_store._base_dir == Path(get_data_path())
+        assert list(tmp_path.iterdir()) == [tmp_path / "data"]
+        assert caplog.messages.count("Using the default data path because base_dir is blank") == int(
+            base_dir is not None
+        )
+
+    def test_explicit_base_dir_preserves_spaces(self, *, tmp_path, monkeypatch):
+        """Spaces in an explicit non-blank directory name are significant."""
+        monkeypatch.chdir(tmp_path)
+
+        store = FilesystemIncrementalMetadataStore(config={"base_dir": " metadata "})
+
+        assert store._base_dir == tmp_path / " metadata "
+        assert store._base_dir.is_dir()
 
     def test_custom_lock_timeout_is_applied(self, *, tmp_path):
         """Test that valid int and float lock_timeout values are accepted."""

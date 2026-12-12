@@ -103,16 +103,16 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
                 store_type="filesystem",
             )
 
-        # Resolve base_dir:  config dict > default data path
-        if self.config.get("base_dir") is not None:
-            config_base_dir = self.config["base_dir"]
+        # Test for blank strings without trimming legitimate directory names.
+        config_base_dir = self.config.get("base_dir")
+        if config_base_dir and str(config_base_dir).strip():
             resolved = Path(config_base_dir) if isinstance(config_base_dir, str) else config_base_dir
             resolved = resolved if resolved.is_absolute() else resolved.resolve()
-        else:
-            resolved = Path(get_data_path())
-
-        if self.config.get("base_dir"):
             resolved.mkdir(parents=True, exist_ok=True)
+        else:
+            if isinstance(config_base_dir, str):
+                logger.info("Using the default data path because %s is blank", "base_dir")
+            resolved = Path(get_data_path())
 
         self._base_dir = resolved
         self._lock_timeout: float = float(raw_lock_timeout)
@@ -381,9 +381,7 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
 
             if filtered_table.num_rows == 0:
                 # All records were deleted, remove file
-                parquet_path = self._get_parquet_path(job_id=job_id)
-                if parquet_path.exists():
-                    parquet_path.unlink()
+                self._get_parquet_path(job_id=job_id).unlink(missing_ok=True)
                 logger.info("Purged all soft-deleted records (no remaining records) for job_id=%s", job_id)
             elif filtered_table.num_rows < table.num_rows:
                 purged_count = table.num_rows - filtered_table.num_rows
@@ -408,9 +406,7 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
 
             if filtered_table.num_rows == 0:
                 # All records deleted, remove file
-                parquet_path = self._get_parquet_path(job_id=job_id)
-                if parquet_path.exists():
-                    parquet_path.unlink()
+                self._get_parquet_path(job_id=job_id).unlink(missing_ok=True)
                 logger.info("Deleted all records for job_id=%s", job_id)
             else:
                 self._write_table(job_id=job_id, table=filtered_table)
@@ -427,8 +423,6 @@ class FilesystemIncrementalMetadataStore(IncrementalMetadataStore):
             return
 
         with self._locked(job_id=job_id, exclusive=True):
-            parquet_path = self._get_parquet_path(job_id=job_id)
-            if parquet_path.exists():
-                parquet_path.unlink()
+            self._get_parquet_path(job_id=job_id).unlink(missing_ok=True)
 
         logger.info("Cleared all metadata for job_id=%s", job_id)

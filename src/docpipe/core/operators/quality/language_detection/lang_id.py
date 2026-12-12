@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 from logging import Logger
 from typing import Any
 
@@ -65,7 +68,8 @@ class LanguageDetect(AbstractOperator):
         self.language_adapter: LanguageServicePort = self._initialize_language_adapter()
 
         logger.info(
-            f"Initialized LanguageDetect operator with provider: {self.language_provider}",
+            "Initialized LanguageDetect operator with provider: %s",
+            self.language_provider,
             extra=self.common_log_arguments,
         )
 
@@ -86,15 +90,18 @@ class LanguageDetect(AbstractOperator):
         try:
             adapter = LanguageAdapterFactory.create(adapter_name=self.language_provider)
             logger.info(
-                f"Successfully initialized {self.language_provider} adapter",
+                "Successfully initialized %s adapter",
+                self.language_provider,
                 extra=self.common_log_arguments,
             )
             return adapter
         except ValueError as e:
             available_providers = LanguageAdapterFactory.list_adapters()
             logger.error(
-                f"Failed to initialize language provider '{self.language_provider}': {e}. "
-                f"Available providers: {available_providers}",
+                "Failed to initialize language provider '%s': %s. Available providers: %s",
+                self.language_provider,
+                e,
+                available_providers,
                 extra=self.common_log_arguments,
             )
             raise
@@ -153,12 +160,12 @@ class LanguageDetect(AbstractOperator):
         This method is called by the orchestrator to ensure proper cleanup
         of resources held by the language detection adapter.
         """
-        if hasattr(self, "language_adapter") and self.language_adapter is not None:
-            self.language_adapter.cleanup()
-            logger.info(
-                f"Released resources for {self.language_provider} adapter",
-                extra=self.common_log_arguments,
-            )
+        self.language_adapter.cleanup()
+        logger.info(
+            "Released resources for %s adapter",
+            self.language_provider,
+            extra=self.common_log_arguments,
+        )
 
     def _handle_detection_error(
         self,
