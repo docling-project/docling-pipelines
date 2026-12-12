@@ -16,22 +16,34 @@
   height: 100%;
 }
 
-/* Header row: tabs + close button. flex-shrink:0 keeps it fixed at top of the
-   flex column — no sticky needed since the column is overflow:hidden at its
-   container and only .tabContent scrolls. */
-.panelHeader {
+/* Header container: title row + tabs. flex-shrink:0 keeps it fixed at top */
+.panelHeaderContainer {
+  display: flex;
+  flex-direction: column;
+  background-color: themes.$layer-01;
+  border-bottom: calc(spacing.$spacing-01 / 4) solid themes.$border-subtle-01;
+  flex-shrink: 0;
+}
+
+.panelTitleRow {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  border-bottom: calc(spacing.$spacing-01 / 4) solid themes.$border-subtle-01;
-  background-color: themes.$layer-01;
-  flex-shrink: 0;
+  padding: spacing.$spacing-04 spacing.$spacing-05 spacing.$spacing-02 spacing.$spacing-05;
+}
+
+.panelTitle {
+  margin: 0;
+  @include type.type-style('heading-02');
+  color: themes.$text-primary;
+  font-weight: 600;
 }
 
 /* Tab button row takes remaining space */
 .tabList {
   display: flex;
-  flex: 1;
+  width: 100%;
+  padding: 0 spacing.$spacing-03;
 }
 
 /* Individual tab button */
@@ -91,32 +103,6 @@
 
   &:hover {
     background-color: themes.$layer-hover;
-  }
-
-  svg {
-    fill: themes.$icon-primary;
-  }
-}
-
-/* Icon-only button wrapper */
-.iconButtonWrapper {
-  background: transparent;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: spacing.$spacing-07;
-  height: spacing.$spacing-07;
-
-  &:hover {
-    background-color: themes.$layer-hover-01;
-  }
-
-  &:focus {
-    outline: calc(spacing.$spacing-01 / 2) solid themes.$focus;
-    outline-offset: calc(spacing.$spacing-01 / 2);
   }
 
   svg {

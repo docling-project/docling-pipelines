@@ -95,13 +95,14 @@
   }
 }
 
-/* Warning covers 3 API status values.
+/* Warning covers 3 API status values + Skipped.
    Class names must match PascalCase backend values with spaces stripped:
    "CompletedWithErrors" → statusCompletedWithErrors  */
 .statusWarning,
 .statusCompletedWithErrors,
-.statusCompletedWithWarnings {
-  background-color: rgba(themes.$support-warning, 0.1);
+.statusCompletedWithWarnings,
+.statusSkipped {
+  background-color: rgba(themes.$support-warning, 0.15);
   color: themes.$text-secondary;
 
   .statusIcon {
@@ -126,14 +127,24 @@
 .statusNotStarted,
 .statusQueued,
 .statusPending,
-.statusCancelled,
-.statusSkipped {
+.statusCancelled {
   background-color: themes.$background-selected;
   color: themes.$text-secondary;
 
   .statusIcon {
     fill: themes.$icon-secondary;
   }
+}
+
+/* Empty state illustration and text */
+.emptyStateContainer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: spacing.$spacing-10 spacing.$spacing-05;
+  margin-top: spacing.$spacing-06;
 }
 
 /* Content area */

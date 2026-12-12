@@ -1,9 +1,9 @@
 import { defineMessages } from 'react-intl';
 
 export const messages = defineMessages({
-  downloadLogs: {
-    id: 'src.components.ReadOnlyCanvas.RunSidePanel.downloadLogs',
-    defaultMessage: 'Download Logs',
+  panelTitle: {
+    id: 'src.components.ReadOnlyCanvas.RunSidePanel.panelTitle',
+    defaultMessage: 'Execution Details',
   },
   close: {
     id: 'src.components.ReadOnlyCanvas.RunSidePanel.close',
@@ -11,11 +11,11 @@ export const messages = defineMessages({
   },
   tabLogDetails: {
     id: 'src.components.ReadOnlyCanvas.RunSidePanel.tabLogDetails',
-    defaultMessage: 'Log Details',
+    defaultMessage: 'Log',
   },
   tabNodeSummary: {
     id: 'src.components.ReadOnlyCanvas.RunSidePanel.tabNodeSummary',
-    defaultMessage: 'Node Summary',
+    defaultMessage: 'Node summary and output',
   },
   nodeSummaryEmpty: {
     id: 'src.components.ReadOnlyCanvas.RunSidePanel.nodeSummaryEmpty',
