@@ -96,7 +96,7 @@ The listener SHALL retry a failed dispatch up to a configured number of retries,
 - **THEN** startup fails with a message naming the setting
 
 ### Requirement: Dead-letter publication
-The listener SHALL publish an event that cannot be processed to a configured dead-letter topic, defaulting to the input topic name with the suffix `.dlq`. The record SHALL carry the original payload unchanged under the original key and the headers `x-source-topic`, `x-source-partition`, `x-source-offset`, `x-attempt-count`, `x-failed-at`, `x-error-class`, and `x-error-message`. The error class and message SHALL be sanitized, so the headers contain no stack traces, file paths, URIs, or credentials.
+The listener SHALL publish an event that cannot be processed to a configured dead-letter topic, defaulting to the input topic name plus `.dlq`. The record SHALL keep the original payload and key and carry the headers `x-source-topic`, `x-source-partition`, `x-source-offset`, `x-attempt-count`, `x-failed-at`, `x-error-class`, and `x-error-message`, with the error class and message sanitized.
 
 #### Scenario: Dead-letter record content
 - **WHEN** an event is dead-lettered
@@ -107,8 +107,8 @@ The listener SHALL publish an event that cannot be processed to a configured dea
 - **THEN** the listener uses the input topic name followed by `.dlq`
 
 #### Scenario: Error text contains sensitive detail
-- **WHEN** the underlying error message includes a path or URI
-- **THEN** the dead-letter headers contain only the sanitized class and message
+- **WHEN** the underlying error message includes a path, URI, credential, or stack trace
+- **THEN** the dead-letter headers contain only the sanitized class and message, without any of them
 
 ### Requirement: Reusable dead-letter helpers
 The dead-letter record builder and the error sanitizer SHALL be public helpers in docpipe, so any other service that depends on docpipe builds the same shape without a second copy.
