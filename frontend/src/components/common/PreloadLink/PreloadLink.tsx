@@ -52,6 +52,7 @@ export function PreloadLink({
       to={to}
       onMouseEnter={handleMouseEnter}
       onFocus={handleFocus}
+      // eslint-disable-next-line react/jsx-props-no-spreading -- intentional pass-through of remaining Link props
       {...props}
     >
       {children}

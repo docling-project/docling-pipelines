@@ -60,6 +60,7 @@ Flow JSON definitions support `${ENV_VAR}` substitution. Use this pattern for an
 - Store `.env` files in a secrets manager (HashiCorp Vault, AWS Secrets Manager, Azure Key Vault, IBM Secrets Manager) rather than on disk in plain text.
 - In containerised deployments, inject secrets as environment variables from the orchestrator (Kubernetes Secrets, Docker secrets) rather than baking them into images.
 - Restrict filesystem permissions on `.env` files: `chmod 600 .env`.
+- Prefer `vault://` references over literal credentials in flow files. Set `secrets.vault.allowed_paths`, because every reference is denied without it. See the [Secrets Guide](SECRETS_GUIDE.md).
 
 ---
 
@@ -186,13 +187,13 @@ If your documents may contain personally identifiable information, add the `PIIA
 
 ```json
 [
-  { "type": "ingest_source",       "name": "ingest"   },
-  { "type": "extract",             "name": "extract"  },
-  { "type": "pii_and_hap",         "name": "pii_scan" },
-  { "type": "redaction",           "name": "redact"   },
-  { "type": "chunker",             "name": "chunk"    },
-  { "type": "embeddings",          "name": "embed"    },
-  { "type": "vector_db",           "name": "store"    }
+  { "type": "ingest_source",              "name": "ingest"   },
+  { "type": "extract",                    "name": "extract"  },
+  { "type": "pii_and_hap_extract_redact", "name": "pii_scan" },
+  { "type": "redaction",                  "name": "redact"   },
+  { "type": "chunker",                    "name": "chunk"    },
+  { "type": "embeddings",                 "name": "embed"    },
+  { "type": "vector_db",                  "name": "store"    }
 ]
 ```
 
@@ -237,7 +238,13 @@ Never bypass hooks with `--no-verify`.
 
 ### Validate custom operators before use
 
-Custom operators loaded from `examples/custom_operators/` or external packages execute arbitrary Python during pipeline runs. Only load operators from trusted, reviewed sources.
+Custom operators loaded from `examples/custom_operators/`, uploaded through the API, or installed from external packages execute arbitrary Python inside the service process. Only load operators from trusted, reviewed sources.
+
+- Custom operator loading is **disabled by default**. Set `DOCPIPE_ENABLE_CUSTOM_OPERATORS=true` only on deployments that need it.
+- Every `/api/v1/custom_operators` route (list, get, `directory_tree`, create, update, delete) requires a bearer token. When `JWT_SECRET_KEY` is not configured these routes return 503.
+- While loading is disabled, uploading or replacing an operator script returns 409 and nothing is stored.
+- The loader runs an uploaded script inside the API process (`exec_module`) unless `custom_operators.isolation` is `process`. In-process Python cannot be made safe against a hostile author, so treat upload as an administrator capability. Once a secret provider is registered, only the usernames in `custom_operators.allowed_uploaders` may create, update or delete an operator, an untrusted operator is refused unless isolation is set, and every change writes a `docpipe.audit` record. With no secret provider, every token holder can still execute arbitrary code on the server. See the [Secrets Guide](SECRETS_GUIDE.md#custom-operators).
+- Set `DOCPIPE_ENABLE_CUSTOM_OPERATORS` on the API and on every worker. Job-run workers started by the API receive the value automatically; workers that you start yourself do not.
 
 ---
 
@@ -293,7 +300,7 @@ Use this checklist when preparing a production deployment.
 
 ### Data
 - [ ] Every document indexed in OpenSearch has a populated `allowed_users` field
-- [ ] PII-containing pipelines use `pii_and_hap` → `redaction` before storage
+- [ ] PII-containing pipelines use `pii_and_hap_extract_redact` → `redaction` before storage
 - [ ] `DS_LOG_LEVEL` is set to `INFO` or higher (not `DEBUG`) in production
 
 ### Infrastructure

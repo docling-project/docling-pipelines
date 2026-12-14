@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Docling Serve remote extraction adapter.
 
 This adapter implements remote document extraction using the Docling Serve API.
@@ -21,9 +24,14 @@ from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.extract.adapters.outbound.factories.text_extraction_adapter_factory import (
     register_text_extraction_adapter,
 )
+from docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_config import (
+    DoclingServeVlmApiConfig,
+    DoclingServeVlmPipelineConfig,
+)
 from docpipe.core.operators.extract.ports.outbound.text_extraction import TextExtractionPort
 from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.integrations.docling.client import DoclingServeClient
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger: logging.Logger = get_logger()
@@ -57,6 +65,7 @@ class DoclingServeAdapter(TextExtractionPort):
             - pdf_backend: PDF backend to use (default: "dlparse_v2")
             - table_mode: Table extraction mode (optional)
             - image_export_mode: Image export mode (optional)
+            - vlm_pipeline: Optional VLM pipeline configuration (preset and/or remote API)
 
     Attributes:
         ADAPTER_NAME: Short identifier "docling_serve"
@@ -85,6 +94,15 @@ class DoclingServeAdapter(TextExtractionPort):
         "text": OperatorConstants.Extraction.OUTPUT_FORMAT_TEXT,
         "doctags": OperatorConstants.Extraction.OUTPUT_FORMAT_DOCTAGS,
         "doclang": OperatorConstants.Extraction.OUTPUT_FORMAT_DOCLANG,
+    }
+
+    # Default response_format per preset when vlm_pipeline.api.response_format is omitted.
+    # granite_docling on Docling 2.142.1 / docling-serve v1.40.0 targets granite-docling-258M (doctags);
+    # Granite Docling V2 (granite-docling-v2-2b) uses response_format="doclang" explicitly.
+    # Unlisted presets (e.g. smoldocling, qwen) intentionally fall back to "markdown".
+    _PRESET_DEFAULT_RESPONSE_FORMAT: ClassVar[dict[str, str]] = {
+        "chandra_ocr2": "chandra_html",
+        "granite_docling": "doctags",
     }
 
     def __init__(self, *, config: dict[str, Any]) -> None:
@@ -133,26 +151,11 @@ class DoclingServeAdapter(TextExtractionPort):
         if formats_to_request:
             self.processing_options["additional_formats"] = formats_to_request
 
-        # OCR wiring — new canonical ocr block takes precedence over flat fields
-        ocr_block = docling_serve_config.get("ocr")
-        if ocr_block:
-            self.processing_options["do_ocr"] = ocr_block.get("enabled", True)
-            engine = ocr_block.get("engine", "rapidocr")
-            # docling-serve expects ocr_preset for engine selection
-            self.processing_options["ocr_preset"] = engine
-            ocr_mode = ocr_block.get("mode")
-            if ocr_mode and ocr_mode != "default":
-                self.processing_options["ocr_mode"] = ocr_mode
-            engine_options = ocr_block.get("engine_options") or {}
-            if engine_options.get("lang"):
-                self.processing_options["ocr_languages"] = engine_options["lang"]
+        vlm_raw = docling_serve_config.get(OperatorConstants.Config.VLM_PIPELINE)
+        if vlm_raw is not None:
+            self._apply_vlm_options(vlm_raw=vlm_raw, docling_serve_config=docling_serve_config)
         else:
-            # Backward compatibility: honour flat fields
-            self.processing_options["do_ocr"] = docling_serve_config.get("do_ocr", True)
-            if "ocr_engine" in docling_serve_config:
-                self.processing_options["ocr_preset"] = docling_serve_config["ocr_engine"]
-            if "ocr_languages" in docling_serve_config:
-                self.processing_options["ocr_languages"] = docling_serve_config["ocr_languages"]
+            self._apply_ocr_options(docling_serve_config=docling_serve_config)
 
         # Add remaining optional parameters if present
         if "table_mode" in docling_serve_config:
@@ -176,7 +179,14 @@ class DoclingServeAdapter(TextExtractionPort):
 
         return DoclingServeConfig
 
-    def extract_single_document(self, *, file_path: str, binary_content: bytes, **kwargs: Any) -> dict[str, Any]:
+    def extract_single_document(
+        self,
+        *,
+        file_path: str,
+        binary_content: bytes,
+        file_extension: str | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
         """Extract content from a single document using Docling Serve API.
 
         Sends the document to a remote Docling Serve instance for extraction.
@@ -185,6 +195,7 @@ class DoclingServeAdapter(TextExtractionPort):
         Args:
             file_path: Path to the document file (used for logging and filename preservation)
             binary_content: Binary content of the document
+            file_extension: Optional effective extension that takes precedence over the suffix of file_path
             **kwargs: Additional parameters (currently unused)
 
         Returns:
@@ -202,7 +213,7 @@ class DoclingServeAdapter(TextExtractionPort):
         logger.info("Processing file with docling-serve (formats: md + %s): %s", self.additional_formats, file_path)
 
         try:
-            file_suffix = Path(file_path).suffix.lower()
+            file_suffix = OperatorUtils.resolve_file_extension(doc_name=file_path, document_format=file_extension)
             if not file_suffix:
                 file_suffix = OperatorUtils.detect_extension_from_bytes(binary_content)
 
@@ -219,6 +230,8 @@ class DoclingServeAdapter(TextExtractionPort):
 
             # Extract filename from path to preserve extension for remote processing
             filename = Path(file_path).name
+            if file_suffix and Path(filename).suffix.lower() != file_suffix:
+                filename = str(Path(filename).with_suffix(file_suffix))
 
             # Initialize client and process document
             client = DoclingServeClient(
@@ -262,10 +275,11 @@ class DoclingServeAdapter(TextExtractionPort):
             return result_dict
 
         except Exception as e:
-            logger.error("Error extracting with docling-serve from %s: %s", file_path, str(e))
+            safe_error = sanitize_exception(exc=e, config_key="extract_operator.text_extraction.provider_config")
+            logger.error("Error extracting with docling-serve from %s: %s", file_path, safe_error)
             return {
                 OperatorConstants.Extraction.SUCCESS: False,
-                OperatorConstants.Extraction.ERROR: str(e),
+                OperatorConstants.Extraction.ERROR: safe_error,
                 OperatorConstants.Columns.DOC_COLUMN_DEFAULT: None,
             }
 
@@ -341,6 +355,11 @@ class DoclingServeAdapter(TextExtractionPort):
 
         v2 response: {"documents": [{"artifacts": [{"artifact_type": "markdown", "uri": "..."}]}], ...}
         Content is not inline — each artifact must be fetched from its presigned URI.
+
+        The extraction fails when the response has no documents, or when the primary
+        artifact (Markdown, or DocLang with ``doc_format=doclang``) is missing, has no URI
+        or cannot be fetched. Secondary artifacts never make an extraction successful on
+        their own, and a secondary artifact that cannot be fetched is skipped.
         """
         documents = result.get("documents", [])
         logger.debug("v2 response - %d document(s) in result", len(documents))
@@ -361,7 +380,7 @@ class DoclingServeAdapter(TextExtractionPort):
 
         if not documents:
             logger.warning("v2 response contains no documents for %s", file_path)
-            return result_dict, [primary_format]
+            return self._v2_failure(error=f"docling-serve v2 response contains no documents for {file_path}"), []
 
         doc = documents[0]
         artifacts = doc.get("artifacts", [])
@@ -369,6 +388,8 @@ class DoclingServeAdapter(TextExtractionPort):
 
         # Determine which formats to fetch: primary format + any requested additional formats
         requested_formats = {primary_format} | set(self.additional_formats)
+        # Why the primary artifact could not be used, for the error message.
+        primary_error: str | None = None
 
         for artifact in artifacts:
             artifact_type = artifact.get("artifact_type", "")
@@ -379,6 +400,8 @@ class DoclingServeAdapter(TextExtractionPort):
             uri = artifact.get("uri", "")
             if not uri:
                 logger.warning("v2 artifact '%s' has no URI for %s", artifact_type, file_path)
+                if fmt == primary_format:
+                    primary_error = f"the '{artifact_type}' artifact has no URI"
                 continue
 
             logger.info("Fetching v2 artifact '%s' for %s", artifact_type, file_path)
@@ -388,6 +411,8 @@ class DoclingServeAdapter(TextExtractionPort):
                 content: str = resp.text
             except Exception as fetch_err:
                 logger.warning("Failed to fetch v2 artifact '%s' for %s: %s", artifact_type, file_path, fetch_err)
+                if fmt == primary_format:
+                    primary_error = f"the '{artifact_type}' artifact could not be fetched: {fetch_err}"
                 continue
 
             if fmt == primary_format:
@@ -405,18 +430,106 @@ class DoclingServeAdapter(TextExtractionPort):
                 logger.info("Generated %s format for %s", fmt, file_path)
 
         if primary_format not in formats_generated:
-            if result_dict.get(OperatorConstants.Columns.DOC_COLUMN_DEFAULT):
-                # Primary content was fetched successfully via a non-standard artifact_type path;
-                # prepend it to formats_generated so the caller sees the correct format list.
-                formats_generated.insert(0, primary_format)
-            else:
-                logger.warning(
-                    "Primary format '%s' was not found or failed to fetch in v2 response for %s",
-                    primary_format,
-                    file_path,
-                )
-                # Do NOT insert — primary content is genuinely missing. Leaving formats_generated
-                # without the primary format lets the caller treat this as a failed extraction
-                # rather than silently flowing None/empty content downstream.
+            reason = primary_error or f"it has no '{primary_format}' artifact"
+            logger.warning(
+                "Primary format '%s' is missing from the v2 response for %s: %s", primary_format, file_path, reason
+            )
+            # Fail the document instead of letting empty content flow downstream.
+            return (
+                self._v2_failure(
+                    error=f"docling-serve v2 response for {file_path} has no {primary_format} content: {reason}"
+                ),
+                formats_generated,
+            )
 
         return result_dict, formats_generated
+
+    def _apply_vlm_options(self, *, vlm_raw: dict[str, Any], docling_serve_config: dict[str, Any]) -> None:
+        """Apply VLM pipeline options and warn if conflicting OCR options were provided."""
+        if (
+            docling_serve_config.get("ocr")
+            or docling_serve_config.get("ocr_engine")
+            or docling_serve_config.get("ocr_languages")
+            or OperatorConstants.Config.DO_OCR in docling_serve_config
+        ):
+            logger.warning(
+                "Both vlm_pipeline and ocr settings were provided for docling_serve; "
+                "ignoring OCR options because VLM replaces standard OCR."
+            )
+
+        vlm_cfg = DoclingServeVlmPipelineConfig.model_validate(vlm_raw)
+        self.processing_options[OperatorConstants.Config.PIPELINE] = OperatorConstants.Config.PIPELINE_VLM
+        if vlm_cfg.api is not None:
+            self.processing_options[OperatorConstants.Config.ENABLE_REMOTE_SERVICES] = True
+            self.processing_options[OperatorConstants.Config.VLM_PIPELINE_MODEL_API] = self._build_vlm_model_api(
+                api=vlm_cfg.api,
+                preset=vlm_cfg.preset,
+            )
+        else:
+            self.processing_options[OperatorConstants.Config.VLM_PIPELINE_PRESET] = vlm_cfg.preset
+
+    def _apply_ocr_options(self, *, docling_serve_config: dict[str, Any]) -> None:
+        """Apply OCR options from canonical ocr block or deprecated flat fields."""
+        ocr_block = docling_serve_config.get("ocr")
+        if ocr_block:
+            self.processing_options["do_ocr"] = ocr_block.get("enabled", True)
+            engine = ocr_block.get("engine", "rapidocr")
+            # docling-serve expects ocr_preset for engine selection
+            self.processing_options["ocr_preset"] = engine
+            ocr_mode = ocr_block.get("mode")
+            if ocr_mode and ocr_mode != "default":
+                self.processing_options["ocr_mode"] = ocr_mode
+            engine_options = ocr_block.get("engine_options") or {}
+            if engine_options.get("lang"):
+                self.processing_options["ocr_languages"] = engine_options["lang"]
+        else:
+            # Backward compatibility: honour flat fields
+            self.processing_options["do_ocr"] = docling_serve_config.get("do_ocr", True)
+            if "ocr_engine" in docling_serve_config:
+                self.processing_options["ocr_preset"] = docling_serve_config["ocr_engine"]
+            if "ocr_languages" in docling_serve_config:
+                self.processing_options["ocr_languages"] = docling_serve_config["ocr_languages"]
+
+    @staticmethod
+    def _build_vlm_model_api(*, api: DoclingServeVlmApiConfig, preset: str | None = None) -> dict[str, Any]:
+        """Build the ``vlm_pipeline_model_api`` payload from a validated API config."""
+        normalized_url = api.url.rstrip("/")
+        if normalized_url.endswith("/v1"):
+            normalized_url = f"{normalized_url}/chat/completions"
+        elif not normalized_url.endswith("/v1/chat/completions"):
+            normalized_url = f"{normalized_url}/v1/chat/completions"
+
+        params = dict(api.params)
+        if api.model and OperatorConstants.Config.MODEL not in params:
+            params[OperatorConstants.Config.MODEL] = api.model
+
+        headers = dict(api.headers)
+        if api.api_key and not any(k.lower() == "authorization" for k in headers):
+            headers["Authorization"] = f"Bearer {api.api_key}"
+
+        response_format = api.response_format
+        if response_format is None:
+            response_format = DoclingServeAdapter._PRESET_DEFAULT_RESPONSE_FORMAT.get(preset or "", "markdown")
+
+        model_api: dict[str, Any] = {
+            "url": normalized_url,
+            "params": params,
+            "headers": headers,
+            "timeout": api.timeout,
+            "response_format": response_format,
+        }
+        if api.prompt is not None:
+            model_api["prompt"] = api.prompt
+        if api.concurrency is not None:
+            model_api["concurrency"] = api.concurrency
+
+        return model_api
+
+    @staticmethod
+    def _v2_failure(*, error: str) -> dict[str, Any]:
+        """Return the result of a v2 extraction that has no primary content."""
+        return {
+            OperatorConstants.Extraction.SUCCESS: False,
+            OperatorConstants.Extraction.ERROR: error,
+            OperatorConstants.Columns.DOC_COLUMN_DEFAULT: None,
+        }

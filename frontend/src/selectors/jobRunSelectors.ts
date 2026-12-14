@@ -11,28 +11,28 @@ import type { JobRun } from '@/types';
 // Basic selectors
 
 /** Selects the entire job run state slice */
-export const selectJobRunState = (state: RootState) => state.jobRun;
+export const selectJobRunState = (state: RootState): RootState['jobRun'] => state.jobRun;
 
 /** Selects the job runs items dictionary */
-export const selectJobRunItems = (state: RootState) => state.jobRun.items;
+export const selectJobRunItems = (state: RootState): RootState['jobRun']['items'] => state.jobRun.items;
 
 /** Selects the job ID to run IDs index */
-export const selectJobRunsByJobId = (state: RootState) => state.jobRun.byJobId;
+export const selectJobRunsByJobId = (state: RootState): RootState['jobRun']['byJobId'] => state.jobRun.byJobId;
 
 /** Selects the currently selected job run ID */
-export const selectSelectedRunId = (state: RootState) => state.jobRun.selectedRunId;
+export const selectSelectedRunId = (state: RootState): RootState['jobRun']['selectedRunId'] => state.jobRun.selectedRunId;
 
 /** Selects the logs dictionary (job run ID to log entries) */
-export const selectJobRunLogsMap = (state: RootState) => state.jobRun.logs;
+export const selectJobRunLogsMap = (state: RootState): RootState['jobRun']['logs'] => state.jobRun.logs;
 
 /** Selects the statistics dictionary (job run ID to stats) */
-export const selectJobRunStatisticsMap = (state: RootState) => state.jobRun.statistics;
+export const selectJobRunStatisticsMap = (state: RootState): RootState['jobRun']['statistics'] => state.jobRun.statistics;
 
 /** Selects the loading state for job run operations */
-export const selectJobRunLoading = (state: RootState) => state.jobRun.loading;
+export const selectJobRunLoading = (state: RootState): RootState['jobRun']['loading'] => state.jobRun.loading;
 
 /** Selects the error message for job run operations */
-export const selectJobRunError = (state: RootState) => state.jobRun.error;
+export const selectJobRunError = (state: RootState): RootState['jobRun']['error'] => state.jobRun.error;
 
 // Memoized selectors for derived state
 
@@ -133,4 +133,4 @@ export const selectCurrentJobRunId = (s: RootState): string | null => s.jobRun.c
 export const selectCurrentJobId = (s: RootState): string | null => s.jobRun.currentJobId;
 
 /** Latest polled JobRunStatusResponse; null when not in run-viewer mode */
-export const selectExecutionLogs = (s: RootState) => s.jobRun.executionLogs;
+export const selectExecutionLogs = (s: RootState): RootState['jobRun']['executionLogs'] => s.jobRun.executionLogs;

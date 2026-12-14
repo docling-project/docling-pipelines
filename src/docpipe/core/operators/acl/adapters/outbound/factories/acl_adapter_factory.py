@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Factory for creating ACL extraction adapters.
 
 This module provides a factory pattern for creating ACL extraction adapters
@@ -6,11 +9,15 @@ of new adapters without modifying the factory code.
 """
 
 import logging
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
+
+from pydantic import ValidationError
 
 from docpipe.core.operators.acl.ports.outbound.acl_extraction import ACLExtractionPort
 from docpipe.exceptions.docpipe_exceptions import ConfigurationError
 from docpipe.exceptions.error_codes import ErrorCode
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 
 logger = logging.getLogger(__name__)
 
@@ -83,18 +90,28 @@ class ACLAdapterFactory:
             # Create adapter instance (no parameters - adapters configure themselves)
             adapter = adapter_constructor()
 
-            logger.info(f"Created ACL adapter for provider: {provider}")
+            logger.info("Created ACL adapter for provider: %s", provider)
             return adapter
 
         except ConfigurationError:
             # Re-raise configuration errors as-is
             raise
+        except ValidationError as e:
+            detail = sanitize_exception(exc=e, config_key=provider_lower)
+            logger.error("Failed to create ACL adapter for provider %s: %s", provider, detail)
+            config_error = ConfigurationError(
+                f"Failed to create ACL adapter for provider {provider}: {detail}",
+                error_code=ErrorCode.ACL_ADAPTER_INITIALIZATION_FAILED,
+            )
         except Exception as e:
-            logger.error(f"Failed to create ACL adapter for provider {provider}: {e}", exc_info=True)
+            logger.exception("Failed to create ACL adapter for provider %s: %s", provider, e)
             raise ConfigurationError(
                 f"Failed to create ACL adapter for provider {provider}: {e}",
                 error_code=ErrorCode.ACL_ADAPTER_INITIALIZATION_FAILED,
             ) from e
+
+        # Raise outside the handler so the rejected input is not retained in __context__.
+        raise config_error
 
     @classmethod
     def register_adapter(cls, *, provider: str, adapter_class: type[ACLExtractionPort]) -> None:
@@ -113,10 +130,10 @@ class ACLAdapterFactory:
         provider_lower = provider.lower()
 
         if provider_lower in _ACL_ADAPTER_REGISTRY:
-            logger.warning(f"Overwriting existing ACL adapter registration for provider: {provider}")
+            logger.warning("Overwriting existing ACL adapter registration for provider: %s", provider)
 
         _ACL_ADAPTER_REGISTRY[provider_lower] = adapter_class
-        logger.info(f"Registered ACL adapter for provider: {provider}")
+        logger.info("Registered ACL adapter for provider: %s", provider)
 
     @classmethod
     def get_registered_providers(cls) -> list[str]:

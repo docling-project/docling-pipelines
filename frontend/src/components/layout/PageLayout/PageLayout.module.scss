@@ -2,15 +2,15 @@
 
 .pageContainer {
   padding: $spacing-07;
-  max-width: 1200px;
+  max-width: 75rem;
   margin: 0 auto;
   min-height: calc(100vh - $spacing-09 - $spacing-10); // viewport height minus header and breadcrumb
 }
 
 // Full-bleed variant — strips Carbon Content default padding so child zones control their own layout.
-// !important needed because Carbon's .cds--content sets padding with higher specificity.
-.fullBleed {
-  padding: 0 !important;
+// Compounded with .cds--content so the selector outranks Carbon's .cds--content padding.
+.fullBleed:global(.cds--content) {
+  padding: 0;
   display: flex;
   flex-direction: column;
   min-height: 100%;

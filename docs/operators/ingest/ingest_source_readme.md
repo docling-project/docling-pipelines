@@ -1,6 +1,6 @@
 # IngestSourceOperator
 
-Ingests document metadata from cloud storage and collaboration platforms (S3, SharePoint, OneDrive, Google Drive, Box, Dropbox).
+Ingests document metadata from cloud storage and collaboration platforms (S3, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack).
 
 - **Short Name:** `ingest_source`
 - **Category:** Ingest
@@ -308,7 +308,55 @@ node_config = {
 - Grant only the scopes listed above; the adapter never writes to Dropbox
 - Rotate tokens periodically and revoke unused app authorizations
 
-### 8. Custom Loaders
+### 8. Slack
+Ingest channel message history, threaded conversations, and shared files from a Slack workspace through the Slack Web API. Conversations are rendered as Markdown documents; shared files are ingested as separate documents for downstream extraction.
+
+**Configuration:**
+```python
+node_config = {
+    'provider': 'slack',
+    'provider_config': {
+        'api_token': '${SLACK_TOKEN}',
+        'channel_names': ['engineering', '#support'],
+        'include_private_channels': False,
+        'include_threads': True,
+        'include_bot_messages': False,
+        'exclude_text_patterns': ['^!ask\\b'],
+        'grouping_mode': 'thread',
+        'include_files': True,
+        'max_file_size_mb': 100,
+        'timeout': 30
+    },
+    'include_filter': 'pdf,docx,md',
+    'max_files': 500
+}
+```
+
+**Prerequisites:**
+- Slack workspace and a Slack app created at [api.slack.com/apps](https://api.slack.com/apps)
+- Bot Token Scopes: `channels:read`, `channels:history`, `users:read`, plus `groups:read` and `groups:history` (when `include_private_channels` is `True`) and `files:read` (when `include_files` is `True`)
+- Bot or User OAuth token (`xoxb-...` or `xoxp-...`) — export as `SLACK_TOKEN="xoxb-..."  # pragma: allowlist secret` and reference as `${SLACK_TOKEN}` or `vault://...`
+
+**Parameters:**
+- `api_token` (required): Slack Bot or User OAuth token (accepts `${VAR}` or `vault://` reference)
+- `channel_ids` (optional): Explicit list of Slack channel IDs (e.g., `["C0123456789"]`)
+- `channel_names` (optional): List of channel names, with or without a leading `#` (when both `channel_ids` and `channel_names` are empty, ingests every non-archived channel the token's user is a member of)
+- `include_private_channels` (optional): Include private channels; requires `groups:read` and `groups:history` (default: `False`)
+- `include_threads` (optional): Fetch threaded replies via `conversations.replies` (default: `True`)
+- `include_bot_messages` (optional): Keep bot-authored messages (default: `False`)
+- `exclude_text_patterns` (optional): List of case-insensitive regex patterns; matching messages are skipped (default: `[]`)
+- `grouping_mode` (optional): How messages are grouped into documents: `"thread"` (default), `"channel_day"`, or `"message"`
+- `oldest` (optional): Only messages after this Slack/Unix timestamp (default: `None`)
+- `latest` (optional): Only messages before this Slack/Unix timestamp (default: `None`)
+- `include_files` (optional): Ingest files shared in messages as separate documents; requires `files:read` (default: `True`)
+- `max_file_size_mb` (optional): Skip shared files larger than this size in MB (default: `100`)
+- `max_messages_per_channel` (optional): Cap on top-level messages fetched per channel (default: `None`)
+- `timeout` (optional): HTTP timeout in seconds, 1–300 (default: `30`)
+- `thread_ref` (optional): Ingest only a specific thread (`slack://<channel_id>/thread/<thread_ts>`); set by event streaming (default: `None`)
+
+See the [Slack Source Adapter README](../../../src/docpipe/core/operators/ingest/adapters/outbound/sources/slack/README.md) for grouping modes, document metadata fields, and troubleshooting.
+
+### 9. Custom Loaders
 Extend functionality with custom LangChain-compatible loaders.
 
 **Configuration:**
@@ -387,7 +435,7 @@ See the [Usage](#usage) section above and per-provider configuration in [Support
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `provider` | string | **Yes** | — | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `web` |
+| `provider` | string | **Yes** | — | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
 | `provider_config` | object | **Yes** | — | All provider-specific parameters including credentials in a single dict |
 | `include_filter` | string | No | all types | Comma-separated file extensions to include (no dot) |
 | `max_files` | integer | No | `100` | Maximum files to ingest |
@@ -464,15 +512,15 @@ for i in range(result_table.num_rows):
 The operator validates and filters files by extension using centralized constants from [`OperatorConstants.FileExtensions`](../../../src/docpipe/core/constants/operator_constants.py):
 
 **Supported Extensions:**
-- **Documents**: PDF, DOCX, PPTX, XLSX
-- **Text**: Markdown, Plain Text, HTML
+- **Documents**: PDF, DOCX, PPTX, XLSX, CSV, EPUB, EML, MSG; Office variants PPTM, XLSM, XLTX, XLTM
+- **Text**: MD, TXT, HTML, HTM, XHTML, MHTML, MHT, MARKDOWN, TEXT, QMD, RMD, TEX, LATEX, ADOC, ASCIIDOC, ASC, VTT
 - **Images**: PNG, JPEG, JPG, TIFF, TIF, BMP, WebP, GIF, JFIF
 - **Audio** (with ASR): WAV, MP3, M4A, AAC, OGG, FLAC
-- **Video** (with ASR): MP4, AVI, MOV
+- **Video**: MP4, AVI, MOV, MKV, WebM (conversion requires video dependencies and ffmpeg)
 
 **Filter Parameters:**
 - **include_filter**: Comma-separated list of extensions to include (e.g., "pdf,txt,docx")
-  - If not specified, defaults to all supported extensions
+  - If not specified, defaults to all supported extensions. This includes the added document formats and widens default ingestion; specify an explicit filter to retain a narrower set.
   - Must be a subset of supported extensions (validation enforced)
 - **exclude_filter**: Comma-separated list of extensions to exclude (e.g., "tmp,log")
   - Must be a subset of supported extensions (validation enforced)
@@ -609,6 +657,27 @@ tables, metadata = ingest_node.transform(input_table)
 # storage_node.transform(embedded_tables[0])
 ```
 
+## Credentials from Vault
+
+The S3, IBM COS, Google Drive, OneDrive, SharePoint, Box, Dropbox and Slack providers accept a `vault://` reference as the
+whole value of a credential field in `provider_config`. The `filesystem` and `web` providers declare no such field.
+
+```json
+{
+  "provider": "s3",
+  "provider_config": {
+    "access_key": "vault://hashicorp/docpipe/s3#access_key",
+    "secret_key": "vault://hashicorp/docpipe/s3#secret_key",  # pragma: allowlist secret
+    "region": "us-east-1"
+  }
+}
+```
+
+The platform resolves the reference when it builds this node, and only if the path matches `secrets.vault.allowed_paths`.
+The extract step resolves the ingest node's own references again when it fetches content. The adapters do not copy
+credentials into document metadata. See [Declared secret fields](../../guides/SECRETS_GUIDE.md#declared-secret-fields)
+for the field list and the [sample flow](../../../sample_flows/use_cases/s3_ingest_vault.json).
+
 ## Security Best Practices
 
 1. **Credential Management:**
@@ -688,6 +757,7 @@ botocore==1.42.55
 - **SharePoint/OneDrive:** `O365==2.1.9`, `langchain-community==0.4.1`
 - **Box:** `box-sdk-gen==1.17.0`, `langchain-community==0.4.1`
 - **Dropbox:** `dropbox==12.2.1`
+- **Slack:** `slack-sdk==3.48.0` (included in default dependencies)
 - **PDF Processing:** `pypdf2==3.0.1`, `unstructured[pdf]>=0.10.0`
 - **GCP:** `google-cloud-storage==3.9.0`
 - **Azure:** `azure-storage-blob==12.28.0`
@@ -748,7 +818,7 @@ Initialize the operator with configuration.
 
 **Parameters:**
 - `node_config` (dict): Configuration dictionary containing:
-  - `provider` (str): Provider identifier (s3, google_drive, sharepoint, onedrive, box_driver, dropbox, filesystem, web, custom)
+  - `provider` (str): Provider identifier (s3, google_drive, sharepoint, onedrive, box_driver, dropbox, slack, filesystem, web, custom)
   - `provider_config` (dict): All provider-specific parameters including credentials in a single dict
   - `job_id` (str, optional): Job identifier for tracking
   - `job_run_id` (str, optional): Job run identifier
@@ -928,6 +998,23 @@ node_config = {
 }
 ```
 
+### Example 10: Slack Channel History and Threads
+```python
+node_config = {
+    'provider': 'slack',
+    'provider_config': {
+        'api_token': os.getenv('SLACK_TOKEN'),
+        'channel_names': ['engineering', '#support'],
+        'include_threads': True,
+        'grouping_mode': 'thread',
+        'include_files': True,
+        'max_file_size_mb': 50
+    },
+    'include_filter': 'pdf,docx,md',
+    'max_files': 500
+}
+```
+
 ## Contributing
 
 To add support for a new provider:
@@ -940,7 +1027,7 @@ To add support for a new provider:
 
 ## Sample Flow
 
-See [`sample_flows/use_cases/s3_to_opensearch.json`](../../../sample_flows/use_cases/s3_to_opensearch.json) for a complete example ingesting from S3 through to OpenSearch.
+See [`sample_flows/use_cases/s3_to_opensearch.json`](../../../sample_flows/use_cases/s3_to_opensearch.json) for a complete example ingesting from S3 through to OpenSearch, and [`sample_flows/use_cases/slack_rag_milvus_lite.json`](../../../sample_flows/use_cases/slack_rag_milvus_lite.json) / [`sample_flows/use_cases/slack_rag_milvus_standalone.json`](../../../sample_flows/use_cases/slack_rag_milvus_standalone.json) for Slack RAG pipelines.
 
 ## Related Documentation
 - [Operators Overview](../../../README.md)

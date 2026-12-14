@@ -22,22 +22,26 @@ import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { FilterableMultiSelect } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { READABILITY_ATTRIBUTE as ATTR, READABILITY_SCORE_LABELS, READABILITY_SCORE_OPTIONS } from './constants';
 import { messages } from './Readability.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface ReadabilityPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 export function ReadabilityPanelBody({ controller }: ReadabilityPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
   // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
-  const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.READABILITY]?.attributes ?? {};
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // Memoized so the fallback `{}` reference is stable across renders.
+  const attrs = operatorMetadata[NodeOperator.READABILITY]?.attributes;
+  const nodeAttributes: Record<string, OperatorFeature> = useMemo(
+    () => attrs ?? {},
+    [attrs]
+  );
 
   // ── Resolve valid score options: prefer live metadata, fall back to static list ──
   const metadataValidValues = (nodeAttributes[ATTR.SCORE_LIST] as Record<string, unknown> | undefined)?.valid_values;
@@ -46,7 +50,7 @@ export function ReadabilityPanelBody({ controller }: ReadabilityPanelBodyProps):
     : [...READABILITY_SCORE_OPTIONS];
 
   // ── Read current saved value from Elyra, falling back to all scores selected ──
-  const scoreListRaw = controller?.getPropertyValue?.({ name: ATTR.SCORE_LIST }) as string[] | string | undefined;
+  const scoreListRaw = controller.getPropertyValue({ name: ATTR.SCORE_LIST }) as string[] | string | undefined;
 
   const selectedScores: string[] = useMemo(() => {
     if (Array.isArray(scoreListRaw)) {
@@ -63,10 +67,14 @@ export function ReadabilityPanelBody({ controller }: ReadabilityPanelBodyProps):
     return [...READABILITY_SCORE_OPTIONS];
   }, [scoreListRaw, nodeAttributes]);
 
+  // Use stable string joins to avoid re-creating the memoized list on every render
+  // when scoreOptions and selectedScores are arrays with the same content.
+  const scoreOptionsKey = scoreOptions.join(',');
+  const selectedScoresKey = selectedScores.join(',');
   const initialSelectedItems = useMemo(
     () => scoreOptions.filter((score) => selectedScores.includes(score)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scoreOptions.join(','), selectedScores.join(',')]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- depends on stable string keys, not array references
+    [scoreOptionsKey, selectedScoresKey]
   );
 
   // ── Required param validation ─────────────────────────────────────────────
@@ -100,7 +108,7 @@ export function ReadabilityPanelBody({ controller }: ReadabilityPanelBodyProps):
           }}
           initialSelectedItems={initialSelectedItems}
           onChange={({ selectedItems }: { selectedItems: string[] }) => {
-            controller?.updatePropertyValue?.({ name: ATTR.SCORE_LIST }, selectedItems);
+            controller.updatePropertyValue({ name: ATTR.SCORE_LIST }, selectedItems);
           }}
           invalid={scoreListValidation.isInvalid}
           invalidText={scoreListValidation.errorMessage}

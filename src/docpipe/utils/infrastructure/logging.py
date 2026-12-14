@@ -8,12 +8,17 @@ This module provides:
 - setup_logging: Configures handlers and formatters for process-owning entry points
 - get_logger: Library-safe factory that attaches only a NullHandler
 - get_log_level: Utility for resolving log levels from environment
+- ScrubFilter / install_scrub_filter: remove registered secret values from every record that
+  reaches an application handler
+- UrlCredentialFilter / install_url_credential_filters: redact credentials embedded in URLs from records emitted by
+  dependency loggers (urllib3, requests, LangChain's RecursiveUrlLoader), which Docpipe does not control
 """
 
 import json
 import logging
 import os
 import sys
+from pathlib import Path
 from typing import ClassVar
 
 from docpipe.core.constants.constants import DocpipeConstants, EnvironmentVariables
@@ -21,6 +26,8 @@ from docpipe.core.constants.constants import DocpipeConstants, EnvironmentVariab
 
 # ANSI color codes
 class Colors:
+    """ANSI escape codes used by ColoredFormatter."""
+
     RESET = "\033[0m"
     BOLD = "\033[1m"
 
@@ -37,6 +44,124 @@ class Colors:
 
 
 HEALTH_API_SUFFIX = "/health"
+
+AUDIT_LOGGER_NAME = "docpipe.audit"
+
+
+class ScrubFilter(logging.Filter):
+    """Remove registered secret values from a record before any handler formats it.
+
+    Scrubs the formatted message, the traceback text, and the stack text, whatever the level. It
+    never drops a record: ``filter`` always returns True, and on any internal failure the message is
+    replaced by a fixed placeholder (fail closed) instead of being emitted unscrubbed.
+
+    Records of the ``docpipe.audit`` logger are left untouched. They carry only caller, ids, action,
+    digest and outcome, and the audit handlers ignore filters by design, so a scrub filter can
+    neither drop nor alter an audit record.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Scrub ``record`` in place and accept it."""
+        if record.name == AUDIT_LOGGER_NAME or record.name.startswith(AUDIT_LOGGER_NAME + "."):
+            return True
+        from docpipe.integrations.secrets.registry import SCRUB_FAILURE_PLACEHOLDER, get_registry, scrub
+
+        try:
+            if not get_registry().has_entries():
+                return True
+            record.msg = scrub(record.getMessage())
+            record.args = None
+            if record.exc_info and not record.exc_text:
+                record.exc_text = logging.Formatter().formatException(record.exc_info)
+            if record.exc_text:
+                record.exc_text = scrub(record.exc_text)
+            if record.stack_info:
+                record.stack_info = scrub(record.stack_info)
+        except Exception:
+            record.msg = SCRUB_FAILURE_PLACEHOLDER
+            record.args = None
+            record.exc_info = None
+            record.exc_text = SCRUB_FAILURE_PLACEHOLDER
+            record.stack_info = None
+        return True
+
+
+class UrlCredentialFilter(logging.Filter):
+    """Redact credentials embedded in URLs from a record before any handler formats it.
+
+    Pre-authenticated download URLs (for example Microsoft Graph ``tempauth``) arrive dynamically, so
+    :class:`ScrubFilter`, which only knows registered secret values, cannot remove them. This filter
+    rewrites the URLs in the message and the traceback text instead. It never drops a record, and on any
+    internal failure the message is replaced by a fixed placeholder (fail closed).
+    """
+
+    FAILURE_PLACEHOLDER = "[log record withheld: URL redaction failed]"
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Redact URLs in ``record`` in place and accept it."""
+        from docpipe.utils.infrastructure.url_sanitizer import sanitize_urls_in_text
+
+        try:
+            message = record.getMessage()
+            sanitized = sanitize_urls_in_text(message)
+            if sanitized != message:
+                record.msg = sanitized
+                record.args = None
+            if record.exc_info and not record.exc_text:
+                record.exc_text = logging.Formatter().formatException(record.exc_info)
+            if record.exc_text:
+                record.exc_text = sanitize_urls_in_text(record.exc_text)
+            if record.stack_info:
+                record.stack_info = sanitize_urls_in_text(record.stack_info)
+        except Exception:
+            record.msg = self.FAILURE_PLACEHOLDER
+            record.args = None
+            record.exc_info = None
+            record.exc_text = self.FAILURE_PLACEHOLDER
+            record.stack_info = None
+        return True
+
+
+# Dependency loggers that print request URLs. A filter on a logger only sees records created by that exact logger
+# (not its children), so every logger that emits URLs is listed by name.
+# The filters are installed only by the entry points that own the process logging (setup_logging and
+# configure_third_party_loggers, via install_scrub_filter), never at import time: a host that embeds Docpipe with
+# configure_logging=False keeps full control of the records of these process-wide loggers.
+URL_EMITTING_LOGGERS: tuple[str, ...] = (
+    "urllib3",
+    "urllib3.connection",
+    "urllib3.connectionpool",
+    "urllib3.poolmanager",
+    "urllib3.util.retry",
+    "httpx",
+    "langchain_community.document_loaders.recursive_url_loader",
+)
+
+
+def install_url_credential_filters() -> None:
+    """Attach a :class:`UrlCredentialFilter` to every dependency logger that can print a request URL, once.
+
+    The filter sits on the loggers, not on handlers, so it applies regardless of which handler (or Python's
+    last-resort stderr handler) ends up emitting the record, and regardless of the log level.
+
+    Call this only from an entry point that owns the process logging. Importing this module does not install it.
+    """
+    for logger_name in URL_EMITTING_LOGGERS:
+        dependency_logger = logging.getLogger(logger_name)
+        if not any(isinstance(existing, UrlCredentialFilter) for existing in dependency_logger.filters):
+            dependency_logger.addFilter(UrlCredentialFilter())
+
+
+def install_scrub_filter(*, handler: logging.Handler) -> None:
+    """Attach a :class:`ScrubFilter` to an application handler, once.
+
+    Filters on a handler apply to every record that reaches it, including records propagated from
+    child loggers, so the filter belongs on handlers and not on loggers. Audit handlers ignore
+    filters, so this is a no-op for them.
+    """
+    if not any(isinstance(existing, ScrubFilter) for existing in handler.filters):
+        handler.addFilter(ScrubFilter())
+    install_url_credential_filters()
 
 
 class ColoredFormatter(logging.Formatter):
@@ -86,6 +211,7 @@ class ColoredFormatter(logging.Formatter):
         return sys.stdout.isatty()
 
     def format(self, record):
+        """Format the record as a single line, colored when colors are enabled."""
         # Format the message using parent formatter to populate record.asctime
         super().format(record)
 
@@ -208,7 +334,9 @@ class ConditionalFormatter(logging.Formatter):
         }
 
         # Include exc_info if it is present.
-        if record.exc_info:
+        if record.exc_text:
+            log_dict.update({"exc_info": record.exc_text})
+        elif record.exc_info:
             log_dict.update({"exc_info": self.formatException(record.exc_info)})
 
         # Include stack_info if it is present.
@@ -282,10 +410,10 @@ def configure_third_party_loggers(*, log_level: int | str, handler: logging.Hand
         "urllib3",
         "requests",
         # Other third-party loggers
-        "filelock",
         "websockets",
         "graphviz",
         "huggingface_hub",
+        "portalocker",
     ]
 
     for logger_name in third_party_loggers:
@@ -294,6 +422,7 @@ def configure_third_party_loggers(*, log_level: int | str, handler: logging.Hand
         lib_logger.handlers = []
         lib_logger.addHandler(handler)
         lib_logger.propagate = False
+    install_scrub_filter(handler=handler)
 
 
 def set_dpk_log_level_from_ds_log_level() -> None:
@@ -357,10 +486,12 @@ def setup_logging(
         root.addHandler(console_handler)
 
     # Optional file handler — add only once per path
+    # (baseFilename is absolute, so compare resolved paths)
     if file:
-        existing_paths = {h.baseFilename for h in root.handlers if isinstance(h, logging.FileHandler)}
-        if file not in existing_paths:
-            file_handler = logging.FileHandler(file)
+        file_path = Path(file).resolve()
+        existing_paths = {Path(h.baseFilename).resolve() for h in root.handlers if isinstance(h, logging.FileHandler)}
+        if file_path not in existing_paths:
+            file_handler = logging.FileHandler(file_path)
             if use_json_format:
                 file_handler.setFormatter(ConditionalFormatter(datefmt=timefmt))
             else:
@@ -371,6 +502,9 @@ def setup_logging(
                     )
                 )
             root.addHandler(file_handler)
+
+    for existing_handler in root.handlers:
+        install_scrub_filter(handler=existing_handler)
 
     # Stop propagation to root — the entry point owns its output
     root.propagate = False

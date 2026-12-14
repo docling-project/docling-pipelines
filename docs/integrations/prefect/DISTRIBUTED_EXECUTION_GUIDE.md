@@ -159,13 +159,13 @@ export PREFECT_API_URL=http://localhost:4200/api
 **Critical**: Without `PREFECT_MODE=server`, Docling Pipelines uses ephemeral mode and ignores work pool configuration.
 
 **Job stats store guidance for this setup:**
-- `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE`, and `DOCPIPE_JOB_STATS_BASE_DIR` can be set explicitly in work-pool env, but if they are omitted the worker inherits the submitter's effective job-management configuration resolved from env
+- The worker selects its job stats backend from `docling-pipelines-config.yaml` (the submitter forwards `DOCPIPE_CONFIG_PATH` when the file exists). The backend, `base_dir` and PostgreSQL connection settings are read from that file only (the `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE`, `DOCPIPE_JOB_STATS_BASE_DIR` and `DOCPIPE_POSTGRES_*` variables are not read or forwarded), so the worker must be able to read the same config file
 - [`JsonJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py) can work for `work-pool-process` only when the submitter and worker share the same filesystem semantics
 - Requirement: the submitter and worker must share the same filesystem and the same absolute path namespace for the job stats directory
 - Relative filesystem `base_dir` paths depend on where the submitter and worker processes are started
-- If filesystem storage is effective for the submitter, `DOCPIPE_JOB_STATS_BASE_DIR` is propagated to workers as a resolved absolute path so workers do not reinterpret relative `base_dir` values differently
+- Use an absolute `base_dir` in the config file so workers do not reinterpret relative paths differently
 - For reliable distributed execution across different containers or machines, use [`PostgresJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/postgres/postgres_job_stats_store.py)
-- If PostgreSQL storage is effective for the submitter, the worker inherits `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER`, and `DOCPIPE_POSTGRES_PASSWORD` unless explicitly overridden in work-pool env
+- If PostgreSQL storage is effective, the worker reads `host`, `port`, `database`, `user` and `password` from the same config file
 
 #### Step 5: Configure Flow
 
@@ -324,15 +324,15 @@ This matches:
 
 
 **Job stats store guidance:**
-- The worker job environment can explicitly define `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE`, and backend-specific settings, but if omitted the worker inherits the submitter's effective job-management configuration
+- The worker selects its backend from the config file at `DOCPIPE_CONFIG_PATH`; mount or bake that file into the worker image. Backend, `base_dir` and PostgreSQL settings are read from that file only; the corresponding environment variables are not read
 - Filesystem job stats storage is acceptable only when submitter and worker processes read/write the same filesystem path namespace
 - Requirement: submitter and workers must share the same filesystem and must see the same absolute job stats path
-- If using [`JsonJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py), `DOCPIPE_JOB_STATS_BASE_DIR` should resolve to the same absolute shared path for submitter and workers instead of relying on cwd-relative resolution
+- If using [`JsonJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py), `base_dir` in the config file should be the same absolute shared path for submitter and workers instead of relying on cwd-relative resolution
 - Example shared path choices:
-  - local machine process pool: `DOCPIPE_JOB_STATS_BASE_DIR=/absolute/path/to/data/job_stats`
-  - Docker shared volume/process pool: `DOCPIPE_JOB_STATS_BASE_DIR=/app/data/job_stats`
+  - local machine process pool: `base_dir: /absolute/path/to/data/job_stats`
+  - Docker shared volume/process pool: `base_dir: /app/data/job_stats`
 - If workers run on different machines or in isolated runtimes, use [`PostgresJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/postgres/postgres_job_stats_store.py)
-- For PostgreSQL-backed job stats, workers must resolve the same database connection, typically via inherited or explicit `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER`, and `DOCPIPE_POSTGRES_PASSWORD` environment variables
+- For PostgreSQL-backed job stats, workers must resolve the same database connection, which they do by reading the same config file (`host`, `port`, `database`, `user`, `password`)
 
 #### Docker Work Pool (`work-pool-docker`)
 
@@ -480,7 +480,7 @@ Private registries require authentication configured on the worker host machine.
 **Job stats store guidance:**
 - Do not rely on [`JsonJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py) for Docker work pools unless submitter and all worker containers share the same mounted filesystem path for job stats
 - Requirement: submitter and worker containers must share the same filesystem mount and must use the same in-container absolute path for job stats
-- If you switch Docker worker infrastructure to Prefect `process` execution on a shared volume, set `DOCPIPE_JOB_STATS_BASE_DIR` to the mounted absolute path seen inside that runtime, for example `/app/data/job_stats`
+- If you switch Docker worker infrastructure to Prefect `process` execution on a shared volume, set `base_dir` in the config file to the mounted absolute path seen inside that runtime, for example `/app/data/job_stats`
 - For actual distributed Docker execution, use [`PostgresJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/postgres/postgres_job_stats_store.py)
 
 ### 3.3 Batch Storage Configuration
@@ -1197,14 +1197,6 @@ export PREFECT_API_URL=http://localhost:4200/api
 |----------|----------|-------------|---------|
 | `PREFECT_MODE` | Yes (for distributed) | Execution mode | `server` or `ephemeral` |
 | `PREFECT_API_URL` | Yes (for distributed) | Prefect server URL | `http://localhost:4200/api` |
-| `DOCPIPE_STORAGE_BACKEND` | Optional | Effective job stats storage backend for worker runtime; inherited from submitter if omitted | `filesystem`, `postgresql`, `inmemory` |
-| `DOCPIPE_FRAMEWORK_TYPE` | Optional | Effective job framework type for worker runtime; inherited from submitter if omitted | `default` |
-| `DOCPIPE_JOB_STATS_BASE_DIR` | Optional for filesystem store | Absolute shared job stats path for filesystem-backed job stats; inherited from submitter if omitted | `/app/data/job_stats` |
-| `DOCPIPE_POSTGRES_HOST` | Optional for PostgreSQL store | PostgreSQL host for job stats store; inherited from submitter if omitted | `postgres` |
-| `DOCPIPE_POSTGRES_PORT` | Optional for PostgreSQL store | PostgreSQL port for job stats store; inherited from submitter if omitted | `5432` |
-| `DOCPIPE_POSTGRES_DB` | Optional for PostgreSQL store | PostgreSQL database name for job stats store; inherited from submitter if omitted | `docpipe` |
-| `DOCPIPE_POSTGRES_USER` | Optional for PostgreSQL store | PostgreSQL user for job stats store; inherited from submitter if omitted | `docpipe_user` |
-| `DOCPIPE_POSTGRES_PASSWORD` | Required for PostgreSQL store unless supplied in config | PostgreSQL password for job stats store | `secret` |
 | `OLLAMA_HOST` | For Ollama operators | Ollama server URL | `http://ollama:11434` |
 | `OPENSEARCH_HOST` | For OpenSearch | OpenSearch host | `localhost` |
 | `OPENSEARCH_PORT` | For OpenSearch | OpenSearch port | `9200` |

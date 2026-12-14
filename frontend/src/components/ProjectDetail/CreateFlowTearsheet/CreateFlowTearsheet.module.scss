@@ -2,9 +2,9 @@
 @use '@carbon/react/scss/type' as *;
 @use '@carbon/react/scss/theme' as *;
 
-// Modal width — matches Figma spec (671px)
+// Modal width — matches Figma spec (41.9375rem)
 .modal {
-  inline-size: 671px;
+  inline-size: 41.9375rem;
 }
 
 .modalHeader {
@@ -12,39 +12,38 @@
 }
 
 // Strip ModalBody default padding — form content manages its own spacing.
-// !important needed because Carbon sets padding directly on .cds--modal-content
-// with higher specificity than a CSS Module class selector.
-.modalBody {
-  padding-inline: 0 !important;
-  padding-top: 0 !important;
+// Compounded with .cds--modal-content so this rule out-ranks Carbon's padding.
+.modalBody:global(.cds--modal-content) {
+  padding-inline: 0;
+  padding-top: 0;
 }
 
 // ── Form content ───────────────────────────────────────────────────────
 .formContent {
   display: flex;
   flex-direction: column;
-  gap: $spacing-06; // 16px between fields
-  padding: $spacing-06 $spacing-05 $spacing-07; // 16px top, 16px sides, 32px bottom
+  gap: $spacing-06; // spacing-06 between fields
+  padding: $spacing-06 $spacing-05 $spacing-07; // spacing-06 top, spacing-05 sides, spacing-07 bottom
 }
 
 // ── Footer — 1-1 grid ─────────────────────────────────────────────────
 // Carbon ModalFooter is display:flex — override to grid
-.footer {
-  display: grid !important;
+.footer:global(.cds--modal-footer) {
+  display: grid;
   grid-template-columns: 1fr 1fr;
-  padding: 0 !important; // Carbon adds default padding to .cds--modal-footer; remove so buttons fill the grid
+  padding: 0; // Carbon adds default padding to .cds--modal-footer; remove so buttons fill the grid
   border-top: 1px solid $border-subtle-01;
 
-  > * {
-    min-height: $spacing-10; // 64px — Carbon large button height
-    max-inline-size: unset !important; // Carbon caps button width at 320px via .cds--btn; remove cap
-  }
-}
+  > :global(.cds--btn) {
+    min-height: $spacing-10; // Carbon large button height
+    max-inline-size: unset; // Carbon caps button width via .cds--btn; remove cap
 
-// Cancel — ghost, left cell
-.footerCancel {
-  justify-content: flex-start;
-  padding-left: $spacing-05 !important; // 16px — matches modal header left padding
+    // Cancel — ghost, left cell
+    &.footerCancel {
+      justify-content: flex-start;
+      padding-left: $spacing-05; // matches modal header left padding
+    }
+  }
 }
 
 // Create — primary, right cell

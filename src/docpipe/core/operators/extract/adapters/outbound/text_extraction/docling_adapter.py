@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Docling library text extraction adapter.
 
 This adapter implements the unified docling_library provider for document extraction.
@@ -15,7 +18,7 @@ across documents, micro-batches and operator instances.
 import logging
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.extract.adapters.outbound.factories.text_extraction_adapter_factory import (
@@ -25,6 +28,7 @@ from docpipe.core.operators.extract.adapters.outbound.text_extraction.ocr_config
 from docpipe.core.operators.extract.ports.outbound.text_extraction import TextExtractionPort
 from docpipe.core.operators.operator_utils import OperatorUtils, is_asr_available
 from docpipe.integrations.docling.vlm_pipeline_options_provider import VlmPipelineOptionsProviderFactory
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger: logging.Logger = get_logger()
@@ -243,6 +247,9 @@ class DoclingAdapter(TextExtractionPort):
                 except ImportError as asr_exc:
                     logger.warning("Could not add ASR to GPU converter: %s", asr_exc)
 
+            if self.use_asr_pipeline:
+                self._add_video_format_option(format_options=format_options)
+
             logger.info(
                 "Built GPU-accelerated DocumentConverter options (device=%s, num_threads=%s)",
                 self.gpu_device,
@@ -301,10 +308,15 @@ class DoclingAdapter(TextExtractionPort):
         try:
             return cls(**opts) if opts else cls()
         except Exception as exc:
+            detail = (
+                sanitize_exception(exc=exc, config_key="ocr_engine_options")
+                if isinstance(exc, ValidationError)
+                else exc
+            )
             logger.warning(
                 "Failed to build OCR options for engine '%s': %s - using Docling defaults",
                 self._ocr_engine,
-                exc,
+                detail,
             )
             return None
 
@@ -368,6 +380,23 @@ class DoclingAdapter(TextExtractionPort):
             logger.warning("ASR pipeline dependencies not available: %s", str(e))
             return None
 
+    def _add_video_format_option(self, *, format_options: dict[Any, Any]) -> None:
+        """Configure video independently so missing video extras do not affect audio."""
+        try:
+            from docling.datamodel.base_models import InputFormat
+            from docling.datamodel.pipeline_options import VideoPipelineOptions
+            from docling.document_converter import VideoFormatOption
+            from docling.pipeline.video_pipeline import VideoPipeline
+
+            options = VideoPipelineOptions(generate_frame_images=False)
+            if self.asr_model_name:
+                asr_options = self._configure_asr_engine()
+                if asr_options is not None:
+                    options.asr_options = asr_options.asr_options
+            format_options[InputFormat.VIDEO] = VideoFormatOption(pipeline_cls=VideoPipeline, pipeline_options=options)
+        except (ImportError, AttributeError) as exc:
+            logger.warning("Could not configure video pipeline: %s", exc)
+
     @staticmethod
     def get_config_schema() -> type[BaseModel]:
         """Return the Pydantic config model class for this adapter."""
@@ -377,7 +406,14 @@ class DoclingAdapter(TextExtractionPort):
 
         return DoclingLibraryConfig
 
-    def extract_single_document(self, *, file_path: str, binary_content: bytes, **kwargs: Any) -> dict[str, Any]:
+    def extract_single_document(
+        self,
+        *,
+        file_path: str,
+        binary_content: bytes,
+        file_extension: str | None = None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
         """Extract content from a single document using Docling.
 
         Performs template-based extraction if a template is provided, otherwise
@@ -387,6 +423,7 @@ class DoclingAdapter(TextExtractionPort):
         Args:
             file_path: Path to the document file (used for logging and temp file)
             binary_content: Binary content of the document
+            file_extension: Optional effective extension that takes precedence over the suffix of file_path
             **kwargs: Additional parameters:
                 - template: Optional template dictionary for structured extraction
 
@@ -443,13 +480,12 @@ class DoclingAdapter(TextExtractionPort):
                 # Configure ASR pipeline options
                 asr_options = self._configure_asr_engine()
 
-                # Set up ASR pipeline for audio and video formats
-                # Note: Docling does not have a separate VIDEO InputFormat or VideoFormatOption
-                # Video files are handled through AUDIO format with ASR pipeline
+                # Configure audio and video separately.
                 format_options[InputFormat.AUDIO] = AudioFormatOption(
                     pipeline_cls=AsrPipeline,
                     pipeline_options=asr_options,
                 )
+                self._add_video_format_option(format_options=format_options)
 
             # Apply OCR configuration for standard (non-VLM) pipeline
             if not self.use_vlm_pipeline and (
@@ -476,11 +512,20 @@ class DoclingAdapter(TextExtractionPort):
             # When GPU acceleration is active use the pre-built GPU configuration; the
             # pooled converter for it keeps its model weights loaded across documents.
             if self.gpu_device and self._gpu_converter_config is not None:
+                gpu_config = self._gpu_converter_config
+                if self.use_vlm_pipeline and converter_config:
+                    gpu_config = {
+                        OperatorConstants.Config.FORMAT_OPTIONS: {
+                            **gpu_config.get(OperatorConstants.Config.FORMAT_OPTIONS, {}),
+                            **converter_config[OperatorConstants.Config.FORMAT_OPTIONS],
+                        }
+                    }
                 result = OperatorUtils.extract_content(
                     file_path=file_path,
                     binary_content=binary_content,
-                    converter_config=self._gpu_converter_config or None,
+                    converter_config=gpu_config or None,
                     additional_formats=self.additional_formats,
+                    file_extension=file_extension,
                     doc_format=self.global_config.get(
                         OperatorConstants.DOC_FORMAT_KEY, OperatorConstants.DOC_FORMAT_DEFAULT
                     ),
@@ -492,6 +537,7 @@ class DoclingAdapter(TextExtractionPort):
                     binary_content=binary_content,
                     converter_config=converter_config,
                     additional_formats=self.additional_formats,
+                    file_extension=file_extension,
                     doc_format=self.global_config.get(
                         OperatorConstants.DOC_FORMAT_KEY, OperatorConstants.DOC_FORMAT_DEFAULT
                     ),

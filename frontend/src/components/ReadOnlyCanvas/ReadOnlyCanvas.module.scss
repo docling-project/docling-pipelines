@@ -27,11 +27,11 @@
    so no 100vh arithmetic is needed — the container IS the viewport slice. */
 .rightLogsPanelContainer {
   position: absolute;
-  /* Offset below the Elyra toolbar (≈ 40px) + top-panel height (≈ layout.$spacing-13 × 1.4) */
+  /* Offset below the Elyra toolbar (≈ 2.5rem) + top-panel height (≈ layout.$spacing-13 × 1.4) */
   top: calc(layout.$spacing-13 * 1.4 + layout.$spacing-03);
   right: 0;
   bottom: 0;
-  /* 3 × layout.$spacing-13 ≈ 384px */
+  /* 3 × layout.$spacing-13 */
   width: calc(layout.$spacing-13 * 3);
   background-color: themes.$layer-01;
   border-left: 1px solid themes.$border-subtle-01;

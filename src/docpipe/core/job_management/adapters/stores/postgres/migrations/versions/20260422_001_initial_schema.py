@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Initial schema for JobStats management
 
 Revision ID: 20260422_001
@@ -11,7 +14,6 @@ This migration creates the initial tables for storing job and node statistics:
 This consolidates all fields from enterprise migrations into a single initial schema.
 """
 
-import os
 from typing import Sequence
 
 import sqlalchemy as sa
@@ -28,7 +30,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 # Schema name for opensource
-schema_name = os.getenv("DOCPIPE_POSTGRES_SCHEMA", "docpipe_oss")
+schema_name = "docpipe_oss"
 
 
 def upgrade() -> None:

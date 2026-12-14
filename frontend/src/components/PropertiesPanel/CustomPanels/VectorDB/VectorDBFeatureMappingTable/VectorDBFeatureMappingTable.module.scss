@@ -62,10 +62,10 @@
     background-color: $layer-01;
     border-bottom: none;
     font-size: 0.875rem;
-    height: 48px;
+    height: $spacing-09;
 
     &:focus {
-      outline: 2px solid $interactive;
+      outline: $spacing-01 solid $interactive;
     }
   }
 
@@ -77,8 +77,8 @@
 
 .actionButton {
   border-radius: 0;
-  height: 48px;
-  min-height: 48px;
+  height: $spacing-09;
+  min-height: $spacing-09;
   padding-left: $spacing-06;
   padding-right: $spacing-06;
   font-size: 0.875rem;
@@ -92,17 +92,21 @@
   width: 2rem;
   min-width: 2rem;
   text-align: center;
-  padding-left: 0 !important;
-  padding-right: 0 !important;
+}
+
+// Compound selector outranks Carbon's `.cds--data-table th/td` padding rules.
+.tableContainer :global(.cds--data-table) .colActions {
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .columnInput {
   flex: 1;
-  max-width: 340px;
+  max-width: 21.25rem;
+}
 
-  :global(.cds--text-input) {
-    background-color: $layer-02 !important;
-  }
+.tableContainer .columnInput :global(.cds--text-input) {
+  background-color: $layer-02;
 }
 
 .mandatoryIcon {

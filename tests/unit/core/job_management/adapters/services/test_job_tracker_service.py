@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for JobTrackerService.
 
@@ -13,11 +16,13 @@ Final document counting algorithm:
 3. Skipped documents (from ingest, neither completed nor failed)
 """
 
-from unittest.mock import Mock
+import json
+from unittest.mock import Mock, patch
 
 import pytest
 
 from docpipe.core.constants.constants import ExecutionStatus
+from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.job_management.adapters.services.job_tracker_service import JobTrackerService
 from docpipe.core.job_management.domain.models.job_stats import JobStats
 from docpipe.core.job_management.domain.models.node_stats import NodeStats
@@ -544,6 +549,208 @@ class TestStartTrackingJob:
         job_stats = call_args[0][0]
 
         assert job_stats.user_id is None
+
+    def test_start_tracking_job_preserves_existing_identity_fields(self, *, job_tracker_service, mock_store):
+        """Second start_tracking_job call (QUEUED -> RUNNING) must preserve existing identity and metadata fields."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="Authoritative Flow Name",
+            user_id="alice",
+            account_id="acct-1",
+            user_entitlements={"tier": "pro"},
+            orchestrator="Python",
+            container_kind="project",
+            container_id="proj-1",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        # Simulate FlowExecutionEventHandler.before_flow_execution_start calling without user_id
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="unknown",
+            flow_name=None,
+            initial_status=ExecutionStatus.RUNNING,
+        )
+
+        call_args = mock_store.store_job_stats.call_args
+        updated = call_args[0][0]
+
+        assert updated.status == ExecutionStatus.RUNNING
+        assert updated.user_id == "alice"
+        assert updated.account_id == "acct-1"
+        assert updated.user_entitlements == {"tier": "pro"}
+        assert updated.flow_id == "asset-uuid-123"
+        assert updated.flow_name == "Authoritative Flow Name"
+        assert updated.container_kind == "project"
+        assert updated.container_id == "proj-1"
+
+    def test_start_tracking_job_preserves_existing_flow_name_over_elyra_fallback(
+        self, *, job_tracker_service, mock_store
+    ):
+        """Existing non-empty flow_name is preserved even when second call passes a fallback name."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="Renamed Flow",
+            user_id="alice",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="Unnamed flow",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.flow_name == "Renamed Flow"
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_fills_missing_flow_name_and_allows_explicit_user_id(
+        self, *, job_tracker_service, mock_store
+    ):
+        """When existing flow_name is None, incoming flow_name fills it in; explicit user_id is applied."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name=None,
+            user_id=None,
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="Compiled Flow Name",
+            user_id="alice",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.flow_name == "Compiled Flow Name"
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_preserves_existing_user_id_when_incoming_is_empty(
+        self, *, job_tracker_service, mock_store
+    ):
+        """Empty string incoming user_id must not blank out an existing user_id."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="alice",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_preserves_existing_user_id_over_different_incoming_user(
+        self, *, job_tracker_service, mock_store
+    ):
+        """Existing non-empty user_id must not be reassigned to a different user on transition."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="alice",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="bob",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_normalizes_empty_incoming_user_id_to_none_when_existing_is_none(
+        self, *, job_tracker_service, mock_store
+    ):
+        """When existing user_id is None and incoming user_id is empty string, user_id normalizes to None."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id=None,
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.user_id is None
+
+    def test_start_tracking_job_round_trip_with_inmemory_store_preserves_user_id(self, *, mock_aggregator):
+        """Real InMemoryJobStatsStore round-trip preserves user_id across QUEUED -> RUNNING transition."""
+        from docpipe.core.job_management.adapters.stores.inmemory.inmemory_job_stats_store import (
+            InMemoryJobStatsStore,
+        )
+
+        store = InMemoryJobStatsStore()
+        service = JobTrackerService(job_stats_store=store, node_stats_aggregator=mock_aggregator)
+
+        service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="alice",
+            initial_status=ExecutionStatus.QUEUED,
+        )
+
+        # Second call from before_flow_execution_start without user_id
+        service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name=None,
+        )
+
+        stored = service.get_job_run_stats(job_run_id=JOB_RUN_ID)
+        assert stored is not None
+        assert stored.status == ExecutionStatus.RUNNING
+        assert stored.user_id == "alice"
+        assert stored.flow_name == "My Flow"
 
 
 class TestEndJob:
@@ -1707,6 +1914,24 @@ class TestGetNodeStats:
         assert "n1" in result
 
 
+class TestCountJobRuns:
+    def test_count_job_runs_delegates_to_store(self, *, job_tracker_service, mock_store):
+        mock_store.count_job_runs.return_value = 7
+
+        result = job_tracker_service.count_job_runs(
+            job_id=JOB_ID,
+            job_ids=[JOB_ID],
+            status=ExecutionStatus.COMPLETED,
+        )
+
+        assert result == 7
+        mock_store.count_job_runs.assert_called_once_with(
+            job_id=JOB_ID,
+            job_ids=[JOB_ID],
+            status=ExecutionStatus.COMPLETED,
+        )
+
+
 class TestCancelJobRunIfCancelling:
     def test_returns_false_when_no_job(self, *, job_tracker_service, mock_store):
         """Line 846 branch: job not found."""
@@ -1939,18 +2164,6 @@ class TestIsJobRunComplete:
         assert job_tracker_service.is_job_run_complete(job_run_id=JOB_RUN_ID) is False
 
 
-class TestCalculateNodeSequence:
-    def test_empty_returns_empty(self):
-        assert JobTrackerService._calculate_node_sequence(node_stats={}) == []
-
-    def test_sorts_by_start_time(self):
-        """Lines 1464-1472."""
-        n1 = NodeStats(id="n1", name="a", start_time=10, end_time=20)
-        n2 = NodeStats(id="n2", name="b", start_time=5, end_time=15)
-        result = JobTrackerService._calculate_node_sequence(node_stats={"n1": n1, "n2": n2})
-        assert result[0] == "n2"
-
-
 class TestBuildNodeMetadataArray:
     def test_builds_from_object_stats(self):
         """Lines 1478-1494."""
@@ -2064,3 +2277,253 @@ class TestUpdateDocCounts:
             operator_category="Ingest",
         )
         assert job_stats.total_docs == 2
+
+
+class TestGetFormattedJobStats:
+    """Tests for JobTrackerService.get_formatted_job_stats topological ordering."""
+
+    def test_topological_order_applied_when_snapshot_available(
+        self, *, job_tracker_service, mock_store, mock_aggregator
+    ):
+        """get_formatted_job_stats uses flow snapshot to order node_sequence topologically."""
+        node_ingest = "11111111-0000-0000-0000-000000000001"
+        node_extract = "22222222-0000-0000-0000-000000000002"
+        node_quality = "33333333-0000-0000-0000-000000000003"
+        node_chunk = "44444444-0000-0000-0000-000000000004"
+
+        # Node stats with same-second timestamps where alphabetical sort would be wrong
+        node_stats = {
+            node_ingest: NodeStats(id=node_ingest, name="Ingest", start_time=100, end_time=101),
+            node_chunk: NodeStats(id=node_chunk, name="Chunking", start_time=101, end_time=101),
+            node_quality: NodeStats(id=node_quality, name="Document Quality", start_time=101, end_time=101),
+            node_extract: NodeStats(id=node_extract, name="Extract Content", start_time=101, end_time=101),
+        }
+        job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats)
+        mock_store.get_job_stats.return_value = job_stats
+        mock_aggregator.get_aggregated_node_stats.return_value = node_stats
+        mock_aggregator.get_batch_node_stats.return_value = {}
+
+        flow_def = {
+            "dag": [
+                {"id": node_ingest, "name": "Ingest", "output_edges": [{"node_id_ref": node_extract}]},
+                {"id": node_extract, "name": "Extract Content", "output_edges": [{"node_id_ref": node_quality}]},
+                {"id": node_quality, "name": "Document Quality", "output_edges": [{"node_id_ref": node_chunk}]},
+                {"id": node_chunk, "name": "Chunking", "output_edges": []},
+            ]
+        }
+
+        with patch.object(job_tracker_service, "get_flow_definition", return_value=flow_def):
+            response = job_tracker_service.get_formatted_job_stats(job_run_id=JOB_RUN_ID)
+
+        expected_order = [node_ingest, node_extract, node_quality, node_chunk]
+        assert response.node_sequence == expected_order
+        assert list(response.job_stats.node_stats.keys()) == expected_order
+
+    def test_chronological_fallback_when_snapshot_missing(self, *, job_tracker_service, mock_store, mock_aggregator):
+        """get_formatted_job_stats falls back to chronological sort when get_flow_definition returns None."""
+        node_1 = "11111111-0000-0000-0000-000000000001"
+        node_2 = "22222222-0000-0000-0000-000000000002"
+
+        node_stats = {
+            node_2: NodeStats(id=node_2, name="Node2", start_time=200, end_time=201),
+            node_1: NodeStats(id=node_1, name="Node1", start_time=100, end_time=101),
+        }
+        job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats)
+        mock_store.get_job_stats.return_value = job_stats
+        mock_aggregator.get_aggregated_node_stats.return_value = node_stats
+        mock_aggregator.get_batch_node_stats.return_value = {}
+
+        with patch.object(job_tracker_service, "get_flow_definition", return_value=None):
+            response = job_tracker_service.get_formatted_job_stats(job_run_id=JOB_RUN_ID)
+
+        assert response.node_sequence == [node_1, node_2]
+
+    def test_chronological_fallback_when_get_flow_definition_raises(
+        self, *, job_tracker_service, mock_store, mock_aggregator
+    ):
+        """get_formatted_job_stats falls back to chronological sort when get_flow_definition raises."""
+        node_1 = "11111111-0000-0000-0000-000000000001"
+        node_2 = "22222222-0000-0000-0000-000000000002"
+
+        node_stats = {
+            node_2: NodeStats(id=node_2, name="Node2", start_time=200, end_time=201),
+            node_1: NodeStats(id=node_1, name="Node1", start_time=100, end_time=101),
+        }
+        job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats)
+        mock_store.get_job_stats.return_value = job_stats
+        mock_aggregator.get_aggregated_node_stats.return_value = node_stats
+        mock_aggregator.get_batch_node_stats.return_value = {}
+
+        with patch.object(
+            job_tracker_service, "get_flow_definition", side_effect=RuntimeError("Store connection failed")
+        ):
+            response = job_tracker_service.get_formatted_job_stats(job_run_id=JOB_RUN_ID)
+
+        assert response.node_sequence == [node_1, node_2]
+
+
+class TestNodeOrderResolverWiring:
+    """JobTrackerService delegates node ordering to its NodeOrderResolver."""
+
+    def test_repeated_status_polls_read_snapshot_once(self, *, job_tracker_service, mock_store, mock_aggregator):
+        """Two status polls for one job run read the flow snapshot once, through the patchable service method."""
+        node_first = "11111111-0000-0000-0000-000000000001"
+        node_second = "22222222-0000-0000-0000-000000000002"
+        # Same timestamps and names that sort the wrong way, so only the DAG gives the expected order
+        node_stats = {
+            node_second: NodeStats(id=node_second, name="Alpha", start_time=101, end_time=101),
+            node_first: NodeStats(id=node_first, name="Zeta", start_time=101, end_time=101),
+        }
+        job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats, flow_name="my-flow")
+        mock_store.get_job_stats.return_value = job_stats
+        mock_aggregator.get_aggregated_node_stats.return_value = node_stats
+        mock_aggregator.get_batch_node_stats.return_value = {}
+        flow_def = {
+            "dag": [
+                {"id": node_first, "output_edges": [{"node_id_ref": node_second}]},
+                {"id": node_second, "output_edges": []},
+            ]
+        }
+
+        with patch.object(job_tracker_service, "get_flow_definition", return_value=flow_def) as get_def:
+            first = job_tracker_service.get_formatted_job_stats(job_run_id=JOB_RUN_ID)
+            second = job_tracker_service.get_formatted_job_stats(job_run_id=JOB_RUN_ID)
+
+        assert first.node_sequence == second.node_sequence == [node_first, node_second]
+        get_def.assert_called_once_with(job_run_id=JOB_RUN_ID)
+
+
+class TestWriteJobLogs:
+    """Tests for JobTrackerService.write_job_logs topological ordering."""
+
+    def test_writes_topologically_ordered_node_stats(self, *, job_tracker_service, tmp_path):
+        """write_job_logs writes node_stats in topological order when snapshot is available."""
+        node_ingest = "11111111-0000-0000-0000-000000000001"
+        node_extract = "22222222-0000-0000-0000-000000000002"
+        node_chunk = "33333333-0000-0000-0000-000000000003"
+
+        node_stats = {
+            node_chunk: NodeStats(id=node_chunk, name="Chunking", start_time=101, end_time=101),
+            node_ingest: NodeStats(id=node_ingest, name="Ingest", start_time=100, end_time=101),
+            node_extract: NodeStats(id=node_extract, name="Extract Content", start_time=101, end_time=101),
+        }
+        job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats)
+        flow_def = {
+            "dag": [
+                {"id": node_ingest, "name": "Ingest", "output_edges": [{"node_id_ref": node_extract}]},
+                {"id": node_extract, "name": "Extract Content", "output_edges": [{"node_id_ref": node_chunk}]},
+                {"id": node_chunk, "name": "Chunking", "output_edges": []},
+            ]
+        }
+
+        log_file = tmp_path / "job_stats.json"
+        with patch.object(job_tracker_service, "get_flow_definition", return_value=flow_def):
+            job_tracker_service.write_job_logs(job_stats=job_stats, job_log_path=str(log_file))
+
+        with log_file.open() as f:
+            written_data = json.load(f)
+
+        assert list(written_data["node_stats"].keys()) == [node_ingest, node_extract, node_chunk]
+
+    def test_writes_node_stats_with_unmapped_extra_nodes(self, *, job_tracker_service, tmp_path):
+        """write_job_logs appends unmatched nodes chronologically after topologically ordered nodes."""
+        node_ingest = "11111111-0000-0000-0000-000000000001"
+        node_extract = "22222222-0000-0000-0000-000000000002"
+        extra_late = "33333333-0000-0000-0000-000000000003"
+        extra_early = "44444444-0000-0000-0000-000000000004"
+
+        node_stats = {
+            extra_late: NodeStats(id=extra_late, name="Late Extra", start_time=500, end_time=600),
+            node_extract: NodeStats(id=node_extract, name="Extract", start_time=200, end_time=300),
+            extra_early: NodeStats(id=extra_early, name="Early Extra", start_time=300, end_time=400),
+            node_ingest: NodeStats(id=node_ingest, name="Ingest", start_time=100, end_time=200),
+        }
+        job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats)
+        flow_def = {
+            "dag": [
+                {"id": node_ingest, "name": "Ingest", "output_edges": [{"node_id_ref": node_extract}]},
+                {"id": node_extract, "name": "Extract", "output_edges": []},
+            ]
+        }
+
+        log_file = tmp_path / "job_stats.json"
+        with patch.object(job_tracker_service, "get_flow_definition", return_value=flow_def):
+            job_tracker_service.write_job_logs(job_stats=job_stats, job_log_path=str(log_file))
+
+        with log_file.open() as f:
+            written_data = json.load(f)
+
+        assert list(written_data["node_stats"].keys()) == [node_ingest, node_extract, extra_early, extra_late]
+
+    def test_writes_authoring_snapshot_order_from_dumped_node_stats(self, *, job_tracker_service, tmp_path):
+        """Authoring snapshot names map onto node_stats after model_dump turns them into plain dicts."""
+        node_ingest = "11111111-0000-0000-0000-000000000001"
+        node_extract = "22222222-0000-0000-0000-000000000002"
+        node_quality = "33333333-0000-0000-0000-000000000003"
+        node_chunk = "44444444-0000-0000-0000-000000000004"
+
+        # Same timestamps everywhere, so neither name nor time order matches the DAG
+        node_stats = {
+            node_chunk: NodeStats(id=node_chunk, name="Chunking", start_time=101, end_time=101),
+            node_quality: NodeStats(id=node_quality, name="Document Quality", start_time=101, end_time=101),
+            node_extract: NodeStats(id=node_extract, name="Extract Content", start_time=101, end_time=101),
+            node_ingest: NodeStats(id=node_ingest, name="Ingest", start_time=101, end_time=101),
+        }
+        job_stats = JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, node_stats=node_stats)
+        flow_def = {
+            "flow": [
+                {"name": "Ingest", "type": "ingest_source", "depends_on": []},
+                {"name": "Extract Content", "type": "extract_operator", "depends_on": ["Ingest"]},
+                {"name": "Document Quality", "type": "doc_quality", "depends_on": ["Extract Content"]},
+                {"name": "Chunking", "type": "chunker", "depends_on": ["Document Quality"]},
+            ]
+        }
+
+        log_file = tmp_path / "job_stats.json"
+        with patch.object(job_tracker_service, "get_flow_definition", return_value=flow_def):
+            job_tracker_service.write_job_logs(job_stats=job_stats, job_log_path=str(log_file))
+
+        with log_file.open() as f:
+            written_data = json.load(f)
+
+        assert list(written_data["node_stats"].keys()) == [node_ingest, node_extract, node_quality, node_chunk]
+
+
+class TestUpdateDocCountsExecutionTime:
+    """``execution_time`` is the update time minus ``start_time``, both rounded the same way."""
+
+    @staticmethod
+    def _job_stats_at(*, start_time: int) -> JobStats:
+        return JobStats(job_id=JOB_ID, job_run_id=JOB_RUN_ID, start_time=start_time)
+
+    def test_an_update_in_the_first_second_after_a_rounded_up_start_is_not_negative(
+        self, *, job_tracker_service, mock_store
+    ):
+        # A start at 100.6 is stored as 101 (round). An update at 100.9 must not truncate to 100, which gave -1.
+        job_stats = self._job_stats_at(start_time=101)
+        mock_store.get_job_stats.return_value = job_stats
+
+        with patch("docpipe.core.job_management.adapters.services.job_tracker_service.datetime") as clock:
+            clock.now.return_value.timestamp.return_value = 100.9
+            job_tracker_service.update_doc_counts(
+                job_run_id=JOB_RUN_ID,
+                metadata={OperatorConstants.Metadata.TOTAL_PAGES_PROCESSED: 3},
+                operator_category="extract",
+            )
+
+        assert job_stats.execution_time == 0
+        assert job_stats.total_pages_processed == 3
+
+    def test_the_duration_is_the_rounded_difference(self, *, job_tracker_service, mock_store):
+        job_stats = self._job_stats_at(start_time=100)
+        mock_store.get_job_stats.return_value = job_stats
+
+        with patch("docpipe.core.job_management.adapters.services.job_tracker_service.datetime") as clock:
+            clock.now.return_value.timestamp.return_value = 107.4
+            job_tracker_service.update_doc_counts(
+                job_run_id=JOB_RUN_ID,
+                metadata={OperatorConstants.Metadata.TOTAL_PAGES_PROCESSED: 1},
+                operator_category="extract",
+            )
+
+        assert job_stats.execution_time == 7

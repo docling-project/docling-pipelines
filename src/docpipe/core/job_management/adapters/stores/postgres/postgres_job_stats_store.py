@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 PostgreSQL implementation of JobStatsStore.
 
@@ -49,12 +52,9 @@ class PostgresJobStatsStore(JobStatsStore):
     - Foreign key relationships between job and node stats
 
     Configuration:
-        Set environment variables:
-        - DOCPIPE_POSTGRES_HOST (default: localhost)
-        - DOCPIPE_POSTGRES_PORT (default: 5432)
-        - DOCPIPE_POSTGRES_DB (default: docpipe)
-        - DOCPIPE_POSTGRES_USER (default: docpipe_user)
-        - DOCPIPE_POSTGRES_PASSWORD (required)
+        Provide the connection settings in the config dict (from ``docling-pipelines-config.yaml``):
+        host (default: localhost), port (default: 5432), database (default: docpipe),
+        user (default: docpipe_user), password (required), pool_size, max_overflow, pool_timeout.
     """
 
     def __init__(
@@ -91,12 +91,12 @@ class PostgresJobStatsStore(JobStatsStore):
                 self._engine = None
                 sf = session_factory
             else:
-                # Build engine from config / environment
+                # Build engine from config
                 connection_string = get_postgres_connection_string(config=self.config)
                 if not connection_string:
                     raise JobStatsStoreInitializationException(
                         message="PostgreSQL connection not configured. "
-                        "Set password in YAML config or DOCPIPE_POSTGRES_PASSWORD environment variable.",
+                        "Set password in the job_management (or global_storage) config.",
                         store_type="postgres",
                     )
                 self._engine = create_postgres_engine(connection_string=connection_string, config=self.config)
@@ -436,4 +436,37 @@ class PostgresJobStatsStore(JobStatsStore):
             logger.error("Failed to list jobs: %s", e)
             raise JobStatsStoreReadException(
                 message=f"Failed to list jobs: {e}", job_run_id=None, operation="list_job_runs"
+            ) from e
+
+    def count_job_runs(
+        self,
+        *,
+        job_id: str | None = None,
+        job_ids: list[str] | None = None,
+        status: ExecutionStatus | str | None = None,
+    ) -> int:
+        """
+        Count job runs using the same filters as list_job_runs.
+
+        Args:
+            job_id: Optional filter by a single job_id
+            job_ids: Optional filter by a set of job_ids
+            status: Optional filter by status
+
+        Returns:
+            Number of matching job runs, with no result limit
+
+        Raises:
+            JobStatsStoreReadException: If the count operation fails
+        """
+        try:
+            return self._job_stats_dal.count_job_runs(
+                job_id=job_id,
+                job_ids=job_ids,
+                status=status.value if isinstance(status, ExecutionStatus) else status,
+            )
+        except Exception as e:
+            logger.error("Failed to count jobs: %s", e)
+            raise JobStatsStoreReadException(
+                message=f"Failed to count jobs: {e}", job_run_id=None, operation="count_job_runs"
             ) from e

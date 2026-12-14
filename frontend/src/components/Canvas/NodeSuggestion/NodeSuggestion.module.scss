@@ -6,16 +6,16 @@
 // Declared as variables so a single edit resizes every dependent rule.
 // Values that do not map to a Carbon spacing token are expressed in rem.
 
-/// Fixed width of the suggestion card (244px per Figma = 15.25rem).
+/// Fixed width of the suggestion card (15.25rem per Figma).
 $card-width: 15.25rem;
 
 /// Maximum card height before the category list scrolls.
 $card-max-height: 30rem;
 
-/// Max height of a category's node list before it scrolls (160px = $spacing-13).
+/// Max height of a category's node list before it scrolls ($spacing-13).
 $node-list-max-height: $spacing-13;
 
-/// Row height for each node button (40px per Figma = 2.5rem = $spacing-08).
+/// Row height for each node button (2.5rem per Figma = $spacing-08).
 $node-row-height: $spacing-08;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -83,11 +83,11 @@ $node-row-height: $spacing-08;
   overflow-y: auto;
   min-height: 0;
 
-  &::-webkit-scrollbar       { width: 4px; }
+  &::-webkit-scrollbar       { width: $spacing-02; }
   &::-webkit-scrollbar-track { background: transparent; }
   &::-webkit-scrollbar-thumb {
     background: $border-subtle-01;
-    border-radius: 2px;
+    border-radius: $spacing-01;
 
     &:hover { background: $border-strong-01; }
   }
@@ -128,7 +128,7 @@ $node-row-height: $spacing-08;
   transition: background-color 0.11s;
 
   &:hover  { background-color: $layer-hover-01; }
-  &:focus  { outline: 2px solid $focus; outline-offset: -2px; }
+  &:focus  { outline: $spacing-01 solid $focus; outline-offset: calc(-1 * #{$spacing-01}); }
   &:active { background-color: $layer-active-01; }
 }
 
@@ -150,11 +150,11 @@ $node-row-height: $spacing-08;
   overflow-y: auto;
   max-height: $node-list-max-height;
 
-  &::-webkit-scrollbar       { width: 4px; }
+  &::-webkit-scrollbar       { width: $spacing-02; }
   &::-webkit-scrollbar-track { background: transparent; }
   &::-webkit-scrollbar-thumb {
     background: $border-subtle-01;
-    border-radius: 2px;
+    border-radius: $spacing-01;
 
     &:hover { background: $border-strong-01; }
   }
@@ -179,6 +179,6 @@ $node-row-height: $spacing-08;
   flex-shrink: 0;
 
   &:hover  { background-color: $layer-hover-01; }
-  &:focus  { outline: 2px solid $focus; outline-offset: -2px; }
+  &:focus  { outline: $spacing-01 solid $focus; outline-offset: calc(-1 * #{$spacing-01}); }
   &:active { background-color: $layer-active-01; }
 }

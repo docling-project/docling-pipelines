@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for LineageService."""
 
 from unittest.mock import MagicMock
@@ -17,6 +20,7 @@ from docpipe.core.orchestration.models.execution_event_context import (
     FlowStartContext,
     NodeCompleteContext,
     NodeFailContext,
+    NodeInputRef,
     NodeSkipContext,
     NodeStartContext,
     NodeTableSummary,
@@ -119,7 +123,24 @@ class TestEmitFlowComplete:
         assert call_kwargs["event_type"] == LineageEventType.COMPLETE
         assert len(call_kwargs["outputs"]) == 1
         assert call_kwargs["outputs"][0].namespace == "inmemory://"
-        assert call_kwargs["outputs"][0].name == "test-flow/output"
+        assert call_kwargs["outputs"][0].name == "test-flow.output"
+
+    def test_publishes_complete_event_with_multiple_output_tables(
+        self, service: LineageService, mock_publisher: MagicMock, sample_table: pa.Table
+    ) -> None:
+        context = FlowCompleteContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            flow_def={},
+            output_tables=[sample_table, sample_table],
+        )
+        service.emit_flow_complete(context=context)
+        outputs = mock_publisher.publish.call_args[1]["outputs"]
+        assert [(o.namespace, o.name) for o in outputs] == [
+            ("inmemory://", "test-flow.output_0"),
+            ("inmemory://", "test-flow.output_1"),
+        ]
 
     def test_publishes_complete_event_with_sink_dataset(
         self, service: LineageService, mock_publisher: MagicMock, sample_table: pa.Table
@@ -226,15 +247,15 @@ class TestEmitNodeStart:
         service.emit_node_start(context=context)
         call_kwargs = mock_publisher.publish.call_args[1]
         assert call_kwargs["event_type"] == LineageEventType.START
-        # job name is stable: flow_name/node_name
-        assert call_kwargs["job"].name == "test-flow/chunker"
+        # job name is stable: flow_name.node_name
+        assert call_kwargs["job"].name == "test-flow.chunker"
         # operator and operatorCategory surfaced in jobType facet
         jt = call_kwargs["job"].facets["jobType"]
         assert jt["operator"] == "chunker"
         assert jt["operatorCategory"] == "Functional"
-        # input dataset chains from predecessor output: flow_name/predecessor/output
+        # input dataset chains from predecessor output: flow_name.predecessor.output
         assert len(call_kwargs["inputs"]) == 1
-        assert call_kwargs["inputs"][0].name == "test-flow/extract/output"
+        assert call_kwargs["inputs"][0].name == "test-flow.extract.output"
         assert call_kwargs["inputs"][0].facets["schema"]["fields"][0]["name"] == "id"
 
     def test_node_start_no_predecessors(self, service: LineageService, mock_publisher: MagicMock) -> None:
@@ -249,7 +270,7 @@ class TestEmitNodeStart:
         )
         service.emit_node_start(context=context)
         call_kwargs = mock_publisher.publish.call_args[1]
-        assert call_kwargs["job"].name == "test-flow/ingest_source"
+        assert call_kwargs["job"].name == "test-flow.ingest_source"
         assert call_kwargs["job"].facets["jobType"]["operator"] == "ingest_source"
         assert call_kwargs["job"].facets["jobType"]["operatorCategory"] == "Ingest"
         assert call_kwargs["inputs"] == []
@@ -286,6 +307,27 @@ class TestEmitNodeStart:
         call_kwargs = mock_publisher.publish.call_args[1]
         assert call_kwargs["inputs"] == []
 
+    def test_node_start_emits_one_input_per_predecessor_with_branch_output_index(
+        self, service: LineageService, mock_publisher: MagicMock, sample_summary: NodeTableSummary
+    ) -> None:
+        context = NodeStartContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            node_id="n1",
+            node_name="merge",
+            operator_type="merge",
+            input_summary=sample_summary,
+            predecessor_node_ids=["split", "other"],
+            inputs=[
+                NodeInputRef(predecessor_name="split", summary=sample_summary, output_index=2),
+                NodeInputRef(predecessor_name="other", summary=sample_summary),
+            ],
+        )
+        service.emit_node_start(context=context)
+        names = [d.name for d in mock_publisher.publish.call_args[1]["inputs"]]
+        assert names == ["test-flow.split.output_2", "test-flow.other.output"]
+
 
 class TestEmitNodeComplete:
     def test_publishes_node_complete_with_named_outputs(
@@ -307,12 +349,32 @@ class TestEmitNodeComplete:
         assert len(call_kwargs["outputs"]) == 1
         # in-memory dataset
         assert call_kwargs["outputs"][0].namespace == "inmemory://"
-        assert call_kwargs["outputs"][0].name == "test-flow/chunker/output"
+        assert call_kwargs["outputs"][0].name == "test-flow.chunker.output"
         assert call_kwargs["outputs"][0].facets["outputStatistics"]["rowCount"] == 2
         # operator surfaced in job facet
         jt = call_kwargs["job"].facets["jobType"]
         assert jt["operator"] == "chunker"
         assert jt["operatorCategory"] == "Functional"
+
+    def test_publishes_node_complete_with_multiple_outputs(
+        self, service: LineageService, mock_publisher: MagicMock, sample_summary: NodeTableSummary
+    ) -> None:
+        context = NodeCompleteContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            node_id="n1",
+            node_name="branching",
+            operator_type="branching",
+            output_summaries=[sample_summary, sample_summary, sample_summary],
+        )
+        service.emit_node_complete(context=context)
+        outputs = mock_publisher.publish.call_args[1]["outputs"]
+        assert [(o.namespace, o.name) for o in outputs] == [
+            ("inmemory://", "test-flow.branching.output"),
+            ("inmemory://", "test-flow.branching.output_1"),
+            ("inmemory://", "test-flow.branching.output_2"),
+        ]
 
     def test_publishes_node_complete_with_sink_dataset(
         self, service: LineageService, mock_publisher: MagicMock, sample_summary: NodeTableSummary
@@ -355,7 +417,7 @@ class TestEmitNodeComplete:
         outputs = mock_publisher.publish.call_args[1]["outputs"]
         assert [(o.namespace, o.name) for o in outputs] == [
             ("docpipe://document_set", "my_set"),
-            ("inmemory://", "test-flow/store_in_document_set/output"),
+            ("inmemory://", "test-flow.store_in_document_set.output"),
         ]
 
     def test_downstream_start_input_matches_sink_pass_through_output(
@@ -548,7 +610,7 @@ class TestEmitNodeFail:
         assert call_kwargs["event_type"] == LineageEventType.FAIL
         assert len(call_kwargs["inputs"]) == 1
         # no predecessors on this context → fallback input name
-        assert call_kwargs["inputs"][0].name == "test-flow/chunker/input"
+        assert call_kwargs["inputs"][0].name == "test-flow.chunker.input"
 
     def test_no_inputs_when_no_summary(self, service: LineageService, mock_publisher: MagicMock) -> None:
         context = NodeFailContext(
@@ -583,7 +645,9 @@ class TestEmitNodeFail:
 
 
 class TestEmitNodeSkip:
-    def test_publishes_other_event_with_reason_facet(self, service: LineageService, mock_publisher: MagicMock) -> None:
+    def test_blocked_node_publishes_abort_with_reason_facet(
+        self, service: LineageService, mock_publisher: MagicMock
+    ) -> None:
         context = NodeSkipContext(
             flow_id="flow-1",
             flow_name="test-flow",
@@ -595,8 +659,30 @@ class TestEmitNodeSkip:
         )
         service.emit_node_skip(context=context)
         call_kwargs = mock_publisher.publish.call_args[1]
-        assert call_kwargs["event_type"] == LineageEventType.OTHER
+        assert call_kwargs["event_type"] == LineageEventType.ABORT
         assert call_kwargs["run"].facets["docpipeSkip"]["reason"] == "no data"
+        assert not call_kwargs.get("outputs")
+
+    def test_pass_through_node_publishes_complete_with_output_dataset(
+        self, service: LineageService, mock_publisher: MagicMock
+    ) -> None:
+        empty = NodeTableSummary(schema_fields=[("id", "string")], row_count=0)
+        context = NodeSkipContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            node_id="n1",
+            node_name="passthrough",
+            operator_type="noop",
+            reason="Skipped - no input data to process",
+            output_summaries=[empty],
+        )
+        service.emit_node_skip(context=context)
+        call_kwargs = mock_publisher.publish.call_args[1]
+        assert call_kwargs["event_type"] == LineageEventType.COMPLETE
+        assert call_kwargs["run"].facets["docpipeSkip"]["reason"] == "Skipped - no input data to process"
+        assert [d.name for d in call_kwargs["outputs"]] == ["test-flow.passthrough.output"]
+        assert call_kwargs["outputs"][0].facets["outputStatistics"]["rowCount"] == 0
 
 
 class TestParentRunFacet:

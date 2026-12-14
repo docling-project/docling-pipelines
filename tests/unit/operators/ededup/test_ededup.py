@@ -1,7 +1,11 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Ededup operator, shared admission, and storage configuration unit tests."""
 
 import ast
 import inspect
+import re
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -636,19 +640,19 @@ def test_config_precedence_and_nested_defaults(tmp_path):
     path.write_text(
         yaml.safe_dump(
             {
-                "global_storage": {"type": "postgresql", "config": {"postgres": {"host": "shared", "schema": "old"}}},
-                "ededup": {"storage": {"config": {"postgres": {"schema": "ededup"}}}},
+                "global_storage": {"type": "postgres", "config": {"host": "shared", "schema": "old"}},
+                "ededup": {"storage": {"config": {"schema": "ededup"}}},
                 "incremental_metadata": {"storage": {"type": "invalid"}},
             }
         )
     )
     selected = EdedupStoreFactory.from_config_file(str(path))
-    assert selected.backend == "postgresql"
-    assert selected.config == {"postgres": {"host": "shared", "schema": "ededup"}}
+    assert selected.backend == "postgres"
+    assert selected.config == {"host": "shared", "schema": "ededup"}
     path.write_text(
         yaml.safe_dump(
             {
-                "global_storage": {"type": "postgresql"},
+                "global_storage": {"type": "postgres"},
                 "ededup": {"storage": {"type": "filesystem", "config": {"base_dir": str(tmp_path / "ededup")}}},
             }
         )
@@ -674,7 +678,6 @@ def test_defaults_ignore_incremental_settings(tmp_path, content):
         "ededup:\n  storage: []",
         "ededup:\n  storage:\n    type: unknown",
         "ededup:\n  storage:\n    type: null",
-        "ededup:\n  storage:\n    config:\n      postgres: nope",
     ],
 )
 def test_invalid_configuration_fails(tmp_path, content):
@@ -705,6 +708,24 @@ def test_filesystem_lifecycles_do_not_create_each_others_records(tmp_path, monke
     assert not (tmp_path / "incremental" / "ededup_registry").exists()
 
 
+def test_filesystem_lock_timeout_raises_lock_timeout_error(tmp_path):
+    import hashlib
+    import json
+
+    import portalocker
+
+    from docpipe.exceptions.docpipe_exceptions import LockTimeoutError
+
+    store = FilesystemEdedupStore(config={"base_dir": str(tmp_path), "lock_timeout": 0.2})
+    scope = hashlib.sha256(json.dumps(["j", "n", "r"]).encode()).hexdigest()
+    lock_path = tmp_path / "ededup_registry" / f"hashes_{scope}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with portalocker.Lock(str(lock_path), flags=portalocker.LOCK_EX | portalocker.LOCK_NB, timeout=1.0):
+        with pytest.raises(LockTimeoutError, match="ededup registry lock"):
+            store.check_and_register_hashes(job_id="j", node_id="n", job_run_id="r", records={"h": "d"})
+
+
 def test_ededup_modules_do_not_import_incremental_metadata():
     paths = [Path(inspect.getfile(ededup)), *Path(inspect.getfile(factory)).parent.rglob("*.py")]
     for path in paths:
@@ -715,7 +736,7 @@ def test_ededup_modules_do_not_import_incremental_metadata():
                 assert all("incremental_metadata" not in alias.name for alias in node.names), path
 
 
-def test_postgres_common_environment_and_ededup_override(monkeypatch):
+def test_postgres_environment_variables_are_ignored_by_ededup(monkeypatch):
     from docpipe.core.operators.quality.ededup_storage.adapters import postgres_store
 
     for key, value in {
@@ -723,18 +744,24 @@ def test_postgres_common_environment_and_ededup_override(monkeypatch):
         "PORT": "5544",
         "DB": "envdb",
         "USER": "envuser",
-        "PASSWORD": "testpass",  # pragma: allowlist secret - dummy test credential
+        "PASSWORD": "envpass",  # pragma: allowlist secret - dummy test credential
     }.items():
         monkeypatch.setenv("DOCPIPE_POSTGRES_" + key, value)
     engine = Mock()
     engine.begin.return_value.__enter__ = Mock(return_value=Mock())
     engine.begin.return_value.__exit__ = Mock(return_value=False)
+    config = {
+        "host": "deduphost",
+        "database": "dedupdb",
+        "user": "dedupuser",
+        "password": "testpass",  # pragma: allowlist secret
+    }
     with patch.object(postgres_store, "create_postgres_engine", return_value=engine) as create:
         with patch.object(postgres_store.MetaData, "__init__", side_effect=RuntimeError("stop before DDL")):
             with pytest.raises(RuntimeError, match="stop before DDL"):
-                postgres_store.PostgresEdedupStore(config={"postgres": {"host": "deduphost"}})
+                postgres_store.PostgresEdedupStore(config=config)
     assert create.call_args.kwargs["connection_string"] == (
-        "postgresql+psycopg2://envuser:testpass@deduphost:5544/envdb"  # pragma: allowlist secret - dummy test URL
+        "postgresql+psycopg2://dedupuser:testpass@deduphost:5432/dedupdb"  # pragma: allowlist secret - dummy test URL
     )
     engine.dispose.assert_called_once()
 
@@ -824,3 +851,77 @@ def test_postgres_schema_default_and_override(*, mocked_postgres_store, schema):
         assert store._ededup_table.schema == (schema or "ededup_registry")
     finally:
         store.close()
+
+
+def test_ededup_factory_accepts_postgres_in_any_case():
+    """EdedupStoreFactory matches postgres case-insensitively and stores the lower-case name."""
+    for backend_name in ("postgres", "POSTGRES", "Postgres"):
+        factory = EdedupStoreFactory(backend=backend_name)
+        assert factory.backend == "postgres"
+
+
+def test_ededup_factory_rejects_postgresql_alias():
+    """The postgresql spelling is not an alias for postgres."""
+    for backend_name in ("postgresql", "PostgreSQL"):
+        with pytest.raises(DocpipeException, match="Invalid storage backend"):
+            EdedupStoreFactory(backend=backend_name)
+
+
+def test_ededup_factory_keeps_custom_provider_registered_as_postgresql(monkeypatch):
+    """A provider registered as "postgresql" is used as-is and not replaced by the built-in store."""
+
+    class CustomStore:
+        def __init__(self, *, config):
+            self.config = config
+
+    monkeypatch.setattr(EdedupStoreFactory, "_providers", {"postgresql": CustomStore})
+    factory = EdedupStoreFactory(backend="postgresql", config={"k": "v"})
+    assert factory.backend == "postgresql"
+    assert isinstance(factory.get_store(), CustomStore)
+
+
+def test_ededup_factory_rejects_unknown_backend():
+    with pytest.raises(DocpipeException, match="Invalid storage backend"):
+        EdedupStoreFactory(backend="mongo")
+
+
+def test_postgres_ededup_store_flat_config(monkeypatch):
+    """PostgresEdedupStore with flat config builds the correct connection string."""
+    from docpipe.core.operators.quality.ededup_storage.adapters import postgres_store
+
+    mock_engine = Mock()
+    mock_conn = Mock()
+    mock_engine.begin.return_value.__enter__ = Mock(return_value=mock_conn)
+    mock_engine.begin.return_value.__exit__ = Mock(return_value=False)
+    mock_engine.dialect.identifier_preparer.quote_schema.return_value = '"ededup_registry"'
+
+    captured_url = []
+
+    def mock_create_engine(*, connection_string, config):
+        captured_url.append(connection_string)
+        return mock_engine
+
+    monkeypatch.setattr(postgres_store, "create_postgres_engine", mock_create_engine)
+    monkeypatch.setattr(postgres_store.Table, "create", Mock())
+
+    config = {"host": "company-db", "password": "example-password"}  # pragma: allowlist secret
+    postgres_store.PostgresEdedupStore(config=config)
+    assert len(captured_url) == 1
+    assert "company-db" in captured_url[0]
+    assert "example-password" in captured_url[0]
+
+
+def test_filter_config_is_rejected():
+    """A legacy DPK ``filter`` key in the config is rejected at construction."""
+    with pytest.raises(ValueError, match=re.escape("ededup no longer accepts a DPK filter")):
+        EdedupOperator({"filter": {"type": "bloom"}})
+
+
+def test_doc_id_hash_identifies_documents_without_id_column(shared_store):
+    """Without an ``id`` column the doc id hash column identifies kept and skipped documents."""
+    table = pa.table({"doc_id_hash": ["h1", "h2"], "content": ["same text", "Same text!"]})
+
+    result, metadata = _operator().transform(table)
+
+    assert result[0]["doc_id_hash"].to_pylist() == ["h1"]
+    assert [doc["id"] for doc in metadata[Metrics.External.SKIPPED_DOCS]] == ["h2"]

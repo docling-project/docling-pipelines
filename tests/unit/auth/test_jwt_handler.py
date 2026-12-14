@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for JWT token handling."""
 
 import base64
@@ -141,6 +144,21 @@ class TestCreateAccessToken:
         assert payload["full_name"] == data["full_name"]
         assert payload["custom_field"] == data["custom_field"]
 
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            pytest.param({"email": "test@example.com"}, id="missing_username"),
+            pytest.param({"username": None}, id="null_username"),
+            pytest.param({"username": ""}, id="empty_username"),
+            pytest.param({"username": "   "}, id="whitespace_username"),
+            pytest.param({"username": 123}, id="non_string_username"),
+        ],
+    )
+    def test_create_token_rejects_missing_or_empty_username(self, *, jwt_config, payload):
+        """Session token issuance refuses missing, empty, whitespace, or non-string usernames."""
+        with pytest.raises(ValueError, match="non-empty username"):
+            create_access_token(payload, jwt_config)
+
 
 class TestVerifyToken:
     """Test token verification."""
@@ -158,8 +176,11 @@ class TestVerifyToken:
 
     def test_verify_token_without_username(self, jwt_config):
         """Test verifying token without username claim."""
-        data = {"email": "test@example.com"}
-        token = create_access_token(data, jwt_config)
+        token = jwt.encode(
+            {"email": "test@example.com", "exp": _future_exp()},
+            jwt_config.jwt_secret_key,
+            algorithm=jwt_config.jwt_algorithm,
+        )
 
         payload = verify_token(token, jwt_config)
 
@@ -334,6 +355,16 @@ class TestVerifyTokenTampering:
     def test_null_username_claim_is_rejected(self, jwt_config):
         token = jwt.encode(
             {"username": None, "exp": _future_exp()},
+            jwt_config.jwt_secret_key,
+            algorithm=jwt_config.jwt_algorithm,
+        )
+
+        assert verify_token(token, jwt_config) is None
+
+    @pytest.mark.parametrize("bad_username", ["", "   ", 123])
+    def test_empty_or_non_string_username_claim_is_rejected(self, *, jwt_config, bad_username):
+        token = jwt.encode(
+            {"username": bad_username, "exp": _future_exp()},
             jwt_config.jwt_secret_key,
             algorithm=jwt_config.jwt_algorithm,
         )

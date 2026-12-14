@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 JobManagementFactory - Dependency injection and wiring
 
@@ -7,7 +10,7 @@ system following hexagonal architecture principles.
 Configuration:
 - Supports multiple storage backends (in-memory, pickle, PostgreSQL, etc.)
 - Supports multiple framework adapters (default, Kubernetes, Nomad, etc.)
-- Environment-based configuration via YAML or environment variables
+- Configuration read from docling-pipelines-config.yaml
 """
 
 import os
@@ -15,11 +18,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from docpipe.core.assets.flows.application.services import FlowService
 from docpipe.core.constants import DocpipeConfigKeys, EnvironmentVariables
-from docpipe.core.constants.constants import _find_project_root
 from docpipe.core.job_management.adapters.frameworks import DefaultJobRunManager
 from docpipe.core.job_management.adapters.services import JobTrackerService
 from docpipe.core.job_management.adapters.stores import (
@@ -40,6 +40,7 @@ from docpipe.core.job_management.domain.ports import (
     JobStatsService,
     JobStatsStore,
 )
+from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
@@ -50,7 +51,7 @@ class StorageBackend(StrEnum):
 
     IN_MEMORY = "inmemory"
     FILESYSTEM = "filesystem"
-    POSTGRESQL = "postgresql"
+    POSTGRES = "postgres"
     DUCKDB = "duckdb"
 
 
@@ -59,11 +60,6 @@ class FrameworkType(StrEnum):
 
     DEFAULT = "default"
     # User can add there custom framework here
-
-
-DEFAULT_CONFIG_PATH = _find_project_root() / "docling-pipelines-config.yaml"
-ENV_CONFIG_PATH_KEY = EnvironmentVariables.DOCPIPE_CONFIG_PATH
-ENV_JOB_STATS_BASE_DIR_KEY = EnvironmentVariables.DOCPIPE_JOB_STATS_BASE_DIR
 
 
 class JobManagementFactory:
@@ -113,7 +109,7 @@ class JobManagementFactory:
         self._job_stats_service: JobStatsService | None = None
         self._job_management_service: JobManagementService | None = None
 
-        logger.info(f"JobManagementFactory initialized: storage={storage_backend}, framework={framework_type}")
+        logger.info("JobManagementFactory initialized: storage=%s, framework=%s", storage_backend, framework_type)
 
     def initialize_storage(self) -> None:
         """
@@ -122,7 +118,7 @@ class JobManagementFactory:
         Currently this applies PostgreSQL schema migrations when PostgreSQL
         job stats storage is selected. Safe to call repeatedly.
         """
-        if self.storage_backend != StorageBackend.POSTGRESQL:
+        if self.storage_backend != StorageBackend.POSTGRES:
             return
 
         if self.config.get(DocpipeConfigKeys.STORAGE_INITIALIZED, False):
@@ -147,55 +143,22 @@ class JobManagementFactory:
 
         self.config[DocpipeConfigKeys.STORAGE_INITIALIZED] = True
 
-    def _resolve_filesystem_base_dir(self) -> str | None:
-        """
-        Resolve the filesystem base directory for worker env propagation.
-        Returns:
-            Resolved absolute path string, or None if not configured.
-        """
-        base_dir_override = os.getenv(ENV_JOB_STATS_BASE_DIR_KEY)
-        if base_dir_override:
-            return base_dir_override
-
-        configured_base_dir = self.config.get(DocpipeConfigKeys.BASE_DIR)
-        if configured_base_dir:
-            configured_path = Path(configured_base_dir)
-            return str(configured_path if configured_path.is_absolute() else configured_path.resolve())
-
-        return None
-
     def resolve_worker_env(self) -> dict[str, str]:
         """
         Resolve environment variables that need to be propagated to workers.
 
+        Storage settings (backend, base_dir, PostgreSQL connection) are not propagated: workers read
+        them from the same ``docling-pipelines-config.yaml``, whose path is forwarded separately.
+
         Returns:
             Dictionary of environment variables
         """
-        env: dict[str, str] = {
-            EnvironmentVariables.DOCPIPE_STORAGE_BACKEND: self.storage_backend.value,
-            EnvironmentVariables.DOCPIPE_FRAMEWORK_TYPE: self.framework_type.value,
-        }
+        env: dict[str, str] = {}
 
-        if self.storage_backend == StorageBackend.FILESYSTEM:
-            resolved_base_dir = self._resolve_filesystem_base_dir()
-            if resolved_base_dir:
-                env[EnvironmentVariables.DOCPIPE_JOB_STATS_BASE_DIR] = resolved_base_dir
-
-        if self.storage_backend == StorageBackend.POSTGRESQL:
-            postgres_config_mapping = {
-                EnvironmentVariables.DOCPIPE_POSTGRES_HOST: DocpipeConfigKeys.HOST,
-                EnvironmentVariables.DOCPIPE_POSTGRES_PORT: DocpipeConfigKeys.PORT,
-                EnvironmentVariables.DOCPIPE_POSTGRES_DB: DocpipeConfigKeys.DATABASE,
-                EnvironmentVariables.DOCPIPE_POSTGRES_USER: DocpipeConfigKeys.USER,
-                EnvironmentVariables.DOCPIPE_POSTGRES_PASSWORD: DocpipeConfigKeys.PASSWORD,  # pragma: allowlist secret
-            }
-
-            for env_key, config_key in postgres_config_mapping.items():
-                # Use environment variable if set, otherwise fallback to config
-                postgres_config = self.config.get(DocpipeConfigKeys.POSTGRES, {})
-                val = os.getenv(env_key) or postgres_config.get(config_key)
-                if val:
-                    env[env_key] = str(val)
+        # Workers must resolve the same custom-operator switch as the API that validated the flow.
+        enable_custom_operators = os.getenv(EnvironmentVariables.DOCPIPE_ENABLE_CUSTOM_OPERATORS)
+        if enable_custom_operators is not None:
+            env[EnvironmentVariables.DOCPIPE_ENABLE_CUSTOM_OPERATORS] = enable_custom_operators
 
         return env
 
@@ -206,7 +169,7 @@ class JobManagementFactory:
         Supports:
         - IN_MEMORY: Fast in-memory storage (testing/development)
         - FILESYSTEM: Persistent filesystem storage (restart recovery)
-        - POSTGRESQL: PostgreSQL database storage (production)
+        - POSTGRES: PostgreSQL database storage (production)
         - DUCKDB: DuckDB embedded database storage (production, no server required)
 
         Returns:
@@ -222,21 +185,18 @@ class JobManagementFactory:
 
             case StorageBackend.FILESYSTEM:
                 lock_timeout = self.config.get(DocpipeConfigKeys.LOCK_TIMEOUT, 30.0)
-                base_dir_override = os.getenv(ENV_JOB_STATS_BASE_DIR_KEY)
                 configured_base_dir = self.config.get(DocpipeConfigKeys.BASE_DIR)
                 resolved_base_dir = None
 
-                if base_dir_override:
-                    resolved_base_dir = Path(base_dir_override)
-                elif configured_base_dir:
+                if configured_base_dir:
                     configured_base_dir_path = Path(configured_base_dir)
                     resolved_base_dir = (
                         configured_base_dir_path
                         if configured_base_dir_path.is_absolute()
                         else configured_base_dir_path.resolve()
                     )
-
-                if resolved_base_dir:
+                    if resolved_base_dir.name != "job_stats":
+                        resolved_base_dir = resolved_base_dir / "job_stats"
                     resolved_base_dir.mkdir(parents=True, exist_ok=True)
 
                 self._job_stats_store = JsonJobStatsStore(
@@ -244,19 +204,27 @@ class JobManagementFactory:
                     lock_timeout=lock_timeout,
                 )
                 logger.info(
-                    "Created JsonJobStatsStore: "
-                    f"base_dir={resolved_base_dir}, "
-                    f"base_dir_source={'env' if base_dir_override else 'config' if configured_base_dir else 'default'}, "
-                    f"lock_timeout={lock_timeout}s"
+                    "Created JsonJobStatsStore: base_dir=%s, base_dir_source=%s, lock_timeout=%ss",
+                    resolved_base_dir,
+                    "config" if configured_base_dir else "default",
+                    lock_timeout,
                 )
 
-            case StorageBackend.POSTGRESQL:
+            case StorageBackend.POSTGRES:
                 self.initialize_storage()
                 self._job_stats_store = PostgresJobStatsStore(config=self.config)
                 logger.info("Created PostgresJobStatsStore")
 
             case StorageBackend.DUCKDB:
+                from docpipe.core.constants import DocpipeConstants
                 from docpipe.core.job_management.adapters.stores.duckdb import DuckDBJobStatsStore
+
+                configured_db_path = self.config.get("database_path", DocpipeConstants.JOB_STATS_DEFAULT_DB_PATH)
+                if configured_db_path:
+                    db_path = Path(configured_db_path)
+                    resolved_db_path = db_path if db_path.is_absolute() else db_path.resolve()
+                    resolved_db_path.parent.mkdir(parents=True, exist_ok=True)
+                    self.config["database_path"] = str(resolved_db_path)
 
                 self._job_stats_store = DuckDBJobStatsStore(config=self.config)
                 logger.info("Created DuckDBJobStatsStore")
@@ -348,208 +316,39 @@ class JobManagementFactory:
         return self._job_management_service
 
     @classmethod
-    def from_config_file(cls, config_path: str) -> "JobManagementFactory":
-        """
-        Create factory from YAML configuration file.
-
-        Args:
-            config_path: Path to YAML configuration file
-
-        Returns:
-            JobManagementFactory instance
-
-        Raises:
-            FileNotFoundError: If config file doesn't exist
-            ValueError: If config is invalid
-        """
-        config_file = Path(config_path)
-
-        if not config_file.exists():
-            raise FileNotFoundError(f"Configuration file not found: {config_path}")
+    def create_default_factory(cls) -> "JobManagementFactory":
+        # Job stats default to in-memory when nothing is configured (unchanged from before DocpipeConfigLoader)
+        storage_type, storage_config = DocpipeConfigLoader.get_storage(
+            key=DocpipeConfigKeys.JOB_MANAGEMENT, default_type=StorageBackend.IN_MEMORY.value
+        )
+        job_mgmt_config = DocpipeConfigLoader.get(key=DocpipeConfigKeys.JOB_MANAGEMENT, default={})
+        framework_config = job_mgmt_config.get(DocpipeConfigKeys.FRAMEWORK, {})
 
         try:
-            with Path(config_file).open() as f:
-                yaml_config = yaml.safe_load(f)
-        except yaml.YAMLError as e:
-            raise ValueError(f"Invalid YAML configuration: {e}") from e
-
-        if not yaml_config:
-            logger.warning(f"Empty configuration file: {config_path}, using defaults")
-            return cls()
-
-        global_storage_config = yaml_config.get(DocpipeConfigKeys.GLOBAL_STORAGE, {})
-        job_mgmt_config = yaml_config.get(DocpipeConfigKeys.JOB_MANAGEMENT, {})
-        framework_config = job_mgmt_config.get(DocpipeConfigKeys.FRAMEWORK, {}) or {}
-        store_config = job_mgmt_config.get(DocpipeConfigKeys.STORE, {}) or {}
-
-        storage_backend = cls._resolve_storage_backend(
-            store_config=store_config, job_mgmt_config=job_mgmt_config, global_storage_config=global_storage_config
-        )
-        framework_type = cls._resolve_framework_type(framework_config=framework_config, job_mgmt_config=job_mgmt_config)
-        merged_config = cls._merge_config_dict(
-            global_storage_config=global_storage_config,
-            job_mgmt_config=job_mgmt_config,
-            store_config=store_config,
-            framework_config=framework_config,
-        )
-
-        config_source = (
-            "service-specific"
-            if store_config.get(DocpipeConfigKeys.TYPE)
-            else ("global_storage" if global_storage_config else "defaults")
-        )
-        logger.info(
-            "Loaded job management configuration from %s: storage=%s (source: %s), framework=%s",
-            config_path,
-            storage_backend,
-            config_source,
-            framework_type,
-        )
-
-        return cls(storage_backend=storage_backend, framework_type=framework_type, config=merged_config)
-
-    @classmethod
-    def _resolve_storage_backend(
-        cls,
-        *,
-        store_config: dict[str, Any],
-        job_mgmt_config: dict[str, Any],
-        global_storage_config: dict[str, Any],
-    ) -> StorageBackend:
-        """Determine storage backend with precedence: service-specific > global_storage > defaults."""
-        storage_str = (
-            store_config.get(DocpipeConfigKeys.TYPE)
-            or job_mgmt_config.get(DocpipeConfigKeys.STORAGE_BACKEND)
-            or (global_storage_config.get(DocpipeConfigKeys.TYPE) if global_storage_config else None)
-            or StorageBackend.IN_MEMORY.value
-        )
-        try:
-            return StorageBackend(storage_str)
+            storage_backend = StorageBackend(str(storage_type).lower())
         except ValueError:
+            # Fail fast on invalid backend
             supported = [e.value for e in StorageBackend]
             raise ValueError(
-                f"Invalid storage backend '{storage_str}' for job management. Supported backends: {supported}"
+                f"Invalid storage backend '{storage_type}' for job management. Supported backends: {supported}"
             ) from None
-
-    @classmethod
-    def _resolve_framework_type(
-        cls,
-        *,
-        framework_config: dict[str, Any],
-        job_mgmt_config: dict[str, Any],
-    ) -> FrameworkType:
-        """Determine framework type from config."""
         framework_str = framework_config.get(
             DocpipeConfigKeys.TYPE,
             job_mgmt_config.get(DocpipeConfigKeys.FRAMEWORK_TYPE, FrameworkType.DEFAULT.value),
         )
         try:
-            return FrameworkType(framework_str)
-        except ValueError as e:
-            supported = [e.value for e in FrameworkType]
-            raise ValueError(f"Invalid framework type: {framework_str}. Supported: {supported}") from e
-
-    @classmethod
-    def _merge_config_dict(
-        cls,
-        *,
-        global_storage_config: dict[str, Any],
-        job_mgmt_config: dict[str, Any],
-        store_config: dict[str, Any],
-        framework_config: dict[str, Any],
-    ) -> dict[str, Any]:
-        """Merge configuration with precedence: service-specific > global_storage > defaults."""
-        merged_config: dict[str, Any] = {}
-        if global_storage_config:
-            merged_config.update(global_storage_config.get(DocpipeConfigKeys.CONFIG, {}) or {})
-            if DocpipeConfigKeys.POSTGRES in global_storage_config:
-                merged_config[DocpipeConfigKeys.POSTGRES] = global_storage_config[DocpipeConfigKeys.POSTGRES]
-
-        merged_config.update(job_mgmt_config.get(DocpipeConfigKeys.STORAGE_CONFIG, {}) or {})
-        merged_config.update(store_config.get(DocpipeConfigKeys.CONFIG, {}) or {})
-
-        if DocpipeConfigKeys.POSTGRES in job_mgmt_config:
-            merged_config[DocpipeConfigKeys.POSTGRES] = job_mgmt_config[DocpipeConfigKeys.POSTGRES]
-
-        merged_config.update(job_mgmt_config.get(DocpipeConfigKeys.FRAMEWORK_CONFIG, {}) or {})
-        merged_config.update(framework_config.get(DocpipeConfigKeys.CONFIG, {}) or {})
-        return merged_config
-
-    @classmethod
-    def from_environment(cls) -> "JobManagementFactory":
-        """
-        Create factory from environment variables only.
-
-        Environment variables:
-        - DOCPIPE_STORAGE_BACKEND: Storage backend (default: inmemory)
-        - DOCPIPE_FRAMEWORK_TYPE: Framework type (default: default)
-
-        Returns:
-            JobManagementFactory instance
-        """
-        storage_raw = os.getenv(EnvironmentVariables.DOCPIPE_STORAGE_BACKEND, StorageBackend.IN_MEMORY.value)
-        framework_raw = os.getenv(EnvironmentVariables.DOCPIPE_FRAMEWORK_TYPE, FrameworkType.DEFAULT.value)
-
-        try:
-            storage_backend = StorageBackend(storage_raw)
+            framework_type = FrameworkType(framework_str)
         except ValueError as e:
             raise ValueError(
-                f"Invalid {EnvironmentVariables.DOCPIPE_STORAGE_BACKEND}: {storage_raw}. Supported: {[e.value for e in StorageBackend]}"
+                f"Invalid framework type: {framework_str}. Supported: {[e.value for e in FrameworkType]}"
             ) from e
 
-        try:
-            framework_type = FrameworkType(framework_raw)
-        except ValueError as e:
-            raise ValueError(
-                f"Invalid {EnvironmentVariables.DOCPIPE_FRAMEWORK_TYPE}: {framework_raw}. Supported: {[e.value for e in FrameworkType]}"
-            ) from e
+        # All connection settings come from storage.config only (flat keys).
+        config: dict[str, Any] = dict(storage_config or {})
+        config.update(job_mgmt_config.get(DocpipeConfigKeys.FRAMEWORK_CONFIG, {}) or {})
+        config.update(framework_config.get(DocpipeConfigKeys.CONFIG, {}) or {})
 
-        logger.info(f"Creating factory from environment: storage={storage_backend}, framework={framework_type}")
-
-        return cls(storage_backend=storage_backend, framework_type=framework_type)
-
-    @classmethod
-    def from_default_sources(cls) -> "JobManagementFactory":
-        """
-        Create factory from default YAML config with environment overrides.
-
-        Precedence:
-        1. Environment variables for explicit overrides
-        2. YAML config file
-        3. Built-in defaults
-        """
-        config_path = Path(os.getenv(ENV_CONFIG_PATH_KEY, str(DEFAULT_CONFIG_PATH)))
-
-        if config_path.exists():
-            factory = cls.from_config_file(str(config_path))
-        else:
-            logger.warning(f"Config file not found at {config_path}. Falling back to defaults/environment.")
-            factory = cls()
-
-        storage_override = os.getenv(EnvironmentVariables.DOCPIPE_STORAGE_BACKEND)
-        framework_override = os.getenv(EnvironmentVariables.DOCPIPE_FRAMEWORK_TYPE)
-
-        if storage_override:
-            try:
-                factory.storage_backend = StorageBackend(storage_override)
-            except ValueError:
-                logger.warning(
-                    f"Invalid DOCPIPE_STORAGE_BACKEND '{storage_override}', keeping {factory.storage_backend.value}"
-                )
-
-        if framework_override:
-            try:
-                factory.framework_type = FrameworkType(framework_override)
-            except ValueError:
-                logger.warning(
-                    f"Invalid DOCPIPE_FRAMEWORK_TYPE '{framework_override}', keeping {factory.framework_type.value}"
-                )
-
-        logger.info(
-            f"Created factory from default sources: config_path={config_path}, "
-            f"storage={factory.storage_backend}, framework={factory.framework_type}"
-        )
-        return factory
+        return cls(storage_backend=storage_backend, framework_type=framework_type, config=config)
 
 
 # Singleton factory instance for convenience
@@ -566,7 +365,7 @@ def get_default_factory() -> JobManagementFactory:
     global _default_factory
 
     if _default_factory is None:
-        _default_factory = JobManagementFactory.from_default_sources()
+        _default_factory = JobManagementFactory.create_default_factory()
 
     return _default_factory
 

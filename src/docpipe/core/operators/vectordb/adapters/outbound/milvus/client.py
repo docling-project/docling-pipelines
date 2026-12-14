@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Milvus Client
 Handles connection setup, authentication, and lifecycle management for Milvus.
@@ -11,9 +14,31 @@ from pymilvus import MilvusClient as PyMilvusClient
 
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
+from docpipe.integrations.secrets.registry import register_secret
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
+
+
+# pymilvus pings idle channels every 10s by default; the embedded Milvus Lite server answers that
+# with GOAWAY "too_many_pings", so the next client opened in the same process after ~30s idle fails
+# to connect. Lite runs in-process, so idle keepalive pings are not needed.
+MILVUS_LITE_GRPC_OPTIONS: dict[str, bool] = {"grpc.keepalive_permit_without_calls": False}
+
+
+def init_torch_openmp_before_milvus_lite() -> None:
+    """Start PyTorch's OpenMP runtime before Milvus Lite loads faiss into this process.
+
+    milvus-lite 3.x runs in-process and faiss-cpu bundles its own libomp. On macOS, when faiss's
+    OpenMP starts first, the next PyTorch parallel op (e.g. Docling layout inference on a PDF)
+    segfaults. Starting PyTorch's runtime first lets both coexist. No-op without torch.
+    """
+    try:
+        import torch
+    except ImportError:
+        return
+    torch.set_num_threads(torch.get_num_threads())
+    (torch.ones(256, 256) @ torch.ones(256, 256)).sum()
 
 
 class MilvusClient:
@@ -197,7 +222,8 @@ class MilvusClient:
                 db_path = Path(self.uri)  # type: ignore[arg-type]
                 db_path.parent.mkdir(parents=True, exist_ok=True)
                 logger.info("Connecting to Milvus Lite at %s", db_path)
-                self._client = PyMilvusClient(str(db_path))
+                init_torch_openmp_before_milvus_lite()
+                self._client = PyMilvusClient(str(db_path), grpc_options=MILVUS_LITE_GRPC_OPTIONS)
                 _ = self._client.list_collections()
                 logger.info("Successfully connected to Milvus Lite at %s", db_path)
                 return self._client
@@ -228,12 +254,18 @@ class MilvusClient:
                 if self.username and self.password:
                     client_params["token"] = f"{self.username}:{self.password}"
 
-            logger.info(f"Connecting to Milvus [{self.auth_type}]")
+            # Strings built here (user:password, ibmlhtoken_<user>:<token>) and a URI with an embedded key
+            # are not the registered values, so register them for scrubbing.
+            for derived in (client_params.get("token"), client_params.get("uri") if self.auth_type == "uri" else None):
+                if derived:
+                    register_secret(value=derived)
+
+            logger.info("Connecting to Milvus [%s]", self.auth_type)
             self._client = PyMilvusClient(**client_params)
 
             # Test connection
             _ = self._client.list_collections()
-            logger.info(f"Successfully connected to Milvus using {self.auth_type} authentication type")
+            logger.info("Successfully connected to Milvus using %s authentication type", self.auth_type)
             return self._client
 
         except Exception as exc:
@@ -266,7 +298,7 @@ class MilvusClient:
             _ = client.list_collections()
             return True
         except Exception as e:
-            logger.error(f"Connection test failed: {e}")
+            logger.error("Connection test failed: %s", e)
             return False
 
     def close(self) -> None:
@@ -276,6 +308,6 @@ class MilvusClient:
                 self._client.close()
                 logger.info("Milvus client connection closed")
             except Exception as e:
-                logger.warning(f"Error closing Milvus client: {e}")
+                logger.warning("Error closing Milvus client: %s", e)
             finally:
                 self._client = None

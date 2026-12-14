@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """OpenLineage dataset identity: maps an adapter config to a ``(namespace, name)`` pair.
 
 Sources and sinks both go through :func:`get_dataset_info`, so the same physical location gets the same
@@ -18,6 +21,11 @@ from urllib.parse import urlparse
 
 # Placeholder used in a dataset ID when the config does not say (e.g. no bucket configured).
 _UNKNOWN = "unknown"
+# Stands in for any component of a dataset ID whose config field holds a ``vault://`` reference. The
+# reference text and the value it resolves to must never reach a lineage event, so a component that
+# would be built from one is replaced by this fixed text (design D11).
+REFERENCE_PLACEHOLDER = "secret-reference"
+_REFERENCE_MARKER = "vault://"
 # Dataset name used by the fallback for an unrecognised provider with nothing configured to name it.
 _ROLE_DEFAULT_NAMES: dict[str, str] = {"source": "source", "destination": "output"}
 
@@ -110,6 +118,18 @@ def _web_info(*, config: dict[str, Any]) -> _Info | None:
         return None
     port = f":{parsed.port}" if parsed.port else ""
     return (f"{parsed.scheme or 'https'}://{parsed.hostname}{port}", _path_name(path=parsed.path))
+
+
+def _slack_info(*, config: dict[str, Any]) -> _Info:
+    """Slack source: namespace is fixed to Slack API, name comes from configured channel names/IDs."""
+    from docpipe.core.constants.constants import LineageConstants
+
+    channels = config.get("channel_names") or config.get("channel_ids") or []
+    if isinstance(channels, list) and channels:
+        name = ",".join(str(ch).strip().lstrip("#") for ch in channels if ch)
+    else:
+        name = "/"
+    return (LineageConstants.NAMESPACE_SLACK, name or "/")
 
 
 def _milvus_info(*, config: dict[str, Any]) -> _Info:
@@ -208,7 +228,7 @@ def get_dataset_info(*, dataset_type: str, config: dict[str, Any], role: str | N
 
     # Normalise the provider the way IngestSourceOperator does (``.lower()``, plus ``.strip()`` for stray
     # whitespace), then apply aliases. Without this, "Box_Driver" or " S3 " would miss every rule below.
-    dataset_type = str(_resolve_value(value=dataset_type)).strip().lower()
+    dataset_type = str(_resolve_value(value=_mask_references(value=dataset_type))).strip().lower()
     dataset_type = _PROVIDER_ALIASES.get(dataset_type, dataset_type)
     resolved = _resolve_config(config=config)
 
@@ -219,11 +239,28 @@ def get_dataset_info(*, dataset_type: str, config: dict[str, Any], role: str | N
         info = _google_drive_info(config=resolved)
     elif dataset_type == C.PROVIDER_WEB:
         info = _web_info(config=resolved)
+    elif dataset_type == C.PROVIDER_SLACK:
+        info = _slack_info(config=resolved)
     elif dataset_type == C.PROVIDER_MILVUS:
         info = _milvus_info(config=resolved)
     elif dataset_type in _rules():
         info = _apply_rule(rule=_rules()[dataset_type], config=resolved)
     return info or _generic_info(dataset_type=dataset_type, config=resolved, role=role)
+
+
+def _mask_references(*, value: Any) -> Any:
+    """Replace every string holding ``vault://`` text with :data:`REFERENCE_PLACEHOLDER`, keeping the shape.
+
+    A string that merely contains the marker is replaced whole, so a URL with a reference embedded in
+    its query cannot leak the rest of the reference.
+    """
+    if isinstance(value, str):
+        return REFERENCE_PLACEHOLDER if _REFERENCE_MARKER in value else value
+    if isinstance(value, list):
+        return [_mask_references(value=v) for v in value]
+    if isinstance(value, dict):
+        return {k: _mask_references(value=v) for k, v in value.items()}
+    return value
 
 
 def _resolve_value(*, value: Any) -> Any:
@@ -239,7 +276,11 @@ def _resolve_value(*, value: Any) -> Any:
 
 
 def _resolve_config(*, config: Any) -> dict[str, Any]:
-    """Return a shallow copy of a config dict with string (and list-of-string) values resolved."""
+    """Return a shallow copy of a config dict with string (and list-of-string) values resolved.
+
+    A value holding a ``vault://`` reference is replaced by :data:`REFERENCE_PLACEHOLDER` first, so the
+    reference is never expanded, parsed or copied into a dataset ID.
+    """
     if not isinstance(config, dict):
         return {}
-    return {k: _resolve_value(value=v) for k, v in config.items()}
+    return {k: _resolve_value(value=_mask_references(value=v)) for k, v in config.items()}

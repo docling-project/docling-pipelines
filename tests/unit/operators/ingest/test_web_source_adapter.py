@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 import asyncio
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -14,6 +17,7 @@ from docpipe.core.operators.ingest.adapters.outbound.sources.web.config import (
 )
 from docpipe.exceptions.docpipe_exceptions import DocpipeException, ExternalServiceError
 from docpipe.utils.core.docpipe_utils import generate_hex_digest
+from docpipe.utils.infrastructure.exception_sanitizer import format_pydantic_errors, sanitize_exception
 
 
 async def collect_async(async_gen):
@@ -53,6 +57,21 @@ class TestWebPageSourceConfig:
         """Test that URLs must start with http:// or https://."""
         with pytest.raises(ValueError, match="URL must start with http:// or https://"):
             WebPageSourceConfig(urls=["example.com"])
+
+    def test_rejected_url_credentials_never_reach_rendered_output(self):
+        """Credentials in a rejected URL stay out of the validator message, the formatter and the sanitizer."""
+        secret = "CANARY-web-s3cret"  # pragma: allowlist secret
+        url = f"ftp://u:{secret}@h"
+
+        with pytest.raises(ValidationError) as info:
+            WebPageSourceConfig(urls=[url])
+
+        assert secret in str(info.value)  # Positive control: Pydantic keeps the rejected input in its own text.
+        messages = [item["msg"] for item in info.value.errors()]
+        assert messages == ["Value error, URL must start with http:// or https:// (urls[0])"]
+        assert secret not in " ".join(messages)
+        assert secret not in "\n".join(format_pydantic_errors(exc=info.value))
+        assert secret not in sanitize_exception(exc=info.value, config_key="web.provider_config")
 
     def test_url_validation_rejects_empty_strings(self):
         """Test that empty URL strings are rejected."""
@@ -1064,3 +1083,42 @@ class TestWebPageFetchDocumentsEdgeCases:
             adapter.build_config_from_operator_params(
                 provider_config={},
             )
+
+
+@pytest.mark.parametrize(
+    ("content_type", "expected"),
+    [
+        ("text/csv", (".csv", "text/csv")),
+        ("message/rfc822; charset=utf-8", (".eml", "message/rfc822")),
+        ("application/unknown", (".html", "text/html")),
+    ],
+)
+def test_added_content_types_and_fallback(content_type, expected):
+    adapter = WebPageSourceAdapter()
+    response = Mock(status_code=200, headers={"Content-Type": content_type})
+    with patch.object(adapter._rest_client, "call_rest", return_value=response):
+        assert adapter._detect_extension(url="https://example.com/file", timeout=10) == expected
+
+
+class TestWebPageSourceAdapterUrlLogging:
+    """Credentials in source URLs must not reach the log."""
+
+    def test_download_logs_mask_credentials(self, caplog):
+        """The download start, success and failure lines do not contain the URL credential."""
+        adapter = WebPageSourceAdapter()
+        url = "https://example.com/file?tempauth=FAKE-TEMPAUTH-VALUE&id=1"
+        mock_response = Mock()
+        mock_response.content = b"data"
+
+        with caplog.at_level("DEBUG"):
+            with patch.object(adapter._download_client, "call_rest", return_value=mock_response):
+                adapter.fetch_binary_content(source_id=url, provider_config={})
+            with patch.object(
+                adapter._download_client,
+                "call_rest",
+                side_effect=ExternalServiceError(message=f"failed for url: {url}"),
+            ):
+                adapter.fetch_binary_content(source_id=url, provider_config={})
+
+        assert "FAKE-TEMPAUTH-VALUE" not in caplog.text
+        assert "tempauth=***REDACTED***" in caplog.text

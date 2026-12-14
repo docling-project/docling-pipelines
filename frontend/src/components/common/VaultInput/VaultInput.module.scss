@@ -23,12 +23,12 @@
 
   :global(.cds--label),
   :global(.cds--definition-tooltip) {
-    margin-bottom: 0 !important;
+    margin-bottom: 0;
   }
 
   // If labelComponent passed has a wrapper with margin-bottom (e.g. common.labelWithTooltip)
   > div {
-    margin-bottom: 0 !important;
+    margin-bottom: 0;
   }
 }
 

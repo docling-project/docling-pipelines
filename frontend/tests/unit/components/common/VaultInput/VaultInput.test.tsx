@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../utils/renderWithProviders';
 import React from 'react';
-import { VaultInput, type VaultInputProps } from '@/components/common/VaultInput/VaultInput';
+import { VaultInput, type VaultInputProps } from '@/components/common/VaultInput';
 
 function renderVaultInput(props: Partial<VaultInputProps> = {}) {
   const defaults: VaultInputProps = {
@@ -16,11 +16,11 @@ function renderVaultInput(props: Partial<VaultInputProps> = {}) {
 }
 
 describe('VaultInput', () => {
-  it('plain value → password input is rendered (not vault mode)', () => {
+  it('masks the direct value in a password input', () => {
     renderVaultInput({ value: 'plain-value' });
-    const input = document.querySelector('input[type="password"]') ?? document.querySelector('input[type="text"]');
-    expect(input).toBeTruthy();
-    expect((input as HTMLInputElement).value).toBe('plain-value');
+    const input = document.getElementById('test-vault-input');
+    expect(input).toHaveAttribute('type', 'password');
+    expect(input).toHaveValue('plain-value');
   });
 
   it('renders labelText in header when hideLabel is false and custom labelComponent when provided', () => {
@@ -205,7 +205,6 @@ describe('VaultInput', () => {
   });
 
   it('empty and undefined value defaults are handled gracefully', () => {
-    // @ts-expect-error testing undefined value prop
     renderVaultInput({ value: undefined });
     const input = document.querySelector('input');
     expect(input).toBeTruthy();

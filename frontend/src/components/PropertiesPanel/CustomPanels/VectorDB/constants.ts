@@ -1,11 +1,14 @@
 /**
  * @file Constants for the VectorDB operator properties panel and feature mapping tearsheet.
  *
- * All provider-specific differences (key names, labels, default values) are
- * expressed as data in `PROVIDER_CONFIG_MAP` — never as `if`/`switch` branches
- * in components. To add a new vector database provider, add a single entry to
- * that map; no component code needs to change.
+ * Provider-specific differences in key names, labels, default values and
+ * capabilities are expressed as data in `PROVIDER_CONFIG_MAP`. Adding a provider
+ * takes a map entry plus its connection and authentication controls in the
+ * panel (see `WeaviateConnectionFields` for a provider with its own controls).
  */
+
+import type { MessageDescriptor } from 'react-intl';
+import { messages as tearsheetMessages } from './VectorDBFeatureMappingTearsheet.messages';
 
 export const VECTORDB_ATTRIBUTES = {
   PROVIDER: 'provider',
@@ -15,14 +18,6 @@ export const VECTORDB_ATTRIBUTES = {
 } as const;
 
 export const VECTORDB_LABELS = {
-  PROVIDER: 'Provider',
-  PROVIDER_CONFIG: 'Provider configuration',
-  FEATURE_MAPPING_TITLE: 'Map features to resource columns',
-  FEATURE_MAPPING_DESC:
-    'Select features from connected nodes and add them to your target resource columns',
-  FEATURE_MAPPINGS_CONFIG: 'Feature mappings configuration',
-  ADD_FEATURE_MAPPINGS: 'Add feature mappings',
-  EDIT_FEATURE_MAPPINGS: 'Edit feature mappings',
   /** Sentinel value for the resource ComboBox "create a new resource" option. */
   CREATE_NEW: 'Create new',
 } as const;
@@ -30,24 +25,10 @@ export const VECTORDB_LABELS = {
 export const VECTORDB_PROVIDERS = {
   OPENSEARCH: 'opensearch',
   MILVUS: 'milvus',
+  WEAVIATE: 'weaviate',
 } as const;
 
 // ── OpenSearch constants ──────────────────────────────────────────────────────
-
-/** Display labels for OpenSearch space_type values. */
-const SPACE_TYPE_LABELS: Record<string, string> = {
-  l2: 'Euclidean distance',
-  cosine: 'Cosine similarity',
-  inner_product: 'Inner product',
-};
-
-/** Display labels for OpenSearch engine values. */
-const ENGINE_LABELS: Record<string, string> = {
-  faiss: 'Faiss',
-  lucene: 'Lucene',
-  nmslib: 'NMSLIB',
-  jvector: 'jVector',
-};
 
 /** Fallback space_type options when metadata valid_values are unavailable. */
 export const DEFAULT_SPACE_TYPE_VALUES = ['l2', 'cosine', 'inner_product'];
@@ -55,21 +36,40 @@ export const DEFAULT_SPACE_TYPE_VALUES = ['l2', 'cosine', 'inner_product'];
 /** Fallback engine options when metadata valid_values are unavailable. */
 export const DEFAULT_ENGINE_VALUES = ['faiss', 'lucene', 'nmslib', 'jvector'];
 
+/** Fallback algorithm options when metadata valid_values are unavailable. */
+export const DEFAULT_ALGORITHM_VALUES = ['hnsw', 'ivf'];
+
 // ── Milvus constants ──────────────────────────────────────────────────────────
 
-/**
- * Display labels for Milvus metric_type values.
- * Valid values returned by the backend: L2, IP, COSINE, BM25.
- */
-const METRIC_TYPE_LABELS: Record<string, string> = {
-  L2: 'Euclidean distance (L2)',
-  IP: 'Inner product (IP)',
-  COSINE: 'Cosine similarity',
-  BM25: 'BM25 (sparse)',
-};
-
 /** Fallback metric_type options when metadata valid_values are unavailable. */
-export const DEFAULT_METRIC_TYPE_VALUES = ['L2', 'IP', 'COSINE', 'BM25'];
+export const DEFAULT_METRIC_TYPE_VALUES = ['L2', 'IP', 'COSINE', 'BM25', 'HAMMING', 'JACCARD'];
+
+/** Milvus binary similarity metrics */
+export const MILVUS_BINARY_METRIC_VALUES = ['HAMMING', 'JACCARD'] as const;
+
+/** Milvus dense similarity metrics */
+export const MILVUS_DENSE_METRIC_VALUES = ['L2', 'IP', 'COSINE'] as const;
+
+/** Fallback index_type options when metadata valid_values are unavailable. */
+export const DEFAULT_INDEX_TYPE_VALUES = [
+  'FLAT', 'IVF_FLAT', 'IVF_SQ8', 'IVF_PQ', 'HNSW', 'DISKANN', 'AUTOINDEX',
+  'GPU_CAGRA', 'GPU_IVF_FLAT', 'GPU_IVF_PQ', 'GPU_BRUTE_FORCE',
+  'BIN_FLAT', 'BIN_IVF_FLAT',
+];
+
+/** Milvus GPU index (GPU_*) metrics — GPU mode accepts only L2 and IP. */
+export const MILVUS_GPU_METRIC_VALUES = ['L2', 'IP'] as const;
+
+// ── Weaviate constants ────────────────────────────────────────────────────────
+
+/** Fallback distance_metric options when metadata valid_values are unavailable. */
+const DEFAULT_DISTANCE_METRIC_VALUES = ['cosine', 'dot', 'l2-squared', 'manhattan', 'hamming'];
+
+/** Weaviate collection names start with an upper-case ASCII letter (mirrors the backend rule). */
+const WEAVIATE_COLLECTION_NAME_PATTERN = /^[A-Z][_0-9A-Za-z]*$/;
+
+/** Example collection name used as the input placeholder. */
+const WEAVIATE_COLLECTION_NAME_EXAMPLE = 'DocumentChunks';
 
 // ── Provider configuration map ───────────────────────────────────────────────
 
@@ -77,6 +77,9 @@ export const DEFAULT_METRIC_TYPE_VALUES = ['L2', 'IP', 'COSINE', 'BM25'];
  * All provider-specific configuration for the VectorDB panel and tearsheet.
  * Components read `cfg = getProviderConfig(provider)` and use `cfg.*` throughout.
  */
+
+/** Wording family for the sparse-retrieval checkbox in the tearsheet. */
+export type SparseLabelKind = 'sparse-vectors' | 'bm25';
 
 /** Fields shared by every provider configuration. */
 interface ProviderConfigBase {
@@ -86,12 +89,18 @@ interface ProviderConfigBase {
   resourceLabel: string;
   /** Key in provider_config that holds the similarity metric (e.g. space_type / metric_type). */
   similarityKey: string;
-  /** User-facing label for the similarity field (e.g. "Space type" / "Metric type"). */
-  similarityLabel: string;
-  /** Display labels for similarity raw values { raw: 'Human label' }. */
-  similarityLabels: Record<string, string>;
+  /** Localizable label for the similarity field (e.g. "Space type" / "Metric type"). */
+  similarityLabel: MessageDescriptor;
   /** Fallback similarity options when operator metadata returns none. */
   defaultSimilarityValues: string[];
+  /** Key in provider_config that holds the index algorithm (e.g. algorithm / index_type). */
+  indexTypeKey: string;
+  /** User-facing label for the index algorithm field (e.g. "Algorithm" / "Index type"). */
+  indexTypeLabel: string;
+  /** Fallback index algorithm options when operator metadata returns none. */
+  defaultIndexTypeValues: string[];
+  /** Fallback default index algorithm when operator metadata returns none. */
+  defaultIndexType: string;
   /**
    * Keys stripped from provider_config before enrichment API calls.
    *
@@ -101,6 +110,28 @@ interface ProviderConfigBase {
    * level calls for a different or new resource.
    */
   resourceSpecificKeys: string[];
+  /**
+   * Keys owned by the structured connection and authentication controls. They are
+   * hidden from the Advanced JSON textarea and always win over its content.
+   */
+  connectionKeys: string[];
+  /**
+   * Resource-specific keys that have no structured control. They stay visible and
+   * editable in the Advanced JSON textarea but are still stripped from enrichment.
+   */
+  advancedOnlyKeys: string[];
+  /** Whether the provider can retrieve with a sparse/keyword signal (shows the tearsheet checkbox). */
+  supportsSparse: boolean;
+  /** Wording of the sparse checkbox; meaningful only when `supportsSparse` is true. */
+  sparseLabel?: SparseLabelKind;
+  /** Tooltip explaining the sparse checkbox; the tooltip is shown only when this is set. */
+  sparseTooltip?: MessageDescriptor;
+  /** Show the provider-reported reason in the unsupported-resource state instead of the generic text. */
+  showsUnsupportedReason?: boolean;
+  /** Naming rule for a new resource. Absent = the generic rule applies. */
+  resourceNameValidation?: { pattern: RegExp; error: MessageDescriptor };
+  /** Valid example name used as the new-name placeholder. */
+  resourceNameExample?: string;
   /** Default provider_config JSON shown in the textarea when no config is saved yet. null = show empty textarea. */
   defaultConfig: Record<string, unknown> | null;
 }
@@ -110,15 +141,12 @@ interface ProviderConfigWithEngine extends ProviderConfigBase {
   hasEngine: true;
   /** Key in provider_config for the engine. */
   engineKey: string;
-  /** Display labels for engine raw values { raw: 'Human label' }. */
-  engineLabels: Record<string, string>;
 }
 
 /** Provider without an engine field (e.g. Milvus). */
 interface ProviderConfigNoEngine extends ProviderConfigBase {
   hasEngine: false;
   engineKey?: never;
-  engineLabels?: never;
 }
 
 /** Discriminated union — narrow with `cfg.hasEngine` to access engine fields without `!`. */
@@ -129,28 +157,75 @@ const PROVIDER_CONFIG_MAP: Record<string, ProviderConfig> = {
     resourceNameKey:         'index_name',
     resourceLabel:           'index',
     similarityKey:           'space_type',
-    similarityLabel:         'Space type',
-    similarityLabels:        SPACE_TYPE_LABELS,
+    similarityLabel:         tearsheetMessages.spaceTypeLabel,
     defaultSimilarityValues: DEFAULT_SPACE_TYPE_VALUES,
+    indexTypeKey:            'algorithm',
+    indexTypeLabel:          'Algorithm',
+    defaultIndexTypeValues:  DEFAULT_ALGORITHM_VALUES,
+    defaultIndexType:        'hnsw',
     hasEngine:               true,
     engineKey:               'engine',
-    engineLabels:            ENGINE_LABELS,
-    // algorithm: index-creation-time KNN parameter (default: "hnsw"). No dedicated UI
-    // control — set via the Advanced JSON textarea if a non-default value is needed.
+    // algorithm: index-creation-time KNN parameter (default: "hnsw"), edited in the
+    // feature-mapping tearsheet.
     resourceSpecificKeys:    ['index_name', 'space_type', 'engine', 'algorithm'],
+    connectionKeys: [
+      'host', 'port', 'use_ssl', 'verify_certs',
+      'username', 'password', 'jwt_token', 'aws_auth', 'aws_region',
+    ],
+    advancedOnlyKeys:        [],
+    supportsSparse:          false,
     defaultConfig:           null,
   },
   [VECTORDB_PROVIDERS.MILVUS]: {
     resourceNameKey:         'collection_name',
     resourceLabel:           'collection',
     similarityKey:           'metric_type',
-    similarityLabel:         'Metric type',
-    similarityLabels:        METRIC_TYPE_LABELS,
+    similarityLabel:         tearsheetMessages.metricTypeLabel,
     defaultSimilarityValues: DEFAULT_METRIC_TYPE_VALUES,
+    indexTypeKey:            'index_type',
+    indexTypeLabel:          'Index type',
+    defaultIndexTypeValues:  DEFAULT_INDEX_TYPE_VALUES,
+    defaultIndexType:        'HNSW',
     hasEngine:               false,
-    // index_type: index-creation-time ANN parameter (default: "HNSW"). No dedicated UI
-    // control — set via the Advanced JSON textarea if a non-default value is needed.
+    // index_type: index-creation-time ANN parameter (default: "HNSW"), edited in the
+    // feature-mapping tearsheet.
     resourceSpecificKeys:    ['collection_name', 'metric_type', 'index_type'],
+    connectionKeys: [
+      'host', 'port', 'database', 'secure',
+      'auth_type', 'username', 'password', 'token', 'uri',
+    ],
+    advancedOnlyKeys:        [],
+    supportsSparse:          true,
+    sparseLabel:             'sparse-vectors',
+    defaultConfig:           null,
+  },
+  [VECTORDB_PROVIDERS.WEAVIATE]: {
+    resourceNameKey:         'collection_name',
+    resourceLabel:           'collection',
+    similarityKey:           'distance_metric',
+    similarityLabel:         tearsheetMessages.distanceMetricLabel,
+    defaultSimilarityValues: DEFAULT_DISTANCE_METRIC_VALUES,
+    indexTypeKey:            'index_type',
+    indexTypeLabel:          'Index type',
+    defaultIndexTypeValues:  [],
+    defaultIndexType:        '',
+    hasEngine:               false,
+    resourceSpecificKeys:    ['collection_name', 'distance_metric', 'index_type', 'index_parameters'],
+    connectionKeys: [
+      'connection_type', 'host', 'port', 'secure',
+      'grpc_host', 'grpc_port', 'grpc_secure', 'cluster_url',
+      'auth_type', 'api_key', 'bearer_token', 'username', 'password',
+    ],
+    advancedOnlyKeys:        ['index_type', 'index_parameters'],
+    supportsSparse:          true,
+    sparseLabel:             'bm25',
+    sparseTooltip:           tearsheetMessages.bm25Tooltip,
+    showsUnsupportedReason:  true,
+    resourceNameValidation: {
+      pattern: WEAVIATE_COLLECTION_NAME_PATTERN,
+      error: tearsheetMessages.weaviateCollectionNameInvalid,
+    },
+    resourceNameExample:     WEAVIATE_COLLECTION_NAME_EXAMPLE,
     defaultConfig:           null,
   },
 };

@@ -30,7 +30,7 @@ def asset_schema(postgres_schemas: Callable[..., str]) -> Iterator[str]:
 @pytest.fixture
 def repo_config(postgres_settings: dict[str, Any], asset_schema: str) -> dict[str, Any]:
     """Repository config in the shape used under assets_management.<asset>_repository.config."""
-    return {"postgres": {**postgres_settings, "schema": asset_schema}}
+    return {**postgres_settings, "schema": asset_schema}
 
 
 @pytest.fixture

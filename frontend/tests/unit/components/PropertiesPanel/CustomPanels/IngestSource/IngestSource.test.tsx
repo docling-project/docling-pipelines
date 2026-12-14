@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { IngestSourcePanelBody } from '@/components/PropertiesPanel/CustomPanels/IngestSource/IngestSource';
+import { IngestSourcePanelBody } from '@/components/PropertiesPanel/CustomPanels/IngestSource';
 
 const FILESYSTEM_METADATA = {
   ingest_source: {
@@ -40,6 +40,7 @@ function makeController(overrides: Record<string, unknown> = {}) {
     getAppData: vi.fn(() => ({ operatorMetadata: FILESYSTEM_METADATA })),
     getPropertyValue: vi.fn(() => undefined),
     updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     ...overrides,
   };
 }
@@ -177,6 +178,7 @@ describe('IngestSourcePanelBody', () => {
           getAppData: vi.fn(() => ({ operatorMetadata: {} })),
           getPropertyValue: vi.fn(() => undefined),
           updatePropertyValue: vi.fn(),
+          setSaveButtonDisable: vi.fn(),
         }}
       />
     );
@@ -266,6 +268,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
       updatePropertyValue: vi.fn(),
+      setSaveButtonDisable: vi.fn(),
     };
     const { container } = renderWithProviders(<IngestSourcePanelBody controller={controllerWithSchema} />);
     expect(container).toBeInTheDocument();
@@ -303,6 +306,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'filesystem' : undefined
       ),
       updatePropertyValue: vi.fn(),
+      setSaveButtonDisable: vi.fn(),
     };
     renderWithProviders(<IngestSourcePanelBody controller={controller} />);
     expect(controller.updatePropertyValue).toBeDefined();
@@ -352,6 +356,7 @@ describe('IngestSourcePanelBody', () => {
         prop.name === 'provider' ? 'sharepoint' : undefined
       ),
       updatePropertyValue: vi.fn(),
+      setSaveButtonDisable: vi.fn(),
     };
     const { container } = renderWithProviders(<IngestSourcePanelBody controller={controllerNoSchema} />);
     expect(container).toBeInTheDocument();
@@ -501,6 +506,7 @@ describe('IngestSourcePanelBody', () => {
             prop.name === 'provider' ? 's3' : undefined
           ),
           updatePropertyValue: vi.fn(),
+          setSaveButtonDisable: vi.fn(),
         }}
       />
     );
@@ -559,6 +565,7 @@ describe('IngestSourcePanelBody', () => {
             prop.name === 'provider' ? 'sharepoint' : undefined
           ),
           updatePropertyValue: vi.fn(),
+          setSaveButtonDisable: vi.fn(),
         }}
       />
     );
@@ -628,6 +635,7 @@ describe('IngestSourcePanelBody', () => {
       getAppData: vi.fn(() => ({ operatorMetadata: metadataWithRequired })),
       getPropertyValue: vi.fn(() => undefined),
       updatePropertyValue: vi.fn(),
+      setSaveButtonDisable: vi.fn(),
     };
     renderWithProviders(<IngestSourcePanelBody controller={controller} />);
     // Provider dropdown should show invalid state when required but empty
@@ -740,6 +748,7 @@ describe('IngestSourcePanelBody', () => {
             prop.name === 'provider' ? 'web' : undefined
           ),
           updatePropertyValue: vi.fn(),
+          setSaveButtonDisable: vi.fn(),
         }}
       />
     );
@@ -782,6 +791,7 @@ describe('IngestSourcePanelBody', () => {
             prop.name === 'provider' ? 'sharepoint' : undefined
           ),
           updatePropertyValue: vi.fn(),
+          setSaveButtonDisable: vi.fn(),
         }}
       />
     );
@@ -808,8 +818,9 @@ describe('IngestSourcePanelBody', () => {
       fireEvent.click(dropdown);
       // Find a list option for 'ibm_cos' or any item (provider other than current)
       const options = document.querySelectorAll('[role="option"]');
-      if (options.length > 0) {
-        fireEvent.click(options[0]);
+      const firstOption = options[0];
+      if (firstOption) {
+        fireEvent.click(firstOption);
         // updatePropertyValue should have been called (provider + provider_config)
         expect(controller.updatePropertyValue).toHaveBeenCalled();
       } else {
@@ -988,8 +999,9 @@ describe('IngestSourcePanelBody', () => {
       fireEvent.click(combobox);
       // Find rendered checkboxes inside the open list
       const checkboxes = document.querySelectorAll('[role="listbox"] [role="option"]');
-      if (checkboxes.length > 0) {
-        fireEvent.click(checkboxes[0]);
+      const firstCheckbox = checkboxes[0];
+      if (firstCheckbox) {
+        fireEvent.click(firstCheckbox);
         expect(controller.updatePropertyValue).toHaveBeenCalledWith(
           { name: 'include_filter' },
           expect.any(Array)
@@ -1015,8 +1027,9 @@ describe('IngestSourcePanelBody', () => {
     if (combobox) {
       fireEvent.click(combobox);
       const checkboxes = document.querySelectorAll('[role="listbox"] [role="option"]');
-      if (checkboxes.length > 0) {
-        fireEvent.click(checkboxes[0]);
+      const firstCheckbox = checkboxes[0];
+      if (firstCheckbox) {
+        fireEvent.click(firstCheckbox);
         expect(controller.updatePropertyValue).toHaveBeenCalledWith(
           { name: 'exclude_filter' },
           expect.any(Array)

@@ -52,6 +52,12 @@ Global configuration is specified in the `global_config` section of your flow de
 }
 ```
 
+### Secrets
+
+The platform does not resolve `vault://` references placed in `global_config`. Put a reference in the `config` of the
+operator node that declares the field. Each node resolves only its own references. See the
+[Secrets Guide](../guides/SECRETS_GUIDE.md).
+
 ---
 
 ## Execution Control
@@ -87,7 +93,7 @@ Parameters that control how the flow executes and processes data.
 5. **Cycle detection**: Checks for circular dependencies in the DAG
 6. **Operator availability validation**: Verification that all operator types are registered and available
 7. **Node-level validation**: Individual operator configuration and parameter validation
-8. **Last operator validation**: Warning if the last operator is not a VectorDB operator
+8. **Last operator validation**: Warning if the last operator is not a "Vector DB" or "Storage" operator
 
 ---
 
@@ -149,6 +155,8 @@ Parameters that control how the flow executes and processes data.
 ```
 
 **Note**: Memory storage is fastest but limited by available RAM. Use `"local"` for large datasets.
+
+**Failure resumption**: [`max_retry_attempts`](#max_retry_attempts) resumes failed documents from the intermediate node output, so it has no effect with `"memory"` or when `data_storage_type` is not set. Currently only `"local"` writes that output, as Parquet files in `<data path>/<job_id>/<job_run_id>/data/<node name>_<output index>[/<batch_num>]`. With any other value, failed documents are re-ingested from the start.
 
 ---
 
@@ -234,6 +242,49 @@ Configuration for tracking and processing only changed documents.
 
 ---
 
+### `enable_failed_doc_resumption`
+
+**Type**: `boolean`
+**Default**: `false`
+**Description**: Controls whether failed documents are resumed from intermediate node output on subsequent runs. Resumption is opt-in and is disabled by default for the CLI, the REST API and `DocpipeFlowManager`. When `false` or omitted, resumption logic is disabled and failed documents are re-ingested from the start. Set to `true` to enable it; it additionally requires `data_storage_type` to be set to a value other than `memory` (see `max_retry_attempts`).
+
+**Example**:
+```json
+{
+  "global_config": {
+    "enable_failed_doc_resumption": true
+  }
+}
+```
+
+---
+
+### `max_retry_attempts`
+
+**Type**: `integer`  
+**Default**: `3`  
+**Description**: Maximum number of retries for a document that fails at the same node on consecutive runs of the same job. A document gets one initial attempt plus `max_retry_attempts` retries, so with the default it is attempted up to 4 times. On each rerun the document resumes at the node where it failed, using the intermediate output that the previous node saved in the job run (and micro-batch) where the failure happened, instead of being processed from the start. A document that failed at several nodes (for example in different branches) is resumed at each of them.
+
+For every failed document the job keeps the failed node(s), the `job_run_id` and micro-batch number (`batch_num`) of the run in which it failed, and the original error message. These identify the folder of the saved output; no path is stored. Once the retries are exhausted, the document is recorded as non-recoverable in incremental metadata, and the job report lists it as `Failed` with a "Maximum retries exhausted" reason that includes the original error. Use `force_ingest: true` to discard resumption state and reprocess everything.
+
+**Requirements**:
+- Resumption is active only when `data_storage_type` is set and is not `"memory"`, because it reads the persisted intermediate node output. With `"memory"` (or when unset), failed documents are re-ingested from the start.
+- The intermediate output of the failed run must still exist. If `<data path>/<job_id>/<job_run_id>/data` was removed, the affected documents are re-ingested from the start.
+- A newer source `modified_time` invalidates the saved failure state, and the document is re-ingested fresh.
+- A node that receives input from more than one node (for example `merge`) cannot be resumed; its documents are re-ingested from the start.
+
+**Example**:
+```json
+{
+  "global_config": {
+    "data_storage_type": "local",
+    "max_retry_attempts": 5
+  }
+}
+```
+
+---
+
 ### Centralized Incremental Metadata Configuration
 
 Docling Pipelines uses a centralized configuration system for incremental metadata storage. Instead of configuring incremental metadata in each flow JSON file, you configure it once in a repository-level `docling-pipelines-config.yaml` file.
@@ -245,17 +296,17 @@ The incremental metadata configuration is defined in `docling-pipelines-config.y
 **Option 1: Inherit from global_storage**
 ```yaml
 global_storage:
-   type: "filesystem"  # Options: filesystem, postgresql
+   type: "filesystem"  # Options: filesystem, postgres
    config:
       base_dir: "./data"
       lock_timeout: 30.0
-   # PostgreSQL configuration (only needed if type is "postgres")
-   postgres:
+      # PostgreSQL connection settings (flat keys; only needed if type is "postgres").
+      # Values are read literally: environment variables are not expanded.
       host: "localhost"
       port: 5432
       database: "docpipe"
       user: "docpipe_user"
-      password: "${POSTGRES_PASSWORD}" # pragma: allowlist secret
+      password: "<password>" # pragma: allowlist secret
       schema: "incremental_metadata"
 
 incremental_metadata: {} # inherit from global_storage
@@ -295,27 +346,42 @@ Docling Pipelines supports two storage types for incremental metadata:
 
 #### Environment Variables :
 
-You can override configuration using environment variables:
+The storage backend is selected only from `docling-pipelines-config.yaml`; there is no environment override for it. The following variable is supported:
 
-- `DOCPIPE_INCREMENTAL_BASE_DIR`: Override the base directory for incremental metadata
-- `DOCPIPE_INCREMENTAL_STORAGE_BACKEND`: Override the storage backend (filesystem, postgresql)
 - `DOCPIPE_CONFIG_PATH`: Specify a custom path to docling-pipelines-config.yaml
 
 **Example**:
 ```bash
-export DOCPIPE_INCREMENTAL_BASE_DIR="/data/incremental"
-export DOCPIPE_INCREMENTAL_STORAGE_BACKEND="filesystem"
+export DOCPIPE_CONFIG_PATH="/etc/docpipe/docling-pipelines-config.yaml"
 docling-pipelines --flow-file my_flow.json
+```
+
+`global_storage.config` and `global_storage.postgres` are not merged into a service block. See [Breaking Changes from the Central Config Loader](../guides/ADVANCED_CONFIGURATION.md#breaking-changes-from-the-central-config-loader).
+
+#### PostgreSQL Backend Name and Connection Settings :
+
+`postgres` is the canonical PostgreSQL backend name. `postgresql` is not accepted as an alias.
+
+PostgreSQL connection settings (`host`, `port`, `database`, `user`, `password`, `schema`, `pool_size`, `max_overflow`, `pool_timeout`) are written flat, directly under `config`. Settings absent from `config` use the built-in defaults. Settings are read from the config file only; `DOCPIPE_POSTGRES_*` environment variables are not read.
+
+```yaml
+job_management:
+  storage:
+    type: postgres
+    config:
+      host: db.internal
+      database: docpipe
+      user: docpipe_user
+      password: secret
 ```
 
 #### Configuration Precedence :
 
 Configuration is resolved in the following order (highest to lowest priority):
 
-1. **Environment variables** (`DOCPIPE_INCREMENTAL_BASE_DIR`, `DOCPIPE_INCREMENTAL_STORAGE_BACKEND`)
-2. **Service-specific configuration** (e.g., `incremental_metadata.storage` in docling-pipelines-config.yaml)
-3. **Global storage configuration** (e.g., `global_storage` in docling-pipelines-config.yaml)
-4. **System defaults** (Filesystem backend with `./data`)
+1. **Service-specific configuration** (e.g., `incremental_metadata.storage` in docling-pipelines-config.yaml)
+2. **Global storage configuration** (e.g., `global_storage` in docling-pipelines-config.yaml)
+3. **System defaults** (Filesystem backend with `./data`)
 
 #### Flow JSON Configuration :
 
@@ -388,10 +454,9 @@ Incremental metadata settings do not configure this registry.
 ```yaml
 ededup:
   storage:
-    type: postgresql
+    type: postgres
     config:
-      postgres:
-        schema: ededup_registry
+      schema: ededup_registry
 ```
 
 PostgreSQL is suitable for workers on separate hosts or pods. The filesystem default is suitable only when all workers
@@ -539,9 +604,7 @@ Required when using work pool strategies (`work-pool-*`).
     "LOG_LEVEL": "INFO",
     "PREFECT_MODE": "cloud",
     "PREFECT_URL": "https://api.prefect.cloud",
-    "DOCPIPE_STORAGE_BACKEND": "postgresql",
     "PYTHONPATH": "/app/src",
-    "LOCAL_FLOWS_DIR": "/app/flows",
     "DOCPIPE_DATA_PATH": "/data/docpipe"
   }
 }
@@ -786,14 +849,13 @@ incremental_metadata:
       config:
          base_dir: "./incremental_data"
          lock_timeout: 60.0
-#  PostgreSQL configuration (only needed if type is "postgres")
-#  postgres:
-#    host: "localhost"
-#    port: 5432
-#    database: "docpipe"
-#    user: "docpipe_user"
-#    password: "${POSTGRES_PASSWORD}" # pragma: allowlist secret
-#    schema: "incremental_metadata"
+#  PostgreSQL connection settings (flat keys; only needed if type is "postgres")
+#         host: "localhost"
+#         port: 5432
+#         database: "docpipe"
+#         user: "docpipe_user"
+#         password: "<password>" # pragma: allowlist secret
+#         schema: "incremental_metadata"
 ```
 
 ### Execution

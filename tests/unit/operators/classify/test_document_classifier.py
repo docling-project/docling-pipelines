@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for document_classifier operator.
 Tests the operator with sample documents from the fixtures directory.
@@ -592,6 +595,28 @@ def test_document_classifier_file_extension_validation():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ("columns", "expected_id"),
+    [
+        ({"id": ["doc-42"]}, "doc-42"),
+        ({}, "doc_0"),
+    ],
+)
+def test_empty_content_is_recorded_as_skipped_under_its_document_id(basic_litellm_config, columns, expected_id):
+    """A row with empty content is recorded as skipped under its document id, not its row index (#801)."""
+    table = pa.table({**columns, "name": ["a.pdf"], "content": [""]})
+    operator = DocumentClassifierOperator({**basic_litellm_config, "doc_column": "content"})
+    operator.adapter = MagicMock()
+
+    _, metadata = operator.transform(table)
+
+    assert metadata[Metrics.External.SKIPPED_DOCS_COUNT] == 1
+    skipped = metadata[Metrics.External.SKIPPED_DOCS][0]
+    assert (skipped["id"], skipped["name"], skipped["reason"]) == (expected_id, "a.pdf", "Empty content")
+    operator.adapter.classify_document.assert_not_called()
+
+
+@pytest.mark.unit
 def test_document_classifier_all_files_skipped():
     """Test that document classifier handles case where all files are skipped due to unsupported extensions."""
 
@@ -1091,3 +1116,49 @@ def test_document_classifier_validate_unsupported_provider():
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+def test_new_document_formats_are_classifiable():
+    """Classifier accepts the added formats except plain-text variants."""
+    from docpipe.core.constants.operator_constants import OperatorConstants
+
+    extensions = set(OperatorConstants.FileExtensions.CLASSIFICATION_FILE_EXTENSIONS)
+    assert {
+        f".{ext}"
+        for ext in "csv epub eml msg tex latex adoc asciidoc asc vtt htm xhtml mhtml mht pptm xlsm xltx xltm".split()
+    } <= extensions
+    assert not {".markdown", ".text", ".qmd", ".rmd"} & extensions
+
+
+def test_new_formats_classification_validation(basic_litellm_config):
+    names = [
+        f"sample.{ext}"
+        for ext in "csv epub eml msg tex latex adoc asciidoc asc vtt htm xhtml mhtml mht pptm xlsm xltx xltm markdown".split()
+    ]
+    table = pa.table({"id": [str(i) for i in range(len(names))], "name": names, "content": ["example"] * len(names)})
+    adapter = MagicMock()
+    adapter.classify_document.return_value = ClassificationResponse(
+        document_type="invoice", confidence=9, reasoning="Test", success=True
+    )
+    with patch(
+        "docpipe.core.operators.quality.classification.document_classifier.ClassificationAdapterFactory"
+    ) as factory:
+        factory.create_adapter.return_value = adapter
+        operator = DocumentClassifierOperator(basic_litellm_config)
+        _, metadata = operator.transform(table)
+    assert metadata["processed_docs"] == len(names) - 1
+    assert [doc["name"] for doc in metadata["skipped_docs"]] == ["sample.markdown"]
+
+
+def test_unreadable_office_variants_are_not_classified(basic_litellm_config):
+    names = [f"sample.{extension}" for extension in ("dotx", "docm", "dotm", "potx", "ppsx", "potm", "ppsm")]
+    table = pa.table({"id": [str(i) for i in range(len(names))], "name": names, "content": ["example"] * len(names)})
+    adapter = MagicMock()
+    with patch(
+        "docpipe.core.operators.quality.classification.document_classifier.ClassificationAdapterFactory"
+    ) as factory:
+        factory.create_adapter.return_value = adapter
+        operator = DocumentClassifierOperator(basic_litellm_config)
+        _, metadata = operator.transform(table)
+    assert {doc["name"] for doc in metadata["skipped_docs"]} == set(names)
+    adapter.classify_document.assert_not_called()

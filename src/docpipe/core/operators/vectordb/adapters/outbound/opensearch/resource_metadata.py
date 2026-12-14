@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """OpenSearch-specific resource metadata fetcher for flow enrichment.
 
 Fetches live index metadata from an OpenSearch connection: available indices,
@@ -12,6 +15,8 @@ from __future__ import annotations
 from typing import Any
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.integrations.secrets.secret_value import reveal_value
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
@@ -28,6 +33,11 @@ class OpenSearchResourceMetadata:
     All helper methods are stateless and accept the already-fetched mapping
     dict so get_mapping() is called at most once per fetch() invocation.
     """
+
+    @staticmethod
+    def project_mappable_features(*, available_features: dict[str, Any]) -> dict[str, Any]:
+        """Project OpenSearch mappable features (all features are mappable)."""
+        return dict(available_features)
 
     def fetch(
         self,
@@ -62,6 +72,8 @@ class OpenSearchResourceMetadata:
         """
         from docpipe.core.operators.vectordb.adapters.outbound.opensearch.client import OpenSearchClient
 
+        provider_config = reveal_value(provider_config)
+
         if not provider_config.get(OperatorConstants.VectorDB.HOST):
             logger.debug("OpenSearch provider_config missing host - skipping metadata fetch")
             return empty_result()
@@ -86,7 +98,11 @@ class OpenSearchResourceMetadata:
 
             index_name: str = provider_config.get(OperatorConstants.VectorDB.INDEX_NAME, "")
             selected_resource_schema: dict[str, Any] = {}
-            stored_resource_metadata: dict[str, Any] = {"vector_similarity": None, "dimension_size": None}
+            stored_resource_metadata: dict[str, Any] = {
+                "vector_similarity": None,
+                "dimension_size": None,
+                "index_type": None,
+            }
             # Fetch mapping once and reuse across schema, stored_metadata,
             # is_supported, and feature_mappings — avoids 3 redundant network calls.
             mapping: dict[str, Any] = {}
@@ -120,7 +136,10 @@ class OpenSearchResourceMetadata:
                 OperatorConstants.VectorDB.STORED_RESOURCE_METADATA: stored_resource_metadata,
             }
         except Exception as exc:
-            logger.warning("Failed to fetch OpenSearch metadata: %s", exc)
+            logger.warning(
+                "Failed to fetch OpenSearch metadata: %s",
+                sanitize_exception(exc=exc, config_key="provider_config"),
+            )
             return empty_result()
 
     @staticmethod
@@ -165,18 +184,21 @@ class OpenSearchResourceMetadata:
         index_name: str,
         mapping: dict[str, Any],
     ) -> dict[str, Any]:
-        """Extract vector_similarity and dimension_size from index _meta.
+        """Extract vector_similarity, dimension_size and index_type from index _meta.
+
+        ``index_type`` is the stored KNN algorithm.
 
         Resolution priority:
-          1. mappings._meta.vector_similarity / dimension_size (written by docpipe)
-          2. First knn_vector field's method.space_type / dimension (fallback)
+          1. mappings._meta.vector_similarity / dimension_size / algorithm (written by docpipe)
+          2. First knn_vector field's method.space_type / dimension / name (fallback)
         """
         idx = mapping.get(index_name, {}).get(OperatorConstants.VectorDB.SCHEMA_KEY_MAPPINGS, {})
         meta = idx.get(OperatorConstants.VectorDB.SCHEMA_KEY_META, {})
         vector_similarity = meta.get(OperatorConstants.VectorDB.VECTOR_SIMILARITY_KEY)
         dimension_size = meta.get("dimension_size")
+        index_type = meta.get(OperatorConstants.VectorDB.ALGORITHM)
 
-        if vector_similarity is None or dimension_size is None:
+        if vector_similarity is None or dimension_size is None or index_type is None:
             props = idx.get(OperatorConstants.VectorDB.SCHEMA_KEY_PROPERTIES, {})
             for field_def in props.values():
                 if field_def.get("type") == OperatorConstants.VectorDB.SCHEMA_KEY_KNN_VECTOR:
@@ -184,9 +206,11 @@ class OpenSearchResourceMetadata:
                         vector_similarity = field_def.get("method", {}).get("space_type")
                     if dimension_size is None:
                         dimension_size = field_def.get("dimension")
+                    if index_type is None:
+                        index_type = field_def.get("method", {}).get("name")
                     break
 
-        return {"vector_similarity": vector_similarity, "dimension_size": dimension_size}
+        return {"vector_similarity": vector_similarity, "dimension_size": dimension_size, "index_type": index_type}
 
     @staticmethod
     def _resolve_feature_mappings(

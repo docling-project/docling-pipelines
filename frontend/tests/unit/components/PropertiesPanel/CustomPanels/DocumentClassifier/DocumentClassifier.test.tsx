@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, act, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { DocumentClassifierPanelBody } from '@/components/PropertiesPanel/CustomPanels/DocumentClassifier/DocumentClassifier';
+import { DocumentClassifierPanelBody } from '@/components/PropertiesPanel/CustomPanels/DocumentClassifier';
 
 // Mock the document classes API
 vi.mock('@/services/api', () => ({
@@ -12,6 +12,7 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({ operatorMetadata: {} })),
   getPropertyValue: vi.fn(() => undefined),
   updatePropertyValue: vi.fn(),
+  setSaveButtonDisable: vi.fn(),
   ...overrides,
 });
 
@@ -128,8 +129,9 @@ describe('DocumentClassifierPanelBody', () => {
 
     // Find any input and change it
     const inputs = document.querySelectorAll('input:not([type="checkbox"])');
-    if (inputs.length > 0) {
-      fireEvent.change(inputs[0], { target: { value: '0.5' } });
+    const firstInput = inputs[0];
+    if (firstInput) {
+      fireEvent.change(firstInput, { target: { value: '0.5' } });
     }
     // Component rendered without crash
     expect(document.body).toBeInTheDocument();

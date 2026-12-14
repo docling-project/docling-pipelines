@@ -203,9 +203,9 @@ export interface RunStats {
   /** ISO 8601 timestamp when execution ended */
   endTime?: string;
   /** Performance and execution metrics */
-  metrics?: Record<string, any>;
+  metrics?: Record<string, unknown>;
   /** Per-node execution statistics */
-  nodeStats?: Record<string, any>;
+  nodeStats?: Record<string, unknown>;
   /** Additional dynamic properties */
   [key: string]: unknown;
 }
