@@ -75,6 +75,16 @@ class TestWeaviateConfig:
         field = WeaviateConfig.model_json_schema()["properties"]["trust_env"]
         assert field["type"] == "boolean"
         assert field["default"] is False
+        assert "including OIDC sessions" in field["description"]
+        assert "gRPC certificate trust separately" in field["description"]
+
+    def test_skip_init_checks_help_preserves_required_checks(self) -> None:
+        """Distinguish optional startup checks from required connection checks in operator metadata."""
+        description = WeaviateConfig.model_json_schema()["properties"]["skip_init_checks"]["description"]
+        assert "optional SDK startup checks" in description
+        assert "minimum server version" in description
+        assert "adapter readiness check" in description
+        assert "TLS verification still apply" in description
 
     @pytest.mark.parametrize(
         "name",
