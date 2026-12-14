@@ -11,7 +11,7 @@
  * Save-button readiness is driven via `saveValidation.ts` (`OPERATOR_VALUE_VALIDATORS`).
  */
 
-import { useCallback, type ChangeEvent, type JSX } from 'react';
+import { useCallback, type ChangeEvent, type JSX, type ReactNode } from 'react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
 import {
   Accordion,
@@ -45,9 +45,11 @@ import {
   validateKeywordList,
   validateLemmatizerModel,
   validateModeConstraints,
-  type KeywordCandidateError,
-  type KeywordListError,
 } from './keywordCountValidation';
+import {
+  formatKeywordCandidateError,
+  formatKeywordListError,
+} from './formatKeywordCountErrors';
 import { messages } from './KeywordCount.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 
@@ -81,6 +83,47 @@ const LANGUAGE_MESSAGES: Record<SnowballLanguage, MessageDescriptor> = {
   swedish: messages.langSwedish,
 };
 
+interface ParamFieldProps {
+  paramId: string;
+  nodeAttributes: Record<string, OperatorFeature>;
+  label: string;
+  fallbackDefinition: string;
+  children: ReactNode;
+}
+
+function ParamField({
+  paramId,
+  nodeAttributes,
+  label,
+  fallbackDefinition,
+  children,
+}: ParamFieldProps): JSX.Element {
+  return (
+    <div className={common.formField}>
+      <div className={common.labelWithTooltip}>
+        <RequiredParamTooltip
+          paramId={paramId}
+          nodeAttributes={nodeAttributes}
+          definition={nodeAttributes[paramId]?.description ?? fallbackDefinition}
+        >
+          {label}
+        </RequiredParamTooltip>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Converts possibly malformed runtime array entries to safe display strings. */
+function toSafeKeywordList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.map((entry: unknown) =>
+    typeof entry === 'string' ? entry : (JSON.stringify(entry) ?? String(entry))
+  );
+}
+
 interface KeywordCountPanelBodyProps {
   controller: ElyraController;
 }
@@ -96,33 +139,67 @@ export function KeywordCountPanelBody({
   const nodeAttributes: Record<string, OperatorFeature> =
     operatorMetadata[NodeOperator.KEYWORD_COUNT]?.attributes ?? {};
 
+  // ── Metadata-first defaults ──────────────────────────────────────────────
+  const metaMatchModeDefault = nodeAttributes[ATTR.MATCH_MODE]?.default;
+  const defaultMatchMode: MatchMode = isValidMatchMode(metaMatchModeDefault)
+    ? metaMatchModeDefault
+    : KEYWORD_COUNT_DEFAULTS.MATCH_MODE;
+
+  const metaCaseSensitiveDefault = nodeAttributes[ATTR.CASE_SENSITIVE]?.default;
+  const defaultCaseSensitive: boolean =
+    typeof metaCaseSensitiveDefault === 'boolean'
+      ? metaCaseSensitiveDefault
+      : KEYWORD_COUNT_DEFAULTS.CASE_SENSITIVE;
+
+  const metaWholeWordDefault = nodeAttributes[ATTR.WHOLE_WORD]?.default;
+  const defaultWholeWord: boolean =
+    typeof metaWholeWordDefault === 'boolean'
+      ? metaWholeWordDefault
+      : KEYWORD_COUNT_DEFAULTS.WHOLE_WORD;
+
+  const metaLanguageDefault = nodeAttributes[ATTR.LANGUAGE]?.default;
+  const defaultLanguage: SnowballLanguage = isValidSnowballLanguage(metaLanguageDefault)
+    ? metaLanguageDefault
+    : KEYWORD_COUNT_DEFAULTS.LANGUAGE;
+
+  const metaUnicodeNormDefault = nodeAttributes[ATTR.UNICODE_NORMALIZATION]?.default;
+  const defaultUnicodeNorm: UnicodeNormalizationForm = isValidUnicodeNormalization(
+    metaUnicodeNormDefault
+  )
+    ? metaUnicodeNormDefault
+    : KEYWORD_COUNT_DEFAULTS.UNICODE_NORMALIZATION;
+
+  const metaAllowOverlappingDefault = nodeAttributes[ATTR.ALLOW_OVERLAPPING]?.default;
+  const defaultAllowOverlapping: boolean =
+    typeof metaAllowOverlappingDefault === 'boolean'
+      ? metaAllowOverlappingDefault
+      : KEYWORD_COUNT_DEFAULTS.ALLOW_OVERLAPPING;
+
+  const metaDocColumnDefault = nodeAttributes[ATTR.DOC_COLUMN]?.default;
+  const defaultDocColumn: string =
+    typeof metaDocColumnDefault === 'string'
+      ? metaDocColumnDefault
+      : KEYWORD_COUNT_DEFAULTS.DOC_COLUMN;
+
   // ── Read persisted values from Elyra controller ───────────────────────────
   const rawKeywords = controller.getPropertyValue({ name: ATTR.KEYWORDS });
-  const keywords: string[] = Array.isArray(rawKeywords)
-    ? (rawKeywords as string[])
-    : [];
+  const keywords = toSafeKeywordList(rawKeywords);
 
   const rawMatchMode = controller.getPropertyValue({ name: ATTR.MATCH_MODE });
-  const matchMode: MatchMode = isValidMatchMode(rawMatchMode)
-    ? rawMatchMode
-    : KEYWORD_COUNT_DEFAULTS.MATCH_MODE;
+  const matchMode: MatchMode = isValidMatchMode(rawMatchMode) ? rawMatchMode : defaultMatchMode;
 
   const rawCaseSensitive = controller.getPropertyValue({ name: ATTR.CASE_SENSITIVE });
   const caseSensitive: boolean =
-    typeof rawCaseSensitive === 'boolean'
-      ? rawCaseSensitive
-      : KEYWORD_COUNT_DEFAULTS.CASE_SENSITIVE;
+    typeof rawCaseSensitive === 'boolean' ? rawCaseSensitive : defaultCaseSensitive;
 
   const rawWholeWord = controller.getPropertyValue({ name: ATTR.WHOLE_WORD });
   const wholeWord: boolean =
-    typeof rawWholeWord === 'boolean'
-      ? rawWholeWord
-      : KEYWORD_COUNT_DEFAULTS.WHOLE_WORD;
+    typeof rawWholeWord === 'boolean' ? rawWholeWord : defaultWholeWord;
 
   const rawLanguage = controller.getPropertyValue({ name: ATTR.LANGUAGE });
   const language: SnowballLanguage = isValidSnowballLanguage(rawLanguage)
     ? rawLanguage
-    : KEYWORD_COUNT_DEFAULTS.LANGUAGE;
+    : defaultLanguage;
 
   const rawLemmatizerModel = controller.getPropertyValue({ name: ATTR.LEMMATIZER_MODEL });
   const lemmatizerModel: string =
@@ -131,20 +208,14 @@ export function KeywordCountPanelBody({
   const rawUnicodeNorm = controller.getPropertyValue({ name: ATTR.UNICODE_NORMALIZATION });
   const unicodeNormalization: UnicodeNormalizationForm = isValidUnicodeNormalization(rawUnicodeNorm)
     ? rawUnicodeNorm
-    : KEYWORD_COUNT_DEFAULTS.UNICODE_NORMALIZATION;
+    : defaultUnicodeNorm;
 
   const rawAllowOverlapping = controller.getPropertyValue({ name: ATTR.ALLOW_OVERLAPPING });
   const allowOverlapping: boolean =
-    typeof rawAllowOverlapping === 'boolean'
-      ? rawAllowOverlapping
-      : KEYWORD_COUNT_DEFAULTS.ALLOW_OVERLAPPING;
+    typeof rawAllowOverlapping === 'boolean' ? rawAllowOverlapping : defaultAllowOverlapping;
 
   const rawDocColumn = controller.getPropertyValue({ name: ATTR.DOC_COLUMN });
-  const docColumn: string =
-    typeof rawDocColumn === 'string'
-      ? rawDocColumn
-      : ((nodeAttributes[ATTR.DOC_COLUMN]?.default as string | undefined) ??
-        KEYWORD_COUNT_DEFAULTS.DOC_COLUMN);
+  const docColumn: string = typeof rawDocColumn === 'string' ? rawDocColumn : defaultDocColumn;
 
   // ── Available dropdown options (metadata-first where provided) ───────────
   const metaMatchModes = nodeAttributes[ATTR.MATCH_MODE]?.valid_values?.filter(isValidMatchMode);
@@ -166,68 +237,6 @@ export function KeywordCountPanelBody({
     metaLanguages && metaLanguages.length > 0 ? metaLanguages : [...SNOWBALL_LANGUAGES];
 
   // ── Validation state ─────────────────────────────────────────────────────
-  const formatCandidateError = useCallback(
-    (err: KeywordCandidateError): string => {
-      switch (err.code) {
-        case 'max_keywords':
-          return intl.formatMessage(messages.keywordsCapacityReached, { max: err.max });
-        case 'empty':
-          return intl.formatMessage(messages.keywordEmptyError);
-        case 'whitespace_padding':
-          return intl.formatMessage(messages.keywordPaddingError);
-        case 'keyword_too_long':
-          return intl.formatMessage(messages.keywordTooLongError, { max: err.max });
-        case 'combined_too_long':
-          return intl.formatMessage(messages.keywordCombinedTooLongError, { max: err.max });
-        case 'duplicate':
-          return intl.formatMessage(messages.keywordDuplicateError, { value: err.value });
-        case 'literal_collision':
-          return intl.formatMessage(messages.keywordLiteralCollisionError, {
-            value: err.value,
-            existing: err.existing,
-          });
-      }
-    },
-    [intl]
-  );
-
-  const formatListError = useCallback(
-    (err: KeywordListError): string => {
-      switch (err.code) {
-        case 'too_many_keywords':
-          return intl.formatMessage(messages.listTooManyError, {
-            count: err.count,
-            max: err.max,
-          });
-        case 'invalid_entry':
-          return intl.formatMessage(messages.listInvalidEntryError, { index: err.index + 1 });
-        case 'whitespace_padding':
-          return intl.formatMessage(messages.listPaddingError, { index: err.index + 1 });
-        case 'keyword_too_long':
-          return intl.formatMessage(messages.listEntryTooLongError, {
-            index: err.index + 1,
-            max: err.max,
-          });
-        case 'combined_too_long':
-          return intl.formatMessage(messages.listCombinedTooLongError, {
-            total: err.total,
-            max: err.max,
-          });
-        case 'duplicate':
-          return intl.formatMessage(messages.listDuplicateError, {
-            first: err.firstIndex + 1,
-            second: err.secondIndex + 1,
-          });
-        case 'literal_collision':
-          return intl.formatMessage(messages.listLiteralCollisionError, {
-            first: err.firstIndex + 1,
-            second: err.secondIndex + 1,
-          });
-      }
-    },
-    [intl]
-  );
-
   const validateCandidate = useCallback(
     (candidate: string, currentItems: string[]): string | null => {
       const err = validateKeywordCandidate(candidate, currentItems, {
@@ -235,9 +244,9 @@ export function KeywordCountPanelBody({
         caseSensitive,
         unicodeNormalization,
       });
-      return err ? formatCandidateError(err) : null;
+      return err ? formatKeywordCandidateError(intl, err) : null;
     },
-    [matchMode, caseSensitive, unicodeNormalization, formatCandidateError]
+    [intl, matchMode, caseSensitive, unicodeNormalization]
   );
 
   const listError = validateKeywordList(rawKeywords, {
@@ -280,35 +289,37 @@ export function KeywordCountPanelBody({
       }
       controller.updatePropertyValue({ name: ATTR.MATCH_MODE }, selectedItem);
 
-      // Clear lemmatizer_model when leaving lemma (undefined, never '')
       if (selectedItem !== 'lemma') {
         controller.updatePropertyValue({ name: ATTR.LEMMATIZER_MODEL }, undefined);
       }
 
-      // Reset literal-only booleans to backend-required values (never null)
       if (selectedItem === 'stem' || selectedItem === 'lemma') {
         controller.updatePropertyValue({ name: ATTR.CASE_SENSITIVE }, false);
         controller.updatePropertyValue({ name: ATTR.WHOLE_WORD }, true);
       } else {
-        // Ensure valid booleans when entering literal mode
         controller.updatePropertyValue(
           { name: ATTR.CASE_SENSITIVE },
-          typeof rawCaseSensitive === 'boolean'
-            ? rawCaseSensitive
-            : KEYWORD_COUNT_DEFAULTS.CASE_SENSITIVE
+          typeof rawCaseSensitive === 'boolean' ? rawCaseSensitive : defaultCaseSensitive
         );
         controller.updatePropertyValue(
           { name: ATTR.WHOLE_WORD },
-          typeof rawWholeWord === 'boolean' ? rawWholeWord : KEYWORD_COUNT_DEFAULTS.WHOLE_WORD
+          typeof rawWholeWord === 'boolean' ? rawWholeWord : defaultWholeWord
         );
       }
 
-      // Ensure valid Snowball language when entering stem mode
       if (selectedItem === 'stem' && !isValidSnowballLanguage(rawLanguage)) {
-        controller.updatePropertyValue({ name: ATTR.LANGUAGE }, KEYWORD_COUNT_DEFAULTS.LANGUAGE);
+        controller.updatePropertyValue({ name: ATTR.LANGUAGE }, defaultLanguage);
       }
     },
-    [controller, rawCaseSensitive, rawWholeWord, rawLanguage]
+    [
+      controller,
+      rawCaseSensitive,
+      rawWholeWord,
+      rawLanguage,
+      defaultCaseSensitive,
+      defaultWholeWord,
+      defaultLanguage,
+    ]
   );
 
   const handleLanguageChange = useCallback(
@@ -329,23 +340,18 @@ export function KeywordCountPanelBody({
     [controller]
   );
 
+  const offLabel = intl.formatMessage(messages.off);
+  const onLabel = intl.formatMessage(messages.on);
+
   return (
     <div className={common.commonPropertiesPanelBody}>
       {/* ── Keywords list ───────────────────────────────────────────────── */}
-      <div className={common.formField}>
-        <div className={common.labelWithTooltip}>
-          <RequiredParamTooltip
-            paramId={ATTR.KEYWORDS}
-            nodeAttributes={nodeAttributes}
-            definition={
-              nodeAttributes[ATTR.KEYWORDS]?.description ??
-              intl.formatMessage(messages.keywordsDescription)
-            }
-          >
-            {intl.formatMessage(messages.keywords)}
-          </RequiredParamTooltip>
-        </div>
-
+      <ParamField
+        paramId={ATTR.KEYWORDS}
+        nodeAttributes={nodeAttributes}
+        label={intl.formatMessage(messages.keywords)}
+        fallbackDefinition={intl.formatMessage(messages.keywordsDescription)}
+      >
         <ListInput
           id="keyword-count-keywords"
           items={keywords}
@@ -373,25 +379,18 @@ export function KeywordCountPanelBody({
             lowContrast
             hideCloseButton
             title={intl.formatMessage(messages.listErrorTitle)}
-            subtitle={formatListError(listError)}
+            subtitle={formatKeywordListError(intl, listError)}
           />
         )}
-      </div>
+      </ParamField>
 
       {/* ── Match mode ──────────────────────────────────────────────────── */}
-      <div className={common.formField}>
-        <div className={common.labelWithTooltip}>
-          <RequiredParamTooltip
-            paramId={ATTR.MATCH_MODE}
-            nodeAttributes={nodeAttributes}
-            definition={
-              nodeAttributes[ATTR.MATCH_MODE]?.description ??
-              intl.formatMessage(messages.matchModeDescription)
-            }
-          >
-            {intl.formatMessage(messages.matchMode)}
-          </RequiredParamTooltip>
-        </div>
+      <ParamField
+        paramId={ATTR.MATCH_MODE}
+        nodeAttributes={nodeAttributes}
+        label={intl.formatMessage(messages.matchMode)}
+        fallbackDefinition={intl.formatMessage(messages.matchModeDescription)}
+      >
         <Dropdown
           id="keyword-count-match-mode"
           titleText={intl.formatMessage(messages.matchMode)}
@@ -415,82 +414,61 @@ export function KeywordCountPanelBody({
             subtitle={intl.formatMessage(messages.modeConstraintErrorSubtitle)}
           />
         )}
-      </div>
+      </ParamField>
 
       {/* ── Mode-specific controls: Literal ─────────────────────────────── */}
       {matchMode === 'literal' && (
         <div className={common.toggleRow}>
-          <div className={common.formField}>
-            <div className={common.labelWithTooltip}>
-              <RequiredParamTooltip
-                paramId={ATTR.CASE_SENSITIVE}
-                nodeAttributes={nodeAttributes}
-                definition={
-                  nodeAttributes[ATTR.CASE_SENSITIVE]?.description ??
-                  intl.formatMessage(messages.caseSensitiveDescription)
-                }
-              >
-                {intl.formatMessage(messages.caseSensitive)}
-              </RequiredParamTooltip>
-            </div>
+          <ParamField
+            paramId={ATTR.CASE_SENSITIVE}
+            nodeAttributes={nodeAttributes}
+            label={intl.formatMessage(messages.caseSensitive)}
+            fallbackDefinition={intl.formatMessage(messages.caseSensitiveDescription)}
+          >
             <Toggle
               id="keyword-count-case-sensitive"
               labelText={intl.formatMessage(messages.caseSensitive)}
               hideLabel
               disabled={isReadOnly}
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
+              labelA={offLabel}
+              labelB={onLabel}
               toggled={caseSensitive}
               onToggle={(checked: boolean) => {
                 controller.updatePropertyValue({ name: ATTR.CASE_SENSITIVE }, checked);
               }}
             />
-          </div>
+          </ParamField>
 
-          <div className={common.formField}>
-            <div className={common.labelWithTooltip}>
-              <RequiredParamTooltip
-                paramId={ATTR.WHOLE_WORD}
-                nodeAttributes={nodeAttributes}
-                definition={
-                  nodeAttributes[ATTR.WHOLE_WORD]?.description ??
-                  intl.formatMessage(messages.wholeWordDescription)
-                }
-              >
-                {intl.formatMessage(messages.wholeWord)}
-              </RequiredParamTooltip>
-            </div>
+          <ParamField
+            paramId={ATTR.WHOLE_WORD}
+            nodeAttributes={nodeAttributes}
+            label={intl.formatMessage(messages.wholeWord)}
+            fallbackDefinition={intl.formatMessage(messages.wholeWordDescription)}
+          >
             <Toggle
               id="keyword-count-whole-word"
               labelText={intl.formatMessage(messages.wholeWord)}
               hideLabel
               disabled={isReadOnly}
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
+              labelA={offLabel}
+              labelB={onLabel}
               toggled={wholeWord}
               onToggle={(checked: boolean) => {
                 controller.updatePropertyValue({ name: ATTR.WHOLE_WORD }, checked);
               }}
             />
-          </div>
+          </ParamField>
         </div>
       )}
 
       {/* ── Mode-specific controls: Stem ────────────────────────────────── */}
       {matchMode === 'stem' && (
-        <div className={common.formField}>
-          <div className={common.labelWithTooltip}>
-            <RequiredParamTooltip
-              paramId={ATTR.LANGUAGE}
-              nodeAttributes={nodeAttributes}
-              definition={
-                nodeAttributes[ATTR.LANGUAGE]?.description ??
-                intl.formatMessage(messages.languageDescription)
-              }
-            >
-              {intl.formatMessage(messages.language)}
-            </RequiredParamTooltip>
-          </div>
+        <ParamField
+          paramId={ATTR.LANGUAGE}
+          nodeAttributes={nodeAttributes}
+          label={intl.formatMessage(messages.language)}
+          fallbackDefinition={intl.formatMessage(messages.languageDescription)}
+        >
           <Dropdown
             id="keyword-count-language"
             titleText={intl.formatMessage(messages.language)}
@@ -504,7 +482,7 @@ export function KeywordCountPanelBody({
             }
             onChange={handleLanguageChange}
           />
-        </div>
+        </ParamField>
       )}
 
       {/* ── Mode-specific controls: Lemma ───────────────────────────────── */}
@@ -552,20 +530,12 @@ export function KeywordCountPanelBody({
       <Accordion className={common.fullWidthAccordion}>
         <AccordionItem title={intl.formatMessage(messages.advancedConfig)}>
           <div className={common.accordionContent}>
-            {/* Unicode normalization */}
-            <div className={common.formField}>
-              <div className={common.labelWithTooltip}>
-                <RequiredParamTooltip
-                  paramId={ATTR.UNICODE_NORMALIZATION}
-                  nodeAttributes={nodeAttributes}
-                  definition={
-                    nodeAttributes[ATTR.UNICODE_NORMALIZATION]?.description ??
-                    intl.formatMessage(messages.unicodeNormalizationDescription)
-                  }
-                >
-                  {intl.formatMessage(messages.unicodeNormalization)}
-                </RequiredParamTooltip>
-              </div>
+            <ParamField
+              paramId={ATTR.UNICODE_NORMALIZATION}
+              nodeAttributes={nodeAttributes}
+              label={intl.formatMessage(messages.unicodeNormalization)}
+              fallbackDefinition={intl.formatMessage(messages.unicodeNormalizationDescription)}
+            >
               <Dropdown
                 id="keyword-count-unicode-normalization"
                 titleText={intl.formatMessage(messages.unicodeNormalization)}
@@ -579,50 +549,34 @@ export function KeywordCountPanelBody({
                 }
                 onChange={handleUnicodeNormChange}
               />
-            </div>
+            </ParamField>
 
-            {/* Allow overlapping */}
-            <div className={common.formField}>
-              <div className={common.labelWithTooltip}>
-                <RequiredParamTooltip
-                  paramId={ATTR.ALLOW_OVERLAPPING}
-                  nodeAttributes={nodeAttributes}
-                  definition={
-                    nodeAttributes[ATTR.ALLOW_OVERLAPPING]?.description ??
-                    intl.formatMessage(messages.allowOverlappingDescription)
-                  }
-                >
-                  {intl.formatMessage(messages.allowOverlapping)}
-                </RequiredParamTooltip>
-              </div>
+            <ParamField
+              paramId={ATTR.ALLOW_OVERLAPPING}
+              nodeAttributes={nodeAttributes}
+              label={intl.formatMessage(messages.allowOverlapping)}
+              fallbackDefinition={intl.formatMessage(messages.allowOverlappingDescription)}
+            >
               <Toggle
                 id="keyword-count-allow-overlapping"
                 labelText={intl.formatMessage(messages.allowOverlapping)}
                 hideLabel
                 disabled={isReadOnly}
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
+                labelA={offLabel}
+                labelB={onLabel}
                 toggled={allowOverlapping}
                 onToggle={(checked: boolean) => {
                   controller.updatePropertyValue({ name: ATTR.ALLOW_OVERLAPPING }, checked);
                 }}
               />
-            </div>
+            </ParamField>
 
-            {/* Document content column */}
-            <div className={common.formField}>
-              <div className={common.labelWithTooltip}>
-                <RequiredParamTooltip
-                  paramId={ATTR.DOC_COLUMN}
-                  nodeAttributes={nodeAttributes}
-                  definition={
-                    nodeAttributes[ATTR.DOC_COLUMN]?.description ??
-                    intl.formatMessage(messages.docColumnDescription)
-                  }
-                >
-                  {intl.formatMessage(messages.docColumn)}
-                </RequiredParamTooltip>
-              </div>
+            <ParamField
+              paramId={ATTR.DOC_COLUMN}
+              nodeAttributes={nodeAttributes}
+              label={intl.formatMessage(messages.docColumn)}
+              fallbackDefinition={intl.formatMessage(messages.docColumnDescription)}
+            >
               <TextInput
                 id="keyword-count-doc-column"
                 labelText={intl.formatMessage(messages.docColumn)}
@@ -639,7 +593,7 @@ export function KeywordCountPanelBody({
                     : undefined
                 }
               />
-            </div>
+            </ParamField>
           </div>
         </AccordionItem>
       </Accordion>

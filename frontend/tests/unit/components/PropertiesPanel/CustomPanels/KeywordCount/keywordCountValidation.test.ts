@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyUnicodeNormalization,
+  caseFold,
   countCodePoints,
   hasInvalidKeywordCountConfig,
   isDocColumnValid,
@@ -42,13 +43,42 @@ describe('validateKeywordCandidate', () => {
     expect(validateKeywordCandidate('   ', [], DEFAULT_OPTS)).toEqual({ code: 'empty' });
   });
 
-  it('rejects leading or trailing whitespace without trimming', () => {
+  it('rejects leading or trailing whitespace including Python str.strip() separators', () => {
     expect(validateKeywordCandidate(' contract', [], DEFAULT_OPTS)).toEqual({
       code: 'whitespace_padding',
     });
     expect(validateKeywordCandidate('contract ', [], DEFAULT_OPTS)).toEqual({
       code: 'whitespace_padding',
     });
+    expect(validateKeywordCandidate('\u0085contract', [], DEFAULT_OPTS)).toEqual({
+      code: 'whitespace_padding',
+    });
+    expect(validateKeywordCandidate('contract\u001C', [], DEFAULT_OPTS)).toEqual({
+      code: 'whitespace_padding',
+    });
+  });
+
+  it('matches Python casefold() for literal collisions and post-casefold length limits', () => {
+    expect(caseFold('Straße')).toBe('strasse');
+    expect(validateKeywordCandidate('STRASSE', ['Straße'], DEFAULT_OPTS)).toEqual({
+      code: 'literal_collision',
+      value: 'STRASSE',
+      existing: 'Straße',
+    });
+    expect(validateKeywordList(['Straße', 'STRASSE'], DEFAULT_OPTS)).toEqual({
+      code: 'literal_collision',
+      firstIndex: 0,
+      secondIndex: 1,
+    });
+    // 26 sharp-s characters expand to 52 code points after casefold -> exceeds 50 in case-insensitive literal mode
+    expect(validateKeywordCandidate('ß'.repeat(26), [], DEFAULT_OPTS)).toEqual({
+      code: 'keyword_too_long',
+      max: 50,
+    });
+    // Allowed when case_sensitive is true (no casefold expansion)
+    expect(
+      validateKeywordCandidate('ß'.repeat(26), [], { ...DEFAULT_OPTS, caseSensitive: true })
+    ).toBeNull();
   });
 
   it('rejects keywords exceeding 50 code points raw or after NFKC expansion', () => {
@@ -58,10 +88,13 @@ describe('validateKeywordCandidate', () => {
     });
     // 26 ligatures 'ﬁ' = 26 raw code points, 52 code points after NFKC ('fi' * 26)
     const expanding = 'ﬁ'.repeat(26);
-    expect(validateKeywordCandidate(expanding, [], DEFAULT_OPTS)).toBeNull();
+    expect(
+      validateKeywordCandidate(expanding, [], { ...DEFAULT_OPTS, caseSensitive: true })
+    ).toBeNull();
     expect(
       validateKeywordCandidate(expanding, [], {
         ...DEFAULT_OPTS,
+        caseSensitive: true,
         unicodeNormalization: 'NFKC',
       })
     ).toEqual({ code: 'keyword_too_long', max: 50 });

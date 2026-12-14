@@ -161,4 +161,32 @@ describe('ListInput', () => {
     expect(screen.getByRole('button', { name: /add/i })).toHaveProperty('disabled', true);
     expect(screen.getByRole('button', { name: 'Remove' })).toHaveProperty('disabled', true);
   });
+
+  it('moves focus to the first Remove button when committing the final allowed item', async () => {
+    const Harness = (): React.JSX.Element => {
+      const [list, setList] = React.useState(['one']);
+      return (
+        <ListInput
+          id="cap-focus"
+          labelText="Items"
+          tableTitle="Added items"
+          items={list}
+          onChange={setList}
+          maxItems={2}
+          maxItemsHelperText="Max reached"
+        />
+      );
+    };
+    renderWithProviders(<Harness />);
+    const input = screen.getByRole('textbox');
+    await userEvent.type(input, 'two{Enter}');
+
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove' });
+    expect(document.activeElement).toBe(removeButtons[0]);
+  });
+
+  it('renders malformed non-string entries safely without throwing', () => {
+    renderListInput({ items: [{ bad: 1 } as unknown as string] });
+    expect(screen.getByText('{"bad":1}')).toBeDefined();
+  });
 });

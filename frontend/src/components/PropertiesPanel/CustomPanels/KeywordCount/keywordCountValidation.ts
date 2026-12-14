@@ -53,6 +53,48 @@ export type ModeConstraintError =
   | 'unexpected_lemmatizer_model'
   | null;
 
+/**
+ * Full Unicode casefold substitutions that differ from JS `toLowerCase()`.
+ * Covers the most common multi-character and special folds (e.g. German ß/ẞ → ss,
+ * Turkish İ → i̇, Greek final sigma ς → σ, micro sign µ → μ, Latin ligatures)
+ * to match Python `str.casefold()` for literal-mode collision and length checks.
+ */
+const CASEFOLD_MAP: Record<string, string> = {
+  '\u00DF': 'ss', // ß
+  '\u1E9E': 'ss', // ẞ
+  '\u0130': 'i\u0307', // İ
+  '\u03C2': '\u03C3', // ς → σ
+  '\u00B5': '\u03BC', // µ → μ
+  '\u017F': 's', // ſ → s
+  '\u0149': '\u02BCn', // ŉ
+  '\u01F0': 'j\u030C', // ǰ
+  '\uFB00': 'ff', // ﬀ
+  '\uFB01': 'fi', // ﬁ
+  '\uFB02': 'fl', // ﬂ
+  '\uFB03': 'ffi', // ﬃ
+  '\uFB04': 'ffl', // ﬄ
+  '\uFB05': 'st', // ﬅ
+  '\uFB06': 'st', // ﬆ
+};
+
+const CASEFOLD_REGEX = new RegExp(`[${Object.keys(CASEFOLD_MAP).join('')}]`, 'g');
+
+/**
+ * True when a single Unicode code point is stripped by Python's `str.strip()`:
+ * Unicode `White_Space` (`\p{White_Space}`) plus ASCII/C1 bidirectional
+ * separators (`0x1C`–`0x1F`, `0x85`). Unlike JS `String.prototype.trim()`,
+ * BOM (`0xFEFF`) is not treated as whitespace by Python `str.strip()`.
+ */
+const UNICODE_WHITE_SPACE_CHAR_REGEX = /^\p{White_Space}$/u;
+
+function isPythonWhitespaceChar(ch: string): boolean {
+  const cp = ch.codePointAt(0);
+  if (cp !== undefined && ((cp >= 0x1c && cp <= 0x1f) || cp === 0x85)) {
+    return true;
+  }
+  return UNICODE_WHITE_SPACE_CHAR_REGEX.test(ch);
+}
+
 /** Counts Unicode code points rather than UTF-16 code units. */
 export function countCodePoints(value: string): number {
   return [...value].length;
@@ -69,14 +111,64 @@ export function applyUnicodeNormalization(
   return value.normalize(form);
 }
 
-/** Canonical comparison key for literal-mode collision checks. */
-function literalComparisonKey(
+/** Approximates Python `str.casefold()` for client-side literal parity. */
+export function caseFold(value: string): string {
+  return value
+    .replace(CASEFOLD_REGEX, (ch) => CASEFOLD_MAP[ch] ?? ch)
+    .toLowerCase()
+    .replace(CASEFOLD_REGEX, (ch) => CASEFOLD_MAP[ch] ?? ch);
+}
+
+/** True when `value` is empty or contains only Python `str.strip()` whitespace. */
+export function isBlankPythonWhitespace(value: string): boolean {
+  if (value.length === 0) {
+    return true;
+  }
+  for (const ch of value) {
+    if (!isPythonWhitespaceChar(ch)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** True when `value` starts or ends with Python `str.strip()` whitespace. */
+export function hasLeadingOrTrailingWhitespace(value: string): boolean {
+  const chars = [...value];
+  const first = chars[0];
+  const last = chars[chars.length - 1];
+  return (
+    (first !== undefined && isPythonWhitespaceChar(first)) ||
+    (last !== undefined && isPythonWhitespaceChar(last))
+  );
+}
+
+/** Canonical comparison key for literal-mode collision and length checks. */
+function canonicalLiteralKeyword(
   value: string,
   form: UnicodeNormalizationForm,
   caseSensitive: boolean
 ): string {
   const normalized = applyUnicodeNormalization(value, form);
-  return caseSensitive ? normalized : normalized.toLowerCase();
+  return caseSensitive ? normalized : caseFold(normalized);
+}
+
+/** Effective code-point length checked against backend pre- and post-canonical limits. */
+function maxEffectiveCodePoints(
+  value: string,
+  options: KeywordValidationOptions
+): number {
+  const rawLen = countCodePoints(value);
+  const normLen = countCodePoints(
+    applyUnicodeNormalization(value, options.unicodeNormalization)
+  );
+  if (options.matchMode === 'literal') {
+    const canonLen = countCodePoints(
+      canonicalLiteralKeyword(value, options.unicodeNormalization, options.caseSensitive)
+    );
+    return Math.max(rawLen, normLen, canonLen);
+  }
+  return Math.max(rawLen, normLen);
 }
 
 export function isValidMatchMode(value: unknown): value is MatchMode {
@@ -113,23 +205,15 @@ export function validateKeywordCandidate(
     return { code: 'max_keywords', max: MAX_KEYWORDS };
   }
 
-  if (candidate.length === 0 || candidate.trim().length === 0) {
+  if (isBlankPythonWhitespace(candidate)) {
     return { code: 'empty' };
   }
 
-  if (candidate !== candidate.trim()) {
+  if (hasLeadingOrTrailingWhitespace(candidate)) {
     return { code: 'whitespace_padding' };
   }
 
-  const normalizedCandidate = applyUnicodeNormalization(
-    candidate,
-    options.unicodeNormalization
-  );
-
-  if (
-    countCodePoints(candidate) > MAX_KEYWORD_CODE_POINTS ||
-    countCodePoints(normalizedCandidate) > MAX_KEYWORD_CODE_POINTS
-  ) {
+  if (maxEffectiveCodePoints(candidate, options) > MAX_KEYWORD_CODE_POINTS) {
     return { code: 'keyword_too_long', max: MAX_KEYWORD_CODE_POINTS };
   }
 
@@ -138,7 +222,7 @@ export function validateKeywordCandidate(
   }
 
   if (options.matchMode === 'literal') {
-    const candidateKey = literalComparisonKey(
+    const candidateKey = canonicalLiteralKeyword(
       candidate,
       options.unicodeNormalization,
       options.caseSensitive
@@ -146,13 +230,18 @@ export function validateKeywordCandidate(
     const colliding = existingKeywords.find(
       (kw) =>
         typeof kw === 'string' &&
-        literalComparisonKey(kw, options.unicodeNormalization, options.caseSensitive) ===
+        canonicalLiteralKeyword(kw, options.unicodeNormalization, options.caseSensitive) ===
           candidateKey
     );
     if (colliding !== undefined) {
       return { code: 'literal_collision', value: candidate, existing: colliding };
     }
   }
+
+  const normalizedCandidate = applyUnicodeNormalization(
+    candidate,
+    options.unicodeNormalization
+  );
 
   const rawTotal =
     existingKeywords.reduce(
@@ -170,7 +259,36 @@ export function validateKeywordCandidate(
       0
     ) + countCodePoints(normalizedCandidate);
 
-  if (rawTotal > MAX_COMBINED_CODE_POINTS || normalizedTotal > MAX_COMBINED_CODE_POINTS) {
+  const canonicalTotal =
+    options.matchMode === 'literal'
+      ? existingKeywords.reduce(
+          (sum, kw) =>
+            sum +
+            (typeof kw === 'string'
+              ? countCodePoints(
+                  canonicalLiteralKeyword(
+                    kw,
+                    options.unicodeNormalization,
+                    options.caseSensitive
+                  )
+                )
+              : 0),
+          0
+        ) +
+        countCodePoints(
+          canonicalLiteralKeyword(
+            candidate,
+            options.unicodeNormalization,
+            options.caseSensitive
+          )
+        )
+      : normalizedTotal;
+
+  if (
+    rawTotal > MAX_COMBINED_CODE_POINTS ||
+    normalizedTotal > MAX_COMBINED_CODE_POINTS ||
+    canonicalTotal > MAX_COMBINED_CODE_POINTS
+  ) {
     return { code: 'combined_too_long', max: MAX_COMBINED_CODE_POINTS };
   }
 
@@ -201,28 +319,40 @@ export function validateKeywordList(
 
   let rawTotal = 0;
   let normalizedTotal = 0;
+  let canonicalTotal = 0;
   const seenExact = new Map<string, number>();
   const seenLiteral = new Map<string, number>();
 
   for (let idx = 0; idx < keywords.length; idx += 1) {
     const kw: unknown = keywords[idx];
-    if (typeof kw !== 'string' || kw.length === 0 || kw.trim().length === 0) {
+    if (typeof kw !== 'string' || isBlankPythonWhitespace(kw)) {
       return { code: 'invalid_entry', index: idx };
     }
-    if (kw !== kw.trim()) {
+    if (hasLeadingOrTrailingWhitespace(kw)) {
       return { code: 'whitespace_padding', index: idx };
     }
 
     const rawLen = countCodePoints(kw);
     const normalized = applyUnicodeNormalization(kw, options.unicodeNormalization);
     const normLen = countCodePoints(normalized);
+    const canonLen =
+      options.matchMode === 'literal'
+        ? countCodePoints(
+            canonicalLiteralKeyword(kw, options.unicodeNormalization, options.caseSensitive)
+          )
+        : normLen;
 
-    if (rawLen > MAX_KEYWORD_CODE_POINTS || normLen > MAX_KEYWORD_CODE_POINTS) {
+    if (
+      rawLen > MAX_KEYWORD_CODE_POINTS ||
+      normLen > MAX_KEYWORD_CODE_POINTS ||
+      canonLen > MAX_KEYWORD_CODE_POINTS
+    ) {
       return { code: 'keyword_too_long', index: idx, max: MAX_KEYWORD_CODE_POINTS };
     }
 
     rawTotal += rawLen;
     normalizedTotal += normLen;
+    canonicalTotal += canonLen;
 
     const existingExactIdx = seenExact.get(kw);
     if (existingExactIdx !== undefined) {
@@ -231,7 +361,7 @@ export function validateKeywordList(
     seenExact.set(kw, idx);
 
     if (options.matchMode === 'literal') {
-      const litKey = literalComparisonKey(
+      const litKey = canonicalLiteralKeyword(
         kw,
         options.unicodeNormalization,
         options.caseSensitive
@@ -244,12 +374,9 @@ export function validateKeywordList(
     }
   }
 
-  if (rawTotal > MAX_COMBINED_CODE_POINTS) {
-    return { code: 'combined_too_long', total: rawTotal, max: MAX_COMBINED_CODE_POINTS };
-  }
-
-  if (normalizedTotal > MAX_COMBINED_CODE_POINTS) {
-    return { code: 'combined_too_long', total: normalizedTotal, max: MAX_COMBINED_CODE_POINTS };
+  const maxTotal = Math.max(rawTotal, normalizedTotal, canonicalTotal);
+  if (maxTotal > MAX_COMBINED_CODE_POINTS) {
+    return { code: 'combined_too_long', total: maxTotal, max: MAX_COMBINED_CODE_POINTS };
   }
 
   return null;
@@ -332,15 +459,18 @@ export function validateModeConstraints(
 export function hasInvalidKeywordCountConfig(
   propertyValues: Record<string, unknown>
 ): boolean {
-  const modeError = validateModeConstraints(propertyValues);
-  if (modeError !== null) {
+  if (validateModeConstraints(propertyValues) !== null) {
     return true;
   }
 
-  const matchMode = (propertyValues[ATTR.MATCH_MODE] ??
-    KEYWORD_COUNT_DEFAULTS.MATCH_MODE) as MatchMode;
-  const unicodeNormalization = (propertyValues[ATTR.UNICODE_NORMALIZATION] ??
-    KEYWORD_COUNT_DEFAULTS.UNICODE_NORMALIZATION) as UnicodeNormalizationForm;
+  const rawMode = propertyValues[ATTR.MATCH_MODE] ?? KEYWORD_COUNT_DEFAULTS.MATCH_MODE;
+  const rawNorm =
+    propertyValues[ATTR.UNICODE_NORMALIZATION] ?? KEYWORD_COUNT_DEFAULTS.UNICODE_NORMALIZATION;
+
+  if (!isValidMatchMode(rawMode) || !isValidUnicodeNormalization(rawNorm)) {
+    return true;
+  }
+
   const rawCaseSensitive = propertyValues[ATTR.CASE_SENSITIVE];
   const caseSensitive: boolean =
     typeof rawCaseSensitive === 'boolean'
@@ -348,21 +478,21 @@ export function hasInvalidKeywordCountConfig(
       : KEYWORD_COUNT_DEFAULTS.CASE_SENSITIVE;
 
   const keywords = propertyValues[ATTR.KEYWORDS];
-  if (!Array.isArray(keywords) || keywords.length === 0) {
+  if (!Array.isArray(keywords) || keywords.length < KEYWORD_COUNT_LIMITS.MIN_KEYWORDS) {
     return true;
   }
 
   if (
     validateKeywordList(keywords, {
-      matchMode,
+      matchMode: rawMode,
       caseSensitive,
-      unicodeNormalization,
+      unicodeNormalization: rawNorm,
     }) !== null
   ) {
     return true;
   }
 
-  if (validateLemmatizerModel(matchMode, propertyValues[ATTR.LEMMATIZER_MODEL]) !== null) {
+  if (validateLemmatizerModel(rawMode, propertyValues[ATTR.LEMMATIZER_MODEL]) !== null) {
     return true;
   }
 

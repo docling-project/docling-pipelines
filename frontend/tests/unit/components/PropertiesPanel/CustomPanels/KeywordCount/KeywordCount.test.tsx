@@ -1,15 +1,21 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useState, type JSX } from 'react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { KeywordCountPanelBody } from '@/components/PropertiesPanel/CustomPanels/KeywordCount';
 import type { ElyraController } from '@/types';
 
+interface MockControllerHarness {
+  controller: ElyraController;
+  store: Record<string, unknown>;
+  updatePropertyValue: ReturnType<typeof vi.fn>;
+}
+
 function makeController(
   initialValues: Record<string, unknown> = {},
   appDataOverrides: Record<string, unknown> = {}
-) {
+): MockControllerHarness {
   const store: Record<string, unknown> = { ...initialValues };
   const updatePropertyValue = vi.fn((ref: { name: string }, value: unknown) => {
     store[ref.name] = value;
@@ -33,7 +39,7 @@ function StatefulPanel({
   initialValues?: Record<string, unknown>;
   appData?: Record<string, unknown>;
   onUpdate?: (name: string, value: unknown) => void;
-}) {
+}): JSX.Element {
   const [values, setValues] = useState<Record<string, unknown>>(initialValues);
   const controller: ElyraController = {
     getAppData: () => ({ operatorMetadata: {}, ...appData }),
@@ -233,5 +239,39 @@ describe('KeywordCountPanelBody', () => {
     );
     expect(screen.getByRole('button', { name: 'Remove' })).toHaveProperty('disabled', true);
     expect(screen.getByRole('combobox', { name: /match mode/i })).toHaveProperty('disabled', true);
+  });
+
+  it('renders malformed non-string keyword entries safely and displays invalid_entry banner', () => {
+    const { controller, updatePropertyValue } = makeController({
+      keywords: [{ bad: 1 }, 'valid'],
+      match_mode: 'literal',
+    });
+    renderWithProviders(<KeywordCountPanelBody controller={controller} />);
+
+    expect(screen.getByText('{"bad":1}')).toBeDefined();
+    expect(screen.getByText('Invalid keyword list')).toBeDefined();
+    expect(screen.getByText('Keyword #1 is empty or invalid. Remove it to continue.')).toBeDefined();
+    expect(updatePropertyValue).not.toHaveBeenCalled();
+  });
+
+  it('prefers operator metadata defaults over static fallback defaults', () => {
+    const { controller } = makeController(
+      {},
+      {
+        operatorMetadata: {
+          keyword_count: {
+            attributes: {
+              match_mode: { default: 'stem' },
+              language: { default: 'french' },
+              doc_column: { default: 'body' },
+            },
+          },
+        },
+      }
+    );
+    renderWithProviders(<KeywordCountPanelBody controller={controller} />);
+
+    expect(document.getElementById('keyword-count-language')).not.toBeNull();
+    expect(screen.getByRole('combobox', { name: /stem language/i }).textContent).toContain('French');
   });
 });

@@ -1,4 +1,4 @@
-import { useState, type JSX, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Button,
@@ -97,8 +97,22 @@ export function ListInput({
   const [duplicateValue, setDuplicateValue] = useState<string | null>(null);
   const [customError, setCustomError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const tableWrapperRef = useRef<HTMLDivElement>(null);
 
   const isAtCapacity = maxItems !== undefined && items.length >= maxItems;
+  const wasAtCapacityRef = useRef(isAtCapacity);
+
+  // When adding the final allowed item disables the input, move focus to the
+  // first visible Remove button so keyboard users do not lose focus to body.
+  useEffect(() => {
+    if (!wasAtCapacityRef.current && isAtCapacity) {
+      const firstRemoveBtn =
+        tableWrapperRef.current?.querySelector<HTMLButtonElement>('tbody button');
+      firstRemoveBtn?.focus();
+    }
+    wasAtCapacityRef.current = isAtCapacity;
+  }, [isAtCapacity]);
+
   const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const pageStart = (currentPage - 1) * PAGE_SIZE;
@@ -113,7 +127,7 @@ export function ListInput({
       ? inputValue.trim().replace(/,+$/, '').trim()
       : inputValue;
 
-    if (!candidate) {
+    if (!candidate || (!validateItem && !candidate.trim())) {
       setInputValue('');
       return;
     }
@@ -125,11 +139,6 @@ export function ListInput({
         setDuplicateValue(null);
         return;
       }
-    }
-
-    if (!trimOnCommit && !candidate.trim()) {
-      setInputValue('');
-      return;
     }
 
     if (items.includes(candidate)) {
@@ -202,7 +211,7 @@ export function ListInput({
       </div>
 
       {items.length > 0 && (
-        <div className={styles.tableWrapper}>
+        <div className={styles.tableWrapper} ref={tableWrapperRef}>
           <Table size="lg" aria-label={tableTitle}>
             <TableHead>
               <TableRow>
@@ -212,9 +221,11 @@ export function ListInput({
             <TableBody>
               {pageItems.map((item, idx) => {
                 const absoluteIndex = pageStart + idx;
+                const displayValue =
+                  typeof item === 'string' ? item : (JSON.stringify(item) ?? String(item));
                 return (
-                  <TableRow key={`${absoluteIndex}-${item}`}>
-                    <TableCell className={styles.valueCell}>{item}</TableCell>
+                  <TableRow key={`${absoluteIndex}-${displayValue}`}>
+                    <TableCell className={styles.valueCell}>{displayValue}</TableCell>
                     <TableCell className={styles.removeCell}>
                       <IconButton
                         kind="ghost"
