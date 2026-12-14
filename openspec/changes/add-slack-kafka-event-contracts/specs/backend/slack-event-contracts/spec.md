@@ -3,7 +3,7 @@
 ## Purpose
 
 Defines the Kafka-level contract shared by the Slack bridge, router, docpipe ingest worker, and answerer: topics,
-record keys and headers, event identity, schemas, retention, dead-letter records, and per-service access.
+record keys and headers, event identity, schemas, retention, question dead-letter handling, and per-service access.
 
 ## ADDED Requirements
 
@@ -119,23 +119,16 @@ Every question record SHALL carry `channel_type` with one of the values `channel
 - **WHEN** a question record has an empty or unrecognized `channel_type`
 - **THEN** the answerer does not answer it
 
-### Requirement: Dead-letter record shape
-A record on the ingest dead-letter topic or `slack.questions.dlq` SHALL carry the original payload unchanged under the original key, and the headers `x-source-topic`, `x-source-partition`, `x-source-offset`, `x-attempt-count`, `x-failed-at`, `x-error-class`, and `x-error-message`. The error class and message SHALL be sanitized. Headers SHALL NOT contain stack traces, file paths, URIs, or credentials.
+### Requirement: Question dead-letter records
+A record on `slack.questions.dlq` SHALL follow the dead-letter record shape defined by `backend/event-stream-processing`: the original value bytes unchanged under the original key, with the seven `x-` headers and a sanitized error. The answerer SHALL build it with the docpipe dead-letter helpers, SHALL write it with no value serializer, and SHALL NOT register a schema for the topic.
 
-#### Scenario: Failed record is dead-lettered
-- **WHEN** a service exhausts its retries for a record
-- **THEN** the dead-letter record preserves the original payload and carries the source coordinates and attempt count in the named headers
+#### Scenario: Failed question is dead-lettered
+- **WHEN** the answerer exhausts its retries for a question record
+- **THEN** the dead-letter record keeps the original key and value bytes and carries the source coordinates and a sanitized error in the named headers
 
-#### Scenario: Error text contains sensitive detail
-- **WHEN** the underlying error message includes a path or URI
-- **THEN** the dead-letter headers contain only the sanitized class and message
-
-### Requirement: Dead-letter value is the original bytes
-A dead-letter record's value SHALL be the exact bytes of the failed record's value, including any Schema Registry framing. Producers SHALL write it with no value serializer and SHALL NOT register a schema for a dead-letter topic.
-
-#### Scenario: Undecodable value is dead-lettered
-- **WHEN** a record that cannot be deserialized is dead-lettered
-- **THEN** the dead-letter value equals the original value byte for byte and the publication succeeds without contacting Schema Registry
+#### Scenario: Undecodable question is dead-lettered
+- **WHEN** a question record that cannot be deserialized is dead-lettered
+- **THEN** the dead-letter value equals the original value byte for byte and the publication does not contact Schema Registry
 
 ### Requirement: Default retention
 The deployment SHALL default `slack.raw`, the ingest input topic, and `slack.questions` to seven days of retention and both dead-letter topics to fourteen days. Retention SHALL be configurable per environment. Log compaction SHALL NOT be enabled on `slack.raw`.
@@ -160,12 +153,16 @@ On a cluster with authorization enabled, each service principal SHALL have only 
 - **THEN** the access-control file is documented as not enforced locally and is not required to start the stack
 
 ### Requirement: Slack app-level token isolation
-Only the bridge SHALL be configured with the Slack app-level (`xapp-`) token. No other service, topic record, or log line SHALL contain it. The router, ingest worker, and answerer SHALL refuse to start when their configuration contains a value with the `xapp-` prefix.
+Only the bridge SHALL be configured with the Slack app-level (`xapp-`) token. No other service, topic record, or log line SHALL contain it. The router and answerer SHALL refuse to start when their configuration contains a value with the `xapp-` prefix. The ingest worker SHALL do the same through `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES`, which the Slack deployment profile sets to `xapp-`.
 
 #### Scenario: Token scope
 - **WHEN** the router, ingest worker, and answerer are configured
 - **THEN** none of them receives the app-level token
 
+#### Scenario: Ingest worker in the Slack profile
+- **WHEN** the Slack deployment profile starts the ingest worker
+- **THEN** `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES` is `xapp-`
+
 #### Scenario: App-level token supplied to a non-bridge service
-- **WHEN** a non-bridge service starts with an `xapp-` token in its configuration
+- **WHEN** the router, answerer, or ingest worker starts with an `xapp-` token in its configuration
 - **THEN** it exits at startup with an error that does not echo the token value

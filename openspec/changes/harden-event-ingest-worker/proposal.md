@@ -24,8 +24,10 @@ deployment is safe.
   REST API and performs the same logging, secret-provider, audit, and custom-operator initialization as the API.
 - Allow event mappings to be stored in Postgres so replicas share them, reading storage settings through the shared
   configuration loader.
-- Dead-letter records reuse the record shape and helpers from `add-slack-kafka-event-contracts`
-  (`slack_kafka_contracts`), so that change lands first.
+- Define the dead-letter record shape, builder, and error sanitizer as public docpipe helpers that other services can
+  reuse.
+- Add a generic startup guard, `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES`, so a deployment can make the worker refuse
+  credentials it must never hold (the Slack profile sets `xapp-`).
 
 ## Capabilities
 

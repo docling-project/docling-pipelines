@@ -5,8 +5,8 @@
 `examples/slack_rag_bot.py` holds a Socket Mode client whose `_on_request` acknowledges immediately, classifies with
 `_classify_socket_message`, and queues ingest and ask jobs on one worker thread. Its answer path embeds the question,
 retrieves from Milvus, synthesizes with the Bob or DAM command-line tool, and posts the reply. Per-channel collections
-are patched into the compiled flow in memory. See proposal.md for motivation; the topic, key, identity, schema, and
-dead-letter contracts are defined by `add-slack-kafka-event-contracts` and are not restated here.
+are patched into the compiled flow in memory. See proposal.md for motivation; the topic, key, identity, and schema
+contracts are defined by `add-slack-kafka-event-contracts` and the dead-letter shape by `harden-event-ingest-worker`; neither is restated here.
 
 ## Goals / Non-Goals
 
@@ -25,12 +25,12 @@ dead-letter contracts are defined by `add-slack-kafka-event-contracts` and are n
 
 `services/slack/` holds `bridge/`, `router/`, `answerer/`, and `common/` (Kafka consumer and producer builders,
 settings, logging, health), next to the `contracts/` package from `add-slack-kafka-event-contracts`. The directory is a
-uv workspace member with its own `services/slack/pyproject.toml`; the contracts package is a separate member that both
-the services and `docpipe` import. The bridge and router import only Kafka and Slack client libraries, while the
+uv workspace member with its own `services/slack/pyproject.toml`; the contracts package is a separate member that the services import
+(`docpipe` does not). The bridge and router import only Kafka and Slack client libraries, while the
 answerer adds the `docpipe` library through an optional dependency group, so the first two images stay small. The
 workspace config extends the root's lint, type-check, and coverage settings to the new paths so they are not silently
-excluded. `common/` reuses the contracts package for dead-letter building and sanitizing rather than copying that code,
-and shares its Kafka-security settings convention with the ingest worker. Any manifest change is followed by
+excluded. The answerer reuses the dead-letter builder and sanitizer from docpipe rather than copying that code,
+and `common/` shares its Kafka-security settings convention with the ingest worker. Any manifest change is followed by
 `uv lock` and a venv sync, with manifest and lockfile committed together.
 Alternative: a separate repository. Rejected because the answerer must track docpipe's ports and the contracts change
 with the ingest worker.

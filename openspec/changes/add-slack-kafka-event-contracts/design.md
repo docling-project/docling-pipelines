@@ -10,14 +10,14 @@ motivation.
 ## Goals / Non-Goals
 
 **Goals:**
-- One contract document for topics, keys, headers, identity, schemas, retention, dead-letter shape, and access.
+- One contract document for topics, keys, headers, identity, schemas, retention, and access.
 - Keys that keep one thread's events ordered on one partition.
 - Identity that makes duplicate raw events harmless downstream.
 
 **Non-Goals:**
 - Choosing partition counts or broker sizing; both depend on the benchmark and the target cluster.
-- Defining how services retry; that belongs to each service's capability. This change only fixes what a
-  dead-letter record looks like.
+- Defining how services retry or what a dead-letter record looks like; both belong to
+  `harden-event-ingest-worker`, whose helpers the answerer reuses.
 
 ## Decisions
 
@@ -48,12 +48,11 @@ shared state. Including the edit timestamp keeps successive edits distinct. A re
 The bridge does no classification. Keeping the value verbatim means a router bug can be fixed and replayed from
 `slack.raw` without losing information, which is the reason the topic exists.
 
-### 5. Dead-letter records preserve the original payload
+### 5. Dead-letter shape lives with the listener
 
-A dead-letter record keeps the original value and adds coordinates and a sanitized error in headers. Operators can
-replay it by producing the payload back to the source topic. The value is the original bytes, framing included, written with no serializer, so records that fail
-deserialization can be dead-lettered without a schema and replayed unchanged. Error text is sanitized at the producer because dead-letter
-topics are read by people with broader access than the service that failed.
+The dead-letter record shape, builder, and sanitizer are defined once, in `harden-event-ingest-worker`, as public
+docpipe helpers. This contract only states that `slack.questions.dlq` uses that shape and that no schema is registered
+for it. Defining the shape here would force docpipe to import a Slack package or duplicate the code.
 
 ### 6. No compaction on `slack.raw`
 
@@ -78,19 +77,20 @@ validation. `channel_type` is always populated because `app_mention` payloads do
 the channel identifier prefix (`C` public, `G` private or multi-party, `D` direct) or a lookup. The answerer accepts
 only `channel` and `group`, so a missing or unknown value fails closed and no direct-message content is answered.
 
-### 9. Shared helper package, not duplicated code
+### 9. Shared helper package for the Slack services only
 
-Key derivation, identity derivation, the dead-letter builder and sanitizer, and the `xapp-` guard are needed by the
-router, the bridge, the answerer, and the docpipe worker. They live in one dependency-free package
-`slack_kafka_contracts` (`services/slack/contracts/`), a uv workspace member, so docpipe imports it without pulling in
-Slack or Kafka client code and the services do not copy it.
+Key derivation, identity derivation, channel-type derivation, the question schema, and the `xapp-` guard are needed by
+the bridge, the router, and the answerer. They live in one dependency-free package `slack_kafka_contracts`
+(`services/slack/contracts/`), a uv workspace member, so the services do not copy them. docpipe does not import it: the
+ingest worker needs no Slack code, and its `xapp-` check is the generic forbidden-prefix setting.
 
 ### 10. Access control is shipped as a file, enforced only where the cluster supports it
 
 The local Compose broker runs without authorization, so least-privilege access cannot be tested there. The change
 ships a Kafka ACL definition file and documents how to apply it on an authorization-enabled cluster; the requirement is
-scoped to such clusters. The `xapp-` rule is enforceable everywhere, so each non-bridge service checks its own
-configuration at startup and exits when it finds the prefix.
+scoped to such clusters. The `xapp-` rule is enforceable everywhere, so the router and answerer check their
+own configuration at startup, and the ingest worker does so through `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES`, and each
+exits when it finds the prefix.
 
 ### 11. Retention defaults
 

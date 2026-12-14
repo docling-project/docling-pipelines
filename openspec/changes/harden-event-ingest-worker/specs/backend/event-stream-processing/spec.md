@@ -6,8 +6,8 @@
 
 Messages that fail deserialization or `InputEvent` schema validation SHALL be logged with Kafka context and published
 to the dead-letter topic without invoking flow execution. A deserialization failure SHALL be dead-lettered with the
-raw message bytes and original key, because no decoded payload exists. The listener SHALL attempt their offset commits
-only after the dead-letter publication succeeds and then continue processing subsequent messages. Kafka consumer error
+raw message bytes and original key, because no decoded payload exists. The listener SHALL commit the offset only
+after the dead-letter publication succeeds and then continue processing subsequent messages. Kafka consumer error
 records SHALL be logged and skipped without committing.
 
 #### Scenario: Invalid event precedes a valid event
@@ -80,7 +80,7 @@ The listener SHALL retry a failed dispatch up to a configured number of retries,
 - **THEN** startup fails with a message naming the setting
 
 ### Requirement: Dead-letter publication
-The listener SHALL publish an event that cannot be processed to a configured dead-letter topic, defaulting to the input topic name with the suffix `.dlq`. The record SHALL follow the dead-letter record shape of `backend/slack-event-contracts`: original payload and key unchanged, the `x-source-topic`, `x-source-partition`, `x-source-offset`, `x-attempt-count`, `x-failed-at`, `x-error-class`, and `x-error-message` headers, and no stack traces, paths, URIs, or credentials.
+The listener SHALL publish an event that cannot be processed to a configured dead-letter topic, defaulting to the input topic name with the suffix `.dlq`. The record SHALL carry the original payload unchanged under the original key and the headers `x-source-topic`, `x-source-partition`, `x-source-offset`, `x-attempt-count`, `x-failed-at`, `x-error-class`, and `x-error-message`. The error class and message SHALL be sanitized, so the headers contain no stack traces, file paths, URIs, or credentials. The record builder and the sanitizer SHALL be public helpers in docpipe, so any other service that depends on docpipe builds the same shape without a second copy.
 
 #### Scenario: Dead-letter record content
 - **WHEN** an event is dead-lettered
@@ -89,6 +89,14 @@ The listener SHALL publish an event that cannot be processed to a configured dea
 #### Scenario: Default dead-letter topic
 - **WHEN** no dead-letter topic is configured
 - **THEN** the listener uses the input topic name followed by `.dlq`
+
+#### Scenario: Error text contains sensitive detail
+- **WHEN** the underlying error message includes a path or URI
+- **THEN** the dead-letter headers contain only the sanitized class and message
+
+#### Scenario: Another service reuses the builder
+- **WHEN** a service that depends on docpipe dead-letters a record with the public builder
+- **THEN** the record has the same headers and sanitization as one published by the ingest worker
 
 ### Requirement: Retries stay within the poll interval
 While waiting between retry attempts the listener SHALL pause its assigned partitions and keep calling the consumer's poll so it stays in the group. It SHALL NOT start another attempt, and SHALL proceed to dead-letter publication instead, once the time spent on the event reaches seventy percent of the configured maximum poll interval.
@@ -158,6 +166,17 @@ When event streaming is enabled, the `/health` endpoint SHALL report an unhealth
 #### Scenario: Event streaming disabled
 - **WHEN** event streaming is not enabled
 - **THEN** `/health` returns the same healthy response as before
+
+### Requirement: Forbidden configuration value prefixes
+The listener SHALL read an optional comma-separated list of value prefixes from `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES`, empty by default. At startup it SHALL scan the values of its own event-streaming and secret settings, and SHALL exit with an error when any value starts with a listed prefix. The error SHALL name the setting that holds the value and SHALL NOT echo the value.
+
+#### Scenario: Forbidden prefix found
+- **WHEN** the list contains `xapp-` and a scanned setting value starts with `xapp-`
+- **THEN** the worker exits at startup with an error naming that setting and not containing the value
+
+#### Scenario: No prefixes configured
+- **WHEN** the setting is empty or unset
+- **THEN** startup proceeds and no value is rejected
 
 ### Requirement: Standalone ingest worker
 The package SHALL provide an entrypoint that runs the listener without the REST API, available both as a console script and as a runnable module, because the Docker image installs no console scripts. The worker SHALL initialize logging, secret providers, the audit logger, and custom-operator setup as the API process does, SHALL drain the active event and exit with status zero on SIGTERM or SIGINT, and SHALL exit nonzero if the listener stops unexpectedly.

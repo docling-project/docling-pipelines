@@ -2,7 +2,7 @@
 
 ## 1. Shared helper package
 
-- [ ] 1.1 [backend] Create the dependency-free package `slack_kafka_contracts` at `services/slack/contracts/` as a uv workspace member, run `uv lock` and `uv pip install -e ".[dev]"`, and verify `import slack_kafka_contracts` succeeds from `docpipe` and `pyproject.toml` and `uv.lock` are committed together
+- [ ] 1.1 [backend] Create the dependency-free package `slack_kafka_contracts` at `services/slack/contracts/` as a uv workspace member, run `uv lock` and `uv pip install -e ".[dev]"`, and verify `import slack_kafka_contracts` succeeds without `docpipe` installed and `pyproject.toml` and `uv.lock` are committed together
 - [ ] 1.2 [backend] Add the question-event JSON schema (eight required fields, `additionalProperties` false, `schema_version`) and verify it validates a sample valid record and rejects a record missing `channel_id`, a record with an extra field, and a `channel_type` outside the four allowed values
 - [ ] 1.3 [backend] Add the raw-record key helper for every envelope shape, including the `unknown:system` fallback, and verify unit tests cover message, `file_share`, `thread_broadcast`, `message_changed`, `message_deleted`, non-message, and non-message without a team
 - [ ] 1.4 [backend] Add the raw-header defaults helper (`team_id` fallback chain, `retry_num` `0`, empty `retry_reason`) and verify tests cover each fallback
@@ -10,11 +10,10 @@
 - [ ] 1.6 [backend] Add the UUIDv5 event-identity helper with the pinned namespace and name template and verify tests reproduce the reference vector `ab143469-af75-559c-a896-741ca877c519`, show duplicates yield one id, and show a changed edit timestamp yields a different id
 - [ ] 1.7 [backend] Add the channel-type derivation helper (prefix first, lookup callback for ambiguous prefixes) and verify tests map `C`, `G`, `D` prefixes and an unknown prefix
 
-## 2. Dead-letter record and token guard
+## 2. Token guard
 
-- [ ] 2.1 [backend] Add a dead-letter record builder that keeps the payload and key and sets the seven `x-` headers, and verify a test round-trips an original payload and key as byte-identical values, including Schema Registry-framed bytes
-- [ ] 2.2 [backend] Add error sanitization for dead-letter headers and verify tests show paths, URIs, credentials, and stack traces are removed
-- [ ] 2.3 [backend] Add the `xapp-` configuration guard and verify a test shows it raises without echoing the token and passes on a configuration without the prefix
+- [ ] 2.1 [backend] Add the `xapp-` configuration guard and verify a test shows it raises without echoing the token and passes on a configuration without the prefix
+- [ ] 2.2 [backend] Verify the Slack profile env file sets `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES=xapp-` for the ingest worker and a test shows the worker refuses a configuration containing `xapp-` (the guard itself is task 1.4 of `harden-event-ingest-worker`)
 
 ## 3. Compose deployment and access control
 

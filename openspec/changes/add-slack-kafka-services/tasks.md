@@ -4,7 +4,7 @@
 
 - [ ] 1.1 [backend] Create `services/slack/` as a uv workspace member with `pyproject.toml`, `common`, `bridge`, `router`, and `answerer` packages, console scripts, and an optional dependency group for the answerer; depend on the `slack_kafka_contracts` member; run `uv lock`; and verify the bridge and router install without `docpipe`
 - [ ] 1.2 [backend] Extend the root lint, type-check, and coverage configuration to `services/slack/` and verify a deliberate lint error in a service file is reported and the services' tests count toward coverage
-- [ ] 1.3 [backend] Add shared settings, structured logging without secrets, Kafka producer and consumer builders (reusing the contracts package for dead-letter building and the security-settings convention), and a health endpoint, and verify unit tests for settings validation and secret redaction
+- [ ] 1.3 [backend] Add shared settings, structured logging without secrets, Kafka producer and consumer builders (reusing the docpipe dead-letter builder, available to the answerer through its docpipe dependency, and the security-settings convention), and a health endpoint, and verify unit tests for settings validation and secret redaction
 - [ ] 1.4 [backend] Call the contracts `xapp-` guard at startup in the router and answerer and verify tests that each exits with an error that does not echo the token
 
 ## 2. Bridge
@@ -35,7 +35,7 @@
 - [ ] 4.7 [backend] Post replies and apologies with Slack message metadata naming the question's `message_ts`, check correlated replies on reclaim with metadata included, and verify tests for crash after posting, a follow-up question in the same thread that is still answered, and an apology that is never duplicated
 - [ ] 4.8 [backend] Add the immediate acknowledgement reaction after lease acquisition and verify it appears before retrieval and that a reaction failure does not fail the question
 - [ ] 4.9 [backend] Implement the concurrency cap with per-partition completed-offset tracking, commit only through the highest contiguous completed offset, flush on revoke, and keep polling while paused, and verify tests for out-of-order completion, a pause longer than the poll interval, and a revoke with unfinished records
-- [ ] 4.10 [backend] Implement bounded retry, `slack.questions.dlq` publication, sanitized apology with correlation id, and commit-after-dead-letter, and verify tests that replies contain no paths, URIs, or exception text
+- [ ] 4.10 [backend] Implement bounded retry, `slack.questions.dlq` publication through the docpipe dead-letter builder, sanitized apology with correlation id, and commit-after-dead-letter, and verify tests that replies contain no paths, URIs, or exception text
 
 ## 5. Platform, observability, and end-to-end
 

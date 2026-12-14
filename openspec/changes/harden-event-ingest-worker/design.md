@@ -47,9 +47,17 @@ Alternative: commit and log on dead-letter failure. Rejected because it reintrod
 The dead-letter topic defaults to `<input topic>.dlq` and is always used. A deployment that wants the old behavior
 has no switch, because the old behavior is the defect. This is the **BREAKING** change called out in the proposal;
 operators must make sure the topic exists, because the Compose broker disables automatic topic creation
-(`add-slack-kafka-event-contracts` makes `kafka-init` always create it). The record shape, header names, builder, and
-sanitizer come from the `slack_kafka_contracts` package of `add-slack-kafka-event-contracts`, which is the authority
-for them; this change imports them rather than defining a second copy.
+(`add-slack-kafka-event-contracts` makes `kafka-init` always create it). This change owns the record shape, header
+names, builder, and sanitizer, as public helpers inside docpipe. Services outside docpipe that need the same shape (the
+Slack answerer) import them from docpipe, so docpipe never imports from `services/` and the shape has one definition.
+Alternative: keep the helpers in a separate `slack_kafka_contracts` package that docpipe imports. Rejected because it
+makes the core package depend on a workspace member that holds Slack-specific code.
+
+### 3a. Generic forbidden-prefix guard
+
+The worker must refuse a Slack app-level token, but docpipe must stay free of Slack knowledge. The guard is therefore a
+generic setting, `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES`, empty by default. The Slack deployment profile sets it to
+`xapp-`. The router and answerer, which are Slack services, use the Slack-specific guard from the contracts package.
 
 ### 4. Backoff counts against the poll interval
 

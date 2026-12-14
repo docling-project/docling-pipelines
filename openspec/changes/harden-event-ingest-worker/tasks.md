@@ -6,10 +6,12 @@
 - [ ] 1.2 [backend] Add startup validation for incomplete or unsupported combinations and verify tests show the error names the setting and never contains a secret value
 - [ ] 1.3 [backend] Apply the shared settings to the consumer and the registry client and verify a test with a mocked consumer receives the expected configuration keys
 
+- [ ] 1.4 [backend] Add `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES` and the startup scan of the worker's own settings and verify tests that a listed prefix exits naming the setting without the value and that an empty list rejects nothing
+
 ## 2. Retry and dead-letter
 
 - [ ] 2.1 [backend] Implement bounded retry with exponential backoff in the poll loop, waiting on the stop signal, and verify tests for success on retry, exhaustion, invalid retry settings, and a stop during backoff that leaves the record uncommitted
-- [ ] 2.2 [backend] Implement a dead-letter publisher (idempotent, `acks=all`) that uses the `slack_kafka_contracts` builder and sanitizer, and verify tests show payload and key preservation, the seven `x-` headers, and that paths, URIs, and stack traces are removed
+- [ ] 2.2 [backend] Implement a dead-letter publisher (idempotent, `acks=all`) built on a public record builder and error sanitizer in docpipe, and verify tests show payload and key preservation, the seven `x-` headers, that paths, URIs, and stack traces are removed, and that the builder can be imported without starting a listener
 - [ ] 2.3 [backend] Gate the offset commit on a successful dead-letter delivery, seek back on failure, and verify tests for the success, publish-failure, and invalid-event paths
 - [ ] 2.4 [backend] Dead-letter a deserialization failure with the raw `message.value()` bytes and the original key and verify a test replays those bytes unchanged
 - [ ] 2.5 [backend] Guard the seek-back against a Kafka error after a rebalance and verify a test where the seek raises and the loop keeps polling
