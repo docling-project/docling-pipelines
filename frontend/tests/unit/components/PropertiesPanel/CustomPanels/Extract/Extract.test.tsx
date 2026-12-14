@@ -280,12 +280,28 @@ describe('ExtractPanelBody', () => {
         controller={makeController({
           entity_extraction: {
             provider: 'litellm',
-            entity_max_doc_chars: 50000,
+            max_doc_chars: 50000,
           },
         })}
       />
     );
     expect(document.body).toBeInTheDocument();
+  });
+
+  it('renders legacy entity_max_doc_chars as fallback for existing saved flows', () => {
+    renderWithProviders(
+      <ExtractPanelBody
+        controller={makeController({
+          entity_extraction: {
+            provider: 'litellm',
+            entity_max_doc_chars: 50000,
+          },
+        })}
+      />
+    );
+    const entityMaxInput = document.getElementById('entity_max_doc_chars') as HTMLInputElement | null;
+    expect(entityMaxInput).not.toBeNull();
+    expect(entityMaxInput?.value).toBe('50000');
   });
 
   it('renders entity expand_extracted_data toggle when entity provider is active', () => {
@@ -713,7 +729,7 @@ describe('ExtractPanelBody', () => {
 
   it('increments entity_max_doc_chars NumberInput via up button (covers line 1392)', () => {
     const controller = makeController({
-      entity_extraction: { provider: 'litellm', entity_max_doc_chars: 10000 },
+      entity_extraction: { provider: 'litellm', max_doc_chars: 10000 },
     });
     renderWithProviders(<ExtractPanelBody controller={controller} />);
     // Try the increment button first (Carbon NumberInput pattern)
@@ -727,7 +743,10 @@ describe('ExtractPanelBody', () => {
         const upBtn = wrapper?.querySelector('button.cds--number__control-btn.up-icon') as HTMLElement | null;
         if (upBtn) {
           fireEvent.click(upBtn);
-          expect(controller.updatePropertyValue).toHaveBeenCalled();
+          expect(controller.updatePropertyValue).toHaveBeenCalledWith(
+            { name: 'entity_extraction' },
+            expect.objectContaining({ max_doc_chars: 11000 })
+          );
         } else {
           fireEvent.change(entityMaxInput, { target: { value: '50000' } });
           expect(document.body).toBeInTheDocument();
@@ -746,7 +765,7 @@ describe('ExtractPanelBody', () => {
 
   it('decrements entity_max_doc_chars NumberInput via down button (covers line 1392 branch)', () => {
     const controller = makeController({
-      entity_extraction: { provider: 'litellm', entity_max_doc_chars: 10000 },
+      entity_extraction: { provider: 'litellm', max_doc_chars: 10000 },
     });
     renderWithProviders(<ExtractPanelBody controller={controller} />);
     const entityMaxInput = document.getElementById('entity_max_doc_chars') as HTMLInputElement | null;

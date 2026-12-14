@@ -171,8 +171,9 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
     ?? '';
 
   const entityMaxDocChars: number | undefined =
-    (entityExtraction[EXTRACTION_KEY.ENTITY_MAX_DOC_CHARS] as number | undefined)
-    ?? metaDefault<number>(entityAttrs, EXTRACTION_KEY.ENTITY_MAX_DOC_CHARS);
+    (entityExtraction[EXTRACTION_KEY.MAX_DOC_CHARS] as number | undefined)
+    ?? (entityExtraction[EXTRACTION_KEY.LEGACY_ENTITY_MAX_DOC_CHARS] as number | undefined)
+    ?? metaDefault<number>(entityAttrs, EXTRACTION_KEY.MAX_DOC_CHARS);
 
   const entityExpandData: boolean =
     (entityExtraction[EXTRACTION_KEY.EXPAND_EXTRACTED_DATA] as boolean | undefined)
@@ -1432,7 +1433,7 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                 step={1000}
                 onChange={(_e: unknown, { value }: { value: number | string }) => {
                   const inputNumber = Number(value);
-                  updateEntityExtraction(EXTRACTION_KEY.ENTITY_MAX_DOC_CHARS,
+                  updateEntityExtraction(EXTRACTION_KEY.MAX_DOC_CHARS,
                     Number.isFinite(inputNumber) && inputNumber > 0 ? inputNumber : undefined);
                 }}
               />
