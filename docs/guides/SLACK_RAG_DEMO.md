@@ -132,6 +132,8 @@ Two options are supported. Milvus Lite is the default and needs no setup: leave 
 | Milvus Lite | Nothing (default) | `slack_rag_milvus_lite.json` |
 | Milvus | `MILVUS_URI=http://<host>:19530`<br>`MILVUS_HOST=<host>` (bare hostname)<br>`MILVUS_USER=...` (or `MILVUS_USERNAME`)<br>`MILVUS_PASSWORD=...`<br>`MILVUS_DATABASE=default` (the flow needs it; `scripts/slack_bot.sh` sets `default` when unset) | `slack_rag_milvus_standalone.json` |
 
+To run a small Milvus server for the demo, use `docker/docker-compose.milvus-embed.yml` (Milvus with auth enabled plus the Attu UI). Milvus starts with the default login `root` / `Milvus`, so create your own user once before exposing the ports beyond localhost. The snippet is in the header of the compose file.
+
 Flow files are in `sample_flows/use_cases/`. Set `channel_names` in the flow to the channels you want to ingest. Both sample flows default to `BAAI/bge-base-en-v1.5` (512-token context, 768 dimensions) for chunk tokenization and local embeddings; override with `--embed-model` and the flow JSON if you use a different model.
 
 **Per-channel collections:** Set `SLACK_PER_CHANNEL_COLLECTIONS=true` (or pass `--per-channel-collections`) to ingest into and query a separate Milvus collection per channel. This works in Socket Mode and with `--ask`; polling mode refuses it, because `!sync` runs the flow file unchanged. The collection name is the channel name with every character other than letters, digits and underscores replaced by `_` (for example, `#engineering-incidents` maps to `engineering_incidents`), so `foo-bar` and `foo_bar` share a collection, and renaming a channel starts a new, empty one. DMs fall back to `--collection` (`slack_history` by default).

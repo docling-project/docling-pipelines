@@ -559,14 +559,18 @@ class TestSlackSharedFiles:
         adapter = SlackSourceAdapter()
         calls: list[tuple[str, dict]] = []
 
-        def fake_get(url: str, headers: dict, timeout: int, params: dict | None = None):
+        downloads: list[MagicMock] = []
+
+        def fake_get(url: str, headers: dict, timeout: int, params: dict | None = None, stream: bool = False):
             calls.append((url, headers))
             if url.endswith("/files.info"):
                 assert params == {"file": "F1"}
                 return _make_response(payload={"ok": True, "file": self._file("F1", "batch3-0449.pdf", filetype="pdf")})
+            assert stream is True
             response = _make_response(payload={})
             response.headers = {"Content-Type": "application/pdf"}
-            response.content = b"%PDF-1.7 invoice"
+            response.iter_content.return_value = iter([b"%PDF-1.7 ", b"invoice"])
+            downloads.append(response)
             return response
 
         with patch(f"{self.ADAPTER}.get", side_effect=fake_get):
@@ -578,16 +582,43 @@ class TestSlackSharedFiles:
         assert content == b"%PDF-1.7 invoice"
         assert calls[1][0] == "https://files.slack.com/F1/download/batch3-0449.pdf"
         assert calls[1][1] == {"Authorization": "Bearer xoxb-test-token"}  # pragma: allowlist secret
+        downloads[0].close.assert_called_once()
+
+    def test_fetch_binary_content_aborts_when_stream_exceeds_size_cap(self) -> None:
+        adapter = SlackSourceAdapter()
+        downloads: list[MagicMock] = []
+
+        def fake_get(url: str, headers: dict, timeout: int, params: dict | None = None, stream: bool = False):
+            if url.endswith("/files.info"):
+                # files.info under-reports the size, so only the streaming cap can stop the download.
+                return _make_response(payload={"ok": True, "file": self._file("F1", "a.pdf", filetype="pdf", size=10)})
+            response = _make_response(payload={})
+            response.headers = {"Content-Type": "application/pdf"}
+            response.iter_content.return_value = iter([b"x" * (1024 * 1024)] * 3)
+            downloads.append(response)
+            return response
+
+        with patch(f"{self.ADAPTER}.get", side_effect=fake_get):
+            content = adapter.fetch_binary_content(
+                source_id="slack://C002/file/F1",
+                provider_config={
+                    "api_token": "xoxb-test-token",  # pragma: allowlist secret
+                    "max_file_size_mb": 2,
+                },
+            )
+
+        assert content is None
+        downloads[0].close.assert_called_once()
 
     def test_fetch_binary_content_rejects_html_login_page(self) -> None:
         adapter = SlackSourceAdapter()
 
-        def fake_get(url: str, headers: dict, timeout: int, params: dict | None = None):
+        def fake_get(url: str, headers: dict, timeout: int, params: dict | None = None, stream: bool = False):
             if url.endswith("/files.info"):
                 return _make_response(payload={"ok": True, "file": self._file("F1", "a.pdf", filetype="pdf")})
             response = _make_response(payload={})
             response.headers = {"Content-Type": "text/html; charset=utf-8"}
-            response.content = b"<html>Sign in to Slack</html>"
+            response.iter_content.return_value = iter([b"<html>Sign in to Slack</html>"])
             return response
 
         with patch(f"{self.ADAPTER}.get", side_effect=fake_get):

@@ -26,6 +26,7 @@ logger = get_logger()
 
 SLACK_API_BASE_URL = "https://slack.com/api"
 _MAX_RATE_LIMIT_RETRIES = 3
+_DOWNLOAD_CHUNK_BYTES = 1024 * 1024
 # Shared files Slack cannot hand us: links to external storage, plan-limited, or deleted.
 _UNAVAILABLE_FILE_MODES = frozenset({"external", "hidden_by_limit", "tombstone"})
 _MENTION_PATTERN = re.compile(r"<@([A-Z0-9]+)(?:\|[^>]*)?>")
@@ -842,12 +843,28 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         if int(shared_file.get("size") or 0) > config.max_file_size_mb * 1024 * 1024:
             logger.warning("Slack file %s exceeds max_file_size_mb, not downloading", file_id)
             return None
-        response = requests.get(url, headers={"Authorization": f"Bearer {config.api_token}"}, timeout=config.timeout)
-        response.raise_for_status()
-        # Without a valid token Slack serves its HTML login page instead of the file.
-        if "text/html" in response.headers.get("Content-Type", "") and shared_file.get("filetype") != "html":
-            raise RuntimeError(f"Slack returned an HTML page instead of file {file_id}; check the files:read scope")
-        return response.content
+        max_bytes = config.max_file_size_mb * 1024 * 1024
+        response = requests.get(
+            url,
+            headers={"Authorization": f"Bearer {config.api_token}"},
+            timeout=config.timeout,
+            stream=True,
+        )
+        try:
+            response.raise_for_status()
+            # Without a valid token Slack serves its HTML login page instead of the file.
+            if "text/html" in response.headers.get("Content-Type", "") and shared_file.get("filetype") != "html":
+                raise RuntimeError(f"Slack returned an HTML page instead of file {file_id}; check the files:read scope")
+            # Read in chunks and stop at the size cap, so a wrong or missing files.info size cannot exhaust memory.
+            buffer = bytearray()
+            for chunk in response.iter_content(chunk_size=_DOWNLOAD_CHUNK_BYTES):
+                buffer.extend(chunk)
+                if len(buffer) > max_bytes:
+                    logger.warning("Slack file %s exceeds max_file_size_mb while downloading, aborting", file_id)
+                    return None
+            return bytes(buffer)
+        finally:
+            response.close()
 
     async def test_connection(self, config: SlackSourceConfig) -> tuple[bool, str]:
         """Validate the Slack token via auth.test and check configured channel access."""

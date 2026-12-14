@@ -2,20 +2,28 @@
 # embedded etcd and local-disk storage (no separate etcd / MinIO), auth on, the Attu web UI, ports on localhost by default.
 # For the full etcd + MinIO stack use docker-compose.milvus.yml instead.
 #
-# Credentials come from an env file (never commit it), e.g. the gitignored .slack_env:
-#   MILVUS_USER=milvus
-#   MILVUS_PASSWORD='<password>'
-#   MILVUS_ROOT_PASSWORD='<password>'   # optional; defaults to MILVUS_PASSWORD
-#
 # Usage (from the repo root):
-#   podman-compose --env-file .slack_env -f docker/docker-compose.milvus-embed.yml up -d
-#   docker compose --env-file .slack_env -f docker/docker-compose.milvus-embed.yml up -d
+#   docker compose -f docker/docker-compose.milvus-embed.yml up -d
+#   podman-compose -f docker/docker-compose.milvus-embed.yml up -d
 #   MILVUS_BIND=0.0.0.0                 # optional; expose 19530 to other hosts (default 127.0.0.1)
 #   ATTU_BIND=0.0.0.0                   # optional; expose the Attu UI (default 127.0.0.1)
 #   ATTU_PORT=8000                      # optional; Attu UI port on the host
 #   MILVUS_MEM_LIMIT=8g                 # optional; Milvus memory cap (default 2g)
-# Connect: uri http://localhost:19530, token "<MILVUS_USER>:<MILVUS_PASSWORD>"
-# Attu UI: http://localhost:8000, sign in with MILVUS_USER / MILVUS_PASSWORD
+#
+# Authentication is on, and Milvus starts with the well-known default login root / Milvus. Before exposing the
+# ports beyond localhost, set your own credentials once (replace the <...> values; needs pymilvus, which is
+# already installed with docpipe). Do not commit the passwords; keep them in your own env file.
+#   python - <<'PY'
+#   from pymilvus import MilvusClient
+#   client = MilvusClient(uri="http://localhost:19530", token="root:Milvus")
+#   client.update_password(user_name="root", old_password="Milvus", new_password="<root-password>")
+#   client = MilvusClient(uri="http://localhost:19530", token="root:<root-password>")
+#   client.create_user(user_name="<user>", password="<password>")
+#   client.grant_role(user_name="<user>", role_name="admin")
+#   PY
+#
+# Connect: uri http://localhost:19530, token "<user>:<password>"
+# Attu UI: http://localhost:8000, sign in with that Milvus user
 #   (vectordb operator: auth_type "standalone", host "localhost", port 19530, username, password)
 # Data lives in ${MILVUS_DATA_DIR:-./volumes/milvus-embed}; delete it to start from scratch.
 
@@ -61,7 +69,7 @@ services:
       timeout: 10s
       retries: 5
 
-  # Attu web UI. It has no login of its own: users sign in with a Milvus user (e.g. MILVUS_USER).
+  # Attu web UI. It has no login of its own: users sign in with a Milvus user.
   attu:
     image: docker.io/zilliz/attu:v2.6.5
     container_name: milvus-embed-attu
@@ -74,48 +82,3 @@ services:
     depends_on:
       milvus:
         condition: service_healthy
-
-  # One-shot: replaces the default root password and creates MILVUS_USER with the admin role.
-  # Safe to re-run; an existing MILVUS_USER keeps its current password.
-  milvus-init:
-    image: docker.io/library/python:3.12-slim
-    container_name: milvus-embed-init
-    restart: "no"
-    depends_on:
-      milvus:
-        condition: service_healthy
-    environment:
-      MILVUS_URI: http://milvus:19530
-      MILVUS_USER: ${MILVUS_USER:?set MILVUS_USER in the env file}
-      MILVUS_PASSWORD: ${MILVUS_PASSWORD:?set MILVUS_PASSWORD in the env file}
-      MILVUS_ROOT_PASSWORD: ${MILVUS_ROOT_PASSWORD:-}
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |
-        pip install --quiet --disable-pip-version-check pymilvus==3.0.3 && python - <<'PY'
-        import os
-        from pymilvus import MilvusClient
-
-        uri = os.environ["MILVUS_URI"]
-        user = os.environ["MILVUS_USER"]
-        password = os.environ["MILVUS_PASSWORD"]
-        root_password = os.environ.get("MILVUS_ROOT_PASSWORD") or password
-        try:
-            client = MilvusClient(uri=uri, token="root:" + root_password)
-            client.list_users()
-        except Exception:
-            # First run: root still has the Milvus default password.
-            client = MilvusClient(uri=uri, token="root:Milvus")
-            client.update_password(user_name="root", old_password="Milvus", new_password=root_password)
-            client = MilvusClient(uri=uri, token="root:" + root_password)
-            print("Changed the default root password")
-        if user in client.list_users():
-            print("User " + user + " already exists; password left unchanged")
-        else:
-            client.create_user(user_name=user, password=password)
-            print("Created user " + user)
-        client.grant_role(user_name=user, role_name="admin")
-        MilvusClient(uri=uri, token=user + ":" + password).list_collections()
-        print("Verified login as " + user)
-        PY
