@@ -23,7 +23,6 @@ This README covers the All-in-One deployment and its All-in-One Distributed depl
 | **opensearch** | `127.0.0.1:9200` | all-in-one and distributed | OpenSearch vector database. The exposed port serves the REST API for queries and index inspection. |
 | **prefect-server** | `127.0.0.1:4200` | distributed only | Prefect API and UI. The exposed port serves the Prefect UI and the API the work pool polls. |
 | **prefect-worker** | not exposed | distributed only | Two workers polling the `docpipe-pool` work pool and executing the batch subflows. |
-| **seaweedfs** | not exposed | distributed only | S3-compatible storage holding the staged batch parquet files in the `docpipe-batches` bucket. |
 
 ## Data Persistence
 
@@ -35,7 +34,6 @@ Data is stored in named Docker volumes:
 | `postgres-data` | all-in-one and distributed | Flows, job runs, incremental metadata, document sets, and document libraries |
 | `ollama-data` | all-in-one and distributed | Ollama models, including `nomic-embed-text` |
 | `opensearch-data` | all-in-one and distributed | OpenSearch indexes with the document chunks and embeddings |
-| `seaweedfs-data` | distributed only | Staged batch parquet files in the `docpipe-batches` bucket |
 
 ## Troubleshooting
 
@@ -91,7 +89,6 @@ Both deployments read the same environment file, `docker/all-in-one-deployment/.
 | `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` | all-in-one and distributed |
 | `POSTGRES_PASSWORD` | all-in-one and distributed |
 | `OPENSEARCH_PASSWORD` | all-in-one and distributed |
-| `SEAWEEDFS_SECRET_KEY` | distributed only |
 
 `.env.example` ships with every value empty. Fill in each value the table marks for your deployment before starting the stack.
 
@@ -143,18 +140,6 @@ Set `OPENSEARCH_PASSWORD` in `docker/all-in-one-deployment/.env`.
 - At least one lower-case letter.
 - At least one digit.
 - At least one special character.
-
-## 6. Set the SeaweedFS Secret Key
-
-Set `SEAWEEDFS_SECRET_KEY` in `docker/all-in-one-deployment/.env`.
-
-**Requirements**
-
-- Must be non-empty.
-- Must not contain `"` or `\`. The value is written into a flow JSON file, where both need escaping.
-
-> **Note:** </br>`sample_flows/quickstart/docker_distributed_full_flow.json` does not expand `${SEAWEEDFS_SECRET_KEY}`, because environment resolution is temporarily unavailable for the flow definition.
->> **Workaround:** set `global_config.prefect.batch_execution.batch_storage.secret_access_key` in the flow definition to the `SEAWEEDFS_SECRET_KEY` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
 ---
 
@@ -267,7 +252,7 @@ docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one
 
 # All-in-One Distributed Setup
 
-Adds a Prefect server, two Prefect workers, and SeaweedFS to the stack, so flow batches run on the workers instead of inside the `docpipe` container. Run all commands from the repository root.
+Adds a Prefect server and two Prefect workers to the stack, so flow batches run on the workers instead of inside the `docpipe` container. Run all commands from the repository root.
 
 ## 1. Setup Environment
 
@@ -367,7 +352,7 @@ docker compose --env-file docker/all-in-one-deployment/.env \
   -f docker/all-in-one-deployment/docker-compose.distributed.yml down
 ```
 
-Add `-v` to delete persistent data volumes, including the SeaweedFS data:
+Add `-v` to delete persistent data volumes:
 ```bash
 docker compose --env-file docker/all-in-one-deployment/.env \
   -f docker/all-in-one-deployment/docker-compose.yml \

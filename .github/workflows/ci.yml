@@ -546,7 +546,6 @@ jobs:
       DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ci-only # pragma: allowlist secret
       POSTGRES_PASSWORD: ci-only # pragma: allowlist secret
       OPENSEARCH_PASSWORD: ci-only # pragma: allowlist secret
-      SEAWEEDFS_SECRET_KEY: ci-only # pragma: allowlist secret
 
     steps:
       - name: Checkout Repository

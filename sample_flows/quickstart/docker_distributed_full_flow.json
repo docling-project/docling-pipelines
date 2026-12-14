@@ -1,6 +1,6 @@
 {
   "flow_name": "docker-distributed-full-flow",
-  "description": "Local PDFs to Docling extraction, simple chunks, Ollama embeddings, and OpenSearch, with batches run on Prefect workers and SeaweedFS batch storage.",
+  "description": "Local PDFs to Docling extraction, simple chunks, Ollama embeddings, and OpenSearch, with batches run on Prefect workers and inline batch storage.",
   "global_config": {
     "doc_column": "content",
     "disable_validation": false,
@@ -15,11 +15,7 @@
         "strategy": "work-pool-process",
         "work_pool_name": "docpipe-pool",
         "batch_storage": {
-          "type": "s3",
-          "bucket": "docpipe-batches",
-          "endpoint_url": "http://seaweedfs:8333",
-          "access_key_id": "seaweedadmin",
-          "secret_access_key": "${SEAWEEDFS_SECRET_KEY}"
+          "type": "inline"
         }
       }
     }

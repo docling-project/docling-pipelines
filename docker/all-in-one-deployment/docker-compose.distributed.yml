@@ -5,15 +5,8 @@ services:
       # prefect
       PREFECT_MODE: server
       PREFECT_API_URL: http://prefect-server:4200/api
-      # batch storage
-      AWS_ENDPOINT_URL: http://seaweedfs:8333
-      AWS_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: seaweedadmin
-      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY:?Set SEAWEEDFS_SECRET_KEY}
     depends_on:
       prefect-server:
-        condition: service_healthy
-      seaweedfs:
         condition: service_healthy
 
   prefect-server:
@@ -52,11 +45,6 @@ services:
       # prefect
       PREFECT_MODE: server
       PREFECT_API_URL: http://prefect-server:4200/api
-      # batch_storage
-      AWS_ENDPOINT_URL: http://seaweedfs:8333
-      AWS_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: seaweedadmin
-      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY:?Set SEAWEEDFS_SECRET_KEY}
       # config
       DOCPIPE_CONFIG_PATH: /opt/app-root/src/config/docling-pipelines-config.yaml
       # storage
@@ -78,8 +66,6 @@ services:
     depends_on:
       prefect-server:
         condition: service_healthy
-      seaweedfs:
-        condition: service_healthy
       docling-serve:
         condition: service_healthy
       ollama-pull:
@@ -98,24 +84,3 @@ services:
       start_period: 30s
     deploy:
       replicas: 2
-
-  seaweedfs:
-    image: chrislusf/seaweedfs:4.57
-    environment:
-      AWS_ACCESS_KEY_ID: seaweedadmin
-      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_SECRET_KEY:?Set SEAWEEDFS_SECRET_KEY}
-      S3_BUCKET: docpipe-batches
-    volumes:
-      - seaweedfs-data:/data
-    restart: unless-stopped
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - curl -sS -o /dev/null http://127.0.0.1:8333/ || exit 1
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-
-volumes:
-  seaweedfs-data:
