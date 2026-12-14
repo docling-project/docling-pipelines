@@ -43,8 +43,9 @@ PR 2, loading and error state (depends on PR 1):
   loading, error, or form state in the Configuration tab. Operators whose panel does not
   depend on operator metadata skip this check and render their panel as they do now.
 
-The behavior of `Canvas.tsx` will not change in either PR. Its only edit is the import of the
-renamed selector in PR 1.
+`Canvas.tsx` keeps its user-visible behavior in both PRs (metadata fetch, node defaults, panel
+opening). Its only edits in PR 1 are wiring changes: the import of the renamed selector, the removal of the unused `appData.operatorMetadata` entry, the application
+Redux Provider around `CommonPropertiesWrapper`, and type-only React import changes required by ESLint.
 
 ## Component Hierarchy
 
@@ -100,7 +101,7 @@ Any usage of operator metadata in the properties panel components, including
 will read `operatorMetadata` through `controller.getAppData()`. Other data that Canvas
 places in `appData`, such as `nodeId`, `pipelineFlow`, and `nodeFeatureMap`, will still be
 read from `appData`. Canvas will not pass loading or error state through `appData`. This
-will keep Canvas unchanged. An open panel will re-render on every transition (pending to
+will keep the user-visible Canvas behavior unchanged. An open panel will re-render on every transition (pending to
 loaded, pending to failed) through the Redux usage, with no extra update to
 `propertiesInfo`. It will also leave `parameterDef` untouched, so Elyra will not re-run
 `setForm` or reset UI state.
@@ -263,9 +264,8 @@ rendered with `intl.formatMessage`, as required by the canonical `frontend/i18n`
   nothing retries. The loading state hides the form while the request is in flight, but it
   does not write defaults. This is out of scope because fixing it changes Canvas behavior
   (see the non-goals in the proposal).
-- **Unused `appData.operatorMetadata`:** Canvas will keep placing `operatorMetadata` in
-  `appData`, and nothing in the properties panel will read it. This is left in place to keep
-  Canvas unchanged and can be removed in a separate cleanup.
-- **First use of Redux in the properties panel components:** The panels must render inside
-  the Redux provider. They are rendered by Elyra from within the Canvas React tree, which
-  is expected to provide it. This will be confirmed during implementation of PR 1.
+- **First use of Redux in the properties panel components:** Elyra wraps `rightFlyoutContent`
+  (`CommonCanvas`) and the custom panels (`CommonProperties`) in its own react-redux Providers,
+  each shadowing our application store. `Canvas.tsx` therefore re-provides the application store
+  around `CommonPropertiesWrapper`, and `CommonPropertiesPanelWrapper.renderPanel()` does the
+  same for the custom panels. Both Providers are required.

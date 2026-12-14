@@ -23,9 +23,8 @@ const operatorsSlice = createSlice({
   name: 'operators',
   initialState,
   reducers: {
-    // ── Operator metadata fetch lifecycle ──────────────────────────────────
     /**
-     * Sets the complete operators metadata map.
+     * Sets the complete operators metadata map (operator metadata fetch lifecycle).
      * Clears loading and error states on success.
      * @param state - Current operators state
      * @param action - Action containing the metadata map
@@ -34,6 +33,29 @@ const operatorsSlice = createSlice({
       state.metadata = action.payload;
       state.loading = false;
       state.error = null;
+    },
+    /**
+     * Sets the available feature options for operator configuration.
+     * @param state - Current operators state
+     * @param action - Action containing the feature options map
+     */
+    setFeatureOptions: (state, action: PayloadAction<Record<string, unknown>>) => {
+      state.featureOptions = action.payload;
+    },
+    /**
+     * Stores enriched feature metadata keyed by node ID.
+     * Each entry contains input_features and output_features for that node.
+     * @param state - Current operators state
+     * @param action - Action containing the full enriched pipeline flow (backend response)
+     */
+    setNodeFeatures: (state, action: PayloadAction<Record<string, NodeFeatureEntry>>) => {
+      state.nodeFeatures = action.payload;
+    },
+    /**
+     * Sets loading state specifically for feature enrichment API calls.
+     */
+    setFeaturesLoading: (state, action: PayloadAction<boolean>) => {
+      state.featuresLoading = action.payload;
     },
     /**
      * Sets the loading state for operator metadata fetch operations.
@@ -58,33 +80,6 @@ const operatorsSlice = createSlice({
      */
     clearError: (state) => {
       state.error = null;
-    },
-
-    // ── Feature options and enriched node features ─────────────────────────
-    /**
-     * Sets the available feature options for operator configuration.
-     * @param state - Current operators state
-     * @param action - Action containing the feature options map
-     */
-    setFeatureOptions: (state, action: PayloadAction<Record<string, unknown>>) => {
-      state.featureOptions = action.payload;
-    },
-    /**
-     * Stores enriched feature metadata keyed by node ID.
-     * Each entry contains input_features and output_features for that node.
-     * @param state - Current operators state
-     * @param action - Action containing the full enriched pipeline flow (backend response)
-     */
-    setNodeFeatures: (state, action: PayloadAction<Record<string, NodeFeatureEntry>>) => {
-      state.nodeFeatures = action.payload;
-    },
-    /**
-     * Sets loading state specifically for feature enrichment API calls.
-     * @param state - Current operators state
-     * @param action - Action containing the loading boolean
-     */
-    setFeaturesLoading: (state, action: PayloadAction<boolean>) => {
-      state.featuresLoading = action.payload;
     },
   },
 });

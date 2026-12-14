@@ -114,11 +114,13 @@ Affected frontend areas:
   Save button is preserved and not modified by metadata loading or form rendering.
 - This change will not alter the Input and Output tabs. They already show their own
   loading state.
-- This change will not modify `frontend/canvas-page`, and will not change the behavior of
-  `Canvas.tsx`. The only edit to `Canvas.tsx` is the import of the renamed selector. It will
-  not add loading or error state to the `appData` that Canvas builds for the properties panel.
-  Canvas will keep placing `operatorMetadata` in `appData`. Removing it once nothing in the
-  properties panel reads it is a separate cleanup.
+- This change will not modify `frontend/canvas-page`, and will not change what `Canvas.tsx`
+  does for the user (metadata fetch, node defaults, panel opening). It only changes how the
+  properties panel is wired in PR 1: the import of the renamed selector, the removal of the legacy
+  `appData.operatorMetadata` entry (nothing reads it) and its prop on `CommonPropertiesWrapper`,
+  the application Redux Provider around `CommonPropertiesWrapper`, and type-only React import
+  changes required by ESLint. It will not add loading or error state to the `appData` that
+  Canvas builds for the properties panel.
 - This change will not apply defaults to nodes dropped on the canvas before the operator
   metadata arrives. `applyNodeDefaults` in `Canvas.tsx` currently returns early for these nodes
   because it has no attributes to read, and nothing applies their defaults later, so their

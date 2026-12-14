@@ -8,10 +8,18 @@ must merge after PR 1.
 
 - [x] 1.0 Consolidate all operator selectors in `frontend/src/selectors/operatorsSelectors.ts`
   under canonical `selectX` names (the list is in `design.md`), remove legacy selector
-  declarations from `frontend/src/slices/operatorsSlice.ts`, and update every import, including
-  `Canvas.tsx`. Keep the API action `getOperatorMetadata` in `operator-actions.ts` as it is. Verify
-  with a search that no old selector name is still used, that the only edit to `Canvas.tsx` is the
-  selector import, and that the tests of the selectors pass.
+  declarations from `frontend/src/slices/operatorsSlice.ts` (keeping its reducer order as on
+  `main`), and update every import, including `Canvas.tsx`. Keep the API action
+  `getOperatorMetadata` in `operator-actions.ts` as it is. Remove the legacy delivery of operator
+  metadata through `appData`: the `operatorMetadata` entry that `Canvas.tsx` places in `appData`
+  (and its dependency in the node-open callback), the `operatorMetadata` prop of
+  `CommonPropertiesWrapper` (which now reads it with `selectOperatorMetadata`),
+  `ElyraAppData.operatorMetadata` in `types/elyra.ts`, and the `appData` reference in the JSDoc of
+  `operator-actions.ts`. Wrap `CommonPropertiesWrapper` in our application Redux Provider in
+  `Canvas.tsx`, since Elyra's own Provider shadows the application store there (the Provider in
+  `CommonPropertiesPanelWrapper` stays for the custom panels). Keep the type-only React import
+  changes in `Canvas.tsx` that ESLint requires. Verify with a search that no old selector name and no `appData.operatorMetadata`
+  reference is still used, and that the tests of the selectors pass.
 - [ ] 1.1 In `CommonPropertiesPanel`, read the operator metadata from the
   `operators` slice with `useAppSelector` and `selectOperatorMetadata`
   instead of `controller.getAppData()`. This feeds the required-field evaluation that

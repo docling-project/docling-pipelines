@@ -13,7 +13,7 @@ import { useIntl, type MessageDescriptor } from 'react-intl';
 import { useDateTimeFormatter } from '@/utils/dateTimeUtils';
 import { formatDateTime } from '@/utils/formatters';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
-import { useDispatch } from 'react-redux';
+import { Provider, useDispatch, useStore } from 'react-redux';
 import type { AppDispatch } from '@/store';
 import { ErrorEmptyState } from '@carbon/ibm-products';
 import { getProject } from '@/services/api';
@@ -260,6 +260,7 @@ export function Canvas(): React.JSX.Element {
   // AbortController, cleanup) is encapsulated in useJobRunPoller.
   const { startPoll, stopPoll } = useJobRunPoller();
 
+  const appStore = useStore();
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const isMetadataLoaded = Object.keys(operatorMetadata).length > 0;
 
@@ -1085,7 +1086,6 @@ export function Canvas(): React.JSX.Element {
         parameterDef: paramDefWithValues,
         appData: {
           nodeId,
-          operatorMetadata,
           pipelineFlow: currentPipelineFlow,
           canvasController: controller,
           nodeFeatureMap: {},
@@ -1125,7 +1125,7 @@ export function Canvas(): React.JSX.Element {
       memoizedParamDefs.current[operatorName] = paramDef;
       openWithParamDef(paramDef);
     });
-  }, [operatorMetadata, canEditFlow]);
+  }, [canEditFlow]);
 
   const hasNotifications = notifications.length > 0;
   // Button is enabled only when validation is on AND there are results to show
@@ -1503,20 +1503,24 @@ export function Canvas(): React.JSX.Element {
     if (!isPanelOpen || !selectedNodeId || !selectedOperator || !canvasControllerRef.current || !propertiesInfo) {
       return undefined;
     }
+    // Elyra's CommonCanvas wraps rightFlyoutContent in its own react-redux Provider, which shadows our
+    // application store. Re-provide our application store so CommonPropertiesWrapper can read
+    // application state.
     return (
-      <CommonPropertiesWrapper
-        propertiesInfo={propertiesInfo}
-        canvasController={canvasControllerRef.current}
-        selectedOperator={selectedOperator}
-        operatorMetadata={operatorMetadata}
-        setIsDirty={setIsDirty}
-        onClose={handleClosePropertiesDialog}
-        readOnly={!canEditFlow}
-      />
+      <Provider store={appStore}>
+        <CommonPropertiesWrapper
+          propertiesInfo={propertiesInfo}
+          canvasController={canvasControllerRef.current}
+          selectedOperator={selectedOperator}
+          setIsDirty={setIsDirty}
+          onClose={handleClosePropertiesDialog}
+          readOnly={!canEditFlow}
+        />
+      </Provider>
     );
   }, [
     isPanelOpen, selectedNodeId, selectedOperator, propertiesInfo,
-    operatorMetadata, setIsDirty, handleClosePropertiesDialog, canEditFlow,
+    appStore, setIsDirty, handleClosePropertiesDialog, canEditFlow,
   ]);
 
   // ── ReadOnlyCanvas callbacks ──────────────────────────────────────────────

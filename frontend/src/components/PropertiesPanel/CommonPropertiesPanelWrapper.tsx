@@ -39,6 +39,9 @@ class CommonPropertiesPanelWrapper {
    * Render method called by Elyra to display the panel
    */
   renderPanel(): React.ReactElement {
+    // Elyra's CommonProperties renders its panels inside another internal Redux Provider, which
+    // shadows our application-level Redux context again. This nested Provider restores access to our
+    // existing application store within the custom panel subtree.
     return (
       <Provider store={store}>
         <CommonPropertiesPanel
