@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Values are committed only on explicit action
-The component SHALL hold typed or pasted text in its input until the user commits it by pressing Enter, pressing comma (when `commitOnComma` is not `false`, default `true`), or activating the Add button. When `trimOnCommit` is not `false` (default `true`), leading/trailing whitespace and trailing commas SHALL be stripped before committing; when `trimOnCommit` is `false`, the raw input string SHALL be passed as-is to validation and commit. Losing focus SHALL NOT commit, alter, or clear the pending text.
+The component SHALL hold typed or pasted text until committed via Enter, comma (unless `commitOnComma` is `false`), or the Add button, and SHALL NOT commit, alter, or clear pending text on blur. Leading/trailing whitespace and trailing commas SHALL be stripped before commit unless `trimOnCommit` is `false`, in which case raw text is validated and committed as-is.
 
 #### Scenario: Blur keeps pending text
 - **WHEN** the user pastes a folder path into the input and moves focus to another window or control

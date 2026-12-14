@@ -21,7 +21,7 @@ const PAGE_SIZE = 5;
 /**
  * Props for {@link ListInput}.
  */
-export interface ListInputProps {
+interface ListInputProps {
   /** HTML `id` forwarded to the underlying `TextInput`. */
   id: string;
   /** Controlled list of committed items. */
