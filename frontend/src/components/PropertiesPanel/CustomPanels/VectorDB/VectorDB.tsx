@@ -229,9 +229,10 @@ export function VectorDBPanelBody({
     controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, nextConfig);
   };
 
-  // Stamp auth_type alongside any Milvus credential field so the backend always
-  // knows which auth mode is active, even if the dropdown was never touched.
-  const updateMilvusAuthField = (key: string, value: unknown): void => {
+  // Stamp auth_type alongside any Milvus field written from the panel (connection or
+  // credential) so the backend always knows which auth mode is active, even if the
+  // dropdown was never touched. An explicitly saved auth_type is preserved as-is.
+  const updateMilvusConfigField = (key: string, value: unknown): void => {
     updateProviderConfigField(key, value, { auth_type: milvusAuthType });
   };
 
@@ -471,6 +472,10 @@ export function VectorDBPanelBody({
       [cfg.resourceNameKey]: data.resourceName,
       [cfg.similarityKey]: data.similarityMetric,
     };
+    if (provider === VECTORDB_PROVIDERS.MILVUS) {
+      // Persist the displayed auth_type (saved value or the 'standalone' default).
+      configPatch.auth_type = milvusAuthType;
+    }
     if (cfg.hasEngine) {
       configPatch[cfg.engineKey] = data.engine;
     }
@@ -636,7 +641,7 @@ export function VectorDBPanelBody({
                         labelText={intl.formatMessage(messages.host)}
                         value={milvusHostDisplay}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                          updateProviderConfigField('host', e.target.value);
+                          updateMilvusConfigField('host', e.target.value);
                         }}
                         placeholder="localhost"
                       />
@@ -648,7 +653,7 @@ export function VectorDBPanelBody({
                         value={milvusPortDisplay}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                           const num = parseInt(e.target.value, 10);
-                          updateProviderConfigField('port', Number.isNaN(num) ? e.target.value : num);
+                          updateMilvusConfigField('port', Number.isNaN(num) ? e.target.value : num);
                         }}
                         placeholder="19530"
                       />
@@ -661,7 +666,7 @@ export function VectorDBPanelBody({
                     labelText={intl.formatMessage(messages.databaseName)}
                     value={milvusDatabaseDisplay}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateProviderConfigField('database', e.target.value);
+                      updateMilvusConfigField('database', e.target.value);
                     }}
                     placeholder="default"
                   />
@@ -675,7 +680,7 @@ export function VectorDBPanelBody({
                       labelB={intl.formatMessage(messages.on)}
                       toggled={milvusSecure}
                       onToggle={(checked: boolean) => {
-                        updateProviderConfigField('secure', checked);
+                        updateMilvusConfigField('secure', checked);
                       }}
                     />
                   </div>
@@ -824,7 +829,7 @@ export function VectorDBPanelBody({
                       labelText={intl.formatMessage(messages.username)}
                       value={milvusUsername}
                       onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                        updateMilvusAuthField('username', e.target.value);
+                        updateMilvusConfigField('username', e.target.value);
                       }}
                     />
                   </div>
@@ -847,7 +852,7 @@ export function VectorDBPanelBody({
                       }
                       value={milvusPassword}
                       onChange={(v: string) => {
-                        updateMilvusAuthField('password', v);
+                        updateMilvusConfigField('password', v);
                       }}
                     />
                   </div>
@@ -870,7 +875,7 @@ export function VectorDBPanelBody({
                       }
                       value={milvusToken}
                       onChange={(v: string) => {
-                        updateMilvusAuthField('token', v);
+                        updateMilvusConfigField('token', v);
                       }}
                     />
                   </div>
@@ -882,7 +887,7 @@ export function VectorDBPanelBody({
                       labelText={intl.formatMessage(messages.uri)}
                       value={milvusUri}
                       onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                        updateMilvusAuthField('uri', e.target.value);
+                        updateMilvusConfigField('uri', e.target.value);
                       }}
                       placeholder={milvusAuthType === 'lite' ? './milvus_demo.db' : 'https://xxx.zillizcloud.com'}
                     />

@@ -41,7 +41,7 @@
       ]
     },
     {
-      "type": "pii_and_hap",
+      "type": "pii_and_hap_extract_redact",
       "name": "redact_pii_and_hap",
       "config": {
         "pii_provider": "presidio",

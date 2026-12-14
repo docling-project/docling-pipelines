@@ -2729,7 +2729,7 @@ graph TB
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "pii_hap_watsonx",
   "config": {
     "provider": "watsonx",
@@ -2749,7 +2749,7 @@ graph TB
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "pii_hap_litellm",
   "config": {
     "provider": "litellm",
@@ -2765,7 +2765,7 @@ graph TB
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "pii_hap_local",
   "config": {
     "pii_provider": "presidio",
@@ -2837,7 +2837,7 @@ graph LR
 6. **EmbeddingsOperator**: Generate vector embeddings
 7. **VectorDBOperator**: Store embeddings in vector database
 
-See [PII and HAP Operator Documentation](docs/operators/quality/pii_and_hap_readme.md) for detailed usage guide.
+See [PII and HAP Operator Documentation](docs/operators/quality/pii_and_hap_extract_redact_readme.md) for detailed usage guide.
 
 ---
 

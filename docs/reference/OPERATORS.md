@@ -165,7 +165,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 #### IngestSourceOperator
 
-**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, web pages, and filesystem adapters.
+**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack, web pages, and filesystem adapters.
 
 **Category:** Ingest
 
@@ -173,7 +173,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 | Parameter          | Type   | Required | Default | Description                                                                  |
 | ------------------ | ------ | -------: | ------- | ---------------------------------------------------------------------------- |
-| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `web` |
+| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
 | `provider_config`  | object |      Yes | -       | All provider-specific parameters including credentials in a single dict      |
 | `connection_params`| object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
 | `credentials`      | object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
@@ -1379,7 +1379,7 @@ The ExtractOperator uses hexagonal architecture (ports and adapters pattern) wit
 
 **Category:** Quality
 
-**Short Name:** `pii_and_hap`
+**Short Name:** `pii_and_hap_extract_redact`
 
 **Class:** `core.operators.quality.pii_and_hap.pii_and_hap_annotator.PIIAndHAPAnnotator`
 
@@ -1443,7 +1443,7 @@ The ExtractOperator uses hexagonal architecture (ports and adapters pattern) wit
 | `local_files_only` | boolean | No | Load only from the local Hugging Face cache (default: `false`) |
 
 Unknown `huggingface` keys are rejected by flow validation. Detections are sentence spans with exact offsets; see the
-[PII and HAP documentation](../operators/quality/pii_and_hap_readme.md#hugging-face-provider_config) for choosing
+[PII and HAP documentation](../operators/quality/pii_and_hap_extract_redact_readme.md#hugging-face-provider_config) for choosing
 `toxic_labels`.
 
 A provider selected for a capability it does not support (e.g. `hap_provider: "presidio"` or `pii_provider: "huggingface"`) fails validation before any document is processed.
@@ -1469,7 +1469,7 @@ A provider selected for a capability it does not support (e.g. `hap_provider: "p
 
 When `display_pii: true`, additional `*_info` columns are appended for each PII type. **Never enable in production.**
 
-**See Also:** [PII and HAP Documentation](../operators/quality/pii_and_hap_readme.md)
+**See Also:** [PII and HAP Documentation](../operators/quality/pii_and_hap_extract_redact_readme.md)
 
 ---
 
