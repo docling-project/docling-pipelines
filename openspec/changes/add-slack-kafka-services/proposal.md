@@ -53,7 +53,7 @@ the hardened worker, event-derived configuration, and message-level ingest from 
 **Layer: backend-only.** New top-level directory for the three services and their shared helpers (a uv workspace
 member with its own `pyproject.toml` and lint, type-check, and coverage configuration, followed by `uv lock`), new
 console scripts and container build targets, new environment settings for each service, a Postgres table for answer
-leases, an edit to the sample flow, and edits to `examples/slack_rag_bot.py`, `scripts/slack_bot.sh`, and docs at retirement.
+leases (with its own migration and a pruning job), an edit to the sample flow, and edits to `examples/slack_rag_bot.py`, `scripts/slack_bot.sh`, and docs at retirement.
 The answerer depends on the `docpipe`
 library for the inference port, embeddings, flow lookup, and secret resolution; the bridge and router do not. No REST
 routes, Redux slices, or operators change.

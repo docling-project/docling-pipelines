@@ -53,15 +53,38 @@ The answerer SHALL embed the question using the embedding model configuration of
 - **THEN** the answerer fails at startup naming the unsupported embedding type
 
 ### Requirement: Live thread context
-When a question is asked in a thread, the answerer SHALL fetch that thread's most recent messages from Slack, up to a configured message limit and a configured page limit, and include them within the token budget as context so questions about the latest messages are answered before ingest completes.
+When a question is asked in a thread, the answerer SHALL fetch the thread's parent message and the replies posted within a configured window before the question (default thirty minutes), in chronological order starting at the window start, up to a configured message limit and a configured page limit. It SHALL include them within the token budget as context so questions about the latest messages are answered before ingest completes. When replies inside the window remain unfetched because a limit was reached, the prompt SHALL state that the thread context is truncated.
 
 #### Scenario: Question about the last messages
 - **WHEN** a user asks to summarize the thread directly after posting, before the thread's messages are indexed
-- **THEN** the answer uses the live thread messages
+- **THEN** the answer uses the parent message and the live replies from the window
 
 #### Scenario: Very long thread
-- **WHEN** the thread has more messages than the configured limit
-- **THEN** only the most recent messages up to the limit are fetched and used
+- **WHEN** the window holds more replies than the configured limit
+- **THEN** only the replies up to the limit are fetched, the parent is still included, and the prompt states that the context is truncated
+
+#### Scenario: Old replies outside the window
+- **WHEN** a thread has replies older than the window
+- **THEN** those replies are not fetched live and are available to the answer only through retrieval of the ingested content
+
+### Requirement: Lease storage and pruning
+The lease SHALL be stored in a Postgres table with the columns `team_id`, `channel_id`, `message_ts`, `state`, `holder`, `expires_at`, `completed_at`, and `created_at`, and the primary key `(team_id, channel_id, message_ts)`. The table SHALL be created by a migration owned by the answerer, with its own migration version table. The answerer SHALL delete `completed` rows older than the retention of `slack.questions` plus a margin, in bounded batches, so the table does not grow without limit. A row that is not `completed` SHALL NOT be pruned before it expires. The lease logic SHALL sit behind a port with a Postgres adapter, and tests SHALL use an in-memory implementation of the port.
+
+#### Scenario: Migration on a fresh database
+- **WHEN** the migration runs against an empty database
+- **THEN** the table exists with the stated key and columns, and re-running the migration changes nothing
+
+#### Scenario: Old completed leases are pruned
+- **WHEN** completed rows older than the question retention plus the margin exist
+- **THEN** the pruning job deletes them in batches no larger than the configured size and leaves newer rows
+
+#### Scenario: Active lease is kept
+- **WHEN** a row is `in_progress` and unexpired
+- **THEN** the pruning job does not delete it
+
+#### Scenario: Pruned lease and a late redelivery
+- **WHEN** a record older than the retention is redelivered after its lease was pruned
+- **THEN** the topic has already dropped it, so no redelivery of it occurs
 
 ### Requirement: Token budget
 The answerer SHALL bound the prompt to a configured token budget by dropping the lowest-ranked retrieved excerpts first and then truncating thread context from the oldest messages, so a model call never exceeds the limit because of excerpt size.

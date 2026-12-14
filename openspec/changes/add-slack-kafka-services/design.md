@@ -110,6 +110,13 @@ question's `message_ts`). On reclaiming an expired lease the answerer reads the 
 treats only a bot reply whose metadata names this exact `message_ts` as proof of an earlier answer. Checking merely
 "has the bot replied in this thread" would suppress a legitimate follow-up question in the same thread. Failure
 apologies carry the same metadata and go through the same lease.
+Storage: one table with the columns `team_id`, `channel_id`, `message_ts`, `state`, `holder`, `expires_at`,
+`completed_at`, and `created_at`, keyed by `(team_id, channel_id, message_ts)`. The table is created by an Alembic
+migration that the answerer owns, with its own version table so it cannot collide with the job-management migrations.
+Completed rows are only needed while the question can still be redelivered, which is bounded by the seven-day
+`slack.questions` retention, so a pruning job deletes completed rows older than that retention plus a margin, in bounded
+batches. Unexpired `in_progress` rows are never pruned. The lease logic is a port with a Postgres adapter, and tests use
+an in-memory double, which keeps the answerer's logic testable without a database.
 Alternative: Redis. Rejected to avoid a new dependency; either satisfies the requirement.
 
 ### 9. Prompt through the inference port with a budget
@@ -117,8 +124,12 @@ Alternative: Redis. Rejected to avoid a new dependency; either satisfies the req
 The prompt is assembled in memory from excerpts and live thread messages, trimmed to a token budget by dropping the
 lowest-ranked excerpts first and then the oldest thread messages, and sent through `LLMInferencePort`. No process
 arguments, files, or tool access are involved, which removes the command-line and argument-length problems of the
-current path. Live thread context reads only the most recent messages, up to a configurable message limit and page
-limit, so a very long thread cannot make one question page through the whole thread.
+current path. Live thread context fetches the parent message (one call, limit one) and then the replies inside a configurable window
+before the question (default thirty minutes) with `oldest` set to the window start, in Slack's chronological order, up to
+a message limit and a page limit. Slack returns replies oldest first and offers no newest-first option, so "the most
+recent N" cannot be requested directly; a time window is the bounded way to reach the recent end of a long thread.
+When the limits cut the window short, the prompt says so, so the model does not present partial context as complete.
+Older replies reach the answer only through retrieval of the ingested content.
 Concurrency is capped with a semaphore. Questions finish out of order, so a plain "commit after each" would commit past
 an unfinished earlier record and lose it on a crash. Each partition tracks its completed offsets and commits only the
 highest offset below which every record is complete, flushing on partition revoke. When the cap is full the consumer
@@ -152,7 +163,8 @@ Reversal: re-enable the old bot and stop the router's question output; ingested 
   cutover; the TTL caches from message-level ingest reduce lookups.
 - [Milvus collection count grows with channels] -> Measured in the benchmark; per-database collection limits are
   documented.
-- [Live thread fetch adds a Slack call per threaded question] -> One call, bounded by thread size.
+- [Live thread fetch adds Slack calls per threaded question] -> Two calls plus pages, bounded by the page limit.
+- [Slack scopes for reading reply metadata] -> A rollout task confirms the exact scopes before cutover.
 - [Collection naming by channel ID is not human readable] -> A mapping from name to ID is available in Slack itself;
   renames cannot orphan data because the ID is stable.
 
