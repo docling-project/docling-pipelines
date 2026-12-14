@@ -477,6 +477,9 @@ class OllamaClient(BaseLLMClient):
                 index, embedding = future.result()
                 with lock:
                     all_embeddings[index] = embedding
+            except (ConnectionError, TimeoutError):
+                executor.shutdown(wait=False, cancel_futures=True)
+                raise
             except Exception as e:
                 executor.shutdown(wait=False, cancel_futures=True)
                 raise DocpipeException(

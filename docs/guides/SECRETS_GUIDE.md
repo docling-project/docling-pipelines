@@ -105,7 +105,7 @@ Paths in the table are relative to the operator `config`.
 | `extract_operator` | `docling_library` | `text_extraction.provider_config.vlm_pipeline.engine_options.{api_base, api_key}` |
 | | `docling_serve` | `text_extraction.provider_config.{api_key, base_url}` |
 | | entity extraction | `entity_extraction.provider_config.{api_base, api_key}` (plus `url` for `watsonx`) |
-| `pii_and_hap` | `litellm` | `{provider_config, pii_provider_config, hap_provider_config}.{api_base, api_key}` |
+| `pii_and_hap_extract_redact` | `litellm` | `{provider_config, pii_provider_config, hap_provider_config}.{api_base, api_key}` |
 | | `watsonx` | the same three blocks, `{api_key, url}` |
 | `acl_operator` | all | `credentials.*` |
 

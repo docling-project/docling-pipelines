@@ -756,3 +756,211 @@ class TestNonExecuteInnerFlow:
 
         # Completed is a MagicMock (prefect is stubbed), just check it was called
         assert result is not None
+
+
+# ---------------------------------------------------------------------------
+# after_batch_complete event fired by __flow_impl
+# ---------------------------------------------------------------------------
+
+
+class TestAfterBatchCompleteEvent:
+    """__flow_impl reports every batch end to the flow execution event handler exactly once."""
+
+    @staticmethod
+    def _orchestrator(*, status=ExecutionStatus.RUNNING):
+        orch = _mock_orchestrator(status=status)
+        orch._inner_task = Mock()
+        orch._merge_non_recoverable_docs = Mock(return_value=None)
+        orch._reset_non_recoverable_docs_for_batch = Mock()
+        orch.has_batch_failed = Mock(return_value=False)
+        job_stats = Mock()
+        job_stats.node_stats = {}
+        orch.job_stats_service.get_job.return_value = job_stats
+        return orch
+
+    @staticmethod
+    def _run(*, engine, global_config, incremental_svc=None, wait_side_effect=None):
+        """Run __flow_impl for a one-operator flow with Prefect tasks mocked out."""
+        from docpipe.core.constants.operator_constants import OperatorConstants
+
+        op = TestFlowImpl()._op_def()
+        future = Mock()
+        future.result.return_value = Mock(tables=[Mock()])
+        future.wait = Mock(side_effect=wait_side_effect)
+        inner_task = Mock()
+        inner_task.submit.return_value = future
+        svc = incremental_svc or TestFlowImpl._incremental_svc()
+
+        with (
+            patch("docpipe.core.orchestration.prefect.prefect_engine.get_session_info", return_value=Mock()),
+            patch("docpipe.core.orchestration.prefect.prefect_engine.get_incremental_update_service", return_value=svc),
+            patch.object(engine, "_PrefectEngine__create_task", return_value=inner_task),
+            patch(
+                "docpipe.core.orchestration.prefect.prefect_engine.create_node_id_to_index_map",
+                return_value={op[OperatorConstants.Columns.ID]: 0},
+            ),
+            patch("docpipe.core.orchestration.prefect.prefect_engine.FuturedList") as mock_fl_cls,
+        ):
+            mock_fl_cls.from_size.return_value = Mock()
+            return engine._PrefectEngine__flow_impl(
+                op_flow=[op], data_access=TestFlowImpl()._data_access(), global_config=global_config
+            )
+
+    def test_success_fires_once_after_metadata_saved(self):
+        orch = self._orchestrator()
+        engine = _make_engine(orchestrator=orch)
+        calls = Mock()
+        svc = TestFlowImpl._incremental_svc()
+        svc.save_metadata_for_incremental_update.side_effect = lambda **_: calls.save_metadata()
+        orch.flow_execution_event_handler.after_batch_complete.side_effect = lambda **_: calls.event()
+        global_config: dict = {}
+
+        assert self._run(engine=engine, global_config=global_config, incremental_svc=svc) is None
+
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config=global_config)
+        assert [c[0] for c in calls.mock_calls] == ["save_metadata", "event"]
+
+    def test_failure_branch_fires_once_and_still_raises(self):
+        orch = self._orchestrator(status=ExecutionStatus.FAILING)
+        engine = _make_engine(orchestrator=orch)
+        global_config = {DocpipeConstants.CONTINUE_ON_BATCH_FAILURE: False}
+
+        with pytest.raises(FlowExecutionFailedException, match=r"One or more operators failed"):
+            self._run(engine=engine, global_config=global_config)
+
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config=global_config)
+        orch._reset_non_recoverable_docs_for_batch.assert_called_once()
+
+    def test_cancelled_batch_still_fires_once(self):
+        """A cancelled batch skips its remaining nodes and returns; the hook must still run."""
+        orch = self._orchestrator(status=ExecutionStatus.CANCELING)
+        engine = _make_engine(orchestrator=orch)
+        global_config = {DocpipeConstants.ENABLE_MICRO_BATCHING: False}
+
+        assert self._run(engine=engine, global_config=global_config) is None
+
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config=global_config)
+
+    def test_micro_batch_failure_fires_once(self):
+        orch = self._orchestrator()
+        orch.has_batch_failed.return_value = True
+        engine = _make_engine(orchestrator=orch)
+        global_config = {
+            DocpipeConstants.ENABLE_MICRO_BATCHING: True,
+            DocpipeConstants.CONTINUE_ON_BATCH_FAILURE: True,
+            DocpipeConstants.BATCH_ID: "bid-3",
+            DocpipeConstants.BATCH_NUM: 3,
+        }
+
+        with pytest.raises(FlowExecutionFailedException, match=r"Batch 3"):
+            self._run(engine=engine, global_config=global_config)
+
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config=global_config)
+
+    def test_exception_escaping_batch_fires_once(self):
+        orch = self._orchestrator()
+        engine = _make_engine(orchestrator=orch)
+
+        with pytest.raises(RuntimeError, match="task wait blew up"):
+            self._run(engine=engine, global_config={}, wait_side_effect=RuntimeError("task wait blew up"))
+
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config={})
+        orch._merge_non_recoverable_docs.assert_not_called()
+
+    def test_micro_batches_fire_once_each_with_their_batch_ids(self):
+        orch = self._orchestrator()
+        engine = _make_engine(orchestrator=orch)
+        configs = [
+            {
+                DocpipeConstants.ENABLE_MICRO_BATCHING: True,
+                DocpipeConstants.BATCH_ID: f"bid-{n}",
+                DocpipeConstants.BATCH_NUM: n,
+            }
+            for n in range(3)
+        ]
+
+        for cfg in configs:
+            self._run(engine=engine, global_config=cfg)
+
+        handler_calls = orch.flow_execution_event_handler.after_batch_complete.call_args_list
+        assert len(handler_calls) == 3
+        for cfg, call in zip(configs, handler_calls, strict=True):
+            assert call.kwargs == {"global_config": cfg}
+
+    def test_no_micro_batching_fires_once_without_batch_id(self):
+        orch = self._orchestrator()
+        engine = _make_engine(orchestrator=orch)
+
+        self._run(engine=engine, global_config={DocpipeConstants.ENABLE_MICRO_BATCHING: False})
+
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once()
+        passed = orch.flow_execution_event_handler.after_batch_complete.call_args.kwargs["global_config"]
+        assert passed.get(DocpipeConstants.BATCH_ID) is None
+
+    def test_ingest_only_batch_fires_once(self):
+        orch = self._orchestrator()
+        engine = _make_engine(orchestrator=orch)
+
+        with patch("docpipe.core.orchestration.prefect.prefect_engine.get_session_info", return_value=Mock()):
+            engine._PrefectEngine__flow_impl(op_flow=[], data_access=TestFlowImpl()._data_access(), global_config={})
+
+        orch.flow_execution_event_handler.after_batch_complete.assert_called_once_with(global_config={})
+
+    def test_raising_handler_does_not_fail_successful_batch(self):
+        orch = self._orchestrator()
+        orch.flow_execution_event_handler.after_batch_complete.side_effect = ValueError("handler bug")
+        engine = _make_engine(orchestrator=orch)
+        svc = TestFlowImpl._incremental_svc()
+
+        with patch.object(engine.logger, "warning") as mock_warning:
+            assert self._run(engine=engine, global_config={}, incremental_svc=svc) is None
+
+        svc.save_metadata_for_incremental_update.assert_called_once()
+        mock_warning.assert_called_once()
+        assert mock_warning.call_args.kwargs["exc_info"] is True
+        # Without micro-batching there is no BATCH_NUM; the log names the single batch instead of None.
+        assert mock_warning.call_args.args[1] == "single"
+
+    def test_raising_handler_does_not_replace_batch_failure(self):
+        orch = self._orchestrator(status=ExecutionStatus.FAILING)
+        orch.flow_execution_event_handler.after_batch_complete.side_effect = ValueError("handler bug")
+        engine = _make_engine(orchestrator=orch)
+
+        with (
+            patch.object(engine.logger, "warning") as mock_warning,
+            pytest.raises(FlowExecutionFailedException),
+        ):
+            self._run(engine=engine, global_config={DocpipeConstants.CONTINUE_ON_BATCH_FAILURE: False})
+
+        mock_warning.assert_called_once()
+        assert mock_warning.call_args.kwargs["exc_info"] is True
+
+    def test_real_handler_subclass_without_override_still_works(self):
+        from docpipe.core.orchestration.flow_execution_event_handler import FlowExecutionEventHandler
+
+        class LegacyHandler(FlowExecutionEventHandler):
+            """Existing subclass written before after_batch_complete existed."""
+
+        orch = self._orchestrator()
+        orch.flow_execution_event_handler = LegacyHandler(job_stats_service=None, job_run_manager=None)
+        engine = _make_engine(orchestrator=orch)
+        svc = TestFlowImpl._incremental_svc()
+
+        with patch.object(engine.logger, "warning") as mock_warning:
+            assert self._run(engine=engine, global_config={}, incremental_svc=svc) is None
+
+        svc.save_metadata_for_incremental_update.assert_called_once()
+        mock_warning.assert_not_called()
+
+    def test_abstract_handler_default_is_noop(self):
+        from docpipe.core.orchestration.abstract_flow_execution_event_handler import (
+            AbstractFlowExecutionEventHandler,
+        )
+
+        abstract_names = set(AbstractFlowExecutionEventHandler.__abstractmethods__)
+        assert "after_batch_complete" not in abstract_names
+        # A subclass implementing only the pre-existing abstract methods can still be instantiated.
+        minimal = type(
+            "Minimal", (AbstractFlowExecutionEventHandler,), dict.fromkeys(abstract_names, lambda *a, **k: None)
+        )
+        assert minimal().after_batch_complete(global_config={}) is None

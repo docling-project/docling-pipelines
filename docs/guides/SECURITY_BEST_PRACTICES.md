@@ -187,13 +187,13 @@ If your documents may contain personally identifiable information, add the `PIIA
 
 ```json
 [
-  { "type": "ingest_source",       "name": "ingest"   },
-  { "type": "extract",             "name": "extract"  },
-  { "type": "pii_and_hap",         "name": "pii_scan" },
-  { "type": "redaction",           "name": "redact"   },
-  { "type": "chunker",             "name": "chunk"    },
-  { "type": "embeddings",          "name": "embed"    },
-  { "type": "vector_db",           "name": "store"    }
+  { "type": "ingest_source",              "name": "ingest"   },
+  { "type": "extract",                    "name": "extract"  },
+  { "type": "pii_and_hap_extract_redact", "name": "pii_scan" },
+  { "type": "redaction",                  "name": "redact"   },
+  { "type": "chunker",                    "name": "chunk"    },
+  { "type": "embeddings",                 "name": "embed"    },
+  { "type": "vector_db",                  "name": "store"    }
 ]
 ```
 
@@ -300,7 +300,7 @@ Use this checklist when preparing a production deployment.
 
 ### Data
 - [ ] Every document indexed in OpenSearch has a populated `allowed_users` field
-- [ ] PII-containing pipelines use `pii_and_hap` → `redaction` before storage
+- [ ] PII-containing pipelines use `pii_and_hap_extract_redact` → `redaction` before storage
 - [ ] `DS_LOG_LEVEL` is set to `INFO` or higher (not `DEBUG`) in production
 
 ### Infrastructure

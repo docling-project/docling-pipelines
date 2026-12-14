@@ -99,10 +99,6 @@ class TestGenerateEmbeddingsBatchErrors:
         assert "Unexpected error during batch embedding generation" in str(exc_info.value)
         assert isinstance(exc_info.value.__cause__, ValueError)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="#822: batch embeddings wrap ConnectionError as a generic 500 instead of OLLAMA_CONNECTION_FAILED",
-    )
     def test_connection_error_is_reported_as_connection_failure(self):
         """A refused connection during a batch maps to 503 OLLAMA_CONNECTION_FAILED, as for single embeddings."""
         client = _make_client()
@@ -110,7 +106,19 @@ class TestGenerateEmbeddingsBatchErrors:
         server = _fake_server()
         server.embeddings.side_effect = ConnectionError("connection refused")
         with patch("ollama.Client", return_value=server), pytest.raises(DocpipeException) as exc_info:
-            client.generate_embeddings_batch(["one"])
+            client.generate_embeddings_batch(["one", "two"])
+
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.error_code == ErrorCode.OLLAMA_CONNECTION_FAILED
+
+    def test_timeout_error_is_reported_as_connection_failure(self):
+        """A timeout during a batch maps to 503 OLLAMA_CONNECTION_FAILED, as for single embeddings."""
+        client = _make_client()
+
+        server = _fake_server()
+        server.embeddings.side_effect = TimeoutError("timed out")
+        with patch("ollama.Client", return_value=server), pytest.raises(DocpipeException) as exc_info:
+            client.generate_embeddings_batch(["one", "two"])
 
         assert exc_info.value.status_code == 503
         assert exc_info.value.error_code == ErrorCode.OLLAMA_CONNECTION_FAILED

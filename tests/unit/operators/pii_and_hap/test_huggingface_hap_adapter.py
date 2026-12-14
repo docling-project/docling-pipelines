@@ -283,7 +283,7 @@ class TestHuggingFaceHAPAdapter:
 
 
 class TestHuggingFaceHAPOperatorStartup:
-    """The pii_and_hap operator fails at startup when the Hugging Face HAP provider's packages are missing."""
+    """The pii_and_hap_extract_redact operator fails at startup when the Hugging Face HAP provider's packages are missing."""
 
     def test_operator_fails_at_startup_when_torch_is_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Without torch, creating the operator raises the install hint, before any model or document is touched."""

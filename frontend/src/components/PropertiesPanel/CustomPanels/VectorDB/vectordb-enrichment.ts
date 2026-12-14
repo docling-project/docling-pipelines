@@ -14,7 +14,7 @@
 
 import { enrichFlowFeatures } from '@/services/api';
 import { log4js, logUtil } from '@/utils/logger';
-import type { VectorDBEnrichmentResult } from '@/types';
+import type { FeatureMappingRow, VectorDBEnrichmentResult } from '@/types';
 
 const logger = log4js.getLogger('vectordb.enrichment');
 
@@ -34,6 +34,7 @@ type EnrichedPipelineResponse = {
  * - For the target node: injects the current `provider` and `provider_config`.
  * - Optionally patches `resourceNameKey` (e.g. `"index_name"` / `"collection_name"`)
  *   into `provider_config` so the backend returns metadata for a specific resource.
+ * - Sends the mappings supplied by the caller, or an empty list to request fresh mappings.
  */
 export function buildVectorDBEnrichmentFlow(
   pipelineFlow: object,
@@ -42,7 +43,8 @@ export function buildVectorDBEnrichmentFlow(
   parsedProviderConfig: Record<string, unknown>,
   resourceNameKey: string,
   selectedResourceName?: string,
-  addSparseVector?: boolean
+  addSparseVector?: boolean,
+  featureMappings?: readonly FeatureMappingRow[]
 ): object {
   const flowToSend = JSON.parse(JSON.stringify(pipelineFlow)) as {
     pipelines?: Array<{ nodes?: Array<Record<string, unknown>> }>;
@@ -69,9 +71,7 @@ export function buildVectorDBEnrichmentFlow(
           configPatch[resourceNameKey] = selectedResourceName;
         }
         params['provider_config'] = configPatch;
-        // Always clear saved feature_mappings so the backend computes fresh ones.
-        // Saved mappings are UI state — they must never influence the API response.
-        params['feature_mappings'] = [];
+        params['feature_mappings'] = featureMappings?.map((mapping) => ({ ...mapping })) ?? [];
         // Patch add_sparse_vector at the top level so the backend's compute_default_feature_mappings
         // knows whether to include sparse embeddings and the content column in the defaults.
         // Only set when explicitly provided; omit otherwise to preserve whatever is already on the node.
@@ -138,6 +138,8 @@ export function extractVectorDBNodeResult(
  *                               (`"index_name"` for OpenSearch, `"collection_name"` for Milvus)
  * @param selectedResourceName - When set, patches `resourceNameKey` into provider_config so the
  *                               backend returns metadata for that specific existing resource
+ * @param addSparseVector - Sparse retrieval setting to send, if provided.
+ * @param featureMappings - Current mappings for the selected resource, if they should inform enrichment.
  */
 export const enrichFlowFeaturesForNode = async (
   pipelineFlow: object,
@@ -146,10 +148,12 @@ export const enrichFlowFeaturesForNode = async (
   parsedProviderConfig: Record<string, unknown>,
   resourceNameKey: string,
   selectedResourceName?: string,
-  addSparseVector?: boolean
+  addSparseVector?: boolean,
+  featureMappings?: readonly FeatureMappingRow[]
 ): Promise<VectorDBEnrichmentResult | null> => {
   const patchedFlow = buildVectorDBEnrichmentFlow(
-    pipelineFlow, nodeId, provider, parsedProviderConfig, resourceNameKey, selectedResourceName, addSparseVector
+    pipelineFlow, nodeId, provider, parsedProviderConfig, resourceNameKey, selectedResourceName, addSparseVector,
+    featureMappings
   );
 
   try {

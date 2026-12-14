@@ -1,11 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import type React from 'react';
+import { useEffect, useState } from 'react';
 import { DefinitionTooltip, PasswordInput, Tag, TextArea, TextInput, Toggle } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import { isVaultReference } from '@/utils/vault';
+import { VAULT_PREFIX, isVaultReference } from '@/utils/vault';
 import { messages } from './VaultInput.messages';
 import styles from './VaultInput.module.scss';
-
-const VAULT_PREFIX = 'vault://';
 
 /** Strip vault:// prefix for display; return '' if value is exactly 'vault://' */
 const toDisplayValue = (full: string): string => {
