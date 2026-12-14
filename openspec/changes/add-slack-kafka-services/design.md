@@ -1,0 +1,169 @@
+# Design
+
+## Context
+
+`examples/slack_rag_bot.py` holds a Socket Mode client whose `_on_request` acknowledges immediately, classifies with
+`_classify_socket_message`, and queues ingest and ask jobs on one worker thread. Its answer path embeds the question,
+retrieves from Milvus, synthesizes with the Bob or DAM command-line tool, and posts the reply. Per-channel collections
+are patched into the compiled flow in memory. See proposal.md for motivation; the topic, key, identity, schema, and
+dead-letter contracts are defined by `add-slack-kafka-event-contracts` and are not restated here.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Every Slack event is durable before Slack is told it was received.
+- Ingest and answering fail, scale, and deploy independently.
+- A question is answered at most once and only from its own channel.
+
+**Non-Goals:**
+- Exactly-once delivery across Kafka and Slack. Answering uses a lease and a reply check, which is idempotence.
+- Reproducing the in-process bot's other modes (polling, `!sync`).
+
+## Decisions
+
+### 1. Three single-purpose services in one repo
+
+`services/slack/` holds `bridge/`, `router/`, `answerer/`, and `common/` (Kafka consumer and producer builders,
+settings, logging, health), next to the `contracts/` package from `add-slack-kafka-event-contracts`. The directory is a
+uv workspace member with its own `services/slack/pyproject.toml`; the contracts package is a separate member that both
+the services and `docpipe` import. The bridge and router import only Kafka and Slack client libraries, while the
+answerer adds the `docpipe` library through an optional dependency group, so the first two images stay small. The
+workspace config extends the root's lint, type-check, and coverage settings to the new paths so they are not silently
+excluded. `common/` reuses the contracts package for dead-letter building and sanitizing rather than copying that code,
+and shares its Kafka-security settings convention with the ingest worker. Any manifest change is followed by
+`uv lock` and a venv sync, with manifest and lockfile committed together.
+Alternative: a separate repository. Rejected because the answerer must track docpipe's ports and the contracts change
+with the ingest worker.
+
+### 2. Bridge: produce, then acknowledge
+
+The Socket Mode listener hands each envelope to a producer and registers the acknowledgement inside the delivery
+callback. A delivery timeout of about two seconds leaves room inside Slack's three second window for the failure to
+surface without an ack, so Slack redelivers. The bridge never inspects content beyond computing the key and headers
+required by the contract.
+Shadow caveat: Slack spreads events across all open connections of one app, so a bridge sharing an app with the live
+bot would take roughly half the events from it. Shadow mode therefore needs its own Slack app or a test workspace.
+This is a deployment procedure rather than service behavior, so it lives in the rollout runbook (task 6.1) and not in a
+bridge requirement.
+
+### 3. Router: stateless per record, commit after produce
+
+For each raw record the router classifies, produces zero to two events, waits for delivery, and commits. With no
+debounce there is no in-memory work to lose, so rebalances need no special handling beyond the normal commit. The
+router needs the bot's user and bot ids, obtained once at startup with `auth.test`.
+Classification is a port of `_classify_socket_message` plus three changes: a `message_deleted` becomes a `delete`
+event, direct messages are dropped, and an edit counts as a change when its text or its set of attached file ids
+differs. The existing function returns for `message_changed` before it checks for a bot mention, so an edited
+`@bot ...` message would be ingested as content. The port moves the mention check ahead of the edit rule, and allows
+`thread_broadcast` in mention extraction. `app_mention` payloads carry no channel type, so the router fills it from the
+channel id prefix or a lookup, as the contract requires. The bot's reply footer is one canonical string shared by the
+answerer (which appends it), the router (which drops messages carrying it), and the sample flow's exclude patterns, so
+the three cannot drift.
+Mentions are questions and are not ingested, as in the current bot.
+
+### 4. Question identity and dedup
+
+A message and an `app_mention` for one timestamp both arrive. The router keeps a bounded recent-keys set to suppress
+the common duplicate, but correctness does not rely on it: the question record's identity is derived from team,
+channel, and message timestamp, and the answerer's lease is the backstop.
+Alternative: a durable dedup store in the router. Rejected because ingest events are idempotent and question
+duplicates are caught downstream.
+
+### 5. Answerer: fail closed on channel
+
+The collection name is a pure function of `channel_id` and one prefix setting, and the flow's template uses the same
+prefix, so a unit test compares the two. The answerer reads the channel only from the event; there is no default
+collection setting. Only `channel_type` values `channel` and `group` are answered; `im`, `mpim`, empty, or unknown
+values yield a fixed "cannot answer here" reply and no retrieval.
+Alternative: also verify the asker belongs to the channel. Dropped by design, since the answer is scoped to
+the channel the question was asked in.
+
+### 6. Same embeddings as the flow
+
+The answerer loads the flow mapped to routing key `slack` and builds its embedding client from that flow's embeddings
+node. One source of truth prevents query and stored vectors from drifting apart when the model changes. Building a
+client per question would be wasteful, so the client is cached by flow id and a digest of the embeddings
+configuration, and the flow metadata is re-read at most once per configurable interval; a changed configuration
+produces a new digest and so a new client. A flow whose embeddings node yields binary or sparse-only vectors cannot be
+searched with a dense query vector, so startup rejects it. The streaming flow is a dedicated sample,
+`sample_flows/use_cases/slack_rag_kafka_milvus.json`, with the collection `slack_{{event.channel_id}}` and the Slack
+identity fields mapped; the existing batch sample stays as it is.
+Alternative: duplicate embedding settings in the answerer's environment. Rejected for drift risk.
+
+### 7. Retrieval behind a read port
+
+A small read port (`search(collection, vector, top_k, min_score)`) with a Milvus implementation keeps vendor calls out
+of answering logic. The existing write-oriented vector store port is left unchanged. Other databases add an
+implementation later.
+
+### 8. Lease in Postgres, taken first
+
+The reply lease is a row keyed by team, channel, and message timestamp in the same Postgres the other components
+already use. It is acquired before any retrieval or model call, otherwise two replicas would both do the expensive
+work and race only at the end. States: `in_progress` with an `expires_at` (inserted with a conflict-ignoring statement;
+an expired row can be reclaimed with a compare-and-set update) and `completed` (permanent, set only after the reply or
+apology is posted). A replica that loses the race makes no retrieval or model call.
+A crash between posting and marking `completed` leaves an expired `in_progress` row. To avoid answering twice, each
+reply is posted with Slack message `metadata` (for example event type `docpipe_rag_reply` and a payload naming the
+question's `message_ts`). On reclaiming an expired lease the answerer reads the thread with all metadata included and
+treats only a bot reply whose metadata names this exact `message_ts` as proof of an earlier answer. Checking merely
+"has the bot replied in this thread" would suppress a legitimate follow-up question in the same thread. Failure
+apologies carry the same metadata and go through the same lease.
+Alternative: Redis. Rejected to avoid a new dependency; either satisfies the requirement.
+
+### 9. Prompt through the inference port with a budget
+
+The prompt is assembled in memory from excerpts and live thread messages, trimmed to a token budget by dropping the
+lowest-ranked excerpts first and then the oldest thread messages, and sent through `LLMInferencePort`. No process
+arguments, files, or tool access are involved, which removes the command-line and argument-length problems of the
+current path. Live thread context reads only the most recent messages, up to a configurable message limit and page
+limit, so a very long thread cannot make one question page through the whole thread.
+Concurrency is capped with a semaphore. Questions finish out of order, so a plain "commit after each" would commit past
+an unfinished earlier record and lose it on a crash. Each partition tracks its completed offsets and commits only the
+highest offset below which every record is complete, flushing on partition revoke. When the cap is full the consumer
+pauses its partitions but keeps calling `poll`, because pausing without polling would exceed the maximum poll interval
+and evict the consumer from the group. A simpler alternative, one in-flight record per assigned partition, avoids the
+tracking at the cost of per-partition parallelism; the tracking approach is preferred so a few partitions can still use
+all model slots.
+
+### 10. Retries and sanitized failure
+
+The answerer retries a bounded number of times, then publishes to `slack.questions.dlq` and posts one generic
+apology containing a correlation id that is also logged. Reply text never includes exception text. The offset is
+committed only after the dead-letter delivery, mirroring the ingest worker.
+
+### 11. Staged rollout, reversible at each step
+
+1. Bridge in shadow on a separate Slack app or test workspace (a shared app would split events between the two
+   connections); compare raw volume with the live bot.
+2. Router with ingest-only replay into a scratch collection; compare content with the old bot's for the same threads.
+3. Answerer in a test channel; then switch the live app's Socket Mode to the bridge, enable questions, and disable the
+   in-process bot's replies. To avoid double replies, disable the old bot's answering first, then enable questions.
+4. Retire the in-process Socket Mode path after a soak period.
+Reversal: re-enable the old bot and stop the router's question output; ingested data stays valid.
+
+## Risks / Trade-offs
+
+- [Embedding parity depends on reading the mapped flow] -> Startup fails when the flow or its embeddings node is
+  missing; covered by a test.
+- [A Postgres outage blocks answering] -> Questions are retried, then dead-lettered; replies stay at-most-once.
+- [Slack rate limits under message-level ingest] -> The benchmark task measures calls per minute against limits before
+  cutover; the TTL caches from message-level ingest reduce lookups.
+- [Milvus collection count grows with channels] -> Measured in the benchmark; per-database collection limits are
+  documented.
+- [Live thread fetch adds a Slack call per threaded question] -> One call, bounded by thread size.
+- [Collection naming by channel ID is not human readable] -> A mapping from name to ID is available in Slack itself;
+  renames cannot orphan data because the ID is stable.
+
+## Migration Plan
+
+Follow the staged rollout in decision 11. Create the topics and register the schemas first (the contracts change),
+then deploy the hardened ingest worker, then the services. No data migration beyond the one-time re-ingest noted in
+`add-slack-message-level-ingest`.
+
+## Open Questions
+
+- Benchmark numbers (Slack calls per minute, per-message ingest cost, collection count) that decide partition counts
+  and replica sizes; the specs do not depend on them.
+- The architecture decisions recorded in this design should be moved into `docs/guides/` when the services land
+  (task 6.3).

@@ -1,0 +1,18 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Slack topic provisioning and schema registration
+The event-streaming Compose deployment SHALL always create the ingest dead-letter topic `${KAFKA_INPUT_TOPIC}.dlq` with fourteen-day retention. With the Slack profile enabled it SHALL also create `slack.raw`, `slack.questions`, and `slack.questions.dlq`, and register the question-event schema before any Slack service starts. The Slack profile default for `KAFKA_INPUT_TOPIC` SHALL be `docpipe.input`.
+
+#### Scenario: Slack topics created on startup
+- **WHEN** the Compose stack is started with the Slack profile enabled
+- **THEN** `kafka-init` creates `slack.raw`, `slack.questions`, and `slack.questions.dlq` with their default retention, together with the input topic and `${KAFKA_INPUT_TOPIC}.dlq`
+
+#### Scenario: Question schema registered before consumers start
+- **WHEN** the stack starts
+- **THEN** the question-event schema is registered before the router or answerer begins producing or consuming
+
+#### Scenario: Slack profile disabled
+- **WHEN** the stack starts without the Slack profile
+- **THEN** the existing input topic, its schema, and `${KAFKA_INPUT_TOPIC}.dlq` are created and no `slack.*` topic is provisioned

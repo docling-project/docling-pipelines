@@ -1,0 +1,59 @@
+# Proposal
+
+## Why
+
+Moving Slack handling onto Kafka splits it into a bridge, a router, an ingest worker, and an answerer
+that communicate only through Kafka topics. Without one agreed contract for topic names, record keys, headers,
+schemas, retention, dead-letter records, and per-service access, each service would invent its own and the pieces
+could not be built or tested independently.
+
+## What Changes
+
+- Define the five Slack-related Kafka topics (`slack.raw`, the ingest input topic named by `KAFKA_INPUT_TOPIC` with
+  default `docpipe.input`, its `.dlq` topic, `slack.questions`, `slack.questions.dlq`), who writes and reads each, and
+  their default retention.
+- Define the raw-envelope record: value, headers with defaults, and the partition-key rules for every Slack envelope
+  shape, so a thread's events stay ordered on one partition. Define the keys of the derived topics.
+- Define deterministic event identity (pinned UUIDv5 namespace and name template), the question-event schema
+  (exact field list, versioned and registered in Schema Registry), the channel-type rule, and the dead-letter record
+  shape with exact header names.
+- Define least-privilege Kafka access per service principal for authorization-enabled clusters, and which service
+  alone may hold the Slack app-level token, enforced by a startup check in every other service.
+- Extend the event-streaming Compose deployment to create the Slack topics, always create the ingest dead-letter
+  topic, and register the question schema.
+
+This change adds no services. It adds one small shared helper package, `slack_kafka_contracts` (key derivation,
+event-identity derivation, dead-letter record builder, error sanitizer, `xapp-` guard), located at
+`services/slack/contracts/`. It has no dependency on `docpipe` and is a uv workspace member that both `docpipe` and
+the services import. Adding the workspace member and its dependency edge requires `uv lock` and a venv sync, with
+`pyproject.toml` and `uv.lock` committed together. The services that honor the contract are specified in
+`add-slack-kafka-services`, and engine behavior in the sibling changes.
+
+## Capabilities
+
+### New Capabilities
+
+- `backend/slack-event-contracts`: Topic inventory and ownership, raw-envelope keys and headers, deterministic ingest
+  event identity, question-event schema, dead-letter record shape, retention defaults, and per-service access rules.
+
+### Modified Capabilities
+
+- `backend/event-streaming-deployment`: The Compose deployment provisions the Slack topics with their retention and
+  registers the question-event schema.
+
+## Non-goals
+
+- No service implementation (bridge, router, answerer) and no change to the docpipe listener (retry and dead-letter
+  behavior is in `harden-event-ingest-worker`).
+- No change to the existing five-field `InputEvent` shape; its `delete` operation is added in
+  `add-slack-message-level-ingest`.
+- No production Kafka cluster provisioning, Terraform, or managed-service configuration; only the local Compose stack.
+- No choice of partition counts beyond "configurable"; sizing follows the benchmark in the design.
+
+## Impact
+
+**Layer: backend-only.** No REST routes, operators, Redux slices, or storage adapters change. Affected systems are
+Kafka topics, Schema Registry subjects, `docker/event-streaming/` (topic-init and schema-registration scripts, the
+`.env.example` input-topic default, and a Kafka ACL definition file), the new `services/slack/contracts/` package, and
+the root `pyproject.toml` and `uv.lock` for the workspace member. The contract is the dependency for
+`add-slack-kafka-services`.
