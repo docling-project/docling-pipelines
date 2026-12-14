@@ -142,8 +142,6 @@ class OAuth2Provider(ABC):
                 self._jwks_cache_time = datetime.now(UTC)
                 logger.info("Successfully fetched JWKS for %s", self.get_provider_name())
                 return self._jwks_cache
-        except ExternalServiceError:
-            raise
         except Exception as e:
             logger.error("Failed to fetch JWKS for %s: %s", self.get_provider_name(), e)
             raise ExternalServiceError(f"JWKS fetch failed: {e!s}") from e
@@ -313,8 +311,6 @@ class OAuth2Provider(ABC):
                 userinfo = response.json()
                 logger.info("Successfully fetched user info from %s", self.get_provider_name())
                 return userinfo
-        except ExternalServiceError:
-            raise
         except Exception as e:
             logger.error("Failed to fetch user info from %s: %s", self.get_provider_name(), e)
             raise ExternalServiceError(f"Userinfo fetch failed: {e!s}") from e
