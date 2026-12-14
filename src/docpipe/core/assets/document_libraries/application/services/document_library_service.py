@@ -307,12 +307,15 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
         *,
         limit: int | None = None,
         offset: int | None = None,
+        name: str | None = None,
     ) -> list[DocumentLibrary]:
         """Retrieve all document libraries with optional pagination.
 
         Args:
             limit: Maximum number of libraries to return (None for all)
             offset: Number of libraries to skip (for pagination)
+            name: Optional case-insensitive partial name filter, applied
+                before pagination
 
         Returns:
             List of document libraries ordered by creation date (newest first)
@@ -327,10 +330,17 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
             >>> # Get first page (10 items)
             >>> page1 = service.list_libraries(limit=10, offset=0)
             >>>
-            >>> # Get second page
-            >>> page2 = service.list_libraries(limit=10, offset=10)
+            >>> # Get second page, filtered by name
+            >>> page2 = service.list_libraries(limit=10, offset=10, name="Research")
         """
-        libraries = self._repository.list_all(limit=limit, offset=offset)
+        if name:
+            libraries = self._repository.list_all(limit=None, offset=None)
+            name_lower = name.lower()
+            libraries = [library for library in libraries if name_lower in library.name.lower()]
+            start = offset or 0
+            libraries = libraries[start : start + limit] if limit is not None else libraries[start:]
+        else:
+            libraries = self._repository.list_all(limit=limit, offset=offset)
 
         logger.info("Retrieved %d libraries", len(libraries))
         return libraries
@@ -468,13 +478,12 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
                 library.add_document_set(document_set_id=document_set_id)
                 succeeded.append(document_set_id)
             except Exception as e:
-                logger.error(
+                logger.exception(
                     "Failed to add document set %s to library %s. Succeeded: %d/%d",
                     document_set_id,
                     library_id,
                     len(succeeded),
                     len(document_set_ids),
-                    exc_info=True,
                 )
                 # Re-raise DocpipeException directly, don't wrap it
                 if isinstance(e, DocpipeException):
@@ -490,11 +499,10 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
         try:
             self._repository.update(asset=library)
         except Exception:
-            logger.error(
+            logger.exception(
                 "Failed to bulk insert document sets to library %s. Count: %d",
                 library_id,
                 len(document_set_ids),
-                exc_info=True,
             )
             raise
 
@@ -512,7 +520,7 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
 
         Raises:
             DocumentLibraryNotFoundException: If library doesn't exist
-            DocumentSetNotFoundException: If any document set not in library
+            DocumentLibraryInvalidDataException: If any document set not in library
             DocumentLibraryStorageException: If operation fails
 
         Example:
@@ -537,13 +545,12 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
                 library.remove_document_set(document_set_id=document_set_id)
                 succeeded.append(document_set_id)
             except Exception as e:
-                logger.error(
+                logger.exception(
                     "Failed to remove document set %s from library %s. Succeeded: %d/%d",
                     document_set_id,
                     library_id,
                     len(succeeded),
                     len(document_set_ids),
-                    exc_info=True,
                 )
                 # Re-raise DocpipeException directly, don't wrap it
                 if isinstance(e, DocpipeException):
@@ -551,19 +558,18 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
                 raise DocpipeException(
                     f"Bulk remove failed at document_set_id={document_set_id}. "
                     f"Successfully validated {len(succeeded)} before failure.",
-                    status_code=404,
-                    error_code=ErrorCode.DOCUMENT_SET_NOT_FOUND,
+                    status_code=400,
+                    error_code=ErrorCode.DOCUMENT_LIBRARY_INVALID_DATA,
                 ) from e
 
         # Persist in a single update call
         try:
             self._repository.update(asset=library)
         except Exception:
-            logger.error(
+            logger.exception(
                 "Failed to bulk delete document sets from library %s. Count: %d",
                 library_id,
                 len(document_set_ids),
-                exc_info=True,
             )
             raise
 
