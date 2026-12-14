@@ -18,7 +18,9 @@ deployment is safe.
 - Make the consumer's maximum poll interval configurable, keep the consumer polling during retry backoff, cap retries at
   seventy percent of that interval, and warn when processing approaches it.
 - Handle partition revocation and loss during retries, and dead-letter the original bytes without a serializer.
-- Make shutdown wait for the active event (retries, dead-letter publication, and commit) instead of timing out.
+- Make shutdown wait for the active event (retries, dead-letter publication, and commit) instead of timing out after
+  five seconds, with an optional `DOCPIPE_EVENT_STOP_TIMEOUT_SECONDS` bound that the API application defaults to sixty
+  seconds and the standalone worker leaves unset.
 - Report listener liveness through `/health` and exit the standalone worker when the listener dies.
 - Add a standalone ingest-worker entrypoint (console script and `python -m` module) that runs the listener without the
   REST API and performs the same logging, secret-provider, audit, and custom-operator initialization as the API.

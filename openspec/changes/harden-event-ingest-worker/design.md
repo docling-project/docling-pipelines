@@ -84,12 +84,16 @@ the new owner will handle it. An attempt already running cannot be cancelled; wh
 logged, and ignored. The new owner may process the same event, so ingest must be idempotent. It is, because identity
 is deterministic and writes replace by `source_id` (`add-slack-message-level-ingest`). Blocking revocation until the
 flow ends is rejected: it would hold up the whole group.
+Pausing applies to the partitions assigned at the time. A rebalance during backoff can assign a new partition, which
+would then deliver records while the listener is still handling the current one. An `on_assign` handler therefore
+pauses any partition assigned while a wait is in progress, and the end-of-wait resume covers all assigned partitions.
 
 ### 5. Security settings through the environment
 
 New settings (names proposed): `KAFKA_SECURITY_PROTOCOL`, `KAFKA_SASL_MECHANISM`, `KAFKA_SASL_USERNAME`,
 `KAFKA_SASL_PASSWORD`, `KAFKA_SSL_CA_LOCATION`, `SCHEMA_REGISTRY_BASIC_AUTH_USER_INFO`, `KAFKA_MAX_POLL_INTERVAL_MS`,
-`DOCPIPE_EVENT_MAX_RETRIES`, `DOCPIPE_EVENT_RETRY_BACKOFF_SECONDS`, `DOCPIPE_EVENT_DLQ_TOPIC`. They are declared in
+`DOCPIPE_EVENT_MAX_RETRIES`, `DOCPIPE_EVENT_RETRY_BACKOFF_SECONDS`, `DOCPIPE_EVENT_DLQ_TOPIC`,
+`DOCPIPE_EVENT_STOP_TIMEOUT_SECONDS`. They are declared in
 `constants.py`. Secret values resolve through the existing secret provider, and one shared builder applies the same
 connection settings to the consumer, the dead-letter producer, and the registry client. Validation errors name the
 setting and never echo values.
@@ -130,8 +134,12 @@ wiring in the factory.
 - [Redelivery repeats sink writes after a failed commit or killed process] -> Ingest idempotency is handled in
   `add-slack-message-level-ingest`.
 - [Retries delay later events] -> Defaults are bounded and configurable.
-- [Unbounded shutdown wait if an operator hangs] -> The orchestrator's termination grace period applies, and the
-  uncommitted event is redelivered; no forced-cancel policy is introduced here.
+- [Unbounded shutdown wait if an operator hangs] -> `DOCPIPE_EVENT_STOP_TIMEOUT_SECONDS` bounds the wait. The API
+  application defaults it to sixty seconds so a hung flow cannot block API shutdown. The standalone worker leaves it
+  unset and relies on the orchestrator's termination grace period. Either way the uncommitted event is redelivered; no
+  forced-cancel of a running attempt is introduced.
+- [Replaying a dead-lettered edit after a newer one was processed would restore stale content] -> The guide's replay
+  procedure compares `x-source-offset` with later records of the same key and drops superseded ones.
 
 ## Migration Plan
 

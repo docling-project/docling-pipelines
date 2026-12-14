@@ -20,10 +20,11 @@
 - [ ] 2.8 [backend] Stop retrying and dead-letter once elapsed time reaches seventy percent of the maximum poll interval and verify a test with a fake clock shows no attempt starts after the budget
 - [ ] 2.9 [backend] Register partition-revoked and partition-lost handlers that end retry for the in-flight record without a dead-letter or commit, and tolerate a rejected commit, and verify tests for a revoke during backoff and a commit rejected after a long flow
 - [ ] 2.10 [backend] Build the dead-letter producer with no value serializer and verify a test where a Schema Registry-framed undecodable value is published byte-identical and the registry client is never called
+- [ ] 2.11 [backend] Register an `on_assign` handler that pauses partitions assigned while a backoff wait is in progress and verify a test with a fake consumer where a rebalance adds a partition during backoff, no record from it is handled, and all partitions resume before the next attempt
 
 ## 3. Shutdown, liveness, and worker
 
-- [ ] 3.1 [backend] Change `stop()` to wait for the active event including retries, dead-letter, and commit, make a stop interrupt dead-letter publication attempts, and verify tests for stop during an event, before execution, and during a dead-letter outage
+- [ ] 3.1 [backend] Change `stop()` to wait for the active event including retries, dead-letter, and commit, bounded by the optional `DOCPIPE_EVENT_STOP_TIMEOUT_SECONDS` (API default sixty seconds, worker unset, invalid values fail startup), make a stop interrupt dead-letter publication attempts, and verify tests for stop during an event, before execution, during a dead-letter outage, and a timeout that leaves the record uncommitted and closes the consumer
 - [ ] 3.2 [backend] Make `/health` return 503 when the listener thread is dead and verify tests for the dead-thread and event-streaming-disabled cases
 - [ ] 3.3 [backend] Add the standalone worker entrypoint that initializes logging, secret providers, the audit logger, and custom-operator setup through the helpers the API uses, and verify a test where a flow with a secret reference resolves in the worker
 - [ ] 3.4 [backend] Declare the `docling-pipelines-ingest-worker` console script in both `pyproject.toml` and `slim/pyproject.toml`, add a `python -m` module entrypoint, run `uv lock`, and verify the module form starts the worker in the slim image
@@ -36,6 +37,6 @@
 
 ## 5. Documentation and validation
 
-- [ ] 5.1 [backend] Update `docs/guides/EVENT_STREAMING_GUIDE.md` for commit timing, retry, dead-letter, security settings, and the standalone worker, and verify every documented command runs as written
+- [ ] 5.1 [backend] Update `docs/guides/EVENT_STREAMING_GUIDE.md` for commit timing, retry, dead-letter, security settings, the standalone worker, and the stop timeout, add the replay rule (compare `x-source-offset` with later records of the same key and drop superseded ones), and verify every documented command runs as written and the replay steps work on a dead-lettered edit that has a later record
 - [ ] 5.2 [backend] Run `openspec validate harden-event-ingest-worker --strict` and verify it passes
 - [ ] 5.3 [backend] Run the unit tests under `tests/unit/core/event_streaming/` and `pre-commit run --from-ref origin/main --to-ref HEAD` and verify both pass

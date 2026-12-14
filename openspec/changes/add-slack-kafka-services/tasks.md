@@ -41,7 +41,7 @@
 
 - [ ] 5.1 [backend] Add container build targets and Compose services for the three services and a networked Milvus and Postgres, and verify the stack starts from documented steps
 - [ ] 5.2 [backend] Export metrics for consumer lag per group, bridge reconnects and produce latency, dead-letter depth, Slack 429 rate, and per-stage duration, and verify each metric appears on a local run
-- [ ] 5.3 [backend] Document suggested alert thresholds for dead-letter depth, produce error rate, and consumer lag in the runbook (no alert definitions are shipped) and verify each named metric exists
+- [ ] 5.3 [backend] Document suggested alert thresholds for dead-letter depth, produce error rate, and consumer lag in the runbook (no alert definitions are shipped), include the dead-letter replay rule (drop a record whose key has a later record), and verify each named metric exists
 - [ ] 5.4 [backend] Build the end-to-end harness skeleton with Kafka, Schema Registry, Milvus, and a fake Slack, runnable from one documented command, and verify a single message flows from bridge to indexed row
 - [ ] 5.5 [backend] Add end-to-end cases for Slack redelivery and Kafka redelivery with no duplicate rows or replies, and verify they pass
 - [ ] 5.6 [backend] Add end-to-end cases for ingest-only replay and a consumer rebalance, and verify they pass

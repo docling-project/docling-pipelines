@@ -37,8 +37,12 @@ dead-letter publication fails, the listener SHALL NOT commit that record.
 
 `KafkaEventListener` SHALL check for a stop request before polling, after polling, and after validation before
 dispatching, leaving unstarted records uncommitted. `stop()` SHALL be awaitable, request the stop, and wait off the
-event loop until the active event has finished, including its retries, dead-letter publication, and commit attempt.
-A stop request SHALL interrupt any retry backoff wait, leaving the record uncommitted for redelivery, and SHALL NOT
+event loop until the active event has finished, including its retries, dead-letter publication, and commit attempt,
+or until the optional timeout `DOCPIPE_EVENT_STOP_TIMEOUT_SECONDS` has elapsed. When the timeout elapses first, `stop()`
+SHALL leave the active record uncommitted, close the consumer, and log the abandoned record. The setting SHALL be a
+positive number when set and is unset by default, which means no timeout. The REST API application SHALL use a default of
+sixty seconds when the setting is unset, so a hung flow cannot block API shutdown; the standalone worker SHALL leave it
+unset and rely on the orchestrator's termination grace period. A stop request SHALL interrupt any retry backoff wait, leaving the record uncommitted for redelivery, and SHALL NOT
 wait for a dead-letter publication that cannot complete. The consumer SHALL always be closed when the consume loop
 exits.
 
@@ -48,7 +52,19 @@ exits.
 
 #### Scenario: Stop awaits thread join without blocking event loop
 - **WHEN** `stop()` is awaited on a started listener while an event is executing
-- **THEN** the stop is requested, the event finishes its retries, dead-letter publication if needed, and commit, and the thread join runs off the event loop with no fixed timeout
+- **THEN** the stop is requested, the event finishes its retries, dead-letter publication if needed, and commit, and the thread join runs off the event loop and, when no timeout is configured, without a fixed limit
+
+#### Scenario: Stop timeout elapses during a hung event
+- **WHEN** `DOCPIPE_EVENT_STOP_TIMEOUT_SECONDS` is set, `stop()` is awaited, and the active event does not finish within that time
+- **THEN** `stop()` returns, the record stays uncommitted for redelivery, the consumer is closed, and the abandoned record is logged
+
+#### Scenario: API default timeout
+- **WHEN** the REST API application starts the listener and the setting is unset
+- **THEN** the stop timeout is sixty seconds
+
+#### Scenario: Invalid stop timeout
+- **WHEN** the setting is zero, negative, or not a number
+- **THEN** startup fails with a message naming the setting
 
 #### Scenario: Process is killed before the active event commits
 - **WHEN** the process is terminated before the active event's offset is committed
@@ -99,11 +115,15 @@ The listener SHALL publish an event that cannot be processed to a configured dea
 - **THEN** the record has the same headers and sanitization as one published by the ingest worker
 
 ### Requirement: Retries stay within the poll interval
-While waiting between retry attempts the listener SHALL pause its assigned partitions and keep calling the consumer's poll so it stays in the group. It SHALL NOT start another attempt, and SHALL proceed to dead-letter publication instead, once the time spent on the event reaches seventy percent of the configured maximum poll interval.
+While waiting between retry attempts the listener SHALL pause its assigned partitions and keep calling the consumer's poll so it stays in the group. It SHALL NOT start another attempt, and SHALL proceed to dead-letter publication instead, once the time spent on the event reaches seventy percent of the configured maximum poll interval. When a rebalance assigns partitions while the listener is waiting, the listener SHALL pause the newly assigned partitions as well, and SHALL NOT process a record from them until the wait ends.
 
 #### Scenario: Backoff keeps the consumer in the group
 - **WHEN** the listener waits several seconds between two attempts
 - **THEN** it keeps polling with its partitions paused during the wait and receives no new records, and the partitions are resumed before the next attempt
+
+#### Scenario: Partition assigned during backoff
+- **WHEN** a rebalance assigns an additional partition while the listener waits between attempts
+- **THEN** the new partition is paused at once, no record from it is handled during the wait, and it is resumed with the others before the next attempt
 
 #### Scenario: Retry budget reached
 - **WHEN** the elapsed time for one event reaches seventy percent of the maximum poll interval before the retry limit is reached
@@ -130,6 +150,13 @@ The dead-letter producer SHALL write the value of the failed Kafka record as the
 #### Scenario: Replay
 - **WHEN** an operator produces a dead-lettered value back to the input topic
 - **THEN** the worker deserializes it exactly as it would the original record
+
+### Requirement: Dead-letter replay guidance
+The event streaming guide SHALL describe replay of a dead-lettered record as an operator procedure. It SHALL tell the operator that, because later records with the same key may already have been processed, the `x-source-offset` of the dead-lettered record is to be compared with later records of that key on the source topic and a superseded record is not to be replayed.
+
+#### Scenario: Superseded record
+- **WHEN** a dead-lettered edit has a later record for the same key on the input topic
+- **THEN** the guide's procedure says to drop the dead-lettered record rather than replay it
 
 ### Requirement: Kafka and Schema Registry connection security
 The listener SHALL read TLS, SASL, and Schema Registry authentication settings from the environment and apply them to its consumer, producer, and registry client. It SHALL fail startup with a clear message for an unsupported or incomplete combination and SHALL NOT log credential values.
