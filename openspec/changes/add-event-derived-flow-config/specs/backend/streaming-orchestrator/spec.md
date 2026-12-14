@@ -42,3 +42,22 @@ Values substituted for event placeholders SHALL be treated as literal text. They
 #### Scenario: Derived value looks like an environment reference
 - **WHEN** a resolved variable value contains `${HOME}` or `$HOME`
 - **THEN** it is used as literal text and is not expanded
+
+### Requirement: Event variable values are restricted
+Every value substituted for an event placeholder SHALL be one to 255 characters long and consist only of letters, digits, `_`, `-`, `.`, and `:`. A value outside that set SHALL fail the attempt before any operator runs, with an error that names the variable and does not echo the value. A provider that exposes a variable SHALL guarantee values inside the set or fail the lookup.
+
+#### Scenario: Value with a path separator
+- **WHEN** a variable resolves to a value containing `/` or `..` followed by a separator
+- **THEN** the attempt fails before processing and the error names the variable only
+
+#### Scenario: Value with a quote or space
+- **WHEN** a variable resolves to a value containing a quote, space, or newline
+- **THEN** the attempt fails before processing and no operator is built with it
+
+#### Scenario: Empty value
+- **WHEN** a variable resolves to the empty string
+- **THEN** the attempt fails before processing
+
+#### Scenario: Slack channel identifier
+- **WHEN** `{{event.channel_id}}` resolves to `C0123ABCD`
+- **THEN** the value is accepted and substituted

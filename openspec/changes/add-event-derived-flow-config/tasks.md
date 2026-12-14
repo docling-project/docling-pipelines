@@ -6,6 +6,7 @@
 - [ ] 1.2 [backend] In `FlowBuilder._flow_enrich()`, resolve each node's own secret and environment references with the constructor's helpers, substitute placeholders into the text values, wrap the result in `ResolvedNodeConfig`, and verify tests show the saved flow is unchanged and two events resolve independently
 - [ ] 1.3 [backend] Verify that derived values starting with `vault://` or containing `${HOME}` and `$HOME` are never looked up or expanded, including after the operator constructor runs, and that a stored `vault://` field beside a placeholder field still resolves
 - [ ] 1.4 [backend] Fail the attempt with a clear error when a placeholder appears in the ingest node's provider configuration or in an untrusted operator's node, never substitute into the flow definition handed to lazy fetchers, and verify tests for both cases
+- [ ] 1.5 [backend] Validate every substituted value (one to 255 characters from letters, digits, `_`, `-`, `.`, `:`) and verify tests that a path, quote, space, newline, and empty value each fail the attempt naming only the variable, and that a Slack channel identifier passes
 
 ## 2. Provider reference variables
 

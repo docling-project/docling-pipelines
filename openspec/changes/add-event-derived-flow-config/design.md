@@ -66,6 +66,12 @@ Variables are `routing_key`, `operation`, `event_id`, and provider variables. An
 reference fails the attempt during graph construction, so the failure follows the normal retry and dead-letter path
 (see `harden-event-ingest-worker`) and no operator side effects happen first. Error text names the variable or the
 reference problem and never includes configuration values.
+Substituted values come from event content, which a user in the source system can influence, and they end up in
+collection names, filters, and paths. Besides staying literal (never expanded as secrets or environment references),
+they are restricted to 1 to 255 characters of letters, digits, `_`, `-`, `.`, and `:`. Anything else fails the attempt,
+naming the variable only. The set covers Slack channel ids, UUIDs, and routing keys, and keeps path separators, quotes,
+and whitespace out of every sink. Alternative: escape per sink. Rejected because each sink needs its own rules and a
+missed one is an injection.
 
 ### 5. Save-time tolerance, runtime validation
 
