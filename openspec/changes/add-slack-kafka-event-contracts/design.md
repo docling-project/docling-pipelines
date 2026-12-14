@@ -2,9 +2,10 @@
 
 ## Context
 
-The ingest worker consumes the input topic (`docpipe-input` by default, `docpipe.input` in the Slack profile) using the `InputEvent` contract (five fields, JSON Schema validated by
-Schema Registry). Raw Slack envelopes cannot be carried on that topic, so a router must translate them. The current
-Compose stack (`docker/event-streaming/`) provisions one input topic and registers one schema. See proposal.md for
+The ingest worker consumes the input topic (`docpipe-input` by default, `docpipe.input` in the Slack profile) using the
+`InputEvent` contract (five fields, JSON Schema validated by Schema Registry), and dead-letters to a schema-matched
+topic (`harden-event-ingest-worker`). Raw Slack envelopes cannot be carried on that topic, so a router must translate them. The core
+Compose stack (`docker/event-streaming/`) provisions the input topic, its dead-letter topic, and their schema. See proposal.md for
 motivation.
 
 ## Goals / Non-Goals
@@ -16,8 +17,8 @@ motivation.
 
 **Non-Goals:**
 - Choosing partition counts or broker sizing; both depend on the benchmark and the target cluster.
-- Defining how services retry or what a dead-letter record looks like; both belong to
-  `harden-event-ingest-worker`, whose helpers the answerer reuses.
+- Defining how the ingest worker dead-letters; that belongs to `harden-event-ingest-worker`. The answerer publishes its
+  own dead-letter records and does not import docpipe.
 
 ## Decisions
 
@@ -48,11 +49,14 @@ shared state. Including the edit timestamp keeps successive edits distinct. A re
 The bridge does no classification. Keeping the value verbatim means a router bug can be fixed and replayed from
 `slack.raw` without losing information, which is the reason the topic exists.
 
-### 5. Dead-letter shape lives with the listener
+### 5. Each side owns its dead-letter code
 
-The dead-letter record shape, builder, and sanitizer are defined once, in `harden-event-ingest-worker`, as public
-docpipe helpers. This contract only states that `slack.questions.dlq` uses that shape and that no schema is registered
-for it. Defining the shape here would force docpipe to import a Slack package or duplicate the code.
+The ingest worker's dead-letter builder and error sanitizer are internal to docpipe (`harden-event-ingest-worker`), so
+a Slack service cannot import them and should not. The answerer publishes `slack.questions.dlq` with its own small
+publisher: the original value bytes under the original key, the same six `x-` header names so tooling reads both topics
+alike, and a sanitized error. No schema is registered for `slack.questions.dlq`, and the answerer's producer has no value
+serializer, so an undecodable question is stored byte for byte. The replay consumer that reads the ingest dead-letter
+topic is specified in `add-slack-kafka-services`.
 
 ### 6. No compaction on `slack.raw`
 
@@ -68,8 +72,7 @@ The input topic name comes from the existing `KAFKA_INPUT_TOPIC` setting rather 
 because the current Compose `.env.example` uses `docpipe-input` and every component must agree. The Slack profile
 sets it to `docpipe.input` through its own env file, leaving the existing `.env.example` default (`docpipe-input`)
 unchanged so current deployments keep their topic and schema subject. The schema subject follows the topic (`${KAFKA_INPUT_TOPIC}-value`). The ingest
-dead-letter topic is created whether or not the Slack profile is on, because the hardened worker produces to it in any
-deployment and automatic topic creation is disabled in the Compose broker.
+dead-letter topic is created by core, not by the Slack profile (`harden-event-ingest-worker`).
 
 ### 8. Question schema is closed and `channel_type` is explicit
 
@@ -79,24 +82,27 @@ when present. Otherwise `D` is `im` and `C` is `channel` without a call. A `C` i
 in current workspaces, but that is harmless: the answerer accepts both `channel` and `group`, so the exact label only
 matters for excluding `im` and `mpim`, and `D` identifies direct messages reliably. Slack documents `G` as the legacy
 private-channel and multi-person DM prefix, so it cannot be classified from the prefix and uses a cached
-`conversations.info` lookup (the TTL cache from `add-slack-message-level-ingest`). A failed lookup fails the record
-rather than guessing, so no direct-message content is answered because of an outage. The answerer still refuses empty
+`conversations.info` lookup, cached by a small cache owned by the router and passed in as a callback, because the
+contracts package cannot depend on `docpipe`. A failed lookup fails the record rather than guessing, so no direct-message content is answered because of an outage. The answerer still refuses empty
 or unknown values as a second guard.
 
 ### 9. Shared helper package for the Slack services only
 
 Key derivation, identity derivation, channel-type derivation, the question schema, and the `xapp-` guard are needed by
 the bridge, the router, and the answerer. They live in one dependency-free package `slack_kafka_contracts`
-(`services/slack/contracts/`), a uv workspace member, so the services do not copy them. docpipe does not import it: the
-ingest worker needs no Slack code, and its `xapp-` check is the generic forbidden-prefix setting.
+(`services/slack/contracts/`), so the services do not copy them. `services/slack/` is a standalone uv project with its
+own `pyproject.toml` and `uv.lock`, so the root workspace, lockfile, and image build are untouched. docpipe does not
+import the package, and the ingest worker needs no Slack code.
 
 ### 10. Access control is shipped as a file, enforced only where the cluster supports it
 
 The local Compose broker runs without authorization, so least-privilege access cannot be tested there. The change
 ships a Kafka ACL definition file and documents how to apply it on an authorization-enabled cluster; the requirement is
 scoped to such clusters. The `xapp-` rule is enforceable everywhere, so the router and answerer check their
-own configuration at startup, and the ingest worker does so through `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES`, and each
-exits when it finds the prefix.
+own configuration at startup and exit when they find the prefix. The ingest worker is stock docpipe and has no such
+check, and core gets no forbidden-prefix setting. Instead the Slack Compose file gives the ingest worker an explicit
+environment list that cannot contain the app-level token, and runs a small pre-exec script in `services/slack/` that
+exits when any variable value starts with `xapp-`, without printing the value.
 
 ### 11. Retention defaults
 
@@ -114,6 +120,7 @@ how long deleted Slack content remains in Kafka. These figures are starting defa
 
 ## Migration Plan
 
-1. Add the Slack topics and question schema to the Compose stack behind a Slack profile.
+1. Add the Slack topics and question schema through the Slack Compose profile under `services/slack/`, layered over the
+   core stack.
 2. Deploy bridge and router in shadow mode (see `add-slack-kafka-services`).
 3. Roll back by stopping those services and removing the Slack profile; no existing topic or schema changes.

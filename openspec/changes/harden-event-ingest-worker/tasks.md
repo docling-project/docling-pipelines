@@ -4,39 +4,51 @@
 
 - [ ] 1.1 [backend] Add the new environment setting names to `constants.py` and a shared connection-settings builder, and verify unit tests cover plaintext, TLS, SASL/TLS, and registry-credential combinations
 - [ ] 1.2 [backend] Add startup validation for incomplete or unsupported combinations and verify tests show the error names the setting and never contains a secret value
-- [ ] 1.3 [backend] Apply the shared settings to the consumer and the registry client and verify a test with a mocked consumer receives the expected configuration keys
+- [ ] 1.3 [backend] Apply the shared settings to the consumer, the dead-letter producer, and the registry client and verify a test with a mocked consumer receives the expected configuration keys
 
-- [ ] 1.4 [backend] Add `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES` and the startup scan of the worker's own settings and verify tests that a listed prefix exits naming the setting without the value and that an empty list rejects nothing
+## 2. Event operation and schema
 
-## 2. Retry and dead-letter
+- [ ] 2.1 [backend] Add `delete` to `InputEventOperation` in `models.py` and to the `operation` enum in `docker/event-streaming/schemas/event_schema.json` and verify tests accept `create`, `update`, and `delete` and reject any other value
+- [ ] 2.2 [backend] Reject the reserved routing key `__dlq_unparseable__` in `EventMappingService` and verify a test that no flow mapping can be created or resolved for it
 
-- [ ] 2.1 [backend] Implement bounded retry with exponential backoff in the poll loop, waiting on the stop signal, and verify tests for success on retry, exhaustion, invalid retry settings, and a stop during backoff that leaves the record uncommitted
-- [ ] 2.2 [backend] Implement a dead-letter publisher (idempotent, `acks=all`) built on a public record builder and error sanitizer in docpipe, and verify tests show payload and key preservation, the seven `x-` headers, that paths, URIs, and stack traces are removed, and that the builder can be imported without starting a listener
-- [ ] 2.3 [backend] Gate the offset commit on a successful dead-letter delivery, seek back on failure, and verify tests for the success, publish-failure, and invalid-event paths
-- [ ] 2.4 [backend] Dead-letter a deserialization failure with the raw `message.value()` bytes and the original key and verify a test replays those bytes unchanged
-- [ ] 2.5 [backend] Guard the seek-back against a Kafka error after a rebalance and verify a test where the seek raises and the loop keeps polling
-- [ ] 2.6 [backend] Add the maximum poll interval setting and the eighty percent warning and verify a test asserts the warning for a slow event
-- [ ] 2.7 [backend] Make backoff pause the assigned partitions and poll in short slices, resuming before the next attempt, and verify a test shows polls during the wait, no records delivered, and partitions resumed
-- [ ] 2.8 [backend] Stop retrying and dead-letter once elapsed time reaches seventy percent of the maximum poll interval and verify a test with a fake clock shows no attempt starts after the budget
-- [ ] 2.9 [backend] Register partition-revoked and partition-lost handlers that end retry for the in-flight record without a dead-letter or commit, and tolerate a rejected commit, and verify tests for a revoke during backoff and a commit rejected after a long flow
-- [ ] 2.10 [backend] Build the dead-letter producer with no value serializer and verify a test where a Schema Registry-framed undecodable value is published byte-identical and the registry client is never called
-- [ ] 2.11 [backend] Register an `on_assign` handler that pauses partitions assigned while a backoff wait is in progress and verify a test with a fake consumer where a rebalance adds a partition during backoff, no record from it is handled, and all partitions resume before the next attempt
+## 3. Fail-fast dead-letter
 
-## 3. Shutdown, liveness, and worker
+- [ ] 3.1 [backend] Remove retry from the poll loop so a dispatch failure goes straight to the dead-letter path, and verify a test that a failing dispatch is attempted once
+- [ ] 3.2 [backend] Implement an internal dead-letter publisher (idempotent, `acks=all`) with an internal record builder and error sanitizer, always enabled with the default topic `<input topic>.dlq` and `DOCPIPE_EVENT_DLQ_TOPIC` override, and verify tests show payload and key preservation, the six `x-` headers, and that paths, URIs, and stack traces are removed
+- [ ] 3.3 [backend] Validate dead-letter records against the same `InputEvent` JSON Schema as the input topic and verify a test that the producer serializes with the registered schema
+- [ ] 3.4 [backend] Gate the offset commit on a successful dead-letter delivery, seek back on failure, and verify tests for the success, publish-failure, and invalid-event paths
+- [ ] 3.5 [backend] Guard the seek-back against a Kafka error after a rebalance and verify a test where the seek raises and the loop keeps polling
+- [ ] 3.6 [backend] Build a placeholder `InputEvent` for an undecodable message with the reserved routing key, a fresh `event_id`, the failure time, `x-dlq-placeholder`, and `x-original-routing-key` when recoverable, and verify tests for non-JSON bytes, JSON that fails the schema, and a recoverable routing key
+- [ ] 3.7 [backend] Attach up to 16 KiB of raw bytes as `x-raw-value` with `x-raw-value-size` and `x-raw-value-truncated`, never applying the deserializer to the source bytes, and verify tests for a small value, an oversized value, and a Schema Registry-framed value
 
-- [ ] 3.1 [backend] Change `stop()` to wait for the active event including retries, dead-letter, and commit, bounded by the optional `DOCPIPE_EVENT_STOP_TIMEOUT_SECONDS` (API default sixty seconds, worker unset, invalid values fail startup), make a stop interrupt dead-letter publication attempts, and verify tests for stop during an event, before execution, during a dead-letter outage, and a timeout that leaves the record uncommitted and closes the consumer
-- [ ] 3.2 [backend] Make `/health` return 503 when the listener thread is dead and verify tests for the dead-thread and event-streaming-disabled cases
-- [ ] 3.3 [backend] Add the standalone worker entrypoint that initializes logging, secret providers, the audit logger, and custom-operator setup through the helpers the API uses, and verify a test where a flow with a secret reference resolves in the worker
-- [ ] 3.4 [backend] Declare the `docling-pipelines-ingest-worker` console script in both `pyproject.toml` and `slim/pyproject.toml`, add a `python -m` module entrypoint, run `uv lock`, and verify the module form starts the worker in the slim image
-- [ ] 3.5 [backend] Install SIGTERM and SIGINT handlers and a listener-death watcher in the worker and verify SIGTERM drains the active event and exits zero and a dead listener exits nonzero
+## 4. Per-event timeout, shutdown, and rebalance
 
-## 4. Shared mapping storage
+- [ ] 4.1 [backend] Add `KAFKA_MAX_POLL_INTERVAL_MS` and `DOCPIPE_EVENT_EXECUTION_TIMEOUT_SECONDS` (positive, below the poll interval, default eighty percent of it), fail startup on invalid values, and verify tests for each ordering rule
+- [ ] 4.2 [backend] Add a cooperative cancel signal to `GraphExecutionEngine.execute()` checked before each node and verify tests that a cancel set during a node stops the run before the next node and that a run without a signal is unchanged
+- [ ] 4.3 [backend] Run `dispatch()` on one dedicated worker thread in the listener, and on timeout set the cancel signal, dead-letter with error class `EventTimeout`, commit on the consumer thread, and verify a test with a slow flow
+- [ ] 4.4 [backend] After a timeout, wait a grace window with partitions paused while polling, and if the worker is still running stop the listener loop and mark it failed, and verify tests for a worker that exits in the window and one that does not
+- [ ] 4.5 [backend] Make `DOCPIPE_EVENT_STOP_TIMEOUT_SECONDS` mandatory and finite (default per-event timeout plus thirty seconds, must exceed the per-event timeout), make `stop()` wait for the active event cycle, close the consumer on the consume thread, and verify tests for stop during an event, before execution, during a dead-letter outage, and a timeout that leaves the record uncommitted
+- [ ] 4.6 [backend] Set `partition.assignment.strategy=cooperative-sticky` and register partition-revoked and partition-lost handlers that log the partitions and tolerate a rejected commit, and verify tests for a revoke, a lost partition, and a commit rejected after a long flow
 
-- [ ] 4.1 [backend] Add a Postgres key-value adapter under `storage/postgres/` and register it in the storage factory, and verify it passes the same behavior tests as the DuckDB adapter
-- [ ] 4.2 [backend] Replace the factory's direct configuration-file parsing with `DocpipeConfigLoader.get_storage()`, pass Postgres settings through, and verify a test where two mapping services against one Postgres return the same mapping
+## 5. Liveness and worker
 
-## 5. Documentation and validation
+- [ ] 5.1 [backend] Make `/health` return 503 when the listener thread is dead and verify tests for the dead-thread and event-streaming-disabled cases
+- [ ] 5.2 [backend] Add the standalone worker entrypoint that initializes logging, secret providers, the audit logger, and custom-operator setup through the helpers the API uses, and verify a test where a flow with a secret reference resolves in the worker
+- [ ] 5.3 [backend] Declare the `docling-pipelines-ingest-worker` console script in both `pyproject.toml` and `slim/pyproject.toml`, add a `python -m` module entrypoint, run `uv lock`, and verify the module form starts the worker in the slim image
+- [ ] 5.4 [backend] Install SIGTERM and SIGINT handlers and a listener-death watcher in the worker and verify SIGTERM drains the active event and exits zero and a dead listener exits nonzero
 
-- [ ] 5.1 [backend] Update `docs/guides/EVENT_STREAMING_GUIDE.md` for commit timing, retry, dead-letter, security settings, the standalone worker, and the stop timeout, add the replay rule (compare `x-source-offset` with later records of the same key and drop superseded ones), and verify every documented command runs as written and the replay steps work on a dead-lettered edit that has a later record
-- [ ] 5.2 [backend] Run `openspec validate harden-event-ingest-worker --strict` and verify it passes
-- [ ] 5.3 [backend] Run the unit tests under `tests/unit/core/event_streaming/` and `pre-commit run --from-ref origin/main --to-ref HEAD` and verify both pass
+## 6. Shared mapping storage
+
+- [ ] 6.1 [backend] Add a Postgres key-value adapter under `storage/postgres/` and register it in the storage factory, and verify it passes the same behavior tests as the DuckDB adapter
+- [ ] 6.2 [backend] Replace the factory's direct configuration-file parsing with `DocpipeConfigLoader.get_storage()`, pass Postgres settings through, and verify a test where two mapping services against one Postgres return the same mapping
+
+## 7. Deployment provisioning
+
+- [ ] 7.1 [backend] Create the dead-letter topic with fourteen-day retention in `kafka-init` in `docker/event-streaming/docker-compose.yml` and verify the topic exists after the stack starts, including with a custom `DOCPIPE_EVENT_DLQ_TOPIC`
+- [ ] 7.2 [backend] Extend the schema-registration helper to accept more than one topic and register the schema for the input and dead-letter `-value` subjects in `register-schema`, and verify both subjects exist and list `create`, `update`, and `delete`
+
+## 8. Documentation and validation
+
+- [ ] 8.1 [backend] Update `docs/guides/EVENT_STREAMING_GUIDE.md` for commit timing, the dead-letter topic and placeholders, the per-event and stop timeouts, `cooperative-sticky` rollout, security settings, and the standalone worker, keep it free of application-specific content, add the generic replay rule (compare `x-source-offset` with later records of the same key and drop superseded ones), and verify every documented command runs as written
+- [ ] 8.2 [backend] Run `openspec validate harden-event-ingest-worker --strict` and verify it passes
+- [ ] 8.3 [backend] Run the unit tests under `tests/unit/core/event_streaming/` and `pre-commit run --from-ref origin/main --to-ref HEAD` and verify both pass

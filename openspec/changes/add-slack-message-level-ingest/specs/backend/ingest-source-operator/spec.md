@@ -16,7 +16,7 @@ The Slack source adapter SHALL support `grouping_mode` values `thread` (one Mark
 ## ADDED Requirements
 
 ### Requirement: Slack message and file references
-The Slack provider SHALL accept the streaming references `slack://<channel_id>/message/<ts>` and `slack://<channel_id>/file/<file_id>`, parsed by the shared parser. A reply reference MAY add `?thread_ts=<parent_ts>` as a fetch hint only; the query SHALL be removed before any identifier is formed. A malformed reference or timestamp SHALL fail the attempt before any Slack request is made.
+The Slack provider SHALL accept the streaming references `slack://<channel_id>/message/<ts>` and `slack://<channel_id>/file/<file_id>`, parsed by one shared parser that also validates the channel identifier and kind. A reply reference MAY add `?thread_ts=<parent_ts>` as a fetch hint only; the query SHALL be removed before any identifier is formed. A malformed reference or timestamp SHALL fail the attempt before any Slack request is made.
 
 #### Scenario: Top-level message reference
 - **WHEN** an event references `slack://C0123/message/1700000000.000100`
@@ -72,7 +72,7 @@ A batch run with `grouping_mode` `message` and `include_threads` enabled SHALL p
 - **THEN** four documents are produced, one per message
 
 ### Requirement: Slack identity columns on every row
-Every Slack row SHALL carry these string columns, each declared by the ingest operator as available for vector database mappings: `source_id` and `message_ts` (never null), and `thread_ts`, `author_id`, and `permalink` (nullable). A top-level message's `thread_ts` SHALL equal its own `message_ts`. The columns SHALL be present even with zero rows, and non-Slack ingest output SHALL NOT change.
+Every Slack row SHALL carry these string columns, each declared by the ingest operator as available for vector database mappings: `source_id`, `message_ts`, and `channel_id` (never null), and `thread_ts`, `author_id`, `permalink`, and `team_id` (nullable). A top-level message's `thread_ts` SHALL equal its own `message_ts`. The columns SHALL be present even with zero rows, and non-Slack ingest output SHALL NOT change.
 
 #### Scenario: Reply row
 - **WHEN** a reply is ingested
@@ -80,15 +80,37 @@ Every Slack row SHALL carry these string columns, each declared by the ingest op
 
 #### Scenario: File row
 - **WHEN** a file shared in a message is ingested
-- **THEN** its row's `message_ts` equals that message's timestamp
+- **THEN** its row's `message_ts` and `channel_id` equal that message's values
 
 #### Scenario: Mapping the columns to the vector database
-- **WHEN** a flow maps `source_id`, `message_ts`, `thread_ts`, `author_id`, and `permalink` as vector database fields
-- **THEN** the flow validates and the created collection stores all five fields
+- **WHEN** a flow maps the seven identity columns as vector database fields
+- **THEN** the flow validates and the created collection stores all seven fields
 
 #### Scenario: Empty Slack result
 - **WHEN** a Slack message event produces no documents
-- **THEN** the output table is empty and still has the five identity columns
+- **THEN** the output table is empty and still has the seven identity columns
+
+### Requirement: Purge predicates for delete
+For a `delete` event, the Slack provider SHALL produce zero rows and SHALL NOT call Slack, and the ingest operator SHALL record purge predicates in the output table's schema metadata under `docpipe.purge_predicates` as a JSON list of field-to-value objects. A message reference SHALL yield one predicate with `channel_id` and `message_ts`, and a file reference one predicate with `source_id`.
+
+#### Scenario: Delete of a message
+- **WHEN** a `delete` event references `slack://C0123/message/1700000000.000100`
+- **THEN** the output has zero rows, no Slack request is made, and the predicates are `[{"channel_id": "C0123", "message_ts": "1700000000.000100"}]`
+
+#### Scenario: Delete of a file
+- **WHEN** a `delete` event references `slack://C0123/file/F0456`
+- **THEN** the output has zero rows and the predicates are `[{"source_id": "slack://C0123/file/F0456"}]`
+
+### Requirement: Purge predicates for emptied updates
+An `update` event whose message no longer has ingestible content SHALL yield zero rows and the same message predicate as a delete. Events that do not remove content SHALL record no predicates.
+
+#### Scenario: Update that leaves no content
+- **WHEN** an `update` event references a message that now has no ingestible text or files
+- **THEN** the output has zero rows and the message predicate is recorded
+
+#### Scenario: Create event
+- **WHEN** a `create` event is processed
+- **THEN** no purge predicates are recorded
 
 ### Requirement: One Slack fetch per streaming event
 A streaming event SHALL cost at most one Slack message-fetch request plus one request per file download, and SHALL NOT repeat that fetch when its content is rendered, including when the rendering step runs on a different provider instance than the fetch.
@@ -117,7 +139,7 @@ The Slack provider's caches of workspace identity, user names, channel lists, an
 - **THEN** the name comes from the cache and no per-channel info request is made
 
 ### Requirement: Slack rate-limit handling
-Every Slack API request the provider makes SHALL honor an HTTP 429 response by waiting the `Retry-After` interval before retrying, up to a bounded number of retries, and SHALL fail the attempt with a rate-limit error when retries are exhausted so the event follows the normal retry path.
+Every Slack API request the provider makes SHALL honor an HTTP 429 response by waiting the `Retry-After` interval before retrying, up to a bounded number of retries, and SHALL fail the attempt with a rate-limit error when retries are exhausted so the listener dead-letters the event.
 
 #### Scenario: Rate-limited request
 - **WHEN** Slack answers a request with 429 and `Retry-After` of three seconds

@@ -51,7 +51,7 @@ A message that mentions the bot SHALL produce a question event and SHALL NOT pro
 
 #### Scenario: Channel lookup fails
 - **WHEN** the lookup needed for a `G` channel fails
-- **THEN** no question is emitted for that record and it is retried
+- **THEN** no question is emitted for that record, its raw offset is not committed, and it is processed again
 
 ### Requirement: Direct messages are out of scope
 The router SHALL drop messages from direct and group direct conversations, emitting neither ingest nor question events, and SHALL count and log each drop without message text.

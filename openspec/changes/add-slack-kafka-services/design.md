@@ -6,7 +6,8 @@
 `_classify_socket_message`, and queues ingest and ask jobs on one worker thread. Its answer path embeds the question,
 retrieves from Milvus, synthesizes with the Bob or DAM command-line tool, and posts the reply. Per-channel collections
 are patched into the compiled flow in memory. See proposal.md for motivation; the topic, key, identity, and schema
-contracts are defined by `add-slack-kafka-event-contracts` and the dead-letter shape by `harden-event-ingest-worker`; neither is restated here.
+contracts are defined by `add-slack-kafka-event-contracts` and the ingest dead-letter behavior by
+`harden-event-ingest-worker`; neither is restated here.
 
 ## Goals / Non-Goals
 
@@ -18,22 +19,22 @@ contracts are defined by `add-slack-kafka-event-contracts` and the dead-letter s
 **Non-Goals:**
 - Exactly-once delivery across Kafka and Slack. Answering uses a lease and a reply check, which is idempotence.
 - Reproducing the in-process bot's other modes (polling, `!sync`).
-- Multi-workspace isolation of collections: collection names `slack_<channel_id>` omit `team_id`, so Enterprise Grid or
-  Slack Connect setups where channel ids could collide across workspaces are out of scope for v1.
+- Multi-workspace isolation: the `channel_id` filter omits `team_id`, so Enterprise Grid or Slack Connect setups where
+  channel ids could collide across workspaces are out of scope for v1.
 
 ## Decisions
 
-### 1. Three single-purpose services in one repo
+### 1. Single-purpose services in one standalone project
 
-`services/slack/` holds `bridge/`, `router/`, `answerer/`, and `common/` (Kafka consumer and producer builders,
-settings, logging, health), next to the `contracts/` package from `add-slack-kafka-event-contracts`. The directory is a
-uv workspace member with its own `services/slack/pyproject.toml`; the contracts package is a separate member that the services import
-(`docpipe` does not). The bridge and router import only Kafka and Slack client libraries, while the
-answerer adds the `docpipe` library through an optional dependency group, so the first two images stay small. The
-workspace config extends the root's lint, type-check, and coverage settings to the new paths so they are not silently
-excluded. The answerer reuses the dead-letter builder and sanitizer from docpipe rather than copying that code,
-and `common/` shares its Kafka-security settings convention with the ingest worker. Any manifest change is followed by
-`uv lock` and a venv sync, with manifest and lockfile committed together.
+`services/slack/` holds `bridge/`, `router/`, `answerer/`, `replay/`, and `common/` (Kafka consumer and producer
+builders, settings, logging, health), next to the `contracts/` package from `add-slack-kafka-event-contracts`. The
+directory is a standalone uv project with its own `pyproject.toml`, `uv.lock`, lint, type-check, and coverage
+configuration. It is not a member of the root workspace, so the root manifest, lockfile, and image are untouched and
+core carries no Slack dependency. The bridge, router, and replay consumer import only Kafka and Slack client libraries,
+while the answerer adds the `docpipe` library through an optional dependency group, so those images stay small. The
+answerer has its own small dead-letter publisher instead of importing docpipe internals, and `common/` follows the same
+Kafka-security environment names as the ingest worker. Any manifest change inside `services/slack/` is followed by
+`uv lock` there, with manifest and lockfile committed together.
 Alternative: a separate repository. Rejected because the answerer must track docpipe's ports and the contracts change
 with the ingest worker.
 
@@ -71,12 +72,17 @@ channel, and message timestamp, and the answerer's lease is the backstop.
 Alternative: a durable dedup store in the router. Rejected because ingest events are idempotent and question
 duplicates are caught downstream.
 
-### 5. Answerer: fail closed on channel
+### 5. Answerer: fail closed on channel, filter in the query
 
-The collection name is a pure function of `channel_id` and one prefix setting, and the flow's template uses the same
-prefix, so a unit test compares the two. The answerer reads the channel only from the event; there is no default
-collection setting. Only `channel_type` values `channel` and `group` are answered; `im`, `mpim`, empty, or unknown
+All channels share one collection, so the boundary is a row filter, and it has three layers. The answerer builds the
+filter only from a `channel_id` that matches `^[CG][A-Z0-9]+$`, because the value is interpolated into a Milvus filter
+expression. The read port requires a channel argument and has no unfiltered search. After the search, every returned
+row is checked against the question's `channel_id`, and a mismatching row is dropped and counted, so a backend or filter
+bug cannot leak another channel's text. The answerer reads the channel only from the event; there is no default
+channel setting. Only `channel_type` values `channel` and `group` are answered; `im`, `mpim`, empty, or unknown
 values yield a fixed "cannot answer here" reply and no retrieval.
+Alternative: one collection per channel. Rejected because event-derived collection names need placeholder
+substitution in the flow engine, race-safe creation per channel, and a growing collection count.
 Alternative: also verify the asker belongs to the channel. Dropped by design, since the answer is scoped to
 the channel the question was asked in.
 
@@ -88,14 +94,13 @@ client per question would be wasteful, so the client is cached by flow id and a 
 configuration, and the flow metadata is re-read at most once per configurable interval; a changed configuration
 produces a new digest and so a new client. A flow whose embeddings node yields binary or sparse-only vectors cannot be
 searched with a dense query vector, so startup rejects it. The streaming flow is a dedicated sample,
-`sample_flows/use_cases/slack_rag_kafka_milvus.json`, created in `add-event-derived-flow-config` with the collection
-`slack_{{event.channel_id}}` and extended with the Slack identity fields in `add-slack-message-level-ingest`; this change
-adds the footer exclusion. The existing batch sample stays as it is.
+`sample_flows/use_cases/slack_rag_kafka_milvus.json`, created in `add-slack-message-level-ingest` with one static
+collection and the Slack identity fields; this change adds the footer exclusion. The existing batch sample stays as it is.
 Alternative: duplicate embedding settings in the answerer's environment. Rejected for drift risk.
 
 ### 7. Retrieval behind a read port
 
-A small read port (`search(collection, vector, top_k, min_score)`) with a Milvus implementation keeps vendor calls out
+A small read port (`search(collection, channel_id, vector, top_k, min_score)`, with `channel_id` required) with a Milvus implementation keeps vendor calls out
 of answering logic. The existing write-oriented vector store port is left unchanged. Other databases add an
 implementation later.
 
@@ -142,11 +147,26 @@ all model slots.
 
 ### 10. Retries and sanitized failure
 
-The answerer retries a bounded number of times, then publishes to `slack.questions.dlq` and posts one generic
-apology containing a correlation id that is also logged. Reply text never includes exception text. The offset is
-committed only after the dead-letter delivery, mirroring the ingest worker.
+The answerer retries a bounded number of times, then publishes to `slack.questions.dlq` with its own publisher and
+posts one generic apology containing a correlation id that is also logged. Reply text never includes exception text.
+The offset is committed only after the dead-letter delivery, mirroring the ingest worker. Retry lives here, in an
+application that owns the lease and the reply, and not in the docpipe listener.
 
-### 11. Staged rollout, reversible at each step
+### 11. Replay consumer for dead-lettered ingest events
+
+The ingest worker dead-letters a failed event and moves on, so something must replay it. The replay consumer is a small
+service that reads `${KAFKA_INPUT_TOPIC}.dlq`, skips placeholder records (`x-dlq-placeholder`), and for each other
+record checks the input-topic partition named by `x-source-partition` for a record with the same key at a later offset
+than `x-source-offset`. A later record means newer state exists, so the dead-lettered one is dropped; this stops a
+dead-lettered `create` from resurrecting a message that a later `delete` removed. Otherwise the value is produced
+unchanged to the input topic under the same key (the ingest operators are idempotent), with an incrementing
+`x-replay-count` that stops replay at a maximum. Production is paced. A dead-lettered `delete` leaves content
+searchable, so a metric and log line surface it. The consumer needs read access to the dead-letter and input topics
+(`add-slack-kafka-event-contracts`). The scan reads from `x-source-offset + 1` to the partition end; replay is rare,
+so the cost is acceptable.
+Alternative: store a latest-offset-per-key index. Rejected as new state for a rare path.
+
+### 12. Staged rollout, reversible at each step
 
 1. Bridge in shadow on a separate Slack app or test workspace (a shared app would split events between the two
    connections); compare raw volume with the live bot.
@@ -163,22 +183,21 @@ Reversal: re-enable the old bot and stop the router's question output; ingested 
 - [A Postgres outage blocks answering] -> Questions are retried, then dead-lettered; replies stay at-most-once.
 - [Slack rate limits under message-level ingest] -> The benchmark task measures calls per minute against limits before
   cutover; the TTL caches from message-level ingest reduce lookups.
-- [Milvus collection count grows with channels] -> Measured in the benchmark; per-database collection limits are
-  documented.
+- [The row filter is the only channel boundary in a shared collection] -> Validated `channel_id`, a required read-port
+  argument, and a per-row post-check; tests assert the filter on every search.
+- [A dead-lettered delete leaves content searchable] -> The replay consumer alerts on it and replays it.
 - [Live thread fetch adds Slack calls per threaded question] -> Two calls plus pages, bounded by the page limit.
 - [Slack scopes for reading reply metadata] -> A rollout task confirms the exact scopes before cutover.
-- [Collection naming by channel ID is not human readable] -> A mapping from name to ID is available in Slack itself;
-  renames cannot orphan data because the ID is stable.
 
 ## Migration Plan
 
-Follow the staged rollout in decision 11. Create the topics and register the schemas first (the contracts change),
-then deploy the hardened ingest worker, then the services. No data migration beyond the one-time re-ingest noted in
+Follow the staged rollout in decision 12. Create the topics and register the schemas first (the contracts change),
+then deploy the hardened ingest worker, then the services and the replay consumer. No data migration beyond the one-time re-ingest noted in
 `add-slack-message-level-ingest`.
 
 ## Open Questions
 
 - Benchmark numbers (Slack calls per minute, per-message ingest cost, collection count) that decide partition counts
   and replica sizes; the specs do not depend on them.
-- The architecture decisions recorded in this design should be moved into `docs/guides/` when the services land
-  (task 6.3).
+- The architecture decisions recorded in this design should be moved into a Slack guide under `services/slack/` when
+  the services land (task 6.3).

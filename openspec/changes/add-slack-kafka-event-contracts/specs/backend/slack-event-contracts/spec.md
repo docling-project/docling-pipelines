@@ -2,8 +2,9 @@
 
 ## Purpose
 
-Defines the Kafka-level contract shared by the Slack bridge, router, docpipe ingest worker, and answerer: topics,
-record keys and headers, event identity, schemas, retention, question dead-letter handling, and per-service access.
+Defines the Kafka-level contract shared by the Slack bridge, router, docpipe ingest worker, answerer, and dead-letter
+replay consumer: topics, record keys and headers, event identity, schemas, retention, question dead-letter handling,
+per-service access, and the Slack Compose profile.
 
 ## ADDED Requirements
 
@@ -132,13 +133,13 @@ The router SHALL use the `channel_type` of the source envelope when it has one. 
 
 #### Scenario: Lookup fails
 - **WHEN** the lookup for a `G` or unknown channel fails
-- **THEN** no question is emitted for that record and the record is retried instead of being answered or dropped
+- **THEN** no question is emitted for that record its raw offset is not committed, and the record is processed again instead of being answered or dropped
 
 ### Requirement: Question dead-letter records
-A record on `slack.questions.dlq` SHALL follow the dead-letter record shape defined by `backend/event-stream-processing`: the original value bytes unchanged under the original key, with the seven `x-` headers and a sanitized error. The answerer SHALL build it with the docpipe dead-letter helpers, SHALL write it with no value serializer, and SHALL NOT register a schema for the topic.
+A record on `slack.questions.dlq` SHALL be published by the answerer's own code, not by docpipe helpers. It SHALL carry the original value bytes unchanged under the original key, the headers `x-source-topic`, `x-source-partition`, `x-source-offset`, `x-failed-at`, `x-error-class`, and `x-error-message`, and a sanitized error. The answerer's producer SHALL use no value serializer, and no schema SHALL be registered for the topic.
 
 #### Scenario: Failed question is dead-lettered
-- **WHEN** the answerer exhausts its retries for a question record
+- **WHEN** the answerer fails a question record
 - **THEN** the dead-letter record keeps the original key and value bytes and carries the source coordinates and a sanitized error in the named headers
 
 #### Scenario: Undecodable question is dead-lettered
@@ -157,27 +158,60 @@ The deployment SHALL default `slack.raw`, the ingest input topic, and `slack.que
 - **THEN** the deployment does not enable compaction because the record key is not unique per message
 
 ### Requirement: Least-privilege service access
-On a cluster with authorization enabled, each service principal SHALL have only the access its role needs: the bridge writes `slack.raw`; the router reads `slack.raw` and writes the input topic and `slack.questions`; the ingest worker reads the input topic and writes its dead-letter topic; the answerer reads `slack.questions` and writes `slack.questions.dlq`. The change SHALL ship an access-control definition file and documentation for applying it.
+On a cluster with authorization enabled, each service principal SHALL have only the access its role needs: the bridge writes `slack.raw`; the router reads `slack.raw` and writes the input topic and `slack.questions`; the ingest worker reads the input topic and writes its dead-letter topic; the answerer reads `slack.questions` and writes `slack.questions.dlq`; the replay consumer reads the ingest dead-letter topic and the input topic and writes the input topic.
 
 #### Scenario: Service attempts an out-of-role operation
 - **WHEN** a service principal produces to or consumes from a topic outside its role on an authorization-enabled cluster
 - **THEN** the broker denies the operation
+
+#### Scenario: Replay consumer access
+- **WHEN** the replay consumer principal reads the ingest dead-letter topic and the input topic
+- **THEN** the broker allows both reads and denies reads of `slack.raw`
+
+### Requirement: Access-control definition file
+The change SHALL ship an access-control definition file under `services/slack/` and documentation for applying it. The file SHALL be documented as not enforced by the local Compose broker.
 
 #### Scenario: Local stack without authorization
 - **WHEN** the local Compose stack runs without broker authorization
 - **THEN** the access-control file is documented as not enforced locally and is not required to start the stack
 
 ### Requirement: Slack app-level token isolation
-Only the bridge SHALL be configured with the Slack app-level (`xapp-`) token. No other service, topic record, or log line SHALL contain it. The router and answerer SHALL refuse to start when their configuration contains a value with the `xapp-` prefix. The ingest worker SHALL do the same through `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES`, which the Slack deployment profile sets to `xapp-`.
+Only the bridge SHALL be configured with the Slack app-level (`xapp-`) token. No other service, topic record, or log line SHALL contain it. The router and answerer SHALL refuse to start when their configuration contains a value with the `xapp-` prefix. The Slack Compose file SHALL give the ingest worker an explicit environment list and run a pre-exec check that exits when any environment value starts with `xapp-`, without printing the value. Core docpipe SHALL NOT gain a setting for this.
 
 #### Scenario: Token scope
 - **WHEN** the router, ingest worker, and answerer are configured
 - **THEN** none of them receives the app-level token
 
-#### Scenario: Ingest worker in the Slack profile
-- **WHEN** the Slack deployment profile starts the ingest worker
-- **THEN** `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES` is `xapp-`
+#### Scenario: Ingest worker pre-exec check
+- **WHEN** the Slack Compose file starts the ingest worker with an `xapp-` value in its environment
+- **THEN** the container exits before the worker starts and the error does not echo the value
 
-#### Scenario: App-level token supplied to a non-bridge service
-- **WHEN** the router, answerer, or ingest worker starts with an `xapp-` token in its configuration
+#### Scenario: App-level token supplied to the router or answerer
+- **WHEN** the router or answerer starts with an `xapp-` token in its configuration
 - **THEN** it exits at startup with an error that does not echo the token value
+
+### Requirement: Slack topic provisioning and schema registration
+The Slack Compose profile under `services/slack/`, layered over `docker/event-streaming/`, SHALL create `slack.raw`, `slack.questions`, and `slack.questions.dlq` with their default retention and SHALL register the question-event schema before any Slack service starts. The core stack SHALL provision the input topic and its dead-letter topic and SHALL create no `slack.*` topic.
+
+#### Scenario: Slack topics created on startup
+- **WHEN** the core stack is started with the Slack Compose file layered on it
+- **THEN** the three `slack.*` topics exist with their default retention, together with the input topic and `${KAFKA_INPUT_TOPIC}.dlq`
+
+#### Scenario: Question schema registered before consumers start
+- **WHEN** the layered stack starts
+- **THEN** the question-event schema is registered before the router or answerer begins producing or consuming
+
+#### Scenario: Core stack alone
+- **WHEN** the core stack starts without the Slack Compose file
+- **THEN** only the input topic, its schema, and the dead-letter topic are created and no `slack.*` topic is provisioned
+
+### Requirement: Slack env file
+The Slack profile SHALL ship `services/slack/.env.slack.example`, which sets `KAFKA_INPUT_TOPIC` to `docpipe.input`. The existing `.env.example` default for `KAFKA_INPUT_TOPIC` SHALL NOT change.
+
+#### Scenario: Slack env file used
+- **WHEN** the stack starts with the Slack env file
+- **THEN** the input topic is `docpipe.input` and its schema subject is `docpipe.input-value`
+
+#### Scenario: Default env file unchanged
+- **WHEN** the stack starts with `.env.example`
+- **THEN** the input topic is still `docpipe-input`

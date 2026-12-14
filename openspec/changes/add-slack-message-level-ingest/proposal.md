@@ -4,25 +4,33 @@
 
 Kafka delivers events at least once, and the Slack ingest path is only conditionally safe to repeat. A thread event
 re-indexes the whole thread on every reply, a message and the files shared in it hash to the same document
-identifier, Milvus writes with `insert`, and the event model has no way to say a message was deleted. The
-decision is one row per Slack message, with each event referencing one message, so ingest becomes cheap per event,
-repeatable, and able to remove content.
+identifier, and Milvus writes with `insert`. The decision is one row per Slack message, with each event referencing
+one message, so ingest becomes cheap per event, repeatable, and able to remove content. The core event contract
+(`delete` operation, fail-fast dead-lettering) comes from `harden-event-ingest-worker`; this change owns what a
+Slack `update` or `delete` means for stored rows, entirely inside operators.
 
 ## What Changes
 
 - Slack streaming events reference a single message or file and produce message-level documents, replacing the
-  thread-level document for the Kafka path.
+  thread-level document for the Kafka path. One shared Slack reference parser validates and parses the reference forms.
 - Slack documents get identifiers derived from `source_id`, so messages, files, and threads never collide.
-- Each Slack row carries five string columns, `source_id`, `message_ts`, `thread_ts`, `author_id`, and `permalink`,
-  declared by the ingest operator as usable in vector database mappings (`source_id` is flipped to available).
-- Streaming runs replace a source's rows exactly and fail when stale rows cannot be removed. An `update` event purges
-  the message's rows by `message_ts` first, so removed files and emptied messages leave nothing behind.
-- The event `operation` gains `delete`, which purges stored rows without running ingestion.
-- The vector database operator can purge rows by a stored selector field, safely: absent collection means zero rows,
-  connection errors propagate, the collection is loaded first, and the filter value is validated and escaped.
+- Each Slack row carries seven string columns, `source_id`, `message_ts`, `thread_ts`, `author_id`, `permalink`,
+  `channel_id`, and `team_id`, declared by the ingest operator as usable in vector database mappings (`source_id` is
+  flipped to available). All channels share one collection; `channel_id` and `team_id` columns carry the boundary.
+- For `delete` events, and for `update` events that leave no ingestible content, the ingest operator emits zero rows and
+  records purge predicates in the table's schema metadata. For `update` events that produce rows, the vector database
+  operator derives the purge from the rows' `channel_id` and `message_ts`. Either way the message's stored rows are
+  removed before writing, so removed files and emptied messages leave nothing behind.
+- Add a `run_on_empty_input` attribute on the operator base class (true for the vector database operator) so the
+  streaming engine runs such an operator on zero rows while still skipping every other node.
+- The vector database operator replaces a source's rows exactly in streaming execution, fails when stale rows cannot be
+  removed, and can purge by stored selector fields, safely: absent collection means zero rows, connection errors
+  propagate, the collection is loaded first, and filter values are validated and escaped.
+- Collection creation is race-safe between workers, and a new Milvus collection is loaded before first use.
 - Per-event Slack cost drops: one fetch per event (shared across adapter instances), workspace metadata caches are
   process-wide, thread-safe, and expire, and every request honors `Retry-After`.
 - Batch message grouping includes replies, so a batch catch-up matches streaming.
+- Add the streaming sample flow `sample_flows/use_cases/slack_rag_kafka_milvus.json` with one static collection.
 
 ## Capabilities
 
@@ -32,15 +40,20 @@ None.
 
 ### Modified Capabilities
 
-- `backend/ingest-source-operator`: Adds Slack message and file references, message-level documents, source-based
-  identity, identity fields, single fetch per event, and bounded caches.
-- `backend/vectordb-operator`: Adds idempotent replacement in streaming and purge by source selector.
-- `backend/event-stream-processing`: Adds the `delete` operation and its purge behavior.
+- `backend/ingest-source-operator`: Adds Slack message and file references, the shared reference parser,
+  message-level documents, source-based identity, identity fields, purge predicates for `delete` and `update`,
+  single fetch per event, and bounded caches.
+- `backend/vectordb-operator`: Adds idempotent replacement in streaming, purge by stored selector, purge before write,
+  and race-safe creation.
+- `backend/streaming-orchestrator`: Lets an operator flagged `run_on_empty_input` run on zero rows.
 
 ## Non-goals
 
 - No router, bridge, or answerer behavior; those are in `add-slack-kafka-services`.
-- No team or channel filter fields for access control. A channel's collection is its boundary, per the design.
+- No change to `EventDispatchService` or the listener: they stay operation-agnostic, and no dispatch-level purge
+  routing or flow-node inspection is added.
+- No collection per channel and no event-derived flow configuration. Per-channel access control is a `channel_id`
+  filter applied by the answerer.
 - No debounce of ingest events; each message is its own event.
 - No chunker tokenizer cache, which waits for `add-docling-chunker-upgrades`, and no vector database client reuse.
 - No skipping of unchanged file downloads; per-message events already avoid most repeats.
@@ -52,9 +65,9 @@ None.
 ## Impact
 
 **Layer: backend-only.** Affected code is the Slack source adapter and config, `IngestSourceOperator` document
-identity and metadata features, the vector database operator and its Milvus batch processor and port, the event model
-and dispatch service, the event JSON schema registered for the input topic, the dedicated streaming sample flow
-(`sample_flows/use_cases/slack_rag_kafka_milvus.json`, created in `add-event-derived-flow-config`), and docs. **BREAKING for existing
-Slack collections:** document identifiers change, so collections ingested before this change need a one-time re-ingest.
-The in-process bot's thread references keep working but must not share a collection with message-level rows. No REST
-routes or Redux slices change.
+identity and metadata features, `AbstractOperator`, the streaming graph engine, the vector database operator and its
+Milvus batch processor and port, the dedicated streaming sample flow, and docs. Depends on
+`harden-event-ingest-worker` for the `delete` operation. **BREAKING for existing Slack collections:** document
+identifiers change, so collections ingested before this change need a one-time re-ingest. The in-process bot's thread
+references keep working but must not share a collection with message-level rows. No REST routes or Redux slices
+change.

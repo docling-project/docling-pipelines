@@ -2,35 +2,46 @@
 
 ## Purpose
 
-Answers Slack questions from the asking channel's indexed history plus live thread context. The answerer never reads
-across channels, replies at most once per question, and fails closed when the channel is not identifiable.
+Answers Slack questions from the asking channel's indexed history plus live thread context. The answerer never returns
+rows from another channel, replies at most once per question, and fails closed when the channel is not identifiable.
 
 ## ADDED Requirements
 
 ### Requirement: Retrieval is scoped to the asking channel
-The answerer SHALL search only the collection that belongs to the `channel_id` carried in the question event, using the same collection naming rule as the ingest flow. It SHALL answer only when `channel_type` is `channel` or `group`. It SHALL NOT read any other channel's collection and SHALL NOT fall back to a default collection.
+The answerer SHALL search the shared Slack collection with a `channel_id` filter equal to the `channel_id` carried in the question event, and SHALL NOT issue a search without that filter. The `channel_id` SHALL match `^[CG][A-Z0-9]+$` before it is placed in a filter. It SHALL answer only when `channel_type` is `channel` or `group`, and SHALL NOT fall back to a default channel or an unfiltered search.
 
 #### Scenario: Question in a channel
 - **WHEN** a question event names channel `C0123` with `channel_type` `channel`
-- **THEN** retrieval queries only the collection for `C0123`
+- **THEN** retrieval queries the shared collection with the filter `channel_id == "C0123"`
 
 #### Scenario: Question in a private channel
 - **WHEN** a question event has `channel_type` `group`
-- **THEN** it is answered from that channel's own collection
+- **THEN** it is answered from rows carrying that channel's `channel_id`
 
 #### Scenario: Channel cannot be identified
 - **WHEN** the event has no `channel_id`, or its `channel_type` is `im`, `mpim`, empty, or unrecognized
 - **THEN** no retrieval is performed and the answerer replies that it cannot answer here
 
+#### Scenario: Malformed channel identifier
+- **WHEN** the event carries a `channel_id` that does not match the pattern
+- **THEN** no retrieval is performed and the question is dead-lettered
+
 #### Scenario: Another channel holds the answer
-- **WHEN** relevant content exists only in a different channel's collection
+- **WHEN** relevant content exists only in rows of a different channel
 - **THEN** it is not retrieved and the answer says there is not enough information
 
+### Requirement: Returned rows are checked against the channel
+The answerer SHALL check that every returned row carries the question's `channel_id` before using it, and SHALL drop and count a mismatching row.
+
+#### Scenario: Backend returns a row of another channel
+- **WHEN** the search returns a row whose `channel_id` differs from the question's
+- **THEN** the row is dropped before synthesis and counted
+
 ### Requirement: Nothing indexed yet is not an error
-When the channel's collection does not exist, is not yet loaded and indexed, or holds no matching content, the answerer SHALL reply that it has no indexed history to answer from, SHALL NOT report an internal error, and SHALL NOT retry.
+When the shared collection does not exist, is not yet loaded and indexed, or holds no row for the question's channel, the answerer SHALL reply that it has no indexed history to answer from, SHALL NOT report an internal error, and SHALL NOT retry.
 
 #### Scenario: New channel
-- **WHEN** the bot is asked in a channel whose collection has not been created
+- **WHEN** the bot is asked in a channel that has no indexed rows
 - **THEN** the reply explains there is no indexed history yet and the event is committed
 
 #### Scenario: Collection still being built
@@ -167,16 +178,24 @@ The answerer SHALL cap concurrent model calls at a configured limit and SHALL ap
 - **WHEN** consumption stays paused for longer than the consumer's maximum poll interval
 - **THEN** the consumer keeps polling while paused and is not removed from the group
 
+#### Scenario: Partition assigned while paused
+- **WHEN** a rebalance assigns a partition while consumption is paused at the cap
+- **THEN** the new partition is paused too and none of its records is handled until a slot frees
+
 #### Scenario: Partition revoked mid-flight
 - **WHEN** a partition is revoked while records are in flight
 - **THEN** offsets for fully completed records are committed and unfinished records are left uncommitted
 
 ### Requirement: Sanitized failure and dead-letter
-Reply text for a failure SHALL be generic and include a correlation identifier, and SHALL NOT contain stack traces, file paths, URIs, or exception text. After bounded retries a question SHALL be published to `slack.questions.dlq` with the standard dead-letter shape and one generic apology SHALL be posted.
+Reply text for a failure SHALL be generic and include a correlation identifier, and SHALL NOT contain stack traces, file paths, URIs, or exception text. After bounded retries a question SHALL be published to `slack.questions.dlq` by the answerer's own publisher, in the shape defined by `backend/slack-event-contracts`, and one generic apology SHALL be posted. The answerer SHALL NOT import docpipe dead-letter helpers.
 
 #### Scenario: Persistent model failure
 - **WHEN** the model call fails on every attempt
 - **THEN** the event reaches `slack.questions.dlq`, one apology with a correlation id is posted, and the offset is committed after the dead-letter delivery
+
+#### Scenario: Dead-letter publication fails
+- **WHEN** publishing to `slack.questions.dlq` fails
+- **THEN** the offset is not committed and the record is delivered again
 
 #### Scenario: Error text contains a path
 - **WHEN** the underlying error message contains a file path or URI
