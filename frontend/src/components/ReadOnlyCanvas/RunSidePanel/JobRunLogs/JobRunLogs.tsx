@@ -70,9 +70,12 @@ export function JobRunLogs({
   // Ref to the Run error accordion content, used to scroll its accordion item into view
   const runErrorRef = useRef<HTMLDivElement | null>(null);
 
-  // Read inside the selected-node effect without re-running it when the request is consumed
+  // Read inside the selected-node effect without re-running it when the request is consumed.
+  // Synced in an effect (not during render); it must stay declared before the selected-node effect
   const runErrorScrollPendingRef = useRef(false);
-  runErrorScrollPendingRef.current = runErrorScrollToken > 0;
+  useEffect(() => {
+    runErrorScrollPendingRef.current = runErrorScrollToken > 0;
+  }, [runErrorScrollToken]);
 
   // Scroll to the Run error accordion when the user clicks "View" on the failure banner,
   // then report it so the request is consumed once
