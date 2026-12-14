@@ -53,7 +53,7 @@ The answerer SHALL embed the question using the embedding model configuration of
 - **THEN** the answerer fails at startup naming the unsupported embedding type
 
 ### Requirement: Live thread context
-When a question is asked in a thread, the answerer SHALL fetch the thread's parent message and the replies posted within a configured window before the question (default thirty minutes), in chronological order starting at the window start, up to a configured message limit and a configured page limit. It SHALL include them within the token budget as context so questions about the latest messages are answered before ingest completes. When replies inside the window remain unfetched because a limit was reached, the prompt SHALL state that the thread context is truncated.
+When a question is asked in a thread, the answerer SHALL fetch the thread's parent message and the replies from a configured window before the question (default thirty minutes), oldest first, up to a message limit and a page limit, and include them within the token budget. When a limit leaves replies in the window unfetched, the prompt SHALL state that the thread context is truncated.
 
 #### Scenario: Question about the last messages
 - **WHEN** a user asks to summarize the thread directly after posting, before the thread's messages are indexed
@@ -68,11 +68,14 @@ When a question is asked in a thread, the answerer SHALL fetch the thread's pare
 - **THEN** those replies are not fetched live and are available to the answer only through retrieval of the ingested content
 
 ### Requirement: Lease storage and pruning
-The lease SHALL be stored in a Postgres table with the columns `team_id`, `channel_id`, `message_ts`, `state`, `holder`, `expires_at`, `completed_at`, and `created_at`, and the primary key `(team_id, channel_id, message_ts)`. The table SHALL be created by a migration owned by the answerer, with its own migration version table. The answerer SHALL delete `completed` rows older than the retention of `slack.questions` plus a margin, in bounded batches, so the table does not grow without limit. A row that is not `completed` SHALL NOT be pruned before it expires. The lease logic SHALL sit behind a port with a Postgres adapter, and tests SHALL use an in-memory implementation of the port.
+The lease SHALL be stored in a Postgres table with the columns `team_id`, `channel_id`, `message_ts`, `state`, `holder`, `expires_at`, `completed_at`, and `created_at`, keyed by `(team_id, channel_id, message_ts)`. A migration owned by the answerer, with its own version table, SHALL create it. The lease logic SHALL sit behind a port with a Postgres adapter, and tests SHALL use an in-memory implementation.
 
 #### Scenario: Migration on a fresh database
 - **WHEN** the migration runs against an empty database
 - **THEN** the table exists with the stated key and columns, and re-running the migration changes nothing
+
+### Requirement: Lease pruning
+The answerer SHALL delete `completed` leases older than the retention of `slack.questions` plus a margin, in bounded batches, so the table does not grow without limit. It SHALL NOT delete a row that is `in_progress` and unexpired.
 
 #### Scenario: Old completed leases are pruned
 - **WHEN** completed rows older than the question retention plus the margin exist

@@ -96,7 +96,7 @@ The listener SHALL retry a failed dispatch up to a configured number of retries,
 - **THEN** startup fails with a message naming the setting
 
 ### Requirement: Dead-letter publication
-The listener SHALL publish an event that cannot be processed to a configured dead-letter topic, defaulting to the input topic name with the suffix `.dlq`. The record SHALL carry the original payload unchanged under the original key and the headers `x-source-topic`, `x-source-partition`, `x-source-offset`, `x-attempt-count`, `x-failed-at`, `x-error-class`, and `x-error-message`. The error class and message SHALL be sanitized, so the headers contain no stack traces, file paths, URIs, or credentials. The record builder and the sanitizer SHALL be public helpers in docpipe, so any other service that depends on docpipe builds the same shape without a second copy.
+The listener SHALL publish an event that cannot be processed to a configured dead-letter topic, defaulting to the input topic name with the suffix `.dlq`. The record SHALL carry the original payload unchanged under the original key and the headers `x-source-topic`, `x-source-partition`, `x-source-offset`, `x-attempt-count`, `x-failed-at`, `x-error-class`, and `x-error-message`. The error class and message SHALL be sanitized, so the headers contain no stack traces, file paths, URIs, or credentials.
 
 #### Scenario: Dead-letter record content
 - **WHEN** an event is dead-lettered
@@ -110,24 +110,30 @@ The listener SHALL publish an event that cannot be processed to a configured dea
 - **WHEN** the underlying error message includes a path or URI
 - **THEN** the dead-letter headers contain only the sanitized class and message
 
+### Requirement: Reusable dead-letter helpers
+The dead-letter record builder and the error sanitizer SHALL be public helpers in docpipe, so any other service that depends on docpipe builds the same shape without a second copy.
+
 #### Scenario: Another service reuses the builder
 - **WHEN** a service that depends on docpipe dead-letters a record with the public builder
 - **THEN** the record has the same headers and sanitization as one published by the ingest worker
 
 ### Requirement: Retries stay within the poll interval
-While waiting between retry attempts the listener SHALL pause its assigned partitions and keep calling the consumer's poll so it stays in the group. It SHALL NOT start another attempt, and SHALL proceed to dead-letter publication instead, once the time spent on the event reaches seventy percent of the configured maximum poll interval. When a rebalance assigns partitions while the listener is waiting, the listener SHALL pause the newly assigned partitions as well, and SHALL NOT process a record from them until the wait ends.
+While waiting between retry attempts the listener SHALL pause its assigned partitions and keep calling the consumer's poll so it stays in the group. It SHALL NOT start another attempt, and SHALL proceed to dead-letter publication instead, once the time spent on the event reaches seventy percent of the configured maximum poll interval.
 
 #### Scenario: Backoff keeps the consumer in the group
 - **WHEN** the listener waits several seconds between two attempts
 - **THEN** it keeps polling with its partitions paused during the wait and receives no new records, and the partitions are resumed before the next attempt
 
-#### Scenario: Partition assigned during backoff
-- **WHEN** a rebalance assigns an additional partition while the listener waits between attempts
-- **THEN** the new partition is paused at once, no record from it is handled during the wait, and it is resumed with the others before the next attempt
-
 #### Scenario: Retry budget reached
 - **WHEN** the elapsed time for one event reaches seventy percent of the maximum poll interval before the retry limit is reached
 - **THEN** no further attempt starts and the event proceeds to dead-letter publication with the attempts made so far
+
+### Requirement: Partitions assigned during backoff stay paused
+When a rebalance assigns partitions while the listener waits between retry attempts, the listener SHALL pause the newly assigned partitions as well and SHALL NOT process a record from them until the wait ends.
+
+#### Scenario: Partition assigned during backoff
+- **WHEN** a rebalance assigns an additional partition while the listener waits between attempts
+- **THEN** the new partition is paused at once, no record from it is handled during the wait, and it is resumed with the others before the next attempt
 
 ### Requirement: Partition loss ends in-flight handling
 The listener SHALL register partition-revoked and partition-lost handlers. When the partition of the event being handled is revoked or lost, the listener SHALL end its retry and backoff loop for that event without a further attempt, SHALL NOT publish a dead-letter record or commit for it, and SHALL continue with the partitions it still owns. A commit rejected because the member no longer owns the partition SHALL be logged and not treated as a failure of the event.

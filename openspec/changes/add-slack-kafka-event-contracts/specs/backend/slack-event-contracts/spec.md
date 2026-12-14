@@ -105,7 +105,18 @@ A `slack.questions` record SHALL conform to a versioned JSON schema registered i
 - **THEN** the record fails schema validation and is not produced
 
 ### Requirement: Channel type is always present
-Every question record SHALL carry `channel_type` with one of the values `channel`, `group`, `im`, or `mpim`. The router SHALL use the `channel_type` of the source envelope when it has one. When it does not, as for `app_mention` events, the router SHALL derive it from the channel identifier: a `D` prefix gives `im` and a `C` prefix gives `channel`, both without a lookup. For a `G` prefix or any other prefix the router SHALL look the channel up through `conversations.info` and map the result to one of the four values, caching the result for a bounded time. When the lookup fails the router SHALL NOT emit a question for that record and SHALL handle it as a failed delivery. The answerer SHALL accept only `channel` and `group` and SHALL treat any other or empty value as ineligible.
+Every question record SHALL carry `channel_type` with one of the values `channel`, `group`, `im`, or `mpim`. The answerer SHALL accept only `channel` and `group` and SHALL treat any other or empty value as ineligible.
+
+#### Scenario: Direct message question
+- **WHEN** a question record has `channel_type` `im` or `mpim`
+- **THEN** the answerer does not answer it
+
+#### Scenario: Unknown channel type
+- **WHEN** a question record has an empty or unrecognized `channel_type`
+- **THEN** the answerer does not answer it
+
+### Requirement: Channel type derivation
+The router SHALL use the `channel_type` of the source envelope when it has one. Otherwise, as for `app_mention` events, a `D` channel prefix gives `im` and a `C` prefix gives `channel`, both without a lookup. For a `G` or any other prefix the router SHALL call `conversations.info`, map the result to one of the four values, and cache it for a bounded time. When the lookup fails, the router SHALL NOT emit a question and SHALL handle the record as a failed delivery.
 
 #### Scenario: Mention without a channel type
 - **WHEN** an `app_mention` event for a `C` channel lacks `channel_type`
@@ -122,14 +133,6 @@ Every question record SHALL carry `channel_type` with one of the values `channel
 #### Scenario: Lookup fails
 - **WHEN** the lookup for a `G` or unknown channel fails
 - **THEN** no question is emitted for that record and the record is retried instead of being answered or dropped
-
-#### Scenario: Direct message question
-- **WHEN** a question record has `channel_type` `im` or `mpim`
-- **THEN** the answerer does not answer it
-
-#### Scenario: Unknown channel type
-- **WHEN** a question record has an empty or unrecognized `channel_type`
-- **THEN** the answerer does not answer it
 
 ### Requirement: Question dead-letter records
 A record on `slack.questions.dlq` SHALL follow the dead-letter record shape defined by `backend/event-stream-processing`: the original value bytes unchanged under the original key, with the seven `x-` headers and a sanitized error. The answerer SHALL build it with the docpipe dead-letter helpers, SHALL write it with no value serializer, and SHALL NOT register a schema for the topic.
