@@ -77,6 +77,50 @@ def test_sensitive_fields_flagged(provider: str) -> None:
     )
 
 
+NUMERIC_TYPES = {"int64", "double"}
+
+
+@pytest.mark.parametrize("provider", sorted(EXPECTED_PROVIDERS))
+def test_every_numeric_provider_field_exposes_a_minimum(provider: str) -> None:
+    """Every numeric provider-config field must carry ``min_value`` in metadata (#136).
+
+    The properties panel renders the valid range from ``min_value``/``max_value``.
+    A numeric field whose Pydantic ``Field()`` declares no ``ge`` produces no
+    ``minimum`` in the JSON Schema, ``model_schema_to_docpipe`` forwards no
+    ``min_value``, and the panel shows no range even though the backend later
+    rejects out-of-range values at flow validation.
+    """
+    providers = IngestSourceOperator.get_metadata()["attributes"]["provider_config"]["providers"]
+    numeric = {
+        name: info
+        for name, info in providers[provider]["properties"].items()
+        if isinstance(info, dict) and info.get("type") in NUMERIC_TYPES
+    }
+    assert numeric, f"Provider '{provider}' unexpectedly has no numeric fields"
+    missing = sorted(name for name, info in numeric.items() if info.get("min_value") is None)
+    assert not missing, f"Provider '{provider}': numeric fields without min_value: {missing}"
+
+
+@pytest.mark.parametrize(
+    ("provider", "field"),
+    [
+        ("s3", "max_files"),
+        ("ibm_cos", "max_files"),
+        ("google_drive", "max_files"),
+        ("box_driver", "max_files"),
+        ("dropbox", "max_files"),
+        ("dropbox", "max_file_size_mb"),
+    ],
+)
+def test_previously_unbounded_fields_now_declare_minimum_one(provider: str, field: str) -> None:
+    """Fields fixed for #136 must expose min_value=1 (None still means no limit)."""
+    providers = IngestSourceOperator.get_metadata()["attributes"]["provider_config"]["providers"]
+    info = providers[provider]["properties"][field]
+    assert info["type"] == "int64"
+    assert info["min_value"] == 1
+    assert info.get("default") is None
+
+
 def test_provider_config_attribute_is_required() -> None:
     metadata = IngestSourceOperator.get_metadata()
     provider_config = metadata["attributes"]["provider_config"]

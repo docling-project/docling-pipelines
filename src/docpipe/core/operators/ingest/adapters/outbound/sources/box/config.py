@@ -56,7 +56,7 @@ class BoxSourceConfig(BaseModel):
         None, description="Maximum file size in MB to process. None means no limit.", ge=1
     )
 
-    max_files: int | None = Field(None, description="Maximum number of files to fetch. None means no limit.")
+    max_files: int | None = Field(None, description="Maximum number of files to fetch. None means no limit.", ge=1)
 
     @field_validator("credentials_path")
     @classmethod

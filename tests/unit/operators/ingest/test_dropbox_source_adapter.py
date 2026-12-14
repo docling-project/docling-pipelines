@@ -116,13 +116,13 @@ class TestDropboxSourceConfig:
         assert config.file_extensions == [".pdf", ".docx", ".txt"]
 
     def test_validates_max_file_size(self):
-        """max_file_size_mb must be positive."""
-        with pytest.raises(ValueError, match="max_file_size_mb must be positive"):
+        """max_file_size_mb must be positive (ge=1 in the field schema)."""
+        with pytest.raises(ValueError, match="greater than or equal to 1"):
             base_config(max_file_size_mb=0)
 
     def test_validates_max_files(self):
-        """max_files must be positive."""
-        with pytest.raises(ValueError, match="max_files must be positive"):
+        """max_files must be positive (ge=1 in the field schema)."""
+        with pytest.raises(ValueError, match="greater than or equal to 1"):
             base_config(max_files=-3)
 
     def test_secrets_hidden_from_repr(self):
