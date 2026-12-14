@@ -409,32 +409,7 @@ class DuckDBJobStatsStore(JobStatsStore):  # type: ignore[misc]
                 results = conn.execute(
                     "SELECT * FROM node_stats WHERE job_run_id = ? ORDER BY id", [job_run_id]
                 ).fetchall()
-
-                node_stats_list = []
-                columns = [desc[0] for desc in conn.description]
-
-                for result in results:
-                    data = dict(zip(columns, result, strict=False))
-
-                    # Parse JSON fields
-                    for field in [
-                        "col_names",
-                        "total_docs",
-                        "failed_docs",
-                        "skipped_docs",
-                        "deferred_execution_docs",
-                        "docs_completed",
-                        "node_metadata",
-                    ]:
-                        if data.get(field):
-                            data[field] = json.loads(data[field])
-
-                    # Remove auto-increment id and job_run_id; map node_id -> id
-                    data.pop("id", None)
-                    data.pop("job_run_id", None)
-                    data["id"] = data.pop("node_id")
-
-                    node_stats_list.append(NodeStats(**data))
+                node_stats_list = self._rows_to_node_stats(conn=conn, results=results)
 
                 logger.debug("Retrieved %s node stats: job_run_id=%s", len(node_stats_list), job_run_id)
                 return node_stats_list
@@ -444,15 +419,96 @@ class DuckDBJobStatsStore(JobStatsStore):  # type: ignore[misc]
                 message=f"Failed to get node stats: {e}", job_run_id=job_run_id, operation="get_node_stats"
             ) from e
 
-    def get_failed_docs_for_batch(self, *, job_run_id: str, batch_id: str) -> list[str]:
-        """Retrieve failed document IDs for all nodes in a single batch."""
+    def get_node_stats_for_node(self, *, job_run_id: str, node_id: str) -> list[NodeStats]:
+        """
+        Retrieve node statistics records scoped to a single node.
+
+        Uses a ``node_id = ?`` filter so only that node's rows are read and
+        converted, instead of every row for the job run.
+
+        Args:
+            job_run_id: Job run identifier
+            node_id: Node identifier to scope the read to
+
+        Returns:
+            List of NodeStats records for that node
+
+        Raises:
+            JobStatsStoreReadException: If read operation fails
+        """
         try:
-            all_records = self.get_node_stats(job_run_id=job_run_id)
+            with self.connection_manager.get_connection(database_path=self.database_path, read_only=True) as conn:
+                results = conn.execute(
+                    "SELECT * FROM node_stats WHERE job_run_id = ? AND node_id = ? ORDER BY id",
+                    [job_run_id, node_id],
+                ).fetchall()
+                node_stats_list = self._rows_to_node_stats(conn=conn, results=results)
+
+                logger.debug(
+                    "Retrieved %s node stats for node: job_run_id=%s, node_id=%s",
+                    len(node_stats_list),
+                    job_run_id,
+                    node_id,
+                )
+                return node_stats_list
+        except Exception as e:
+            logger.error("Failed to get node stats for node: %s", e)
+            raise JobStatsStoreReadException(
+                message=f"Failed to get node stats for node: {e}",
+                job_run_id=job_run_id,
+                operation="get_node_stats_for_node",
+            ) from e
+
+    @staticmethod
+    def _rows_to_node_stats(*, conn: Any, results: Any) -> list[NodeStats]:
+        """Convert ``SELECT * FROM node_stats`` rows to NodeStats domain models."""
+        node_stats_list: list[NodeStats] = []
+        columns = [desc[0] for desc in conn.description]
+
+        for result in results:
+            data = dict(zip(columns, result, strict=False))
+
+            # Parse JSON fields
+            for field in [
+                "col_names",
+                "total_docs",
+                "failed_docs",
+                "skipped_docs",
+                "deferred_execution_docs",
+                "docs_completed",
+                "node_metadata",
+            ]:
+                if data.get(field):
+                    data[field] = json.loads(data[field]) if isinstance(data[field], str) else data[field]
+
+            # Remove auto-increment id and job_run_id; map node_id -> id
+            data.pop("id", None)
+            data.pop("job_run_id", None)
+            data["id"] = data.pop("node_id")
+
+            node_stats_list.append(NodeStats(**data))
+
+        return node_stats_list
+
+    def get_failed_docs_for_batch(self, *, job_run_id: str, batch_id: str) -> list[str]:
+        """
+        Retrieve failed document IDs for all nodes in a single batch.
+
+        SQL-scoped: only rows matching ``job_run_id`` + ``batch_id`` are
+        fetched, and only their ``failed_docs`` column is decoded.
+        """
+        try:
+            with self.connection_manager.get_connection(database_path=self.database_path, read_only=True) as conn:
+                results = conn.execute(
+                    "SELECT failed_docs FROM node_stats WHERE job_run_id = ? AND batch_id = ? ORDER BY id",
+                    [job_run_id, batch_id],
+                ).fetchall()
+
             failed_doc_ids: list[str] = []
-            for record in all_records:
-                if getattr(record, "batch_id", None) != batch_id:
+            for (failed_docs_value,) in results:
+                if not failed_docs_value:
                     continue
-                failed_docs = getattr(record, "failed_docs", None)
+                failed_docs = json.loads(failed_docs_value) if isinstance(failed_docs_value, str) else failed_docs_value
                 if failed_docs:
                     failed_doc_ids.extend(failed_docs)
             return failed_doc_ids
@@ -485,36 +541,12 @@ class DuckDBJobStatsStore(JobStatsStore):  # type: ignore[misc]
                 ).fetchall()
 
                 batch_stats: dict[str, dict[str, NodeStats]] = {}
-                columns = [desc[0] for desc in conn.description]
 
-                for result in results:
-                    data = dict(zip(columns, result, strict=False))
-
-                    # Parse JSON fields
-                    for field in [
-                        "col_names",
-                        "total_docs",
-                        "failed_docs",
-                        "skipped_docs",
-                        "deferred_execution_docs",
-                        "docs_completed",
-                        "node_metadata",
-                    ]:
-                        if data.get(field):
-                            data[field] = json.loads(data[field])
-
-                    node_id = data["node_id"]
-                    batch_id = data["batch_id"]
-
-                    # Remove auto-increment id and job_run_id; map node_id -> id
-                    data.pop("id", None)
-                    data.pop("job_run_id", None)
-                    data["id"] = data.pop("node_id")
-
-                    if node_id not in batch_stats:
-                        batch_stats[node_id] = {}
-
-                    batch_stats[node_id][batch_id] = NodeStats(**data)
+                for node_stats in self._rows_to_node_stats(conn=conn, results=results):
+                    batch_id = node_stats.batch_id
+                    if batch_id is None:
+                        continue
+                    batch_stats.setdefault(node_stats.id, {})[batch_id] = node_stats
 
                 logger.debug("Retrieved batch node stats: job_run_id=%s, nodes=%s", job_run_id, len(batch_stats))
                 return batch_stats

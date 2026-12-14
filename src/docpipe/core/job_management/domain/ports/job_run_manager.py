@@ -32,6 +32,23 @@ class JobRunManager(ABC):
     - Delete job run records
     """
 
+    @property
+    def consumes_node_stats(self) -> bool:
+        """
+        Whether ``update_job_run_status`` needs the aggregated ``node_stats`` payload.
+
+        The default preserves the legacy behaviour for custom managers: the
+        event handler builds the complete job-stats payload (including a full
+        node-stats scan) for every status update. Managers whose stores
+        persist node stats separately and aggregate them on read override
+        this to ``False``; they then receive only an optional ``message``
+        payload and the handler skips the scan entirely.
+
+        Returns:
+            True if the manager consumes the ``node_stats`` payload.
+        """
+        return True
+
     @abstractmethod
     def create_job_run(self, *, job_id: str, job_config: dict[str, Any]) -> dict[str, Any]:
         """

@@ -38,6 +38,23 @@ class DefaultJobRunManager(JobRunManager):
         """
         self.job_stats_service = job_stats_service
 
+    @property
+    def consumes_node_stats(self) -> bool:
+        """
+        This manager does not consume the aggregated ``node_stats`` payload.
+
+        ``store_job_stats`` excludes ``node_stats``/``batch_node_stats`` for
+        the JSON and DuckDB stores and the Postgres mapper ignores them;
+        node stats are persisted separately and aggregated on read (for
+        example by ``GET /job_runs/{id}``). Building the payload per node
+        step would scan every node-stats file and then discard the result,
+        so the handler only forwards an optional ``message``.
+
+        Returns:
+            Always False.
+        """
+        return False
+
     def create_job_run(self, *, job_id: str, job_config: dict[str, Any]) -> dict[str, Any]:
         """
         Create job run using default framework behavior.
