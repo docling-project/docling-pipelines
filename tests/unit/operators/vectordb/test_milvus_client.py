@@ -34,6 +34,19 @@ class TestMilvusClient:
             client._validate_parameters()
         assert "'host' is required for standalone auth_type" in str(exc_info.value)
 
+    @pytest.mark.parametrize("auth_type", [None, ""])
+    def test_validate_parameters_rejects_missing_or_empty_auth_type(self, auth_type):
+        client = MilvusClient(host="localhost", auth_type=auth_type)
+        with pytest.raises(DocpipeException) as exc_info:
+            client._validate_parameters()
+        assert "'auth_type' is required" in str(exc_info.value)
+
+    def test_validate_parameters_rejects_invalid_auth_type(self):
+        client = MilvusClient(host="localhost", auth_type="bogus")
+        with pytest.raises(DocpipeException) as exc_info:
+            client._validate_parameters()
+        assert "Invalid auth_type 'bogus'" in str(exc_info.value)
+
     def test_validate_parameters_invalid_port(self):
         """Test validation fails with invalid port."""
         client = MilvusClient(host="localhost", port=70000, auth_type="standalone")
