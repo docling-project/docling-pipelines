@@ -156,6 +156,7 @@
   "src.components.PropertiesPanel.CommonPropertiesPanel.inputTab": "Input",
   "src.components.PropertiesPanel.CommonPropertiesPanel.outputTab": "Output",
   "src.components.PropertiesPanel.CommonPropertiesPanel.tabsAriaLabel": "properties-panel-tabs",
+  "src.components.PropertiesPanel.CustomPanels.ACL.credentials": "Credentials",
   "src.components.PropertiesPanel.CustomPanels.ACL.failOnError": "Fail on error",
   "src.components.PropertiesPanel.CustomPanels.ACL.off": "Off",
   "src.components.PropertiesPanel.CustomPanels.ACL.on": "On",

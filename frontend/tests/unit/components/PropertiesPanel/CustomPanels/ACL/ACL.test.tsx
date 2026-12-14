@@ -14,6 +14,11 @@ function makeController(overrides: Record<string, unknown> = {}) {
 }
 
 describe('ACLPanelBody', () => {
+  it('renders credentials textarea', () => {
+    renderWithProviders(<ACLPanelBody controller={makeController()} />);
+    expect(document.getElementById('credentials')).not.toBeNull();
+  });
+
   it('renders provider_config textarea', () => {
     renderWithProviders(<ACLPanelBody controller={makeController()} />);
     // JsonTextArea renders a textarea with this id
@@ -52,6 +57,11 @@ describe('ACLPanelBody', () => {
     const toggle = document.getElementById('fail_on_error') as HTMLElement;
     fireEvent.click(toggle);
     expect(update).toHaveBeenCalledWith({ name: 'fail_on_error' }, false);
+  });
+
+  it('renders Credentials label', () => {
+    renderWithProviders(<ACLPanelBody controller={makeController()} />);
+    expect(screen.getAllByText('Credentials').length).toBeGreaterThan(0);
   });
 
   it('renders Provider configuration label', () => {

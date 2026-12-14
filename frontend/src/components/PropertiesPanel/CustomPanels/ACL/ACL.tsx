@@ -4,7 +4,7 @@
  * Renders the configuration UI for the `acl_operator` node.
  */
 
-import React from 'react';
+import type React from 'react';
 import { Toggle } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
@@ -27,6 +27,10 @@ export function ACLPanelBody({ controller }: ACLPanelBodyProps): React.JSX.Eleme
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.ACL_OPERATOR]?.attributes ?? {};
 
   // ── Read current saved values, falling back to backend defaults ──
+  const credentialsStored =
+    (controller.getPropertyValue({ name: ATTR.CREDENTIALS }) as Record<string, unknown> | null | undefined)
+    ?? null;
+
   const providerConfigStored =
     (controller.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as Record<string, unknown> | null | undefined)
     ?? null;
@@ -38,10 +42,35 @@ export function ACLPanelBody({ controller }: ACLPanelBodyProps): React.JSX.Eleme
 
   // ── Required param validator ──────────────────────────────────────────────
   const validate = getRequiredParamValidator(nodeAttributes);
+  const credentialsValidation = validate(ATTR.CREDENTIALS, credentialsStored);
   const providerConfigValidation = validate(ATTR.PROVIDER_CONFIG, providerConfigStored);
 
   return (
     <div className={common.commonPropertiesPanelBody}>
+
+      {/* ── Credentials ─────────────────────────────────────────────── */}
+      <div className={common.formField}>
+        <div className={common.labelWithTooltip}>
+          <RequiredParamTooltip
+            paramId={ATTR.CREDENTIALS}
+            nodeAttributes={nodeAttributes}
+            definition={nodeAttributes[ATTR.CREDENTIALS]?.description ?? ''}
+          >
+            {intl.formatMessage(messages.credentials)}
+          </RequiredParamTooltip>
+        </div>
+        <JsonTextArea
+          id="credentials"
+          labelText={intl.formatMessage(messages.credentials)}
+          storedValue={credentialsStored}
+          placeholder='{"client_id": "...", "client_secret": "...", "tenant_id": "..."}'
+          invalid={credentialsValidation.isInvalid}
+          invalidText={credentialsValidation.errorMessage}
+          onChange={(value) => {
+            controller.updatePropertyValue({ name: ATTR.CREDENTIALS }, value);
+          }}
+        />
+      </div>
 
       {/* ── Provider configuration ───────────────────────────────────── */}
       <div className={common.formField}>
