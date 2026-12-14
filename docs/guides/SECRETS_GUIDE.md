@@ -90,6 +90,7 @@ Paths in the table are relative to the operator `config`.
 | | `sharepoint` | `provider_config.{client_id, client_secret, document_library_id, tenant_id}` |
 | | `box_driver` | `provider_config.{credentials_json, credentials_json_path, credentials_path}` |
 | | `dropbox` | `provider_config.{access_token, app_key, app_secret, refresh_token}` |
+| | `slack` | `provider_config.api_token` |
 | `storage_output` | all | `destination_config.credentials.*` |
 | | `s3`, `ibm_cos` | `destination_config.provider_config.{access_key, secret_key, endpoint_url}` |
 | | `sharepoint`, `onedrive` | `destination_config.provider_config.{client_id, client_secret, tenant_id}` |
