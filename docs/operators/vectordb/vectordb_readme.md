@@ -112,8 +112,8 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 
 ### Weaviate `provider_config` fields
 
-The pinned `weaviate-client` 4.25.1 requires Weaviate **1.32.0 or later**. The repository
-[real-server test fixture](#real-server-tests-weaviate) uses Weaviate 1.40.2. For setup options, see the
+The pinned `weaviate-client` 4.25.1 [requires Weaviate **1.32.0 or later**](https://github.com/weaviate/weaviate-python-client/blob/112476f7475fb803d211faa129a5c4a6a7808497/weaviate/connect/v4.py#L990-L1000).
+The repository [real-server test fixture](#real-server-tests-weaviate) uses Weaviate 1.40.2. For setup options, see the
 [Weaviate integration guide](../../integrations/weaviate/README.md).
 
 | Field | Type | Required | Default | Description |
@@ -156,12 +156,14 @@ Notes:
 #### Custom CA certificates (Weaviate)
 
 For UI and CLI setup, see
-[Connect to a custom Weaviate endpoint with TLS and an API key](../../integrations/weaviate/tls_api_key.md).
+[Connect to a custom Weaviate endpoint with TLS and an API key](../../integrations/weaviate/TLS_API_KEY.md).
 
 Set `provider_config.trust_env` to `true` to let the pinned SDK's HTTP clients, including its OpenID Connect
 (OIDC) sessions, use `SSL_CERT_FILE` (or `SSL_CERT_DIR`) and supported proxy settings from the environment. The
 option applies to both connection types, collection enrichment, and runtime writes. In the UI, set it in Advanced
 JSON. The default is `false`; `null` is invalid in both enrichment and runtime.
+The pinned SDK [passes the setting to OIDC authentication](https://github.com/weaviate/weaviate-python-client/blob/112476f7475fb803d211faa129a5c4a6a7808497/weaviate/connect/v4.py#L504-L511)
+and [uses it for OIDC HTTP requests](https://github.com/weaviate/weaviate-python-client/blob/112476f7475fb803d211faa129a5c4a6a7808497/weaviate/connect/authentication.py#L138-L224).
 
 gRPC uses `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` independently of `trust_env`. Setting a CA bundle for one transport does
 not configure trust for the other. Neither `trust_env` nor `skip_init_checks` disables certificate or hostname
@@ -197,7 +199,11 @@ collection = client.collections.get("DocpipeChunks")
 keyword_results = collection.query.bm25(
     query="quartz", query_properties=["text"], include_vector=["vector_embeddings"], limit=5
 )
-match = next(obj for obj in keyword_results.objects if "quartz" in obj.properties["text"].lower())
+match = next(
+    (obj for obj in keyword_results.objects if "quartz" in str(obj.properties.get("text") or "").lower()),
+    None,
+)
+assert match is not None, "No BM25 match for 'quartz'; check the indexed document and its text mapping."
 
 hybrid_results = collection.query.hybrid(
     query="quartz",

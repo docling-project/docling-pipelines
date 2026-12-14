@@ -7,7 +7,7 @@ Use the Docling Pipelines VectorDB operator (`provider: "weaviate"`) to index do
 | Setup | Start here |
 | --- | --- |
 | Try locally | Follow the [local Docker walkthrough](../../../USER_GUIDE_PIPELINE_SETUP.md#alternative-weaviate-server-with-docker) and run the [Weaviate sample flow](../../../sample_flows/vectordb/weaviate_integration.json). The fixture allows anonymous access and binds to loopback; do not use it for deployment. |
-| Connect to an existing server | Use [TLS and an API key with a custom endpoint](tls_api_key.md). The guide covers server and proxy setup, self-signed and publicly trusted certificates, and UI and CLI instructions. |
+| Connect to an existing server | Use [TLS and an API key with a custom endpoint](TLS_API_KEY.md). The guide covers server and proxy setup, self-signed and publicly trusted certificates, and UI and CLI instructions. |
 | Use Weaviate Cloud | Follow the [Weaviate Cloud example](../../operators/vectordb/vectordb_readme.md#example-8--weaviate-cloud-with-an-api-key). Use `connection_type: "cloud"` with the cluster URL and an API key reference. |
 
 For a custom endpoint, both HTTP and gRPC must be reachable from the backend and workers. When you use credentials,
