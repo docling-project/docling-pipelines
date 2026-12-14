@@ -15,6 +15,10 @@ could not be built or tested independently.
   (`harden-event-ingest-worker`); the three `slack.*` topics are provisioned by the Slack profile.
 - Define the raw-envelope record: value, headers with defaults, and the partition-key rules for every Slack envelope
   shape, so a thread's events stay ordered on one partition. Define the keys of the derived topics.
+- Define the two ingest routing keys, `slack.ingest` (create and update, ingest flow) and `slack.delete` (delete, the
+  one-node vector database delete flow), and state that the `delete` and the `update` emitted for one message edit
+  share the key `<team_id>:<channel_id>:<message_ts>` (and the thread-anchor key on `slack.raw`), so Kafka keeps them
+  ordered on one partition.
 - Define deterministic event identity (pinned UUIDv5 namespace and name template), the question-event schema
   (exact field list, versioned and registered in Schema Registry), and the channel-type rule. The ingest dead-letter
   record is defined by `harden-event-ingest-worker`; `slack.questions.dlq` is published by the answerer's own code.
@@ -37,9 +41,9 @@ root `pyproject.toml` and `uv.lock` do not change. The services that honor the c
 
 ### New Capabilities
 
-- `backend/slack-event-contracts`: Topic inventory and ownership, raw-envelope keys and headers, deterministic ingest
-  event identity, question-event schema, question dead-letter usage, retention defaults, per-service access rules, and
-  the Slack Compose profile.
+- `backend/slack-event-contracts`: Topic inventory and ownership, raw-envelope keys and headers, ingest routing keys
+  and edit ordering, deterministic ingest event identity, question-event schema, question dead-letter usage, retention
+  defaults, per-service access rules, and the Slack Compose profile.
 
 ### Modified Capabilities
 

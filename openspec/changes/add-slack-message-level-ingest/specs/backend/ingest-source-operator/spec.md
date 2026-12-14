@@ -90,27 +90,20 @@ Every Slack row SHALL carry these string columns, each declared by the ingest op
 - **WHEN** a Slack message event produces no documents
 - **THEN** the output table is empty and still has the seven identity columns
 
-### Requirement: Purge predicates for delete
-For a `delete` event, the Slack provider SHALL produce zero rows and SHALL NOT call Slack, and the ingest operator SHALL record purge predicates in the output table's schema metadata under `docpipe.purge_predicates` as a JSON list of field-to-value objects. A message reference SHALL yield one predicate with `channel_id` and `message_ts`, and a file reference one predicate with `source_id`.
+### Requirement: Ingest stays pure and removes nothing
+The ingest operator SHALL only produce documents. It SHALL NOT record purge predicates or any other removal instruction in the output table or its schema metadata. For a `delete` event the Slack provider SHALL produce zero rows and SHALL NOT call Slack, because removal is performed by the vector database delete flow mapped to the routing key `slack.delete`.
 
-#### Scenario: Delete of a message
+#### Scenario: Delete event reaches the ingest operator
 - **WHEN** a `delete` event references `slack://C0123/message/1700000000.000100`
-- **THEN** the output has zero rows, no Slack request is made, and the predicates are `[{"channel_id": "C0123", "message_ts": "1700000000.000100"}]`
-
-#### Scenario: Delete of a file
-- **WHEN** a `delete` event references `slack://C0123/file/F0456`
-- **THEN** the output has zero rows and the predicates are `[{"source_id": "slack://C0123/file/F0456"}]`
-
-### Requirement: Purge predicates for emptied updates
-An `update` event whose message no longer has ingestible content SHALL yield zero rows and the same message predicate as a delete. Events that do not remove content SHALL record no predicates.
+- **THEN** the output has zero rows, no Slack request is made, and the output schema metadata carries no purge predicates
 
 #### Scenario: Update that leaves no content
 - **WHEN** an `update` event references a message that now has no ingestible text or files
-- **THEN** the output has zero rows and the message predicate is recorded
+- **THEN** the output has zero rows and no purge predicates, and removal of the message's earlier rows is left to the delete flow
 
 #### Scenario: Create event
 - **WHEN** a `create` event is processed
-- **THEN** no purge predicates are recorded
+- **THEN** the output schema metadata carries no purge predicates
 
 ### Requirement: One Slack fetch per streaming event
 A streaming event SHALL cost at most one Slack message-fetch request plus one request per file download, and SHALL NOT repeat that fetch when its content is rendered, including when the rendering step runs on a different provider instance than the fetch.

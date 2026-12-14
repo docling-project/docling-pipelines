@@ -13,8 +13,10 @@ three deployable services plus a replay consumer around Kafka, using the topic a
 - A **bridge** holds the Socket Mode connection and produces every envelope to `slack.raw`, acknowledging Slack only
   after Kafka confirms delivery.
 - A **router** turns raw envelopes into ingest events and question events, commits only after its outputs are
-  durable, and offers an ingest-only replay mode and a paced gap-fill job. It never ingests an edited bot mention, and
-  re-ingests an edit when its text or attached files change.
+  durable, and offers an ingest-only replay mode and a paced gap-fill job. It never ingests an edited bot mention.
+  When an edit changes a message's text or attached files, it emits a `delete` (routing key `slack.delete`) followed
+  by an `update` (routing key `slack.ingest`) under the same partition key, so the delete runs first and the update
+  re-adds only what the message still contains. New messages use `slack.ingest` and deleted messages `slack.delete`.
 - An **answerer** answers from the shared Slack collection filtered to the asking channel (channel and private-channel
   questions only, with a validated `channel_id` filter and a check on every returned row) plus live thread context,
   takes its lease before doing any work, correlates replies to questions through Slack message metadata, commits
@@ -24,6 +26,9 @@ three deployable services plus a replay consumer around Kafka, using the topic a
   deletes.
 - The dedicated streaming sample flow, `sample_flows/use_cases/slack_rag_kafka_milvus.json` (created in
   `add-slack-message-level-ingest`), gains the canonical footer exclusion.
+- The Slack deployment registers two event mappings: `slack.ingest` to `slack_rag_kafka_milvus.json` and `slack.delete`
+  to the one-node delete flow `sample_flows/use_cases/slack_delete_milvus.json` (also created in
+  `add-slack-message-level-ingest`).
 - The services live in `services/slack/`, a standalone uv project with its own `pyproject.toml` and `uv.lock`, next to
   the shared contracts package and separate from `src/docpipe/`. The root workspace and lockfile do not change.
 - A Slack guide under `services/slack/` documents the architecture, runbook, and rollout. The core

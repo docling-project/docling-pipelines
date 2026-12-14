@@ -68,6 +68,8 @@ messages of the same thread. Time-based retention is the only supported policy.
 `docpipe.input` and `slack.questions` are keyed `<team_id>:<channel_id>:<message_ts>`: the router has already decided
 the message, so per-message ordering is what matters downstream, and repeated events for one message (create, edits,
 delete) stay on one partition. Dead-letter records keep the original key so a replay lands on the same partition.
+This also orders an edit: the router turns one edit into a `delete` followed by an `update` for the same message (decision
+11), both keyed `<team_id>:<channel_id>:<message_ts>`, so the delete is always consumed before the update.
 The input topic name comes from the existing `KAFKA_INPUT_TOPIC` setting rather than a hard-coded `docpipe.input`,
 because the current Compose `.env.example` uses `docpipe-input` and every component must agree. The Slack profile
 sets it to `docpipe.input` through its own env file, leaving the existing `.env.example` default (`docpipe-input`)
@@ -104,7 +106,24 @@ check, and core gets no forbidden-prefix setting. Instead the Slack Compose file
 environment list that cannot contain the app-level token, and runs a small pre-exec script in `services/slack/` that
 exits when any variable value starts with `xapp-`, without printing the value.
 
-### 11. Retention defaults
+### 11. Two routing keys: `slack.ingest` and `slack.delete`
+
+The routing key selects the flow, and the ingest worker stays operation-agnostic. Slack events therefore use two keys
+instead of the former single `slack`. `create` and `update` events use `slack.ingest`, mapped to the ingest flow
+`slack_rag_kafka_milvus.json`. `delete` events use `slack.delete`, mapped to the one-node vector database delete flow
+`slack_delete_milvus.json` (`add-slack-message-level-ingest`). The ingest flow stays pure ingest and only the delete flow
+removes rows.
+An edit that changes text or attached files is two events from one raw `message_changed` record: a `delete` on
+`slack.delete`, then an `update` on `slack.ingest`. Ordering comes from the keys. On `slack.raw`, the `message_changed`
+envelope is keyed by the nested message's thread anchor (decision 2), the same key as the message it edits, so the
+router reads the edit after the original. On the input topic both derived records carry the same
+`<team_id>:<channel_id>:<message_ts>` key and the router produces the delete first, so one partition holds them in that
+order and a single consumer processes them in order. The event identity (decision 3) already includes the operation, so
+the two events of one edit have different ids.
+Alternative: one `slack` routing key and a flow that branches on operation. Rejected because the flow engine routes on
+the key, and a branching flow would still have to start with an ingest node that has nothing to ingest for a delete.
+
+### 12. Retention defaults
 
 Seven days for the working topics and fourteen for dead-letter topics, both configurable. Seven days covers a weekend
 plus margin for replay after a defect; the gap-fill job in the router covers anything older. A shorter window narrows

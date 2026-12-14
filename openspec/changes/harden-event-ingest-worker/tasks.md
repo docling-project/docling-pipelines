@@ -19,7 +19,7 @@
 - [ ] 3.4 [backend] Gate the offset commit on a successful dead-letter delivery, seek back on failure, and verify tests for the success, publish-failure, and invalid-event paths
 - [ ] 3.5 [backend] Guard the seek-back against a Kafka error after a rebalance and verify a test where the seek raises and the loop keeps polling
 - [ ] 3.6 [backend] Build a placeholder `InputEvent` for an undecodable message with the reserved routing key, a fresh `event_id`, the failure time, `x-dlq-placeholder`, and `x-original-routing-key` when recoverable, and verify tests for non-JSON bytes, JSON that fails the schema, and a recoverable routing key
-- [ ] 3.7 [backend] Attach up to 16 KiB of raw bytes as `x-raw-value` with `x-raw-value-size` and `x-raw-value-truncated`, never applying the deserializer to the source bytes, and verify tests for a small value, an oversized value, and a Schema Registry-framed value
+- [ ] 3.7 [backend] Never apply the deserializer to the source bytes and attach no raw-byte header, so the placeholder identifies the original only through `x-source-topic`, `x-source-partition`, and `x-source-offset`, and verify tests for non-JSON bytes, an oversized value, and a Schema Registry-framed value that each produce a publishable placeholder without raw-byte headers
 
 ## 4. Per-event timeout, shutdown, and rebalance
 

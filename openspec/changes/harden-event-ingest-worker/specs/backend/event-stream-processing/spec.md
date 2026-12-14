@@ -140,12 +140,9 @@ When a message cannot be deserialized or fails schema validation, the listener S
 - **WHEN** a placeholder is read back from the dead-letter topic and routed
 - **THEN** its routing key matches no mapping and no flow runs
 
-### Requirement: Placeholder carries bounded raw bytes
-A placeholder SHALL include up to 16 KiB of the original value in the header `x-raw-value`, with `x-raw-value-size` giving the original size and `x-raw-value-truncated` stating whether bytes were cut, so the record cannot exceed the broker's message size limit.
-
 #### Scenario: Oversized malformed record
-- **WHEN** an undecodable record is larger than 16 KiB
-- **THEN** the placeholder holds the first 16 KiB, reports the original size, marks it truncated, and is published without a size error
+- **WHEN** an undecodable record is large
+- **THEN** the placeholder carries no copy of the original bytes, identifies the record through `x-source-topic`, `x-source-partition`, and `x-source-offset`, and is published without a size error
 
 ### Requirement: Per-event execution timeout
 The consumer's maximum poll interval SHALL be configurable through `KAFKA_MAX_POLL_INTERVAL_MS`. The listener SHALL enforce `DOCPIPE_EVENT_EXECUTION_TIMEOUT_SECONDS` per event, a positive value strictly below that interval that defaults to eighty percent of it, and SHALL reject any other value at startup. When the timeout elapses, the listener SHALL signal cancellation, dead-letter the event, and commit it.

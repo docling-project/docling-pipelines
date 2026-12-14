@@ -63,11 +63,12 @@ parse as JSON, with the usual source-coordinate and sanitized-error headers. Fie
 neutral values (a fresh `event_id`, the failure time as `event_timestamp`). The placeholder `routing_key` is the
 reserved value `__dlq_unparseable__`, which `EventMappingService` never resolves, so a placeholder cannot be dispatched
 to a flow by accident, and `x-dlq-placeholder=true` lets replay code skip it. A recovered routing key goes in
-`x-original-routing-key`. Up to 16 KiB of the raw bytes go in `x-raw-value`, with `x-raw-value-size` and
-`x-raw-value-truncated`, so the original is available for diagnosis while a record can never exceed the broker's
-message size limit and wedge a partition. The deserializer is never applied to the placeholder's source bytes, so a
-corrupt record cannot fail its own dead-lettering.
-Alternative: omit `x-raw-value` and rely on topic retention through `x-source-offset`. Left as an open question.
+`x-original-routing-key`. The placeholder carries no copy of the raw bytes: `x-source-topic`, `x-source-partition`, and
+`x-source-offset` identify the original record, which stays readable on the input topic for its retention period, and a
+record can never exceed the broker's message size limit and wedge a partition. The deserializer is never applied to the
+placeholder's source bytes, so a corrupt record cannot fail its own dead-lettering.
+Alternative: attach up to 16 KiB of the raw bytes as `x-raw-value`. Rejected after maintainer review: the original is
+recoverable from the input topic through `x-source-offset`, so the copy adds size and header handling for no gain.
 
 ### 5. Per-event timeout instead of the poll-interval warning
 
@@ -175,12 +176,3 @@ wiring in the factory.
    assignment strategies; use a new `group.id` or stop the group first.
 3. Roll back by restoring the previous version. Offsets already committed are not rewound; events dead-lettered
    during the new version can be replayed by producing their payloads back to the input topic.
-
-## Open Questions
-
-Pending confirmation from the maintainer review of the proposal:
-
-- Per-event timeout enforcement: one dedicated worker thread with a cooperative cancel flag (decision 5).
-- Stop-timeout ordering: `per-event timeout < max.poll.interval.ms` and `per-event timeout < stop timeout`, instead of
-  `stop timeout > max.poll.interval.ms` (decision 6).
-- Whether placeholder events carry up to 16 KiB of raw bytes in `x-raw-value` or rely on topic retention (decision 4).

@@ -79,24 +79,36 @@ A purge on a Milvus collection SHALL load the collection before deleting, so a p
 - **WHEN** a purge targets an existing collection that is not loaded in the new process
 - **THEN** the collection is loaded and the matching rows are removed
 
-### Requirement: Purge before write in streaming execution
-In streaming execution, a vector database node configured with `replace_by_fields` SHALL, before writing a non-empty table, purge every stored row whose values for those fields match any incoming row. When the input table has zero rows and its schema metadata key `docpipe.purge_predicates` holds predicates, the operator SHALL purge them and write nothing. With zero rows and no predicates the operator SHALL return without purging.
+### Requirement: Delete mode purges by the event reference
+In streaming execution, a node configured with `operation` `delete` and `reference_scheme` `slack` SHALL derive purge predicates from the event's `file_reference`, purge the matching rows, and write nothing, needing no embeddings, feature mappings, or upstream node. A message reference yields a `channel_id` and `message_ts` predicate, a file reference a `source_id` predicate, and any other reference fails the attempt.
 
-#### Scenario: Edit removes a file
-- **WHEN** a message with a text row and a file row is edited to drop the file and the node is configured with `replace_by_fields` of `channel_id` and `message_ts`
-- **THEN** the old text and file rows are purged before the edited text row is written, leaving only the edited text
+#### Scenario: Delete of a message
+- **WHEN** the event's reference is `slack://C0123/message/1700000000.000100` and the node is in delete mode with `reference_scheme` `slack`
+- **THEN** the predicate is `{"channel_id": "C0123", "message_ts": "1700000000.000100"}`, the text row and the file rows of that message are removed, and nothing is written
 
-#### Scenario: Zero rows with predicates
-- **WHEN** the operator receives zero rows whose schema metadata carries a message predicate
-- **THEN** the matching rows are purged and nothing is written
+#### Scenario: Delete of a file
+- **WHEN** the event's reference is `slack://C0123/file/F0456`
+- **THEN** the predicate is `{"source_id": "slack://C0123/file/F0456"}` and only that file's rows are removed
 
-#### Scenario: Zero rows without predicates
-- **WHEN** the operator receives zero rows and no predicates
-- **THEN** it purges nothing and returns the empty table
+#### Scenario: Message never indexed
+- **WHEN** the event references a message with no stored rows, or the collection does not exist
+- **THEN** the attempt succeeds with zero rows removed
+
+#### Scenario: Thread or malformed reference
+- **WHEN** the reference is a thread reference or does not parse
+- **THEN** the attempt fails and no filter is run
 
 #### Scenario: Purge fails
-- **WHEN** the purge before write fails
-- **THEN** the attempt fails and nothing is written
+- **WHEN** the purge fails, including a connection error
+- **THEN** the attempt fails so the listener dead-letters the event
+
+#### Scenario: Edit followed by update
+- **WHEN** a message with a text row and a file row is edited to drop the file, and the delete flow runs before the update is ingested
+- **THEN** the old text and file rows are removed first and only the edited text row exists after the ingest flow writes it
+
+#### Scenario: Write mode does not purge by message
+- **WHEN** a node without `operation` writes the rows of one source
+- **THEN** it removes only that source's stale rows and no other rows of the same message
 
 ### Requirement: Race-safe target creation
 When two operator instances, possibly in different processes, create the same absent target at the same time, both SHALL complete successfully and exactly one target SHALL exist afterward with the expected schema. A creation conflict SHALL NOT be reported as a document failure. A Milvus target SHALL be loaded for use immediately after creation, and an instance that lost the race SHALL wait a bounded time for the winner's target to become usable before validating it.

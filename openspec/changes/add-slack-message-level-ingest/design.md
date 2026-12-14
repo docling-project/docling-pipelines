@@ -32,7 +32,7 @@ Message reference: `slack://<channel>/message/<ts>`; a reply appends `?thread_ts
 `slack://<channel_id>/<kind>/<key>[?thread_ts=<parent_ts>]`, parsed by one shared parser owned by this change, which validates the channel identifier (`^[CG][A-Z0-9]+$`), the
 kind, and the timestamp, and strips the query before anything else sees the reference. Identity therefore depends only
 on channel and timestamp, which are unique and stable, and a hint can never leak into `source_id` or `message_ts`.
-The adapter, the purge-predicate hook, and the answerer's validation all use that parser, so they cannot disagree.
+The adapter, the delete mode of the vector database node, and the answerer's validation all use that parser, so they cannot disagree.
 Alternative: a path form such as `message/<parent>/<ts>`. Rejected because it makes one message addressable two ways.
 
 ### 2. Identity from `source_id` for Slack only
@@ -76,52 +76,61 @@ the collection as its last step, and creation is race-safe (decision 5b).
 Alternative: switch Milvus to `upsert`. Rejected as the only mechanism because older servers lack it; the adapter may
 use it where available.
 
-### 5a. An edit reconciles by message, inside the vector database operator
+### 5a. An edit reconciles by message, through a separate delete flow
 
 Strict replace only sees sources present in the incoming table. An edit that removes a file leaves the old file row
 behind, because its `source_id` is absent from the new table, and an edit that leaves no ingestible content produces
-zero rows, so the engine would skip the vector database node and nothing would be replaced at all. The core dispatch
-path must stay operation-agnostic, so this lives in operators:
-
-- When the incoming table has rows and the vector database node is configured with `replace_by_fields`
-  (`["channel_id", "message_ts"]` in the sample flow), the operator first purges every stored row whose values for those
-  fields match any incoming row, then writes. An edit that drops a file therefore removes the old file row, because
-  the surviving message row names the same message.
-- When the incoming table has zero rows, the operator reads purge predicates from the table's schema metadata under the
-  key `docpipe.purge_predicates` (a JSON list of field-to-value objects). The ingest operator writes them for a
-  `delete` event, and for an `update` event whose message no longer has ingestible content.
-
-The same code path serves both; the vector database operator never sees the event operation. The window between purge
-and write is inside one operator call, so a failure there fails the attempt and the listener dead-letters the event;
-replaying it re-adds the content, so the outcome is fully indexed or fully absent, never partially duplicated.
+zero rows, so nothing would be replaced at all. Rather than teach the ingest flow to purge, the ingest flow stays pure
+ingest and the removal is a separate event handled by a separate flow (decision 6). The router emits, for an edit that
+changes text or files, a `delete` event (routing key `slack.delete`) followed by an `update` event (routing key
+`slack.ingest`) for the same message, on the same partition key, so the delete runs first and removes every stored row
+of the message, text and files. The `update` then writes whatever the edited message still contains, so an emptied
+message ends with no rows.
+If the `delete` is dead-lettered and the `update` succeeds, text rows are still replaced by the strict replace in
+decision 5, and only rows for files removed by the edit can linger until the next edit, delete, or re-ingest.
+Alternative: a `replace_by_fields` option on the vector database node plus purge predicates carried in the ingest
+table's schema metadata, and a `run_on_empty_input` flag so the engine runs the node on zero rows. Rejected after
+maintainer review: it spreads one concern across three operators and the engine, and the ingest flow stops being pure.
 Alternative: diff old and new source sets and purge only the missing ones. Rejected because it needs a read before the
-write and still has to special-case zero rows.
+write.
 
-### 5b. Zero-row runs reach the vector database node, and creation is race-safe
+### 5b. Creation is race-safe
 
-The streaming engine skips every node that receives an empty table. `AbstractOperator` gains a class attribute
-`run_on_empty_input` (default false), true for the vector database operator. The engine runs a flagged operator on an
-empty table and still skips extract, chunker, and embeddings, which pass the same table through, so the schema metadata
-reaches the vector database node. With no predicates and no rows, the operator still returns early as it does today.
-A single flow handles `create`, `update`, and `delete`, because a second routing key with a delete-only flow would be
-skipped by the same rule.
 Two workers can create the same absent collection at once. Creation tolerates the conflict: on a creation failure the
 operator re-checks existence, validates the schema, and continues. The Milvus collection is loaded at the end of
 creation, and a worker that lost the race waits a bounded time for a loaded collection. A worker that did not create
 the collection never drops it.
 
-### 6. Delete is an ingest result, not a dispatch path
+### 6. Delete is a dedicated one-node vector database flow
 
-A `delete` event reaches the ingest operator like any other. The ingest operator asks the source provider for purge
-predicates for the reference and operation, emits zero rows with the predicates in schema metadata, and makes no Slack
-request (the message is gone). Slack maps a message reference to `{channel_id, message_ts}` and a file reference to
-`{source_id}`. Running the whole flow needs no tombstone row through extraction, chunking, and embedding, because those
-nodes are skipped on zero rows. A flow with no vector database node therefore removes nothing for a delete; the sample
-flow includes one, and the guide says so.
+Deletes and purges are handled by a dedicated flow of a single `vectordb` node, `slack_delete_milvus.json`, mapped to
+the routing key `slack.delete`; the ingest flow `slack_rag_kafka_milvus.json` is mapped to `slack.ingest`. The dispatch
+path stays operation-agnostic: the routing key alone selects the flow. The vector database node is configured with
+`operation: "delete"` and `reference_scheme: "slack"`, and the same `provider_config` collection as the ingest flow. In
+that mode the operator reads the event's `file_reference` from the runtime `input_event`, parses it with the shared
+Slack reference parser (decision 1), and builds the predicates: a message reference maps to `{channel_id, message_ts}`
+and a file reference to `{source_id}`. A thread reference or a malformed reference fails the attempt. It then purges
+(decision 7) and writes nothing. No Slack request is made, because the message is gone, and the node needs no embeddings
+or feature mappings.
+The ingest operator does no purge work. A `delete` event that reaches it anyway yields zero rows and makes no Slack
+request.
+
+### 6a. A delete-mode vector database node may be the root of a one-node streaming flow
+
+`StreamFlowValidator._validate_root` requires an `ingest_source` root. The delete flow has no ingest node, so the
+validator gains one narrow exception: a flow that has exactly one node, whose operator is `vectordb` and whose effective
+configuration sets `operation` to `delete`, passes. Everything else keeps the existing rule: a `vectordb` root in write
+mode, a delete-mode `vectordb` node in a flow with other nodes, and any other non-ingest root are still rejected. The
+streaming engine binds the event to the root node as it does for `ingest_source`, passing `input_event` as a runtime
+parameter, and starts the root with an empty table. Nothing else in the engine changes, and no operator attribute or
+metadata convention is added.
+Alternative: put a no-op ingest root in front of the node. Rejected because the delete flow would then be a two-node flow
+whose ingest node must be taught to do nothing.
 
 ### 7. Purge port is optional per provider
 
-The vector store port gains a purge method that takes a list of predicates. Milvus implements it with a filter delete.
+The vector store port gains a purge method that takes a list of predicates; the delete mode in decision 6 calls it.
+Milvus implements it with a filter delete.
 Other adapters raise an unsupported error that names the provider, which keeps them unblocked for reads and writes.
 The Milvus purge is stricter than a bare delete: it returns zero removed when the collection does not exist (checked
 with `has_collection`, not the existing existence helper, which swallows every exception and would turn an outage into
@@ -165,8 +174,13 @@ message rows; docs say so.
 - [Existing collections hold old identifiers] -> One-time re-ingest, noted as BREAKING.
 - [Delete of a missed message never purges] -> Gap-fill in the router (`add-slack-kafka-services`) covers missed
   events; there is no tombstone store.
-- [A flow without a vector database node ignores deletes] -> Core does not inspect flow nodes; the sample flow and the
-  guide state the requirement, and a delete that fails is dead-lettered and alerted by the replay consumer.
+- [No `slack.delete` mapping means deletes match no flow] -> Core does not inspect mappings; the sample flows and the
+  guide state that both routing keys must be mapped, and `add-slack-kafka-services` registers both mappings.
+- [The root exception in `StreamFlowValidator` is broader than intended] -> It requires one node, the `vectordb`
+  operator, and `operation` `delete`; tests cover each rejected neighbor. The full `FlowValidator` is unchanged and
+  still expects an ingest root, so the delete flow is a streaming flow and is not run through batch execution.
+- [Delete and update are two events, so one can fail without the other] -> Both share a partition key and run in order;
+  the failure modes are listed in decision 5a.
 - [A dead-lettered delete leaves content searchable until replay] -> The replay consumer alerts on dead-lettered
   deletes (`add-slack-kafka-services`).
 - [`channel_id` is the access boundary in a shared collection] -> The answerer applies a validated `channel_id` filter and
@@ -180,4 +194,5 @@ message rows; docs say so.
 
 ## Open Questions
 
-None. A message that becomes non-ingestible on edit has its rows purged by the zero-row path in decision 5a.
+None. A message that becomes non-ingestible on edit has its rows purged by the `slack.delete` event that precedes its
+`update` (decision 5a).

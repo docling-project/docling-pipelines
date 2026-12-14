@@ -75,8 +75,34 @@ A record on the ingest input topic and a record on `slack.questions` SHALL be ke
 - **WHEN** a service dead-letters a record
 - **THEN** the dead-letter record carries the key of the original record
 
+### Requirement: Ingest routing keys
+A Slack event on the input topic SHALL use one of two routing keys. A `create` or `update` event SHALL use `slack.ingest`, which selects the ingest flow `slack_rag_kafka_milvus.json`. A `delete` event SHALL use `slack.delete`, which selects the one-node delete flow `slack_delete_milvus.json`. No Slack event SHALL use any other routing key.
+
+#### Scenario: New message
+- **WHEN** the router emits an event for a new message
+- **THEN** its operation is `create` and its routing key is `slack.ingest`
+
+#### Scenario: Deleted message
+- **WHEN** the router emits an event for a deleted message
+- **THEN** its operation is `delete` and its routing key is `slack.delete`
+
+#### Scenario: Edited message
+- **WHEN** the router emits events for an edit that changes text or attached files
+- **THEN** the first is a `delete` with routing key `slack.delete` and the second is an `update` with routing key `slack.ingest`
+
+### Requirement: Edit events share one partition key
+The `delete` event and the `update` event emitted for one edit SHALL both be keyed `<team_id>:<channel_id>:<message_ts>` on the input topic, so Kafka orders them on one partition. The router SHALL produce the `delete` before the `update`. The raw `slack.raw` records of one thread already share one partition by the raw key, so the router reads an edit's raw record in order relative to the message it edits.
+
+#### Scenario: Delete precedes update
+- **WHEN** the router emits the pair for one edit
+- **THEN** both records carry the same key, land on the same partition of the input topic, and the `delete` has the lower offset
+
+#### Scenario: Ordering from the raw topic
+- **WHEN** a message and its later edit are on `slack.raw`
+- **THEN** both records share the raw key for the thread and the edit is read after the original message
+
 ### Requirement: Deterministic ingest event identity
-A Slack ingest event on the input topic SHALL use `routing_key` `slack` and an `event_id` that is a UUIDv5 over the name `{team_id}|{channel_id}|{message_ts}|{edit_ts}|{operation}` in the namespace `3108deb7-345b-54f6-a26e-75a86c3a533d`, which is itself the UUIDv5 of the URL `urn:docpipe:slack-ingest-event:v1` in the URL namespace. `edit_ts` SHALL be the empty string when the message has not been edited. Repeated raw events yield the same `event_id`.
+A Slack ingest event on the input topic SHALL use an `event_id` that is a UUIDv5 over the name `{team_id}|{channel_id}|{message_ts}|{edit_ts}|{operation}` in the namespace `3108deb7-345b-54f6-a26e-75a86c3a533d`, which is itself the UUIDv5 of the URL `urn:docpipe:slack-ingest-event:v1` in the URL namespace. `edit_ts` SHALL be the empty string when the message has not been edited. Repeated raw events yield the same `event_id`.
 
 #### Scenario: Duplicate raw events
 - **WHEN** two raw records describe the same message state and operation
@@ -84,7 +110,11 @@ A Slack ingest event on the input topic SHALL use `routing_key` `slack` and an `
 
 #### Scenario: Edited message
 - **WHEN** a message is edited
-- **THEN** the derived `event_id` differs from the one for the original message and for any earlier edit
+- **THEN** the derived `event_id` differs from the one for the original message and for any earlier edit, and the `delete` and `update` events of that edit have different identifiers
+
+#### Scenario: Events of one edit
+- **WHEN** the router derives the `delete` and the `update` for one edit
+- **THEN** their `event_id` values differ because the operation is part of the name
 
 #### Scenario: Reference identity vector
 - **WHEN** the name is `T1|C1|1700000000.000100||create`

@@ -49,7 +49,7 @@ When the shared collection does not exist, is not yet loaded and indexed, or hol
 - **THEN** the reply explains there is no indexed history yet and the event is committed
 
 ### Requirement: Query embeddings match the ingest flow
-The answerer SHALL embed the question using the embedding model configuration of the flow mapped to routing key `slack`, so query and stored vectors are comparable. It SHALL cache the embedding client by flow identity and a digest of the embedding configuration, SHALL re-read the flow metadata at most once per configured interval, and SHALL refuse to start when the flow's embeddings node is binary or sparse-only.
+The answerer SHALL embed the question using the embedding model configuration of the flow mapped to routing key `slack.ingest`, so query and stored vectors are comparable. It SHALL cache the embedding client by flow identity and a digest of the embedding configuration, SHALL re-read the flow metadata at most once per configured interval, and SHALL refuse to start when the flow's embeddings node is binary or sparse-only.
 
 #### Scenario: Flow embedding model changes
 - **WHEN** the mapped flow's embedding model configuration changes

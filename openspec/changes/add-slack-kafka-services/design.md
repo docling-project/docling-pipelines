@@ -56,7 +56,12 @@ debounce there is no in-memory work to lose, so rebalances need no special handl
 router needs the bot's user and bot ids, obtained once at startup with `auth.test`.
 Classification is a port of `_classify_socket_message` plus three changes: a `message_deleted` becomes a `delete`
 event, direct messages are dropped, and an edit counts as a change when its text or its set of attached file ids
-differs. The existing function returns for `message_changed` before it checks for a bot mention, so an edited
+differs. An edit that counts as a change is emitted as two events, a `delete` with routing key `slack.delete` and then
+an `update` with routing key `slack.ingest`, both keyed `<team_id>:<channel_id>:<message_ts>`, produced in that order
+before the raw offset is committed. The key keeps them on one partition, so the ingest worker runs the delete first and
+the update writes what the edited message still contains; this is how a removed file or an emptied message loses its
+rows while the ingest flow stays pure ingest. A new message uses `slack.ingest` and a deleted message `slack.delete`.
+The existing function returns for `message_changed` before it checks for a bot mention, so an edited
 `@bot ...` message would be ingested as content. The port moves the mention check ahead of the edit rule, and allows
 `thread_broadcast` in mention extraction. `app_mention` payloads carry no channel type, so the router fills it from the
 channel id prefix or a lookup, as the contract requires. The bot's reply footer is one canonical string shared by the
@@ -88,7 +93,7 @@ the channel the question was asked in.
 
 ### 6. Same embeddings as the flow
 
-The answerer loads the flow mapped to routing key `slack` and builds its embedding client from that flow's embeddings
+The answerer loads the flow mapped to routing key `slack.ingest` and builds its embedding client from that flow's embeddings
 node. One source of truth prevents query and stored vectors from drifting apart when the model changes. Building a
 client per question would be wasteful, so the client is cached by flow id and a digest of the embeddings
 configuration, and the flow metadata is re-read at most once per configurable interval; a changed configuration
@@ -97,6 +102,15 @@ searched with a dense query vector, so startup rejects it. The streaming flow is
 `sample_flows/use_cases/slack_rag_kafka_milvus.json`, created in `add-slack-message-level-ingest` with one static
 collection and the Slack identity fields; this change adds the footer exclusion. The existing batch sample stays as it is.
 Alternative: duplicate embedding settings in the answerer's environment. Rejected for drift risk.
+
+### 6a. Event mappings for both routing keys
+
+The ingest worker resolves a flow from the routing key through `EventMappingService`, so the Slack deployment registers
+two mappings: `slack.ingest` to the saved flow created from `slack_rag_kafka_milvus.json`, and `slack.delete` to the saved
+flow created from `slack_delete_milvus.json`, the one-node delete flow (`add-slack-message-level-ingest`). Registration
+is a one-shot, repeatable step in the Slack Compose profile that uses the existing flow and event-mapping APIs, so a
+fresh stack has both mappings before the router produces its first event. Both flows target the same collection, which
+the answerer reads.
 
 ### 7. Retrieval behind a read port
 
@@ -186,6 +200,9 @@ Reversal: re-enable the old bot and stop the router's question output; ingested 
 - [The row filter is the only channel boundary in a shared collection] -> Validated `channel_id`, a required read-port
   argument, and a per-row post-check; tests assert the filter on every search.
 - [A dead-lettered delete leaves content searchable] -> The replay consumer alerts on it and replays it.
+- [A dead-lettered `delete` from an edit pair is dropped as superseded, because the paired `update` is a later record
+  with the same key] -> Text rows are still replaced by the update's strict replace; only rows of a file removed by that
+  edit can remain until the message is next edited or deleted. The dead-letter metric and log line make it visible.
 - [Live thread fetch adds Slack calls per threaded question] -> Two calls plus pages, bounded by the page limit.
 - [Slack scopes for reading reply metadata] -> A rollout task confirms the exact scopes before cutover.
 
