@@ -4,6 +4,7 @@
 """Permission matrix: every write route refuses callers below the required role."""
 
 import logging
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -101,7 +102,7 @@ def app(current_user):
         validation_router,
     ):
         app.include_router(router)
-    app.add_exception_handler(DocpipeException, docpipe_exception_handler)
+    app.add_exception_handler(DocpipeException, cast(Any, docpipe_exception_handler))
     app.dependency_overrides[get_current_user] = lambda: current_user["user"]
     for name in (
         "get_flow_service",
@@ -162,6 +163,16 @@ def test_highest_role_wins(client, current_user):
 
     assert client.post("/flows").status_code not in (401, 403)
     assert client.post("/custom_operators").status_code == 403
+
+
+def test_guard_rejects_unresolved_user_with_401_when_auth_enabled(client, current_user):
+    """A user dependency that resolves to no user is answered with 401 and a Bearer challenge."""
+    current_user["user"] = None
+
+    response = client.post("/flows")
+
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
 def test_guard_allows_everything_when_auth_disabled(app):
