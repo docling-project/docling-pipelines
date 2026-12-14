@@ -69,7 +69,7 @@ class _CountingStore:
 
     def get_batch_node_stats(self, *, job_run_id):
         self.get_batch_node_stats_calls += 1
-        result = {}
+        result: dict = {}
         for record in self.records:
             if record.batch_id is not None:
                 result.setdefault(record.id, {})[record.batch_id] = deepcopy(record)

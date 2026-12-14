@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 JobRunManager Port - Interface for job execution frameworks
 See DefaultJobRunManager for a reference implementation.

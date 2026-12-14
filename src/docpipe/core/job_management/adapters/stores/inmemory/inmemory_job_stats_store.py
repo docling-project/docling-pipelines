@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 InMemoryJobStatsStore - Production-grade thread-safe in-memory storage adapter
 
