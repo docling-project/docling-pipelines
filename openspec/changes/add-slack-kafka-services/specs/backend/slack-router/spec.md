@@ -47,7 +47,11 @@ A message that mentions the bot SHALL produce a question event and SHALL NOT pro
 
 #### Scenario: App mention without a channel type
 - **WHEN** an `app_mention` event arrives
-- **THEN** the emitted question carries `channel_type` derived from the channel
+- **THEN** the emitted question carries `channel_type` taken from the envelope, or derived from the channel by the contract rule (prefix for `C` and `D`, cached lookup for `G` and unknown prefixes)
+
+#### Scenario: Channel lookup fails
+- **WHEN** the lookup needed for a `G` channel fails
+- **THEN** no question is emitted for that record and it is retried
 
 ### Requirement: Direct messages are out of scope
 The router SHALL drop messages from direct and group direct conversations, emitting neither ingest nor question events, and SHALL count and log each drop without message text.

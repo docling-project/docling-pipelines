@@ -8,7 +8,7 @@ record keys and headers, event identity, schemas, retention, question dead-lette
 ## ADDED Requirements
 
 ### Requirement: Slack topic inventory and ownership
-The system SHALL use exactly these topics for Slack processing: `slack.raw`, the ingest input topic named by `KAFKA_INPUT_TOPIC` (default `docpipe.input`), its dead-letter topic `${KAFKA_INPUT_TOPIC}.dlq`, `slack.questions`, and `slack.questions.dlq`. Each topic SHALL have one producing service and one consuming service as stated in the scenarios below. Every component SHALL take the input topic name from `KAFKA_INPUT_TOPIC` and SHALL NOT hard-code it.
+The system SHALL use exactly these topics for Slack processing: `slack.raw`, the ingest input topic named by `KAFKA_INPUT_TOPIC` (`docpipe.input` in the Slack profile), its dead-letter topic `${KAFKA_INPUT_TOPIC}.dlq`, `slack.questions`, and `slack.questions.dlq`. Each topic SHALL have one producing service and one consuming service as stated in the scenarios below. Every component SHALL take the input topic name from `KAFKA_INPUT_TOPIC` and SHALL NOT hard-code it.
 
 #### Scenario: Producers and consumers
 - **WHEN** the topology is deployed
@@ -105,11 +105,23 @@ A `slack.questions` record SHALL conform to a versioned JSON schema registered i
 - **THEN** the record fails schema validation and is not produced
 
 ### Requirement: Channel type is always present
-Every question record SHALL carry `channel_type` with one of the values `channel`, `group`, `im`, or `mpim`. When the source envelope omits the channel type, as `app_mention` events do, the router SHALL derive it from the channel identifier prefix, or from a Slack channel lookup when the prefix is ambiguous. The answerer SHALL accept only `channel` and `group` and SHALL treat any other or empty value as ineligible.
+Every question record SHALL carry `channel_type` with one of the values `channel`, `group`, `im`, or `mpim`. The router SHALL use the `channel_type` of the source envelope when it has one. When it does not, as for `app_mention` events, the router SHALL derive it from the channel identifier: a `D` prefix gives `im` and a `C` prefix gives `channel`, both without a lookup. For a `G` prefix or any other prefix the router SHALL look the channel up through `conversations.info` and map the result to one of the four values, caching the result for a bounded time. When the lookup fails the router SHALL NOT emit a question for that record and SHALL handle it as a failed delivery. The answerer SHALL accept only `channel` and `group` and SHALL treat any other or empty value as ineligible.
 
 #### Scenario: Mention without a channel type
-- **WHEN** an `app_mention` event lacks `channel_type`
-- **THEN** the router sets `channel_type` from the channel identifier or a lookup before emitting the question
+- **WHEN** an `app_mention` event for a `C` channel lacks `channel_type`
+- **THEN** the router sets `channel_type` to `channel` without a Slack call before emitting the question
+
+#### Scenario: Private channel with a C identifier
+- **WHEN** a private channel has a `C` identifier and the question is derived from the prefix as `channel`
+- **THEN** the answerer still answers it, because it accepts both `channel` and `group`
+
+#### Scenario: Group identifier needs a lookup
+- **WHEN** an `app_mention` event names a `G` channel
+- **THEN** the router calls `conversations.info`, maps a multi-person direct message to `mpim` and a private channel to `group`, and a second event for the same channel within the cache lifetime makes no new call
+
+#### Scenario: Lookup fails
+- **WHEN** the lookup for a `G` or unknown channel fails
+- **THEN** no question is emitted for that record and the record is retried instead of being answered or dropped
 
 #### Scenario: Direct message question
 - **WHEN** a question record has `channel_type` `im` or `mpim`

@@ -9,8 +9,8 @@ could not be built or tested independently.
 
 ## What Changes
 
-- Define the five Slack-related Kafka topics (`slack.raw`, the ingest input topic named by `KAFKA_INPUT_TOPIC` with
-  default `docpipe.input`, its `.dlq` topic, `slack.questions`, `slack.questions.dlq`), who writes and reads each, and
+- Define the five Slack-related Kafka topics (`slack.raw`, the ingest input topic named by `KAFKA_INPUT_TOPIC`, set to
+  `docpipe.input` in the Slack profile, its `.dlq` topic, `slack.questions`, `slack.questions.dlq`), who writes and reads each, and
   their default retention.
 - Define the raw-envelope record: value, headers with defaults, and the partition-key rules for every Slack envelope
   shape, so a thread's events stay ordered on one partition. Define the keys of the derived topics.
@@ -54,7 +54,7 @@ member that the Slack services import. Adding the workspace member requires `uv 
 ## Impact
 
 **Layer: backend-only.** No REST routes, operators, Redux slices, or storage adapters change. Affected systems are
-Kafka topics, Schema Registry subjects, `docker/event-streaming/` (topic-init and schema-registration scripts, the
-`.env.example` input-topic default, and a Kafka ACL definition file), the new `services/slack/contracts/` package, and
+Kafka topics, Schema Registry subjects, `docker/event-streaming/` (topic-init and schema-registration scripts, a
+Slack-profile env file that sets the input topic and the forbidden-prefix setting, and a Kafka ACL definition file), the new `services/slack/contracts/` package, and
 the root `pyproject.toml` and `uv.lock` for the workspace member. The contract is the dependency for
 `add-slack-kafka-services`.

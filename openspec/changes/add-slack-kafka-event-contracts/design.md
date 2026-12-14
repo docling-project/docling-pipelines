@@ -2,7 +2,7 @@
 
 ## Context
 
-The ingest worker consumes `docpipe.input` using the `InputEvent` contract (five fields, JSON Schema validated by
+The ingest worker consumes the input topic (`docpipe-input` by default, `docpipe.input` in the Slack profile) using the `InputEvent` contract (five fields, JSON Schema validated by
 Schema Registry). Raw Slack envelopes cannot be carried on that topic, so a router must translate them. The current
 Compose stack (`docker/event-streaming/`) provisions one input topic and registers one schema. See proposal.md for
 motivation.
@@ -66,16 +66,22 @@ the message, so per-message ordering is what matters downstream, and repeated ev
 delete) stay on one partition. Dead-letter records keep the original key so a replay lands on the same partition.
 The input topic name comes from the existing `KAFKA_INPUT_TOPIC` setting rather than a hard-coded `docpipe.input`,
 because the current Compose `.env.example` uses `docpipe-input` and every component must agree. The Slack profile
-default becomes `docpipe.input`, and the schema subject follows the topic (`${KAFKA_INPUT_TOPIC}-value`). The ingest
+sets it to `docpipe.input` through its own env file, leaving the existing `.env.example` default (`docpipe-input`)
+unchanged so current deployments keep their topic and schema subject. The schema subject follows the topic (`${KAFKA_INPUT_TOPIC}-value`). The ingest
 dead-letter topic is created whether or not the Slack profile is on, because the hardened worker produces to it in any
 deployment and automatic topic creation is disabled in the Compose broker.
 
 ### 8. Question schema is closed and `channel_type` is explicit
 
 The question schema lists eight required fields and forbids additional properties, so a producer typo fails
-validation. `channel_type` is always populated because `app_mention` payloads do not carry it; the router fills it from
-the channel identifier prefix (`C` public, `G` private or multi-party, `D` direct) or a lookup. The answerer accepts
-only `channel` and `group`, so a missing or unknown value fails closed and no direct-message content is answered.
+validation. `channel_type` is always populated because `app_mention` payloads do not carry it. The router uses the envelope value
+when present. Otherwise `D` is `im` and `C` is `channel` without a call. A `C` identifier can belong to a private channel
+in current workspaces, but that is harmless: the answerer accepts both `channel` and `group`, so the exact label only
+matters for excluding `im` and `mpim`, and `D` identifies direct messages reliably. Slack documents `G` as the legacy
+private-channel and multi-person DM prefix, so it cannot be classified from the prefix and uses a cached
+`conversations.info` lookup (the TTL cache from `add-slack-message-level-ingest`). A failed lookup fails the record
+rather than guessing, so no direct-message content is answered because of an outage. The answerer still refuses empty
+or unknown values as a second guard.
 
 ### 9. Shared helper package for the Slack services only
 

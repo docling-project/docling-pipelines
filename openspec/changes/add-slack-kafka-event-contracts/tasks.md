@@ -8,7 +8,7 @@
 - [ ] 1.4 [backend] Add the raw-header defaults helper (`team_id` fallback chain, `retry_num` `0`, empty `retry_reason`) and verify tests cover each fallback
 - [ ] 1.5 [backend] Add the derived-key helper `<team_id>:<channel_id>:<message_ts>` and verify a test shows ingest event and question keys match for one message
 - [ ] 1.6 [backend] Add the UUIDv5 event-identity helper with the pinned namespace and name template and verify tests reproduce the reference vector `ab143469-af75-559c-a896-741ca877c519`, show duplicates yield one id, and show a changed edit timestamp yields a different id
-- [ ] 1.7 [backend] Add the channel-type derivation helper (prefix first, lookup callback for ambiguous prefixes) and verify tests map `C`, `G`, `D` prefixes and an unknown prefix
+- [ ] 1.7 [backend] Add the channel-type derivation helper (envelope value first, `D` to `im` and `C` to `channel` without a lookup, cached lookup callback for `G` and unknown prefixes) and verify tests for each prefix, a cache hit that makes no second call, a lookup mapping to `mpim` and `group`, and a failing lookup that raises instead of returning a value
 
 ## 2. Token guard
 
@@ -17,7 +17,7 @@
 
 ## 3. Compose deployment and access control
 
-- [ ] 3.1 [backend] Change the `.env.example` `KAFKA_INPUT_TOPIC` default to `docpipe.input` and verify the input schema subject registers as `docpipe.input-value`
+- [ ] 3.1 [backend] Add `docker/event-streaming/.env.slack.example` setting `KAFKA_INPUT_TOPIC=docpipe.input` and `DOCPIPE_EVENT_FORBIDDEN_VALUE_PREFIXES=xapp-`, leave `.env.example` unchanged, and verify the Slack profile registers the subject `docpipe.input-value` while the default stack still uses `docpipe-input`
 - [ ] 3.2 [backend] Extend `kafka-init` to always create `${KAFKA_INPUT_TOPIC}.dlq` with fourteen-day retention and verify `kafka-topics --describe` shows it without the Slack profile
 - [ ] 3.3 [backend] Extend `kafka-init` to create `slack.raw`, `slack.questions`, and `slack.questions.dlq` with default retention under a Slack profile and verify `kafka-topics --describe` shows the expected `retention.ms` values
 - [ ] 3.4 [backend] Extend schema registration to register the question schema and verify the subject exists before any Slack service starts

@@ -17,7 +17,7 @@
 ## 3. Router
 
 - [ ] 3.1 [backend] Port the ingest and question classification from `_classify_socket_message` with the mention check ahead of the edit rule, `thread_broadcast` allowed for mentions, direct-message dropping, and text-or-file-id change detection, and verify parity tests including edits without change, an edited `@bot` message that is not ingested, a mention broadcast from a thread, a file removed by an edit, bot footers, and `!sync`
-- [ ] 3.2 [backend] Build ingest and question events with deterministic identity, derived topic keys, the message reference with parent hint, and `channel_type` (prefix first, lookup for `app_mention`), and verify tests for create, update, delete, replies, and a message plus app mention yielding one question
+- [ ] 3.2 [backend] Build ingest and question events with deterministic identity, derived topic keys, the message reference with parent hint, and `channel_type` (envelope value, then the contract prefix rule, then a cached lookup for `G` and unknown prefixes), and verify tests for create, update, delete, replies, a message plus app mention yielding one question, and a failed lookup that emits no question
 - [ ] 3.3 [backend] Implement produce-then-commit with no in-memory timers and verify tests for delivery failure, restart replay, and rebalance with no unflushed work
 - [ ] 3.4 [backend] Implement `--ingest-only` replay and verify zero question events over records containing mentions
 - [ ] 3.5 [backend] Implement the gap-fill job reading channel history for a window and verify a simulated outage emits events for every message and leaves indexed content unduplicated when run twice
