@@ -26,8 +26,9 @@ Layers affected: **frontend-only** (React / Carbon / Elyra `CommonProperties` UI
   - Guard `MergingPanelBody` so it never calls `controller.setSaveButtonDisable(false)` when `readOnly` is true.
   - Gate `OutputFeaturesTab` "Downstream use" checkboxes (`disabled={isMandatory || isReadOnly}`) and switch its expanded tearsheet footer to a non-mutating close action in read-only mode.
   - Keep purely informational / inspection controls enabled (`Tabs` switching, `AccordionItem` expand/collapse, `CriteriaFullViewTearsheet` trigger and table search/pagination, `Merging` preview tearsheet and preview-mode `Dropdown`, `InputFeaturesTab` and `OutputFeaturesTab` expand tearsheet + search, `VectorDBSummaryTable` search).
-- **Save button & Elyra fallback**:
-  - Keep Elyra's Save button disabled (`controller.setSaveButtonDisable(true)`) and `applyPropertyChanges` blocked in `CommonPropertiesWrapper` when `readOnly` is true, and show a localized permission notice/explanation inside the properties panel so users understand why Save and editing are unavailable.
+  - Avoid stacked `InlineNotification` banners on no-configuration panels (`DocQuality`, `Ededup`) in read-only mode by rendering their `"No configuration required"` explanation as plain informational text when the panel-level read-only permission banner is shown.
+- **Save button, Close label & Elyra fallback**:
+  - Keep Elyra's Save button disabled (`controller.setSaveButtonDisable(true)`) and `applyPropertyChanges` blocked in `CommonPropertiesWrapper` when `readOnly` is true, relabel Elyra's secondary footer button from `"Cancel"` to `"Close"` via `propertiesConfig.buttonLabels` (since there are no unsaved changes to discard), and show a localized permission notice/explanation inside the properties panel so users understand why Save and editing are unavailable.
 - **Testing & verification**:
   - Add Vitest + React Testing Library unit tests for `CommonPropertiesPanel`, `CommonPropertiesWrapper`, `PropertiesPanelContext`, shared form inputs (`ProviderFieldsForm`, `JsonTextArea`, `ListInput`, `VaultInput`, `TagInput`), `OutputFeaturesTab`, and representative custom panels (`ACL`, `AnnotationFilter`, `DocumentClassifier`, `Embeddings`, `Extract`, `IngestSource`, `Merging`, `PiiAndHap`, `Readability`, `StorageOutput`, `VectorDB`), plus manual browser verification for `viewer`, non-owner `editor`, owner `editor`, and `admin` sessions.
 
@@ -62,7 +63,7 @@ None.
 - **Affected Files**:
   - `frontend/src/pages/Canvas/Canvas.tsx` (pass `readOnlyReason` in `appData`).
   - `frontend/src/types/elyra.ts` (`readOnlyReason?: string` on `ElyraAppData`).
-  - `frontend/src/components/PropertiesPanel/PropertiesPanelContext.tsx` (new context/hook), `CommonPropertiesPanel.tsx`, `CommonPropertiesPanel.messages.ts`, `CommonPropertiesPanel.module.scss`, `CommonPropertiesWrapper.tsx`.
+  - `frontend/src/components/PropertiesPanel/PropertiesPanelContext.tsx` (new context/hook), `CommonPropertiesPanel.tsx`, `CommonPropertiesPanel.messages.ts`, `CommonPropertiesPanel.module.scss`, `CommonPropertiesWrapper.tsx`, `CommonPropertiesWrapper.messages.ts`.
   - `frontend/src/components/PropertiesPanel/FeatureTabs/OutputFeaturesTab.tsx`, `OutputFeaturesTab.messages.ts`.
   - `frontend/src/components/common/JsonTextArea/JsonTextArea.tsx`, `ListInput/ListInput.tsx`, `VaultInput/VaultInput.tsx`, `TagInput/TagInput.tsx`.
   - `frontend/src/components/PropertiesPanel/CustomPanels/shared/ProviderFieldsForm.tsx` and custom panels under `frontend/src/components/PropertiesPanel/CustomPanels/`.

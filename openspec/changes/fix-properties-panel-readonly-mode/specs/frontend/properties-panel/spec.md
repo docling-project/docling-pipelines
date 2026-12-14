@@ -20,11 +20,15 @@ The panel SHALL allow an authorized user (`readOnly` is false) to rename the nod
 ## ADDED Requirements
 
 ### Requirement: Explicit read-only propagation and Save gating
-When `appData.readOnly` is true, `CommonPropertiesPanel` SHALL propagate read-only state via explicit React context/props instead of `<fieldset disabled>`, display a permission notice, and keep Save disabled while `CommonPropertiesWrapper` ignores `applyPropertyChanges`.
+When `appData.readOnly` is true, `CommonPropertiesPanel` SHALL propagate read-only state via explicit React context/props instead of `<fieldset disabled>`, display a single panel-level permission notice (without stacking a second informational `InlineNotification` on no-configuration panels), and keep Save disabled while `CommonPropertiesWrapper` relabels the secondary footer button to `Close` via `propertiesConfig.buttonLabels` and ignores `applyPropertyChanges`.
 
-#### Scenario: Permission notice and disabled Save in read-only mode
+#### Scenario: Permission notice, disabled Save, and Close button in read-only mode
 - **WHEN** a `viewer` or non-owner `editor` opens an operator properties panel on `/flows/:flow_id/canvas`
-- **THEN** the panel displays a permission explanation notice, the Save button remains disabled, and no panel interaction calls `canvasController.setNodeParameters` or marks the flow dirty
+- **THEN** the panel displays a permission explanation notice, the Save button remains disabled, the secondary footer button is labeled `Close` instead of `Cancel`, and no panel interaction calls `canvasController.setNodeParameters` or marks the flow dirty
+
+#### Scenario: Informational-only panels avoid stacked notifications in read-only mode
+- **WHEN** a `viewer` or non-owner `editor` opens an operator panel that normally renders a "No configuration required" `InlineNotification` (`DocQuality` or `Ededup`)
+- **THEN** only the single read-only permission `InlineNotification` is displayed in the panel and the operator's "No configuration required" explanation is rendered as plain informational text rather than a second `InlineNotification`
 
 #### Scenario: Merging panel does not re-enable Save in read-only mode
 - **WHEN** the `merge` operator panel is mounted or unmounted while `readOnly` is true
@@ -32,11 +36,11 @@ When `appData.readOnly` is true, `CommonPropertiesPanel` SHALL propagate read-on
 
 #### Scenario: Fallback / Elyra-driven panel Save remains disabled
 - **WHEN** `CommonPropertiesWrapper` is rendered with `readOnly` set to true for any operator (including an unregistered operator showing the placeholder or an Elyra parameter-def-driven control)
-- **THEN** `controllerHandler` and `propertyListener` keep the Save button disabled and `applyPropertyChanges` is a no-op
+- **THEN** `controllerHandler` and `propertyListener` keep the Save button disabled, the secondary footer button is labeled `Close`, and `applyPropertyChanges` is a no-op
 
 #### Scenario: Owner or admin editing behavior unchanged
 - **WHEN** an `admin` or the flow's owner `editor` opens an operator properties panel (`readOnly` is false)
-- **THEN** no read-only permission notice is displayed and all editable controls and Save validation behave as before
+- **THEN** no read-only permission notice is displayed, the secondary footer button retains the default `Cancel` label, no-configuration panels (`DocQuality`, `Ededup`) retain their existing "No configuration required" `InlineNotification`, and all editable controls and Save validation behave as before
 
 ### Requirement: Editable Carbon and composite controls disabled in read-only mode
 In read-only mode, all editable Carbon widgets and shared composite inputs across every custom operator panel SHALL receive explicit `disabled` or `readOnly` props so they render disabled styling and cannot mutate node parameters.

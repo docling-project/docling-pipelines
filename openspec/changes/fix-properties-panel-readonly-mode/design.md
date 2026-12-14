@@ -40,11 +40,11 @@ We introduce `PropertiesPanelContext` (`frontend/src/components/PropertiesPanel/
 
 ```text
 Canvas.tsx (passes appData.readOnly, appData.readOnlyReason)
-└── CommonPropertiesWrapper (readOnly prop: gates controllerHandler, propertyListener, applyPropertyChanges)
-    └── CommonProperties (@elyra/canvas — owns rightFlyout + Save/Cancel buttons)
+└── CommonPropertiesWrapper (readOnly prop: gates controllerHandler, propertyListener, applyPropertyChanges; sets propertiesConfig.buttonLabels secondary="Close" in readOnly)
+    └── CommonProperties (@elyra/canvas — owns rightFlyout + Save/Cancel buttons, or Save/Close in readOnly)
         └── CommonPropertiesPanelWrapper
             └── CommonPropertiesPanel
-                ├── InlineNotification (permission notice banner when isReadOnly)
+                ├── InlineNotification (single permission notice banner when isReadOnly)
                 ├── TextInput (displayLabel — readOnly={!isEditingLabel}; Edit IconButton hidden when isReadOnly)
                 └── PropertiesPanelProvider (readOnly, readOnlyReason)
                     └── Tabs (Configuration | Input | Output — always interactive)
@@ -70,11 +70,13 @@ Canvas.tsx (passes appData.readOnly, appData.readOnlyReason)
                         │       │   ├── RadioButton & column_option Dropdown → disabled={readOnly}
                         │       │   ├── Preview Button & Preview Tearsheet (incl. preview Dropdown) → enabled
                         │       │   └── controller.setSaveButtonDisable(false) → skipped when readOnly
-                        │       └── VectorDB
-                        │           ├── Provider/Auth Dropdowns, TextInputs, Toggles, VaultInputs, TextArea → disabled={readOnly}
-                        │           ├── VectorDBEmptyState Add & VectorDBSummaryTable batch Remove → disabled + PermissionTooltip
-                        │           ├── VectorDBSummaryTable → search enabled; "Edit feature mappings" relabeled "View feature mappings" → opens Tearsheet in readOnly
-                        │           └── VectorDBFeatureMappingTearsheet (readOnly) → ComboBox, TextInput, Dropdown, Checkbox, Add/Remove disabled; Close-only footer
+                        │       ├── VectorDB
+                        │       │   ├── Provider/Auth Dropdowns, TextInputs, Toggles, VaultInputs, TextArea → disabled={readOnly}
+                        │       │   ├── VectorDBEmptyState Add & VectorDBSummaryTable batch Remove → disabled + PermissionTooltip
+                        │       │   ├── VectorDBSummaryTable → search enabled; "Edit feature mappings" relabeled "View feature mappings" → opens Tearsheet in readOnly
+                        │       │   └── VectorDBFeatureMappingTearsheet (readOnly) → ComboBox, TextInput, Dropdown, Checkbox, Add/Remove disabled; Close-only footer
+                        │       └── DocQuality / Ededup (no-config panels)
+                        │           └── Plain informational text when readOnly (avoids stacking a second InlineNotification under the top permission banner); existing InlineNotification preserved when editable
                         ├── TabPanel [Input]
                         │   └── InputFeaturesTab (always read-only; search + Maximize Tearsheet enabled)
                         └── TabPanel [Output]
@@ -95,13 +97,15 @@ This feature introduces **no new Redux actions, thunks, or API client calls**. A
 | Click Save in Elyra `CommonProperties` flyout | Triggers `CommonPropertiesWrapper.handleApplyPropertyChanges` → `canvasController.setNodeParameters` + `setIsDirty(true)` | Save button disabled (`setSaveButtonDisable(true)`); `handleApplyPropertyChanges` returns early |
 | Switch `Tabs`, expand `AccordionItem`, open `CriteriaFullViewTearsheet`, open `Merging` preview tearsheet, expand `InputFeaturesTab`/`OutputFeaturesTab` tearsheet | Updates local React UI state (`selectedTab`, `isExpanded`, `isFullViewOpen`, `isTearsheetOpen`) | Identical — local inspection state works normally without touching `controller` |
 
-### 4. Save Button Permission Explanation & Elyra Fallback
+### 4. Save Button Permission Explanation, Close Label & Elyra Fallback
 
-- Elyra's `<CommonProperties>` owns and renders the flyout footer `Save` and `Cancel` buttons internally and its `CommonPropertiesController` only exposes `setSaveButtonDisable(boolean)` (not a Save button tooltip prop).
-- To ensure users always see why Save and editing are unavailable when `isReadOnly` is true:
+- Elyra's `<CommonProperties>` owns and renders the flyout footer primary (`Save`) and secondary (`Cancel`) buttons internally. Its `CommonPropertiesController` only exposes `setSaveButtonDisable(boolean)` (not a Save button tooltip prop), while `propertiesConfig.buttonLabels` (`{ primary: string; secondary: string }`) allows customizing the footer button labels.
+- To ensure users always see why Save and editing are unavailable and see accurate button terminology when `isReadOnly` is true:
   1. `CommonPropertiesPanel` renders a compact low-contrast `InlineNotification` (`kind="info"`, `hideCloseButton`) at the top of the panel explaining the read-only reason (`readOnlyReason`, e.g., `"You need the editor role to do this"` for `viewer` or `"Only the owner or an administrator can change this"` for a non-owner `editor`, matching `usePermissionReason`).
-  2. Mutating action buttons inside custom panels (e.g., `AnnotationFilter` Add/Update Criteria & delete row buttons, `VectorDB` Add/Edit/Remove triggers) are wrapped with `PermissionTooltip` (`reason={readOnly ? readOnlyReason : null}`) when disabled for permissions.
-  3. `CommonPropertiesWrapper` keeps `setSaveButtonDisable(true)` in `controllerHandler` and `propertyListener` when `readOnly` is true, covering both custom panels and any Elyra parameter-def-driven fallback controls.
+  2. **No stacked notifications on informational-only panels (`DocQuality`, `Ededup`)**: Even for operators without configuration parameters, `CommonPropertiesPanel` still locks the node display name, `Output` tab "Downstream use" checkboxes, and the `Save` button, so the single top-level read-only `InlineNotification` remains stationary across all three tabs (avoiding tab-bar layout shifts and hardcoded operator allowlists). To prevent rendering two stacked `InlineNotification` banners on the Configuration tab, `DocQuality` and `Ededup` read `usePropertiesPanelReadOnly(controller)` and render their `"No configuration required"` explanation as plain informational text (using Carbon typography/theme tokens, consistent with `Branching`'s body copy) when `readOnly` is true, while preserving their existing `InlineNotification` in editable mode. (`Branching` already renders a summary table or plain text without an `InlineNotification`.)
+  3. Mutating action buttons inside custom panels (e.g., `AnnotationFilter` Add/Update Criteria & delete row buttons, `VectorDB` Add and batch Remove triggers) are wrapped with `PermissionTooltip` (`reason={readOnly ? readOnlyReason : null}`) when disabled for permissions.
+  4. `CommonPropertiesWrapper` keeps `setSaveButtonDisable(true)` in `controllerHandler` and `propertyListener` when `readOnly` is true, covering both custom panels and any Elyra parameter-def-driven fallback controls.
+  5. When `readOnly` is true, `CommonPropertiesWrapper` includes `buttonLabels: { primary: intl.formatMessage(messages.saveButton), secondary: intl.formatMessage(messages.closeButton) }` (localized `"Save"` and `"Close"`; both keys are required by `@elyra/canvas`'s `CommonPropertiesConfig['buttonLabels']` type) in its memoized `propertiesConfig`, so the secondary footer button reads `"Close"` instead of `"Cancel"` when there are no unsaved changes to discard. When `readOnly` is false, `buttonLabels` is omitted to retain Elyra's default `"Save"` / `"Cancel"` labels.
 
 ### 5. VectorDB Feature Mapping Inspection vs. Mutation Trade-off
 
