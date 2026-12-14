@@ -85,6 +85,28 @@ describe('operatorsSelectors', () => {
     });
   });
 
+  it('selectNodeFeatures returns a stable frozen reference when nodeFeatures is missing', () => {
+    const stateA = makeState({ nodeFeatures: undefined as never });
+    const stateB = makeState({ nodeFeatures: undefined as never });
+    const resultA = selectNodeFeatures(stateA);
+    const resultB = selectNodeFeatures(stateB);
+
+    expect(resultA).toBe(resultB);
+    expect(Object.isFrozen(resultA)).toBe(true);
+  });
+
+  it('selectNodeFeaturesForNode returns a stable frozen reference when node is missing', () => {
+    const state = makeState();
+    const result1 = selectNodeFeaturesForNode(state, 'unknown-node-1');
+    const result2 = selectNodeFeaturesForNode(state, 'unknown-node-2');
+
+    expect(result1).toBe(result2);
+    expect(result1.input_features).toBe(result2.input_features);
+    expect(result1.output_features).toBe(result2.output_features);
+    expect(Object.isFrozen(result1)).toBe(true);
+    expect(Object.isFrozen(result1.input_features)).toBe(true);
+  });
+
   it('selectOperatorCount counts metadata keys', () => {
     const meta = { a: {} as never, b: {} as never, c: {} as never };
     expect(selectOperatorCount(makeState({ metadata: meta }))).toBe(3);

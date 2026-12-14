@@ -8,6 +8,16 @@ import { createSelector } from '@reduxjs/toolkit';
 import type { RootState } from '@/store';
 import type { NodeFeatureEntry, OperatorMetadata } from '@/types';
 
+// Module-level fallback constants for referential stability
+const EMPTY_OBJECT: Record<string, never> = Object.freeze({});
+
+const EMPTY_NODE_FEATURES: Record<string, NodeFeatureEntry> = EMPTY_OBJECT;
+
+const EMPTY_NODE_FEATURE_ENTRY: NodeFeatureEntry = Object.freeze({
+  input_features: EMPTY_OBJECT,
+  output_features: EMPTY_OBJECT,
+});
+
 // Basic selectors
 
 /** Selects the entire operators state slice */
@@ -20,13 +30,14 @@ export const selectOperatorMetadata = (state: RootState): RootState['operators']
 export const selectOperatorsLoading = (state: RootState): RootState['operators']['loading'] => state.operators.loading;
 
 /** Selects the error message for operators operations */
-export const selectOperatorsError = (state: RootState): string | null => state.operators.error;
+export const selectOperatorsError = (state: RootState): RootState['operators']['error'] => state.operators.error;
 
 /** Selects the feature options configuration */
 export const selectFeatureOptions = (state: RootState): RootState['operators']['featureOptions'] => state.operators.featureOptions;
 
 /** Selects the enriched node features map */
-export const selectNodeFeatures = (state: RootState): Record<string, NodeFeatureEntry> => state.operators.nodeFeatures ?? {};
+export const selectNodeFeatures = (state: RootState): Record<string, NodeFeatureEntry> =>
+  state.operators.nodeFeatures ?? EMPTY_NODE_FEATURES;
 
 /** Selects loading state for feature enrichment API calls */
 export const selectFeaturesLoading = (state: RootState): boolean => state.operators.featuresLoading ?? false;
@@ -36,7 +47,7 @@ export const selectFeaturesLoading = (state: RootState): boolean => state.operat
  * Each feature entry has: name, type, description, node_id (source node), tags, etc.
  */
 export const selectNodeFeaturesForNode = (state: RootState, nodeId: string): NodeFeatureEntry =>
-  state.operators.nodeFeatures?.[nodeId] ?? { input_features: {}, output_features: {} };
+  state.operators.nodeFeatures?.[nodeId] ?? EMPTY_NODE_FEATURE_ENTRY;
 
 // Memoized selectors for derived state
 
