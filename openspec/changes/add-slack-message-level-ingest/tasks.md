@@ -13,7 +13,7 @@
 - [ ] 2.1 [backend] Add a provider declaration for source-based identity and hash `source_id` for Slack in `IngestSourceOperator`, and verify tests that message, file, and thread documents differ and other providers keep their ids
 - [ ] 2.2 [backend] Declare `source_id` (flip it to available for the vector database), `message_ts`, `thread_ts`, `author_id`, and `permalink` as string features in `IngestSourceOperator.get_metadata()`, and verify a test that all five are available for vector database mappings and that a Milvus collection built from them stores all five
 - [ ] 2.3 [backend] Carry the five columns through the Slack output table (non-null `source_id` and `message_ts`, nullable others, `thread_ts` equal to `message_ts` for top-level messages, file rows inheriting the message's values, columns present on empty Slack output, non-Slack schema unchanged), and verify they survive extraction and chunking into the vector database input
-- [ ] 2.4 [backend] Add the five fields to the dedicated streaming sample flow `sample_flows/use_cases/slack_rag_kafka_milvus.json` created in `add-slack-kafka-services` (the batch sample is not changed) and verify the flow validates and a Milvus collection created from it has the fields
+- [ ] 2.4 [backend] Extend the dedicated streaming sample flow `sample_flows/use_cases/slack_rag_kafka_milvus.json` created in `add-event-derived-flow-config` with the five fields (the batch sample is not changed) and verify the flow validates and a Milvus collection created from it has the fields
 
 ## 3. Replacement and purge in the vector database
 

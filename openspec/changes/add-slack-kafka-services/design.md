@@ -86,8 +86,9 @@ client per question would be wasteful, so the client is cached by flow id and a 
 configuration, and the flow metadata is re-read at most once per configurable interval; a changed configuration
 produces a new digest and so a new client. A flow whose embeddings node yields binary or sparse-only vectors cannot be
 searched with a dense query vector, so startup rejects it. The streaming flow is a dedicated sample,
-`sample_flows/use_cases/slack_rag_kafka_milvus.json`, with the collection `slack_{{event.channel_id}}` and the Slack
-identity fields mapped; the existing batch sample stays as it is.
+`sample_flows/use_cases/slack_rag_kafka_milvus.json`, created in `add-event-derived-flow-config` with the collection
+`slack_{{event.channel_id}}` and extended with the Slack identity fields in `add-slack-message-level-ingest`; this change
+adds the footer exclusion. The existing batch sample stays as it is.
 Alternative: duplicate embedding settings in the answerer's environment. Rejected for drift risk.
 
 ### 7. Retrieval behind a read port

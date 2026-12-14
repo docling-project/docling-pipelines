@@ -26,6 +26,6 @@
 
 ## 5. Documentation and validation
 
-- [ ] 5.1 [backend] Document the placeholder syntax, available variables, the unsupported nodes, and the streaming-only rule in `docs/guides/EVENT_STREAMING_GUIDE.md` and `docs/guides/FLOW_CONFIGURATION_GUIDE.md`, and verify the example flow saves, is accepted by the streaming path in an integration test that runs one event, and is rejected by `docling-pipelines --flow-file <path>`
+- [ ] 5.1 [backend] Document the placeholder syntax, available variables, the unsupported nodes, and the streaming-only rule in `docs/guides/EVENT_STREAMING_GUIDE.md` and `docs/guides/FLOW_CONFIGURATION_GUIDE.md`, and add the streaming sample flow `sample_flows/use_cases/slack_rag_kafka_milvus.json` (Slack ingest source, collection `slack_{{event.channel_id}}`, a minimal field mapping, which later changes extend), and verify that flow saves, is accepted by the streaming path in an integration test that runs one event, and is rejected by `docling-pipelines --flow-file <path>`
 - [ ] 5.2 [backend] Run `openspec validate add-event-derived-flow-config --strict` and verify it passes
 - [ ] 5.3 [backend] Run the affected unit tests (streaming orchestration, Slack adapter, vector database operator, flow validator) and `pre-commit run --from-ref origin/main --to-ref HEAD` and verify both pass

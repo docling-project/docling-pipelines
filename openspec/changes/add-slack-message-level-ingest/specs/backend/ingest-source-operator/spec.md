@@ -1,5 +1,18 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: Slack message grouping modes and single-thread streaming references
+The Slack source adapter SHALL support `grouping_mode` values `thread` (one Markdown document per thread; standalone messages grouped by UTC day), `channel_day`, and `message`, and SHALL support direct single-thread ingestion via `thread_ref` formatted as `slack://<channel_id>/thread/<thread_ts>`. Streaming references to a single message or file are specified separately by "Slack message and file references".
+
+#### Scenario: Thread grouping produces one document per thread
+- **WHEN** `grouping_mode` is `"thread"` and `include_threads` is true
+- **THEN** each parent message and its replies are combined into a single Markdown document with its Slack permalink in metadata
+
+#### Scenario: Single-thread streaming reference bypasses channel listing
+- **WHEN** `thread_ref` is set to `slack://<channel_id>/thread/<thread_ts>`
+- **THEN** the adapter fetches only that thread via `conversations.replies` without listing all workspace channels
+
 ## ADDED Requirements
 
 ### Requirement: Slack message and file references

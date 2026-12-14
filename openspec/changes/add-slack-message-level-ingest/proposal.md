@@ -54,7 +54,7 @@ None.
 **Layer: backend-only.** Affected code is the Slack source adapter and config, `IngestSourceOperator` document
 identity and metadata features, the vector database operator and its Milvus batch processor and port, the event model
 and dispatch service, the event JSON schema registered for the input topic, the dedicated streaming sample flow
-(`sample_flows/use_cases/slack_rag_kafka_milvus.json`, created in `add-slack-kafka-services`), and docs. **BREAKING for existing
+(`sample_flows/use_cases/slack_rag_kafka_milvus.json`, created in `add-event-derived-flow-config`), and docs. **BREAKING for existing
 Slack collections:** document identifiers change, so collections ingested before this change need a one-time re-ingest.
 The in-process bot's thread references keep working but must not share a collection with message-level rows. No REST
 routes or Redux slices change.

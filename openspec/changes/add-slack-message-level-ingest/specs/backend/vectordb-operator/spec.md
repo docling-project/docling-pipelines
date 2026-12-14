@@ -1,5 +1,18 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: Stale chunk cleanup failures are reported
+When removing stale chunks of a re-ingested document fails for some chunks, the operator SHALL log a warning with the number of chunks that were not removed and SHALL still write the new chunks, except in streaming execution, where the failed cleanup SHALL fail the attempt as stated in "Idempotent replacement of a source's rows in streaming execution".
+
+#### Scenario: Some stale chunks cannot be deleted
+- **WHEN** the provider reports 2 failed deletions among the stale chunks of a re-ingested document in a batch run
+- **THEN** a warning states that 2 stale chunks were not removed, and the new chunks are still written
+
+#### Scenario: Some stale chunks cannot be deleted in streaming
+- **WHEN** the provider reports failed deletions among the stale chunks of a source in streaming execution
+- **THEN** the attempt fails so the event is retried, and the new chunks are not reported as a success
+
 ## ADDED Requirements
 
 ### Requirement: Idempotent replacement of a source's rows in streaming execution

@@ -18,8 +18,8 @@ the hardened worker, event-derived configuration, and message-level ingest from 
 - An **answerer** answers from the asking channel's own collection (channel and private-channel questions only) plus
   live thread context, takes its lease before doing any work, correlates replies to questions through Slack message
   metadata, commits offsets only through completed records, and dead-letters persistent failures.
-- A dedicated streaming sample flow, `sample_flows/use_cases/slack_rag_kafka_milvus.json`, with a per-channel
-  collection.
+- The dedicated streaming sample flow, `sample_flows/use_cases/slack_rag_kafka_milvus.json` (created earlier, with a
+  per-channel collection), gains the canonical footer exclusion.
 - The three services live in a new top-level directory, a uv workspace member next to the shared contracts package,
   separate from `src/docpipe/`.
 - Rollout is staged: shadow bridge, ingest-only router, then answerer cutover and retirement of the in-process mode.
@@ -53,7 +53,7 @@ the hardened worker, event-derived configuration, and message-level ingest from 
 **Layer: backend-only.** New top-level directory for the three services and their shared helpers (a uv workspace
 member with its own `pyproject.toml` and lint, type-check, and coverage configuration, followed by `uv lock`), new
 console scripts and container build targets, new environment settings for each service, a Postgres table for answer
-leases, a new sample flow, and edits to `examples/slack_rag_bot.py`, `scripts/slack_bot.sh`, and docs at retirement.
+leases, an edit to the sample flow, and edits to `examples/slack_rag_bot.py`, `scripts/slack_bot.sh`, and docs at retirement.
 The answerer depends on the `docpipe`
 library for the inference port, embeddings, flow lookup, and secret resolution; the bridge and router do not. No REST
 routes, Redux slices, or operators change.

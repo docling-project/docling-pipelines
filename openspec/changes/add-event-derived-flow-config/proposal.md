@@ -51,4 +51,5 @@ None.
 **Layer: backend-only.** Affected code is the streaming runtime under `src/docpipe/core/orchestration/streaming/`, the
 Slack source adapter's reference parsing (`core/operators/ingest/adapters/outbound/sources/slack/`), the vector
 database operator and its Milvus index creation path, and flow validation. No REST routes, Redux slices, or storage
-adapters change. Existing flows without placeholders behave exactly as before.
+adapters change. This change creates the streaming sample flow `sample_flows/use_cases/slack_rag_kafka_milvus.json`; the
+later Slack changes extend it. Existing flows without placeholders behave exactly as before.
