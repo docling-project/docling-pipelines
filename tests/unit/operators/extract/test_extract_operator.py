@@ -2777,7 +2777,15 @@ def test_get_entity_extraction_provider_schemas_structure_and_fields():
 
     # --- litellm ---
     litellm_props = schemas["litellm"]["properties"]
-    assert set(litellm_props.keys()) == {"model_id", "api_base", "api_key", "temperature", "max_tokens", "stream", "timeout"}
+    assert set(litellm_props.keys()) == {
+        "model_id",
+        "api_base",
+        "api_key",
+        "temperature",
+        "max_tokens",
+        "stream",
+        "timeout",
+    }
 
     # --- watsonx ---
     watsonx_props = schemas["watsonx"]["properties"]

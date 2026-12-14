@@ -11,6 +11,11 @@ from pydantic import BaseModel, ConfigDict, Field
 class _BaseLLMEntityConfig(BaseModel):
     """Shared user-facing fields for LLM-based entity extraction providers."""
 
+    SECRET_FIELDS: ClassVar[tuple[str, ...]] = (
+        "api_key",
+        "api_base",
+    )
+
     model_config = ConfigDict(extra="ignore")
 
     model_id: str | None = Field(

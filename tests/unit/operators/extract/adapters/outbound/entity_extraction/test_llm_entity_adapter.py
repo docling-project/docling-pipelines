@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for LLM entity extraction adapters (LLMEntityAdapter base and its subclasses)."""
 
 import json

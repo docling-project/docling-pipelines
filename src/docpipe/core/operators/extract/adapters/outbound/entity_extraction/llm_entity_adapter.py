@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unified LLM entity extraction adapter using shared infrastructure.
 
 This adapter implements entity extraction using the shared LLM infrastructure,
