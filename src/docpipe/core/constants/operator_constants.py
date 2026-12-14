@@ -64,7 +64,7 @@ class OperatorConstants:
         READABILITY: Final[str] = "readability"
         REDACTION: Final[str] = "redaction"
         REGEX_ANNOTATOR: Final[str] = "regex_annotator"
-        PII_AND_HAP: Final[str] = "pii_and_hap"
+        PII_AND_HAP_EXTRACT_REDACT: Final[str] = "pii_and_hap_extract_redact"
         SQL_FILTER: Final[str] = "sql_filter"
 
         # Keyword Count Operator
@@ -310,6 +310,11 @@ class OperatorConstants:
         IMAGE_EXPORT_MODE: Final[str] = "image_export_mode"
         OUTPUT_FORMATS: Final[str] = "output_formats"
         FORMAT_OPTIONS: Final[str] = "format_options"
+        PIPELINE: Final[str] = "pipeline"
+        PIPELINE_VLM: Final[str] = "vlm"
+        VLM_PIPELINE_PRESET: Final[str] = "vlm_pipeline_preset"
+        VLM_PIPELINE_MODEL_API: Final[str] = "vlm_pipeline_model_api"
+        ENABLE_REMOTE_SERVICES: Final[str] = "enable_remote_services"
 
         # Processing Configuration
         ALWAYS_RETRIEVE_DOCUMENT: Final[str] = "always_retrieve_document"
@@ -323,6 +328,7 @@ class OperatorConstants:
 
         # Model Configuration
         EMBEDDINGS_MODEL_ID: Final[str] = "embeddings_model_id"
+        MODEL: Final[str] = "model"
         MODEL_ID: Final[str] = "model_id"
         MODEL_NAME: Final[str] = "model_name"
 
@@ -975,7 +981,6 @@ Example format: {"customer": {"name": "John Doe", "email": "john@example.com"}, 
         DEFAULT_MODEL_NAME: Final[str] = "granite4"
 
         # PII Configuration
-        PII_AND_HAP_EXTRACT_REDACT: Final[str] = "pii_and_hap_extract_redact"
         PII_FIELD_NAME: Final[str] = "pii"
         PII_LIST: Final[str] = "pii_list"
         PII_REDACTION_CHARACTER_KEY: Final[str] = "redaction_character"

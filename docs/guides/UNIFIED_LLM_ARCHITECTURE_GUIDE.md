@@ -310,7 +310,7 @@ TextDetectionPort     (detect)
 * **HAP detection**: splits text into sentence spans (line breaks, then untrained NLTK Punkt) whose
   offsets point into the original text, scores each span locally, takes the highest probability
   among `toxic_labels` and reports spans at or above the threshold as `has_HAP` detections
-* **No HAP defaults**: callers pass the classifier and its `toxic_labels`; the `pii_and_hap`
+* **No HAP defaults**: callers pass the classifier and its `toxic_labels`; the `pii_and_hap_extract_redact`
   operator resolves its defaults in `HuggingFaceHAPConfig`
 * **Validation**: `validate()` resolves to `validate_embedding()` because `LLMEmbeddingPort` is the
   first base class. Detection callers call `validate_detection()`, which loads the classifier and
@@ -680,7 +680,7 @@ serves both, it makes a single combined `detect()` call. Contains no provider br
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "config": {
     "provider": "watsonx",
     "provider_config": {

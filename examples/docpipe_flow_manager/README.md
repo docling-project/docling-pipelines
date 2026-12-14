@@ -227,7 +227,7 @@ The framework includes 17+ operators organized into categories:
 **Quality Operators:**
 - `lang_id` - Language detection
 - `readability` - Readability scoring
-- `pii_and_hap_annotator` - PII/HAP detection
+- `pii_and_hap_extract_redact` - PII/HAP detection
 - And more...
 
 Use `03_list_operators.py` to see all available operators and their configurations.
