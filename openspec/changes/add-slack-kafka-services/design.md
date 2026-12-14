@@ -18,6 +18,8 @@ contracts are defined by `add-slack-kafka-event-contracts` and the dead-letter s
 **Non-Goals:**
 - Exactly-once delivery across Kafka and Slack. Answering uses a lease and a reply check, which is idempotence.
 - Reproducing the in-process bot's other modes (polling, `!sync`).
+- Multi-workspace isolation of collections: collection names `slack_<channel_id>` omit `team_id`, so Enterprise Grid or
+  Slack Connect setups where channel ids could collide across workspaces are out of scope for v1.
 
 ## Decisions
 

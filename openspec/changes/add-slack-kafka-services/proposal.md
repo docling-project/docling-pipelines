@@ -41,6 +41,8 @@ the hardened worker, event-derived configuration, and message-level ingest from 
 
 - No change to the Kafka contracts, the ingest worker, or the ingest source; those are in the other changes.
 - No direct message support and no cross-channel answers in v1.
+- No collision handling across workspaces: collection names omit `team_id`, so Enterprise Grid and Slack Connect
+  deployments are out of scope for v1.
 - No ingest debounce and no per-thread timers in the router.
 - No external command-line assistants in the answerer; synthesis uses the inference port.
 - No vector database other than Milvus for answering in v1, though retrieval sits behind a port.
