@@ -4,7 +4,8 @@
  * Renders the configuration UI for the `extract_operator` node.
  */
 
-import React, { useCallback, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip, TagInput, VaultInput } from '@/components/common';
