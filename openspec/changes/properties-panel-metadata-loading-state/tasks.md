@@ -20,27 +20,27 @@ must merge after PR 1.
   `CommonPropertiesPanelWrapper` stays for the custom panels). Keep the type-only React import
   changes in `Canvas.tsx` that ESLint requires. Verify with a search that no old selector name and no `appData.operatorMetadata`
   reference is still used, and that the tests of the selectors pass.
-- [ ] 1.1 In `CommonPropertiesPanel`, read the operator metadata from the
+- [x] 1.1 In `CommonPropertiesPanel`, read the operator metadata from the
   `operators` slice with `useAppSelector` and `selectOperatorMetadata`
   instead of `controller.getAppData()`. This feeds the required-field evaluation that
   controls the Save button when the panel is not in read-only state due to permission-based
   restrictions. Verify the Save button scenarios in the `CommonPropertiesPanel`
   tests still pass.
-- [ ] 1.2 Make any usage of operator metadata in the custom panels under
+- [x] 1.2 Make any usage of operator metadata in the custom panels under
   `CustomPanels/` read it from the `operators` slice with `selectOperatorMetadata` instead of
   `controller.getAppData()`.
   Update the doc comments that describe the old source. Data in `appData` other than the
   operator metadata, such as `nodeId`, `pipelineFlow`, and `nodeFeatureMap`, stays on
   `appData`. Verify that nothing under
   `frontend/src/components/PropertiesPanel` reads `operatorMetadata` through `getAppData`.
-- [ ] 1.3 Update the affected unit test files under
+- [x] 1.3 Update the affected unit test files under
   `frontend/tests/unit/components/PropertiesPanel/` so they supply the operator metadata
   through the Redux store, using `renderWithProviders`. Verify all of them pass.
-- [ ] 1.4 Verify that an open panel still receives its options after the metadata
+- [x] 1.4 Verify that an open panel still receives its options after the metadata
   arrives, now through the Redux store: restart the server, open an Ingest properties panel
   before the metadata arrives, and verify the provider list is populated once the response
   arrives.
-- [ ] 1.5 Run `npm run lint` and `npm run test:coverage` in `frontend/` and verify
+- [x] 1.5 Run `npm run lint` and `npm run test:coverage` in `frontend/` and verify
   all unit tests pass. Run `npm run build` and verify a successful build.
 
 ## 2. PR 2: Loading and error state (after PR 1)
