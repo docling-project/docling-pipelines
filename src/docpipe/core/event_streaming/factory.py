@@ -5,9 +5,6 @@
 
 import os
 from pathlib import Path
-from typing import Any
-
-import yaml
 
 from docpipe.core.assets.common.factories.asset_repository_factory import AssetRepositoryFactory
 from docpipe.core.assets.flows.application.services import FlowService
@@ -18,7 +15,7 @@ from docpipe.core.event_streaming.kafka_listener import KafkaEventListener
 from docpipe.core.event_streaming.mapping_service import EventMappingService
 from docpipe.core.orchestration.streaming.streaming_orchestrator import StreamingOrchestrator
 from docpipe.storage.factory import StorageFactory
-from docpipe.utils.infrastructure.config_utils import DEFAULT_CONFIG_PATH, DEFAULT_STORAGE_BACKEND
+from docpipe.utils.infrastructure.config_utils import DEFAULT_STORAGE_BACKEND, DocpipeConfigLoader
 from docpipe.utils.infrastructure.filesystem import get_data_path
 from docpipe.utils.infrastructure.logging import get_logger
 
@@ -50,33 +47,24 @@ class EventStreamingFactory:
     @staticmethod
     def create_event_mapping_service() -> EventMappingService:
         """Build the mapping service with environment, YAML, and filesystem defaults."""
-        storage_backend, storage_config = EventStreamingFactory._resolve_storage_configuration()
+        storage_backend, storage_config = DocpipeConfigLoader.get_storage(
+            key="event_mappings", default_type=DEFAULT_STORAGE_BACKEND
+        )
         if storage_backend == "filesystem":
             storage_config = {"base_dir": storage_config.get(DocpipeConfigKeys.BASE_DIR) or get_data_path()}
         elif storage_backend == "duckdb":
             database_path = storage_config.get("database_path") or str(Path(get_data_path()) / "event_mappings.duckdb")
             storage_config = {"database_path": database_path}
-        else:
-            storage_config = {}
+        elif storage_backend == "postgres":
+            if "postgres" in storage_config and isinstance(storage_config["postgres"], dict):
+                schema = storage_config.get("schema")
+                postgres_cfg = storage_config.get("postgres")
+            else:
+                schema = storage_config.get("schema")
+                postgres_cfg = {k: v for k, v in storage_config.items() if k != "schema"}
+            storage_config = {"postgres": postgres_cfg}
+            if schema is not None:
+                storage_config["schema"] = schema
 
         storage = StorageFactory.create_key_value_storage(storage_type=storage_backend, **storage_config)
         return EventMappingService(storage=storage)
-
-    @staticmethod
-    def _resolve_storage_configuration() -> tuple[str, dict[str, Any]]:
-        """Resolve backend as global YAML setting, then filesystem default."""
-        config_path = Path(os.environ.get(EnvironmentVariables.DOCPIPE_CONFIG_PATH, str(DEFAULT_CONFIG_PATH)))
-        yaml_config: dict[str, Any] = {}
-        if config_path.exists():
-            try:
-                with config_path.open(encoding="utf-8") as config_file:
-                    loaded_config = yaml.safe_load(config_file) or {}
-                if isinstance(loaded_config, dict):
-                    yaml_config = loaded_config
-            except (OSError, yaml.YAMLError) as error:
-                logger.warning("Could not read storage configuration from %s: %s", config_path, error)
-
-        global_storage = yaml_config.get(DocpipeConfigKeys.GLOBAL_STORAGE, {})
-        storage_backend = global_storage.get(DocpipeConfigKeys.TYPE) or DEFAULT_STORAGE_BACKEND
-        storage_config = global_storage.get(DocpipeConfigKeys.CONFIG, {})
-        return storage_backend, storage_config

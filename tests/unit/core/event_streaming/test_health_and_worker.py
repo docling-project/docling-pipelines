@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""Unit tests for /health endpoint liveness reporting and standalone worker lifecycle."""
+
+import signal
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from fastapi.testclient import TestClient
+
+from docpipe.api.main import app
+from docpipe.cli.ingest_worker import main as worker_main
+
+
+def test_health_endpoint_healthy_when_streaming_disabled() -> None:
+    """The /health endpoint returns 200 healthy when event streaming is not active."""
+    client = TestClient(app)
+    app.state.event_listener = None
+
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "healthy"}
+
+
+def test_health_endpoint_healthy_when_listener_is_alive_and_not_failed() -> None:
+    """The /health endpoint returns 200 healthy when listener is running normally."""
+    client = TestClient(app)
+    mock_listener = MagicMock()
+    mock_listener.is_healthy.return_value = True
+    app.state.event_listener = mock_listener
+
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "healthy"}
+
+
+def test_health_endpoint_503_when_listener_dies_or_fails() -> None:
+    """The /health endpoint returns 503 service unavailable when listener is dead or failed."""
+    client = TestClient(app)
+    mock_listener = MagicMock()
+    mock_listener.is_healthy.return_value = False
+    app.state.event_listener = mock_listener
+
+    response = client.get("/health")
+    assert response.status_code == 503
+    assert "unhealthy" in response.text
+
+
+def test_standalone_worker_exits_1_when_streaming_disabled(monkeypatch) -> None:
+    """Standalone worker exits with status code 1 when event streaming is disabled."""
+    monkeypatch.delenv("DOCPIPE_EVENT_STREAMING_ENABLED", raising=False)
+    with patch("docpipe.cli.ingest_worker._initialize_worker_services"):
+        exit_code = worker_main()
+        assert exit_code == 1
+
+
+def test_standalone_worker_graceful_shutdown_on_signal(monkeypatch) -> None:
+    """Standalone worker drains event and exits 0 on SIGTERM / shutdown signal."""
+    monkeypatch.setenv("DOCPIPE_EVENT_STREAMING_ENABLED", "true")
+
+    mock_listener = MagicMock()
+    mock_listener.is_alive.return_value = True
+    mock_listener.is_failed.return_value = False
+    mock_listener.stop = AsyncMock()
+
+    def _trigger_signal(self, timeout=None):
+        handler = signal.getsignal(signal.SIGTERM)
+        if callable(handler):
+            handler(signal.SIGTERM, None)
+        return True
+
+    with (
+        patch("docpipe.cli.ingest_worker._initialize_worker_services"),
+        patch(
+            "docpipe.core.event_streaming.factory.EventStreamingFactory.create_kafka_listener",
+            return_value=mock_listener,
+        ),
+        patch("threading.Event.wait", _trigger_signal),
+    ):
+        exit_code = worker_main()
+        assert exit_code == 0
+        mock_listener.start.assert_called_once()
+        mock_listener.stop.assert_awaited_once()
+
+
+def test_standalone_worker_exits_1_on_listener_death(monkeypatch) -> None:
+    """Standalone worker exits 1 when listener thread dies unexpectedly."""
+    monkeypatch.setenv("DOCPIPE_EVENT_STREAMING_ENABLED", "true")
+
+    mock_listener = MagicMock()
+    mock_listener.is_alive.return_value = False  # listener dead
+    mock_listener.is_failed.return_value = False
+    mock_listener.stop = AsyncMock()
+
+    with (
+        patch("docpipe.cli.ingest_worker._initialize_worker_services"),
+        patch(
+            "docpipe.core.event_streaming.factory.EventStreamingFactory.create_kafka_listener",
+            return_value=mock_listener,
+        ),
+    ):
+        exit_code = worker_main()
+        assert exit_code == 1

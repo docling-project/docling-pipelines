@@ -49,6 +49,7 @@ ALLOWED_FILES: frozenset[str] = frozenset(
         "src/docpipe/integrations/secrets/resolver.py",
         "src/docpipe/core/orchestration/operator_loader/isolation/proxy.py",
         "src/docpipe/core/operators/functional/chunker.py",
+        "src/docpipe/core/event_streaming/connection.py",
     }
 )
 

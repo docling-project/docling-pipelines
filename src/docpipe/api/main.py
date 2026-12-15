@@ -244,11 +244,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         Control to the running application.
     """
     app.state.bff_client = None
+    app.state.event_listener = None
     async with AsyncExitStack() as cleanup:
         cleanup.callback(_reset_auth_on_shutdown)
         _initialize_auth_at_startup()
         _initialize_platform_services()
         event_listener = EventStreamingFactory.create_kafka_listener()
+        app.state.event_listener = event_listener
         bff_process, started_bff_url = _start_bff()
         if bff_process is not None:
             cleanup.callback(_terminate_bff, bff_process=bff_process)
@@ -420,9 +422,16 @@ async def root():
     operation_id="health_check",
     summary="Health check endpoint",
 )
-async def health_check():
+async def health_check(request: Request):
     """Health check endpoint returning service status."""
     from docpipe.api.dto.flow_dto import HealthCheckResponse
+
+    listener = getattr(request.app.state, "event_listener", None)
+    if listener is not None and not listener.is_healthy():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Event streaming listener is unhealthy",
+        )
 
     return HealthCheckResponse(status="healthy")
 

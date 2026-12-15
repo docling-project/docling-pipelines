@@ -3,6 +3,7 @@
 
 """Execution engine running streaming flow operators in dependency order."""
 
+import threading
 from uuid import UUID
 
 import pyarrow as pa
@@ -24,9 +25,16 @@ logger = get_logger()
 class GraphExecutionEngine:
     """Executes a dependency-ordered operator graph and returns terminal outputs."""
 
-    def __init__(self, *, flow_graph: FlowGraph, ordered_operator_ids: list[UUID]) -> None:
+    def __init__(
+        self,
+        *,
+        flow_graph: FlowGraph,
+        ordered_operator_ids: list[UUID],
+        cancel_signal: threading.Event | None = None,
+    ) -> None:
         self.flow_graph = flow_graph
         self.ordered_operator_ids = ordered_operator_ids
+        self.cancel_signal = cancel_signal
         self.operator_factory: OperatorFactory = OperatorFactoryProvider.get_operator_factory(
             orchestrator=OrchestratorType.PYTHON
         )
@@ -38,6 +46,8 @@ class GraphExecutionEngine:
         node = None
         try:
             for node_id in self.ordered_operator_ids:
+                if self.cancel_signal is not None and self.cancel_signal.is_set():
+                    raise FlowExecutionFailedException("Flow execution was cancelled.")
                 node = self.flow_graph.nodes[node_id]
                 if node.operator_name == OperatorConstants.Operators.BRANCHING:
                     input_edges = self.flow_graph.get_input_edges(node.id)
