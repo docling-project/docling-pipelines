@@ -1,20 +1,25 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""Slack source adapter for ingesting channel history and threaded conversations."""
+"""Slack source adapter for ingesting channel history, threaded conversations, and message-level events."""
 
 import re
+import threading
 import time
 from collections import defaultdict
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import requests
 
 from docpipe.core.operators.ingest.adapters.outbound.sources.factories.source_factory import register_source_adapter
 from docpipe.core.operators.ingest.adapters.outbound.sources.slack.config import SlackSourceConfig
+from docpipe.core.operators.ingest.adapters.outbound.sources.slack.reference_parser import (
+    ParsedSlackReference,
+    SlackReferenceParser,
+)
 from docpipe.core.operators.ingest.domain.models import Document
 from docpipe.core.operators.ingest.ports.outbound.document_source import DocumentSourcePort
 from docpipe.core.operators.operator_utils import resolve_env_var
@@ -43,48 +48,201 @@ _SKIPPED_SUBTYPES = frozenset(
 )
 
 
+class SlackRateLimitError(RuntimeError):
+    """Raised when Slack API 429 rate limit retries are exhausted."""
+
+
 @register_source_adapter
 class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
-    """Adapter for ingesting Slack channel history and threaded conversations as Markdown documents."""
+    """Adapter for ingesting Slack channel history, threaded conversations, and single messages as Markdown documents."""
 
     SOURCE_NAME = "slack"
     SOURCE_DISPLAY_NAME = "Slack"
-    SOURCE_DESCRIPTION = "Ingest channel message history and threaded conversations from Slack"
+    SOURCE_DESCRIPTION = "Ingest channel message history, threaded conversations, and single messages from Slack"
     SOURCE_VERSION = "1.0.0"
     CONFIG_CLASS = SlackSourceConfig
+    USE_SOURCE_ID_FOR_IDENTITY: ClassVar[bool] = True
+
+    _METADATA_CACHE_TTL_SECONDS: ClassVar[float] = 600.0  # 10 minutes
+    _MESSAGE_CACHE_TTL_SECONDS: ClassVar[float] = 60.0  # 1 minute
+
+    _cache_lock: ClassVar[threading.Lock] = threading.Lock()
+    _clock: ClassVar[Callable[[], float]] = time.monotonic
+    _user_cache: ClassVar[dict[str, tuple[float, dict[str, str]]]] = {}
+    _channel_cache: ClassVar[dict[str, tuple[float, dict[str, dict[str, Any]]]]] = {}
+    _team_cache: ClassVar[dict[str, tuple[float, dict[str, str]]]] = {}
+    _message_cache: ClassVar[dict[tuple[str, str], tuple[float, dict[str, Any]]]] = {}
 
     def __init__(self) -> None:
-        self._user_cache: dict[str, dict[str, str]] = {}
-        self._channel_cache: dict[str, dict[str, dict[str, Any]]] = {}
-        self._team_cache: dict[str, dict[str, str]] = {}
+        pass
 
     @classmethod
     def bind_file_reference(cls, *, provider_config: dict[str, Any], file_reference: str) -> None:
-        """Pin ingestion to one thread given as 'slack://<channel_id>/thread/<thread_ts>'.
+        """Bind a streaming event reference to provider_config.
 
-        A thread reference is used even for messages without replies: the parent message
-        is the first entry of conversations.replies, so re-ingesting the same reference after
-        new replies replaces the document's chunks instead of adding a second document.
+        Supports:
+        - slack://<channel_id>/message/<ts>[?thread_ts=<parent_ts>] (message-level streaming)
+        - slack://<channel_id>/file/<file_id> (file-level streaming)
+        - slack://<channel_id>/thread/<thread_ts> (thread-level streaming / in-process bot)
         """
-        channel_id, kind, thread_ts = cls._parse_source_id(source_id=file_reference)
-        if kind != "thread":
-            raise ValueError(f"Slack file events must reference a thread, got '{file_reference}'")
-        cls._ts_to_datetime(ts=thread_ts)  # rejects non-numeric timestamps early
-        provider_config["thread_ref"] = file_reference.strip()
-        provider_config["channel_ids"] = [channel_id]
+        parsed: ParsedSlackReference = SlackReferenceParser.parse(reference=file_reference)
+        if parsed.kind == "thread":
+            provider_config["thread_ref"] = parsed.source_id
+        elif parsed.kind == "message":
+            provider_config["message_ref"] = file_reference.strip()
+        elif parsed.kind == "file":
+            provider_config["file_ref"] = parsed.source_id
+        else:
+            raise ValueError(f"Unsupported Slack reference kind '{parsed.kind}' in '{file_reference}'")
+
+        provider_config["channel_ids"] = [parsed.channel_id]
         provider_config["channel_names"] = []
 
     # ------------------------------------------------------------------
-    # Slack Web API helpers
+    # Cache management helpers
     # ------------------------------------------------------------------
+
+    @classmethod
+    def _set_clock(cls, clock: Callable[[], float]) -> None:
+        """Override monotonic clock for testing TTL expiration."""
+        cls._clock = clock
+
+    @classmethod
+    def _clear_all_caches(cls) -> None:
+        """Clear all class-level caches."""
+        with cls._cache_lock:
+            cls._user_cache.clear()
+            cls._channel_cache.clear()
+            cls._team_cache.clear()
+            cls._message_cache.clear()
+
+    @staticmethod
+    def _parse_retry_after(*, header_value: str | None, default: float = 1.0) -> float:
+        """Parse Retry-After header safely handling integers and floats with fallback."""
+        if not header_value:
+            return default
+        try:
+            val = float(header_value.strip())
+            return val if val > 0 else default
+        except (ValueError, TypeError):
+            return default
 
     @staticmethod
     def _token_cache_key(*, token: str) -> str:
         """Build a non-reversible cache key for a Slack API token."""
         return cache_key_digest(namespace="slack_client", parts=[token])
 
-    @staticmethod
+    @classmethod
+    def _get_cached_team_info(cls, *, token_key: str) -> dict[str, str] | None:
+        with cls._cache_lock:
+            if token_key in cls._team_cache:
+                expiry, val = cls._team_cache[token_key]
+                if cls._clock() < expiry:
+                    return val
+        return None
+
+    @classmethod
+    def _put_cached_team_info(cls, *, token_key: str, team_info: dict[str, str], ttl: float | None = None) -> None:
+        effective_ttl = ttl if ttl is not None else cls._METADATA_CACHE_TTL_SECONDS
+        with cls._cache_lock:
+            cls._team_cache[token_key] = (cls._clock() + effective_ttl, team_info)
+
+    @classmethod
+    def _get_cached_user_map(cls, *, token_key: str) -> dict[str, str] | None:
+        with cls._cache_lock:
+            if token_key in cls._user_cache:
+                expiry, val = cls._user_cache[token_key]
+                if cls._clock() < expiry:
+                    return val
+        return None
+
+    @classmethod
+    def _put_cached_user_map(cls, *, token_key: str, user_map: dict[str, str], ttl: float | None = None) -> None:
+        effective_ttl = ttl if ttl is not None else cls._METADATA_CACHE_TTL_SECONDS
+        with cls._cache_lock:
+            cls._user_cache[token_key] = (cls._clock() + effective_ttl, user_map)
+
+    @classmethod
+    def _get_cached_channels(cls, *, cache_scope: str) -> dict[str, dict[str, Any]] | None:
+        with cls._cache_lock:
+            if cache_scope in cls._channel_cache:
+                expiry, val = cls._channel_cache[cache_scope]
+                if cls._clock() < expiry:
+                    return val
+        return None
+
+    @classmethod
+    def _put_cached_channels(
+        cls, *, cache_scope: str, channels: dict[str, dict[str, Any]], ttl: float | None = None
+    ) -> None:
+        effective_ttl = ttl if ttl is not None else cls._METADATA_CACHE_TTL_SECONDS
+        with cls._cache_lock:
+            cls._channel_cache[cache_scope] = (cls._clock() + effective_ttl, channels)
+
+    @classmethod
+    def _get_cached_channel_name(cls, *, config: SlackSourceConfig, channel_id: str) -> str:
+        token_key = cls._token_cache_key(token=config.api_token)
+        now = cls._clock()
+        with cls._cache_lock:
+            for scope, (expiry, channels) in cls._channel_cache.items():
+                if scope.startswith(token_key) and now < expiry and channel_id in channels:
+                    ch = channels[channel_id]
+                    return str(ch.get("name") or channel_id)
+
+        # Fallback to conversations.info if not found in cache
+        try:
+            payload = cls._slack_request(
+                token=config.api_token,
+                method="GET",
+                endpoint="conversations.info",
+                params={"channel": channel_id},
+                timeout=config.timeout,
+            )
+            ch = payload.get("channel") or {}
+            cname = str(ch.get("name") or channel_id)
+            if ch.get("id"):
+                fallback_scope = f"{token_key}:fallback"
+                with cls._cache_lock:
+                    if fallback_scope in cls._channel_cache:
+                        cls._channel_cache[fallback_scope][1][ch["id"]] = ch
+                    else:
+                        cls._channel_cache[fallback_scope] = (
+                            cls._clock() + config.metadata_cache_ttl_seconds,
+                            {ch["id"]: ch},
+                        )
+            return cname
+        except SlackRateLimitError:
+            raise
+        except Exception as exc:
+            logger.warning("Could not fetch info for Slack channel %s: %s", channel_id, exc)
+            return channel_id
+
+    @classmethod
+    def _get_cached_message(cls, *, token_key: str, source_id: str) -> dict[str, Any] | None:
+        with cls._cache_lock:
+            cache_key = (token_key, source_id)
+            if cache_key in cls._message_cache:
+                expiry, msg = cls._message_cache[cache_key]
+                if cls._clock() < expiry:
+                    return msg
+        return None
+
+    @classmethod
+    def _put_cached_message(
+        cls, *, token_key: str, source_id: str, message: dict[str, Any], ttl: float | None = None
+    ) -> None:
+        effective_ttl = ttl if ttl is not None else cls._MESSAGE_CACHE_TTL_SECONDS
+        with cls._cache_lock:
+            cache_key = (token_key, source_id)
+            cls._message_cache[cache_key] = (cls._clock() + effective_ttl, message)
+
+    # ------------------------------------------------------------------
+    # Slack Web API helpers
+    # ------------------------------------------------------------------
+
+    @classmethod
     def _slack_request(
+        cls,
         *,
         token: str,
         method: str,
@@ -102,11 +260,15 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             else:
                 response = requests.get(url, headers=headers, params=params or {}, timeout=timeout)
 
-            if response.status_code == 429 and attempt < _MAX_RATE_LIMIT_RETRIES:
-                retry_after = int(response.headers.get("Retry-After", "1") or "1")
-                logger.warning("Slack API rate limited on %s, retrying after %ss", endpoint, retry_after)
-                time.sleep(max(retry_after, 1))
-                continue
+            if response.status_code == 429:
+                if attempt < _MAX_RATE_LIMIT_RETRIES:
+                    retry_after = cls._parse_retry_after(header_value=response.headers.get("Retry-After"))
+                    logger.warning("Slack API rate limited on %s, retrying after %ss", endpoint, retry_after)
+                    time.sleep(retry_after)
+                    continue
+                raise SlackRateLimitError(
+                    f"Slack API rate limit retries exceeded on {endpoint} after {_MAX_RATE_LIMIT_RETRIES} retries"
+                )
 
             response.raise_for_status()
             payload = response.json()
@@ -117,31 +279,36 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 raise RuntimeError(f"Slack API error on {endpoint}: {detail}")
             return payload
 
-        raise RuntimeError(f"Slack API rate limit retries exceeded on {endpoint}")
+        raise SlackRateLimitError(f"Slack API rate limit retries exceeded on {endpoint}")
 
     def _get_team_info(self, *, config: SlackSourceConfig) -> dict[str, str]:
         """Fetch and cache workspace metadata via auth.test."""
         key = self._token_cache_key(token=config.api_token)
-        if key not in self._team_cache:
-            payload = self._slack_request(
-                token=config.api_token,
-                method="POST",
-                endpoint="auth.test",
-                timeout=config.timeout,
-            )
-            self._team_cache[key] = {
-                "team_id": str(payload.get("team_id") or ""),
-                "team": str(payload.get("team") or ""),
-                "team_url": str(payload.get("url") or "https://slack.com/").rstrip("/"),
-                "bot_user_id": str(payload.get("user_id") or ""),
-            }
-        return self._team_cache[key]
+        cached = self._get_cached_team_info(token_key=key)
+        if cached is not None:
+            return cached
+
+        payload = self._slack_request(
+            token=config.api_token,
+            method="POST",
+            endpoint="auth.test",
+            timeout=config.timeout,
+        )
+        team_info = {
+            "team_id": str(payload.get("team_id") or ""),
+            "team": str(payload.get("team") or ""),
+            "team_url": str(payload.get("url") or "https://slack.com/").rstrip("/"),
+            "bot_user_id": str(payload.get("user_id") or ""),
+        }
+        self._put_cached_team_info(token_key=key, team_info=team_info, ttl=config.metadata_cache_ttl_seconds)
+        return team_info
 
     def _get_user_map(self, *, config: SlackSourceConfig) -> dict[str, str]:
         """Fetch and cache a mapping of Slack user_id -> display name."""
         key = self._token_cache_key(token=config.api_token)
-        if key in self._user_cache:
-            return self._user_cache[key]
+        cached = self._get_cached_user_map(token_key=key)
+        if cached is not None:
+            return cached
 
         user_map: dict[str, str] = {}
         cursor: str | None = None
@@ -173,18 +340,21 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 cursor = (payload.get("response_metadata") or {}).get("next_cursor") or None
                 if not cursor:
                     break
+        except SlackRateLimitError:
+            raise
         except Exception as exc:
             logger.warning("Could not list Slack users (falling back to user IDs): %s", exc)
 
-        self._user_cache[key] = user_map
+        self._put_cached_user_map(token_key=key, user_map=user_map, ttl=config.metadata_cache_ttl_seconds)
         return user_map
 
     def _list_accessible_channels(self, *, config: SlackSourceConfig) -> dict[str, dict[str, Any]]:
         """List accessible Slack channels and cache them by channel ID."""
         key = self._token_cache_key(token=config.api_token)
         cache_scope = f"{key}:priv={config.include_private_channels}"
-        if cache_scope in self._channel_cache:
-            return self._channel_cache[cache_scope]
+        cached = self._get_cached_channels(cache_scope=cache_scope)
+        if cached is not None:
+            return cached
 
         channel_types = "public_channel,private_channel" if config.include_private_channels else "public_channel"
         channels_by_id: dict[str, dict[str, Any]] = {}
@@ -212,7 +382,9 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             if not cursor:
                 break
 
-        self._channel_cache[cache_scope] = channels_by_id
+        self._put_cached_channels(
+            cache_scope=cache_scope, channels=channels_by_id, ttl=config.metadata_cache_ttl_seconds
+        )
         return channels_by_id
 
     def _resolve_channels(self, *, config: SlackSourceConfig) -> list[dict[str, Any]]:
@@ -472,12 +644,23 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
     def _parse_source_id(*, source_id: str) -> tuple[str, str, str]:
         """Parse 'slack://<channel_id>/<kind>/<key>' into (channel_id, kind, key)."""
         cleaned = (source_id or "").strip()
-        if not cleaned.startswith("slack://"):
-            raise ValueError(f"Unsupported Slack source_id format: '{source_id}'")
-        parts = cleaned[len("slack://") :].split("/", 2)
-        if len(parts) != 3 or not all(parts):
-            raise ValueError(f"Invalid Slack source_id format: '{source_id}'")
-        return parts[0], parts[1], parts[2]
+        uri_without_query, _, _ = cleaned.partition("?")
+        if not uri_without_query.startswith("slack://"):
+            raise ValueError(f"Invalid Slack reference (must start with 'slack://'): '{uri_without_query}'")
+        after_scheme = uri_without_query[len("slack://") :]
+        parts = after_scheme.split("/")
+        if len(parts) == 3 and parts[1] == "day":
+            channel_id, kind, key = parts[0], parts[1], parts[2]
+            if not SlackReferenceParser.CHANNEL_ID_RE.match(channel_id):
+                raise ValueError(f"Invalid Slack channel identifier in reference: '{channel_id}'")
+            try:
+                datetime.strptime(key, "%Y-%m-%d").replace(tzinfo=UTC)
+            except ValueError as e:
+                raise ValueError(f"Invalid Slack day format in reference: '{key}'") from e
+            return channel_id, kind, key
+
+        parsed = SlackReferenceParser.parse(reference=source_id)
+        return parsed.channel_id, parsed.kind, parsed.key
 
     def _build_document(
         self,
@@ -493,6 +676,7 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         grouping_mode: str,
         message_count: int,
         thread_ts: str | None = None,
+        author_id: str | None = None,
     ) -> Document:
         """Build a lazy-loaded domain Document for a Slack thread, day, or message."""
         permalink = self._build_permalink(team_url=team_url, channel_id=channel_id, ts=anchor_ts)
@@ -508,9 +692,11 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             "permalink": permalink,
             "grouping_mode": grouping_mode,
             "message_count": message_count,
+            "message_ts": anchor_ts,
+            "thread_ts": thread_ts if thread_ts is not None else anchor_ts,
         }
-        if thread_ts:
-            metadata["thread_ts"] = thread_ts
+        if author_id is not None:
+            metadata["author_id"] = author_id
 
         return Document(
             id=source_id,
@@ -534,10 +720,21 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             team_info = self._get_team_info(config=config)
             team_id = team_info["team_id"]
             team_url = team_info["team_url"]
-            channels = [] if config.thread_ref else self._resolve_channels(config=config)
+            is_single_ref = bool(config.thread_ref or config.message_ref or config.file_ref)
+            channels = [] if is_single_ref else self._resolve_channels(config=config)
         except Exception as exc:
             logger.error("Failed to initialize Slack ingestion: %s", exc)
             raise ValueError(f"Failed to fetch documents from Slack: {exc!s}") from exc
+
+        if config.message_ref:
+            for document in self._fetch_single_message_documents(config=config, team_id=team_id, team_url=team_url):
+                yield document
+            return
+
+        if config.file_ref:
+            for document in self._fetch_single_file_documents(config=config, team_id=team_id, team_url=team_url):
+                yield document
+            return
 
         if config.thread_ref:
             for document in self._fetch_thread_documents(config=config, team_id=team_id, team_url=team_url):
@@ -566,13 +763,17 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 doc_count += 1
 
             if config.grouping_mode == "message":
+                token_key = self._token_cache_key(token=config.api_token)
                 for msg in messages:
                     if config.max_files is not None and doc_count >= config.max_files:
                         return
                     ts = str(msg["ts"])
-                    latest_ts = str(msg.get("latest_reply") or ts)
                     reply_count = int(msg.get("reply_count") or 0)
                     source_id = f"slack://{channel_id}/message/{ts}"
+                    self._put_cached_message(
+                        token_key=token_key, source_id=source_id, message=msg, ttl=config.message_cache_ttl_seconds
+                    )
+                    author_id = msg.get("user") or (f"bot:{msg['bot_id']}" if msg.get("bot_id") else None)
                     yield self._build_document(
                         source_id=source_id,
                         name=f"{channel_name}_msg_{ts.replace('.', '_')}.md",
@@ -581,12 +782,47 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                         team_id=team_id,
                         team_url=team_url,
                         anchor_ts=ts,
-                        modified_ts=latest_ts,
+                        modified_ts=ts,
                         grouping_mode=config.grouping_mode,
-                        message_count=1 + reply_count,
-                        thread_ts=ts if reply_count > 0 else None,
+                        message_count=1,
+                        thread_ts=ts,
+                        author_id=author_id,
                     )
                     doc_count += 1
+
+                    # Emit replies as individual message documents in batch message grouping
+                    if config.include_threads and reply_count > 0:
+                        replies = self._fetch_thread_replies(config=config, channel_id=channel_id, thread_ts=ts)
+                        for reply in replies:
+                            reply_ts = str(reply.get("ts") or "")
+                            if reply_ts and reply_ts != ts:
+                                if config.max_files is not None and doc_count >= config.max_files:
+                                    return
+                                reply_source_id = f"slack://{channel_id}/message/{reply_ts}"
+                                self._put_cached_message(
+                                    token_key=token_key,
+                                    source_id=reply_source_id,
+                                    message=reply,
+                                    ttl=config.message_cache_ttl_seconds,
+                                )
+                                reply_author_id = reply.get("user") or (
+                                    f"bot:{reply['bot_id']}" if reply.get("bot_id") else None
+                                )
+                                yield self._build_document(
+                                    source_id=reply_source_id,
+                                    name=f"{channel_name}_msg_{reply_ts.replace('.', '_')}.md",
+                                    channel_id=channel_id,
+                                    channel_name=channel_name,
+                                    team_id=team_id,
+                                    team_url=team_url,
+                                    anchor_ts=reply_ts,
+                                    modified_ts=reply_ts,
+                                    grouping_mode=config.grouping_mode,
+                                    message_count=1,
+                                    thread_ts=ts,
+                                    author_id=reply_author_id,
+                                )
+                                doc_count += 1
                 continue
 
             if config.grouping_mode == "channel_day":
@@ -668,25 +904,143 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 )
                 doc_count += 1
 
-    def _fetch_thread_documents(self, *, config: SlackSourceConfig, team_id: str, team_url: str) -> list[Document]:
-        """Build the conversation Document for config.thread_ref plus one Document per file shared in it.
+    def _fetch_single_message_documents(
+        self, *, config: SlackSourceConfig, team_id: str, team_url: str
+    ) -> list[Document]:
+        """Fetch a single message document and any files shared in it."""
+        parsed = SlackReferenceParser.parse(reference=str(config.message_ref))
+        channel_id = parsed.channel_id
+        message_ts = parsed.key
+        thread_ts_hint = parsed.thread_ts
+        token_key = self._token_cache_key(token=config.api_token)
 
-        shortcut: every re-ingest of a thread re-downloads and re-extracts its files; fine for demo-sized
-        threads, upgrade to per-file events if threads with large files get many replies.
-        """
+        target_msg: dict[str, Any] | None = None
+        if thread_ts_hint:
+            # Reply message — fetch via conversations.replies targeted to reply timestamp
+            payload = self._slack_request(
+                token=config.api_token,
+                method="GET",
+                endpoint="conversations.replies",
+                params={
+                    "channel": channel_id,
+                    "ts": thread_ts_hint,
+                    "oldest": message_ts,
+                    "latest": message_ts,
+                    "inclusive": "true",
+                    "limit": 10,
+                },
+                timeout=config.timeout,
+            )
+            for m in payload.get("messages", []):
+                if str(m.get("ts")) == message_ts:
+                    target_msg = m
+                    break
+        else:
+            # Top-level message — fetch via conversations.history
+            payload = self._slack_request(
+                token=config.api_token,
+                method="GET",
+                endpoint="conversations.history",
+                params={
+                    "channel": channel_id,
+                    "oldest": message_ts,
+                    "latest": message_ts,
+                    "inclusive": "true",
+                    "limit": 1,
+                },
+                timeout=config.timeout,
+            )
+            for m in payload.get("messages", []):
+                if str(m.get("ts")) == message_ts:
+                    target_msg = m
+                    break
+
+        exclude_patterns = self._compile_exclude_patterns(patterns=config.exclude_text_patterns)
+        if not target_msg or not self._is_ingestible_message(
+            message=target_msg,
+            include_bot_messages=config.include_bot_messages,
+            exclude_patterns=exclude_patterns,
+        ):
+            logger.warning("No ingestible message found in Slack for %s", config.message_ref)
+            return []
+
+        source_id = f"slack://{channel_id}/message/{message_ts}"
+        self._put_cached_message(
+            token_key=token_key, source_id=source_id, message=target_msg, ttl=config.message_cache_ttl_seconds
+        )
+
+        channel_name = self._get_cached_channel_name(config=config, channel_id=channel_id)
+        thread_ts = str(target_msg.get("thread_ts") or thread_ts_hint or message_ts)
+        author_id = target_msg.get("user") or (f"bot:{target_msg['bot_id']}" if target_msg.get("bot_id") else None)
+
+        message_doc = self._build_document(
+            source_id=source_id,
+            name=f"{channel_name}_msg_{message_ts.replace('.', '_')}.md",
+            channel_id=channel_id,
+            channel_name=channel_name,
+            team_id=team_id,
+            team_url=team_url,
+            anchor_ts=message_ts,
+            modified_ts=message_ts,
+            grouping_mode="message",
+            message_count=1,
+            thread_ts=thread_ts,
+            author_id=author_id,
+        )
+
+        file_docs = self._file_documents(
+            config=config,
+            messages=[target_msg],
+            channel_id=channel_id,
+            channel_name=channel_name,
+            team_id=team_id,
+            team_url=team_url,
+        )
+        return [message_doc, *file_docs]
+
+    def _fetch_single_file_documents(self, *, config: SlackSourceConfig, team_id: str, team_url: str) -> list[Document]:
+        """Fetch a single file document by file_ref."""
+        parsed = SlackReferenceParser.parse(reference=str(config.file_ref))
+        channel_id = parsed.channel_id
+        file_id = parsed.key
+
+        payload = self._slack_request(
+            token=config.api_token,
+            method="GET",
+            endpoint="files.info",
+            params={"file": file_id},
+            timeout=config.timeout,
+        )
+        shared_file = payload.get("file") or {}
+        if not shared_file:
+            logger.warning("No file found in Slack for %s", config.file_ref)
+            return []
+
+        channel_name = self._get_cached_channel_name(config=config, channel_id=channel_id)
+        message_stub = {
+            "ts": str(shared_file.get("created") or "0"),
+            "thread_ts": str(shared_file.get("created") or "0"),
+            "user": shared_file.get("user"),
+        }
+        file_doc = self._file_document(
+            config=config,
+            shared_file=shared_file,
+            message=message_stub,
+            channel_id=channel_id,
+            channel_name=channel_name,
+            team_id=team_id,
+            team_url=team_url,
+        )
+        return [file_doc] if file_doc is not None else []
+
+    def _fetch_thread_documents(self, *, config: SlackSourceConfig, team_id: str, team_url: str) -> list[Document]:
+        """Build the conversation Document for config.thread_ref plus one Document per file shared in it."""
         channel_id, _, thread_ts = self._parse_source_id(source_id=str(config.thread_ref))
         messages = self._fetch_thread_replies(config=config, channel_id=channel_id, thread_ts=thread_ts)
         if not messages:
             logger.warning("No ingestible messages in Slack thread %s", config.thread_ref)
             return []
-        info_payload = self._slack_request(
-            token=config.api_token,
-            method="GET",
-            endpoint="conversations.info",
-            params={"channel": channel_id},
-            timeout=config.timeout,
-        )
-        channel_name = str((info_payload.get("channel") or {}).get("name") or channel_id)
+        channel_name = self._get_cached_channel_name(config=config, channel_id=channel_id)
         thread_document = self._build_document(
             source_id=f"slack://{channel_id}/thread/{thread_ts}",
             name=f"{channel_name}_thread_{thread_ts.replace('.', '_')}.md",
@@ -699,6 +1053,8 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             grouping_mode="thread",
             message_count=len(messages),
             thread_ts=thread_ts,
+            author_id=messages[0].get("user")
+            or (f"bot:{messages[0]['bot_id']}" if messages[0].get("bot_id") else None),
         )
         file_documents = self._file_documents(
             config=config,
@@ -797,6 +1153,11 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
 
         message_ts = str(message.get("ts") or "0")
         thread_ts = str(message.get("thread_ts") or message_ts)
+        author_id = (
+            shared_file.get("user")
+            or message.get("user")
+            or (f"bot:{message['bot_id']}" if message.get("bot_id") else None)
+        )
         permalink = self._build_permalink(team_url=team_url, channel_id=channel_id, ts=message_ts)
         created = shared_file.get("created")
         created_dt = datetime.fromtimestamp(float(created), tz=UTC) if created else self._ts_to_datetime(ts=message_ts)
@@ -818,7 +1179,9 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 "channel_name": channel_name,
                 "team_id": team_id,
                 "permalink": permalink,
+                "message_ts": message_ts,
                 "thread_ts": thread_ts,
+                "author_id": author_id,
                 "file_id": file_id,
                 "file_permalink": shared_file.get("permalink"),
             },
@@ -844,27 +1207,44 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             logger.warning("Slack file %s exceeds max_file_size_mb, not downloading", file_id)
             return None
         max_bytes = config.max_file_size_mb * 1024 * 1024
-        response = requests.get(
-            url,
-            headers={"Authorization": f"Bearer {config.api_token}"},
-            timeout=config.timeout,
-            stream=True,
-        )
-        try:
-            response.raise_for_status()
-            # Without a valid token Slack serves its HTML login page instead of the file.
-            if "text/html" in response.headers.get("Content-Type", "") and shared_file.get("filetype") != "html":
-                raise RuntimeError(f"Slack returned an HTML page instead of file {file_id}; check the files:read scope")
-            # Read in chunks and stop at the size cap, so a wrong or missing files.info size cannot exhaust memory.
-            buffer = bytearray()
-            for chunk in response.iter_content(chunk_size=_DOWNLOAD_CHUNK_BYTES):
-                buffer.extend(chunk)
-                if len(buffer) > max_bytes:
-                    logger.warning("Slack file %s exceeds max_file_size_mb while downloading, aborting", file_id)
-                    return None
-            return bytes(buffer)
-        finally:
-            response.close()
+
+        for attempt in range(_MAX_RATE_LIMIT_RETRIES + 1):
+            response = requests.get(
+                url,
+                headers={"Authorization": f"Bearer {config.api_token}"},
+                timeout=config.timeout,
+                stream=True,
+            )
+            if response.status_code == 429:
+                response.close()
+                if attempt < _MAX_RATE_LIMIT_RETRIES:
+                    retry_after = self._parse_retry_after(header_value=response.headers.get("Retry-After"))
+                    logger.warning("Slack file download rate limited on %s, retrying after %ss", file_id, retry_after)
+                    time.sleep(retry_after)
+                    continue
+                raise SlackRateLimitError(
+                    f"Slack API rate limit retries exceeded on file download for {file_id} after {_MAX_RATE_LIMIT_RETRIES} retries"
+                )
+
+            try:
+                response.raise_for_status()
+                # Without a valid token Slack serves its HTML login page instead of the file.
+                if "text/html" in response.headers.get("Content-Type", "") and shared_file.get("filetype") != "html":
+                    raise RuntimeError(
+                        f"Slack returned an HTML page instead of file {file_id}; check the files:read scope"
+                    )
+                # Read in chunks and stop at the size cap, so a wrong or missing files.info size cannot exhaust memory.
+                buffer = bytearray()
+                for chunk in response.iter_content(chunk_size=_DOWNLOAD_CHUNK_BYTES):
+                    buffer.extend(chunk)
+                    if len(buffer) > max_bytes:
+                        logger.warning("Slack file %s exceeds max_file_size_mb while downloading, aborting", file_id)
+                        return None
+                return bytes(buffer)
+            finally:
+                response.close()
+
+        return None
 
     async def test_connection(self, config: SlackSourceConfig) -> tuple[bool, str]:
         """Validate the Slack token via auth.test and check configured channel access."""
@@ -916,12 +1296,19 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             "max_messages_per_channel": params.get("max_messages_per_channel"),
             "timeout": params.get("timeout", 30),
             "thread_ref": params.get("thread_ref"),
+            "message_ref": params.get("message_ref"),
+            "file_ref": params.get("file_ref"),
             "include_files": params.get("include_files", True),
             "file_extensions": [
                 ext.lower() if ext.startswith(".") else f".{ext.lower()}" for ext in (included_extensions or [])
             ],
             "max_file_size_mb": params.get("max_file_size_mb", 100),
         }
+        if "metadata_cache_ttl_seconds" in params:
+            config_dict["metadata_cache_ttl_seconds"] = params["metadata_cache_ttl_seconds"]
+        if "message_cache_ttl_seconds" in params:
+            config_dict["message_cache_ttl_seconds"] = params["message_cache_ttl_seconds"]
+
         if max_files is not None:
             config_dict["max_files"] = max_files
         elif params.get("max_files") is not None:
@@ -945,6 +1332,8 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         if kind == "file":
             try:
                 return self._download_file(config=config, file_id=key)
+            except SlackRateLimitError:
+                raise
             except Exception as exc:
                 logger.error("Failed to download Slack file %s: %s", source_id, exc)
                 return None
@@ -952,18 +1341,8 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         try:
             team_info = self._get_team_info(config=config)
             user_map = self._get_user_map(config=config)
-            channels_by_id = self._list_accessible_channels(config=config)
-            channel_info = channels_by_id.get(channel_id)
-            if not channel_info:
-                info_payload = self._slack_request(
-                    token=config.api_token,
-                    method="GET",
-                    endpoint="conversations.info",
-                    params={"channel": channel_id},
-                    timeout=config.timeout,
-                )
-                channel_info = info_payload.get("channel") or {}
-            channel_name = str(channel_info.get("name") or channel_id)
+            channel_name = self._get_cached_channel_name(config=config, channel_id=channel_id)
+            token_key = self._token_cache_key(token=config.api_token)
 
             messages: list[dict[str, Any]] = []
             title = ""
@@ -1004,9 +1383,11 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                     ]
                 title = f"Daily Messages ({key})"
             elif kind == "message":
-                if config.include_threads:
-                    messages = self._fetch_thread_replies(config=config, channel_id=channel_id, thread_ts=key)
+                cached_msg = self._get_cached_message(token_key=token_key, source_id=source_id)
+                if cached_msg is not None:
+                    messages = [cached_msg]
                 else:
+                    # Fetch single message on cache miss
                     raw = self._fetch_channel_messages(
                         config=config,
                         channel_id=channel_id,
@@ -1033,6 +1414,8 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                 team_url=team_info["team_url"],
             )
             return markdown.encode("utf-8")
+        except SlackRateLimitError:
+            raise
         except Exception as exc:
             logger.error("Failed to fetch Slack content for %s: %s", source_id, exc)
             return None

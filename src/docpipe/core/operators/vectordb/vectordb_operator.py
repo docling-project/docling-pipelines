@@ -99,8 +99,11 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
         """
         super().__init__(config)
 
-        # Get vector database type
+        # Get vector database type and operation mode
         self.provider: str = config.get(OperatorConstants.Config.PROVIDER, PROVIDER_DEFAULT)
+        self.operation: str = str(config.get("operation", "write") or "write").strip().lower()
+        self.reference_scheme: str | None = config.get("reference_scheme")
+        self.input_event: Any = config.get("input_event")
 
         # Extract common configuration
         self.doc_id_column: str = config.get(
@@ -264,6 +267,12 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             except DocpipeException as exc:
                 errors.append(sanitize_exception(exc=exc, config_key=f"{self.short_name}.provider_config"))
 
+        # In delete mode, feature mappings and mandatory features are not required.
+        if self.operation == "delete":
+            if self.reference_scheme != "slack":
+                errors.append(f"VectorDB delete mode requires reference_scheme='slack', got '{self.reference_scheme}'")
+            return
+
         # Validate that feature mappings are present.
         feature_mappings: list[dict[str, str]] = self.config.get(OperatorConstants.Config.FEATURE_MAPPINGS, [])
         op_available_features: dict = self.config.get(OperatorConstants.Config.AVAILABLE_FEATURES, {})
@@ -286,25 +295,89 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             if mandatory_missing:
                 errors.append("Mappings are missing for mandatory features: " + ", ".join(sorted(mandatory_missing)))
 
-    def transform(self, table: pa.Table, file_name: str | None = None) -> tuple[list[pa.Table], dict[str, Any]]:
+    def purge_by_predicates(self, *, predicates: list[dict[str, Any]]) -> int:
+        """Purge rows matching predicates from the underlying vector store."""
+        return self.adapter.purge_by_predicates(predicates=predicates)
+
+    def _transform_delete(self, *, table: pa.Table | None) -> tuple[list[pa.Table], dict[str, Any]]:
+        """Execute delete mode: derive purge predicates from event reference and purge matching rows."""
+        metadata: dict[str, Any] = self.create_base_metadata(total_docs_count=1)
+        if self.reference_scheme != "slack":
+            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+            raise FlowExecutionFailedException(
+                f"VectorDB delete mode requires reference_scheme='slack', got '{self.reference_scheme}'"
+            )
+
+        file_reference: str | None = None
+        if self.input_event is not None:
+            file_reference = getattr(self.input_event, "file_reference", None) or (
+                self.input_event.get("file_reference") if isinstance(self.input_event, dict) else None
+            )
+        if not file_reference:
+            file_reference = self.config.get("file_reference")
+
+        if not file_reference:
+            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+            raise FlowExecutionFailedException("VectorDB delete mode missing file_reference in input_event")
+
+        try:
+            from docpipe.core.operators.ingest.adapters.outbound.sources.slack.reference_parser import (
+                SlackReferenceParser,
+            )
+
+            parsed = SlackReferenceParser.parse(reference=file_reference)
+        except Exception as exc:
+            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+            raise FlowExecutionFailedException(f"Failed to parse Slack reference for delete: {exc}") from exc
+
+        if parsed.kind == "message":
+            predicates = [{"channel_id": parsed.channel_id, "message_ts": parsed.key}]
+        elif parsed.kind == "file":
+            predicates = [{"source_id": parsed.source_id}]
+        else:
+            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+            raise FlowExecutionFailedException(
+                f"Delete mode does not support Slack reference kind '{parsed.kind}': '{parsed.source_id}'"
+            )
+
+        try:
+            purged_count = self.purge_by_predicates(predicates=predicates)
+            logger.info(
+                "Purged %s rows matching predicates %s",
+                purged_count,
+                predicates,
+                extra=self.common_log_arguments,
+            )
+            metadata[Metrics.External.PROCESSED_DOCS] = 1
+            metadata["purged_rows_count"] = purged_count
+            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.COMPLETED.value
+            out_table = table if table is not None else pa.table({})
+            return [out_table], metadata
+        except Exception as exc:
+            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+            raise FlowExecutionFailedException(
+                f"Purge failed: {sanitize_exception(exc=exc, config_key=f'{self.short_name}.provider_config')}"
+            ) from exc
+        finally:
+            try:
+                self.adapter.close()
+            except Exception as e:
+                logger.warning(
+                    "Failed to close adapter: %s",
+                    sanitize_exception(exc=e, config_key=f"{self.short_name}.provider_config"),
+                    extra=self.common_log_arguments,
+                )
+
+    def transform(self, table: pa.Table | None, file_name: str | None = None) -> tuple[list[pa.Table], dict[str, Any]]:
         """
-        Transform the input table by indexing documents in the vector database.
-        Supports batch processing with size limits and detailed error tracking.
-        Handles both single embeddings and chunked embeddings (list of embeddings).
-        Auto-detects vector dimension from embeddings data.
-
-        Metrics:
-        Document-level metrics:
-        - processed_docs: Count of documents successfully processed (all chunks indexed)
-        - failed_docs_count: Count of documents that failed (preparation or any chunk failure)
-
-        Chunk-level metrics:
-        - chunks_indexed_successfully: Count of chunks successfully indexed
-        - chunks_failed_to_index: Count of chunks that failed to index
-        - total_chunks_to_index: Total count of chunks prepared for indexing
-
-        Important: If ANY chunk of a document fails to index, the entire document is marked as failed.
+        Transform the input table by indexing documents in the vector database or executing delete mode.
         """
+        if self.operation == "delete":
+            return self._transform_delete(table=table)
+
+        if table is None:
+            table = pa.table({})
+
         unique_doc_ids, doc_hash_to_id, doc_hash_to_name, file_ids = self._build_doc_id_mappings(table=table)
         total_unique_docs = len(unique_doc_ids) if unique_doc_ids else table.num_rows
 
@@ -867,14 +940,13 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
         """Delete stale chunk PKs from a previous run before inserting the new set."""
         if not (documents and file_ids):
             return
-        # Stale PK cleanup — delete chunks from previous runs that are no longer present
-        # in this run's document set. This covers both legacy-format PKs and genuinely
-        # stale chunks from updated documents. The set difference handles all cases uniformly.
+        is_streaming = (
+            self.config.get("execute_type") == "streaming"
+            or self.config.get("input_event") is not None
+            or getattr(self, "execution_type", None) == "streaming"
+        )
         try:
             # Build the set of new PKs per file_id from the prepared documents list.
-            # chunk_id_to_doc_id maps chunk_pk -> doc_id_hash; doc_hash_to_id maps
-            # doc_id_hash -> file_id. Both adapters key their results by file_id,
-            # so new_pks_by_file must use the same key space.
             new_pks_by_file: dict[str, set[str]] = {}
             for chunk_pk, _ in documents:
                 parent_doc_hash = chunk_id_to_doc_id.get(chunk_pk, chunk_pk)
@@ -882,23 +954,32 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                 new_pks_by_file.setdefault(parent_file_id, set()).add(chunk_pk)
 
             # Query existing PKs from the store for all files in this batch.
-            # Both adapters accept file_ids and return results keyed by file_id.
             existing_pks_by_file: dict[str, set[str]] = self.adapter.get_chunk_ids_for_documents(list(file_ids))
 
-            # Compute stale PKs = existing - new (per file_id)
-            stale_pks: list[str] = []
-            for file_id_key, existing_pks in existing_pks_by_file.items():
-                new_pks = new_pks_by_file.get(file_id_key, set())
-                stale_pks.extend(existing_pks - new_pks)
+            pks_to_delete: list[str] = []
+            if is_streaming:
+                # In streaming execution, remove all existing keys (equal and stale) for incoming sources
+                for existing_pks in existing_pks_by_file.values():
+                    pks_to_delete.extend(existing_pks)
+            else:
+                # In batch execution, compute stale PKs = existing - new (per file_id)
+                for file_id_key, existing_pks in existing_pks_by_file.items():
+                    new_pks = new_pks_by_file.get(file_id_key, set())
+                    pks_to_delete.extend(existing_pks - new_pks)
 
-            if stale_pks:
+            if pks_to_delete:
                 logger.info(
-                    "Deleting %s stale chunk(s) before insert",
-                    len(stale_pks),
+                    "Deleting %s chunk(s) before insert (streaming=%s)",
+                    len(pks_to_delete),
+                    is_streaming,
                     extra=self.common_log_arguments,
                 )
-                _, failed_deletions = self.adapter.delete_documents_by_ids(stale_pks)
+                _, failed_deletions = self.adapter.delete_documents_by_ids(pks_to_delete)
                 if failed_deletions:
+                    if is_streaming:
+                        raise FlowExecutionFailedException(
+                            f"Failed to delete {failed_deletions} stale/existing chunk(s) in streaming execution"
+                        )
                     logger.warning(
                         "%s stale chunk(s) could not be deleted and remain in the store (insert will proceed)",
                         failed_deletions,
@@ -906,6 +987,12 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                     )
 
         except Exception as e:
+            if is_streaming:
+                if isinstance(e, FlowExecutionFailedException):
+                    raise
+                raise FlowExecutionFailedException(
+                    f"Stale PK cleanup failed in streaming execution: {sanitize_exception(exc=e, config_key=f'{self.short_name}.provider_config')}"
+                ) from e
             logger.warning(
                 "Stale PK cleanup failed (insert will proceed): %s",
                 sanitize_exception(exc=e, config_key=f"{self.short_name}.provider_config"),

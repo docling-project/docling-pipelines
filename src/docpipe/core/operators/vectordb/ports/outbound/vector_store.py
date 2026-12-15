@@ -151,6 +151,23 @@ class VectorStorePort(ABC):
         """
         return
 
+    def purge_by_predicates(self, *, predicates: list[dict[str, Any]]) -> int:
+        """Purge rows matching the given list of predicates.
+
+        Args:
+            predicates: List of predicate dictionaries where each key-value pair must match.
+
+        Returns:
+            Number of rows removed (or 0).
+
+        Raises:
+            NotImplementedError: If the provider does not support purging by predicates.
+            Exception: If the purge operation fails.
+        """
+        raise NotImplementedError(
+            f"Vector database provider '{self.ADAPTER_NAME}' does not support purge_by_predicates"
+        )
+
     @abstractmethod
     def index_exists(self) -> bool:
         """Check if the vector database index already exists.

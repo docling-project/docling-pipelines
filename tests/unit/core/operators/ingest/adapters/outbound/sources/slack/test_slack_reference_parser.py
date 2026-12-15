@@ -1,0 +1,100 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""Unit tests for the shared Slack reference parser."""
+
+import pytest
+
+from docpipe.core.operators.ingest.adapters.outbound.sources.slack.reference_parser import (
+    SlackReferenceParser,
+)
+
+
+def test_parse_top_level_message_reference():
+    ref = "slack://C0123/message/1700000000.000100"
+    parsed = SlackReferenceParser.parse(reference=ref)
+    assert parsed.channel_id == "C0123"
+    assert parsed.kind == "message"
+    assert parsed.key == "1700000000.000100"
+    assert parsed.thread_ts is None
+    assert parsed.source_id == "slack://C0123/message/1700000000.000100"
+
+
+def test_parse_reply_message_reference_with_thread_hint():
+    ref = "slack://C0123/message/1700000000.000200?thread_ts=1700000000.000100"
+    parsed = SlackReferenceParser.parse(reference=ref)
+    assert parsed.channel_id == "C0123"
+    assert parsed.kind == "message"
+    assert parsed.key == "1700000000.000200"
+    assert parsed.thread_ts == "1700000000.000100"
+    assert parsed.source_id == "slack://C0123/message/1700000000.000200"
+    assert "?thread_ts" not in parsed.source_id
+
+
+def test_parse_file_reference():
+    ref = "slack://C0123/file/F0456"
+    parsed = SlackReferenceParser.parse(reference=ref)
+    assert parsed.channel_id == "C0123"
+    assert parsed.kind == "file"
+    assert parsed.key == "F0456"
+    assert parsed.thread_ts is None
+    assert parsed.source_id == "slack://C0123/file/F0456"
+
+
+def test_parse_thread_reference():
+    ref = "slack://C0123/thread/1700000000.000100"
+    parsed = SlackReferenceParser.parse(reference=ref)
+    assert parsed.channel_id == "C0123"
+    assert parsed.kind == "thread"
+    assert parsed.key == "1700000000.000100"
+    assert parsed.thread_ts is None
+    assert parsed.source_id == "slack://C0123/thread/1700000000.000100"
+
+
+def test_parse_group_channel():
+    ref = "slack://G0999/message/1700000000.000100"
+    parsed = SlackReferenceParser.parse(reference=ref)
+    assert parsed.channel_id == "G0999"
+    assert parsed.kind == "message"
+
+
+def test_parse_unknown_kind():
+    ref = "slack://C0123/unknown/1700000000.000100"
+    with pytest.raises(ValueError, match="Invalid Slack reference kind 'unknown'"):
+        SlackReferenceParser.parse(reference=ref)
+
+
+def test_parse_bad_channel():
+    for bad in [
+        "slack://D0123/message/1700000000.000100",
+        "slack://c0123/message/1700000000.000100",
+        "slack://#general/message/1700000000.000100",
+    ]:
+        with pytest.raises(ValueError, match="Invalid Slack channel identifier"):
+            SlackReferenceParser.parse(reference=bad)
+
+
+def test_parse_malformed_timestamp():
+    with pytest.raises(ValueError, match="Invalid Slack timestamp"):
+        SlackReferenceParser.parse(reference="slack://C0123/message/not_a_ts")
+
+    with pytest.raises(ValueError, match="Invalid thread_ts hint"):
+        SlackReferenceParser.parse(reference="slack://C0123/message/1700000000.000200?thread_ts=not_a_ts")
+
+
+def test_parse_malformed_structure():
+    for malformed in ["not_slack://C0123/message/123.456", "slack://C0123/message", "slack://C0123", "", None]:
+        with pytest.raises(ValueError):
+            SlackReferenceParser.parse(reference=malformed)  # type: ignore[arg-type]
+
+
+def test_errors_do_not_contain_credentials():
+    fake_token = "xoxb-1234567890-abcdef"
+    for ref in [
+        f"slack://C0123/message/not_a_ts?token={fake_token}",
+        f"slack://C0123/message?token={fake_token}",
+        f"https://slack.com/?token={fake_token}",
+    ]:
+        with pytest.raises(ValueError) as exc_info:
+            SlackReferenceParser.parse(reference=ref)
+        assert fake_token not in str(exc_info.value)
