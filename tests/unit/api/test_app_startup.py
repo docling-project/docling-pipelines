@@ -8,14 +8,18 @@ including health checks, API documentation, middleware, and the BFF sidecar inte
 """
 
 import os
+import re
 from collections.abc import Generator
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 
+import httpx
 import pytest
+import uvicorn
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import docpipe.api.main as api_main
 from docpipe.api.auth.dependencies import get_current_user
 from docpipe.api.auth.models import User
 from docpipe.api.main import _start_bff, _wait_for_bff, app, mount_ui_routes
@@ -584,3 +588,151 @@ class TestServeUiRoutes:
         encoded_response = client.get("/ui/assets/%2e%2e%2f%2e%2e%2fsecret.txt")
         # FastAPI will URL-decode this and the guard must block or 404 it — never 200.
         assert encoded_response.status_code != 200, "Encoded path traversal must not return 200"
+
+    def test_serve_ui_root_level_file_is_served_by_the_catch_all_route(self, *, ui_app: FastAPI, tmp_path: Path):
+        """A file with an extension outside /ui/assets (e.g. favicon) is served with its content."""
+        (tmp_path / "static" / "favicon.svg").write_text("<svg/>")
+        client = TestClient(ui_app)
+
+        response = client.get("/ui/favicon.svg")
+
+        assert response.status_code == 200
+        assert response.text == "<svg/>"
+
+    def test_serve_ui_traversal_outside_static_root_returns_400(self, *, ui_app: FastAPI, tmp_path: Path):
+        """An encoded ``../`` that resolves outside the static root is refused with 400, not served."""
+        (tmp_path / "secret.txt").write_text("TOP SECRET")
+        client = TestClient(ui_app, raise_server_exceptions=False)
+
+        response = client.get("/ui/..%2Fsecret.txt")
+
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Invalid path"}
+
+    def test_serve_ui_directory_with_extension_returns_404(self, *, ui_app: FastAPI, tmp_path: Path):
+        """A dotted path that names a directory inside the root is not served and returns 404."""
+        (tmp_path / "static" / "v1.2").mkdir()
+        client = TestClient(ui_app, raise_server_exceptions=False)
+
+        response = client.get("/ui/v1.2")
+
+        assert response.status_code == 404
+        assert response.json() == {"detail": "Asset not found"}
+
+    def test_mount_without_assets_dir_registers_no_assets_mount(self, tmp_path: Path):
+        """Without an assets directory no /ui/assets mount is added; the SPA routes still serve index.html."""
+        static_dir = tmp_path / "static"
+        static_dir.mkdir()
+        (static_dir / "index.html").write_text("<html><body>index</body></html>")
+        test_app = FastAPI()
+
+        mount_ui_routes(test_app, static_dir)
+
+        assert "ui-assets" not in {getattr(route, "name", None) for route in test_app.routes}
+        client = TestClient(test_app, raise_server_exceptions=False)
+        assert client.get("/ui").status_code == 200
+        assert client.get("/ui/assets/app.js").json() == {"detail": "Asset not found"}
+
+
+class TestProxyToBffForwarding:
+    """Query strings and upstream connection failures of the /api/{path} proxy."""
+
+    @pytest.fixture
+    def bff_client(self) -> Generator[MagicMock, None, None]:
+        """Install an autospec'd httpx.AsyncClient on app.state and remove it afterwards."""
+        fake = create_autospec(httpx.AsyncClient, instance=True)
+        fake.request.return_value = FakeBffResponse()
+        app.state.bff_client = fake
+        yield fake
+        app.state.bff_client = None
+
+    def test_query_string_is_forwarded_to_the_bff(self, bff_client: MagicMock):
+        """The inbound query string is appended unchanged to the forwarded /api path."""
+        response = TestClient(app).get("/api/items/list?page=2&q=a%20b")
+
+        assert response.status_code == 200
+        assert bff_client.request.await_args.kwargs["url"] == "/api/items/list?page=2&q=a%20b"
+
+    def test_path_without_query_is_forwarded_without_question_mark(self, bff_client: MagicMock):
+        """Without a query string the forwarded URL is the bare /api path."""
+        TestClient(app).get("/api/items/list")
+
+        assert bff_client.request.await_args.kwargs["url"] == "/api/items/list"
+
+    @pytest.mark.parametrize(
+        ("error", "status_code", "detail"),
+        [
+            pytest.param(httpx.ConnectError("refused"), 503, "BFF unavailable", id="connect_error"),
+            pytest.param(httpx.ReadTimeout("slow"), 504, "BFF request timed out", id="timeout"),
+        ],
+    )
+    def test_upstream_failures_map_to_gateway_errors(self, bff_client: MagicMock, error, status_code, detail):
+        """A BFF connection error answers 503 and a BFF timeout answers 504."""
+        bff_client.request.side_effect = error
+
+        response = TestClient(app, raise_server_exceptions=False).get("/api/items")
+
+        assert response.status_code == status_code
+        assert detail in response.text
+
+
+class TestLifespanStorageFailure:
+    """A storage initialization error aborts startup before any other service is started."""
+
+    def test_storage_failure_aborts_startup_and_reports_on_stderr(self, monkeypatch, capsys):
+        """The original error propagates, a STARTUP ERROR line goes to stderr and secrets are not initialized."""
+        for name in ("ldap_authenticator", "jwt_config", "bootstrap_authenticator"):
+            monkeypatch.setattr(api_main, name, getattr(api_main, name))
+        factory = MagicMock()
+        factory.initialize_storage.side_effect = RuntimeError("disk unavailable")
+        monkeypatch.setattr(api_main, "get_default_factory", lambda: factory)
+        initialize_secrets = MagicMock()
+        monkeypatch.setattr(
+            "docpipe.integrations.secrets.vault_initializer.initialize_secret_providers", initialize_secrets
+        )
+
+        with pytest.raises(RuntimeError, match=re.escape("disk unavailable")):
+            with TestClient(FastAPI(lifespan=api_main.lifespan)):
+                pass
+
+        assert "STARTUP ERROR" in capsys.readouterr().err
+        initialize_secrets.assert_not_called()
+
+
+class TestLifespanAuthInitialization:
+    """Startup builds only the auth components that are not set yet."""
+
+    def test_preset_auth_components_are_not_rebuilt(self, monkeypatch):
+        """With the LDAP authenticator, JWT config and bootstrap authenticator already set, startup builds none of them."""
+        for name in ("ldap_authenticator", "jwt_config", "bootstrap_authenticator"):
+            monkeypatch.setattr(api_main, name, object())
+        init_ldap = create_autospec(api_main._init_ldap_authenticator)
+        validate_startup = create_autospec(api_main.validate_auth_startup)
+        bootstrap_from_settings = create_autospec(api_main.BootstrapAdminAuthenticator.from_settings)
+        monkeypatch.setattr(api_main, "_init_ldap_authenticator", init_ldap)
+        monkeypatch.setattr(api_main, "validate_auth_startup", validate_startup)
+        monkeypatch.setattr(api_main.BootstrapAdminAuthenticator, "from_settings", bootstrap_from_settings)
+        factory = MagicMock()
+        factory.initialize_storage.side_effect = RuntimeError("stop after auth")
+        monkeypatch.setattr(api_main, "get_default_factory", lambda: factory)
+
+        with pytest.raises(RuntimeError, match=re.escape("stop after auth")):
+            with TestClient(FastAPI(lifespan=api_main.lifespan)):
+                pass
+
+        init_ldap.assert_not_called()
+        validate_startup.assert_not_called()
+        bootstrap_from_settings.assert_not_called()
+
+
+class TestRun:
+    """The ``run`` entry point starts uvicorn on the documented local address."""
+
+    def test_run_starts_uvicorn_with_the_app_import_string(self, monkeypatch):
+        """run() calls uvicorn.run once for docpipe.api.main:app on 127.0.0.1:8080 with reload."""
+        uvicorn_run = create_autospec(uvicorn.run)
+        monkeypatch.setattr(uvicorn, "run", uvicorn_run)
+
+        api_main.run()
+
+        uvicorn_run.assert_called_once_with("docpipe.api.main:app", host="127.0.0.1", port=8080, reload=True)
