@@ -94,8 +94,6 @@ services:
 
   docling-serve:
     image: ghcr.io/docling-project/docling-serve-cpu:v1.41.0
-    ports:
-      - "127.0.0.1:5001:5001"
     restart: unless-stopped
     healthcheck:
       test:

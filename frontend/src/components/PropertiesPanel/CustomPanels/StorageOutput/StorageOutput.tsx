@@ -22,7 +22,9 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { JsonTextArea, RequiredParamTooltip, TagInput, VaultInput } from '@/components/common';
@@ -78,8 +80,8 @@ export function StorageOutputPanelBody({
     hierarchical: intl.formatMessage(messages.structureHierarchical),
   };
 
-  // ── Operator metadata ─────────────────────────────────────────────────────
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Operator metadata from Redux ──────────────────────────────────────────
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.STORAGE_OUTPUT]?.attributes ?? {};
 
   // destination_config.properties.*

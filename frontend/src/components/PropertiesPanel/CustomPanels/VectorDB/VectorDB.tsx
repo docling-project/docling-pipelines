@@ -4,7 +4,8 @@
  * Renders the configuration UI for a `vectordb` operator node on the canvas.
  *
  * **Data flow**:
- * - `controller.getAppData()` — reads operator metadata, nodeId, and pipelineFlow
+ * - `useAppSelector(selectOperatorMetadata)` — reads operator metadata
+ * - `controller.getAppData()` — reads nodeId and pipelineFlow
  * - `controller.getPropertyValue({ name })` — reads a saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes a node parameter
  *
@@ -24,6 +25,8 @@
 import type React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip, VaultInput } from '@/components/common';
 import {
@@ -122,10 +125,12 @@ export function VectorDBPanelBody({
   const [connectionOpen, setConnectionOpen] = useState(true);
   const [authenticationOpen, setAuthenticationOpen] = useState(true);
 
-  // ── Operator metadata ──
-  const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
-  const operatorMetadata = appData.operatorMetadata ?? {};
+  // ── Operator metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes = operatorMetadata[NodeOperator.VECTORDB]?.attributes ?? {};
+
+  // ── Node data from Elyra appData ──
+  const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
   const currentNodeId: string = appData.nodeId ?? '';
   const pipelineFlow: object = appData.pipelineFlow ?? {};
   const rawNodeInputFeatures = appData.nodeFeatureMap?.[currentNodeId]?.input_features;
