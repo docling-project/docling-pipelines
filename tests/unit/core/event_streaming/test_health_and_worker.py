@@ -101,3 +101,61 @@ def test_standalone_worker_exits_1_on_listener_death(monkeypatch) -> None:
     ):
         exit_code = worker_main()
         assert exit_code == 1
+
+
+def test_worker_service_initialization_failure() -> None:
+    """Test worker exit code 1 when service initialization fails."""
+    with (
+        patch("docpipe.cli.ingest_worker._initialize_worker_services", side_effect=Exception("mock initialization error")),
+    ):
+        exit_code = worker_main()
+        assert exit_code == 1
+
+
+def test_worker_exits_1_when_listener_fails(monkeypatch) -> None:
+    """Test worker exit code 1 when listener fails."""
+    monkeypatch.setenv("DOCPIPE_EVENT_STREAMING_ENABLED", "true")
+
+    mock_listener = MagicMock()
+    mock_listener.is_alive.return_value = True
+    mock_listener.is_failed.return_value = True  # listener failed
+    mock_listener.stop = AsyncMock()
+
+    with (
+        patch("docpipe.cli.ingest_worker._initialize_worker_services"),
+        patch(
+            "docpipe.core.event_streaming.factory.EventStreamingFactory.create_kafka_listener",
+            return_value=mock_listener,
+        ),
+    ):
+        exit_code = worker_main()
+        assert exit_code == 1
+
+
+def test_initialize_worker_services_success() -> None:
+    """Test successful initialization of worker services."""
+    mock_factory = MagicMock()
+    with (
+        patch("docpipe.core.job_management.adapters.config.job_management_factory.get_default_factory", return_value=mock_factory),
+        patch("docpipe.integrations.secrets.vault_initializer.initialize_secret_providers") as mock_secrets,
+        patch("docpipe.utils.infrastructure.audit.initialize_audit_logger") as mock_audit,
+        patch("docpipe.utils.infrastructure.filesystem.get_data_path", return_value="/tmp/custom_operators"),
+    ):
+        from docpipe.cli.ingest_worker import _initialize_worker_services
+        _initialize_worker_services()
+        mock_factory.initialize_storage.assert_called_once()
+        mock_secrets.assert_called_once()
+        mock_audit.assert_called_once()
+
+
+def test_initialize_worker_services_failure() -> None:
+    """Test failure of worker services initialization."""
+    mock_factory = MagicMock()
+    mock_factory.initialize_storage.side_effect = Exception("storage error")
+    with (
+        patch("docpipe.core.job_management.adapters.config.job_management_factory.get_default_factory", return_value=mock_factory),
+    ):
+        from docpipe.cli.ingest_worker import _initialize_worker_services
+        import pytest
+        with pytest.raises(Exception, match="storage error"):
+            _initialize_worker_services()

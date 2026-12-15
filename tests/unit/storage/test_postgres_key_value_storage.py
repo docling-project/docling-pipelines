@@ -220,3 +220,277 @@ def test_event_streaming_factory_create_mapping_service_with_postgres_nested_con
     service = EventStreamingFactory.create_event_mapping_service()
     assert isinstance(service._storage, PostgresKeyValueStorage)
     assert service._storage.schema == "nested_schema"
+
+
+def test_postgres_key_value_storage_init_failures(monkeypatch) -> None:
+    """Test PostgresKeyValueStorage initialization failures."""
+    from docpipe.exceptions.docpipe_exceptions import PostgresConnectionException
+    from docpipe.storage.exceptions import StorageConnectionError
+
+    # 1. get_shared_postgres_engine raises PostgresConnectionException
+    def mock_raise_conn_exc(postgres, owner):
+        raise PostgresConnectionException(message="Connection failed")
+
+    monkeypatch.setattr(
+        "docpipe.storage.postgres.postgres_key_value_storage.get_shared_postgres_engine",
+        mock_raise_conn_exc,
+    )
+    with pytest.raises(StorageConnectionError) as exc_info:
+        PostgresKeyValueStorage(schema="public", postgres={"host": "localhost"})
+    assert "Failed to connect to PostgreSQL storage" in str(exc_info.value)
+
+    # 2. get_shared_postgres_engine returns None
+    monkeypatch.setattr(
+        "docpipe.storage.postgres.postgres_key_value_storage.get_shared_postgres_engine",
+        lambda postgres, owner: None,
+    )
+    with pytest.raises(StorageConnectionError) as exc_info:
+        PostgresKeyValueStorage(schema="public", postgres={"host": "localhost"})
+    assert "PostgreSQL connection is not configured" in str(exc_info.value)
+
+    # 3. engine.begin() raises Exception
+    fake_engine_instance = MagicMock()
+    fake_engine_instance.begin.side_effect = Exception("DB error")
+    monkeypatch.setattr(
+        "docpipe.storage.postgres.postgres_key_value_storage.get_shared_postgres_engine",
+        lambda postgres, owner: fake_engine_instance,
+    )
+    with pytest.raises(StorageConnectionError) as exc_info:
+        PostgresKeyValueStorage(schema="public", postgres={"host": "localhost"})
+    assert "Failed to connect to PostgreSQL storage" in str(exc_info.value)
+
+
+def test_postgres_key_value_storage_identifier_and_key_validation() -> None:
+    """Test PostgresKeyValueStorage identifier and key validation edge cases."""
+    from docpipe.storage.exceptions import StorageValidationError
+
+    # Non-string identifier
+    with pytest.raises(StorageValidationError):
+        PostgresKeyValueStorage._validate_identifier(identifier=123, kind="schema name")
+
+    # Empty identifier
+    with pytest.raises(StorageValidationError) as exc_info:
+        PostgresKeyValueStorage._validate_identifier(identifier="", kind="schema name")
+    assert "schema name cannot be empty" in str(exc_info.value)
+
+    # Too long identifier (> 63 chars)
+    with pytest.raises(StorageValidationError) as exc_info:
+        PostgresKeyValueStorage._validate_identifier(identifier="a" * 64, kind="schema name")
+    assert "Must be at most 63 characters" in str(exc_info.value)
+
+    # Non-string key
+    with pytest.raises(StorageValidationError):
+        PostgresKeyValueStorage._validate_key(key=None)
+
+    # Empty key
+    with pytest.raises(StorageValidationError) as exc_info:
+        PostgresKeyValueStorage._validate_key(key="")
+    assert "Key cannot be empty" in str(exc_info.value)
+
+
+def test_postgres_key_value_storage_save_failures(fake_engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test failures during save_record."""
+    from docpipe.exceptions.docpipe_exceptions import DocpipeException
+
+    storage = PostgresKeyValueStorage(schema="public", postgres={"host": "localhost", "password": "pass"})
+
+    # JSON serialization failure (TypeError)
+    with pytest.raises(DocpipeException) as exc_info:
+        storage.save_record(collection="event_mappings", key="k", data={"unserializable": {1, 2}})
+    assert "Failed to serialize data" in str(exc_info.value)
+
+    # Database execution failure during save
+    original_execute = fake_engine.execute
+
+    def failing_execute(statement, parameters=None):
+        if "INSERT INTO" in str(statement):
+            raise Exception("Save failed")
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", failing_execute)
+
+    with pytest.raises(DocpipeException) as exc_info:
+        storage.save_record(collection="event_mappings", key="k", data={"val": 1})
+    assert "Failed to save record" in str(exc_info.value)
+
+    # Database execution failure during table creation
+    monkeypatch.setattr(fake_engine, "execute", original_execute)
+
+    def failing_create_table(statement, parameters=None):
+        if "CREATE TABLE IF NOT EXISTS" in str(statement):
+            raise Exception("Create table failed")
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", failing_create_table)
+
+    with pytest.raises(DocpipeException) as exc_info:
+        storage.save_record(collection="new_collection", key="k", data={"val": 1})
+    assert "Failed to create collection table" in str(exc_info.value)
+
+
+def test_postgres_key_value_storage_get_record_edge_cases(
+    fake_engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test get_record edge cases with different return types and errors."""
+    from docpipe.exceptions.docpipe_exceptions import DocpipeException
+
+    storage = PostgresKeyValueStorage(schema="public", postgres={"host": "localhost", "password": "pass"})
+
+    # 1. Nonexistent collection
+    monkeypatch.setattr(fake_engine, "table_exists", False)
+    assert storage.get_record(collection="nonexistent_collection", key="k") is None
+
+    # Restore table exists
+    monkeypatch.setattr(fake_engine, "table_exists", True)
+
+    # 2. Result is a dict
+    original_execute = fake_engine.execute
+
+    def dict_execute(statement, parameters=None):
+        if "SELECT data FROM" in str(statement) and "WHERE key =" in str(statement):
+            return _FakeResult(scalar={"a": 1})
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", dict_execute)
+    assert storage.get_record(collection="coll", key="k") == {"a": 1}
+
+    # 3. Result is a string representing valid JSON
+    def str_execute(statement, parameters=None):
+        if "SELECT data FROM" in str(statement) and "WHERE key =" in str(statement):
+            return _FakeResult(scalar='{"b": 2}')
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", str_execute)
+    assert storage.get_record(collection="coll", key="k") == {"b": 2}
+
+    # 4. Result is an integer (something else)
+    def int_execute(statement, parameters=None):
+        if "SELECT data FROM" in str(statement) and "WHERE key =" in str(statement):
+            return _FakeResult(scalar=123)
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", int_execute)
+    assert storage.get_record(collection="coll", key="k") == 123
+
+    # 5. Result is an invalid JSON string (JSONDecodeError)
+    def invalid_json_execute(statement, parameters=None):
+        if "SELECT data FROM" in str(statement) and "WHERE key =" in str(statement):
+            return _FakeResult(scalar="{invalid_json")
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", invalid_json_execute)
+    with pytest.raises(DocpipeException) as exc_info:
+        storage.get_record(collection="coll", key="k")
+    assert "Corrupted data" in str(exc_info.value)
+
+    # 6. General DB failure
+    def failing_get_execute(statement, parameters=None):
+        if "SELECT data FROM" in str(statement) and "WHERE key =" in str(statement):
+            raise Exception("Get failed")
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", failing_get_execute)
+    with pytest.raises(DocpipeException) as exc_info:
+        storage.get_record(collection="coll", key="k")
+    assert "Failed to get record" in str(exc_info.value)
+
+
+def test_postgres_key_value_storage_list_records_edge_cases(
+    fake_engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test list_records with various row formats and error cases."""
+    from docpipe.exceptions.docpipe_exceptions import DocpipeException
+
+    storage = PostgresKeyValueStorage(schema="public", postgres={"host": "localhost", "password": "pass"})
+
+    # 1. Nonexistent collection
+    monkeypatch.setattr(fake_engine, "table_exists", False)
+    assert storage.list_records(collection="nonexistent_collection") == []
+
+    # Restore table exists
+    monkeypatch.setattr(fake_engine, "table_exists", True)
+
+    # 2. Rows with different types: dict, valid JSON str, invalid JSON str, and other object (e.g. int)
+    original_execute = fake_engine.execute
+    mixed_rows = [{"type": "dict"}, '{"type": "json_str"}', "{invalid_json", 456]
+
+    def mixed_execute(statement, parameters=None):
+        if "SELECT data FROM" in str(statement) and "WHERE key =" not in str(statement):
+            return _FakeResult(rows=mixed_rows)
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", mixed_execute)
+
+    records = storage.list_records(collection="coll")
+    assert len(records) == 3
+    assert records[0] == {"type": "dict"}
+    assert records[1] == {"type": "json_str"}
+    assert records[2] == 456
+
+    # 3. General DB exception in list_records
+    def failing_list_execute(statement, parameters=None):
+        if "SELECT data FROM" in str(statement) and "WHERE key =" not in str(statement):
+            raise Exception("List failed")
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", failing_list_execute)
+    with pytest.raises(DocpipeException) as exc_info:
+        storage.list_records(collection="coll")
+    assert "Failed to list records" in str(exc_info.value)
+
+
+def test_postgres_key_value_storage_other_methods_failures(
+    fake_engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Test other storage methods failures and edge cases."""
+    from docpipe.exceptions.docpipe_exceptions import DocpipeException
+
+    storage = PostgresKeyValueStorage(schema="public", postgres={"host": "localhost", "password": "pass"})
+
+    # 1. delete_record nonexistent collection
+    monkeypatch.setattr(fake_engine, "table_exists", False)
+    assert storage.delete_record(collection="nonexistent", key="k") is False
+
+    # Restore table exists
+    monkeypatch.setattr(fake_engine, "table_exists", True)
+
+    # 2. delete_record general exception
+    original_execute = fake_engine.execute
+
+    def failing_delete_execute(statement, parameters=None):
+        if "DELETE FROM" in str(statement):
+            raise Exception("Delete failed")
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", failing_delete_execute)
+    with pytest.raises(DocpipeException) as exc_info:
+        storage.delete_record(collection="coll", key="k")
+    assert "Failed to delete record" in str(exc_info.value)
+
+    # 3. collection_exists general exception
+    monkeypatch.setattr(fake_engine, "execute", original_execute)
+
+    def failing_exists_execute(statement, parameters=None):
+        if "information_schema.tables" in str(statement):
+            raise Exception("Exists query failed")
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", failing_exists_execute)
+    assert storage.collection_exists(collection="coll") is False
+
+    # 4. record_exists nonexistent collection
+    monkeypatch.setattr(fake_engine, "execute", original_execute)
+    monkeypatch.setattr(fake_engine, "table_exists", False)
+    assert storage.record_exists(collection="coll", key="k") is False
+
+    # Restore table exists
+    monkeypatch.setattr(fake_engine, "table_exists", True)
+
+    # 5. record_exists general exception
+    def failing_record_exists_execute(statement, parameters=None):
+        if "SELECT EXISTS" in str(statement) and "WHERE key =" in str(statement):
+            raise Exception("Record exists failed")
+        return original_execute(statement, parameters)
+
+    monkeypatch.setattr(fake_engine, "execute", failing_record_exists_execute)
+    assert storage.record_exists(collection="coll", key="k") is False
