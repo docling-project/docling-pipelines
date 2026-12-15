@@ -31,6 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.routing import iter_route_contexts
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import get_route_path
 
@@ -400,6 +401,7 @@ def _reset_auth_on_shutdown() -> None:
 app.add_exception_handler(DocpipeException, cast(Any, docpipe_exception_handler))
 app.add_exception_handler(StarletteHTTPException, cast(Any, http_exception_handler))
 app.add_exception_handler(RequestValidationError, cast(Any, validation_exception_handler))
+app.add_exception_handler(ValidationError, cast(Any, validation_exception_handler))
 app.add_exception_handler(Exception, generic_exception_handler)
 
 
