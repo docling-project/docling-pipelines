@@ -86,12 +86,13 @@ class KafkaEventListener:
         dispatch_service: EventDispatchService,
     ) -> KafkaEventListener:
         """Build the listener from environment settings and validate Kafka configuration."""
+        connection_settings = EventStreamingConnectionSettings.from_environment()
+
         try:
             importlib.import_module("confluent_kafka.schema_registry.json_schema")
         except ImportError as exc:
             raise RuntimeError("Kafka event streaming requires the 'event-streaming' dependency extra") from exc
 
-        connection_settings = EventStreamingConnectionSettings.from_environment()
         return cls(dispatch_service=dispatch_service, connection_settings=connection_settings)
 
     def is_alive(self) -> bool:

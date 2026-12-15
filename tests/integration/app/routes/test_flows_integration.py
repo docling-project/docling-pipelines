@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Integration tests for Flow API routes.
 
 These tests use FastAPI TestClient to test the full request/response cycle
