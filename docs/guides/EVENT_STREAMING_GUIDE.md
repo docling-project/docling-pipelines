@@ -202,7 +202,7 @@ running the sample flow, publishing events, and verifying the results.
 ### Example: an invoice is created
 
 Assume the `invoices` mapping above points to a saved copy of the
-[`docker-e2e-documents` sample flow](../../sample_flows/quickstart/docker_full_flow.json), with the example
+[`docker-full-flow` sample flow](../../sample_flows/quickstart/docker_full_flow.json), with the example
 `flow_id` of `550e8400-e29b-41d4-a716-446655440000`.
 
 When a new invoice becomes available, an upstream producer publishes this event to Kafka:
@@ -232,7 +232,7 @@ All five fields are required, and additional fields are rejected. The listener v
 
 The listener resolves `invoices` to `550e8400-e29b-41d4-a716-446655440000`, loads and compiles the saved flow, and
 executes it synchronously in process through `StreamingOrchestrator` without creating a job run or `job_run_id`. Each
-attempt runs the `docker-e2e-documents` operators sequentially with in-memory intermediate Arrow tables:
+attempt runs the `docker-full-flow` operators sequentially with in-memory intermediate Arrow tables:
 
 | Operator | Result |
 | --- | --- |
@@ -240,7 +240,7 @@ attempt runs the `docker-e2e-documents` operators sequentially with in-memory in
 | `extract_operator` | Extracts the invoice text using Docling. |
 | `chunker` | Splits the extracted text into chunks. |
 | `embeddings` | Generates embeddings for the chunks using Ollama's `nomic-embed-text` model. |
-| `vectordb` | Stores the chunks and their embeddings in the OpenSearch `docker-e2e-documents` index. |
+| `vectordb` | Stores the chunks and their embeddings in the OpenSearch `docker-full-flow` index. |
 
 The event's routing key determines the flow. A different key mapped to another saved flow runs that flow's operators.
 The `operation` value records the type of file event; it does not select a separate flow.

@@ -62,7 +62,7 @@ curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" | 
 ### Verify OpenSearch Documents
 ```bash
 source docker/openlineage/.env
-curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-e2e-documents/_count
+curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-full-flow/_count
 ```
 
 ---
@@ -70,7 +70,7 @@ curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/
 ## 4. View Lineage in Marquez UI
 
 1. Open `http://localhost:3030` and go to **Jobs**.
-2. Open `docker-e2e-documents` in the `docpipe` namespace.
+2. Open `docker-full-flow` in the `docpipe` namespace.
 
 ---
 
