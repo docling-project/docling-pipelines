@@ -1,7 +1,28 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, within } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { PiiAndHapPanelBody } from '@/components/PropertiesPanel/CustomPanels/PiiAndHap';
+import type { OperatorFeature } from '@/types';
+
+const createOperatorsState = (attributes: Record<string, OperatorFeature>) => ({
+  operators: {
+    metadata: {
+      pii_and_hap_extract_redact: {
+        label: 'PII and HAP',
+        category: 'Quality',
+        description: null,
+        features: {},
+        required_features: [],
+        attributes,
+      },
+    },
+    featureOptions: {},
+    nodeFeatures: {},
+    loading: false,
+    featuresLoading: false,
+    error: null,
+  },
+});
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({})),
@@ -481,58 +502,48 @@ describe('PiiAndHapPanelBody', () => {
   });
 
   it('calls updatePropertyValue when provider dropdown selection changes', () => {
-    const metadata = {
-      pii_and_hap_extract_redact: {
-        attributes: {
-          provider: { valid_values: ['litellm', 'watsonx'] },
-        },
-      },
-    };
+    Element.prototype.scrollIntoView = vi.fn();
     const controller = makeController({
       getPropertyValue: vi.fn(() => undefined),
     });
     renderWithProviders(<PiiAndHapPanelBody controller={controller} />, {
-      preloadedState: {
-        operators: {
-          metadata,
-          featureOptions: {},
-          nodeFeatures: {},
-          loading: false,
-          featuresLoading: false,
-          error: null,
+      preloadedState: createOperatorsState({
+        provider: {
+          type: 'string',
+          valid_values: ['litellm', 'watsonx'],
+          default: 'litellm',
         },
-      },
+      }),
     });
-    expect(document.getElementById('provider')).toBeTruthy();
+    const dropdown = document.getElementById('provider') as HTMLElement;
+    fireEvent.click(within(dropdown).getByRole('combobox'));
+    fireEvent.click(screen.getByRole('option', { name: 'watsonx' }));
+    // Selecting a provider writes it and resets the provider_config
+    expect(controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'provider' }, 'watsonx');
+    expect(controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'provider_config' }, null);
   });
 
   it('populates provider items from metadata valid_values', () => {
-    const metadata = {
-      pii_and_hap_extract_redact: {
-        attributes: {
-          provider: { valid_values: ['litellm', 'watsonx'] },
+    Element.prototype.scrollIntoView = vi.fn();
+    // Real backend lists huggingface, litellm, presidio and watsonx; seed a subset
+    // to prove the items and default selection come from Redux
+    const providerDescription =
+      'Detection provider for every expected redaction without its own pii_provider / hap_provider';
+    renderWithProviders(<PiiAndHapPanelBody controller={makeController()} />, {
+      preloadedState: createOperatorsState({
+        provider: {
+          type: 'string',
+          description: providerDescription,
+          valid_values: ['presidio', 'watsonx'],
+          default: 'presidio',
         },
-      },
-    };
-    const controller = makeController({
-      getPropertyValue: vi.fn((prop: { name: string }) => {
-        if (prop.name === 'provider') return 'watsonx';
-        return undefined;
       }),
     });
-    renderWithProviders(<PiiAndHapPanelBody controller={controller} />, {
-      preloadedState: {
-        operators: {
-          metadata,
-          featureOptions: {},
-          nodeFeatures: {},
-          loading: false,
-          featuresLoading: false,
-          error: null,
-        },
-      },
-    });
-    expect(document.getElementById('provider')).toBeTruthy();
+    expect(screen.getByText(providerDescription)).toBeInTheDocument();
+    const dropdown = document.getElementById('provider') as HTMLElement;
+    expect(dropdown).toHaveTextContent('presidio');
+    fireEvent.click(within(dropdown).getByRole('combobox'));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['presidio', 'watsonx']);
   });
 
   // ── provider_config JsonTextArea ──────────────────────────────────────────

@@ -63,11 +63,11 @@ function renderIngestSource(
   options?: Parameters<typeof renderWithProviders>[1]
 ) {
   return renderWithProviders(ui, {
+    ...options,
     preloadedState: {
       ...createOperatorsState(FILESYSTEM_METADATA),
       ...options?.preloadedState,
     },
-    ...options,
   });
 }
 

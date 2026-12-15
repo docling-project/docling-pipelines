@@ -258,10 +258,18 @@ describe('AnnotationFilterPanelBody', () => {
   // ── Operator metadata description ─────────────────────────────────────────
 
   it('uses operator metadata description when available', () => {
+    const metadataDescription =
+      'Add different Filter criteria as part of the WHERE clause in JSON format';
+    const fallbackDescription = /List of SQL queries \(not including the where clause\)/;
     const metadata = {
       sql_filter: {
+        label: 'SQL Filter',
+        category: 'Quality',
+        description: null,
+        features: {},
+        required_features: [],
         attributes: {
-          criteria_json: { description: 'Custom criteria description' },
+          criteria_json: { type: 'json', description: metadataDescription, required: false },
         },
       },
     };
@@ -283,7 +291,13 @@ describe('AnnotationFilterPanelBody', () => {
         },
       },
     });
-    expect(document.body).toBeInTheDocument();
+    expect(screen.getByText(metadataDescription)).toBeInTheDocument();
+    expect(screen.queryByText(fallbackDescription)).not.toBeInTheDocument();
+  });
+
+  it('falls back to the built-in criteria description when metadata has none', () => {
+    renderWithProviders(<AnnotationFilterPanelBody controller={makeController() as any} />);
+    expect(screen.getByText(/List of SQL queries \(not including the where clause\)/)).toBeInTheDocument();
   });
 
   // ── Features loading state ────────────────────────────────────────────────

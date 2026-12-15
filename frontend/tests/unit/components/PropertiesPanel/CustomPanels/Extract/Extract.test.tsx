@@ -345,35 +345,41 @@ describe('ExtractPanelBody', () => {
 
   // ── Operator metadata defaults ────────────────────────────────────────────
 
-  it('renders with full operator metadata without crashing', () => {
+  it('falls back to metadata defaults for providers, columns and use_processes', () => {
+    // Seed non-trivial (but supported) defaults so they can be told apart from the
+    // empty / false values the panel uses when metadata is absent.
     const metadata = {
       extract_operator: {
+        label: 'Extract',
+        category: 'Extract',
+        description: null,
+        features: {},
+        required_features: [],
         attributes: {
           text_extraction: {
+            type: 'json',
             description: 'Text extraction config',
-            default: { provider: 'docling_library' },
             properties: {
-              provider: { description: 'Provider', default: 'docling_library' },
-              doc_column: { description: 'Doc column', default: 'content' },
+              provider: { type: 'string', default: 'docling_serve' },
+              doc_column: { type: 'string', default: 'content' },
             },
           },
           entity_extraction: {
+            type: 'json',
             description: 'Entity extraction',
-            default: { provider: 'none' },
             properties: {
-              provider: { description: 'Provider', default: 'none' },
+              provider: { type: 'string', default: 'litellm' },
+              output_column: { type: 'string', default: 'entities' },
             },
           },
-          max_workers: { description: 'Workers', default: 1 },
-          use_processes: { description: 'Use processes', default: false },
+          use_processes: { type: 'boolean', description: 'Use processes', default: true },
         },
       },
     };
-    const controller = makeController();
-    renderWithProviders(<ExtractPanelBody controller={controller} />, {
+    renderWithProviders(<ExtractPanelBody controller={makeController()} />, {
       preloadedState: {
         operators: {
-          metadata: metadata as any,
+          metadata,
           featureOptions: {},
           nodeFeatures: {},
           loading: false,
@@ -382,7 +388,18 @@ describe('ExtractPanelBody', () => {
         },
       },
     });
-    expect(document.body).toBeInTheDocument();
+    expect(document.getElementById('text_provider')).toHaveTextContent('Docling Serve');
+    expect(document.getElementById('text_doc_column')).toHaveValue('content');
+    expect(document.getElementById('entity_provider')).toHaveTextContent('LiteLLM');
+    expect(document.getElementById('entity_output_column')).toHaveValue('entities');
+    expect(document.getElementById('use_processes')).toBeChecked();
+  });
+
+  it('uses empty panel fallbacks when metadata provides no defaults', () => {
+    renderWithProviders(<ExtractPanelBody controller={makeController()} />);
+    expect(document.getElementById('text_doc_column')).toHaveValue('');
+    expect(document.getElementById('entity_output_column')).toHaveValue('');
+    expect(document.getElementById('use_processes')).not.toBeChecked();
   });
 
   // ── Interaction tests: onChange handlers call updatePropertyValue ─────────

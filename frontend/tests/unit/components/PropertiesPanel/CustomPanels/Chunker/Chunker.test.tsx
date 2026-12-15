@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { ChunkerPanelBody } from '@/components/PropertiesPanel/CustomPanels/Chunker';
+import type { OperatorFeature } from '@/types';
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({})),
@@ -9,6 +10,26 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   updatePropertyValue: vi.fn(),
   setSaveButtonDisable: vi.fn(),
   ...overrides,
+});
+
+const createOperatorsState = (attributes: Record<string, OperatorFeature>) => ({
+  operators: {
+    metadata: {
+      chunker: {
+        label: 'Chunker',
+        category: 'Functional',
+        description: null,
+        features: {},
+        required_features: [],
+        attributes,
+      },
+    },
+    featureOptions: {},
+    nodeFeatures: {},
+    loading: false,
+    featuresLoading: false,
+    error: null,
+  },
 });
 
 describe('ChunkerPanelBody', () => {
@@ -129,31 +150,81 @@ describe('ChunkerPanelBody', () => {
     expect(container).toBeInTheDocument();
   });
 
-  it('renders with operator metadata attributes', () => {
-    const metadata = {
-      chunker: {
-        attributes: {
-          chunk_type: { default: 'simple', valid_values: ['simple', 'semantic', 'hybrid'] },
-          chunk_size: { default: 512 },
-        },
-      },
-    };
-    const { container } = renderWithProviders(
-      <ChunkerPanelBody controller={makeController()} />,
-      {
-        preloadedState: {
-          operators: {
-            metadata,
-            featureOptions: {},
-            nodeFeatures: {},
-            loading: false,
-            featuresLoading: false,
-            error: null,
+  it('appends (required) to the chunk type label only when metadata marks chunk_type required', () => {
+    const { unmount } = renderWithProviders(<ChunkerPanelBody controller={makeController()} />);
+    expect(screen.getByRole('button', { name: 'Chunk type' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Chunk type (required)' })).not.toBeInTheDocument();
+    unmount();
+
+    renderWithProviders(<ChunkerPanelBody controller={makeController()} />, {
+      preloadedState: createOperatorsState({
+        chunk_type: { type: 'string', required: true, default: 'simple' },
+      }),
+    });
+    expect(screen.getByRole('button', { name: 'Chunk type (required)' })).toBeInTheDocument();
+  });
+
+  it('builds the summarization provider form from metadata schema instead of the JSON fallback', () => {
+    const controller = makeController({
+      getPropertyValue: vi.fn((p: { name: string }) =>
+        p.name === 'summarization' ? { provider_config: {} } : undefined
+      ),
+    });
+    renderWithProviders(<ChunkerPanelBody controller={controller} />, {
+      preloadedState: createOperatorsState({
+        summarization: {
+          type: 'json',
+          properties: {
+            provider: {
+              type: 'string',
+              description: 'LLM provider for summarization: litellm or watsonx',
+              default: 'watsonx',
+              valid_values: ['litellm', 'watsonx'],
+            },
+            provider_config: {
+              type: 'json',
+              providers: {
+                litellm: { type: 'json', properties: { api_base: { type: 'string' } } },
+                watsonx: { type: 'json', properties: { url: { type: 'string' } } },
+              },
+            },
           },
         },
-      }
-    );
-    expect(container).toBeInTheDocument();
+      }),
+    });
+
+    // Provider description comes from metadata and the stored value is empty,
+    // so the metadata default ('watsonx', not the hardcoded 'litellm') is selected.
+    expect(screen.getByText('LLM provider for summarization: litellm or watsonx')).toBeInTheDocument();
+    const providerDropdown = document.getElementById('chunker-summarization-provider') as HTMLElement;
+    expect(providerDropdown).toHaveTextContent('watsonx');
+    expect(providerDropdown).not.toHaveTextContent('litellm');
+    // Fields follow the selected provider's schema
+    expect(document.getElementById('provider-field-url')).not.toBeNull();
+    expect(document.getElementById('provider-field-api_base')).toBeNull();
+    // Schema is available, so the JSON fallback textarea is not used
+    expect(document.getElementById('chunker-summarization-config')).toBeNull();
+  });
+
+  it('offers only the summarization providers listed in metadata valid_values', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const controller = makeController({
+      getPropertyValue: vi.fn((p: { name: string }) =>
+        p.name === 'summarization' ? { provider: 'watsonx', provider_config: {} } : undefined
+      ),
+    });
+    renderWithProviders(<ChunkerPanelBody controller={controller} />, {
+      preloadedState: createOperatorsState({
+        summarization: {
+          type: 'json',
+          properties: {
+            provider: { type: 'string', default: 'watsonx', valid_values: ['watsonx'] },
+          },
+        },
+      }),
+    });
+    fireEvent.click(screen.getByRole('combobox', { name: /provider/i }));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['watsonx']);
   });
 
   it('renders Use Docling Serve toggle', () => {

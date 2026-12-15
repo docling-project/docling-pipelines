@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, within } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { StorageOutputPanelBody } from '@/components/PropertiesPanel/CustomPanels/StorageOutput';
 
@@ -81,19 +81,19 @@ describe('StorageOutputPanelBody', () => {
     const metadata = {
       storage_output: {
         attributes: {
-          destination_config: { description: 'Configure where to store output' },
-          output_format: { description: 'Output format settings' },
-          output_structure: { description: 'Directory structure settings' },
+          destination_config: { description: 'Storage destination connection configuration.' },
+          output_format: { description: 'Controls content format and optional metadata sidecar output.' },
+          output_structure: { description: 'Controls output directory structure and file naming.' },
         },
       },
     };
     const controller = makeController();
-    const { container } = renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+    renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
       preloadedState: createOperatorsState(metadata),
     });
-    expect(container).toBeInTheDocument();
-    // Accordion descriptions rendered
-    expect(screen.queryByText('Configure where to store output')).toBeTruthy();
+    expect(screen.getByText('Storage destination connection configuration.')).toBeInTheDocument();
+    expect(screen.getByText('Controls content format and optional metadata sidecar output.')).toBeInTheDocument();
+    expect(screen.getByText('Controls output directory structure and file naming.')).toBeInTheDocument();
   });
 
   // ── mode dropdown ───────────────────────────────────────────────────────────
@@ -227,12 +227,7 @@ describe('StorageOutputPanelBody', () => {
       renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
         preloadedState: createOperatorsState(metadata),
       });
-      const el = document.getElementById('fs_root_path') as HTMLInputElement | null;
-      if (el) {
-        expect(el.value).toBe('/default/path');
-      } else {
-        expect(document.body).toBeInTheDocument();
-      }
+      expect(document.getElementById('fs_root_path')).toHaveValue('/default/path');
     });
   });
 
@@ -1055,7 +1050,9 @@ describe('StorageOutputPanelBody', () => {
   // ── pcStr / pcBool / pcNum schema fallback branches ─────────────────────────
 
   describe('provider config helper schema fallbacks', () => {
-    it('pcBool uses schema default (true) when providerConfig has no value', () => {
+    it('pcBool uses schema default (false) when providerConfig has no value', () => {
+      // The panel's own fallback for create_dirs is true, so an unchecked toggle proves the
+      // schema default (false) from Redux metadata was applied.
       const metadata = {
         storage_output: {
           attributes: {
@@ -1085,12 +1082,11 @@ describe('StorageOutputPanelBody', () => {
       renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
         preloadedState: createOperatorsState(metadata),
       });
-      // create_dirs toggle renders; schema default=false means it should be off
-      const toggle = document.getElementById('fs_create_dirs') as HTMLInputElement | null;
-      expect(toggle ?? document.body).toBeInTheDocument();
+      expect(document.getElementById('fs_create_dirs')).not.toBeChecked();
     });
 
     it('pcNum uses schema default when providerConfig has no value', () => {
+      // The panel's own fallback for chunk_size_mb is 5, so 8 can only come from Redux metadata.
       const metadata = {
         storage_output: {
           attributes: {
@@ -1126,8 +1122,7 @@ describe('StorageOutputPanelBody', () => {
       renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
         preloadedState: createOperatorsState(metadata),
       });
-      const el = document.getElementById('gd_chunk_size_mb');
-      expect(el ?? document.body).toBeInTheDocument();
+      expect(document.getElementById('gd_chunk_size_mb')).toHaveValue(8);
     });
 
     it('pcStr uses schema default when providerConfig has no value', () => {
@@ -1160,12 +1155,7 @@ describe('StorageOutputPanelBody', () => {
       renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
         preloadedState: createOperatorsState(metadata),
       });
-      const el = document.getElementById('fs_root_path') as HTMLInputElement | null;
-      if (el) {
-        expect(el.value).toBe('/default');
-      } else {
-        expect(document.body).toBeInTheDocument();
-      }
+      expect(document.getElementById('fs_root_path')).toHaveValue('/default');
     });
 
     it('pcBool uses explicit boolean from providerConfig', () => {
@@ -1218,10 +1208,12 @@ describe('StorageOutputPanelBody', () => {
       const controller = makeController({
         getPropertyValue: vi.fn(() => undefined),
       });
-      const { container } = renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+      renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
         preloadedState: createOperatorsState(metadata),
       });
-      expect(container).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Mode (required)' })).toBeInTheDocument();
+      expect(document.getElementById('mode')).toHaveAttribute('data-invalid', 'true');
+      expect(document.getElementById('mode-error-msg')).toHaveTextContent('This is a required parameter.');
     });
 
     it('does not crash when getAppData returns undefined', () => {
@@ -1232,24 +1224,32 @@ describe('StorageOutputPanelBody', () => {
       expect(container).toBeInTheDocument();
     });
 
-    it('does not crash when operatorMetadata is missing storage_output entry', () => {
+    it('falls back to the default mode items when operatorMetadata is missing storage_output entry', () => {
+      Element.prototype.scrollIntoView = vi.fn();
       const controller = makeController();
-      const { container } = renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
+      renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
         preloadedState: createOperatorsState({ other_operator: {} }),
       });
-      expect(container).toBeInTheDocument();
+      fireEvent.click(within(document.getElementById('mode') as HTMLElement).getByRole('combobox'));
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+        'Processed content',
+        'Refetch original',
+        'Comprehensive export',
+      ]);
     });
   });
 
   // ── modeItems from metadata valid_values ─────────────────────────────────────
 
   it('modeItems uses valid_values from operatorMetadata when present', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    // Real backend lists three modes; seed a subset to prove the items come from Redux
     const metadata = {
       storage_output: {
         attributes: {
           mode: {
             valid_values: ['processed_content', 'refetch_original'],
-            default: 'processed_content',
+            default: 'refetch_original',
           },
         },
       },
@@ -1258,25 +1258,28 @@ describe('StorageOutputPanelBody', () => {
     renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
       preloadedState: createOperatorsState(metadata),
     });
-    const btn = document.getElementById('mode');
-    if (btn) {
-      fireEvent.click(btn);
-      expect(screen.queryByText('Processed content') ?? document.body).toBeInTheDocument();
-    }
-    expect(document.body).toBeInTheDocument();
+    const modeDropdown = document.getElementById('mode') as HTMLElement;
+    // metadata default is selected
+    expect(modeDropdown).toHaveTextContent('Refetch original');
+    fireEvent.click(within(modeDropdown).getByRole('combobox'));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Processed content',
+      'Refetch original',
+    ]);
   });
 
   it('contentFormatItems uses valid_values from operatorMetadata', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    // Real backend lists md, txt and json (default md); seed a subset with a different default
     const metadata = {
       storage_output: {
         attributes: {
           output_format: {
             properties: {
               content_format: {
-                valid_values: ['md', 'txt'],
-                default: 'md',
+                valid_values: ['md', 'json'],
+                default: 'json',
               },
-              include_metadata_sidecar: { default: false },
             },
           },
         },
@@ -1286,18 +1289,24 @@ describe('StorageOutputPanelBody', () => {
     renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
       preloadedState: createOperatorsState(metadata),
     });
-    expect(document.getElementById('content_format') ?? document.body).toBeInTheDocument();
+    const formatDropdown = document.getElementById('content_format') as HTMLElement;
+    expect(formatDropdown).toHaveTextContent('JSON (.json)');
+    fireEvent.click(within(formatDropdown).getByRole('combobox'));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Markdown (.md)',
+      'JSON (.json)',
+    ]);
   });
 
   it('structureTypeItems uses valid_values from operatorMetadata', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    // Real backend lists flat and hierarchical (default flat); seed a subset with a different default
     const metadata = {
       storage_output: {
         attributes: {
           output_structure: {
             properties: {
-              type: { valid_values: ['flat', 'hierarchical'], default: 'flat' },
-              path_template: {},
-              overwrite_existing: { default: true },
+              type: { valid_values: ['hierarchical'], default: 'hierarchical' },
             },
           },
         },
@@ -1307,7 +1316,10 @@ describe('StorageOutputPanelBody', () => {
     renderWithProviders(<StorageOutputPanelBody controller={controller} />, {
       preloadedState: createOperatorsState(metadata),
     });
-    expect(document.getElementById('structure_type') ?? document.body).toBeInTheDocument();
+    const structureDropdown = document.getElementById('structure_type') as HTMLElement;
+    expect(structureDropdown).toHaveTextContent('Hierarchical');
+    fireEvent.click(within(structureDropdown).getByRole('combobox'));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Hierarchical']);
   });
 
   // ── updatePropertyValue not called when selectedItem is null ─────────────────
