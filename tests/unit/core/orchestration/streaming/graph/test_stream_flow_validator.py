@@ -324,20 +324,26 @@ class TestStreamFlowValidatorGraph:
             (
                 ["branch_1", "branch_2"],
                 [("unknown", 2)],
-                "configured branch IDs do not match outgoing edges. "
-                "Missing branch IDs: ['branch_1', 'branch_2']; unexpected branch IDs: ['unknown'].",
+                (
+                    "configured branch IDs do not match outgoing edges. "
+                    "Missing branch IDs: ['branch_1', 'branch_2']; unexpected branch IDs: ['unknown']."
+                ),
             ),
             (
                 ["branch_1", "branch_2"],
                 [("branch_1", 2)],
-                "configured branch IDs do not match outgoing edges. "
-                "Missing branch IDs: ['branch_2']; unexpected branch IDs: [].",
+                (
+                    "configured branch IDs do not match outgoing edges. "
+                    "Missing branch IDs: ['branch_2']; unexpected branch IDs: []."
+                ),
             ),
             (
                 ["branch_1", "branch_2"],
                 [],
-                "configured branch IDs do not match outgoing edges. "
-                "Missing branch IDs: ['branch_1', 'branch_2']; unexpected branch IDs: [].",
+                (
+                    "configured branch IDs do not match outgoing edges. "
+                    "Missing branch IDs: ['branch_1', 'branch_2']; unexpected branch IDs: []."
+                ),
             ),
             (
                 ["branch_1", "branch_2"],
@@ -548,6 +554,56 @@ class TestStreamFlowValidatorGraph:
         )
         with pytest.raises(
             ValueError, match=_exact("Root node 'simple_chunker' must be an ingest operator, found 'chunker'.")
+        ):
+            StreamFlowValidator.validate_graph(flow_graph=graph)
+
+    def test_single_node_vectordb_delete_root_passes(self):
+        # A 1-node flow whose sole root is a delete-mode vectordb operator passes root validation.
+        graph = _graph(
+            nodes=[
+                (
+                    NODE_IDS[0],
+                    "purge_node",
+                    "vectordb",
+                    {"operation": "delete", "reference_scheme": "slack"},
+                ),
+            ],
+            edges=[],
+        )
+        # Should not raise
+        StreamFlowValidator.validate_graph(flow_graph=graph)
+
+    def test_vectordb_write_mode_root_fails(self):
+        # A single-node vectordb in write mode (or default) is rejected as a root node.
+        graph = _graph(
+            nodes=[
+                (NODE_IDS[0], "write_vectordb", "vectordb", {}),
+            ],
+            edges=[],
+        )
+        with pytest.raises(
+            ValueError, match=_exact("Root node 'write_vectordb' must be an ingest operator, found 'vectordb'.")
+        ):
+            StreamFlowValidator.validate_graph(flow_graph=graph)
+
+    def test_delete_mode_vectordb_in_multi_node_flow_fails_as_root(self):
+        # A delete-mode vectordb is only permitted as root when it is the sole node in the flow.
+        graph = _graph(
+            nodes=[
+                (
+                    NODE_IDS[0],
+                    "purge_node",
+                    "vectordb",
+                    {"operation": "delete", "reference_scheme": "slack"},
+                ),
+                (NODE_IDS[1], "downstream", "noop"),
+            ],
+            edges=[
+                Edge(source_id=NODE_IDS[0], target_id=NODE_IDS[1]),
+            ],
+        )
+        with pytest.raises(
+            ValueError, match=_exact("Root node 'purge_node' must be an ingest operator, found 'vectordb'.")
         ):
             StreamFlowValidator.validate_graph(flow_graph=graph)
 

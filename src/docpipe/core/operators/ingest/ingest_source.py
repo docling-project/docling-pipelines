@@ -462,6 +462,18 @@ class IngestSourceOperator(AbstractOperator):
         if not self.provider:
             raise ValueError(ValidationCodeMessages.INGEST_PROVIDER_MISSING.value)
 
+        # Skip ingestion and return empty table for delete event in streaming
+        input_event = self.config.get("input_event")
+        if input_event:
+            op = getattr(input_event, "operation", None) or (
+                input_event.get("operation") if isinstance(input_event, dict) else None
+            )
+            if op and str(op).lower() == "delete":
+                logger.info("IngestSourceOperator skipping ingestion for delete event", extra=self.common_log_arguments)
+                del_metadata = self.create_base_metadata(total_docs_count=0)
+                empty_table = self._create_empty_table()
+                return [empty_table], del_metadata
+
         if self.provider == "filesystem" and is_auth_enabled():
             self._build_adapter_config(self.provider)
 
@@ -488,31 +500,31 @@ class IngestSourceOperator(AbstractOperator):
         # Create output table
         output_table: pa.Table
         if doc_data:
-            output_table = pa.Table.from_pylist(doc_data)
+            if self.provider == "slack":
+                output_table = pa.Table.from_pylist(
+                    doc_data,
+                    schema=pa.schema(
+                        [
+                            ("id", pa.string()),
+                            ("name", pa.string()),
+                            ("document_format", pa.string()),
+                            ("metadata", pa.string()),
+                            ("source_id", pa.string()),
+                            ("path", pa.string()),
+                            ("modified_time", pa.int64()),
+                            ("message_ts", pa.string()),
+                            ("thread_ts", pa.string()),
+                            ("author_id", pa.string()),
+                            ("permalink", pa.string()),
+                            ("channel_id", pa.string()),
+                            ("team_id", pa.string()),
+                        ]
+                    ),
+                )
+            else:
+                output_table = pa.Table.from_pylist(doc_data)
         else:
-            # Create empty table with expected schema
-            output_table = pa.Table.from_pydict(
-                {
-                    "id": [],
-                    "name": [],
-                    "document_format": [],
-                    "metadata": [],
-                    "source_id": [],
-                    "path": [],
-                    "modified_time": [],
-                },
-                schema=pa.schema(
-                    [
-                        ("id", pa.string()),
-                        ("name", pa.string()),
-                        ("document_format", pa.string()),
-                        ("metadata", pa.string()),
-                        ("source_id", pa.string()),
-                        ("path", pa.string()),
-                        ("modified_time", pa.int64()),
-                    ]
-                ),
-            )
+            output_table = self._create_empty_table()
 
         # Update metadata: documents_in_scope = fresh + deferred + failed + skipped
         # A document deferred to several nodes is one document in scope
@@ -538,6 +550,66 @@ class IngestSourceOperator(AbstractOperator):
         )
 
         return [output_table], metadata
+
+    def _create_empty_table(self) -> pa.Table:
+        """Create an empty PyArrow table with the expected schema for the configured provider."""
+        if self.provider == "slack":
+            return pa.Table.from_pydict(
+                {
+                    "id": [],
+                    "name": [],
+                    "document_format": [],
+                    "metadata": [],
+                    "source_id": [],
+                    "path": [],
+                    "modified_time": [],
+                    "message_ts": [],
+                    "thread_ts": [],
+                    "author_id": [],
+                    "permalink": [],
+                    "channel_id": [],
+                    "team_id": [],
+                },
+                schema=pa.schema(
+                    [
+                        ("id", pa.string()),
+                        ("name", pa.string()),
+                        ("document_format", pa.string()),
+                        ("metadata", pa.string()),
+                        ("source_id", pa.string()),
+                        ("path", pa.string()),
+                        ("modified_time", pa.int64()),
+                        ("message_ts", pa.string()),
+                        ("thread_ts", pa.string()),
+                        ("author_id", pa.string()),
+                        ("permalink", pa.string()),
+                        ("channel_id", pa.string()),
+                        ("team_id", pa.string()),
+                    ]
+                ),
+            )
+        return pa.Table.from_pydict(
+            {
+                "id": [],
+                "name": [],
+                "document_format": [],
+                "metadata": [],
+                "source_id": [],
+                "path": [],
+                "modified_time": [],
+            },
+            schema=pa.schema(
+                [
+                    ("id", pa.string()),
+                    ("name", pa.string()),
+                    ("document_format", pa.string()),
+                    ("metadata", pa.string()),
+                    ("source_id", pa.string()),
+                    ("path", pa.string()),
+                    ("modified_time", pa.int64()),
+                ]
+            ),
+        )
 
     def _process_doc_batch(
         self,
@@ -876,7 +948,21 @@ class IngestSourceOperator(AbstractOperator):
             if self._should_skip_extension(file_extension=file_extension, source=source, metadata=metadata):
                 return None
 
-            doc_id: str = hashlib.md5(source.encode(), usedforsecurity=False).hexdigest()
+            use_source_id = False
+            if self.provider == "slack":
+                use_source_id = True
+            elif self.provider in ADAPTER_MANAGED_PROVIDERS:
+                try:
+                    adapter_cls = SourceAdapterFactory.get_adapter_class(self.provider)
+                    if adapter_cls and getattr(adapter_cls, "USE_SOURCE_ID_FOR_IDENTITY", False):
+                        use_source_id = True
+                except (AttributeError, KeyError, TypeError) as exc:
+                    logger.debug("Could not resolve adapter identity flag for provider %s: %s", self.provider, exc)
+
+            source_id = doc.metadata.get("source_id", source)
+            id_source = str(source_id) if use_source_id and source_id else source
+            doc_id: str = hashlib.md5(id_source.encode(), usedforsecurity=False).hexdigest()
+
             if Metrics.Internal.ALL_DOC_IDS in metadata:
                 metadata[Metrics.Internal.ALL_DOC_IDS].append(doc_id)
             modified_time = self._parse_modified_time(doc.metadata.get("last_modified", 0))
@@ -900,7 +986,6 @@ class IngestSourceOperator(AbstractOperator):
                 return None
 
             document_format: str = file_extension if file_extension else doc.metadata.get("extension", "")
-            source_id = doc.metadata.get("source_id", source)
 
             processed_doc: dict[str, Any] = {
                 "id": doc_id,
@@ -911,6 +996,39 @@ class IngestSourceOperator(AbstractOperator):
                 "path": source,
                 "modified_time": modified_time if isinstance(modified_time, int) else 0,
             }
+
+            if self.provider == "slack":
+                raw_msg_ts = doc.metadata.get("message_ts")
+                raw_channel_id = doc.metadata.get("channel_id")
+                if not raw_msg_ts or not raw_channel_id:
+                    try:
+                        from docpipe.core.operators.ingest.adapters.outbound.sources.slack.reference_parser import (
+                            SlackReferenceParser,
+                        )
+
+                        parsed_ref = SlackReferenceParser.parse(reference=str(source_id))
+                        raw_channel_id = raw_channel_id or parsed_ref.channel_id
+                        if parsed_ref.kind in {"message", "thread"}:
+                            raw_msg_ts = raw_msg_ts or parsed_ref.key
+                    except ValueError as exc:
+                        logger.debug("Could not derive Slack message identity from reference %s: %s", source_id, exc)
+
+                processed_doc["message_ts"] = str(raw_msg_ts or "")
+                processed_doc["thread_ts"] = (
+                    str(doc.metadata.get("thread_ts") or raw_msg_ts)
+                    if (doc.metadata.get("thread_ts") or raw_msg_ts) is not None
+                    else None
+                )
+                processed_doc["author_id"] = (
+                    str(doc.metadata.get("author_id")) if doc.metadata.get("author_id") is not None else None
+                )
+                processed_doc["permalink"] = (
+                    str(doc.metadata.get("permalink") or source) if (doc.metadata.get("permalink") or source) else None
+                )
+                processed_doc["channel_id"] = str(raw_channel_id or "")
+                processed_doc["team_id"] = (
+                    str(doc.metadata.get("team_id")) if doc.metadata.get("team_id") is not None else None
+                )
 
             logger.info(
                 "Successfully processed document: %s (format: %s)",
@@ -1126,7 +1244,56 @@ class IngestSourceOperator(AbstractOperator):
                 OperatorConstants.Columns.NAME: "Source ID",
                 OperatorConstants.Config.DESCRIPTION: "The source identifier (file path, URL, etc.)",
                 OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
-                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: False,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: True,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "message_ts": {
+                OperatorConstants.Columns.NAME: "Message Timestamp",
+                OperatorConstants.Config.DESCRIPTION: "Slack message timestamp (unique within channel)",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: True,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "thread_ts": {
+                OperatorConstants.Columns.NAME: "Thread Timestamp",
+                OperatorConstants.Config.DESCRIPTION: "Slack thread parent timestamp (equal to message_ts for top-level messages)",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "author_id": {
+                OperatorConstants.Columns.NAME: "Author ID",
+                OperatorConstants.Config.DESCRIPTION: "Slack author user or bot ID",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "permalink": {
+                OperatorConstants.Columns.NAME: "Permalink",
+                OperatorConstants.Config.DESCRIPTION: "Permanent URL link to the Slack message",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "channel_id": {
+                OperatorConstants.Columns.NAME: "Channel ID",
+                OperatorConstants.Config.DESCRIPTION: "Slack channel identifier (C... or G...)",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: True,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "team_id": {
+                OperatorConstants.Columns.NAME: "Team ID",
+                OperatorConstants.Config.DESCRIPTION: "Slack workspace team identifier",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
                 OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
             },
             OperatorConstants.Metadata.MODIFIED_TIME: {
