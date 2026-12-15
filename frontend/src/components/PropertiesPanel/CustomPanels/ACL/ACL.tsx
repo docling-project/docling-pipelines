@@ -4,10 +4,12 @@
  * Renders the configuration UI for the `acl_operator` node.
  */
 
-import React from 'react';
+import type React from 'react';
 import { Toggle } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { ACL_ATTR as ATTR } from './constants';
 import { messages } from './ACL.messages';
@@ -22,8 +24,8 @@ interface ACLPanelBodyProps {
 export function ACLPanelBody({ controller }: ACLPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
-  // ── Operator attribute metadata ──
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.ACL_OPERATOR]?.attributes ?? {};
 
   // ── Read current saved values, falling back to backend defaults ──

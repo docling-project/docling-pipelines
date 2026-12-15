@@ -32,7 +32,6 @@ const SAVE_DATA: SaveData = {
 
 const makeController = (provider: string, providerConfig?: Record<string, unknown>) => ({
   getAppData: vi.fn(() => ({
-    operatorMetadata: {},
     nodeId: 'node-1',
     pipelineFlow: { pipelines: [{ nodes: [] }] },
     nodeFeatureMap: {},
