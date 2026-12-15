@@ -96,12 +96,13 @@ must merge after PR 1.
 
 ## 3. Spec validation and archiving
 
-- [x] 3.1 Run `openspec validate properties-panel-metadata-loading-state --strict`
+- [ ] 3.1 Run `openspec validate properties-panel-metadata-loading-state --strict`
   and resolve any failures in the spec artifacts.
-- [ ] 3.2 Run `openspec archive properties-panel-metadata-loading-state` once
-  the spec artifacts are reviewed and stable to merge the spec delta into
-  `openspec/specs/frontend/properties-panel/spec.md` and move this change to
-  `openspec/changes/archive/`. Implementation of PRs 1 and 2 continues against the canonical
-  spec after archiving. Verify the canonical spec contains both new requirements and the
+- [ ] 3.2 Run `openspec archive properties-panel-metadata-loading-state` after the
+  implementation of both PR 1 and PR 2 is complete (all tasks in sections 1 and 2 are done) to
+  merge the spec delta into `openspec/specs/frontend/properties-panel/spec.md` and move this
+  change to `openspec/changes/archive/`. Until then, the change stays in
+  `openspec/changes/` and the implementation of PRs 1 and 2 proceeds against this change's spec
+  delta. Verify the canonical spec contains both new requirements and the
   three modified requirements (`Three-tab structure`, `Operator-specific configuration
   panel`, `General operator configuration lifecycle`), each with all of its scenarios.
