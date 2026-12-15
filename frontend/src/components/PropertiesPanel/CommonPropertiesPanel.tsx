@@ -89,7 +89,7 @@ const OPERATOR_PANEL_MAP: Record<string, ComponentType<{ controller: ElyraContro
   [NodeOperator.VECTORDB]: VectorDBPanelBody,
   [NodeOperator.ACL_OPERATOR]: ACLPanelBody,
   [NodeOperator.NOOP]: NoopPanelBody,
-  [NodeOperator.PII_AND_HAP]: PiiAndHapPanelBody,
+  [NodeOperator.PII_AND_HAP_EXTRACT_REDACT]: PiiAndHapPanelBody,
   [NodeOperator.BRANCHING]: BranchingPanelBody,
   [NodeOperator.MERGING]: MergingPanelBody,
   [NodeOperator.STORAGE_OUTPUT]: StorageOutputPanelBody,

@@ -254,6 +254,9 @@ class TestCollectionValidation:
 
         manager.validate_existing_collection(dimension_mapping={"embeddings": 384})
 
+        # A released collection must be loaded, or the stale-chunk lookup before insert fails.
+        mock_client.load_collection.assert_called_once_with(collection_name="existing_collection")
+
     def test_validate_existing_collection_dimension_mismatch(self, mock_client):
         """Test validation fails when existing collection dimensions differ."""
         mock_client.describe_collection.return_value = {
@@ -269,6 +272,7 @@ class TestCollectionValidation:
 
         with pytest.raises(DocpipeException, match="existing dimension 768 but current run produced 384"):
             manager.validate_existing_collection(dimension_mapping={"embeddings": 384})
+        mock_client.load_collection.assert_not_called()
 
     def test_validate_existing_binary_collection_matches_bit_dimension(self, mock_client):
         """A binary field stores its dimension in bits; the runtime bit count must match it."""

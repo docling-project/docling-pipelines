@@ -254,7 +254,7 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
                         logger.warning("Skipping corrupted record in %s: %s", collection, e)
                         continue
 
-                logger.debug("Listed %s records from %s", len(records), collection)
+                logger.debug("Listed %d records from %s", len(records), collection)
                 return records
 
         except duckdb.Error as e:
@@ -269,13 +269,12 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
             return False
 
         try:
-            delete_sql = f"DELETE FROM {collection} WHERE key = ?"  # nosec B608 — collection name is an internal constant, not user-supplied input
+            delete_sql = f"DELETE FROM {collection} WHERE key = ? RETURNING key"  # nosec B608 — collection name is an internal constant, not user-supplied input
 
             with self.connection_manager.get_connection(self.database_path) as conn:
-                conn.execute(delete_sql, [key])
-                # Check if record was deleted by verifying it no longer exists
-                check_result = conn.execute(f"SELECT COUNT(*) FROM {collection} WHERE key = ?", [key]).fetchone()  # nosec B608 — collection name is an internal constant, not user-supplied input
-                deleted = check_result[0] == 0 if check_result else False
+                # RETURNING lists the rows actually removed, so a key that was never
+                # stored reports False instead of looking like a successful delete.
+                deleted = len(conn.execute(delete_sql, [key]).fetchall()) > 0
 
                 if deleted:
                     logger.debug("Deleted record: %s/%s", collection, key)
