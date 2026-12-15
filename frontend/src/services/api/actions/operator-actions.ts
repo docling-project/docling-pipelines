@@ -11,7 +11,12 @@
 import { type AppDispatch } from '@/store';
 import { log4js, logUtil } from '@/utils/logger';
 import type { OperatorsResponse, ModelsResponse } from '@/types';
-import { setOperatorMetadata } from '@/slices/operatorsSlice';
+import {
+  setOperatorMetadata,
+  setLoading,
+  setError,
+  clearError,
+} from '@/slices/operatorsSlice';
 import { apiClient } from '../client';
 import type { AxiosResponse } from 'axios';
 
@@ -29,15 +34,18 @@ const BFF_HEADERS = {
  * BFF endpoint: `GET /api/fetchOperatorMetadata`
  * Python backend: `GET /api/v1/operators/metadata`
  *
- * Dispatches `setOperatorMetadata` on success. The properties panels read the
- * metadata from the Redux `operators` slice with `useAppSelector` and
- * `selectOperatorMetadata`.
+ * Dispatches `clearError` and `setLoading(true)` when initiated, `setOperatorMetadata`
+ * on success (which populates metadata and clears loading and error), or `setError`
+ * with an error code on failure. The properties panels read metadata, loading, and error
+ * states from the Redux `operators` slice with `useAppSelector` and selector functions.
  *
  * @param dispatch - Redux dispatch function from the calling component
- * @throws Re-throws any Axios error after logging it
  */
 export const getOperatorMetadata = async (dispatch: AppDispatch): Promise<void> => {
   const url = '/api/fetchOperatorMetadata';
+
+  dispatch(clearError());
+  dispatch(setLoading(true));
 
   try {
     const response = await apiClient.get<OperatorsResponse>(url, { headers: BFF_HEADERS });
@@ -60,6 +68,7 @@ export const getOperatorMetadata = async (dispatch: AppDispatch): Promise<void> 
       message: 'Failed to fetch operator metadata',
       data: error,
     });
+    dispatch(setError('GET_OPERATOR_FAILED'));
   }
 };
 

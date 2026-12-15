@@ -6,21 +6,57 @@ import { operatorsFixture } from '../../../../mocks/fixtures/operator.fixture';
 
 describe('operator-actions', () => {
   describe('getOperatorMetadata', () => {
-    it('happy path: dispatches setOperatorMetadata with fetched data', async () => {
+    it('happy path: dispatches clearError, setLoading(true), and setOperatorMetadata with fetched data', async () => {
       const dispatch = vi.fn();
       await getOperatorMetadata(dispatch);
-      expect(dispatch).toHaveBeenCalledOnce();
-      const action = dispatch.mock.calls[0]?.[0] as { payload: unknown };
-      expect(action.payload).toEqual(operatorsFixture);
+      expect(dispatch).toHaveBeenCalledTimes(3);
+      expect(dispatch.mock.calls[0]?.[0]).toEqual({ type: 'operators/clearError' });
+      expect(dispatch.mock.calls[1]?.[0]).toEqual({ type: 'operators/setLoading', payload: true });
+      expect(dispatch.mock.calls[2]?.[0]).toEqual({
+        type: 'operators/setOperatorMetadata',
+        payload: operatorsFixture,
+      });
     });
 
-    it('does not throw on network error (absorbed)', async () => {
+    it('does not throw on network error (absorbed) and dispatches setError with error code', async () => {
       server.use(
         http.get('/api/fetchOperatorMetadata', () => HttpResponse.error())
       );
       const dispatch = vi.fn();
       await expect(getOperatorMetadata(dispatch)).resolves.toBeUndefined();
-      expect(dispatch).not.toHaveBeenCalled();
+      expect(dispatch).toHaveBeenCalledTimes(3);
+      expect(dispatch.mock.calls[0]?.[0]).toEqual({ type: 'operators/clearError' });
+      expect(dispatch.mock.calls[1]?.[0]).toEqual({ type: 'operators/setLoading', payload: true });
+      expect(dispatch.mock.calls[2]?.[0]).toEqual({
+        type: 'operators/setError',
+        payload: 'GET_OPERATOR_FAILED',
+      });
+    });
+
+    it('clears previous error and sets loading to true when re-fetching on remount after failure', async () => {
+      // First fetch fails
+      server.use(
+        http.get('/api/fetchOperatorMetadata', () => HttpResponse.error())
+      );
+      const dispatch = vi.fn();
+      await getOperatorMetadata(dispatch);
+      expect(dispatch).toHaveBeenLastCalledWith({
+        type: 'operators/setError',
+        payload: 'GET_OPERATOR_FAILED',
+      });
+
+      // Second fetch (remount) succeeds: verify clearError and setLoading are dispatched first
+      dispatch.mockClear();
+      server.resetHandlers();
+      await getOperatorMetadata(dispatch);
+
+      expect(dispatch).toHaveBeenCalledTimes(3);
+      expect(dispatch.mock.calls[0]?.[0]).toEqual({ type: 'operators/clearError' });
+      expect(dispatch.mock.calls[1]?.[0]).toEqual({ type: 'operators/setLoading', payload: true });
+      expect(dispatch.mock.calls[2]?.[0]).toEqual({
+        type: 'operators/setOperatorMetadata',
+        payload: operatorsFixture,
+      });
     });
   });
 
