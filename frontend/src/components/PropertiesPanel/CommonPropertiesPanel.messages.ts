@@ -1,4 +1,4 @@
-import { defineMessages } from 'react-intl';
+import { defineMessages, type MessageDescriptor } from 'react-intl';
 
 export const messages = defineMessages({
   displayName: {
@@ -29,4 +29,27 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CommonPropertiesPanel.configurationPlaceholder',
     defaultMessage: 'Configuration parameters will be displayed here',
   },
+  loadingConfiguration: {
+    id: 'src.components.PropertiesPanel.CommonPropertiesPanel.loadingConfiguration',
+    defaultMessage: 'Loading configuration parameters...',
+  },
+  defaultLoadError: {
+    id: 'src.components.PropertiesPanel.CommonPropertiesPanel.defaultLoadError',
+    defaultMessage: 'Failed to load operator configuration',
+  },
+  errorGetOperatorFailed: {
+    id: 'src.components.PropertiesPanel.CommonPropertiesPanel.errorGetOperatorFailed',
+    defaultMessage: 'Failed to load operator configuration',
+  },
 });
+
+export const errorMessagesByCode: Record<string, MessageDescriptor> = {
+  GET_OPERATOR_FAILED: messages.errorGetOperatorFailed,
+};
+
+export function getErrorMessageForCode(code: string | null): MessageDescriptor {
+  if (code && errorMessagesByCode[code]) {
+    return errorMessagesByCode[code];
+  }
+  return messages.defaultLoadError;
+}

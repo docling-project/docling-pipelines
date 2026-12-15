@@ -28,11 +28,17 @@ import {
   TabPanel,
   TextInput,
   IconButton,
+  InlineLoading,
+  InlineNotification,
 } from '@carbon/react';
 import { Edit } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
 import { useAppSelector } from '@/hooks';
-import { selectOperatorMetadata } from '@/selectors';
+import {
+  selectOperatorMetadata,
+  selectOperatorsLoading,
+  selectOperatorsError,
+} from '@/selectors';
 import { NodeOperator } from '@/constants/operators';
 import { getOperatorLabel } from '@/constants/operatorLabels';
 import { getIconForOperator } from '@/utils/paletteEnhancer';
@@ -66,7 +72,15 @@ import type { ElyraAppData, ElyraController, FeatureAttributes } from '@/types';
 import styles from './CommonPropertiesPanel.module.scss';
 import { PROPERTIES_PANEL_CONSTANTS } from '@/constants/propertiesPanelConstants';
 import { shouldDisableSave } from './saveValidation';
-import { messages } from './CommonPropertiesPanel.messages';
+import {
+  messages,
+  getErrorMessageForCode,
+} from './CommonPropertiesPanel.messages';
+import {
+  ConfigurationPanelState,
+  METADATA_INDEPENDENT_OPERATORS,
+  getConfigurationPanelState,
+} from './panelState';
 import type { OperatorFeature } from '@/types';
 
 // ---------------------------------------------------------------------------
@@ -157,10 +171,33 @@ export function CommonPropertiesPanel({
   };
 
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
+  const operatorsLoading = useAppSelector(selectOperatorsLoading);
+  const operatorsError = useAppSelector(selectOperatorsError);
 
   const nodeAttributes = useMemo(
     (): Record<string, OperatorFeature> => operatorMetadata[operatorName]?.attributes ?? {},
     [operatorMetadata, operatorName]
+  );
+
+  const hasPopulatedAttributes = useMemo(
+    (): boolean => Object.keys(nodeAttributes).length > 0,
+    [nodeAttributes]
+  );
+
+  // Look up the operator-specific configuration panel (falls back to null = placeholder)
+  const ConfigureComponent = OPERATOR_PANEL_MAP[operatorName] ?? null;
+  const hasRegisteredPanel = Boolean(ConfigureComponent);
+  const isMetadataIndependent = METADATA_INDEPENDENT_OPERATORS.has(operatorName);
+
+  const panelState = useMemo(
+    (): ConfigurationPanelState =>
+      getConfigurationPanelState({
+        hasRegisteredPanel,
+        isMetadataIndependent,
+        hasPopulatedAttributes,
+        isLoading: operatorsLoading,
+      }),
+    [hasRegisteredPanel, isMetadataIndependent, hasPopulatedAttributes, operatorsLoading]
   );
 
   // Disable the Save button whenever readOnly, a required attribute is missing a value,
@@ -176,9 +213,6 @@ export function CommonPropertiesPanel({
   useEffect(() => {
     updateSaveButton();
   }, [updateSaveButton]);
-
-  // Look up the operator-specific configuration panel (falls back to null = placeholder)
-  const ConfigureComponent = OPERATOR_PANEL_MAP[operatorName] ?? null;
 
   const inputFeatures = currentNodeFeatures.input_features;
   const ownOutputFeatures = currentNodeFeatures.output_features;
@@ -244,18 +278,38 @@ export function CommonPropertiesPanel({
         <TabPanels>
           <TabPanel>
             <div className={styles.tabContent}>
-              {ConfigureComponent && controller ? (
-                <fieldset
-                  disabled={isReadOnly}
-                  style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
-                >
-                  <ConfigureComponent key={currentNodeId} controller={controller} />
-                </fieldset>
-              ) : (
+              {panelState === ConfigurationPanelState.LOADING && (
+                <InlineLoading
+                  status="active"
+                  description={intl.formatMessage(messages.loadingConfiguration)}
+                  aria-live="polite"
+                />
+              )}
+              {panelState === ConfigurationPanelState.ERROR && (
+                <InlineNotification
+                  kind="error"
+                  lowContrast
+                  hideCloseButton
+                  title={intl.formatMessage(getErrorMessageForCode(operatorsError))}
+                  role="alert"
+                />
+              )}
+              {panelState === ConfigurationPanelState.PLACEHOLDER && (
                 <p className={styles.configurationLabel}>
                   {intl.formatMessage(messages.configurationPlaceholder)}
                 </p>
               )}
+              {(panelState === ConfigurationPanelState.FORM ||
+                panelState === ConfigurationPanelState.METADATA_INDEPENDENT) &&
+                ConfigureComponent &&
+                controller && (
+                  <fieldset
+                    disabled={isReadOnly}
+                    style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+                  >
+                    <ConfigureComponent key={currentNodeId} controller={controller} />
+                  </fieldset>
+                )}
             </div>
           </TabPanel>
           <TabPanel>
