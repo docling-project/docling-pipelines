@@ -99,7 +99,7 @@ export const NodeOperator = {
   NOOP: 'noop',
 
   /** PII and HAP detection and redaction */
-  PII_AND_HAP: 'pii_and_hap',
+  PII_AND_HAP_EXTRACT_REDACT: 'pii_and_hap_extract_redact',
   /**
    * Conditional branching — fans one input stream out to N branches.
    * Output port id: `branching_outPort` (max: -1 / unlimited).

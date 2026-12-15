@@ -285,6 +285,13 @@ def test_validate_provider_config_reports_missing_watsonx_keys() -> None:
     ]
 
 
+def test_validate_provider_config_reports_only_missing_config_when_empty() -> None:
+    """An empty config yields only the 'is required' error, without schema or credential-key errors."""
+    errors = WatsonxPIIAndHAPAdapter.validate_provider_config(provider_config={}, config_key="hap_provider_config")
+
+    assert errors == ["hap_provider_config is required for provider 'watsonx'"]
+
+
 def test_validate_provider_config_accepts_config_without_container_kind() -> None:
     errors = WatsonxPIIAndHAPAdapter.validate_provider_config(
         provider_config={"model_id": _MODEL_ID, **_CONFIG_WITHOUT_CONTAINER_KIND},
@@ -312,6 +319,20 @@ def test_validate_provider_config_reports_schema_violation_for_invalid_values(
 
     assert len(errors) == 1
     assert "provider_config is invalid for provider 'watsonx'" in errors[0]
+
+
+def test_validate_provider_config_never_renders_rejected_input() -> None:
+    sentinel = "DOCPIPE_SENTINEL_WATSONX_CONTAINER_KIND"
+    errors = WatsonxPIIAndHAPAdapter.validate_provider_config(
+        provider_config={"model_id": _MODEL_ID, **_FULL_CONFIG, "container_kind": sentinel},
+        config_key="provider_config",
+    )
+
+    assert len(errors) == 1
+    assert errors[0].startswith("provider_config is invalid for provider 'watsonx': container_kind: ")
+    assert sentinel not in errors[0]
+    assert "input_value" not in errors[0]
+    assert "errors.pydantic.dev" not in errors[0]
 
 
 # ---------------------------------------------------------------------------

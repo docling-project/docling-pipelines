@@ -12,12 +12,14 @@ import pyarrow as pa
 from pydantic import BaseModel
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.operator_utils import resolve_env_var
 from docpipe.core.operators.vectordb.adapters.outbound.factories.vector_store_factory import register_vector_store
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.batch_processor import MilvusBatchProcessor
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import MilvusClient
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.config import MilvusConfig
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager import (
     MilvusIndexManager,
+    MilvusIndexTypes,
     MilvusVectorModes,
 )
 from docpipe.core.operators.vectordb.ports.outbound.vector_store import VectorStorePort
@@ -109,20 +111,25 @@ class MilvusAdapter(VectorStorePort):
         self.primary_key_field = OperatorConstants.VectorDB.DEFAULT_PRIMARY_KEY_FIELD
 
         # Extract connection parameters from provider_config in adapter_config
-        host = adapter_config.get(OperatorConstants.VectorDB.HOST, "localhost")
+        # ${VAR} references resolve from the environment, as in the OpenSearch and Weaviate adapters.
+        host = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.HOST, "localhost"))
         port = adapter_config.get(OperatorConstants.VectorDB.PORT, 19530)
-        uri = adapter_config.get(OperatorConstants.VectorDB.URI)
-        token = adapter_config.get(OperatorConstants.VectorDB.TOKEN)
-        username = adapter_config.get(OperatorConstants.VectorDB.USERNAME)
-        password = adapter_config.get(OperatorConstants.VectorDB.PASSWORD)
-        database = adapter_config.get(OperatorConstants.VectorDB.DATABASE, "default")
+        uri = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.URI))
+        token = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.TOKEN))
+        username = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.USERNAME))
+        password = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.PASSWORD))
+        database = resolve_env_var(adapter_config.get(OperatorConstants.VectorDB.DATABASE, "default"))
         auth_type = adapter_config.get(OperatorConstants.VectorDB.AUTH_TYPE)
         secure = adapter_config.get(OperatorConstants.VectorDB.SECURE, False)
         batch_size = adapter_config.get(OperatorConstants.Config.BATCH_SIZE, 100)
         is_lite: bool = auth_type == "lite"
 
-        # Extract Milvus-specific parameters from provider_config in adapter_config
-        index_type = adapter_config.get(OperatorConstants.VectorDB.INDEX_TYPE, DEFAULT_INDEX_TYPE)
+        # Extract Milvus-specific parameters from provider_config in adapter_config.
+        # Milvus Lite only supports FLAT, so an unset index_type resolves to FLAT there instead of the HNSW
+        # default. An explicitly configured index_type is honored and validated as before.
+        index_type = adapter_config.get(
+            OperatorConstants.VectorDB.INDEX_TYPE, MilvusIndexTypes.FLAT if is_lite else DEFAULT_INDEX_TYPE
+        )
         metric_type = adapter_config.get(OperatorConstants.VectorDB.METRIC_TYPE, DEFAULT_METRIC_TYPE)
         index_parameters = adapter_config.get(OperatorConstants.VectorDB.INDEX_PARAMETERS, {})
 

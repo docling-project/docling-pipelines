@@ -3,14 +3,15 @@
  * validation listeners, and properties configuration.
  */
 
-import React, { useCallback, useRef } from 'react';
+import { useCallback, useRef, type JSX } from 'react';
 import {
   type CanvasController,
   type CommonPropertiesController,
+  type CommonPropertiesProps,
   CommonProperties,
 } from '@elyra/canvas';
 import CommonPropertiesPanelWrapper from './CommonPropertiesPanelWrapper';
-import { hasAnyRequiredParamMissing } from '@/utils/requiredParamValidation';
+import { shouldDisableSave } from './saveValidation';
 import type { OperatorFeature, OperatorMetadata } from '@/types';
 
 // Correcting Elyra's typing for getPropertyValues as it does not internally type `options` as optional
@@ -40,7 +41,7 @@ export function CommonPropertiesWrapper({
   setIsDirty,
   onClose,
   readOnly = false,
-}: CommonPropertiesWrapperProps): React.JSX.Element {
+}: CommonPropertiesWrapperProps): JSX.Element {
   const controllerRef = useRef<PropertiesController | null>(null);
 
   const handleControllerHandler = useCallback(
@@ -97,16 +98,14 @@ export function CommonPropertiesWrapper({
       const attrs: Record<string, OperatorFeature> =
         selectedOperator ? (operatorMetadata[selectedOperator]?.attributes ?? {}) : {};
 
-      const shouldDisable = hasAnyRequiredParamMissing(attrs, propertyValues);
-
-      controller.setSaveButtonDisable?.(shouldDisable);
+      controller.setSaveButtonDisable?.(shouldDisableSave(selectedOperator, attrs, propertyValues));
     },
     [operatorMetadata, selectedOperator, readOnly]
   );
 
   return (
     <CommonProperties
-      propertiesInfo={propertiesInfo as any}
+      propertiesInfo={propertiesInfo as CommonPropertiesProps['propertiesInfo']}
       propertiesConfig={{ containerType: 'Custom', rightFlyout: true, applyPropertiesWithoutEdit: true }}
       customPanels={[CommonPropertiesPanelWrapper]}
       callbacks={{

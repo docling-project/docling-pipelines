@@ -19,7 +19,7 @@ import {
   Toggle,
 } from '@carbon/react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   CUSTOM_PROVIDER,
@@ -28,11 +28,10 @@ import {
   SUPPORTED_FILE_EXTENSIONS,
 } from './constants';
 import { messages } from './IngestSource.messages';
-import { ProviderFieldsForm } from '../shared/ProviderFieldsForm';
-import { JsonTextArea } from '@/components/common/JsonTextArea/JsonTextArea';
+import { ProviderFieldsForm } from '../shared';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import { RequiredParamTooltip } from '@/components/common';
+import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
 /** Maps generic (non-brand) backend provider keys to translated display labels. */
@@ -56,7 +55,7 @@ const PROVIDER_DESCRIPTION_MESSAGES: Record<string, MessageDescriptor> = {
 };
 
 interface IngestSourcePanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 /**
@@ -75,14 +74,13 @@ function normalizeFilterExtensions(raw: unknown): string[] {
   return [];
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 export function IngestSourcePanelBody({
   controller,
 }: IngestSourcePanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
   // ── Read operator attribute metadata ──
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller?.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.INGEST_SOURCE]?.attributes ?? {};
 
   // ── Provider dropdown: items come from operator metadata ──
@@ -95,17 +93,17 @@ export function IngestSourcePanelBody({
 
   // ── Read current saved values, falling back to backend defaults ──────────
 
-  const provider = (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as string | undefined)
+  const provider = (controller?.getPropertyValue({ name: ATTR.PROVIDER }) as string | undefined)
     ?? (nodeAttributes[ATTR.PROVIDER]?.default as string | undefined)
     ?? '';
 
-  const providerConfigRaw = controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG });
+  const providerConfigRaw = controller?.getPropertyValue({ name: ATTR.PROVIDER_CONFIG });
 
-  const maxFiles = (controller?.getPropertyValue?.({ name: ATTR.MAX_FILES }) as number | undefined)
+  const maxFiles = (controller?.getPropertyValue({ name: ATTR.MAX_FILES }) as number | undefined)
     ?? (nodeAttributes[ATTR.MAX_FILES]?.default as number | undefined)
     ?? 100;
 
-  const includeFilterRaw = controller?.getPropertyValue?.({ name: ATTR.INCLUDE_FILTER })
+  const includeFilterRaw = controller?.getPropertyValue({ name: ATTR.INCLUDE_FILTER })
     ?? nodeAttributes[ATTR.INCLUDE_FILTER]?.default;
   const selectedIncludeFilter = useMemo(
     () => normalizeFilterExtensions(includeFilterRaw),
@@ -113,7 +111,7 @@ export function IngestSourcePanelBody({
     [JSON.stringify(includeFilterRaw)]
   );
 
-  const excludeFilterRaw = controller?.getPropertyValue?.({ name: ATTR.EXCLUDE_FILTER })
+  const excludeFilterRaw = controller?.getPropertyValue({ name: ATTR.EXCLUDE_FILTER })
     ?? nodeAttributes[ATTR.EXCLUDE_FILTER]?.default;
   const selectedExcludeFilter = useMemo(
     () => normalizeFilterExtensions(excludeFilterRaw),
@@ -121,7 +119,7 @@ export function IngestSourcePanelBody({
     [JSON.stringify(excludeFilterRaw)]
   );
 
-  const ignoreHiddenFiles = (controller?.getPropertyValue?.({ name: ATTR.IGNORE_HIDDEN_FILES }) as boolean | undefined)
+  const ignoreHiddenFiles = (controller?.getPropertyValue({ name: ATTR.IGNORE_HIDDEN_FILES }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.IGNORE_HIDDEN_FILES]?.default as boolean | undefined)
     ?? true;
 
@@ -200,8 +198,8 @@ export function IngestSourcePanelBody({
           invalidText={providerValidation.errorMessage}
           onChange={({ selectedItem }: { selectedItem: string | null }) => {
               if (selectedItem) {
-                controller?.updatePropertyValue?.({ name: ATTR.PROVIDER }, selectedItem);
-                controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, null);
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
                 setProviderFieldValues({});
               }
             }}
@@ -230,7 +228,7 @@ export function IngestSourcePanelBody({
                   onChange={(fieldKey, value) => {
                     const updated = { ...providerFieldValues, [fieldKey]: value };
                     setProviderFieldValues(updated);
-                    controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, updated);
+                    controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, updated);
                   }}
                 />
               )}
@@ -247,7 +245,7 @@ export function IngestSourcePanelBody({
                     invalid={providerConfigValidation.isInvalid}
                     invalidText={providerConfigValidation.errorMessage}
                     onChange={(value) => {
-                      controller?.updatePropertyValue?.({ name: ATTR.PROVIDER_CONFIG }, value);
+                      controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
                     }}
                   />
                 </div>
@@ -283,7 +281,7 @@ export function IngestSourcePanelBody({
                   invalid={maxFilesValidation.isInvalid}
                   invalidText={maxFilesValidation.errorMessage}
                   onChange={(_e: unknown, { value }: { value: number | string }) => {
-                    controller?.updatePropertyValue?.({ name: ATTR.MAX_FILES }, Number(value));
+                    controller?.updatePropertyValue({ name: ATTR.MAX_FILES }, Number(value));
                   }}
                 />
               </div>
@@ -308,7 +306,7 @@ export function IngestSourcePanelBody({
                   itemToString={(item: string | null) => item ?? ''}
                   initialSelectedItems={selectedIncludeFilter}
                   onChange={({ selectedItems }: { selectedItems: string[] }) => {
-                    controller?.updatePropertyValue?.({ name: ATTR.INCLUDE_FILTER }, selectedItems);
+                    controller?.updatePropertyValue({ name: ATTR.INCLUDE_FILTER }, selectedItems);
                   }}
                   invalid={includeFilterValidation.isInvalid}
                   invalidText={includeFilterValidation.errorMessage}
@@ -337,7 +335,7 @@ export function IngestSourcePanelBody({
                   itemToString={(item: string | null) => item ?? ''}
                   initialSelectedItems={selectedExcludeFilter}
                   onChange={({ selectedItems }: { selectedItems: string[] }) => {
-                    controller?.updatePropertyValue?.({ name: ATTR.EXCLUDE_FILTER }, selectedItems);
+                    controller?.updatePropertyValue({ name: ATTR.EXCLUDE_FILTER }, selectedItems);
                   }}
                   invalid={excludeFilterValidation.isInvalid}
                   invalidText={excludeFilterValidation.errorMessage}
@@ -364,7 +362,7 @@ export function IngestSourcePanelBody({
                   labelB={intl.formatMessage(messages.on)}
                   toggled={ignoreHiddenFiles}
                   onToggle={(checked: boolean) => {
-                    controller?.updatePropertyValue?.({ name: ATTR.IGNORE_HIDDEN_FILES }, checked);
+                    controller?.updatePropertyValue({ name: ATTR.IGNORE_HIDDEN_FILES }, checked);
                   }}
                 />
               </div>

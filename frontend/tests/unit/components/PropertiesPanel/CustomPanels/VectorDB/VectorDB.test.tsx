@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { VectorDBPanelBody } from '@/components/PropertiesPanel/CustomPanels/VectorDB/VectorDB';
+import { VectorDBPanelBody } from '@/components/PropertiesPanel/CustomPanels/VectorDB';
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({
@@ -12,6 +12,7 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   })),
   getPropertyValue: vi.fn(() => undefined),
   updatePropertyValue: vi.fn(),
+  setSaveButtonDisable: vi.fn(),
   getPipelineFlow: vi.fn(() => ({ pipelines: [{ nodes: [] }] })),
   ...overrides,
 });
@@ -145,10 +146,15 @@ describe('VectorDBPanelBody', () => {
     expect(container).toBeInTheDocument();
   });
 
-  it('renders provider dropdown', () => {
+  it('renders the provider dropdown with the fallback providers when metadata lists none', () => {
+    Element.prototype.scrollIntoView = vi.fn();
     renderWithProviders(<VectorDBPanelBody controller={makeController()} />);
-    const providerEl = document.getElementById('vectordb-provider');
-    expect(providerEl ?? document.body).toBeInTheDocument();
+
+    const dropdown = screen.getByRole('combobox', { name: /^provider$/i });
+    expect(document.getElementById('vectordb-provider-dropdown')).toBeInTheDocument();
+
+    fireEvent.click(dropdown);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['opensearch', 'milvus']);
   });
 
   it('renders provider_config TextArea', () => {
@@ -772,6 +778,7 @@ describe('VectorDBPanelBody', () => {
   // ── Provider dropdown change clears config ────────────────────────────────
 
   it('changing provider dropdown clears provider_config and feature_mappings', () => {
+    Element.prototype.scrollIntoView = vi.fn();
     const controller = makeController({
       getPropertyValue: vi.fn((p: { name: string }) => {
         if (p.name === 'provider') return 'opensearch';
@@ -781,21 +788,13 @@ describe('VectorDBPanelBody', () => {
       }),
     });
     renderWithProviders(<VectorDBPanelBody controller={controller} />);
-    // Find the provider dropdown and change to milvus
-    const providerDropdown = document.getElementById('vectordb-provider-dropdown') as HTMLButtonElement | null;
-    if (providerDropdown) {
-      fireEvent.click(providerDropdown);
-      const milvusOption = screen.queryByText('milvus');
-      if (milvusOption) {
-        fireEvent.click(milvusOption);
-        // updatePropertyValue called for provider, provider_config clear, feature_mappings clear
-        expect(controller.updatePropertyValue).toHaveBeenCalled();
-      } else {
-        expect(document.body).toBeInTheDocument();
-      }
-    } else {
-      expect(document.body).toBeInTheDocument();
-    }
+
+    fireEvent.click(screen.getByRole('combobox', { name: /^provider$/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'milvus' }));
+
+    expect(controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'provider' }, 'milvus');
+    expect(controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'provider_config' }, {});
+    expect(controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'feature_mappings' }, []);
   });
 
   // ── VectorDB summary table select-all and remove ──────────────────────────
@@ -1147,6 +1146,88 @@ describe('VectorDBPanelBody', () => {
     } else {
       expect(document.body).toBeInTheDocument();
     }
+  });
+
+  // Regression: clearing host/port/database must leave the input empty instead of
+  // snapping back to the default (the default is shown as a placeholder only).
+  it('milvus host/port/database inputs are empty and show defaults as placeholders when unset', () => {
+    renderWithProviders(
+      <VectorDBPanelBody
+        controller={makeController({
+          getPropertyValue: vi.fn((p: { name: string }) =>
+            p.name === 'provider' ? 'milvus' : undefined
+          ),
+        })}
+      />
+    );
+    const host = document.getElementById('milvus-host') as HTMLInputElement;
+    const port = document.getElementById('milvus-port') as HTMLInputElement;
+    const db = document.getElementById('milvus-database') as HTMLInputElement;
+    expect(host.value).toBe('');
+    expect(host.placeholder).toBe('localhost');
+    expect(port.value).toBe('');
+    expect(port.placeholder).toBe('19530');
+    expect(db.value).toBe('');
+    expect(db.placeholder).toBe('default');
+  });
+
+  it('milvus inputs show saved host/port/database values', () => {
+    renderWithProviders(
+      <VectorDBPanelBody
+        controller={makeController({
+          getPropertyValue: vi.fn((p: { name: string }) => {
+            if (p.name === 'provider') return 'milvus';
+            if (p.name === 'provider_config') {
+              return JSON.stringify({ host: 'my-milvus', port: 19531, database: 'mydb' });
+            }
+            return undefined;
+          }),
+        })}
+      />
+    );
+    expect((document.getElementById('milvus-host') as HTMLInputElement).value).toBe('my-milvus');
+    expect((document.getElementById('milvus-port') as HTMLInputElement).value).toBe('19531');
+    expect((document.getElementById('milvus-database') as HTMLInputElement).value).toBe('mydb');
+  });
+
+  it('clearing milvus host and port removes the keys from provider_config', () => {
+    const controller = makeController({
+      getPropertyValue: vi.fn((p: { name: string }) => {
+        if (p.name === 'provider') return 'milvus';
+        if (p.name === 'provider_config') {
+          return JSON.stringify({ host: 'localhost', port: 19530 });
+        }
+        return undefined;
+      }),
+    });
+    renderWithProviders(<VectorDBPanelBody controller={controller} />);
+
+    fireEvent.change(document.getElementById('milvus-host') as HTMLInputElement, { target: { value: '' } });
+    const hostCall = controller.updatePropertyValue.mock.calls.at(-1);
+    expect(hostCall?.[0]).toEqual({ name: 'provider_config' });
+    expect(hostCall?.[1]).not.toHaveProperty('host');
+
+    fireEvent.change(document.getElementById('milvus-port') as HTMLInputElement, { target: { value: '' } });
+    const portCall = controller.updatePropertyValue.mock.calls.at(-1);
+    expect(portCall?.[1]).not.toHaveProperty('port');
+  });
+
+  it('opensearch host/port inputs are empty and show defaults as placeholders when unset', () => {
+    renderWithProviders(
+      <VectorDBPanelBody
+        controller={makeController({
+          getPropertyValue: vi.fn((p: { name: string }) =>
+            p.name === 'provider' ? 'opensearch' : undefined
+          ),
+        })}
+      />
+    );
+    const host = document.getElementById('opensearch-host') as HTMLInputElement;
+    const port = document.getElementById('opensearch-port') as HTMLInputElement;
+    expect(host.value).toBe('');
+    expect(host.placeholder).toBe('localhost');
+    expect(port.value).toBe('');
+    expect(port.placeholder).toBe('9200');
   });
 
   it('opensearch port field with non-numeric value falls back to raw string', () => {

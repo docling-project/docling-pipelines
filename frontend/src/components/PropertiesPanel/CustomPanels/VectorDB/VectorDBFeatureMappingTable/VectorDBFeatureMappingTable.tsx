@@ -97,6 +97,8 @@ export function VectorDBFeatureMappingTable({
         }) => {
           const selectedRows = carbonRows.filter((r) => r.isSelected && !tableRows.find((t) => t.id === r.id)?.isMandatory);
 
+          /* eslint-disable react/jsx-props-no-spreading -- Carbon DataTable render-prop
+             helpers return internal prop bundles; no public API exposes them individually */
           return (
             <TableContainer {...getTableContainerProps()}>
               <TableToolbar {...getToolbarProps()} aria-label={intl.formatMessage(messages.toolbarAria)}>
@@ -202,6 +204,7 @@ export function VectorDBFeatureMappingTable({
               </Table>
             </TableContainer>
           );
+          /* eslint-enable react/jsx-props-no-spreading */
         }}
       </DataTable>
     </div>

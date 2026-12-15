@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 PostgreSQL implementation of JobStatsStore.
 
@@ -49,12 +52,9 @@ class PostgresJobStatsStore(JobStatsStore):
     - Foreign key relationships between job and node stats
 
     Configuration:
-        Set environment variables:
-        - DOCPIPE_POSTGRES_HOST (default: localhost)
-        - DOCPIPE_POSTGRES_PORT (default: 5432)
-        - DOCPIPE_POSTGRES_DB (default: docpipe)
-        - DOCPIPE_POSTGRES_USER (default: docpipe_user)
-        - DOCPIPE_POSTGRES_PASSWORD (required)
+        Provide the connection settings in the config dict (from ``docling-pipelines-config.yaml``):
+        host (default: localhost), port (default: 5432), database (default: docpipe),
+        user (default: docpipe_user), password (required), pool_size, max_overflow, pool_timeout.
     """
 
     def __init__(
@@ -91,12 +91,12 @@ class PostgresJobStatsStore(JobStatsStore):
                 self._engine = None
                 sf = session_factory
             else:
-                # Build engine from config / environment
+                # Build engine from config
                 connection_string = get_postgres_connection_string(config=self.config)
                 if not connection_string:
                     raise JobStatsStoreInitializationException(
                         message="PostgreSQL connection not configured. "
-                        "Set password in YAML config or DOCPIPE_POSTGRES_PASSWORD environment variable.",
+                        "Set password in the job_management (or global_storage) config.",
                         store_type="postgres",
                     )
                 self._engine = create_postgres_engine(connection_string=connection_string, config=self.config)

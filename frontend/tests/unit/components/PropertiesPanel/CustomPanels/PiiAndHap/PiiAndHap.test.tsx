@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { PiiAndHapPanelBody } from '@/components/PropertiesPanel/CustomPanels/PiiAndHap/PiiAndHap';
+import { PiiAndHapPanelBody } from '@/components/PropertiesPanel/CustomPanels/PiiAndHap';
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({ operatorMetadata: {} })),
   getPropertyValue: vi.fn(() => undefined),
   updatePropertyValue: vi.fn(),
+  setSaveButtonDisable: vi.fn(),
   ...overrides,
 });
 
@@ -483,7 +484,7 @@ describe('PiiAndHapPanelBody', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
         operatorMetadata: {
-          pii_and_hap: {
+          pii_and_hap_extract_redact: {
             attributes: {
               provider: { valid_values: ['litellm', 'watsonx'] },
             },
@@ -500,7 +501,7 @@ describe('PiiAndHapPanelBody', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
         operatorMetadata: {
-          pii_and_hap: {
+          pii_and_hap_extract_redact: {
             attributes: {
               provider: { valid_values: ['litellm', 'watsonx'] },
             },

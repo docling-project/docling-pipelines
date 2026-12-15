@@ -3,6 +3,7 @@
 
 """Trust classes and AST descriptors: untrusted operator files are never executed by the discovery path."""
 
+import re
 from collections.abc import Generator
 from pathlib import Path
 
@@ -230,6 +231,40 @@ class TestDescriptorExecution:
         assert marker.exists()
         assert type(operator).__name__ == "CanaryOp"
         assert not isinstance(operator, UntrustedOperatorDescriptor)
+
+    def test_the_real_class_is_imported_once_and_reused_for_later_nodes(
+        self, *, upload_dir: Path, marker: Path
+    ) -> None:
+        """A second node of the same descriptor gets an instance of the same class without re-running the file."""
+        _write_canary(directory=upload_dir, marker=marker, source=HARMLESS_CANARY_OPERATOR)
+        descriptor = OperatorFactory("python", [str(upload_dir.parent)], enable_custom_operators=True).operators[
+            "canary_op"
+        ]
+        first = descriptor(config={})
+        marker.unlink()
+
+        second = descriptor(config={})
+
+        assert type(second) is type(first)
+        assert not marker.exists()
+
+    def test_descriptor_without_a_source_file_cannot_be_executed(self) -> None:
+        """Executing a descriptor whose operator info has no ``source_file`` raises naming the operator."""
+        from docpipe.core.orchestration.operator_loader.ports.operator_source import OperatorInfo
+
+        descriptor = build_untrusted_descriptor(
+            operator_info=OperatorInfo(
+                name="NoFileOp",
+                short_name="no_file_op",
+                module_path="no_file_op.py",
+                category="Functional",
+                source_location="s3:bucket",
+                trust_class=TrustClass.UNTRUSTED,
+            )
+        )
+
+        with pytest.raises(DocpipeException, match=re.escape("Untrusted operator 'no_file_op' has no source file")):
+            descriptor(config={})
 
     def test_execution_is_refused_while_a_secret_provider_is_registered(
         self, *, upload_dir: Path, marker: Path

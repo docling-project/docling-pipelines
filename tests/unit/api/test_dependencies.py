@@ -258,7 +258,7 @@ class TestGetDocumentSetAttachmentRepository:
     def test_postgres_repository_type_stores_attachments_in_postgres(self):
         """type: postgres co-locates attachments with metadata, like DocumentSetOperator does."""
         mock_repo = MagicMock()
-        repo_config = {"postgres": {"host": "db", "schema": "assets"}}
+        repo_config = {"host": "db", "schema": "assets"}
 
         with (
             patch(
@@ -272,7 +272,8 @@ class TestGetDocumentSetAttachmentRepository:
         assert result is mock_repo
         call_kwargs = mock_create.call_args.kwargs
         assert call_kwargs["adapter_name"] == "postgres"
-        assert call_kwargs["config"]["postgres"] == {"host": "db", "schema": "assets"}
+        assert call_kwargs["config"]["host"] == "db"
+        assert call_kwargs["config"]["schema"] == "assets"
         assert call_kwargs["config"]["database_path"].endswith("document_sets.duckdb")
 
 

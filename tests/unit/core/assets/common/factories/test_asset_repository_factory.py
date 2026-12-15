@@ -31,7 +31,7 @@ def config_file(tmp_path: Path, monkeypatch) -> Iterator[Path]:
     """
     path = tmp_path / "docling-pipelines-config.yaml"
     monkeypatch.setenv(EnvironmentVariables.DOCPIPE_CONFIG_PATH, str(path))
-    for name in ("FLOW_REPOSITORY_TYPE", "FLOW_REPOSITORY_BASE_DIR", "DOCUMENTSET_REPOSITORY_TYPE"):
+    for name in ("FLOW_REPOSITORY_TYPE", "DOCUMENTSET_REPOSITORY_TYPE"):
         monkeypatch.delenv(name, raising=False)
     DocpipeConfigLoader.reset()
     yield path
@@ -66,32 +66,15 @@ class TestRepositoryConfig:
             {"database_path": "data/sets.duckdb"},
         )
 
-    def test_environment_overrides_type_and_base_dir(self, config_file: Path, monkeypatch) -> None:
+    def test_environment_does_not_override_type(self, config_file: Path, monkeypatch) -> None:
         config_file.write_text(
             "assets_management:\n  flow_repository:\n    type: duckdb\n    config:\n      base_dir: yaml-dir\n",
             encoding="utf-8",
         )
         monkeypatch.setenv("FLOW_REPOSITORY_TYPE", "local")
-        monkeypatch.setenv("FLOW_REPOSITORY_BASE_DIR", "env-dir")
 
         assert AssetRepositoryFactory.get_repository_config(asset_type_name="flow") == (
-            "local",
-            {"base_dir": "env-dir"},
-        )
-
-    def test_environment_override_does_not_leak_into_cached_config(self, config_file: Path, monkeypatch) -> None:
-        """The loader caches the file, so an env override must not be written back into it."""
-        config_file.write_text(
-            "assets_management:\n  flow_repository:\n    type: local\n    config:\n      base_dir: yaml-dir\n",
-            encoding="utf-8",
-        )
-        monkeypatch.setenv("FLOW_REPOSITORY_BASE_DIR", "env-dir")
-        assert AssetRepositoryFactory.get_repository_config(asset_type_name="flow")[1] == {"base_dir": "env-dir"}
-
-        monkeypatch.delenv("FLOW_REPOSITORY_BASE_DIR")
-
-        assert AssetRepositoryFactory.get_repository_config(asset_type_name="flow") == (
-            "local",
+            "duckdb",
             {"base_dir": "yaml-dir"},
         )
 
@@ -99,13 +82,17 @@ class TestRepositoryConfig:
 class TestCreateRepository:
     """Repository construction from the resolved configuration."""
 
-    def test_creates_local_repository_with_configured_dir(self, config_file: Path, tmp_path: Path, monkeypatch) -> None:
-        monkeypatch.setenv("FLOW_REPOSITORY_BASE_DIR", str(tmp_path / "flows"))
+    def test_creates_local_repository_with_configured_dir(self, config_file: Path, tmp_path: Path) -> None:
+        flows_dir = tmp_path / "flows"
+        config_file.write_text(
+            f"assets_management:\n  flow_repository:\n    type: local\n    config:\n      base_dir: {flows_dir}\n",
+            encoding="utf-8",
+        )
 
         repo = AssetRepositoryFactory.create_repository(asset_type=Flow)
 
         assert isinstance(repo, LocalAssetRepository)
-        assert (tmp_path / "flows").is_dir()
+        assert flows_dir.is_dir()
 
     def test_runtime_overrides_win_over_configuration(self, config_file: Path, tmp_path: Path) -> None:
         config_file.write_text(
@@ -159,3 +146,23 @@ class TestCreateRepository:
             RepositoryType.DUCKDB: DuckDBAssetRepository,
             RepositoryType.POSTGRES: PostgresAssetRepository,
         }
+
+    def test_creates_postgres_repository(self, config_file: Path, monkeypatch) -> None:
+        from unittest.mock import MagicMock
+
+        mock_engine = MagicMock()
+        monkeypatch.setattr(
+            "docpipe.core.assets.common.adapters.repositories.postgres_storage_utils.PostgresStorageUtils.get_engine",
+            lambda *, config, owner=None: mock_engine,
+        )
+        monkeypatch.setattr(
+            "docpipe.core.assets.common.adapters.repositories.postgres_storage_utils.PostgresStorageUtils.ensure_schema",
+            lambda *, engine, schema: MagicMock(),
+        )
+        for name in ("postgres", "POSTGRES"):
+            repo = AssetRepositoryFactory.create_repository(
+                asset_type=DocumentSet,
+                adapter_name=name,
+                config_override={"host": "localhost"},
+            )
+            assert isinstance(repo, PostgresAssetRepository)

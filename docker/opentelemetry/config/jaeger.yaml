@@ -1,0 +1,34 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+extensions:
+  healthcheckv2:
+    use_v2: true
+    http:
+      endpoint: 127.0.0.1:13133
+  jaeger_storage:
+    backends:
+      traces:
+        memory:
+          max_traces: 100000
+  jaeger_query:
+    storage:
+      traces: traces
+    http:
+      endpoint: 0.0.0.0:16686
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: traces
+  otlp_http/prometheus:
+    endpoint: http://prometheus:9090/api/v1/otlp
+service:
+  extensions: [healthcheckv2, jaeger_storage, jaeger_query]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [jaeger_storage_exporter]
+    metrics:
+      receivers: [otlp]
+      exporters: [otlp_http/prometheus]

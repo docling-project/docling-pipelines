@@ -82,9 +82,34 @@ class TestFetchDocuments:
 
         with (
             patch.object(adapter, "_get_box_client", side_effect=ImportError("box_sdk_gen")),
-            pytest.raises(ImportError, match="docling-pipelines\\[box\\]"),
+            pytest.raises(ImportError, match="uv pip install box-sdk-gen"),
         ):
             asyncio.run(consume())
+
+    @pytest.mark.parametrize(
+        ("max_files", "expected_ids"),
+        [
+            pytest.param(None, ["f1", "f2"], id="no-limit"),
+            pytest.param(2, ["f1", "f2"], id="limit-equals-file-count"),
+            pytest.param(1, ["f1"], id="limit-below-file-count"),
+        ],
+    )
+    def test_folder_mode_yields_files_up_to_max_files(self, max_files, expected_ids):
+        """Folder mode yields every file when max_files is unset or not below the file count, else stops at it."""
+        adapter = BoxSourceAdapter()
+        client = FakeBoxClient(
+            tree={"100": [("file", "f1"), ("file", "f2")]},
+            files={"f1": _file_info("f1", "a.pdf"), "f2": _file_info("f2", "b.pdf")},
+        )
+
+        async def consume():
+            return [doc async for doc in adapter.fetch_documents(_config(max_files=max_files))]
+
+        with patch.object(adapter, "_get_box_client", return_value=client):
+            documents = asyncio.run(consume())
+
+        assert [document.id for document in documents] == expected_ids
+        assert [document.name for document in documents] == ["a.pdf", "b.pdf"][: len(expected_ids)]
 
 
 class TestBuildConfig:

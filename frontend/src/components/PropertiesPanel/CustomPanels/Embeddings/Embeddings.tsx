@@ -33,7 +33,7 @@ import {
   type WatsonxContainerKind,
 } from './constants';
 import { messages } from './Embeddings.messages';
-import type { ModelInfo, OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, ModelInfo, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { getProviderModels } from '@/services/api';
 import { filterModelsForEmbeddingsPanel } from '@/utils/providerModels';
@@ -47,7 +47,7 @@ import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
  * mutation API used to write updates back into the canvas model.
  */
 interface EmbeddingsPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 /**
@@ -62,8 +62,7 @@ interface EmbeddingsPanelBodyProps {
 export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
   // ── Operator metadata ─────────────────────────────────────────────────────
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.EMBEDDINGS]?.attributes ?? {};
 
   const providerConfigAttr = nodeAttributes[ATTR.PROVIDER_CONFIG];
@@ -78,13 +77,11 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
     providerSchemas[providerKey]?.properties?.[field]?.description ?? '';
 
   const provider: EmbeddingsProvider =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as EmbeddingsProvider | undefined)
+    (controller.getPropertyValue({ name: ATTR.PROVIDER }) as EmbeddingsProvider | undefined)
     ?? EMBEDDINGS_DEFAULTS.PROVIDER;
 
   const providerConfigValue =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG }) as string | Record<string, unknown> | undefined;
+    controller.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as string | Record<string, unknown> | undefined;
   const providerConfigObject: Record<string, unknown> =
     typeof providerConfigValue === 'string'
       ? {}
@@ -113,18 +110,15 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
     : '';
 
   const overlapRatio: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.OVERLAP_RATIO }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.OVERLAP_RATIO }) as number | undefined)
     ?? EMBEDDINGS_DEFAULTS.OVERLAP_RATIO;
 
   const tokenLimit: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.TOKEN_LIMIT }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.TOKEN_LIMIT }) as number | undefined)
     ?? EMBEDDINGS_DEFAULTS.TOKEN_LIMIT;
 
   const quantizationRaw: string | undefined =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.QUANTIZATION }) as string | undefined;
+    controller.getPropertyValue({ name: ATTR.QUANTIZATION }) as string | undefined;
   const quantization: EmbeddingsQuantization =
     quantizationRaw === 'binary' || quantizationRaw === 'ubinary'
       ? 'binary'
@@ -192,19 +186,24 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
   }, []);
 
   const update = useCallback((name: string, value: unknown): void => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.updatePropertyValue?.({ name }, value);
+    controller.updatePropertyValue({ name }, value);
   }, [controller]);
+
+  // Keep a stable ref to providerConfigObject so updateProviderConfig's closure
+  // always reads the latest value without needing it in its dependency array,
+  // which would re-create the callback on every render.
+  const providerConfigObjectRef = useRef(providerConfigObject);
+  providerConfigObjectRef.current = providerConfigObject;
 
   /**
    * Update a single field inside the persisted `provider_config` object.
    */
   const updateProviderConfig = useCallback((key: string, value: unknown): void => {
     update(ATTR.PROVIDER_CONFIG, {
-      ...providerConfigObject,
+      ...providerConfigObjectRef.current,
       [key]: value,
     });
-  }, [providerConfigObject, update]);
+  }, [update]);
 
   const handleProviderChange = useCallback((
     { selectedItem }: { selectedItem: EmbeddingsProvider | null }

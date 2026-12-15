@@ -14,6 +14,7 @@ Additional storage backends can be registered at import time.
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from docpipe.core.constants import DocpipeConfigKeys
@@ -77,6 +78,11 @@ class ContentStorageFactory:
 
             store_class = ContentStorageFactory._stores[self._storage_type]
             base_dir = self._config.get("data_root") or self._config.get(DocpipeConfigKeys.BASE_DIR) or get_data_path()
+            if base_dir:
+                base_dir_path = Path(base_dir)
+                resolved_base_dir = base_dir_path if base_dir_path.is_absolute() else base_dir_path.resolve()
+                resolved_base_dir.mkdir(parents=True, exist_ok=True)
+                base_dir = resolved_base_dir
             self._store = store_class(base_dir=str(base_dir))  # type: ignore[call-arg]
             logger.info("Created report content storage: backend=%s", self._storage_type)
         return self._store

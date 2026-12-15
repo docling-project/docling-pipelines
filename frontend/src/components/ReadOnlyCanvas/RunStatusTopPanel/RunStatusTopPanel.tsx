@@ -29,7 +29,13 @@ interface RunStatusTopPanelProps {
 /**
  * Compute node status counts from job_stats.node_stats.
  */
-function computeNodeCounts(jobStats: JobStats) {
+function computeNodeCounts(jobStats: JobStats): {
+  completed: number;
+  failed: number;
+  warning: number;
+  progress: number;
+  total: number;
+} {
   const nodeStatsList = Object.values(jobStats.node_stats);
   const completed = nodeStatsList.filter((n) => n.node_status.toLowerCase() === JOB_RUN_STATUS.COMPLETED.toLowerCase()).length;
   const failed = nodeStatsList.filter((n) => n.node_status.toLowerCase() === JOB_RUN_STATUS.FAILED.toLowerCase()).length;

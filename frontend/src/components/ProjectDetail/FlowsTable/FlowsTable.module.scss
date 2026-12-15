@@ -20,7 +20,7 @@
 }
 
 .statusDropdown {
-  width: 160px;
+  width: $spacing-13;
 
   :global(.cds--dropdown) {
     border-bottom: none;

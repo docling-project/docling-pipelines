@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for PostgresAttachmentRepository (engine mocked, no database needed).
 
 Coverage:
@@ -21,11 +24,6 @@ from docpipe.core.assets.common.domain.models.attachment_ref import AttachmentRe
 from docpipe.core.assets.common.factories.attachment_repository_factory import AttachmentRepositoryFactory
 from docpipe.exceptions.docpipe_exceptions import DocpipeException, RepositoryConfigurationException
 from docpipe.exceptions.error_codes import ErrorCode
-
-
-@pytest.fixture(autouse=True)
-def _no_postgres_env(monkeypatch):
-    monkeypatch.delenv("DOCPIPE_POSTGRES_PASSWORD", raising=False)
 
 
 @pytest.fixture
@@ -56,9 +54,9 @@ class TestRegistration:
         info = AttachmentRepositoryFactory.get_adapter_info(adapter_name="postgres")
         assert info == {"name": "postgres", "display_name": "PostgreSQL", "class": "PostgresAttachmentRepository"}
 
-    def test_factory_rejects_invalid_config(self):
+    def test_factory_rejects_invalid_schema(self):
         with pytest.raises(DocpipeException, match="Invalid configuration for adapter 'postgres'") as exc_info:
-            AttachmentRepositoryFactory.create(adapter_name="postgres", config={"postgres": "not-a-mapping"})
+            AttachmentRepositoryFactory.create(adapter_name="postgres", config={"schema": "BAD-SCHEMA"})
         assert exc_info.value.status_code == 400
 
     def test_factory_missing_password_raises_configuration_error(self):
@@ -68,7 +66,7 @@ class TestRegistration:
     def test_create_wraps_unexpected_errors(self):
         with patch.object(PostgresStorageUtils, "get_engine", side_effect=RuntimeError("boom")):
             with pytest.raises(DocpipeException, match="boom") as exc_info:
-                PostgresAttachmentRepository.create(config={"postgres": {"password": "p"}})  # pragma: allowlist secret
+                PostgresAttachmentRepository.create(config={"password": "p"})  # pragma: allowlist secret
         assert exc_info.value.status_code == 500
         assert exc_info.value.error_code == ErrorCode.DOCUMENT_SET_REPOSITORY_ERROR
 
@@ -78,7 +76,7 @@ class TestRegistration:
             patch.object(PostgresStorageUtils, "get_engine", return_value=engine),
             patch.object(PostgresStorageUtils, "ensure_schema", return_value=tables) as ensure,
         ):
-            repo = PostgresAttachmentRepository.create(config={"postgres": {"schema": "tenant_b"}})
+            repo = PostgresAttachmentRepository.create(config={"schema": "tenant_b"})
         assert isinstance(repo, PostgresAttachmentRepository)
         ensure.assert_called_once_with(engine=engine, schema="tenant_b")
 

@@ -19,7 +19,7 @@ import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { TextInput } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { REDACTION_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './Redaction.messages';
@@ -28,22 +28,21 @@ const REDACTION_REGEX_EXAMPLE = '\\b\\d{3}-\\d{2}-\\d{4}\\b';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface RedactionPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
-/* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access */
 export function RedactionPanelBody({ controller }: RedactionPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
   // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.REDACTION]?.attributes ?? {};
 
   // ── Read current saved values from Elyra, falling back to backend defaults ──
-  const redactionRegex = (controller?.getPropertyValue?.({ name: ATTR.REDACTION_REGEX }) as string | undefined)
+  const redactionRegex = (controller.getPropertyValue({ name: ATTR.REDACTION_REGEX }) as string | undefined)
     ?? (nodeAttributes[ATTR.REDACTION_REGEX]?.default as string | undefined)
     ?? '';
 
-  const maskingCharacter = (controller?.getPropertyValue?.({ name: ATTR.REDACTION_MASKING_CHARACTER }) as string | undefined)
+  const maskingCharacter = (controller.getPropertyValue({ name: ATTR.REDACTION_MASKING_CHARACTER }) as string | undefined)
     ?? (nodeAttributes[ATTR.REDACTION_MASKING_CHARACTER]?.default as string | undefined)
     ?? '*';
 
@@ -74,7 +73,7 @@ export function RedactionPanelBody({ controller }: RedactionPanelBodyProps): Rea
           placeholder={intl.formatMessage(messages.redactionRegexPlaceholder, { pattern: REDACTION_REGEX_EXAMPLE })}
           value={redactionRegex}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller?.updatePropertyValue?.({ name: ATTR.REDACTION_REGEX }, e.target.value);
+            controller.updatePropertyValue({ name: ATTR.REDACTION_REGEX }, e.target.value);
           }}
           invalid={redactionRegexValidation.isInvalid}
           invalidText={redactionRegexValidation.errorMessage}
@@ -101,7 +100,7 @@ export function RedactionPanelBody({ controller }: RedactionPanelBodyProps): Rea
           maxLength={1}
           value={maskingCharacter}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller?.updatePropertyValue?.({ name: ATTR.REDACTION_MASKING_CHARACTER }, e.target.value);
+            controller.updatePropertyValue({ name: ATTR.REDACTION_MASKING_CHARACTER }, e.target.value);
           }}
           invalid={maskingCharacterValidation.isInvalid}
           invalidText={maskingCharacterValidation.errorMessage}

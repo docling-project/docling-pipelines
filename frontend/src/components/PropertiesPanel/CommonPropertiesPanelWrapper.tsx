@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import type { ElyraController } from '@/types';
 import { CommonPropertiesPanel } from './CommonPropertiesPanel';
 
 /**
@@ -11,9 +12,9 @@ import { CommonPropertiesPanel } from './CommonPropertiesPanel';
  * Elyra's customPanels expects a class with specific methods
  */
 class CommonPropertiesPanelWrapper {
-  private parameters: any;
-  private controller: any;
-  private data: any;
+  private parameters: unknown;
+  private controller: ElyraController;
+  private data: unknown;
 
   /**
    * Static ID method required by Elyra
@@ -26,7 +27,7 @@ class CommonPropertiesPanelWrapper {
   /**
    * Constructor receives parameters from Elyra
    */
-  constructor(parameters: any, controller: any, data: any) {
+  constructor(parameters: unknown, controller: ElyraController, data: unknown) {
     this.parameters = parameters;
     this.controller = controller;
     this.data = data;

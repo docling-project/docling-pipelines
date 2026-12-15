@@ -4,10 +4,10 @@
  * Renders the configuration UI for the `extract_operator` node.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import { RequiredParamTooltip, VaultInput } from '@/components/common';
+import { RequiredParamTooltip, TagInput, VaultInput } from '@/components/common';
 import {
   Accordion,
   AccordionItem,
@@ -19,7 +19,7 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   ACCELERATOR_KEY,
@@ -50,7 +50,6 @@ import {
 import { messages } from './Extract.messages';
 import styles from './Extract.module.scss';
 import common from '../../CommonPropertiesPanel.module.scss';
-import { TagInput } from '@/components/common/TagInput/TagInput';
 import { isValidJsonObject } from '@/utils/json';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
@@ -95,15 +94,14 @@ const ENTITY_PROVIDER_MESSAGES: Record<EntityProvider, MessageDescriptor> = {
 };
 
 interface ExtractPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
   // ── Operator metadata ─────────────────────────────────────────────────────
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.EXTRACT]?.attributes ?? {};
 
   // Convenience accessors for nested attribute metadata.
@@ -140,12 +138,10 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
     typeof cfg[key] === 'number' ? cfg[key] : fallback;
 
   // ── Top-level objects read from node.parameters ──────────────────────────
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const textExtractionRaw = controller?.getPropertyValue?.({ name: ATTR.TEXT_EXTRACTION }) as Record<string, unknown> | undefined;
+  const textExtractionRaw = controller.getPropertyValue({ name: ATTR.TEXT_EXTRACTION }) as Record<string, unknown> | undefined;
   const textExtraction: Record<string, unknown> = textExtractionRaw ?? {};
 
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const entityExtractionRaw = controller?.getPropertyValue?.({ name: ATTR.ENTITY_EXTRACTION }) as Record<string, unknown> | undefined;
+  const entityExtractionRaw = controller.getPropertyValue({ name: ATTR.ENTITY_EXTRACTION }) as Record<string, unknown> | undefined;
   const entityExtraction: Record<string, unknown> = entityExtractionRaw ?? {};
 
   // ── Text extraction field values ─────────────────────────────────────────
@@ -190,33 +186,41 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
 
   // ── Top-level values ─────────────────────────────────────────────────────
   const maxWorkers: number | undefined =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.MAX_WORKERS }) as number | undefined;
+    controller.getPropertyValue({ name: ATTR.MAX_WORKERS }) as number | undefined;
 
   const useProcesses: boolean =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.USE_PROCESSES }) as boolean | undefined)
+    (controller.getPropertyValue({ name: ATTR.USE_PROCESSES }) as boolean | undefined)
     ?? metaDefault<boolean>(nodeAttributes, 'use_processes')
     ?? false;
 
   // ── Update helpers ────────────────────────────────────────────────────────
   const update = useCallback((name: string, value: unknown): void => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.updatePropertyValue?.({ name }, value);
+    controller.updatePropertyValue({ name }, value);
   }, [controller]);
+
+  // Stable refs so update callbacks do not re-create on every render when the
+  // extracted objects get a new identity from `?? {}`.
+  const textExtractionRef = useRef(textExtraction);
+  textExtractionRef.current = textExtraction;
+  const textProviderConfigRef = useRef(textProviderConfig);
+  textProviderConfigRef.current = textProviderConfig;
+  const entityExtractionRef = useRef(entityExtraction);
+  entityExtractionRef.current = entityExtraction;
+  const entityProviderConfigRef = useRef(entityProviderConfig);
+  entityProviderConfigRef.current = entityProviderConfig;
 
   /** Merges a single key into the text_extraction object and persists it. */
   const updateTextExtraction = useCallback((key: string, value: unknown): void => {
-    update(ATTR.TEXT_EXTRACTION, { ...textExtraction, [key]: value });
-  }, [update, textExtraction]);
+    update(ATTR.TEXT_EXTRACTION, { ...textExtractionRef.current, [key]: value });
+  }, [update]);
 
   /** Merges a single key into text_extraction.provider_config and persists text_extraction. */
   const updateTextProviderConfig = useCallback((key: string, value: unknown): void => {
     update(ATTR.TEXT_EXTRACTION, {
-      ...textExtraction,
-      provider_config: { ...textProviderConfig, [key]: value },
+      ...textExtractionRef.current,
+      provider_config: { ...textProviderConfigRef.current, [key]: value },
     });
-  }, [update, textExtraction, textProviderConfig]);
+  }, [update]);
 
   /** Merges a single child key into a nested object inside text_extraction.provider_config. */
   const updateTextProviderConfigNested = useCallback((
@@ -224,30 +228,30 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
     childKey: string,
     value: unknown
   ): void => {
-    const parent = (textProviderConfig[parentKey] as Record<string, unknown> | undefined) ?? {};
+    const parent = (textProviderConfigRef.current[parentKey] as Record<string, unknown> | undefined) ?? {};
     update(ATTR.TEXT_EXTRACTION, {
-      ...textExtraction,
+      ...textExtractionRef.current,
       provider_config: {
-        ...textProviderConfig,
+        ...textProviderConfigRef.current,
         [parentKey]: { ...parent, [childKey]: value },
       },
     });
-  }, [update, textExtraction, textProviderConfig]);
+  }, [update]);
 
   const entityProviderActive = entityProvider !== 'none';
 
   /** Merges a single key into entity_extraction.provider_config and persists entity_extraction. */
   const updateEntityProviderConfig = useCallback((key: string, value: unknown): void => {
     update(ATTR.ENTITY_EXTRACTION, {
-      ...entityExtraction,
-      provider_config: { ...entityProviderConfig, [key]: value },
+      ...entityExtractionRef.current,
+      provider_config: { ...entityProviderConfigRef.current, [key]: value },
     });
-  }, [update, entityExtraction, entityProviderConfig]);
+  }, [update]);
 
   /** Merges a single key into the entity_extraction object and persists it. */
   const updateEntityExtraction = useCallback((key: string, value: unknown): void => {
-    update(ATTR.ENTITY_EXTRACTION, { ...entityExtraction, [key]: value });
-  }, [update, entityExtraction]);
+    update(ATTR.ENTITY_EXTRACTION, { ...entityExtractionRef.current, [key]: value });
+  }, [update]);
 
   const [touchedFields, setTouchedFields] = useState<Record<string, boolean>>({
     entityDoclingVlmPipeline: false,

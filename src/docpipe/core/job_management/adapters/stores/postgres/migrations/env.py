@@ -4,28 +4,31 @@
 """Alembic environment script for docpipe PostgreSQL migrations.
 
 Configures the Alembic migration context with the database URL resolved from
-``DOCPIPE_POSTGRES_URL`` environment variable, ``docling-pipelines-config.yaml``,
-or built-in defaults.  Supports both offline and online migration modes.
+``docling-pipelines-config.yaml`` (``job_management.storage.config``, then ``global_storage``)
+or the URL set on the Alembic config. Environment variables are not read.
+Supports both offline and online migration modes.
 """
 
 import logging
-import os
 from logging.config import fileConfig
-from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.sql.expression import text
 from sqlmodel import SQLModel
 
-from docpipe.core.constants import EnvironmentVariables
+from docpipe.core.constants import DocpipeConfigKeys
 
 # Import database utilities to get connection string
 from docpipe.core.job_management.adapters.stores.postgres.database import get_postgres_connection_string
 
 # Import models so they are registered with SQLModel.metadata
-from docpipe.core.job_management.adapters.stores.postgres.models import JobStatsModel, NodeStatsModel  # noqa: F401
-from docpipe.utils.infrastructure.config_utils import DEFAULT_CONFIG_PATH
+from docpipe.core.job_management.adapters.stores.postgres.models import (  # noqa: F401
+    POSTGRES_SCHEMA,
+    JobStatsModel,
+    NodeStatsModel,
+)
+from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -58,22 +61,12 @@ target_metadata = SQLModel.metadata
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
 
-# Get database URL from environment variable or config
-database_url = os.getenv("DOCPIPE_POSTGRES_URL")
-if not database_url:
-    # Load config and build connection string
-    import yaml
-
-    config_path = os.environ.get(EnvironmentVariables.DOCPIPE_CONFIG_PATH, str(DEFAULT_CONFIG_PATH))
-    try:
-        with Path(config_path).open() as f:
-            app_config = yaml.safe_load(f) or {}
-    except Exception as e:
-        logging.getLogger("alembic").warning("Could not load config from %s: %s", config_path, e)
-        app_config = {}
-
-    job_mgmt_config = app_config.get("job_management", {})
-    store_config = job_mgmt_config.get("storage", {}).get("config", {})
+# Database URL: an URL already set on the Alembic config (by run_migrations) wins; otherwise
+# build it from the job_management storage section of docling-pipelines-config.yaml
+# (falling back to global_storage). Environment variables are not read.
+database_url = config.get_main_option("sqlalchemy.url")
+if not database_url or database_url.startswith("driver://"):  # "driver://" is the alembic.ini placeholder
+    _storage_type, store_config = DocpipeConfigLoader.get_storage(key=DocpipeConfigKeys.JOB_MANAGEMENT)
     database_url = get_postgres_connection_string(config=store_config)
 
 if database_url:
@@ -106,7 +99,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
-    schema_name = os.getenv("DOCPIPE_POSTGRES_SCHEMA", "docpipe_oss")
+    schema_name = POSTGRES_SCHEMA
     migration_logger.info("Starting online migrations for schema=%s", schema_name)
 
     existing_connection = config.attributes.get("connection")

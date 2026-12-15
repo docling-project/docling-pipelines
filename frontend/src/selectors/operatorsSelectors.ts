@@ -6,23 +6,24 @@
 // TODO: Update with API implementation
 import { createSelector } from '@reduxjs/toolkit';
 import type { RootState } from '@/store';
+import type { OperatorMetadata } from '@/types';
 
 // Basic selectors
 
 /** Selects the entire operators state slice */
-export const selectOperatorsState = (state: RootState) => state.operators;
+export const selectOperatorsState = (state: RootState): RootState['operators'] => state.operators;
 
 /** Selects the operators metadata dictionary */
-export const selectOperatorsMetadata = (state: RootState) => state.operators.metadata;
+export const selectOperatorsMetadata = (state: RootState): RootState['operators']['metadata'] => state.operators.metadata;
 
 /** Selects the loading state for operators operations */
-export const selectOperatorsLoading = (state: RootState) => state.operators.loading;
+export const selectOperatorsLoading = (state: RootState): RootState['operators']['loading'] => state.operators.loading;
 
 /** Selects the error message for operators operations */
-export const selectOperatorsError = (state: RootState) => state.operators.error;
+export const selectOperatorsError = (state: RootState): RootState['operators']['error'] => state.operators.error;
 
 /** Selects the feature options configuration */
-export const selectFeatureOptions = (state: RootState) => state.operators.featureOptions;
+export const selectFeatureOptions = (state: RootState): RootState['operators']['featureOptions'] => state.operators.featureOptions;
 
 // Memoized selectors for derived state
 
@@ -39,7 +40,7 @@ export const selectFeatureOptions = (state: RootState) => state.operators.featur
 export const selectOperatorsByCategory = createSelector(
   [selectOperatorsMetadata],
   (metadata) => {
-    const byCategory: Record<string, any[]> = {};
+    const byCategory: Record<string, Array<OperatorMetadata & { key: string }>> = {};
     Object.entries(metadata).forEach(([key, operator]) => {
       const category = operator.category ?? 'uncategorized';
       byCategory[category] ??= [];

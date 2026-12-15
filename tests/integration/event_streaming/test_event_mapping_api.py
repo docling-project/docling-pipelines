@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Design acceptance tests for event mapping APIs and the input event contract.
 
 Coverage: HTTP create, get, update, delete, and list through filesystem storage,
@@ -40,7 +43,6 @@ def event_mapping_client(*, tmp_path, monkeypatch) -> Generator[TestClient, None
         encoding="utf-8",
     )
     monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
-    monkeypatch.delenv("DOCPIPE_STORAGE_BACKEND", raising=False)
     get_event_mapping_service.cache_clear()
     monkeypatch.setitem(app.dependency_overrides, get_flow_repository, lambda: flow_repository)
     monkeypatch.setitem(

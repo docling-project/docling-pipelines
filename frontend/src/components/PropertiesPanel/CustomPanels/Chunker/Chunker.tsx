@@ -15,14 +15,13 @@
  *   - Summarization accordion — toggle to enable + JSON textarea when enabled
  */
 
-import React, { useCallback, useState } from 'react';
+import { useCallback, useState, type ChangeEvent, type JSX } from 'react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
-import { RequiredParamTooltip } from '@/components/common';
-import { JsonTextArea } from '@/components/common/JsonTextArea/JsonTextArea';
-import { ProviderFieldsForm } from '../shared/ProviderFieldsForm';
+import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
+import { ProviderFieldsForm } from '../shared';
 import {
   Accordion,
   AccordionItem,
@@ -40,6 +39,8 @@ import {
   type ChunkType,
   type BreakpointThresholdType,
 } from './constants';
+import { getChunkSizeRange, isChunkSizeOutOfRange } from './chunkSizeValidation';
+import { buildRangeText } from '../shared/rangeValidation';
 import { messages } from './Chunker.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
@@ -65,68 +66,57 @@ const BREAKPOINT_THRESHOLD_TYPE_MESSAGES: Record<BreakpointThresholdType, Messag
 };
 
 interface ChunkerPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
-export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.JSX.Element {
+export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Element {
   const intl = useIntl();
 
   // ── Operator attribute metadata ──────────────────────────────────────────
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.CHUNKER]?.attributes ?? {};
 
   // ── Read persisted values ────────────────────────────────────────────────
 
   const chunkType: ChunkType =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_TYPE }) as ChunkType | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_TYPE }) as ChunkType | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_TYPE;
 
   const chunkSize: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_SIZE }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_SIZE }) as number | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_SIZE;
 
   const chunkOverlap: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_OVERLAP }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_OVERLAP }) as number | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_OVERLAP;
 
   const chunkOverlapPercentage: number =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.CHUNK_OVERLAP_PERCENTAGE }) as number | undefined)
+    (controller.getPropertyValue({ name: ATTR.CHUNK_OVERLAP_PERCENTAGE }) as number | undefined)
     ?? CHUNKER_DEFAULTS.CHUNK_OVERLAP_PERCENTAGE;
 
   const semanticEmbeddingsModel: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.SEMANTIC_EMBEDDINGS_MODEL }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.SEMANTIC_EMBEDDINGS_MODEL }) as string | undefined)
     ?? '';
 
   const breakpointThresholdType: BreakpointThresholdType =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.BREAKPOINT_THRESHOLD_TYPE }) as BreakpointThresholdType | undefined)
+    (controller.getPropertyValue({ name: ATTR.BREAKPOINT_THRESHOLD_TYPE }) as BreakpointThresholdType | undefined)
     ?? CHUNKER_DEFAULTS.BREAKPOINT_THRESHOLD_TYPE;
 
   const breakpointThresholdAmount: number | undefined =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.BREAKPOINT_THRESHOLD_AMOUNT }) as number | undefined;
+    controller.getPropertyValue({ name: ATTR.BREAKPOINT_THRESHOLD_AMOUNT }) as number | undefined;
 
   const doclingTokenizer: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.DOCLING_TOKENIZER }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.DOCLING_TOKENIZER }) as string | undefined)
     ?? CHUNKER_DEFAULTS.DOCLING_TOKENIZER;
 
   const retainOriginalContent: boolean =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.RETAIN_ORIGINAL_CONTENT }) as boolean | undefined)
+    (controller.getPropertyValue({ name: ATTR.RETAIN_ORIGINAL_CONTENT }) as boolean | undefined)
     ?? CHUNKER_DEFAULTS.RETAIN_ORIGINAL_CONTENT;
 
   // summarization: controller stores an object (or null when disabled).
   // null/undefined = disabled.
   const summarizationStored =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.SUMMARIZATION }) as Record<string, unknown> | null | undefined;
+    controller.getPropertyValue({ name: ATTR.SUMMARIZATION }) as Record<string, unknown> | null | undefined;
 
   // ── Summarization schema from operator metadata ──────────────────────────
   const summarizationProperties = nodeAttributes[ATTR.SUMMARIZATION]?.properties ?? {};
@@ -137,14 +127,12 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
     (summarizationProperties['provider']?.valid_values) ?? [];
 
   const provider: string | null =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.PROVIDER }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.PROVIDER }) as string | undefined)
     ?? null;
 
   // provider_config: controller stores an object; stringify only for display.
   const providerConfigStored =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.getPropertyValue?.({ name: ATTR.PROVIDER_CONFIG }) as Record<string, unknown> | null | undefined;
+    controller.getPropertyValue({ name: ATTR.PROVIDER_CONFIG }) as Record<string, unknown> | null | undefined;
 
   // ── Derived state ────────────────────────────────────────────────────────
 
@@ -177,6 +165,10 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
   const validate = getRequiredParamValidator(nodeAttributes);
   const chunkTypeValidation = validate(ATTR.CHUNK_TYPE, chunkType);
   const chunkSizeValidation = validate(ATTR.CHUNK_SIZE, chunkSize);
+  // Range is per chunk type (simple: characters, hybrid: tokens); revalidates on chunk type change
+  const chunkSizeRange = getChunkSizeRange(chunkType);
+  const chunkSizeOutOfRange = isChunkSizeOutOfRange(chunkType, chunkSize);
+  const chunkSizeRangeText = buildRangeText(intl, chunkSizeRange?.min, chunkSizeRange?.max);
   const chunkOverlapValidation = validate(ATTR.CHUNK_OVERLAP, chunkOverlap);
   const chunkOverlapPercentageValidation = validate(
     ATTR.CHUNK_OVERLAP_PERCENTAGE, chunkOverlapPercentage
@@ -195,8 +187,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
   const providerConfigValidation = validate(ATTR.PROVIDER_CONFIG, providerConfigStored);
 
   const update = useCallback((name: string, value: unknown): void => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    controller?.updatePropertyValue?.({ name }, value);
+    controller.updatePropertyValue({ name }, value);
   }, [controller]);
 
   const handleChunkTypeChange = useCallback(
@@ -342,14 +333,15 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
               label={intl.formatMessage(messages.chunkSize)}
               hideLabel
               value={chunkSize}
-              min={isHybrid ? 100 : 500}
-              max={isHybrid ? 2048 : 5000}
-              step={isHybrid ? 64 : 100}
-              invalid={chunkSizeValidation.isInvalid}
-              invalidText={chunkSizeValidation.errorMessage}
+              min={chunkSizeRange?.min}
+              max={chunkSizeRange?.max}
+              step={chunkSizeRange?.step}
+              invalid={chunkSizeValidation.isInvalid || chunkSizeOutOfRange}
+              invalidText={chunkSizeOutOfRange ? chunkSizeRangeText : chunkSizeValidation.errorMessage}
               onChange={(_e: unknown, { value }: { value: number | string }) => {
                 const n = Number(value);
-                if (Number.isFinite(n) && n > 0) { update(ATTR.CHUNK_SIZE, n); }
+                // Out-of-range values are stored on purpose so they are flagged and block Save
+                if (value !== '' && Number.isFinite(n)) { update(ATTR.CHUNK_SIZE, n); }
               }}
             />
           </div>
@@ -432,7 +424,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
             value={doclingTokenizer}
             invalid={doclingTokenizerValidation.isInvalid}
             invalidText={doclingTokenizerValidation.errorMessage}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
               update(ATTR.DOCLING_TOKENIZER, e.target.value);
             }}
           />
@@ -466,7 +458,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.J
                   ? semanticEmbeddingsModelValidation.errorMessage
                   : intl.formatMessage(messages.semanticEmbeddingsModelRequired)
               }
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              onChange={(e: ChangeEvent<HTMLInputElement>) => {
                 update(ATTR.SEMANTIC_EMBEDDINGS_MODEL, e.target.value);
               }}
             />

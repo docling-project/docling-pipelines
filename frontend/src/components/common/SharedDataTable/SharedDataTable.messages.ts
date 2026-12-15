@@ -7,7 +7,7 @@ export const messages = defineMessages({
   },
   noResultsSubtitle: {
     id: 'src.components.common.SharedDataTable.noResultsSubtitle',
-    defaultMessage: 'No features match "{searchValue}". Try a different search term.',
+    defaultMessage: 'No features match "{search_value}". Try a different search term.',
   },
   searchPlaceholder: {
     id: 'src.components.common.SharedDataTable.searchPlaceholder',
