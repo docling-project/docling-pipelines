@@ -93,14 +93,14 @@ Pinecone metadata strictly allows only primitive values: `str`, `int`, `float`, 
 `PineconeBatchProcessor.prepare_document()`:
 1. Strips `None` / empty values (null fields cause Pinecone API errors).
 2. Converts nested dictionaries, complex objects, or lists containing non-string items into compact JSON strings (`json.dumps(...)`).
-3. Generates positional primary key with `generate_positional_pk` (`<file_id>#<chunk_index>`).
+3. Generates positional primary key with shared helper `generate_positional_pk(file_id=file_id, chunk_index=chunk_index)` yielding `{sha3_512(file_id)}_chunk_{chunk_index}`.
 4. Ensures payload metadata remains under Pinecone's 40KB per-vector size limit.
 5. Performs upserts: `index.upsert(vectors=[{"id": pk, "values": dense_vector, "metadata": metadata}], namespace=namespace)`.
 6. Formats failed items using the standard OpenSearch/Weaviate shape: `{"index": {"_id": chunk_pk, "error": {"reason": <redacted_reason>}}}` for document-level failure attribution.
 
 ### D6: Stale Chunks & Document Deletion
 - `get_chunk_ids_for_documents(doc_ids)`:
-  Retrieves existing chunk IDs using `index.list(prefix=f"{doc_id}#", namespace=namespace)` / `index.list_paginated(...)` or metadata filter query `{"doc_id_hash": {"$in": doc_ids}}` within the target namespace.
+  Retrieves existing chunk IDs using `index.list(prefix=f"{hashlib.sha3_512(doc_id.encode()).hexdigest()}_chunk_", namespace=namespace)` / `index.list_paginated(...)` or metadata filter query `{"doc_id_hash": {"$in": doc_ids}}` within the target namespace.
 - `delete_documents_by_ids(chunk_pks)`:
   Invokes `index.delete(ids=chunk_pks, namespace=namespace)` in batches of 500.
 

@@ -18,7 +18,7 @@
 
 ## 4. Batch Processing, Upserts, and Deletions
 
-- [ ] 4.1 Implement `PineconeBatchProcessor` in `src/docpipe/core/operators/vectordb/adapters/outbound/pinecone/batch_processor.py` for chunk preparation, strict metadata serialization conforming to Pinecone types (pruning `None`, serializing nested objects to JSON strings), batch upserting, OpenSearch/Weaviate-standard failed-item shape (`{"index": {"_id": chunk_pk, "error": {"reason": ...}}}`), stale chunk lookup via prefix/metadata queries, chunk deletions, object counts, and doc-name queries.
+- [ ] 4.1 Implement `PineconeBatchProcessor` in `src/docpipe/core/operators/vectordb/adapters/outbound/pinecone/batch_processor.py` for chunk preparation, positional PK generation via `generate_positional_pk` (`{sha3_512(file_id)}_chunk_{chunk_index}`), strict metadata serialization conforming to Pinecone types (pruning `None`, serializing nested objects to JSON strings), batch upserting, OpenSearch/Weaviate-standard failed-item shape (`{"index": {"_id": chunk_pk, "error": {"reason": ...}}}`), stale chunk lookup via prefix (`{sha3_512(doc_id)}_chunk_`) / metadata queries, chunk deletions, object counts, and doc-name queries.
 - [ ] 4.2 Implement unit tests for batch processor in `tests/unit/operators/vectordb/test_pinecone_batch_processor.py` (testing metadata type stripping, nested serialization, batching limits, and error attribution).
 
 ## 5. Flow Enrichment and Resource Metadata

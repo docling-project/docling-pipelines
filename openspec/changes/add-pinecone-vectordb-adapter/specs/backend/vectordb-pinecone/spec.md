@@ -53,7 +53,7 @@ The adapter SHALL format document chunks into valid Pinecone vector objects with
 
 #### Scenario: Batch document indexing
 - **WHEN** a table with chunked embeddings and document metadata is transformed
-- **THEN** chunks are formatted into positional primary keys (`<file_id>#<chunk_index>`), dense vectors, and strictly typed metadata, then upserted via `index.upsert()` into the target namespace
+- **THEN** chunks are formatted into positional primary keys (`{sha3_512(file_id)}_chunk_{chunk_index}` generated via `generate_positional_pk`), dense vectors, and strictly typed metadata, then upserted via `index.upsert()` into the target namespace
 
 #### Scenario: Nested metadata serialization
 - **WHEN** chunk metadata contains nested dictionaries or non-primitive attributes
@@ -68,4 +68,4 @@ The adapter SHALL support retrieving existing chunk IDs for processed document I
 
 #### Scenario: Stale chunk deletion
 - **WHEN** a document with an existing document ID is re-indexed with new chunks
-- **THEN** previously indexed chunk IDs for that document ID that are absent from the new chunk set are deleted from Pinecone
+- **THEN** previously indexed chunk IDs (matching prefix `{sha3_512(doc_id)}_chunk_`) for that document ID that are absent from the new chunk set are deleted from Pinecone
