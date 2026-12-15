@@ -44,6 +44,7 @@ const ALL_OPS = new Set([
   NodeOperator.EMBEDDINGS,
   NodeOperator.DOCUMENT_CLASSIFIER,
   NodeOperator.ENTITY_CURATION,
+  NodeOperator.KEYWORD_COUNT,
   NodeOperator.NOOP,
   NodeOperator.BRANCHING,
   NodeOperator.MERGING,
@@ -68,6 +69,7 @@ export const OPERATOR_SUCCESSORS: Record<string, string[]> = {
     NodeOperator.REDACTION,
     NodeOperator.PII_AND_HAP_EXTRACT_REDACT,
     NodeOperator.SQL_FILTER,
+    NodeOperator.KEYWORD_COUNT,
     NodeOperator.CHUNKER,
   ],
 
@@ -126,6 +128,13 @@ export const OPERATOR_SUCCESSORS: Record<string, string[]> = {
   ],
 
   // ── Functional ────────────────────────────────────────────────────────────
+
+  // Requires: content. Produces: keyword_counts (preserves content).
+  [NodeOperator.KEYWORD_COUNT]: [
+    NodeOperator.CHUNKER,
+    NodeOperator.SQL_FILTER,
+    NodeOperator.DOCUMENT_SET,
+  ],
 
   // Requires: content. Produces: chunked_content, chunk_sequence_number.
   [NodeOperator.CHUNKER]: [
