@@ -24,6 +24,7 @@ export {
   EXTRACTION_KEY,
 } from './Extract';
 export { IngestSourcePanelBody } from './IngestSource';
+export { KeywordCountPanelBody, KEYWORD_COUNT_ATTRIBUTE } from './KeywordCount';
 export { LanguageDetectPanelBody } from './LanguageDetect';
 export { MergingPanelBody } from './Merging';
 export { MlEnrichmentPanelBody } from './MlEnrichment';
