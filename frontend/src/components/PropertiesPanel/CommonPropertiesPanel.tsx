@@ -49,6 +49,7 @@ import {
   EntityCurationPanelBody,
   ExtractPanelBody,
   IngestSourcePanelBody,
+  KeywordCountPanelBody,
   LanguageDetectPanelBody,
   MergingPanelBody,
   MlEnrichmentPanelBody,
@@ -95,6 +96,7 @@ const OPERATOR_PANEL_MAP: Record<string, ComponentType<{ controller: ElyraContro
   [NodeOperator.BRANCHING]: BranchingPanelBody,
   [NodeOperator.MERGING]: MergingPanelBody,
   [NodeOperator.STORAGE_OUTPUT]: StorageOutputPanelBody,
+  [NodeOperator.KEYWORD_COUNT]: KeywordCountPanelBody,
 };
 
 interface CommonPropertiesPanelProps {
