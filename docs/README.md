@@ -89,6 +89,7 @@ Integration-specific documentation:
   - [Environment Setup](integrations/opensearch/ENVIRONMENT_SETUP.md)
   - [Schema Templates](integrations/opensearch/SCHEMA_TEMPLATES.md)
 - **[Milvus](integrations/milvus/)** - Vector storage with Milvus
+- **[Weaviate](integrations/weaviate/README.md)** - Local, custom TLS, and Weaviate Cloud setup
 - **[Prefect](integrations/prefect/)** - Distributed execution with Prefect
   - [Distributed Execution Guide](integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md)
 
@@ -130,7 +131,7 @@ docs/
 ├── operators/           # Operator configuration examples
 ├── reference/           # Parameter and API lookups
 ├── api/                 # REST API documentation
-├── integrations/        # Integration-specific docs (OpenLineage, OpenSearch, Milvus, Prefect, Vault)
+├── integrations/        # Integration-specific docs
 ├── internals/           # Internal maintainer docs
 └── deployment/          # Deployment guides
 ```
