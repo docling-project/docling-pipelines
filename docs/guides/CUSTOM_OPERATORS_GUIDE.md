@@ -856,6 +856,7 @@ class MySinkOperator(AbstractOperator):
 
 **Notes:**
 - `parent_results` is empty for root nodes and holds one entry per parent for merge-style operators.
+- `propagate_features()` and `get_global_params()` only run for trusted (package-based) custom operators. Uploaded (untrusted) operators are never imported during validation; they use their static metadata only and inherit the no-op defaults.
 - The built-in `sql_filter`, `embeddings`, `extract_operator`, `merge` and `vectordb` operators use these hooks; see their implementations for reference.
 
 

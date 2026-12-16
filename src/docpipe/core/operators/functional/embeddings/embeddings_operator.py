@@ -13,7 +13,7 @@ import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pyarrow as pa
@@ -30,7 +30,6 @@ from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
 from docpipe.core.operators.functional.doc_id_hash import DocIdHashOperator
 from docpipe.core.operators.operator_utils import OperatorUtils
-from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 from docpipe.core.ports.llm_embedding_port import LLMEmbeddingPort
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
@@ -39,6 +38,9 @@ from docpipe.utils.data.transform import TransformUtils
 from docpipe.utils.infrastructure.filesystem import get_data_path
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.config_validation import validate_config_from_metadata
+
+if TYPE_CHECKING:
+    from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 
 logger = get_logger()
 
@@ -278,9 +280,9 @@ class EmbeddingsOperator(AbstractOperator):  # type: ignore[misc]
         cls,
         *,
         operator_config: dict[str, Any],
-        result: FeaturePropagationResult,
+        result: "FeaturePropagationResult",
         node_id: str,
-        parent_results: list[FeaturePropagationResult],
+        parent_results: "list[FeaturePropagationResult]",
     ) -> None:
         """Type the embeddings feature as ``vector_binary`` when quantization is binary or ubinary."""
         quantization = str(operator_config.get(OperatorConstants.Config.QUANTIZATION, "none")).lower()

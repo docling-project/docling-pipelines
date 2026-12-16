@@ -10,7 +10,7 @@ This operator supports two merge strategies:
 """
 
 from logging import Logger
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -25,10 +25,12 @@ from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
 from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.core.orchestration.feature_propagation.feature_merge import merge_features
-from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 from docpipe.exceptions.docpipe_exceptions import DocpipeException, FlowExecutionFailedException
 from docpipe.exceptions.error_messages import ValidationCodeMessages, ValidationMessage
 from docpipe.utils.infrastructure.logging import get_logger
+
+if TYPE_CHECKING:
+    from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 
 logger: Logger = get_logger()
 
@@ -73,9 +75,9 @@ class MergeOperator(AbstractOperator):
         cls,
         *,
         operator_config: dict[str, Any],
-        result: FeaturePropagationResult,
+        result: "FeaturePropagationResult",
         node_id: str,
-        parent_results: list[FeaturePropagationResult],
+        parent_results: "list[FeaturePropagationResult]",
     ) -> None:
         """Replace the node's features with the merge of its parents' features.
 

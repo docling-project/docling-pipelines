@@ -406,3 +406,25 @@ class TestOperatorMetadataClassLookup:
         assert metadata.get_operator_class(short_name="merge") is MergeOperator
         assert metadata.get_operator_class(short_name="merge") is factory.get_operator(operator_name="merge")
         assert metadata.get_operator_class(short_name="no_such_operator") is None
+
+    def test_returns_custom_operator_class_from_orchestrator_configured_factory(self):
+        from docpipe.core.operators.operator_metadata import OperatorMetadata
+
+        class _CustomOp(AbstractOperator):
+            short_name = "custom_op"
+            category = OperatorCategory.Functional
+            owner = "tests"
+
+        orchestrator = Mock(custom_operator_packages=["my_pkg"], enable_custom_operators=True)
+        factory = Mock()
+        factory.operators = {"custom_op": _CustomOp}
+        metadata = OperatorMetadata(orchestrator=orchestrator)
+
+        with patch.object(OperatorFactoryProvider, "get_operator_factory", return_value=factory) as get_factory:
+            metadata.get_operator_metadata(internal_features=True)
+
+        get_factory.assert_called_once_with(
+            orchestrator=OrchestratorType.PYTHON, package_names=["my_pkg"], enable_custom_operators=True
+        )
+        assert metadata.get_operator_class(short_name="custom_op") is _CustomOp
+        assert metadata.get_operator_class(short_name="no_such_operator") is None

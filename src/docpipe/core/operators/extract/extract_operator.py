@@ -107,7 +107,7 @@ import logging
 import time
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -139,12 +139,14 @@ from docpipe.core.operators.extract.ports.outbound.text_extraction import TextEx
 from docpipe.core.operators.extract.services.entity_extraction_service import EntityExtractionService
 from docpipe.core.operators.functional.doc_id_hash import DocIdHashOperator
 from docpipe.core.operators.operator_utils import OperatorUtils, format_failed_docs_summary
-from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 from docpipe.exceptions.docpipe_exceptions import FlowExecutionFailedException
 from docpipe.utils.data.transform import TransformUtils
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.config_validation import validate_config_from_metadata
 from docpipe.utils.operators.non_recoverable_utils import is_non_recoverable_error, process_non_recoverable_errors
+
+if TYPE_CHECKING:
+    from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 
 logger: logging.Logger = get_logger()
 
@@ -1613,9 +1615,9 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
         cls,
         *,
         operator_config: dict[str, Any],
-        result: FeaturePropagationResult,
+        result: "FeaturePropagationResult",
         node_id: str,
-        parent_results: list[FeaturePropagationResult],
+        parent_results: "list[FeaturePropagationResult]",
     ) -> None:
         """Add or remove the entity features based on ``entity_extraction.provider``."""
         entity_mode = (operator_config.get(OperatorConstants.Config.ENTITY_EXTRACTION) or {}).get(

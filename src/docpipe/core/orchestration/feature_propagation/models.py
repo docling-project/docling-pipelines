@@ -303,9 +303,11 @@ class FeaturePropagationResult:
         for feature in features:
             self.feature_metadata.pop(feature, None)
 
-        features_to_drop = OutputFeaturesToDrop()
-        features_to_drop.add_features(features=features)
-        self.set_output_features_to_drop(node_id=node_id, features_to_drop=features_to_drop)
+        existing = self.output_features_to_drop.get(node_id)
+        if existing is None:
+            existing = OutputFeaturesToDrop()
+            self.set_output_features_to_drop(node_id=node_id, features_to_drop=existing)
+        existing.add_features(features=features)
 
     def filter_internal_features(self, *, features: list[str]) -> list[str]:
         """Remove internal features from a list.
