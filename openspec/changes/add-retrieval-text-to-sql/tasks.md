@@ -1,0 +1,45 @@
+# Tasks
+
+Prerequisite: `add-retrieval-service` is implemented (config accessor, `SearchService`, `Synthesizer`, job queue,
+`LLMInferencePort` bridge).
+
+Each task is at most 2 hours and ordered by dependency.
+
+## 1. Foundations
+
+- [ ] 1.1 [backend] Add keyword-only `lock_timeout_seconds: float | None = None` to `DuckDBConnectionManager.get_connection` and `DuckDBLockTimeoutError`. Verify: unit tests for blocking default, success within the timeout, and a timeout while another thread holds the lock.
+- [ ] 1.2 [backend] Add the `retrieval.sql` block and `synthesis.max_sql_rows` to `docling-pipelines-config.yaml.example` and extend the config accessor with defaults and bounds. Verify: unit tests for defaults, an out-of-range value disabling retrieval, and SQL disabled when no LLM is configured.
+- [ ] 1.3 [backend] Add SQL domain models and ports (`SqlTableTarget`, `SqlErrorCategory`, `SQLEnginePort`, `CancelHandle`, `SqlTargetSourcePort`). Verify: `uv run mypy src/docpipe/core/retrieval/domain` passes.
+
+## 2. Validator
+
+- [ ] 2.1 [backend] Implement `SqlValidator` statement and table rules: one `SELECT`, CTEs, unqualified target table, rejection of qualified names, other tables, shadowing CTEs, and non-SELECT statements. Verify: unit tests for each rule.
+- [ ] 2.2 [backend] Add the function rules: reject all table-valued functions, accept only the fixed function list, reject unknown nodes. Verify: unit tests including `read_csv`, `query_table`, `duckdb_databases`, `pragma_table_info`, `generate_series`, and an unknown function.
+- [ ] 2.3 [backend] Return the re-serialized statement and add the golden corpus with the test that every rejection rule has an entry. Verify: `uv run pytest tests/unit/core/retrieval/sql -q` passes and removing one corpus category makes the coverage test fail.
+
+## 3. Engine
+
+- [ ] 3.1 [backend] Implement `engine_errors.py`: exception to category mapping and path scrubbing. Verify: unit tests for each category and for absolute paths on POSIX and Windows styles being removed.
+- [ ] 3.2 [backend] Implement `DuckDBSqlEngine` connection handling: manager access with lock timeout, ordered hardening `SET`s, fail closed on a setting failure. Verify: tests on a temp DuckDB file that external access is off, `read_csv` of a temp file fails even without the validator, and a locked setting cannot be changed.
+- [ ] 3.3 [backend] Add row cap with `fetchmany(max_rows + 1)` and JSON-safe value conversion. Verify: unit tests for truncation, decimals, dates, and blobs.
+- [ ] 3.4 [backend] Add the deadline: worker thread, `interrupt()`, grace wait, lock release. Verify: a test with a long-running query that is interrupted and leaves the lock free, and a cancelled request taking the same path.
+- [ ] 3.5 [backend] Implement `AttachmentTargetSource` and the eligibility rules (backend type, configured path, identifier, existing table). Verify: unit tests for each rejection, including a forged path.
+
+## 4. Retrieval
+
+- [ ] 4.1 [backend] Implement `SqlRetriever` prompt building from column names and types (200 column cap, correlation rule). Verify: unit tests that the prompt contains no row values and requires `id` only for a correlatable set.
+- [ ] 4.2 [backend] Implement the validate-execute-repair loop with the error table, fail-fast categories, and generic notes. Verify: unit tests for repair success, retries exhausted, no call after the final attempt, and no correction for rejection, timeout, and unavailable.
+- [ ] 4.3 [backend] Wire SQL into `SearchService` and `TargetPlanner`: opt-in gating, ACL skip, concurrent SQL and vector, result ordering, status rules. Verify: unit tests for disabled, protected, hybrid order, SQL failure with vector success, and all-failed `error`.
+- [ ] 4.4 [backend] Extend `Synthesizer` with the SQL Markdown table, `max_sql_rows`, grouping by document id, and delimited data wording. Verify: unit tests for joined, not correlatable, no `id` column, and the row bound.
+- [ ] 4.5 [backend] Add the startup shared-file warning to `RetrievalServiceFactory`. Verify: a log capture test for shared and separate files.
+
+## 5. Docs
+
+- [ ] 5.1 [backend] Extend `docs/guides/RETRIEVAL_SERVICE_GUIDE.md`: enabling SQL, the validator and connection gates, the lock trade-off and single-process limit, the unknown-ACL behaviour, note codes, and limits. Verify: links are relative and fences have language tags.
+
+## 6. Validation
+
+- [ ] 6.1 [backend] `uv run ruff check --fix .`
+- [ ] 6.2 [backend] `uv run mypy .`
+- [ ] 6.3 [backend] `uv run pytest tests/unit/core/retrieval tests/unit/utils/duckdb -q`
+- [ ] 6.4 [backend] `openspec validate add-retrieval-text-to-sql --strict`

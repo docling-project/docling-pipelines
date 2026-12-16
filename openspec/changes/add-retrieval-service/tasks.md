@@ -1,0 +1,57 @@
+# Tasks
+
+Prerequisite: `add-document-set-data-card` and `add-document-library-derivatives` are implemented (the card records
+`connection`, and `DerivativeResolverPort` exists). Until then, develop against a fake resolver.
+
+Each task is at most 2 hours and ordered by dependency.
+
+## 1. Dependencies and configuration
+
+- [ ] 1.1 [backend] Add pinned `cachetools` to `[project.dependencies]`, run `uv lock`, then `uv pip install -e ".[dev]"`. Verify: `uv run python -c "import cachetools"` succeeds and `pyproject.toml` and `uv.lock` change together.
+- [ ] 1.2 [backend] Add the `retrieval:` block (disabled, empty `vector_stores`, limits, `async_queue`, `cache`, `embeddings`, `synthesis`) to `docling-pipelines-config.yaml.example`. Verify: the file loads with `DocpipeConfigLoader` in a unit test.
+- [ ] 1.3 [backend] Add the typed config accessor `core/retrieval/factories/config.py`: defaults, bounds, `${VAR}` expansion, flat versus nested `vector_stores` normalization into `{provider: {connection: settings}}`, rejection of a mixed block. Verify: unit tests for flat, nested, mixed, unresolved variable, and defaults.
+
+## 2. Domain
+
+- [ ] 2.1 [backend] Add query models in `domain/models/query.py` (`QueryRequest`, `QueryResponse`, `ResultItem`, `AdditionalInfo`, note-code enum). Verify: model unit tests for target exclusivity and limit bounds.
+- [ ] 2.2 [backend] Add `domain/models/targets.py` (`VectorStoreTarget` with field names, `acl_user`, embedding spec) and `domain/exceptions.py` (`RetrievalDisabledException`, `QueueFullException`, `RetrievalException` extending `DocpipeException`). Verify: `uv run mypy src/docpipe/core/retrieval/domain` passes.
+- [ ] 2.3 [backend] Add ports: `VectorStoreQueryPort` (with `supports_acl_filter`, default false), `RerankerPort`, `RetrievalCachePort`. Verify: `grep -rn "import" src/docpipe/core/retrieval/domain` shows no framework or driver imports.
+
+## 3. Target planning
+
+- [ ] 3.1 [backend] Implement `TargetPlanner` (pure, `@staticmethod`): skip rules and notes for embedding, provider, connection, and conflicts; column defaults; `connection` null uses `default` and a named connection never falls back. Verify: unit tests for each skip reason, mapping defaults, card `feature` not used as an index field, and an unmapped connection with a `default` present.
+- [ ] 3.2 [backend] Add the ACL rule to `TargetPlanner`: protected sets keep only filterable providers with a known `allowed_users` column. Verify: unit tests for protected, unprotected, unknown, unmapped column, and a provider without the capability.
+
+## 4. Adapters
+
+- [ ] 4.1 [backend] Implement `OpenSearchVectorQueryAdapter` (k-NN, hybrid with BM25, `ACLQueryBuilder.build_acl_filter`, `supports_acl_filter = True`, client closed). Verify: unit tests with a mocked client, including the local principal matching nothing.
+- [ ] 4.2 [backend] Implement `MilvusVectorQueryAdapter` (dense, hybrid with RRF, dense fallback). Verify: unit tests with a mocked client for hybrid, fallback, and field names.
+- [ ] 4.3 [backend] Implement `WeaviateVectorQueryAdapter` (`near_vector` and `hybrid` on the named vector, client closed in `finally`). Verify: unit tests with a mocked client.
+- [ ] 4.4 [backend] Implement `InferenceBridge` and `EmbeddingBridge` over `LLMInferencePort` and `LLMEmbeddingPort` with `asyncio.to_thread`, embedding cache by `(provider, model_id)`. Verify: unit tests for caching and a null provider falling back to `default_provider`.
+- [ ] 4.5 [backend] Implement `MemoryRetrievalCache` over `cachetools.TTLCache`. Verify: unit tests for TTL, max size, and only `success` stored.
+
+## 5. Application
+
+- [ ] 5.1 [backend] Implement `VectorRetriever`: embed once per distinct model, semaphore, per-store timeout, containment of failures, optional reranker with fallback, sanitized errors. Verify: unit tests for shared model, one failing store, timeout, reranker error, and a driver error containing a password.
+- [ ] 5.2 [backend] Implement `Synthesizer` with the context bound and dedupe by document id. Verify: unit tests for no LLM, LLM failure, and the chunk limit.
+- [ ] 5.3 [backend] Implement `SearchService`: scope resolution (set or library with `max_document_sets`), planner, retriever, merge and ordering, status rules, cache key with `acl_protected` and `updated_at`, telemetry spans and metrics. Verify: unit tests for status mapping, order, cache hit, invalidation by `updated_at`, per-caller isolation, and span attributes without query text.
+- [ ] 5.4 [backend] Implement `SearchJobQueue`: depth 100, TTL 900 seconds, 2,048 results, owner scoping, cancel on shutdown. Verify: unit tests for each limit, expiry with a fake clock, and a cross-user poll returning not found.
+- [ ] 5.5 [backend] Implement `RetrievalServiceFactory` building the provider registry and the service from the config accessor; invalid config yields a disabled, not-ready service. Verify: unit tests for enabled, disabled, and invalid.
+
+## 6. REST API
+
+- [ ] 6.1 [backend] Add `api/dto/retrieval_dto.py` (request with `searchConfig` alias, extra fields ignored, response, error) and mappers. Verify: DTO unit tests including ignored compatibility fields.
+- [ ] 6.2 [backend] Add the synchronous routes in `api/routes/retrieval.py` with `require_role(Role.VIEWER)` on each and the `503 retrieval_disabled` gate. Verify: route tests for 200, 400, 401, 404, 503, and a viewer-only caller.
+- [ ] 6.3 [backend] Add the asynchronous submit and poll routes (aliases included) and the two open probes. Verify: route tests for 202, 200, 404 (unknown, expired, other user), 500 generic body, queue-full 503, and probes without credentials.
+- [ ] 6.4 [backend] Mount the routers and wire lifespan startup and shutdown in `api/main.py`. Verify: a test that `/v1/retrieval/search` is not handled by the `/api/{path}` proxy or the `/ui` fallback.
+
+## 7. Docs
+
+- [ ] 7.1 [backend] Write `docs/guides/RETRIEVAL_SERVICE_GUIDE.md`: enabling, flat and nested `vector_stores` with environment variables for credentials, named connections and the no-fallback rule, ACL behaviour (unknown set, authentication disabled, per-provider filtering), no per-library authorization, ingress routing outside `/api/*`, sticky routing for polling, request and response examples, the roadmap link. Verify: links are relative and code fences have language tags.
+
+## 8. Validation
+
+- [ ] 8.1 [backend] `uv run ruff check --fix .`
+- [ ] 8.2 [backend] `uv run mypy .`
+- [ ] 8.3 [backend] `uv run pytest tests/unit/core/retrieval tests/unit/api/routes/test_retrieval.py -q`
+- [ ] 8.4 [backend] `openspec validate add-retrieval-service --strict`

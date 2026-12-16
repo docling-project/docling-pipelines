@@ -1,0 +1,205 @@
+# Spec Delta
+
+## Purpose
+
+How a question is answered from vector stores: which stores are searched for a document set or library, how each store's cluster connection is found, how the question is embedded, how stores are searched and reranked, when an answer is synthesized, how access-controlled document sets are handled, and how results are cached. Stores are chosen only from the data card of each document set (`backend/derivative-resolution`) and the deployer's configuration. The HTTP contract is `backend/retrieval-api`.
+
+## ADDED Requirements
+
+### Requirement: Routing comes from the data card
+The engine SHALL take the vector stores of each target document set from the derivative resolver, and SHALL NOT read `DocumentSet.metadata`, classify intent, or call an LLM to choose stores. A library query SHALL cover the library's document sets.
+
+#### Scenario: Set with a resolved store
+- **WHEN** the resolver returns one vector store with an embedding model for a document set
+- **THEN** that store is searched and no other vector store is
+
+#### Scenario: Set with no store
+- **WHEN** the resolver returns no vector stores for a document set
+- **THEN** nothing is searched for it and `additional_info` has the note `no_vector_store`
+
+#### Scenario: Metadata is ignored
+- **WHEN** a document set's `metadata` holds keys named `retrieval_derivatives` or `acl_protected`
+- **THEN** routing and ACL handling are the same as without them
+
+### Requirement: Stores that cannot be routed are skipped with a generic note
+The engine SHALL skip a store, record one generic note code, and mark the response `partial` when the store has no embedding model, has an embedding without `model_id` or `dimension_size`, names a provider with no adapter, or names a connection that is not configured. Notes SHALL NOT contain store, host, path, or model names.
+
+#### Scenario: No embedding model
+- **WHEN** a resolved store has a null embedding
+- **THEN** it is not searched and the note `no_embedding_model` is recorded
+
+#### Scenario: Unsupported provider
+- **WHEN** a resolved store names a provider for which no adapter is registered
+- **THEN** it is not searched and the note `provider_unsupported` is recorded
+
+#### Scenario: Cross-flow conflict
+- **WHEN** the resolver reports an embedding conflict for a store
+- **THEN** the newest value is used and the note `embedding_conflict` is recorded
+
+### Requirement: Index fields come from the column mapping
+The engine SHALL use the store's `column_mapping` for the id, text, vector, and sparse field names. A null entry SHALL use the `vectordb` operator default (`document_id`, `text`, `vector_embeddings`, `sparse_embeddings`), except `allowed_users`, which has no default. It SHALL NOT use the embedding's source `feature` as an index field. A sparse field SHALL be used only when the store's `add_sparse_vector` is true.
+
+#### Scenario: Mapped vector column
+- **WHEN** `column_mapping.vector` is `vec_v2` while the card records the feature `embeddings`
+- **THEN** the search targets `vec_v2`
+
+#### Scenario: Null mapping uses defaults
+- **WHEN** `column_mapping.vector` and `column_mapping.text` are null
+- **THEN** the search targets `vector_embeddings` and `text`
+
+#### Scenario: Unknown sparse mode
+- **WHEN** `add_sparse_vector` is null
+- **THEN** the search is dense only
+
+### Requirement: Named connections
+The engine SHALL find a store's cluster from `retrieval.vector_stores.<provider>.<connection>`. A provider block whose values are all mappings SHALL be read as named connections. A provider block with any non-mapping value SHALL be read as one connection named `default`. A block that mixes both SHALL be invalid. A store whose card `connection` is null SHALL use `default`. A store whose card `connection` names a connection that is not configured SHALL be unroutable and SHALL NOT use `default`.
+
+#### Scenario: Flat block is the default
+- **WHEN** `retrieval.vector_stores.opensearch` holds `host` and `port` and the card records no connection
+- **THEN** the store is searched using that block
+
+#### Scenario: Named connection
+- **WHEN** the card records connection `opensearch-eu` and `retrieval.vector_stores.opensearch` has a mapping named `opensearch-eu`
+- **THEN** the store is searched using that mapping
+
+#### Scenario: Unmapped connection never falls back
+- **WHEN** the card records connection `opensearch-eu`, no such connection is configured, and a `default` connection is configured
+- **THEN** the store is not searched and the note `connection_not_configured` is recorded
+
+#### Scenario: Mixed block is invalid
+- **WHEN** a provider block contains both a scalar value and a nested mapping
+- **THEN** retrieval stays disabled and `/v2/retrieval/readyz` returns `503`
+
+#### Scenario: Unresolved variable
+- **WHEN** a connection value contains `${VAR}` and the variable is not set
+- **THEN** that connection is treated as not configured
+
+### Requirement: Connection settings stay private
+The engine SHALL NOT log, return, cache-key, or put in telemetry any connection setting, credential, host, or driver error text.
+
+#### Scenario: Driver error
+- **WHEN** a store search fails with a driver error that contains a host and a password
+- **THEN** neither appears in the response, the logs, or telemetry attributes
+
+### Requirement: Query embedding
+The engine SHALL embed the query with the embedding provider and `model_id` recorded for each store, and SHALL embed once per distinct provider, model, and dimension among the targets. A null embedding provider SHALL use `retrieval.embeddings.default_provider`. A failed embedding SHALL fail only the stores that need that model.
+
+#### Scenario: Shared model
+- **WHEN** ten stores use the same embedding model
+- **THEN** the query is embedded once
+
+#### Scenario: Provider falls back to config
+- **WHEN** a store's embedding provider is null
+- **THEN** the query is embedded with the configured default provider and the recorded `model_id`
+
+#### Scenario: Embedding failure is contained
+- **WHEN** embedding with one model fails and another store uses a different model
+- **THEN** the other store is searched and the response is `partial`
+
+### Requirement: Concurrent bounded search
+The engine SHALL search stores concurrently, at most `retrieval.max_concurrent_searches` at a time, and SHALL give each store search at most `retrieval.search_timeout_seconds`. A failing or timed-out store SHALL add a generic note and SHALL NOT fail the others. A library query SHALL cover at most `retrieval.max_document_sets` document sets in the library's order, and a larger library SHALL record the note `document_set_limit`.
+
+#### Scenario: One store times out
+- **WHEN** one of three stores exceeds the per-store timeout
+- **THEN** the other two return results and the response is `partial`
+
+#### Scenario: Large library
+- **WHEN** a library has 30 document sets and `max_document_sets` is 20
+- **THEN** the first 20 are searched and the note `document_set_limit` is recorded
+
+#### Scenario: Result order
+- **WHEN** several stores return hits
+- **THEN** there is one result per store with hits, hits are never interleaved across stores, and results are ordered by best hit score and then by the set's position in the library
+
+### Requirement: Dense and hybrid search by provider
+The engine SHALL search each store through the adapter registered for its provider. A store with a sparse field SHALL be searched with a hybrid dense and sparse query, and a hybrid failure on a provider that supports a dense fallback SHALL fall back to dense only. A provider added later SHALL need only an adapter and a registration.
+
+#### Scenario: Hybrid with fallback
+- **WHEN** a Milvus store has a sparse field and the hybrid query fails
+- **THEN** the store is searched dense only and its hits are returned
+
+#### Scenario: New provider
+- **WHEN** an adapter is registered for a new provider name
+- **THEN** stores of that provider are searched without any other change
+
+### Requirement: Optional reranking
+When a reranker is configured, the engine SHALL fetch `max(limit, rerank_candidates)` hits from a store, rerank them, and return at most `limit`. On a reranker error it SHALL return the first `limit` hits in their original order. With none configured, hits SHALL be returned in store order truncated to `limit`.
+
+#### Scenario: Reranker error
+- **WHEN** the reranker fails
+- **THEN** the original order truncated to `limit` is returned
+
+### Requirement: Optional answer synthesis
+When an inference LLM is configured and at least one hit exists, the engine SHALL populate `generated_text` from a bounded context of at most `retrieval.synthesis.max_context_chunks` hits, deduplicated by document id. The hits SHALL always be returned. A synthesis failure SHALL leave `generated_text` null and mark the response `partial`. With no LLM configured, `generated_text` SHALL be null and no LLM call SHALL be made.
+
+#### Scenario: Answer from hits
+- **WHEN** an LLM is configured and a search returns hits
+- **THEN** `generated_text` is populated and the hits are in `results`
+
+#### Scenario: No LLM
+- **WHEN** no LLM is configured
+- **THEN** `generated_text` is null and the hits are returned
+
+#### Scenario: Synthesis failure
+- **WHEN** the LLM call fails
+- **THEN** the hits are returned, `generated_text` is null, and the response is `partial`
+
+### Requirement: Fail-closed handling of access-controlled document sets
+A document set SHALL be treated as ACL-protected whenever the resolver reports `acl_protected` true, that is, unless its data card records `propagate_source_acls` false. A set with no recorded run is therefore protected.
+
+#### Scenario: Unprotected set
+- **WHEN** the card records `propagate_source_acls` false
+- **THEN** its stores are searched without an ACL filter
+
+#### Scenario: No recorded run
+- **WHEN** a set has no data card run
+- **THEN** it is treated as protected
+
+### Requirement: Protected sets are searched only through filterable stores
+For a protected set the engine SHALL search a store only when its provider can filter by `allowed_users` and the store's `allowed_users` column is known, and it SHALL apply the filter for the caller. Any other store of a protected set SHALL be skipped with the note `acl_protected_store_skipped`.
+
+#### Scenario: Protected set on a filterable provider
+- **WHEN** a protected set has an OpenSearch store with a known `allowed_users` column
+- **THEN** the search carries the `allowed_users` filter for the caller
+
+#### Scenario: Filter column unknown
+- **WHEN** a protected set has an OpenSearch store and `column_mapping.allowed_users` is null
+- **THEN** the store is skipped with `acl_protected_store_skipped`
+
+#### Scenario: Protected set on a provider without filtering
+- **WHEN** a protected set has a Milvus or Weaviate store
+- **THEN** the store is skipped with `acl_protected_store_skipped`
+
+#### Scenario: Authentication disabled
+- **WHEN** authentication is disabled and a protected OpenSearch store is searched
+- **THEN** the reserved local principal matches no `allowed_users` entry and the store returns no hits
+
+#### Scenario: New provider defaults to skipped
+- **WHEN** a provider adapter does not declare ACL filtering
+- **THEN** its stores are skipped for protected sets
+
+### Requirement: Result cache
+When caching is enabled and `disable_cache` is not true, the engine SHALL return a cached `success` response for an identical request from the same caller. The cache key SHALL include the caller, the normalized request, and each target document set's ACL state and `updated_at`. `disable_cache` SHALL skip both lookup and write. A `partial` or `error` response SHALL NOT be cached. Entries SHALL NOT be shared between callers.
+
+#### Scenario: Cache hit
+- **WHEN** the same caller repeats a request within the TTL and no target set changed
+- **THEN** the cached response is returned without searching any store
+
+#### Scenario: Re-ingest invalidates
+- **WHEN** a target document set's `updated_at` or ACL state changes
+- **THEN** the next identical request searches the stores again
+
+#### Scenario: Other caller
+- **WHEN** a different user sends the same request
+- **THEN** it does not receive the first user's cached response
+
+#### Scenario: Bypass
+- **WHEN** `disable_cache` is true
+- **THEN** stores are searched and the cache is neither read nor written
+
+### Requirement: Telemetry carries no sensitive data
+Each search SHALL produce a trace span and, when metrics are enabled, a request count and latency through the existing telemetry service. Span and metric attributes SHALL contain only counts, status, and generic codes, and SHALL NOT contain the query text, user names, store names, or connection details. No new endpoint SHALL be added.
+
+#### Scenario: Span attributes
+- **WHEN** a search runs with telemetry enabled
+- **THEN** the span has counts and a status and does not have the query text or a store name
