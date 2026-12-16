@@ -13,13 +13,13 @@ Indexes document embeddings into a vector database for similarity search.
 vector database. It uses a hexagonal architecture (ports and adapters) so that the core operator
 logic is independent of the underlying database; switching providers only requires a config change.
 
-Supported providers: OpenSearch, Milvus, Weaviate.
+Supported providers: OpenSearch, Milvus, Weaviate, Pinecone.
 
 ---
 
 ## Key Features
 
-- Multi-provider support via adapter pattern (OpenSearch, Milvus, Weaviate)
+- Multi-provider support via adapter pattern (OpenSearch, Milvus, Weaviate, Pinecone)
 - Automatic index/collection creation on first run, with schema validation on later runs
 - Provider-specific resource name declared inside `provider_config`
 - Configurable KNN engine and algorithm (NMSLIB, Faiss, Lucene for OpenSearch)
@@ -62,7 +62,7 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `provider` | string | Yes | — | Vector DB provider: `opensearch`, `milvus`, `weaviate` |
+| `provider` | string | Yes | — | Vector DB provider: `opensearch`, `milvus`, `weaviate`, `pinecone` |
 | `add_sparse_vector` | boolean | No | `false` | Enable sparse (keyword) mode. For Weaviate this is BM25 over the content property; see [Sparse (BM25) mode](#sparse-bm25-mode-weaviate). This top-level flag is authoritative |
 | `doc_id_column` | string | No | `"doc_id_hash"` | Column used as primary key |
 | `embeddings_column` | string | No | `"embeddings"` | Column containing dense embeddings |
@@ -217,6 +217,34 @@ assert any(obj.uuid == match.uuid for obj in hybrid_results.objects)
 
 This verifies keyword and hybrid retrieval in Weaviate, not document-level access control. The VectorDB operator
 indexes data; it does not serve search queries.
+
+### Pinecone `provider_config` fields
+
+Requires the optional `pinecone` extra (`pip install docling-pipelines[pinecone]`).
+
+| Field | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `index_name` | string | Yes | — | Pinecone index name (`^[a-z0-9-]+$`, max 45 chars) |
+| `api_key` | string | Yes | — | Pinecone API key (supports `$VAR` / `${VAR}` references) |
+| `namespace` | string | No | `""` | Target Pinecone namespace |
+| `host` | string | No | `null` | Direct data-plane index host (`https://` or bare hostname; `http://` rejected) |
+| `spec_type` | string | No | `"serverless"` | `serverless` or `pod` |
+| `cloud` | string | No | `"aws"` | Serverless cloud provider: `aws`, `gcp`, `azure` |
+| `region` | string | No | `"us-east-1"` | Serverless cloud region |
+| `environment` | string | Conditional | `null` | Pod environment (e.g. `us-east1-gcp`); required when `spec_type: "pod"` without `host` |
+| `pod_type` | string | Conditional | `null` | Pod type (e.g. `p1.x1`, `s1.x1`); required when `spec_type: "pod"` without `host` |
+| `replicas` | integer | No | `1` | Pod replica count (`>= 1`) |
+| `pods` | integer | No | `1` | Pod count (`>= 1`) |
+| `metric` | string | No | `"cosine"` | Distance metric: `cosine`, `dotproduct`, `euclidean` |
+| `batch_size` | integer | No | `100` | Max vectors per upsert batch (`1..1000`) |
+| `timeout` | integer | No | `30` | Request timeout in seconds |
+| `index_ready_timeout` | integer | No | `60` | Readiness polling timeout in seconds (`>= 5`) |
+
+- **Direct `host` mode.** When `host` is set, the adapter opens `pc.Index(host=host)` and bypasses control-plane `has_index`, `create_index`, and `describe_index`. The index must already exist; dimension is validated via `describe_index_stats().dimension` and a warning notes that `metric` cannot be validated over the data plane.
+- **Unsupported upstream vector modes.** Pinecone stores a single dense vector per record. `vector_binary`, `add_sparse_vector: true`, and multiple dense vector columns are rejected with `OPERATOR_CONFIGURATION_INVALID`.
+- **Metadata & request size limits.** Metadata values are strictly typed (`str`, `int`, `float`, `bool`, `list[str]`); `None` values are stripped and nested objects are serialized to compact JSON strings. Chunks exceeding 40 KB (40,960 bytes) of metadata are rejected individually into `failed_items` without truncation. Batches are split by both `batch_size` and the 2 MB upsert request limit.
+- **Stale chunk lookup.** Serverless indexes use `index.list(prefix=...)`. Pod indexes do not support `index.list`, so they use a metadata-filter `index.query` (`top_k=10000`) on the column mapped from the `id` feature (an `id` mapping is required for `spec_type: "pod"`).
+- **Non-applicable features.** `allowed_users` (ACL) and `schema_template_path` are ignored with a warning.
 
 ---
 
@@ -494,6 +522,7 @@ Connection fields under `provider_config` accept a `vault://` reference as the w
 - OpenSearch: `host`, `username`, `password`, `jwt_token`, `aws_region`
 - Milvus: `host`, `uri`, `database`, `username`, `password`, `token`
 - Weaviate: `api_key`, `bearer_token`, `username`, `password`
+- Pinecone: `api_key`
 
 ```json
 {
@@ -537,6 +566,11 @@ the [sample flow](../../../sample_flows/vectordb/opensearch_vault_integration.js
 | Weaviate: sparse mode fails | The content feature is unmapped or the existing content property is not searchable | Map `content` and use a collection whose content property is searchable |
 | Weaviate: `allowed_users` ignored | The adapter does not support Docling Pipelines document ACLs | Use OpenSearch when ACL-enforced reads are required |
 | Weaviate: `schema_template_path` ignored | The option is OpenSearch-only | Remove it for Weaviate |
+| Pinecone: `index_name` invalid | Contains uppercase, underscores, or exceeds 45 chars | Use lowercase letters, digits, and hyphens (`^[a-z0-9-]+$`) |
+| Pinecone: `environment` or `pod_type` missing | `spec_type: "pod"` without `host` | Provide both `environment` and `pod_type` |
+| Pinecone: `http://` host rejected | Unencrypted host URL | Use `https://` or a bare hostname |
+| Pinecone: chunk rejected for metadata > 40 KB | Serialized metadata exceeds 40,960 bytes | Reduce mapped metadata size or chunk text size |
+| Pinecone: pod index missing `id` mapping | `spec_type: "pod"` requires `id` feature mapping for stale chunk lookup | Map `id` to a metadata column (e.g. `document_id`) |
 
 ---
 
@@ -555,10 +589,14 @@ VectorDBOperator (application layer)
             │       ├── MilvusClient             (connection)
             │       ├── MilvusIndexManager       (collection ops)
             │       └── MilvusBatchProcessor     (bulk insertion)
-            └── WeaviateAdapter (outbound adapter)
-                    ├── WeaviateClient           (connection)
-                    ├── WeaviateIndexManager     (collection ops)
-                    └── WeaviateBatchProcessor   (bulk insertion)
+            ├── WeaviateAdapter (outbound adapter)
+            │       ├── WeaviateClient           (connection)
+            │       ├── WeaviateIndexManager     (collection ops)
+            │       └── WeaviateBatchProcessor   (bulk insertion)
+            └── PineconeAdapter (outbound adapter)
+                    ├── PineconeClient           (connection)
+                    ├── PineconeIndexManager     (index ops)
+                    └── PineconeBatchProcessor   (bulk upsert & query)
 ```
 
 Adding a new provider requires only a new adapter class decorated with `@register_vector_store("provider_name")`.
@@ -593,4 +631,5 @@ The `dynamic` index scenario needs a second server with async indexing, started 
 - [`sample_flows/vectordb/opensearch_integration.json`](../../../sample_flows/vectordb/opensearch_integration.json)
 - [`sample_flows/vectordb/milvus_integration.json`](../../../sample_flows/vectordb/milvus_integration.json)
 - [`sample_flows/vectordb/weaviate_integration.json`](../../../sample_flows/vectordb/weaviate_integration.json)
+- [`sample_flows/vectordb/pinecone_integration.json`](../../../sample_flows/vectordb/pinecone_integration.json)
 - [`sample_flows/operators/entity_extraction_litellm.json`](../../../sample_flows/operators/entity_extraction_litellm.json)
