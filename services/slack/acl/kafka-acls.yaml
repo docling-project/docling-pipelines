@@ -1,0 +1,82 @@
+# Least-privilege Kafka ACLs for the five Slack service principals.
+#
+# NOT ENFORCED on the local Compose broker: it runs without an authorizer, so these entries are only applied on a
+# cluster with authorization enabled (see docs/SLACK_EVENT_CONTRACTS_GUIDE.md). The local stack does not need this file.
+#
+# ${KAFKA_INPUT_TOPIC} is the ingest input topic (docpipe.input in the Slack profile) and its dead-letter topic is
+# ${KAFKA_INPUT_TOPIC}.dlq. ${KAFKA_GROUP_ID} is the ingest worker's consumer group. scripts/apply_kafka_acls.py
+# expands both from the environment. Consumers also get Describe on their topics and Read on their consumer group.
+#
+# Access table:
+#   slack-bridge            writes slack.raw
+#   slack-router            reads slack.raw; writes ${KAFKA_INPUT_TOPIC} and slack.questions
+#   docpipe-ingest-worker   reads ${KAFKA_INPUT_TOPIC}; writes ${KAFKA_INPUT_TOPIC}.dlq
+#   slack-answerer          reads slack.questions; writes slack.questions.dlq
+#   slack-replay-consumer   reads ${KAFKA_INPUT_TOPIC}.dlq and ${KAFKA_INPUT_TOPIC}; writes ${KAFKA_INPUT_TOPIC}
+version: 1
+acls:
+  # slack-bridge
+  - principal: User:slack-bridge
+    resource_type: Topic
+    resource_name: slack.raw
+    operations: [Write, Describe]
+
+  # slack-router
+  - principal: User:slack-router
+    resource_type: Topic
+    resource_name: slack.raw
+    operations: [Read, Describe]
+  - principal: User:slack-router
+    resource_type: Group
+    resource_name: slack-router
+    operations: [Read]
+  - principal: User:slack-router
+    resource_type: Topic
+    resource_name: ${KAFKA_INPUT_TOPIC}
+    operations: [Write, Describe]
+  - principal: User:slack-router
+    resource_type: Topic
+    resource_name: slack.questions
+    operations: [Write, Describe]
+
+  # docpipe-ingest-worker
+  - principal: User:docpipe-ingest-worker
+    resource_type: Topic
+    resource_name: ${KAFKA_INPUT_TOPIC}
+    operations: [Read, Describe]
+  - principal: User:docpipe-ingest-worker
+    resource_type: Group
+    resource_name: ${KAFKA_GROUP_ID}
+    operations: [Read]
+  - principal: User:docpipe-ingest-worker
+    resource_type: Topic
+    resource_name: ${KAFKA_INPUT_TOPIC}.dlq
+    operations: [Write, Describe]
+
+  # slack-answerer
+  - principal: User:slack-answerer
+    resource_type: Topic
+    resource_name: slack.questions
+    operations: [Read, Describe]
+  - principal: User:slack-answerer
+    resource_type: Group
+    resource_name: slack-answerer
+    operations: [Read]
+  - principal: User:slack-answerer
+    resource_type: Topic
+    resource_name: slack.questions.dlq
+    operations: [Write, Describe]
+
+  # slack-replay-consumer
+  - principal: User:slack-replay-consumer
+    resource_type: Topic
+    resource_name: ${KAFKA_INPUT_TOPIC}.dlq
+    operations: [Read, Describe]
+  - principal: User:slack-replay-consumer
+    resource_type: Group
+    resource_name: slack-replay-consumer
+    operations: [Read]
+  - principal: User:slack-replay-consumer
+    resource_type: Topic
+    resource_name: ${KAFKA_INPUT_TOPIC}
+    operations: [Read, Write, Describe]
