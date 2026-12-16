@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Data card domain model for Document Sets.
 
 A data card is the provenance record of a document set. It is nested the way the

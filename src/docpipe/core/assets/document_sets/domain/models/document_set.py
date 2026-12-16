@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Pure Python domain model for DocumentSet.
 
 This is a domain entity without framework dependencies (no Pydantic).
