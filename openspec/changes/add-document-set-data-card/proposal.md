@@ -85,7 +85,7 @@ serialization. A new application service reads and writes through the existing r
 - **No enterprise change.** The enterprise repository (`datasift-api`) is not modified and does not import the OSS model.
   Convergence is a later, optional change. Compatibility is limited to field names and lenient loading.
 - **No CAMS concepts.** No `resource_key` resolution, no container IDs resolved against a catalog, no asset
-  relationships (`is_produced_by`, `has_a_source_of`, `creates_derivative`, `creates_derivatives_through`), no audit events, and
+  relationships (`is_produced_by`, `has_a_source_of`, `creates_derivative`, `creates_derivatives_through`), no CAMS audit events (the `PATCH` route still writes the local audit log entry), and
   no import/export asset-ID remapping. The information those relationships carry lives inside the card
   (`flow` id, `sources`, `derivative_store`).
 - **Data card only.** This change owns the card: its model, how runs are recorded into it, and its two REST routes.

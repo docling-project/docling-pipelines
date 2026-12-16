@@ -33,7 +33,7 @@ When a flow listed in the card still exists, `GET .../data-card` SHALL return it
 - **THEN** the response shows the name recorded at run time
 
 ### Requirement: Update document set data card descriptive fields
-`PATCH /api/v1/document-sets/{document_set_id}/data-card` SHALL update `purpose`, `summary`, `curator`, `language`, `collection_criteria`, and `propagate_source_acls`. A field that is omitted or null SHALL be left unchanged (values cannot be cleared to null once set). On success, the response SHALL be 200 with the complete updated `DataCardResponse` (including refreshed flow names), and an audit event SHALL be emitted via `audit_event`. An unknown `document_set_id` SHALL return 404.
+`PATCH /api/v1/document-sets/{document_set_id}/data-card` SHALL update `purpose`, `summary`, `curator`, `language`, `collection_criteria`, and `propagate_source_acls`. A field that is omitted or null SHALL be left unchanged (values cannot be cleared to null once set). On success, the response SHALL be 200 with the complete updated `DataCardResponse` (including refreshed flow names). An unknown `document_set_id` SHALL return 404.
 
 #### Scenario: Purpose updated, rest unchanged
 - **WHEN** the endpoint is called with only `{"purpose": "Support knowledge base"}`
@@ -50,6 +50,21 @@ When a flow listed in the card still exists, `GET .../data-card` SHALL return it
 #### Scenario: Survives later runs
 - **WHEN** `purpose` is set through the endpoint and a later pipeline run records itself
 - **THEN** the card still holds the `purpose` that was set
+
+### Requirement: Data card updates are audited
+Every `PATCH` of a data card SHALL be written to the audit log with the caller's username, the action `document_set.data_card.update`, and the document set ID as target. A success SHALL be logged as `success`. A failure such as 404 SHALL be logged as `failed` with its status code. The audit entry SHALL NOT contain any field value from the request body.
+
+#### Scenario: Successful update audited
+- **WHEN** an editor updates `purpose` through the endpoint
+- **THEN** an audit entry records the user, `document_set.data_card.update`, the document set ID, and the outcome `success`
+
+#### Scenario: Unknown ID audited
+- **WHEN** the endpoint is called with an unknown document set ID
+- **THEN** the response is 404 and an audit entry records the outcome `failed` with status 404
+
+#### Scenario: Field values not logged
+- **WHEN** an editor updates `purpose` with the text `confidential note`
+- **THEN** the audit entry does not contain `confidential note`
 
 ### Requirement: Data card flows are read-only over the API
 The update endpoint SHALL NOT accept the `flows` section or any other unknown field. A request body that contains one SHALL return 400 and change nothing.

@@ -112,7 +112,9 @@ class DataCardService:
     def __init__(self, *, repository: AssetRepository[DocumentSet]) -> None: ...
     def get_card(self, *, document_set_id: str) -> DataCard
     def record_run(self, *, document_set_id: str, run: DataCardRunRecord) -> DataCard
-    def update_descriptive_fields(self, *, document_set_id: str, updates: dict[str, Any]) -> DataCard
+    def update_descriptive_fields(
+        self, *, document_set_id: str, updates: dict[str, Any], actor: ActorContext | None
+    ) -> DataCard
 ```
 
 `DataCardRunRecord` is a small value object carrying `flow_id`, `flow_name`, `job_id`, the built
@@ -130,7 +132,11 @@ operators, DAGs, or pyarrow.
    and true is never lowered (D5).
 6. `repository.update(asset=document_set)` and return the card.
 
-`update_descriptive_fields` applies only the six allowed keys and ignores null values.
+`update_descriptive_fields` applies only the six allowed keys and ignores null values. It is decorated with
+`@audited(action="document_set.data_card.update", target=lambda a: str(a["document_set_id"]))` from
+`docpipe.utils.infrastructure.audit`, the same pattern as `ProjectService` and `FlowService`. That decorator needs the
+keyword-only `actor` argument, which is why it is part of the signature. `record_run` is not audited: it is a system
+write by the `document_set` operator, not a caller action.
 
 **Why the service reuses `repository.update`:** it already validates, checks name conflicts, bumps `updated_at`, and
 works for all three adapters. No new port method and no schema change.
@@ -165,7 +171,8 @@ If `flow_definition` is missing, not a dict, has no `dag`, or the node is not fo
 sees.
 
 **Flow identity.** `flow_id` and `job_id` come from the operator config or session as today. The flow name is read from
-the `name` of the flow definition in the operator config, which every orchestrator path (Python, Prefect batch,
+the `name` of the flow definition in the operator config (falling back to `flow_name`, the authoring-format key, as the
+Prefect adapters do), which every orchestrator path (Python, Prefect batch,
 Prefect thread pool) already places there. When `flow_id` is empty (an ad-hoc CLI run with an inline flow), the builder
 uses the flow name as the flow key and records `id` equal to that name, so the card still has a stable key. A flow
 without a name uses the literal `"unknown-flow"`. OSS has no job entity with a name, so a recorded job's `name` is
@@ -331,10 +338,13 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
 - **Roles** (`backend/authorization`): `GET` needs no guard, because a viewer may call every `GET` under `/api/v1/`.
   `PATCH` carries `require_role(Role.EDITOR)` like the other document set write routes. `PATCH` is how a curator
   declares that a set written before this change is unprotected (`propagate_source_acls` false), so this guard is the
-  access control for that decision. Every successful `PATCH` emits an audit event via `audit_event` matching
-  `backend/authorization` write-audit requirements.
-- **404 for an unknown set:** the route first calls the document set service's `get_document_set`, so the error type,
-  message, and format are identical to existing routes.
+  access control for that decision. Every `PATCH` is audited by the service decorator (D4), as
+  `backend/authorization` requires for writes under `/api/v1/`. The route takes the caller through
+  `Depends(get_actor_context)` and passes it as `actor`, as the project routes do.
+- **404 for an unknown set:** `GET` first calls the document set service's `get_document_set`, so the error type,
+  message, and format are identical to existing routes. `PATCH` does not pre-check, because that would raise the 404
+  before the audited service call and leave it out of the audit log. `DataCardService` raises the same 404
+  `DocpipeException` as `DocumentSetService` (D4), so the response is identical.
 - **Flow name refresh.** For `GET` and `PATCH`, the route collects the distinct flow IDs in the card and calls the flow service
   `get_flow(flow_id)` once per ID, catching any exception to fall back to the recorded name. Lookups hit the local flow
   repository, and the number of distinct flows writing to one document set is small. The refreshed names go to the
