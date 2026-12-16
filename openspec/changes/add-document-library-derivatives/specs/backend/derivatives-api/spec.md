@@ -104,7 +104,7 @@ The response MUST NOT contain passwords, tokens, API keys, `${VAR}` or `vault://
 - **THEN** the item reports `backend` `duckdb` and `retrievable` true and contains no path
 
 ### Requirement: Authentication and access
-Both routes SHALL require an authenticated user through `get_current_user` and SHALL be available at viewer level when `add-authn-authz` roles are active. A route MUST respond only with data of the requested document set or library.
+Both routes SHALL require an authenticated user through `get_current_user` and SHALL be readable by a `viewer`, as for every `GET` route under `/api/v1/` (see `backend/authorization`). A route MUST respond only with data of the requested document set or library.
 
 #### Scenario: Unauthenticated request
 - **WHEN** authentication is enabled and no valid credentials are supplied
