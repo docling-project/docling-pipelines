@@ -8,11 +8,11 @@ Provides a distributed variant of the all-in-one Docker Compose deployment for D
 
 ### Requirement: Layered Compose Overlay
 
-The distributed deployment SHALL run from `docker/all-in-one-deployment/` by applying `docker-compose.distributed.yml` as an overlay on `docker-compose.yml` with two `-f` arguments. The overlay SHALL reuse the base services, named volumes, and the shared `.env` file, and SHALL add `prefect-server` and `prefect-worker` without redefining the shared services.
+The distributed deployment SHALL run from `deployments/docker/all-in-one-deployment/` by applying `docker-compose.distributed.yml` as an overlay on `docker-compose.yml` with two `-f` arguments. The overlay SHALL reuse the base services, named volumes, and the shared `.env` file, and SHALL add `prefect-server` and `prefect-worker` without redefining the shared services.
 
 #### Scenario: Merged configuration renders
 
-- **WHEN** `docker compose -f docker/all-in-one-deployment/docker-compose.yml -f docker/all-in-one-deployment/docker-compose.distributed.yml config` runs with `JWT_SECRET_KEY`, `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH`, `POSTGRES_PASSWORD`, and `OPENSEARCH_PASSWORD` set
+- **WHEN** `docker compose -f deployments/docker/all-in-one-deployment/docker-compose.yml -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml config` runs with `JWT_SECRET_KEY`, `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH`, `POSTGRES_PASSWORD`, and `OPENSEARCH_PASSWORD` set
 - **THEN** the command exits successfully and the resolved stack contains the base services plus `prefect-server` and `prefect-worker`
 
 #### Scenario: Base variant stays independent

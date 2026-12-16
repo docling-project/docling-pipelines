@@ -1,8 +1,8 @@
 services:
   docpipe:
     build:
-      context: ../..
-      dockerfile: docker/event-streaming/Dockerfile
+      context: ../../..
+      dockerfile: deployments/docker/event-streaming/Dockerfile
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -23,7 +23,7 @@ services:
     volumes:
       - docpipe-data:/data
       - ../docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
-      - ../../tests/fixtures/invoices:/documents:ro
+      - ../../../tests/fixtures/invoices:/documents:ro
     depends_on:
       docling-serve:
         condition: service_healthy

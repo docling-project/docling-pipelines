@@ -11,7 +11,7 @@ See `proposal.md` for motivation and scope. Current state that shapes the approa
 - `core/` must not import `docpipe.api.*` (DDD layering in `AGENTS.md`). The CLI and `DocpipeFlowManager` call the same services with no caller identity.
 - The BFF controllers send only static `Accept` and `Content-Type` headers, so `Cookie` never reaches FastAPI. `app.listen(PORT)` has no host. In wheel, Compose and Kubernetes deployments the browser talks to FastAPI, which serves `/ui` and `/auth/*` and reverse-proxies `/api/*` to the BFF. The BFF serves only `/api` and `/health`.
 - `EventDispatchService` resolves the saved flow through `FlowService` and runs it in process through `StreamingOrchestrator.execute()`. It makes no HTTP call to the API, so the REST guards and `ActorContext` checks never run for event-triggered runs.
-- `docker/docker-compose.yml` and `docker/all-in-one-deployment/docker-compose.yml` configure neither LDAP nor OIDC.
+- `deployments/docker/docker-compose.yml` and `deployments/docker/all-in-one-deployment/docker-compose.yml` configure neither LDAP nor OIDC.
 - `bcrypt==5.0.0` is locked; `passlib==1.7.4` is incompatible with it.
 - `rate_limit.py` is a per-IP in-memory sliding window, not thread-safe, and keyed on the TCP peer.
 - `main.py` wraps JWT setup in an `except` block that silently disables login on a configuration error.

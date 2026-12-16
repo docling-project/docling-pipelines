@@ -196,7 +196,7 @@ HTTP 204 with no response body. The mapping is removed; the saved flow is retain
 The Kafka listener connects incoming file events to the saved flows registered through event mappings. Each event
 identifies a file and a routing key; the mapping determines which flow processes that file.
 
-The [event streaming README](../../docker/event-streaming/README.md) contains the complete setup and commands for
+The [event streaming README](../../deployments/docker/event-streaming/README.md) contains the complete setup and commands for
 running the sample flow, publishing events, and verifying the results.
 
 ### Example: an invoice is created
@@ -226,7 +226,7 @@ When a new invoice becomes available, an upstream producer publishes this event 
 | `file_reference` | Path to the invoice PDF accessible to the flow's filesystem ingest operator. |
 
 All five fields are required, and additional fields are rejected. The listener validates the event against the
-[event schema](../../docker/event-streaming/schemas/event_schema.json).
+[event schema](../../deployments/docker/event-streaming/schemas/event_schema.json).
 
 ### What the event triggers
 

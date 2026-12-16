@@ -667,8 +667,8 @@ start_opensearch() {
         return 0
     fi
 
-    if [ ! -f "docker/docker-compose.opensearch.yml" ]; then
-        log_error "docker/docker-compose.opensearch.yml not found"
+    if [ ! -f "deployments/docker/docker-compose.opensearch.yml" ]; then
+        log_error "deployments/docker/docker-compose.opensearch.yml not found"
         return 1
     fi
 
@@ -677,9 +677,9 @@ start_opensearch() {
     log "Starting OpenSearch using $runtime..."
 
     if [ "$runtime" = "docker" ]; then
-        docker-compose -f docker/docker-compose.opensearch.yml up -d
+        docker-compose -f deployments/docker/docker-compose.opensearch.yml up -d
     else
-        podman-compose -f docker/docker-compose.opensearch.yml up -d
+        podman-compose -f deployments/docker/docker-compose.opensearch.yml up -d
     fi
 
     # Wait for OpenSearch to be ready (max 60 seconds)
@@ -700,7 +700,7 @@ start_opensearch() {
     done
 
     log_error "OpenSearch failed to start within 60 seconds"
-    log_info "Check logs with: podman-compose -f docker/docker-compose.opensearch.yml logs"
+    log_info "Check logs with: podman-compose -f deployments/docker/docker-compose.opensearch.yml logs"
     return 1
 }
 
