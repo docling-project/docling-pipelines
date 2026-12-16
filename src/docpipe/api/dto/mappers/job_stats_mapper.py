@@ -118,14 +118,10 @@ class JobStatsMapper:
 
         # Add individual node log strings as dynamic fields (only if include_logs=True)
         if include_logs:
-            for node_id in node_sequence:
-                if node_id in job_stats.node_stats:
-                    node_stat = job_stats.node_stats[node_id]
-                    batch_stats = job_stats.batch_node_stats.get(node_id) if job_stats.batch_node_stats else None
-                    log_str = NodeStatsMapper.to_log_string(
-                        node_id=node_id, node_stat=node_stat, batch_stats=batch_stats
-                    )
-                    # Set dynamic attribute on the Pydantic model
-                    setattr(response, node_id, log_str)
+            for node_id, node_stat in sorted_nodes:
+                batch_stats = job_stats.batch_node_stats.get(node_id) if job_stats.batch_node_stats else None
+                log_str = NodeStatsMapper.to_log_string(node_id=node_id, node_stat=node_stat, batch_stats=batch_stats)
+                # Set dynamic attribute on the Pydantic model
+                setattr(response, node_id, log_str)
 
         return response

@@ -1,0 +1,35 @@
+{
+  "parameters": [
+    { "id": "keywords", "type": "array", "default": [] },
+    { "id": "match_mode" },
+    { "id": "case_sensitive" },
+    { "id": "whole_word" },
+    { "id": "language" },
+    { "id": "lemmatizer_model" },
+    { "id": "unicode_normalization" },
+    { "id": "allow_overlapping" },
+    { "id": "doc_column" },
+    { "id": "output_features_to_drop", "type": "array", "default": [] }
+  ],
+  "uihints": {
+    "editor_size": "medium",
+    "id": "keyword_count_cpd_uihints",
+    "parameter_info": [
+      { "parameter_ref": "keywords" },
+      { "parameter_ref": "match_mode" },
+      { "parameter_ref": "case_sensitive" },
+      { "parameter_ref": "whole_word" },
+      { "parameter_ref": "language" },
+      { "parameter_ref": "lemmatizer_model" },
+      { "parameter_ref": "unicode_normalization" },
+      { "parameter_ref": "allow_overlapping" },
+      { "parameter_ref": "doc_column" }
+    ],
+    "group_info": [
+      {
+        "id": "common_properties_panel",
+        "type": "customPanel"
+      }
+    ]
+  }
+}

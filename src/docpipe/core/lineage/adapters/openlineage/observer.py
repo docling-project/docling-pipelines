@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """OpenLineageExecutionObserver — concrete ExecutionLifecycleObserverPort."""
 
 from __future__ import annotations
@@ -100,7 +103,7 @@ class OpenLineageExecutionObserver(ExecutionLifecycleObserverPort):
         self._service.emit_node_fail(context=context)
 
     def on_node_skip(self, *, context: NodeSkipContext) -> None:
-        """Emit OTHER event for a skipped DAG node."""
+        """Emit COMPLETE (input passed through) or ABORT (node never ran) for a skipped DAG node."""
         if self._mode != LineageConstants.MODE_OPERATOR:
             return
         self._service.emit_node_skip(context=context)

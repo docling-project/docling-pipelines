@@ -59,7 +59,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: $spacing-04 0; // 12px top/bottom
+  padding: $spacing-04 0; // spacing-04 top/bottom
   margin-top: $spacing-05;
 }
 
@@ -84,7 +84,7 @@
   &:hover { color: $text-primary; }
 
   &:focus-visible {
-    outline: $spacing-01 solid $focus; // 2px focus ring — Carbon standard
+    outline: $spacing-01 solid $focus; // focus ring — Carbon standard
     outline-offset: $spacing-01;
   }
 }
@@ -99,7 +99,7 @@
 }
 
 // Passed as className to <NoDataEmptyState>. The component root is a flex column
-// with no alignment set — these two declarations are sufficient, no !important needed.
+// with no alignment set — these two declarations are sufficient.
 .emptyState {
   align-items: flex-start;
   text-align: left;

@@ -35,13 +35,19 @@
  * @module AnnotationFilter
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import type React from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
 import { Button, DefinitionTooltip, FormLabel } from '@carbon/react';
 import { Add, Maximize, TrashCan } from '@carbon/icons-react';
 import { NodeOperator } from '@/constants/operators';
-import { SharedDataTable } from '@/components/common/SharedDataTable';
-import type { SharedDataTableHeader, SharedDataTableRow } from '@/components/common/SharedDataTable';
+import {
+  SharedDataTable,
+  type SharedDataTableHeader,
+  type SharedDataTableRow,
+} from '@/components/common';
 import type { ElyraController, FeatureAttributes, OperatorFeature } from '@/types';
 import {
   type Condition,
@@ -79,7 +85,7 @@ import styles from './AnnotationFilter.module.scss';
  * by `CommonPropertiesPanelWrapper`. Typed via {@link ElyraController}.
  *
  * Relevant methods used in this panel:
- * - `controller.getAppData()` — returns `{ operatorMetadata, nodeId, nodeFeatureMap, … }`
+ * - `controller.getAppData()` — returns `{ nodeId, nodeFeatureMap, … }`
  * - `controller.getPropertyValue({ name })` — reads a saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes a node parameter
  */
@@ -121,27 +127,36 @@ export function AnnotationFilterPanelBody({
     nodeId?: string;
     featuresLoading?: boolean;
     nodeFeatureMap?: Record<string, { input_features?: Record<string, FeatureAttributes> }>;
-    operatorMetadata?: Record<string, { attributes?: Record<string, OperatorFeature> }>;
   });
 
   const currentNodeId: string = appData.nodeId ?? '';
-  const nodeFeatureMap = appData.nodeFeatureMap ?? {};
+  const rawInputFeatures = appData.nodeFeatureMap?.[currentNodeId]?.input_features;
 
-  /** Input features flowing into this node from upstream operators. */
-  const inputFeatures: Record<string, FeatureAttributes> =
-    nodeFeatureMap[currentNodeId]?.input_features ?? {};
+  /** Input features flowing into this node from upstream operators.
+   *  Memoized so the fallback `{}` reference is stable between renders. */
+  const inputFeatures: Record<string, FeatureAttributes> = useMemo(
+    () => rawInputFeatures ?? {},
+    [rawInputFeatures]
+  );
 
-  // ── Read operator attribute metadata ─────────────────────────────────
+  // ── Read operator attribute metadata from Redux ──────────────────────
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> =
-    appData.operatorMetadata?.[NodeOperator.SQL_FILTER]?.attributes ?? {};
+    operatorMetadata[NodeOperator.SQL_FILTER]?.attributes ?? {};
 
   // ── Read saved parameters ─────────────────────────────────────────────
 
   const elyraCriteriaJson =
     (controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_JSON }) as CriteriaJson | null | undefined) ?? null;
 
-  const elyraCriteriaList =
-    (controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }) as string[] | null | undefined) ?? [];
+  const rawCriteriaList = controller.getPropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }) as
+    | string[]
+    | null
+    | undefined;
+  const advancedCriteriaExpression: string | null =
+    Array.isArray(rawCriteriaList) && rawCriteriaList.length > 0 && typeof rawCriteriaList[0] === 'string'
+      ? rawCriteriaList[0]
+      : null;
 
   /** Feature name strings — used for the available features table. */
   const featureNames = Object.keys(inputFeatures);
@@ -156,10 +171,10 @@ export function AnnotationFilterPanelBody({
    * 3. Otherwise → empty array (no criteria saved yet).
    */
   const criteriaRows = useMemo((): CriteriaDisplayRow[] => {
-    if (elyraCriteriaList.length > 0 && typeof elyraCriteriaList[0] === 'string') {
+    if (advancedCriteriaExpression !== null) {
       return [{
         id: ADVANCED_EXPRESSION_ROW_ID,
-        condition: elyraCriteriaList[0],
+        condition: advancedCriteriaExpression,
         isAdvanced: true,
       }];
     }
@@ -180,7 +195,7 @@ export function AnnotationFilterPanelBody({
         isAdvanced: false,
       };
     });
-  }, [elyraCriteriaJson, elyraCriteriaList]);
+  }, [elyraCriteriaJson, advancedCriteriaExpression, inputFeatures]);
 
   // ── Initial state for the builder tearsheet ──────────────────────────
   /**
@@ -188,7 +203,7 @@ export function AnnotationFilterPanelBody({
    * Returns an empty array when Advanced mode is active.
    */
   const initialConditions = useMemo((): Condition[] => {
-    if (elyraCriteriaList.length > 0 && typeof elyraCriteriaList[0] === 'string') {
+    if (advancedCriteriaExpression !== null) {
       return [];
     }
     // Convert epoch → human-readable for datetime fields before pre-populating builder
@@ -199,18 +214,13 @@ export function AnnotationFilterPanelBody({
       }
       return c;
     });
-  }, [elyraCriteriaJson, elyraCriteriaList]);
+  }, [elyraCriteriaJson, advancedCriteriaExpression, inputFeatures]);
 
   /**
    * Advanced-mode expression to pre-populate when the builder opens.
    * Returns an empty string when Simple mode is active.
    */
-  const initialAdvancedExpression = useMemo((): string => {
-    if (elyraCriteriaList.length > 0 && typeof elyraCriteriaList[0] === 'string') {
-      return elyraCriteriaList[0];
-    }
-    return '';
-  }, [elyraCriteriaList]);
+  const initialAdvancedExpression: string = advancedCriteriaExpression ?? '';
 
   // ── Handlers ─────────────────────────────────────────────────────────
 

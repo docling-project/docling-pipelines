@@ -74,7 +74,7 @@ class ValidationCodeMessages(StrEnum):
 
     INGEST_OPERATOR_MISPLACED = """The first operator in the flow must be an "Ingest data" operator"""
 
-    GENERATE_OUTPUT_MISSING = """The last operator is not a "Generate Output" operator"""
+    GENERATE_OUTPUT_MISSING = """The last operator should be a "Vector DB" or "Storage" operator"""
 
     MULTIPLE_EXTRACTED_DETECTED = """Multiple extract operators detected. Ensure they are used correctly"""
 
@@ -160,4 +160,11 @@ class ValidationCodeMessages(StrEnum):
     # Storage Output Operator errors
     STORAGE_OUTPUT_REQUIRES_INGEST_SOURCE = (
         "storage_output: mode '{mode}' requires an upstream 'ingest_source' operator"
+    )
+
+    # Keyword Count Operator warnings
+    KEYWORD_COUNT_AGGREGATE_LIMIT_EXCEEDED = (
+        "Flow configures {total} keyword entries across all keyword_count nodes, "
+        "exceeding the recommended limit of {threshold}. "
+        "Consider reducing the number of keywords to avoid increased memory and processing overhead."
     )

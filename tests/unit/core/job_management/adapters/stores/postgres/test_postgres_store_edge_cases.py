@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Edge cases of the Postgres job stats store, its DALs and the database helpers.
 
 CI has no PostgreSQL server and the models use JSONB/ARRAY columns, so SQLite cannot stand in.
@@ -61,7 +64,7 @@ def _node_row(node_id: str, batch_id: str | None) -> NodeStatsModel:
 
 class TestDatabaseHelpers:
     def test_engine_uses_the_configured_pool_settings(self, tmp_path):
-        config = {"postgres": {"pool_size": 3, "max_overflow": 4, "pool_timeout": 7}}
+        config = {"pool_size": 3, "max_overflow": 4, "pool_timeout": 7}
 
         engine = database.create_postgres_engine(connection_string=f"sqlite:///{tmp_path / 'db.sqlite'}", config=config)
 
@@ -77,7 +80,7 @@ class TestDatabaseHelpers:
         url = "postgresql+psycopg2://docpipe:secret@127.0.0.1:1/jobs"  # pragma: allowlist secret
 
         with pytest.raises(PostgresConnectionException, match="PostgreSQL engine creation failed") as exc:
-            database.create_postgres_engine(connection_string=url, config={"postgres": _UNREACHABLE})
+            database.create_postgres_engine(connection_string=url, config=_UNREACHABLE)
 
         assert (exc.value.host, exc.value.database) == ("127.0.0.1", "jobs")
 
@@ -121,7 +124,7 @@ def _store(rows: list[NodeStatsModel]) -> PostgresJobStatsStore:
 class TestPostgresJobStatsStore:
     def test_unreachable_server_fails_initialisation(self):
         with pytest.raises(JobStatsStoreInitializationException, match="PostgreSQL initialization failed"):
-            PostgresJobStatsStore(config={"postgres": _UNREACHABLE})
+            PostgresJobStatsStore(config=_UNREACHABLE)
 
     def test_node_stats_are_mapped_to_the_domain_model(self):
         store = _store([_node_row("extract", None), _node_row("chunk", "b1")])
@@ -230,8 +233,10 @@ class TestJobStatsDAL:
             ({}, ""),
             (
                 {"job_id": "job-a", "job_ids": ["job-a", "job-b"], "status": "RUNNING"},
-                "WHERE job_run_stats.job_id = %(job_id_1)s AND job_run_stats.job_id IN "
-                "(__[POSTCOMPILE_job_id_2]) AND job_run_stats.status = %(status_1)s ",
+                (
+                    "WHERE job_run_stats.job_id = %(job_id_1)s::VARCHAR AND job_run_stats.job_id IN "
+                    "(__[POSTCOMPILE_job_id_2]) AND job_run_stats.status = %(status_1)s::VARCHAR "
+                ),
             ),
         ],
         ids=["no-filters", "all-filters"],
@@ -243,7 +248,7 @@ class TestJobStatsDAL:
         assert dal.list_job_runs(limit=5, **filters) == ["r1"]
 
         sql = _sql(session.execute.call_args.args[0])
-        assert sql.endswith(f"{where}ORDER BY job_run_stats.start_time DESC \n LIMIT %(param_1)s".lstrip())
+        assert sql.endswith(f"{where}ORDER BY job_run_stats.start_time DESC \n LIMIT %(param_1)s::INTEGER".lstrip())
 
     @pytest.mark.parametrize(
         ("filters", "where"),
@@ -251,8 +256,10 @@ class TestJobStatsDAL:
             ({}, ""),
             (
                 {"job_id": "job-a", "job_ids": ["job-a", "job-b"], "status": "RUNNING"},
-                "WHERE job_run_stats.job_id = %(job_id_1)s AND job_run_stats.job_id IN "
-                "(__[POSTCOMPILE_job_id_2]) AND job_run_stats.status = %(status_1)s",
+                (
+                    "WHERE job_run_stats.job_id = %(job_id_1)s::VARCHAR AND job_run_stats.job_id IN "
+                    "(__[POSTCOMPILE_job_id_2]) AND job_run_stats.status = %(status_1)s::VARCHAR"
+                ),
             ),
         ],
         ids=["no-filters", "all-filters"],

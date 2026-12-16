@@ -121,6 +121,11 @@ The vector database adapters SHALL provide live resource introspection for flow 
 - **WHEN** the vector database is unreachable or connection fails during enrichment
 - **THEN** an empty fallback metadata structure is returned without raising an unhandled exception or breaking flow enrichment
 
+#### Scenario: Unconfigured provider values
+- **WHEN** an OpenSearch, Milvus, or Weaviate node has an absent, empty-object, null, or blank-string `provider_config`
+- **THEN** enrichment succeeds without opening a connection and omits live resource metadata from that node
+- **AND** provider-specific mappable features remain projected and normalized, while `input_features` retains the upstream feature set
+
 ### Requirement: Binary vector field classification and flow validation
 The operator SHALL decide whether a vector field is binary only from the type of its feature (`vector_binary` or `vector_type: "binary"`), never from `index_type` or `metric_type`, and flow validation SHALL reject combinations that cannot work before any collection is created.
 
@@ -209,6 +214,17 @@ The Milvus adapter SHALL reject binary vector field creation and binary index ty
 #### Scenario: Binary vector feature with Milvus Lite and a dense index type
 - **WHEN** `auth_type="lite"` is configured with `FLAT` and an upstream embeddings operator sets `quantization` to `binary` or `ubinary`
 - **THEN** flow validation fails with an invalid configuration exception stating that binary vector features are not supported by Milvus Lite
+
+### Requirement: Soft-deleted document chunk cleanup
+When running in an incremental flow with soft-deleted documents present in the incremental metadata repository, the VectorDB operator SHALL resolve all soft-deleted source document IDs to their stored chunk primary keys across configured vector backends (OpenSearch, Milvus) and delete those chunks. If chunk deletion fails, the operator SHALL unmark the soft-deleted records in the incremental repository and fail the operator execution step.
+
+#### Scenario: Soft-deleted source documents chunks removed from vector store
+- **WHEN** the VectorDB operator executes and soft-deleted document IDs are present in the incremental repository
+- **THEN** all stored chunk primary keys corresponding to those source document IDs are identified and deleted from the vector store
+
+#### Scenario: VectorDB deletion failure triggers unmark rollback
+- **WHEN** deleting chunks for soft-deleted documents fails in the vector store
+- **THEN** the operator unmarks the soft-deleted records in the incremental metadata repository and raises an exception marking the node status as `FAILED`
 
 ### Requirement: Milvus vector mode
 
@@ -321,3 +337,261 @@ When index creation fails after the collection was created, the adapter SHALL dr
 #### Scenario: Cleanup drop fails
 - **WHEN** dropping the collection also fails
 - **THEN** the drop failure is logged and the original index error is still raised
+
+### Requirement: Milvus dense mode unmapped content fallback
+In dense vector mode, when the collection's content field is unmapped and `content` is available for vector DB, the Milvus adapter SHALL populate the content field from `content` if it fits within the 65,535 UTF-8 byte limit. If explicitly mapped, this fallback SHALL be skipped; if over-limit, the text SHALL be omitted with a warning.
+
+#### Scenario: Dense mode with unmapped content within limit
+- **WHEN** a dense-mode Milvus node processes documents without an explicit feature mapping targeting the collection's content field, and `content` is within 65,535 UTF-8 bytes
+- **THEN** each document is indexed with its `content` text populated in the collection's content field alongside its vector embeddings
+
+#### Scenario: Dense mode with explicit feature mapping targeting content
+- **WHEN** a feature mapping explicitly targets the collection's content field
+- **THEN** the automatic content fallback is skipped and the mapped feature's value is used
+
+#### Scenario: Dense mode with unmapped content exceeding VARCHAR limit
+- **WHEN** unmapped `content` text exceeds 65,535 UTF-8 bytes
+- **THEN** the content field is left empty for that document with a warning logged, and the document is still indexed with its vector embeddings without failing
+
+#### Scenario: Content feature unavailable for vector DB
+- **WHEN** the `content` feature in `available_features` has `available_for_vector_db` set to `false`
+- **THEN** the unmapped content fallback is not applied and the content field remains empty
+
+### Requirement: Milvus per-row isolation of oversized VARCHAR values
+The Milvus adapter SHALL validate the UTF-8 byte length of all `VARCHAR` fields against the 65,535 byte limit before batch insertion. When a row contains an explicitly mapped `VARCHAR` field exceeding this limit, the adapter SHALL reject only that row before batch submission, record it in `failed_docs`, and retain all other rows in the batch for insertion.
+
+#### Scenario: Explicitly mapped over-limit text rejects only that row
+- **WHEN** a batch contains a document whose explicitly mapped `content` or `VARCHAR` field exceeds 65,535 UTF-8 bytes alongside valid documents
+- **THEN** the oversized document is rejected before insertion and recorded in `failed_docs` with its chunk ID and reason, while valid documents in the batch are inserted successfully
+
+#### Scenario: Multi-byte text measured in UTF-8 bytes
+- **WHEN** a document's `VARCHAR` field contains multi-byte characters that exceed 65,535 UTF-8 bytes even if the character count is below 65,535
+- **THEN** the document is identified as oversized based on UTF-8 byte length and handled according to the VARCHAR length policy
+
+#### Scenario: Non-VARCHAR fields bypass VARCHAR length check
+- **WHEN** a document contains large text in a field mapped to a non-VARCHAR data type such as `JSON`
+- **THEN** the field is not checked against the 65,535 UTF-8 byte `VARCHAR` limit and the document is batched normally
+
+### Requirement: Milvus database environment variable resolution
+`MilvusAdapter` SHALL resolve `${VAR}` environment variable references for `database` configuration using `resolve_env_var`, consistent with `host`, `uri`, `token`, `username`, and `password`.
+
+#### Scenario: Standalone Milvus database resolves from environment variable
+- **WHEN** `MilvusAdapter` is initialized with `auth_type: "standalone"` and `database: "${MILVUS_DATABASE}"` while `MILVUS_DATABASE` is set in the environment
+- **THEN** `MilvusClient` receives the resolved database name instead of the literal `"${MILVUS_DATABASE}"` string
+
+### Requirement: Milvus Lite OpenMP and gRPC lifecycle hardening
+`MilvusClient` SHALL initialize PyTorch's OpenMP runtime before loading Milvus Lite (`faiss`) and SHALL configure `MILVUS_LITE_GRPC_OPTIONS` (`grpc.keepalive_permit_without_calls: False`) to prevent macOS OpenMP segfaults and idle gRPC `GOAWAY` disconnects.
+
+#### Scenario: Milvus Lite connection initializes OpenMP and disables idle keepalive pings
+- **WHEN** `MilvusClient` connects with `auth_type: "lite"`
+- **THEN** `init_torch_openmp_before_milvus_lite()` executes before constructing `PyMilvusClient` with `MILVUS_LITE_GRPC_OPTIONS`
+
+### Requirement: Load existing Milvus collection before stale-chunk lookup
+`MilvusIndexManager` SHALL load an existing collection into memory via `load_collection()` after validating its schema so subsequent stale-chunk queries succeed even when the collection was released in a prior process.
+
+#### Scenario: Existing collection is loaded before indexing
+- **WHEN** `MilvusIndexManager` validates an existing Milvus collection
+- **THEN** it calls `load_collection(collection_name=...)` before returning so stale primary key queries execute cleanly
+
+### Requirement: Sparse index types are not selectable for Milvus
+The Milvus `index_type` provider setting SHALL accept only index types that can be used for a dense, GPU or binary vector field. `SPARSE_INVERTED_INDEX` and `SPARSE_WAND` SHALL NOT be accepted, because the sparse field always uses a fixed `SPARSE_INVERTED_INDEX` with `BM25`.
+
+#### Scenario: Sparse index type rejected at schema validation
+- **WHEN** a Milvus `provider_config` sets `index_type` to `SPARSE_INVERTED_INDEX` or `SPARSE_WAND`
+- **THEN** flow validation fails with an error naming `index_type` and listing the accepted values
+
+#### Scenario: Operator metadata omits sparse index types
+- **WHEN** `GET /api/v1/operators/metadata` is called
+- **THEN** the Milvus `index_type` `valid_values` contain `FLAT`, `IVF_FLAT`, `IVF_SQ8`, `IVF_PQ`, `HNSW`, `DISKANN`, `AUTOINDEX`, `GPU_CAGRA`, `GPU_IVF_FLAT`, `GPU_IVF_PQ`, `GPU_BRUTE_FORCE`, `BIN_FLAT`, `BIN_IVF_FLAT` and no sparse type
+
+#### Scenario: Accepted values match the supported dense, GPU and binary types
+- **WHEN** the accepted `index_type` values are compared with the dense, GPU and binary index types the Milvus adapter supports
+- **THEN** the two sets are identical, so a supported type is never unselectable and an unsupported type is never selectable
+
+#### Scenario: Hybrid collection still uses the fixed sparse index
+- **WHEN** `add_sparse_vector=true` is configured with a valid dense `index_type`
+- **THEN** the sparse field is still indexed with `SPARSE_INVERTED_INDEX` and `BM25`
+
+### Requirement: Index selection applicability metadata
+The operator metadata SHALL describe when each Milvus `index_type` and OpenSearch `algorithm` applies, in an additive `applicability` block under the matching `providers` entry. The existing `valid_values` and `default` of every attribute SHALL NOT change.
+
+#### Scenario: Milvus index families and metrics
+- **WHEN** `GET /api/v1/operators/metadata` is called
+- **THEN** `providers.milvus.applicability` lists the families `cpu_dense` (`FLAT`, `IVF_FLAT`, `IVF_SQ8`, `IVF_PQ`, `HNSW`, `DISKANN`, `AUTOINDEX`; metrics `L2`, `IP`, `COSINE`), `gpu` (`GPU_CAGRA`, `GPU_IVF_FLAT`, `GPU_IVF_PQ`, `GPU_BRUTE_FORCE`; metrics `L2`, `IP`) and `binary` (`BIN_FLAT`, `BIN_IVF_FLAT`; metrics `HAMMING`, `JACCARD`)
+
+#### Scenario: Binary family requires a binary feature
+- **WHEN** the metadata is read
+- **THEN** the `binary` family is marked as requiring an upstream feature of type `vector_binary`, and the `cpu_dense` and `gpu` families as applying to features of type `vector`
+
+#### Scenario: Milvus Lite subset and default
+- **WHEN** the metadata is read
+- **THEN** `providers.milvus.applicability` states that `auth_type` `lite` allows only `FLAT` and defaults to `FLAT`
+
+#### Scenario: OpenSearch engine to algorithm map
+- **WHEN** the metadata is read
+- **THEN** `providers.opensearch.applicability` maps `faiss` to `hnsw` and `ivf`, and `lucene`, `nmslib` and `jvector` to `hnsw` only
+
+#### Scenario: Existing metadata is unchanged
+- **WHEN** the metadata is read before and after this change
+- **THEN** every existing attribute keeps the same `valid_values` and `default`, except the Milvus `index_type` `valid_values`, which lose the two sparse types
+
+#### Scenario: Applicability matches the adapter validation
+- **WHEN** an `index_type`, `metric_type` or `algorithm` combination is allowed by the `applicability` block for a given context
+- **THEN** flow validation of the same combination reports no index-related error
+
+### Requirement: Stored index type in resource metadata
+For the Milvus and OpenSearch providers, `stored_resource_metadata` returned by flow enrichment SHALL include an `index_type` entry holding the index algorithm of an existing resource, or `null` when it cannot be determined. For Milvus it is the index type of the dense vector field; for OpenSearch it is the stored `algorithm`.
+
+#### Scenario: Existing Milvus collection
+- **WHEN** enrichment selects an existing Milvus collection whose dense vector field has an index of type `IVF_FLAT`
+- **THEN** `stored_resource_metadata.index_type` is `IVF_FLAT`
+
+#### Scenario: Existing OpenSearch index
+- **WHEN** enrichment selects an existing OpenSearch index created with the `ivf` algorithm
+- **THEN** `stored_resource_metadata.index_type` is `ivf`
+
+#### Scenario: Index type unknown
+- **WHEN** the selected resource has no readable index information, or no resource is selected
+- **THEN** `stored_resource_metadata.index_type` is `null` and the existing `vector_similarity` and `dimension_size` entries are unaffected
+
+#### Scenario: Unreachable vector store
+- **WHEN** the vector store is unreachable during enrichment
+- **THEN** the fallback `stored_resource_metadata` includes `index_type` as `null`
+
+### Requirement: Milvus Lite default index type
+When `auth_type` is `lite` and the user did not set `index_type`, the Milvus adapter SHALL use `FLAT`, so a Lite deployment works without an explicit index type. An explicitly set `index_type` SHALL be honored and validated as before.
+
+#### Scenario: Lite without an index type
+- **WHEN** a Milvus `provider_config` has `auth_type="lite"` and no `index_type`
+- **THEN** flow validation passes and the collection index is created with `FLAT`
+
+#### Scenario: Lite with an explicit unsupported index type
+- **WHEN** `auth_type="lite"` and `index_type="HNSW"` are both set explicitly
+- **THEN** flow validation fails with an error stating that `HNSW` is not supported by Milvus Lite and that `FLAT` is
+
+#### Scenario: Non-Lite default is unchanged
+- **WHEN** `auth_type` is not `lite` and `index_type` is not set
+- **THEN** the index type is `HNSW` as before
+
+### Requirement: Index configuration mismatches are reported by flow validation
+Flow validation SHALL report an OpenSearch `engine`/`algorithm` mismatch and a Milvus index type that does not fit its metric type, deployment or upstream feature types, naming the offending values and the accepted alternatives, before any index or collection is created.
+
+#### Scenario: OpenSearch algorithm not supported by the engine
+- **WHEN** an OpenSearch node sets `engine="lucene"` and `algorithm="ivf"`
+- **THEN** validation fails with an error naming both values and stating that `lucene` supports only `hnsw`
+
+#### Scenario: Milvus index type with an incompatible metric
+- **WHEN** a Milvus node sets a GPU `index_type` with `metric_type="COSINE"`, or a binary `index_type` with `metric_type="L2"`
+- **THEN** validation fails with an error naming the index type, the metric and the metrics the index family accepts
+
+#### Scenario: Milvus index type with an unsupported deployment or feature set
+- **WHEN** a Milvus node sets a `BIN_*` index with no upstream `vector_binary` feature, or a GPU or non-`FLAT` index with `auth_type="lite"`
+- **THEN** validation fails with an error naming the index type and the reason
+
+#### Scenario: Valid selection from the applicability metadata
+- **WHEN** a Milvus or OpenSearch node uses an `index_type` / `algorithm` and metric offered by the `applicability` block for its context
+- **THEN** flow validation reports no error for that combination
+
+### Requirement: Provider selection
+The operator SHALL route all writes to the vector database selected by `provider` and described by `provider_config`. Operator metadata SHALL list every registered provider among the `provider` valid values and SHALL publish a `provider_config` field schema for each. Selecting one provider MUST NOT change the behavior of another.
+
+#### Scenario: Unknown provider rejected
+- **WHEN** a flow sets `provider` to a value that is not a registered provider
+- **THEN** the operator fails to initialize with an error that names the unknown provider and lists the available providers
+
+### Requirement: Input table contract
+The operator SHALL require the document ID column (`doc_id_column`, default `doc_id_hash`) in its input table. It SHALL write every dense vector column that `available_features` marks as `type: "vector"` and `available_for_vector_db: true`. Chunked rows SHALL be read from `chunked_content`, either as an in-memory list or as memory-mapped file references. The `id` and `name` columns are optional; `name` is used for attribution and `id` for document identity (next requirement).
+
+#### Scenario: Missing document ID column
+- **WHEN** the input table lacks the configured document ID column
+- **THEN** no objects are written, the input table is returned unchanged, and `node_status` is `FAILED`
+
+#### Scenario: No dense vector column
+- **WHEN** `available_features` declares no dense vector column available for the vector database and `add_sparse_vector` is false
+- **THEN** no objects are written and `node_status` is `FAILED`
+
+#### Scenario: Chunked row expands to one object per chunk
+- **WHEN** a row has N chunks in `chunked_content` and N embeddings in each vector column
+- **THEN** N objects are written for that document, each carrying its chunk text and one vector per vector column
+
+### Requirement: Document identity
+The operator SHALL identify a document by its `id` value when that value is present and non-empty, and by its document ID column value otherwise. That identity SHALL generate the document's chunk keys and drive the lookup and deletion of its stale chunks. Documents without a usable `id` MUST NOT share an identity.
+
+#### Scenario: Null id on several documents
+- **WHEN** two documents in one table have a null `id` and different document IDs
+- **THEN** their chunk keys differ and the chunks of both documents are persisted
+
+#### Scenario: Missing id column still requests cleanup
+- **WHEN** the input table has no `id` column
+- **THEN** the stale-chunk lookup is called with each document's document ID, and chunk keys are generated from that same value
+
+#### Scenario: Null id still requests cleanup
+- **WHEN** a document's `id` is null
+- **THEN** the stale-chunk lookup is called with that document's document ID, and chunks that the lookup returns and the run no longer produces are deleted
+
+### Requirement: Sparse retrieval mode
+The operator SHALL read the top-level `add_sparse_vector` flag (default false) and pass it to the provider. When it is true, dense vector columns are optional: with none, the operator SHALL detect no dimensions and continue, and with some, it SHALL detect dimensions for them as usual. The `sparse_embeddings` feature MAY be mapped. Whether a provider stores sparse vectors or scores text on the server is defined by that provider's own capability.
+
+#### Scenario: Sparse-only run
+- **WHEN** `add_sparse_vector` is true, `available_features` declares no dense vector column, and the chunks are provided in memory
+- **THEN** the dimension mapping is empty, the run is not marked `FAILED` for lack of vectors, and each chunk is written with its text and no dense vector
+
+#### Scenario: Sparse and dense run
+- **WHEN** `add_sparse_vector` is true and `available_features` declares a dense vector column
+- **THEN** the dimensions of the dense columns are detected and each chunk is written with its dense vector as well
+
+#### Scenario: Provider that stores no sparse vector
+- **WHEN** `add_sparse_vector` is true and the mappings include `sparse_embeddings`
+- **THEN** a provider that does not store sparse vectors accepts the mapping and ignores it
+
+### Requirement: Adapter release after flow validation
+When the operator is constructed for flow validation (the `validating_flow` configuration key is set), `validate()` SHALL release the adapter's resources before it returns, whether validation succeeds or raises. The release SHALL NOT depend on `transform()` running. A provider that fails after opening a connection during construction SHALL release that connection before raising.
+
+#### Scenario: Validation completes
+- **WHEN** an operator constructed for flow validation finishes `validate()` without error
+- **THEN** the adapter's `close()` has been called exactly once
+
+#### Scenario: Validation raises
+- **WHEN** an operator constructed for flow validation raises from `validate()`
+- **THEN** the adapter's `close()` has been called before the error propagates
+
+#### Scenario: Normal run is unaffected
+- **WHEN** an operator constructed for a normal run calls `validate()` and then `transform()`
+- **THEN** `validate()` does not close the adapter and `transform()` still closes it once in its `finally` block
+
+### Requirement: Transform output and metadata contract
+The operator SHALL return its input table unchanged as the single output table. It SHALL return metadata containing `documents_in_scope` (unique documents), `processed_docs`, `failed_docs_count`, `failed_docs`, `skipped_docs_count`, `skipped_docs`, `total_chunks_to_index`, `chunks_indexed_successfully`, `chunks_failed_to_index`, `number_of_batches`, and `node_status`.
+
+#### Scenario: Successful write
+- **WHEN** every chunk of every document is written
+- **THEN** `chunks_indexed_successfully` equals `total_chunks_to_index`, `failed_docs_count` is 0, and the output table equals the input table
+
+#### Scenario: Row without a document ID is skipped
+- **WHEN** a row's document ID value is empty
+- **THEN** that row is recorded in `skipped_docs` with reason "Missing document ID" and the remaining rows are still written
+
+### Requirement: Stale chunk cleanup failures are reported
+When removing stale chunks of a re-ingested document fails for some chunks, the operator SHALL log a warning with the number of chunks that were not removed and SHALL still write the new chunks.
+
+#### Scenario: Some stale chunks cannot be deleted
+- **WHEN** the provider reports 2 failed deletions among the stale chunks of a re-ingested document
+- **THEN** a warning states that 2 stale chunks were not removed, and the new chunks are still written
+
+### Requirement: Provider validation hook and exception pass-through
+`validate()` SHALL call the selected provider's optional configuration-validation hook, which appends provider-specific problems to `errors` and notices to `warnings`; a provider that does not implement it SHALL be unaffected. When the provider raises a `DocpipeException` while the adapter is being created, the operator SHALL raise that exception unchanged. Any other exception SHALL still be wrapped as a `DocpipeException` that names the provider and keeps the original as its cause.
+
+#### Scenario: Provider reports problems through validate
+- **WHEN** a provider's hook finds two problems and `validate()` is called
+- **THEN** both messages appear in `errors`, and validation does not stop at the first one
+
+#### Scenario: Provider without the hook
+- **WHEN** `validate()` is called for a provider that does not implement the hook
+- **THEN** no error or warning is added by the hook step
+
+#### Scenario: DocpipeException from an adapter
+- **WHEN** adapter creation raises a `DocpipeException` with status code 400
+- **THEN** the operator raises the same exception, with the same status code and message, and does not wrap it
+
+#### Scenario: Other exception from an adapter
+- **WHEN** adapter creation raises a `ValueError`
+- **THEN** the operator raises a `DocpipeException` that names the provider and has the `ValueError` as its cause

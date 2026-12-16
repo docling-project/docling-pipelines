@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Abstract event handler for flow execution lifecycle hooks."""
 
 from abc import ABC, abstractmethod
@@ -10,7 +13,7 @@ class AbstractFlowExecutionEventHandler(ABC):
     """
 
     @abstractmethod
-    def before_flow_execution_start(self, *, orchestrator, flow_def: dict | None = None):
+    def before_flow_execution_start(self, *, orchestrator, flow_def: dict | None = None, user_id: str | None = None):
         """Before flow execution start."""
         ...
 
@@ -90,3 +93,20 @@ class AbstractFlowExecutionEventHandler(ABC):
             global_config: Global configuration dictionary
         """
         ...
+
+    def after_batch_complete(self, *, global_config: dict[str, Any]) -> None:
+        """
+        Called once when a batch finishes, however it ended. Does nothing by default.
+
+        The engine does not say how the batch ended; an override decides that. The in-memory job
+        status is on the orchestrator, readable as ``get_session_info().orchestrator.job_status``.
+        With micro-batching on and ``continue_on_batch_failure`` true, a failed batch leaves the job
+        status unchanged; check ``orchestrator.has_batch_failed(batch_num=...)`` for that case.
+
+        With micro-batching on, batches run on parallel threads, so this method can be called
+        concurrently on the same handler instance. Overrides must be thread-safe.
+
+        Args:
+            global_config: The batch's global configuration; carries BATCH_ID and BATCH_NUM
+                when micro-batching is enabled
+        """

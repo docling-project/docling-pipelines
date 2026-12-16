@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Generic LocalAssetRepository for filesystem-based asset storage.
 
 This implementation provides a unified AssetRepository[T] interface for
@@ -5,7 +8,6 @@ storing assets as JSON files in the local filesystem.
 """
 
 import json
-import logging
 import os
 from pathlib import Path
 from typing import Any, TypeVar
@@ -17,8 +19,9 @@ from docpipe.exceptions.docpipe_exceptions import (
     AssetInvalidDataException,
     AssetNotFoundException,
 )
+from docpipe.utils.infrastructure.logging import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger()
 
 T = TypeVar("T", bound=Asset)
 
@@ -45,8 +48,14 @@ class LocalAssetRepository(AssetRepository[T]):
         Returns:
             Configured LocalAssetRepository instance
         """
-        storage_path = config.get("base_dir")
-        return cls(asset_type=asset_type, storage_path=storage_path)
+        base_dir = config.get("base_dir")
+        # Without a base_dir, each asset type still gets its own collection directory under the
+        # default root, so repositories of different types never read each other's files.
+        path = Path(base_dir) if base_dir else cls._default_storage_root()
+        collection_name = asset_type.get_collection_name()
+        if path.name != collection_name and not path.name.endswith(f"_{collection_name}"):
+            path = path / collection_name
+        return cls(asset_type=asset_type, storage_path=str(path))
 
     def __init__(self, *, asset_type: type[T], storage_path: str | None = None):
         """Initialize repository with explicit asset type.
@@ -61,11 +70,16 @@ class LocalAssetRepository(AssetRepository[T]):
         if storage_path:
             self._storage_path = Path(storage_path)
         else:
-            # Default path for flows
-            self._storage_path = Path.home() / "Documents" / "pipeline" / "assets"
+            # Shared default root for every asset type
+            self._storage_path = LocalAssetRepository._default_storage_root()
 
         self._storage_path.mkdir(parents=True, exist_ok=True)
-        logger.info(f"Initialized LocalAssetRepository for {asset_type.__name__} at {self._storage_path}")
+        logger.info("Initialized LocalAssetRepository for %s at %s", asset_type.__name__, self._storage_path)
+
+    @staticmethod
+    def _default_storage_root() -> Path:
+        """Root used when no storage path or base_dir is configured."""
+        return Path.home() / "Documents" / "pipeline" / "assets"
 
     def _get_file_path(self, *, asset_id: str) -> Path:
         """Get file path for an asset.
@@ -98,7 +112,7 @@ class LocalAssetRepository(AssetRepository[T]):
         with Path(file_path).open("w") as f:
             json.dump(asset.to_dict(), f, indent=2)
 
-        logger.info(f"Saved {self._asset_type.__name__} {asset.asset_id}")
+        logger.info("Saved %s %s", self._asset_type.__name__, asset.asset_id)
         return asset
 
     def find_by_id(self, *, asset_id: str) -> T | None:
@@ -147,7 +161,7 @@ class LocalAssetRepository(AssetRepository[T]):
                 asset = self._asset_type.from_dict(data=data)  # type: ignore
                 assets.append(asset)
             except Exception as e:
-                logger.warning(f"Failed to load asset from {file_path}: {e}")
+                logger.warning("Failed to load asset from %s: %s", file_path, e)
         return assets
 
     def list_all(self, *, limit: int | None = None, offset: int | None = None) -> list[T]:
@@ -196,7 +210,7 @@ class LocalAssetRepository(AssetRepository[T]):
         with Path(file_path).open("w") as f:
             json.dump(asset.to_dict(), f, indent=2)
 
-        logger.info(f"Updated {self._asset_type.__name__} {asset.asset_id}")
+        logger.info("Updated %s %s", self._asset_type.__name__, asset.asset_id)
         return asset
 
     def partial_update(self, asset: T, updates: dict[str, Any]) -> T:
@@ -252,7 +266,7 @@ class LocalAssetRepository(AssetRepository[T]):
             return False
 
         file_path.unlink()
-        logger.info(f"Deleted {self._asset_type.__name__} {asset_id}")
+        logger.info("Deleted %s %s", self._asset_type.__name__, asset_id)
         return True
 
     def bulk_delete(self, *, asset_ids: list[str]) -> dict[str, Any]:
@@ -275,7 +289,7 @@ class LocalAssetRepository(AssetRepository[T]):
                     failed.append({"asset_id": asset_id, "error": "Asset not found"})
             except Exception as e:
                 failed.append({"asset_id": asset_id, "error": str(e)})
-                logger.warning(f"Failed to delete {self._asset_type.__name__} {asset_id}: {e}")
+                logger.warning("Failed to delete %s %s: %s", self._asset_type.__name__, asset_id, e)
 
         result = {
             "total_requested": len(asset_ids),
@@ -286,8 +300,10 @@ class LocalAssetRepository(AssetRepository[T]):
         }
 
         logger.info(
-            f"Bulk delete completed for {self._asset_type.__name__}: "
-            f"{result['total_deleted']} deleted, {result['total_failed']} failed"
+            "Bulk delete completed for %s: %s deleted, %s failed",
+            self._asset_type.__name__,
+            result["total_deleted"],
+            result["total_failed"],
         )
 
         return result

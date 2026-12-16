@@ -2,12 +2,12 @@
 @use '@carbon/react/scss/breakpoint' as *;
 
 // ── Layout height constants ───────────────────────────────────────────────────
-$header-height:    3rem;    // Carbon fixed top header (48px)
-$breadcrumb-height: 2.5rem; // Breadcrumb row below header (~40px)
-$toolbar-height:   3rem;    // Canvas toolbar (~48px)
+$header-height:    3rem;    // Carbon fixed top header
+$breadcrumb-height: 2.5rem; // Breadcrumb row below header
+$toolbar-height:   3rem;    // Canvas toolbar
 
 // Fixed top-right stack — sits above all page content.
-// Each ToastNotification stacks vertically with Carbon's default 16px gap.
+// Each ToastNotification stacks vertically with Carbon's default gap.
 .container {
   position: fixed;
   top: calc(#{$header-height} + #{$breadcrumb-height} + #{$toolbar-height} + #{$spacing-05});

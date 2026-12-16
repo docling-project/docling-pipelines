@@ -238,7 +238,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install System Dependencies
-        run: sudo apt-get install -y libldap2-dev libsasl2-dev
+        run: sudo apt-get update && sudo apt-get install -y libldap2-dev libsasl2-dev
 
       - name: Install Dependencies
         run: uv pip install --system -e ".[dev,event-streaming]"
@@ -382,7 +382,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install System Dependencies
-        run: sudo apt-get install -y libldap2-dev libsasl2-dev
+        run: sudo apt-get update && sudo apt-get install -y libldap2-dev libsasl2-dev
 
       - name: Install Dependencies
         run: |
@@ -393,7 +393,11 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
 
       - name: Run Unit Tests
-        run: python -m pytest tests/unit -m "unit and not integration" -v --cov=src --cov-report=xml --cov-report=term-missing
+        # The secret conformance matrix (681 cases, about 3 minutes) runs in its own job below.
+        run: >
+          python -m pytest tests/unit -m "unit and not integration" -v
+          --deselect tests/unit/secrets_conformance/test_conformance_matrix.py
+          --cov=src --cov-report=xml --cov-report=term-missing
 
       - name: Check Python PR Coverage
         run: |
@@ -414,8 +418,56 @@ jobs:
           path: coverage.xml
           retention-days: 14
 
+  secrets-conformance:
+    name: Secret Conformance Matrix (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    needs: lint
+    if: >
+      !cancelled() &&
+      needs.lint.result == 'success'
+
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12"]
+
+    env:
+      PYTHONPATH: src
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+          enable-cache: true
+          cache-suffix: "py312"
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install System Dependencies
+        run: sudo apt-get update && sudo apt-get install -y libldap2-dev libsasl2-dev
+
+      - name: Install Dependencies
+        run: |
+          # NLTK requires private data directories; the shared toolcache is group-writable.
+          umask 077
+          uv venv --python python .venv
+          uv pip install --python .venv/bin/python -e ".[dev]"
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Run secret conformance matrix
+        run: python -m pytest tests/unit/secrets_conformance/test_conformance_matrix.py -m "unit and not integration" -v
+
   postgres-integration-test:
-    name: PostgreSQL Integration Tests (PostgreSQL 16)
+    name: PostgreSQL Integration Tests (PostgreSQL 19)
     runs-on: ubuntu-latest
     needs: lint
     if: >
@@ -424,7 +476,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:19
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: docpipe-ci-only # pragma: allowlist secret
@@ -462,7 +514,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install System Dependencies
-        run: sudo apt-get install -y libldap2-dev libsasl2-dev
+        run: sudo apt-get update && sudo apt-get install -y libldap2-dev libsasl2-dev
 
       - name: Install Dependencies
         run: |
@@ -479,3 +531,32 @@ jobs:
           tests/integration/storage
           tests/integration/assets
           tests/integration/test_ededup_postgres.py
+          tests/integration/test_postgres_incremental_metadata.py
+
+  all-in-one-compose-validate:
+    name: All-in-One Compose Validation
+    runs-on: ubuntu-latest
+    needs: verify-commits
+    if: >
+      !cancelled() &&
+      (needs.verify-commits.result == 'success' || needs.verify-commits.result == 'skipped')
+
+    env:
+      JWT_SECRET_KEY: ci-only # pragma: allowlist secret
+      DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ci-only # pragma: allowlist secret
+      POSTGRES_PASSWORD: ci-only # pragma: allowlist secret
+      OPENSEARCH_PASSWORD: ci-only # pragma: allowlist secret
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Validate All-in-One Compose File
+        run: docker compose -f deployments/docker/all-in-one-deployment/docker-compose.yml config --quiet
+
+      - name: Validate All-in-One Distributed Compose Files
+        run: >
+          docker compose
+          -f deployments/docker/all-in-one-deployment/docker-compose.yml
+          -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml
+          config --quiet

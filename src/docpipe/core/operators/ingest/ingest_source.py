@@ -8,7 +8,9 @@ import hashlib
 import importlib
 import itertools
 import json
+import os
 import pathlib
+import re
 from typing import TYPE_CHECKING, Any, Iterator, cast
 
 import pyarrow as pa
@@ -17,7 +19,9 @@ from langchain_core.documents import Document
 from docpipe.core.constants.constants import (
     AttributeDataTypes,
     DocpipeConstants,
+    EnvironmentVariables,
     Metrics,
+    is_auth_enabled,
 )
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.event_streaming.models import InputEvent
@@ -28,10 +32,17 @@ from docpipe.core.operators.ingest.ingest_utils import (
     is_doc_previously_processed,
 )
 from docpipe.core.operators.operator_utils import OperatorUtils
+from docpipe.core.orchestration.adapters.resumption_factory import create_resumption_service
+from docpipe.core.orchestration.application.services.resumption_service import (
+    ResumptionDecision,
+    ResumptionService,
+)
 from docpipe.exceptions.error_messages import ValidationCodeMessages, ValidationMessage
 from docpipe.integrations.rest_client import RestClient, RestClientConfig, RestMethod
 from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
+from docpipe.utils.infrastructure.filesystem import get_data_path
 from docpipe.utils.infrastructure.logging import get_logger
+from docpipe.utils.infrastructure.url_sanitizer import sanitize_url
 
 if TYPE_CHECKING:
     # Runtime import is intentionally avoided: langchain_core.document_loaders transitively imports
@@ -272,7 +283,7 @@ MAX_FILES_DEFAULT_VALUE: int = 100
 INCLUDE_FILTER_KEY: str = "include_filter"
 EXCLUDE_FILTER_KEY: str = "exclude_filter"
 ADAPTER_MANAGED_PROVIDERS: frozenset[str] = frozenset(
-    {"s3", "ibm_cos", "sharepoint", "onedrive", "google_drive", "box_driver", "dropbox", "filesystem", "web"}
+    {"s3", "ibm_cos", "sharepoint", "onedrive", "google_drive", "box_driver", "dropbox", "slack", "filesystem", "web"}
 )
 
 logger = get_logger()
@@ -397,6 +408,9 @@ class IngestSourceOperator(AbstractOperator):
             DocpipeConstants.JOB_RUN_ID: self.job_run_id,
         }
         self.previously_processed_docs_dict: dict[str, Any] | None = None
+        # Node-level failure resumption: documents deferred to a downstream node of this run
+        self._deferred_entries: list[dict[str, Any]] = []
+        self._resumption_service: ResumptionService | None = None
 
         # Validate extensions
         self._validate_extensions()
@@ -448,8 +462,17 @@ class IngestSourceOperator(AbstractOperator):
         if not self.provider:
             raise ValueError(ValidationCodeMessages.INGEST_PROVIDER_MISSING.value)
 
+        if self.provider == "filesystem" and is_auth_enabled():
+            self._build_adapter_config(self.provider)
+
         incremental_service = get_incremental_update_service()
         job_id_for_tracking: str = self.context_id or self.job_id or ""
+
+        self._deferred_entries = []
+        self._resumption_service = create_resumption_service(config=self.config)
+        if self._resumption_service is not None and self.force_ingest:
+            # Force ingest discards all saved failure state, including exhausted records
+            self._resumption_service.discard_all(job_id=job_id_for_tracking)
 
         self.previously_processed_docs_dict = (
             None if self.force_ingest else incremental_service.get_all_processed_docs(job_id=job_id_for_tracking)
@@ -457,6 +480,7 @@ class IngestSourceOperator(AbstractOperator):
 
         # Initialize metadata
         metadata: dict[str, Any] = self.create_base_metadata(total_docs_count=0)
+        metadata[Metrics.Internal.ALL_DOC_IDS] = []
 
         # Process documents
         doc_data: list[dict[str, Any]] = self.process_documents(metadata)
@@ -490,11 +514,21 @@ class IngestSourceOperator(AbstractOperator):
                 ),
             )
 
-        # Update metadata
+        # Update metadata: documents_in_scope = fresh + deferred + failed + skipped
+        # A document deferred to several nodes is one document in scope
+        deferred_ids = list(dict.fromkeys(entry["doc_id"] for entry in self._deferred_entries))
         metadata[Metrics.External.TOTAL_DOCS] = (
-            len(doc_data) + metadata[Metrics.External.SKIPPED_DOCS_COUNT] + metadata[Metrics.External.FAILED_DOCS_COUNT]
+            len(doc_data)
+            + len(deferred_ids)
+            + metadata[Metrics.External.SKIPPED_DOCS_COUNT]
+            + metadata[Metrics.External.FAILED_DOCS_COUNT]
         )
         metadata[Metrics.External.PROCESSED_DOCS] = len(doc_data)
+        if deferred_ids:
+            metadata[Metrics.External.DEFERRED_EXECUTION_DOCS] = deferred_ids
+            metadata[Metrics.External.DEFERRED_EXECUTION_DOCS_COUNT] = len(deferred_ids)
+            metadata[Metrics.Internal.DEFERRED_ENTRIES] = list(self._deferred_entries)
+        metadata[Metrics.Internal.ALL_DOC_IDS] = list(dict.fromkeys(metadata.get(Metrics.Internal.ALL_DOC_IDS, [])))
 
         # Determine node status using common utility
         metadata[Metrics.External.NODE_STATUS] = OperatorUtils.determine_execution_status(
@@ -751,8 +785,30 @@ class IngestSourceOperator(AbstractOperator):
             adapter.bind_file_reference(provider_config=event_config, file_reference=self.input_event.file_reference)
             config = type(config).model_validate(event_config)
 
+        if provider == "filesystem" and is_auth_enabled():
+            self._validate_filesystem_paths(getattr(config, "paths", []))
+
         # Return both adapter and config to avoid creating adapter twice
         return adapter, config
+
+    @staticmethod
+    def _get_allowed_ingest_roots() -> list[pathlib.Path]:
+        """Resolve allowed root directories for filesystem ingestion when auth is enabled."""
+        raw = os.environ.get(EnvironmentVariables.DOCPIPE_INGEST_ALLOWED_PATHS, "")
+        entries = [part.strip() for part in re.split(r"[,;]", raw) if part.strip()] if raw else []
+        if not entries:
+            return [pathlib.Path(get_data_path()).expanduser().resolve()]
+        return [pathlib.Path(entry).expanduser().resolve() for entry in entries]
+
+    @staticmethod
+    def _validate_filesystem_paths(paths: list[str]) -> None:
+        """Ensure every filesystem ingest path resolves inside an allowed root directory."""
+        allowed_roots = IngestSourceOperator._get_allowed_ingest_roots()
+        for raw_path in paths:
+            resolved = pathlib.Path(raw_path).expanduser().resolve()
+            if not any(resolved.is_relative_to(root) for root in allowed_roots):
+                msg = f"Filesystem ingest path '{raw_path}' is outside the allowed root directories."
+                raise ValueError(msg)
 
     @staticmethod
     def _extract_file_extension(*, doc_metadata: dict[str, Any], doc_name: str) -> str:
@@ -781,14 +837,18 @@ class IngestSourceOperator(AbstractOperator):
     def _should_skip_extension(self, *, file_extension: str, source: str, metadata: dict[str, Any]) -> bool:
         """Check if document should be skipped based on extension filters."""
         if self.excluded_extensions and file_extension in self.excluded_extensions:
-            logger.info("Skipping document based on exclusion filter: %s", source, extra=self.common_log_arguments)
+            logger.info(
+                "Skipping document based on exclusion filter: %s", sanitize_url(source), extra=self.common_log_arguments
+            )
             self.record_skipped_document(
                 metadata=metadata, doc_id=source, doc_name=source, reason="File extension in exclusion list"
             )
             return True
 
         if self.included_extensions and file_extension not in self.included_extensions:
-            logger.info("Skipping document based on inclusion filter: %s", source, extra=self.common_log_arguments)
+            logger.info(
+                "Skipping document based on inclusion filter: %s", sanitize_url(source), extra=self.common_log_arguments
+            )
             self.record_skipped_document(
                 metadata=metadata, doc_id=source, doc_name=source, reason="File extension not in inclusion list"
             )
@@ -817,6 +877,8 @@ class IngestSourceOperator(AbstractOperator):
                 return None
 
             doc_id: str = hashlib.md5(source.encode(), usedforsecurity=False).hexdigest()
+            if Metrics.Internal.ALL_DOC_IDS in metadata:
+                metadata[Metrics.Internal.ALL_DOC_IDS].append(doc_id)
             modified_time = self._parse_modified_time(doc.metadata.get("last_modified", 0))
 
             if self.previously_processed_docs_dict and is_doc_previously_processed(
@@ -824,10 +886,17 @@ class IngestSourceOperator(AbstractOperator):
                 doc_id=doc_id,
                 modified_time=modified_time,
             ):
-                logger.info("Skipping already processed document: %s", source, extra=self.common_log_arguments)
+                logger.info(
+                    "Skipping already processed document: %s", sanitize_url(source), extra=self.common_log_arguments
+                )
                 self.record_skipped_document(
                     metadata=metadata, doc_id=doc_id, doc_name=source, reason="Document already processed"
                 )
+                return None
+
+            if self._route_previously_failed_document(
+                doc_id=doc_id, doc_name=doc_name, source=source, modified_time=modified_time, metadata=metadata
+            ):
                 return None
 
             document_format: str = file_extension if file_extension else doc.metadata.get("extension", "")
@@ -845,7 +914,7 @@ class IngestSourceOperator(AbstractOperator):
 
             logger.info(
                 "Successfully processed document: %s (format: %s)",
-                source,
+                sanitize_url(source),
                 document_format,
                 extra=self.common_log_arguments,
             )
@@ -861,6 +930,45 @@ class IngestSourceOperator(AbstractOperator):
                 reason=f"Processing error: {safe_error}",
             )
             return None
+
+    def _route_previously_failed_document(
+        self, *, doc_id: str, doc_name: str, source: str, modified_time: Any, metadata: dict[str, Any]
+    ) -> bool:
+        """Defer a previously failed document to its failure node instead of re-ingesting it.
+
+        Returns True when the document was handled here (deferred or skipped) and must not be emitted as fresh.
+        """
+        service = self._resumption_service
+        if service is None or self.force_ingest:
+            return False
+        decision, record = service.classify(
+            job_id=self.context_id or self.job_id or "",
+            doc_id=doc_id,
+            modified_time=modified_time if isinstance(modified_time, int) else None,
+        )
+        if decision == ResumptionDecision.DEFER and record is not None:
+            # A document that failed at several nodes is deferred once per failed node
+            deferred = [
+                {**item.model_dump(), "doc_name": doc_name}
+                for item in ResumptionService.to_deferred_records(record=record)
+            ]
+            self._deferred_entries.extend(deferred)
+            logger.info(
+                "Deferring previously failed document %s to %s failed node(s): %s",
+                source,
+                len(record.failed_nodes),
+                ", ".join(node.node_name for node in record.failed_nodes),
+            )
+            return True
+        if decision == ResumptionDecision.EXHAUSTED and record is not None:
+            self.record_failed_document(
+                metadata=metadata,
+                doc_id=doc_id,
+                doc_name=source,
+                reason=service.format_exhausted_reason(record=record),
+            )
+            return True
+        return False
 
     # REMOVED: extract_content() method - binary loading now handled by downstream operators
     # REMOVED: _get_binary_content() method - no longer needed
@@ -923,6 +1031,7 @@ class IngestSourceOperator(AbstractOperator):
         from docpipe.core.operators.ingest.adapters.outbound.sources.onedrive.config import OneDriveSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.s3.config import S3SourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.sharepoint.config import SharePointSourceConfig
+        from docpipe.core.operators.ingest.adapters.outbound.sources.slack.config import SlackSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.web.config import WebPageSourceConfig
 
         s3_schema = OperatorUtils.model_schema_to_docpipe(schema=S3SourceConfig.model_json_schema())
@@ -935,6 +1044,7 @@ class IngestSourceOperator(AbstractOperator):
             "sharepoint": OperatorUtils.model_schema_to_docpipe(schema=SharePointSourceConfig.model_json_schema()),
             "box_driver": OperatorUtils.model_schema_to_docpipe(schema=BoxSourceConfig.model_json_schema()),
             "dropbox": OperatorUtils.model_schema_to_docpipe(schema=DropboxSourceConfig.model_json_schema()),
+            "slack": OperatorUtils.model_schema_to_docpipe(schema=SlackSourceConfig.model_json_schema()),
             "web": OperatorUtils.model_schema_to_docpipe(schema=WebPageSourceConfig.model_json_schema()),
         }
 
@@ -948,6 +1058,7 @@ class IngestSourceOperator(AbstractOperator):
         from docpipe.core.operators.ingest.adapters.outbound.sources.onedrive.config import OneDriveSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.s3.config import S3SourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.sharepoint.config import SharePointSourceConfig
+        from docpipe.core.operators.ingest.adapters.outbound.sources.slack.config import SlackSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.web.config import WebPageSourceConfig
         from docpipe.core.operators.secret_fields import build_provider_secret_fields
 
@@ -963,6 +1074,7 @@ class IngestSourceOperator(AbstractOperator):
                 "sharepoint": SharePointSourceConfig,
                 "box_driver": BoxSourceConfig,
                 "dropbox": DropboxSourceConfig,
+                "slack": SlackSourceConfig,
                 "web": WebPageSourceConfig,
             },
         )
@@ -1043,13 +1155,13 @@ class IngestSourceOperator(AbstractOperator):
             OperatorConstants.Misc.SDK: True,
             OperatorConstants.Misc.CATEGORY: IngestSourceOperator.category.value,
             OperatorConstants.Misc.LABEL: "Remote Source Ingest",
-            OperatorConstants.Config.DESCRIPTION: "Ingest documents from remote storage sources (S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, filesystem, web).",
+            OperatorConstants.Config.DESCRIPTION: "Ingest documents from remote storage sources (S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack, filesystem, web).",
             OperatorConstants.Config.FEATURES: metadata_features,
             OperatorConstants.Misc.IS_OPERATOR_AVAILABLE: IngestSourceOperator.is_available(),
             OperatorConstants.Config.ATTRIBUTES: {
                 PROVIDER_KEY: {
                     OperatorConstants.Columns.NAME: "Provider",
-                    OperatorConstants.Config.DESCRIPTION: "Storage provider (s3, ibm_cos, sharepoint, onedrive, google_drive, box_driver, dropbox, filesystem, web, custom)",
+                    OperatorConstants.Config.DESCRIPTION: "Storage provider (s3, ibm_cos, sharepoint, onedrive, google_drive, box_driver, dropbox, slack, filesystem, web, custom)",
                     OperatorConstants.Config.REQUIRED: True,
                     OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                     OperatorConstants.Config.VALID_VALUES: sorted(ADAPTER_MANAGED_PROVIDERS | {"custom"}),

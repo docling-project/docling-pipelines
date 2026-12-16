@@ -2096,17 +2096,17 @@ graph TB
 4. **Flexibility**: Switch vector databases via configuration
 
 **Supported Index Types:**
-- **Dense Vectors**: HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX
-- **Sparse Vectors**: SPARSE_INVERTED_INDEX, SPARSE_WAND
+- **Dense Vectors**: HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX (plus GPU and binary index types)
+- **Sparse Vectors**: always indexed with a fixed `SPARSE_INVERTED_INDEX`; not user-selectable
 
 **Supported Metric Types:**
 - **Dense Vectors**: L2 (Euclidean), IP (Inner Product), COSINE (Cosine similarity)
-- **Sparse Vectors**: BM25 (required for sparse mode)
+- **Sparse Vectors**: BM25, applied to the sparse field automatically; it is not set in `metric_type` for a dense field
 
 **Vector Modes:**
 - **Dense Only** (default): Stores only dense embeddings from embeddings operator
 - **Sparse + Dense**: Dual storage mode with BM25 function generating sparse vectors from content
-  - Requires `add_sparse_vector: true` and `metric_type: "BM25"`
+  - Requires `add_sparse_vector: true`; `metric_type` is the dense metric (L2, IP or COSINE) and the sparse field uses BM25 automatically
   - Still requires embeddings operator in pipeline
   - Stores both dense embeddings and BM25-generated sparse vectors
 
@@ -2159,9 +2159,8 @@ graph TB
       "host": "localhost",
       "port": 19530,
       "username": "root",
-      "password": "<your-milvus-password>"
-      "index_type": "SPARSE_INVERTED_INDEX",
-      "metric_type": "BM25",
+      "password": "<your-milvus-password>",
+      "metric_type": "COSINE",
       "primary_key_field": "pk"
     }
   }
@@ -2730,7 +2729,7 @@ graph TB
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "pii_hap_watsonx",
   "config": {
     "provider": "watsonx",
@@ -2750,7 +2749,7 @@ graph TB
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "pii_hap_litellm",
   "config": {
     "provider": "litellm",
@@ -2766,7 +2765,7 @@ graph TB
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "pii_hap_local",
   "config": {
     "pii_provider": "presidio",
@@ -2838,7 +2837,7 @@ graph LR
 6. **EmbeddingsOperator**: Generate vector embeddings
 7. **VectorDBOperator**: Store embeddings in vector database
 
-See [PII and HAP Operator Documentation](docs/operators/quality/pii_and_hap_readme.md) for detailed usage guide.
+See [PII and HAP Operator Documentation](docs/operators/quality/pii_and_hap_extract_redact_readme.md) for detailed usage guide.
 
 ---
 
@@ -3251,11 +3250,11 @@ The Document Set operator follows hexagonal architecture (ports and adapters pat
    ┌───────────┼───────────────────┐
    │           │                   │
    ▼           ▼                   ▼
-┌──────────┐ ┌──────────────┐ ┌──────────────────┐
-│ Repo-    │ │ Data Store   │ │ Attachment Repo  │
-│ sitory   │ │ Factory      │ │ Factory          │
-│ Factory  │ │              │ │                  │
-└────┬─────┘ └──────┬───────┘ └────────┬─────────┘
+┌──────────────┐ ┌──────────────┐ ┌──────────────────┐
+│ Asset        │ │ Data Store   │ │ Attachment Repo  │
+│ Repository   │ │ Factory      │ │ Factory          │
+│ Factory      │ │              │ │                  │
+└──────┬───────┘ └──────┬───────┘ └────────┬─────────┘
      │               │                  │
      ▼               ▼                  ▼
 ┌──────────┐ ┌──────────────┐ ┌──────────────────┐
@@ -3392,7 +3391,7 @@ class PostgreSQLDataStore(DocumentSetStorage):
 ```yaml
 assets_management:
   document_set_repository:
-    type: postgresql
+    type: postgres
     config:
       database_path: ./data/document_sets/extracted_docs.duckdb
 ```
@@ -3734,7 +3733,7 @@ graph TB
 1. **Build Docker Image:**
 
 ```bash
-docker build -t docpipe:latest -f docker/Dockerfile .
+docker build -t docpipe:latest -f deployments/docker/Dockerfile .
 ```
 
 2. **Create Work Pool:**
@@ -3747,7 +3746,7 @@ prefect work-pool create docpipe-docker-pool --type docker
 
 ```bash
 # Using Docker Compose
-docker-compose -f docker/docker-compose.worker.yml up -d
+docker-compose -f deployments/docker/docker-compose.distributed.yml up -d
 
 # Or manually
 docker run -d \
@@ -4402,7 +4401,7 @@ The storage layer provides a clean, interface-based abstraction for data persist
   - `create_table_storage(storage_type, **config)`: Creates TableStoragePort instances
 - Supported types:
   - Key-value: "filesystem", "duckdb"
-  - Table: "duckdb"
+  - Table: "duckdb", "postgres"
 - Validates storage types and provides clear error messages
 
 #### DuckDB Implementations
@@ -4452,7 +4451,7 @@ Hexagonal architecture implementation for flow management:
 
 - **Flow**: Core entity representing pipeline definitions
 - **FlowMetadata**: Flow metadata and configuration
-- **FlowRepository (Port)**: Interface for flow persistence
+- Persistence contract: the generic `AssetRepository[Flow]` port (`core/assets/common/`)
 
 **Application Layer** (`application/services/`):
 
@@ -4460,12 +4459,12 @@ Hexagonal architecture implementation for flow management:
   - Flow creation, retrieval, updates, and deletion
   - Flow validation and configuration management
 
-**Adapter Layer** (`adapters/repositories/`):
+**Persistence** (`core/assets/common/`):
 
-- **StorageFlowRepository**: Generic repository using KeyValueStoragePort interface
-  - Works with any storage backend (DuckDB, filesystem)
-  - Stores flows in 'flows' collection with flow_id as key
-  - Exception wrapping with FlowNotFoundException, FlowStorageException
+- Generic asset repositories created by `AssetRepositoryFactory.create_repository(asset_type=Flow)`:
+  - **LocalAssetRepository[Flow]**: JSON files on the local filesystem (default)
+  - **DuckDBAssetRepository[Flow]**: DuckDB `flows` collection via `KeyValueStoragePort`
+  - **PostgresAssetRepository[Flow]**: PostgreSQL `<schema>.asset_records` table (`collection = 'flows'`)
 
 #### Document Sets (`assets/document_sets/`)
 

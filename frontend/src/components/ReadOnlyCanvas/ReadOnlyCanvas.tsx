@@ -8,8 +8,8 @@
  * display component — it renders whatever is in Redux executionLogs.
  */
 
-import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { useDispatch } from 'react-redux';
+import { useEffect, useRef, useState, useCallback, useMemo, type JSX, type ReactNode } from 'react';
+import { Provider, useDispatch, useStore } from 'react-redux';
 import { useIntl } from 'react-intl';
 import { useAppSelector } from '@/hooks';
 import type { PipelineFlowDef, CanvasController, CanvasConfig } from '@elyra/canvas';
@@ -24,9 +24,10 @@ import {
   ArrowLeft,
 } from '@carbon/icons-react';
 import { InlineLoading } from '@carbon/react';
-import { ElyraCanvas } from '@/components/ElyraCanvas/ElyraCanvas';
+import { ElyraCanvas } from '@/components/ElyraCanvas';
 import { RunStatusTopPanel } from './RunStatusTopPanel';
 import { RunSidePanel } from './RunSidePanel';
+import { RunFailedBanner } from './RunFailedBanner';
 import { createJobRun } from '@/services/api/actions/job-run-actions';
 import {
   setExecutionLogs,
@@ -67,9 +68,10 @@ export function ReadOnlyCanvas({
   onExit,
   onRunAgain,
   onStop,
-}: ReadOnlyCanvasProps): React.JSX.Element {
+}: ReadOnlyCanvasProps): JSX.Element {
   const intl = useIntl();
   const dispatch = useDispatch<AppDispatch>();
+  const store = useStore();
   const executionLogs = useAppSelector(selectExecutionLogs);
   const isRunning = useAppSelector(selectIsRunning);
   const logsMatchCurrentRun = executionLogs?.job_stats?.job_run_id === jobRunId;
@@ -120,6 +122,8 @@ export function ReadOnlyCanvas({
   const [logsPanelVisible, setLogsPanelVisible] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [activeTabIndex, setActiveTabIndex] = useState(0);
+  // Incremented each time the failure banner's "View" is clicked; 0 = no request pending.
+  const [runErrorScrollToken, setRunErrorScrollToken] = useState(0);
   // Initial stop-button state: only trust executionLogs if they belong to THIS run.
   // Stale logs from a previous run must not set the wrong disabled state.
   const knownStatusAtMount = logsMatchCurrentRun ? (executionLogs?.job_stats?.status ?? null) : null;
@@ -146,7 +150,7 @@ export function ReadOnlyCanvas({
       const stat = jobStats.node_stats[node.id];
       const status = stat?.node_status?.toLowerCase();
 
-      let jsx: React.ReactNode = null;
+      let jsx: ReactNode = null;
       if (!stat) {
         jsx = RUNNING_STATUSES.has(jobStats.status) ? <InlineLoading status="active" className={styles.nodeLevelSpinner} /> : null;
       } else if (status === JOB_RUN_STATUS.COMPLETED.toLowerCase()) {
@@ -270,22 +274,38 @@ export function ReadOnlyCanvas({
     });
   }, [jobId, dispatch, onRunAgain, clearNodeDecorations]);
 
+  const isSidePanelOpen = logsPanelVisible && !!executionLogs && logsMatchCurrentRun;
+
   // Single-click on a node:
-  //   • Different node  → open panel, keep current tab, show that node's data
-  //   • Same node again → toggle between Log Details (0) and Node Summary (1)
+  //   • Different node  → open panel, show Node Summary and output (tab 0), show that node's data
+  //   • Same node again → toggle between Node summary (0) and Log (1)
   const handleNodeClick = useCallback((source: { id?: string }) => {
     if (!source.id) { return; }
     const nodeId = String(source.id);
+    // A node click supersedes any pending "scroll to Run error" request
+    setRunErrorScrollToken(0);
     if (nodeId === selectedNodeId && logsPanelVisible) {
       // Toggle between the two tabs
       setActiveTabIndex((prev) => (prev === 0 ? 1 : 0));
     } else {
       setSelectedNodeId(nodeId);
       setLogsPanelVisible(true);
-      // Switch to Node Summary tab (index 1) so stats are immediately visible
-      setActiveTabIndex(1);
+      // Switch to Node summary and output tab (index 0) so stats/summary are immediately visible
+      setActiveTabIndex(0);
     }
   }, [selectedNodeId, logsPanelVisible]);
+
+  // The scroll request is one-shot: JobRunLogs calls this once it has scrolled, so a later remount
+  // of the Log tab (tab switch, panel reopen) does not replay the scroll.
+  const handleRunErrorScrolled = useCallback(() => {
+    setRunErrorScrollToken(0);
+  }, []);
+
+  const handleViewLogs = useCallback(() => {
+    setLogsPanelVisible(true);
+    setActiveTabIndex(1);
+    setRunErrorScrollToken((prev) => prev + 1);
+  }, []);
 
   // Context toolbar on node hover — shows "Node Summary" action.
   // Returns [] for all non-node types so the toolbar stays clean everywhere else.
@@ -311,7 +331,7 @@ export function ReadOnlyCanvas({
         // Context toolbar icon clicked on a DIFFERENT node — open panel and show that node
         setSelectedNodeId(nodeId);
         setLogsPanelVisible(true);
-        // Keep whatever tab is currently active
+        setActiveTabIndex(0);
       } else if (nodeId && nodeId === selectedNodeId) {
         // Context toolbar icon clicked on the SAME node — toggle between tabs
         setActiveTabIndex((prev) => (prev === 0 ? 1 : 0));
@@ -431,26 +451,41 @@ export function ReadOnlyCanvas({
           onCanvasControllerReady={handleCanvasControllerReady}
           showTopPanel
           topPanelContent={
-            <RunStatusTopPanel
-              jobStats={displayJobStats}
-              isMinimized={isMinimized}
-              isRunning={isRunning}
-              isStopDisabled={isStopDisabled}
-              onToggleMinimize={() => { setIsMinimized((v) => !v); }}
-              onClose={onExit}
-              onStop={handleStop}
-              onRunAgain={handleRunAgain}
-            />
+            // Elyra wraps its children in its own react-redux Provider, which shares the same context key as the
+            // app store. Re-provide the app store so hooks such as useAuth() read `state.auth`, not Elyra's state.
+            <Provider store={store}>
+              <RunStatusTopPanel
+                jobStats={displayJobStats}
+                isMinimized={isMinimized}
+                isRunning={isRunning}
+                isStopDisabled={isStopDisabled}
+                onToggleMinimize={() => { setIsMinimized((v) => !v); }}
+                onClose={onExit}
+                onStop={handleStop}
+                onRunAgain={handleRunAgain}
+              />
+              <RunFailedBanner
+                jobStats={displayJobStats}
+                onView={handleViewLogs}
+                className={`${styles.runFailedBanner} ${isSidePanelOpen ? styles.runFailedBannerWithLogsOpen : ''}`}
+              />
+            </Provider>
           }
         />
       </div>
 
       {/* Right logs panel — only render when logs belong to THIS run */}
       {logsPanelVisible && executionLogs && logsMatchCurrentRun && (
-        <div className={styles.rightLogsPanelContainer}>
+        <div
+          className={`${styles.rightLogsPanelContainer} ${
+            isMinimized ? styles.rightLogsPanelContainerMinimized : ''
+          }`}
+        >
           <RunSidePanel
             executionLogs={executionLogs}
             selectedNodeId={selectedNodeId}
+            runErrorScrollToken={runErrorScrollToken}
+            onRunErrorScrolled={handleRunErrorScrolled}
             activeTabIndex={activeTabIndex}
             onTabChange={setActiveTabIndex}
             onClose={() => { setLogsPanelVisible(false); }}

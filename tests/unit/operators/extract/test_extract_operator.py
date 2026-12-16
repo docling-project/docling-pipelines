@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for ExtractOperator (unified extraction operator).
 Tests the operator with sample PDF files from the fixtures directory.
@@ -2757,6 +2760,8 @@ def test_get_text_extraction_provider_schemas_structure_and_fields():
         "ocr",
         "table_mode",
         "image_export_mode",
+        "vlm_pipeline",
+        "additional_formats",
     }
     assert set(serve_props.keys()) == expected_serve_fields
 
@@ -2772,7 +2777,15 @@ def test_get_entity_extraction_provider_schemas_structure_and_fields():
 
     # --- litellm ---
     litellm_props = schemas["litellm"]["properties"]
-    assert set(litellm_props.keys()) == {"model_id", "api_base", "api_key", "temperature", "max_tokens"}
+    assert set(litellm_props.keys()) == {
+        "model_id",
+        "api_base",
+        "api_key",
+        "temperature",
+        "max_tokens",
+        "stream",
+        "timeout",
+    }
 
     # --- watsonx ---
     watsonx_props = schemas["watsonx"]["properties"]
@@ -2786,11 +2799,21 @@ def test_get_entity_extraction_provider_schemas_structure_and_fields():
         "project_id",
         "container_id",
         "container_kind",
+        "timeout",
     }
 
     # --- docling ---
     docling_props = schemas["docling"]["properties"]
     assert set(docling_props.keys()) == {"vlm_pipeline"}
+
+
+@pytest.mark.unit
+def test_extract_operator_metadata_uses_max_doc_chars_key():
+    from docpipe.core.operators.extract.extract_operator import ExtractOperator
+
+    entity_props = ExtractOperator.get_metadata()["attributes"]["entity_extraction"]["properties"]
+    assert "max_doc_chars" in entity_props
+    assert "entity_max_doc_chars" not in entity_props
 
 
 # ---------------------------------------------------------------------------

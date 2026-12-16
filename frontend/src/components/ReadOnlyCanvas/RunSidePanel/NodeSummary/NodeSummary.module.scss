@@ -95,13 +95,14 @@
   }
 }
 
-/* Warning covers 3 API status values.
+/* Warning covers 3 API status values + Skipped.
    Class names must match PascalCase backend values with spaces stripped:
    "CompletedWithErrors" → statusCompletedWithErrors  */
 .statusWarning,
 .statusCompletedWithErrors,
-.statusCompletedWithWarnings {
-  background-color: rgba(themes.$support-warning, 0.1);
+.statusCompletedWithWarnings,
+.statusSkipped {
+  background-color: rgba(themes.$support-warning, 0.15);
   color: themes.$text-secondary;
 
   .statusIcon {
@@ -126,14 +127,24 @@
 .statusNotStarted,
 .statusQueued,
 .statusPending,
-.statusCancelled,
-.statusSkipped {
+.statusCancelled {
   background-color: themes.$background-selected;
   color: themes.$text-secondary;
 
   .statusIcon {
     fill: themes.$icon-secondary;
   }
+}
+
+/* Empty state illustration and text */
+.emptyStateContainer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: spacing.$spacing-10 spacing.$spacing-05;
+  margin-top: spacing.$spacing-06;
 }
 
 /* Content area */
@@ -170,8 +181,8 @@
   width: 100%;
 }
 
-.tableHeader {
-  background-color: transparent !important;
+.metadataTable th.tableHeader {
+  background-color: transparent;
   @include type.type-style('label-01');
   color: themes.$text-secondary;
 }
@@ -199,11 +210,11 @@
   }
 }
 
-/* Remove extra padding from the ghost View button next to the count */
-.viewDocsButton {
-  /* stylelint-disable-next-line declaration-no-important */
-  min-block-size: auto !important;
-  padding: 0 !important;
+/* Remove extra padding from the ghost View button next to the count.
+   Compounded with Carbon's icon-only small-button classes so it out-ranks them. */
+.clickableDocCount button.viewDocsButton:global(.cds--btn.cds--btn--icon-only) {
+  min-block-size: auto;
+  padding: 0;
 }
 
 /* Content padding inside the docs tearsheet */

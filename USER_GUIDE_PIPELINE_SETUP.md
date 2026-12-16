@@ -100,7 +100,7 @@ Before proceeding, ensure you have:
 - Installs podman-compose
 - Starts OpenSearch on `http://localhost:9200`
 - Starts OpenSearch Dashboards on `http://localhost:5601`
-- Default credentials: admin / `<YOUR_OPENSEARCH_PASSWORD>` (configured in `docker/docker-compose.opensearch.yml`)
+- Default credentials: admin / `<YOUR_OPENSEARCH_PASSWORD>` (configured in `deployments/docker/docker-compose.opensearch.yml`)
 
 #### After Setup Completes
 
@@ -152,7 +152,7 @@ The script creates two files:
 **OpenSearch fails to start:**
 
 - Check if ports 9200 or 5601 are in use
-- View logs: `podman-compose -f docker/docker-compose.opensearch.yml logs`
+- View logs: `podman-compose -f deployments/docker/docker-compose.opensearch.yml logs`
 - Ensure you're in the project root directory
 
 **Permission denied errors:**
@@ -164,7 +164,7 @@ The script creates two files:
 
 ```bash
 # Stop services
-podman-compose -f docker/docker-compose.opensearch.yml down
+podman-compose -f deployments/docker/docker-compose.opensearch.yml down
 pkill -f "ollama serve"
 
 # Remove configuration
@@ -527,7 +527,7 @@ pip install podman-compose
 
 ```bash
 # From project root
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+podman-compose -f deployments/docker/docker-compose.opensearch.yml up -d
 ```
 
 This starts:
@@ -543,7 +543,7 @@ curl -u admin:<YOUR_OPENSEARCH_PASSWORD> http://localhost:9200
 # Should return cluster information
 ```
 
-> **Note:** Replace `<YOUR_OPENSEARCH_PASSWORD>` with the password from `docker/docker-compose.opensearch.yml`.
+> **Note:** Replace `<YOUR_OPENSEARCH_PASSWORD>` with the password from `deployments/docker/docker-compose.opensearch.yml`.
 
 ### Verifying OpenSearch is Running
 
@@ -557,7 +557,7 @@ curl -u admin:<YOUR_OPENSEARCH_PASSWORD> http://localhost:9200/_cluster/health?p
 **Check container status:**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml ps
+podman-compose -f deployments/docker/docker-compose.opensearch.yml ps
 ```
 
 ### Accessing OpenSearch Dashboards
@@ -568,7 +568,7 @@ Open your browser to: **http://localhost:5601**
 - Username: `admin`
 - Password: `<YOUR_OPENSEARCH_PASSWORD>`
 
-> **Note:** Use the password configured in `docker/docker-compose.opensearch.yml`.
+> **Note:** Use the password configured in `deployments/docker/docker-compose.opensearch.yml`.
 
 Navigate to **Dev Tools** to run queries against your indexed documents.
 
@@ -589,32 +589,32 @@ Navigate to **Dev Tools** to run queries against your indexed documents.
 **Stop OpenSearch:**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml down
+podman-compose -f deployments/docker/docker-compose.opensearch.yml down
 ```
 
 **Remove volumes (deletes all data):**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml down -v
+podman-compose -f deployments/docker/docker-compose.opensearch.yml down -v
 ```
 
 **View logs:**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml logs
+podman-compose -f deployments/docker/docker-compose.opensearch.yml logs
 ```
 
 ### Alternative: Weaviate Server with Docker
 
 Weaviate is an alternative vector store for the `vectordb` operator (`"provider": "weaviate"`). Skip this section if you use OpenSearch.
 
-> **Note:** `docker/docker-compose.weaviate.yml` is a **test-only** setup. It enables anonymous access, binds ports to `127.0.0.1`, and pulls the image from the upstream registry. Do not use it to deploy Weaviate.
+> **Note:** `deployments/docker/docker-compose.weaviate.yml` is a **test-only** setup. It enables anonymous access, binds ports to `127.0.0.1`, and pulls the image from the upstream registry. Do not use it to deploy Weaviate.
 
 **Start Weaviate:**
 
 ```bash
 # From project root
-docker compose -f docker/docker-compose.weaviate.yml up -d
+docker compose -f deployments/docker/docker-compose.weaviate.yml up -d
 ```
 
 Weaviate listens on HTTP port `8080` and gRPC port `50051`. The Python client needs both ports.
@@ -626,7 +626,7 @@ curl http://localhost:8080/v1/.well-known/ready
 # Expected: HTTP 200 with an empty body
 ```
 
-**Point a flow at it:** use `"connection_type": "on-prem"`, `"host": "localhost"`, `"port": 8080`, `"grpc_port": 50051`, `"auth_type": "none"`, and a `collection_name` that starts with an uppercase letter (for example `DocpipeChunks`). A complete flow is in [`sample_flows/vectordb/weaviate_integration.json`](sample_flows/vectordb/weaviate_integration.json):
+**Point a flow at it:** use `"connection_type": "custom"`, `"host": "localhost"`, `"port": 8080`, `"grpc_port": 50051`, `"auth_type": "none"`, and a `collection_name` that starts with an uppercase letter (for example `DocpipeChunks`). A complete flow is in [`sample_flows/vectordb/weaviate_integration.json`](sample_flows/vectordb/weaviate_integration.json):
 
 ```bash
 docling-pipelines --flow-file sample_flows/vectordb/weaviate_integration.json --validate
@@ -638,7 +638,7 @@ See the [VectorDB operator README](docs/operators/vectordb/vectordb_readme.md) f
 **Stop Weaviate (add `-v` to delete the data):**
 
 ```bash
-docker compose -f docker/docker-compose.weaviate.yml down
+docker compose -f deployments/docker/docker-compose.weaviate.yml down
 ```
 
 ---
@@ -899,13 +899,13 @@ ollama list
 
 ```bash
 # Check OpenSearch status
-podman-compose -f docker/docker-compose.opensearch.yml ps
+podman-compose -f deployments/docker/docker-compose.opensearch.yml ps
 
 # View logs
-podman-compose -f docker/docker-compose.opensearch.yml logs
+podman-compose -f deployments/docker/docker-compose.opensearch.yml logs
 
 # Restart if needed
-podman-compose -f docker/docker-compose.opensearch.yml restart
+podman-compose -f deployments/docker/docker-compose.opensearch.yml restart
 ```
 
 **Issue: Flow validation failed**
@@ -992,6 +992,7 @@ result = manager.execute()
 - **[Flow Configuration Guide](docs/guides/FLOW_CONFIGURATION_GUIDE.md)** - Creating and configuring flows
 - **[Python API Guide](docs/guides/PYTHON_API_GUIDE.md)** - Programmatic usage
 - **[Advanced Configuration](docs/guides/ADVANCED_CONFIGURATION.md)** - Production deployment
+- **[Authentication and Authorization Guide](docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.md)** - REST API and UI sign-in (on by default), roles, LDAP/OIDC, and the `DOCPIPE_AUTH_ENABLED=false` opt-out
 - **[Operator Reference](docs/reference/OPERATORS.md)** - Complete operator specifications
 - **[TROUBLESHOOTING.md](TROUBLESHOOTING.md)** - Comprehensive troubleshooting
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** - System design and architecture

@@ -24,14 +24,16 @@
   padding-left: $spacing-05;
 
   // The display label reads as plain editable text — no field chrome.
-  // background-color must beat the global .right-flyout-panel input override
-  // in ElyraCanvas.module.scss (which forces $field-02 for contrast on all inputs).
+  // background-color must beat the --cds-field override on .right-flyout-panel
+  // in ElyraCanvas.module.scss (which sets $field-02 for contrast on all inputs).
   // Using $layer-01 (white in g10) to match the panel background exactly.
-  :global(.cds--text-input) {
+  // Nesting under the panel container raises specificity above Carbon's
+  // .cds--text-input rule, so no override flag is needed.
+  .commonPropertiesPanelContainer & input:global(.cds--text-input) {
     @include type.type-style('body-compact-02');
     font-weight: 600;
     color: $text-secondary;
-    background-color: $layer-01 !important;
+    background-color: $layer-01;
     border-bottom: 0;
     padding-left: 0;
   }
@@ -86,7 +88,7 @@
   flex-direction: column;
   gap: $spacing-05;
   padding-left: $spacing-05;
-  border-left: 2px solid $border-subtle-01;
+  border-left: $spacing-01 solid $border-subtle-01;
   margin-top: $spacing-03;
   margin-bottom: $spacing-03;
 }
@@ -98,7 +100,7 @@
   gap: $spacing-02;
 }
 
-// Carbon accordion reserves 25% right padding at >=640px for text readability.
+// Carbon accordion reserves 25% right padding at >=40rem for text readability.
 // Apply to form accordions so inputs use the full available width.
 .fullWidthAccordion {
   :global(.cds--accordion__content) {

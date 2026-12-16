@@ -271,7 +271,7 @@ Job run exists on the submitter but worker updates do not appear in job status A
 2. For distributed execution, prefer PostgreSQL job stats storage.
 3. If using filesystem storage, configure a shared filesystem path visible to both submitter and workers.
 4. Ensure workers can read the same config file (`DOCPIPE_CONFIG_PATH`) and receive the same connection settings. Without it a worker falls back to the in-memory backend.
-5. Backend type and framework are set only in the config file. `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` no longer override it. `DOCPIPE_JOB_STATS_BASE_DIR` and the `DOCPIPE_POSTGRES_*` variables still apply.
+5. Backend type and framework are set only in the config file. `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE`, `DOCPIPE_JOB_STATS_BASE_DIR` and the `DOCPIPE_POSTGRES_*` variables are not read; set `base_dir` and the PostgreSQL `host`, `port`, `database`, `user`, `password` in the config file.
 6. Review [`docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md`](docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md) for distributed storage guidance.
 
 ---
@@ -686,20 +686,20 @@ curl -u admin:${OPENSEARCH_PASSWORD} http://localhost:9200
 1. **Start OpenSearch using podman-compose:**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+podman-compose -f deployments/docker/docker-compose.opensearch.yml up -d
 ```
 
 2. **Or using docker-compose:**
 
 ```bash
-docker-compose -f docker/docker-compose.opensearch.yml up -d
+docker-compose -f deployments/docker/docker-compose.opensearch.yml up -d
 ```
 
 3. **Wait for startup (30-60 seconds):**
 
 ```bash
 # Check logs
-podman-compose -f docker/docker-compose.opensearch.yml logs -f opensearch-node
+podman-compose -f deployments/docker/docker-compose.opensearch.yml logs -f opensearch-node
 
 # Wait for "Node started" message
 ```
@@ -798,7 +798,7 @@ curl -u admin:MyStrongPass123! "http://localhost:9200/_cat/shards?v"
 1. **Restart OpenSearch:**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml restart
+podman-compose -f deployments/docker/docker-compose.opensearch.yml restart
 ```
 
 2. **Check disk space:**
@@ -811,8 +811,8 @@ df -h
 3. **Reset cluster (WARNING: deletes all data):**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml down -v
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+podman-compose -f deployments/docker/docker-compose.opensearch.yml down -v
+podman-compose -f deployments/docker/docker-compose.opensearch.yml up -d
 ```
 
 ---
@@ -830,7 +830,7 @@ podman-compose -f docker/docker-compose.opensearch.yml up -d
 1. **Verify credentials:**
 
 ```bash
-# Default credentials from docker/docker-compose.opensearch.yml
+# Default credentials from deployments/docker/docker-compose.opensearch.yml
 # Username: admin
 # Password: <your-opensearch-password>
 
@@ -840,19 +840,19 @@ curl -u admin:${OPENSEARCH_PASSWORD} http://localhost:9200
 2. **Check if credentials were changed:**
 
 ```bash
-# View docker/docker-compose.opensearch.yml
-cat docker/docker-compose.opensearch.yml | grep -A 5 "OPENSEARCH_INITIAL_ADMIN_PASSWORD"
+# View deployments/docker/docker-compose.opensearch.yml
+cat deployments/docker/docker-compose.opensearch.yml | grep -A 5 "OPENSEARCH_INITIAL_ADMIN_PASSWORD"
 ```
 
 3. **Reset admin password:**
 
 ```bash
 # Stop OpenSearch
-podman-compose -f docker/docker-compose.opensearch.yml down
+podman-compose -f deployments/docker/docker-compose.opensearch.yml down
 
-# Edit docker/docker-compose.opensearch.yml and change password
+# Edit deployments/docker/docker-compose.opensearch.yml and change password
 # Restart
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+podman-compose -f deployments/docker/docker-compose.opensearch.yml up -d
 ```
 
 ---
@@ -883,7 +883,7 @@ podman-compose -f docker/docker-compose.opensearch.yml up -d
 
 2. **Start Milvus if not running:**
    ```bash
-   docker-compose -f docker-compose.milvus.yml up -d
+   docker-compose -f deployments/docker/docker-compose.milvus.yml up -d
    ```
 
 3. **Verify connection:**
@@ -1110,13 +1110,13 @@ For the full `provider_config` field list, see the [VectorDB operator README](do
 - Flow validation fails before any connection is attempted
 
 **Cause:**
-- An `on-prem` connection sets `auth_type` to `api_key`, `bearer_token`, or `client_password` while `secure` or `grpc_secure` is `false`. `grpc_secure` defaults to the value of `secure`.
+- A `custom` connection sets `auth_type` to `api_key`, `bearer_token`, or `client_password` while `secure` or `grpc_secure` is `false`. `grpc_secure` defaults to the value of `secure`.
 
 **Solution:**
 
 ```json
 "provider_config": {
-  "connection_type": "on-prem",
+  "connection_type": "custom",
   "host": "weaviate.example.com",
   "secure": true,
   "grpc_secure": true,
@@ -2134,7 +2134,7 @@ tail -f /tmp/ollama.log  # Or wherever you redirected output
 **OpenSearch:**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml logs -f opensearch-node
+podman-compose -f deployments/docker/docker-compose.opensearch.yml logs -f opensearch-node
 ```
 
 ---
@@ -2328,7 +2328,7 @@ curl -X PUT -u admin:MyStrongPass123! "http://localhost:9200/my-index/_settings"
 # Check heap usage
 curl -u admin:MyStrongPass123! "http://localhost:9200/_cat/nodes?v&h=heap.percent,heap.current,heap.max"
 
-# Adjust heap size in docker/docker-compose.opensearch.yml
+# Adjust heap size in deployments/docker/docker-compose.opensearch.yml
 # OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
 ```
 
@@ -2696,7 +2696,7 @@ A:
 
 ```bash
 # Stop OpenSearch
-podman-compose -f docker/docker-compose.opensearch.yml down
+podman-compose -f deployments/docker/docker-compose.opensearch.yml down
 
 # Stop Ollama
 pkill -f "ollama serve"
@@ -2726,7 +2726,7 @@ A: You can install in user space using `uv` and run services in containers witho
 ### Configuration Questions
 
 **Q: How do I change the OpenSearch password?**  
-A: Edit `docker/docker-compose.opensearch.yml` and change `OPENSEARCH_INITIAL_ADMIN_PASSWORD`, then restart.
+A: Edit `deployments/docker/docker-compose.opensearch.yml` and change `OPENSEARCH_INITIAL_ADMIN_PASSWORD`, then restart.
 
 **Q: Can I use a different port for Ollama?**  
 A: Yes, set `OLLAMA_HOST` environment variable: `export OLLAMA_HOST=0.0.0.0:11435`
@@ -2927,7 +2927,7 @@ source .venv/bin/activate
 
 # Service management
 ollama serve &
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+podman-compose -f deployments/docker/docker-compose.opensearch.yml up -d
 
 # Pipeline execution
 docling-pipelines --flow-file my_flow.json
@@ -2941,7 +2941,7 @@ curl http://localhost:11434/api/tags
 curl -u admin:${OPENSEARCH_PASSWORD} http://localhost:9200
 
 # Cleanup
-podman-compose -f docker/docker-compose.opensearch.yml down -v
+podman-compose -f deployments/docker/docker-compose.opensearch.yml down -v
 pkill -f "ollama serve"
 ```
 

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for LLM entity extraction adapters (LLMEntityAdapter base and its subclasses)."""
 
 import json
@@ -471,6 +474,20 @@ class TestLLMEntityAdapterGetConfigSchema:
         assert "api_key" in fields
         assert "temperature" in fields
         assert "max_tokens" in fields
+        assert "stream" in fields
+        assert "timeout" in fields
+        cfg = schema_cls()
+        assert cfg.max_tokens == 4096
+        assert cfg.stream is False
+        assert cfg.timeout == 600
+
+    def test_watsonx_config_schema_has_expected_fields(self):
+        schema_cls = WatsonxEntityAdapter.get_config_schema()
+        fields = schema_cls.model_fields
+        assert "timeout" in fields
+        assert "stream" not in fields
+        cfg = schema_cls()
+        assert cfg.timeout == 120
 
 
 class TestLLMEntityAdapterBuildJsonTemplate:
