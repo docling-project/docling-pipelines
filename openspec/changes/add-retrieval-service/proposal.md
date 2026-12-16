@@ -102,7 +102,8 @@ column_mapping, correlatable}`, `acl_state`, `acl_protected`, `purpose`, `summar
 - New: `src/docpipe/core/retrieval/`, `src/docpipe/api/routes/retrieval.py`, `src/docpipe/api/dto/retrieval_dto.py`,
   `docs/guides/RETRIEVAL_SERVICE_GUIDE.md`, tests under `tests/unit/core/retrieval/` and
   `tests/unit/api/routes/test_retrieval.py`.
-- Changed: `src/docpipe/api/main.py` (mount routers, lifespan), `docling-pipelines-config.yaml.example`,
-  `pyproject.toml` and `uv.lock` (`cachetools`).
+- Changed: `src/docpipe/api/main.py` (mount routers, lifespan), `src/docpipe/api/services/acl_query_builder.py`
+  (add `field_name` parameter to `build_acl_filter`), `src/docpipe/utils/infrastructure/telemetry_service.py`
+  (add `record_retrieval_search`), `docling-pipelines-config.yaml.example`, `pyproject.toml` and `uv.lock` (`cachetools`).
 - Operational: ingress must route `/v1/retrieval/*` and `/v2/retrieval/*` to the API, because the BFF proxy forwards
   only `/api/*`. The async job queue and cache are per process, so several replicas need sticky routing for polling.

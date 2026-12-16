@@ -6,8 +6,8 @@ Prerequisite: `add-document-set-data-card` is implemented, so the card records `
 
 ## 1. Domain
 
-- [ ] 1.1 [backend] Add derivative dataclasses in `core/assets/derivatives/domain/models/derivative.py` (`DocumentSetDerivative`, `VectorStoreDerivative` incl. `connection` and `correlatable`, `EmbeddingSpec`, `ColumnMapping`, `DerivativeConflict`, `AclState`) with no framework imports. Verify: `uv run python -c "import docpipe.core.assets.derivatives.domain.models.derivative"` succeeds.
-- [ ] 1.2 [backend] Add `DerivativeResolverPort` (`list_for_library`, `get_for_document_set`) and `DataCardSourcePort` (`get_card`, `list_document_set_ids`) ABCs in `domain/ports/`. Verify: `uv run mypy src/docpipe/core/assets/derivatives` passes.
+- [ ] 1.1 [backend] Add derivative dataclasses in `core/assets/derivatives/domain/models/derivative.py` (`DocumentSetDerivative` including `document_set_id` and `updated_at`, `VectorStoreDerivative` incl. `connection` and `correlatable`, `EmbeddingSpec`, `ColumnMapping`, `DerivativeConflict`, `AclState`) with no framework imports. Verify: `uv run python -c "import docpipe.core.assets.derivatives.domain.models.derivative"` succeeds.
+- [ ] 1.2 [backend] Add `DerivativeResolverPort` (`list_for_library`, `get_for_document_set`) and `DataCardSourcePort` (`get_card`, `get_updated_at`, `list_document_set_ids`) ABCs in `domain/ports/`. Verify: `uv run mypy src/docpipe/core/assets/derivatives` passes.
 
 ## 2. Resolution
 
@@ -20,7 +20,7 @@ Prerequisite: `add-document-set-data-card` is implemented, so the card records `
 
 ## 3. Query service and adapter
 
-- [ ] 3.1 [backend] Implement `DerivativeQueryService` (implements `DerivativeResolverPort`; raises `DocumentSetNotFoundException` and `DocumentLibraryNotFoundException`; keeps library order). Verify: unit tests with a fake `DataCardSourcePort` for order, unknown set, unknown library, and a set without a card.
+- [ ] 3.1 [backend] Implement `DerivativeQueryService` (implements `DerivativeResolverPort`; raises `DocpipeException` with status 404 and `ErrorCode.DOCUMENT_SET_NOT_FOUND` / `ErrorCode.DOCUMENT_LIBRARY_NOT_FOUND`; populates `document_set_id` and `updated_at`; keeps library order). Verify: unit tests with a fake `DataCardSourcePort` for order, unknown set, unknown library, and a set without a card.
 - [ ] 3.2 [backend] Implement the `DataCardSourcePort` adapter over `DataCardService`, `DocumentSetService`, and `DocumentLibraryService`. Verify: an adapter test against the local asset repositories.
 - [ ] 3.3 [backend] Wire the resolver provider in `api/dependencies.py`; the application layer imports no adapter. Verify: `grep -rn "adapters" src/docpipe/core/assets/derivatives/application` returns nothing.
 

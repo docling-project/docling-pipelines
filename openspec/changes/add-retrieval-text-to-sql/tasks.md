@@ -7,21 +7,21 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 1. Foundations
 
-- [ ] 1.1 [backend] Add keyword-only `lock_timeout_seconds: float | None = None` to `DuckDBConnectionManager.get_connection` and `DuckDBLockTimeoutError`. Verify: unit tests for blocking default, success within the timeout, and a timeout while another thread holds the lock.
+- [ ] 1.1 [backend] Add keyword-only `lock_timeout_seconds: float | None = None` to `DuckDBConnectionManager.get_connection`, path normalization (`str(Path(database_path).resolve())` for non-`:memory:` paths) in `_get_file_lock`, and `DuckDBLockTimeoutError`. Verify: unit tests for blocking default, success within the timeout, relative/absolute path lock sharing, and a timeout while another thread holds the lock.
 - [ ] 1.2 [backend] Add the `retrieval.sql` block and `synthesis.max_sql_rows` to `docling-pipelines-config.yaml.example` and extend the config accessor with defaults and bounds. Verify: unit tests for defaults, an out-of-range value disabling retrieval, and SQL disabled when no LLM is configured.
 - [ ] 1.3 [backend] Add SQL domain models and ports (`SqlTableTarget`, `SqlErrorCategory`, `SQLEnginePort`, `CancelHandle`, `SqlTargetSourcePort`). Verify: `uv run mypy src/docpipe/core/retrieval/domain` passes.
 
 ## 2. Validator
 
-- [ ] 2.1 [backend] Implement `SqlValidator` statement and table rules: one `SELECT`, CTEs, unqualified target table, rejection of qualified names, other tables, shadowing CTEs, and non-SELECT statements. Verify: unit tests for each rule.
-- [ ] 2.2 [backend] Add the function rules: reject all table-valued functions, accept only the fixed function list, reject unknown nodes. Verify: unit tests including `read_csv`, `query_table`, `duckdb_databases`, `pragma_table_info`, `generate_series`, and an unknown function.
+- [ ] 2.1 [backend] Implement `SqlValidator` statement and table rules: one `SELECT`, CTEs, unqualified target table, rejection of qualified names, other tables, string-literal table sources (e.g. `SELECT * FROM '/etc/passwd'`), shadowing CTEs, and non-SELECT/extended statements (`SELECT INTO`, `EXPLAIN`, `SUMMARIZE`, `COPY`). Verify: unit tests for each rule.
+- [ ] 2.2 [backend] Add the function rules: reject all table-valued functions, accept only the fixed function list, reject sensitive/inspection functions (`getenv`, `current_setting`, `version`), and reject unknown nodes. Verify: unit tests including `read_csv`, `query_table`, `duckdb_databases`, `pragma_table_info`, `generate_series`, and an unknown/sensitive function.
 - [ ] 2.3 [backend] Return the re-serialized statement and add the golden corpus with the test that every rejection rule has an entry. Verify: `uv run pytest tests/unit/core/retrieval/sql -q` passes and removing one corpus category makes the coverage test fail.
 
 ## 3. Engine
 
 - [ ] 3.1 [backend] Implement `engine_errors.py`: exception to category mapping and path scrubbing. Verify: unit tests for each category and for absolute paths on POSIX and Windows styles being removed.
-- [ ] 3.2 [backend] Implement `DuckDBSqlEngine` connection handling: manager access with lock timeout, ordered hardening `SET`s, fail closed on a setting failure. Verify: tests on a temp DuckDB file that external access is off, `read_csv` of a temp file fails even without the validator, and a locked setting cannot be changed.
-- [ ] 3.3 [backend] Add row cap with `fetchmany(max_rows + 1)` and JSON-safe value conversion. Verify: unit tests for truncation, decimals, dates, and blobs.
+- [ ] 3.2 [backend] Implement `DuckDBSqlEngine` connection handling: manager access with lock timeout, splitting `describe()` and `execute()` so locks are never held across LLM calls, ordered hardening `SET`s, fail closed on a setting failure. Verify: tests on a temp DuckDB file that external access is off, `read_csv` of a temp file fails even without the validator, and a locked setting cannot be changed.
+- [ ] 3.3 [backend] Add row cap with `fetchmany(max_rows + 1)`, per-cell value truncation (string length and array bounds), and JSON-safe value conversion. Verify: unit tests for row truncation, cell truncation, decimals, dates, and blobs.
 - [ ] 3.4 [backend] Add the deadline: worker thread, `interrupt()`, grace wait, lock release. Verify: a test with a long-running query that is interrupted and leaves the lock free, and a cancelled request taking the same path.
 - [ ] 3.5 [backend] Implement `AttachmentTargetSource` and the eligibility rules (backend type, configured path, identifier, existing table). Verify: unit tests for each rejection, including a forged path.
 

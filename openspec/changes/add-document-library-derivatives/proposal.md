@@ -24,9 +24,9 @@ three-state `propagate_source_acls`). **Used by:** `add-retrieval-service`, thro
 
 ## What Changes
 
-- **Derivative domain model** (pure Python, no framework imports): `DocumentSetDerivative` with `vector_stores`,
-  `acl_state`, `acl_protected`, descriptive hints (`purpose`, `summary`, `language`), and `conflicts`. It is computed from
-  a document set's card at read time. Nothing is persisted.
+- **Derivative domain model** (pure Python, no framework imports): `DocumentSetDerivative` with `document_set_id`,
+  `updated_at`, `vector_stores`, `acl_state`, `acl_protected`, descriptive hints (`purpose`, `summary`, `language`), and `conflicts`. It is computed from
+  a document set's card and record at read time. Nothing is persisted.
 - **`DerivativeResolverPort`** (domain port) and **`DerivativeQueryService`** (application). The service reads the card
   through a small `DataCardSourcePort`, so the derivatives code never imports document set internals or adapters. The
   retrieval service depends on the resolver port only.

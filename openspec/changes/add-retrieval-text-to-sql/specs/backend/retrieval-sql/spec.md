@@ -51,11 +51,11 @@ The validator SHALL accept exactly one statement, a `SELECT` optionally with CTE
 - **THEN** it is rejected and not executed
 
 #### Scenario: Statement kinds
-- **WHEN** the text contains `DROP`, `INSERT`, `COPY`, `ATTACH`, `PRAGMA`, `SET`, or two statements
+- **WHEN** the text contains `DROP`, `INSERT`, `COPY`, `ATTACH`, `PRAGMA`, `SET`, `SELECT INTO`, `EXPLAIN`, `SUMMARIZE`, or two statements
 - **THEN** it is rejected and not executed
 
-#### Scenario: Qualified and shadowing names
-- **WHEN** the text uses `other_db.main.t`, `main.t`, `information_schema.tables`, or a CTE with the target table's name
+#### Scenario: Qualified, shadowing, and file literal names
+- **WHEN** the text uses `other_db.main.t`, `main.t`, `information_schema.tables`, a string literal path in FROM, or a CTE with the target table's name
 - **THEN** it is rejected and not executed
 
 ### Requirement: Validator allowlists functions
@@ -65,8 +65,8 @@ The validator SHALL reject every table-valued function, and SHALL accept scalar,
 - **WHEN** the text calls `read_csv`, `read_parquet`, `read_text`, `glob`, `query`, `query_table`, `duckdb_databases`, `pragma_table_info`, or `generate_series`
 - **THEN** it is rejected and not executed
 
-#### Scenario: Unknown function
-- **WHEN** the text calls a function that is not on the list
+#### Scenario: Unknown or sensitive function
+- **WHEN** the text calls `getenv`, `current_setting`, `version`, or a function that is not on the allowlist
 - **THEN** it is rejected and not executed
 
 #### Scenario: Unknown syntax
@@ -176,7 +176,7 @@ SQL SHALL NOT be run for an ACL-protected document set, whatever `retrieval.sql.
 - **THEN** SQL may run
 
 ### Requirement: SQL result item
-A successful statement SHALL produce one result with `source` `sql`, `data` holding `columns` and `rows`, and `metadata` holding the `document_set_id` and the executed statement. Values SHALL be JSON-safe, and binary values SHALL be replaced by their length.
+A successful statement SHALL produce one result with `source` `sql`, `data` holding `columns` and `rows`, and `metadata` holding the `document_set_id` and the executed statement. Values SHALL be JSON-safe, binary values SHALL be replaced by their length, long strings SHALL be truncated with a marker, and array elements SHALL be bounded.
 
 #### Scenario: Rows returned
 - **WHEN** a statement returns rows

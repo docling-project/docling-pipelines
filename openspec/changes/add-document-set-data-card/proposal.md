@@ -110,6 +110,7 @@ serialization. A new application service reads and writes through the existing r
   `core/assets/document_sets/application/services/document_set_locks.py`,
   `core/operators/document_sets/data_card_run_builder.py`, `api/dto/data_card_dto.py`, and a data card mapper.
 - **Code (changed):** `core/assets/document_sets/domain/models/data_card.py` (rewritten) and its `__init__.py` exports,
+  `core/assets/document_sets/domain/models/document_set.py` (updates `from_dict` call to keyword-only `from_dict(*, data)`),
   `core/assets/document_sets/application/services/document_set_service.py` (takes the per-set lock around its two
   read-modify-write paths, no behaviour change), `core/operators/document_sets/document_set_operator.py`,
   `core/operators/vectordb/vectordb_operator.py` (the optional label), `api/routes/document_sets.py`,

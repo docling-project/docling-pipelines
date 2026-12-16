@@ -141,8 +141,8 @@ The domain SHALL define `DerivativeResolverPort` with `list_for_library(*, libra
 
 #### Scenario: Unknown document set
 - **WHEN** `get_for_document_set` is called with an id that does not exist
-- **THEN** it raises `DocumentSetNotFoundException`
+- **THEN** it raises `DocpipeException` with status 404 and error code `DOCUMENT_SET_NOT_FOUND`
 
 #### Scenario: Unknown library
 - **WHEN** `list_for_library` is called with an id that does not exist
-- **THEN** it raises `DocumentLibraryNotFoundException`
+- **THEN** it raises `DocpipeException` with status 404 and error code `DOCUMENT_LIBRARY_NOT_FOUND`

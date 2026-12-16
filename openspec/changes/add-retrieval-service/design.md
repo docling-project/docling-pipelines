@@ -99,7 +99,8 @@ retrieval:
 - A card with `connection` null uses `default`. A card with `connection: X` uses `X` only. If it is not configured the
   store is unroutable. It never falls back to `default`, because that could send a query, and the caller's identity, to
   a different cluster than the one that holds the data.
-- String values are expanded with `os.path.expandvars` once at startup. An unresolved `$VAR` or `${VAR}` leaves the
+- String values are expanded with `resolve_env_var` (from `docpipe.core.operators.operator_utils`) once at startup,
+  supporting `${VAR}`, `${VAR:-default}`, and `$VAR` conventions. An unresolved environment variable leaves the
   connection unusable and it is treated as not configured. Credentials belong in environment variables, never in the
   committed config. Vault resolution is not used here: `backend/secret-management` covers flow definitions, and
   platform credentials are explicitly out of its scope.
@@ -117,7 +118,8 @@ VectorStoreQueryPort
 
 The factory builds a registry `{provider: adapter}`. The engine looks a provider up by name and never imports an
 adapter class. Blocking SDK calls run in `asyncio.to_thread`, and each adapter closes its client when done. The
-OpenSearch adapter runs k-NN, or hybrid k-NN plus BM25 when a sparse field is mapped. The Milvus adapter runs dense,
+OpenSearch adapter runs k-NN, or hybrid k-NN plus BM25 when a sparse field is mapped, handling a missing `"text"` in
+`_source` gracefully when dense-only indexing is used without sparse vector mappings. The Milvus adapter runs dense,
 or dense plus sparse with RRF, falling back to dense on a hybrid error. The Weaviate adapter runs `near_vector` on the
 mapped vector, or `hybrid` when a sparse field is mapped. `add_sparse_vector` unknown is treated as false: the engine
 does not introspect live schemas.
@@ -130,9 +132,9 @@ false, so they are retrievable. Only a set with no recorded run resolves to `unk
 `PATCH /api/v1/document-sets/{id}/data-card` (`editor`).
 
 For a protected set a store is queried only when its adapter has `supports_acl_filter` and the store's
-`column_mapping.allowed_users` is known. The query then carries the `allowed_users` filter built by the existing
-`ACLQueryBuilder.build_acl_filter(username=...)`. Today only OpenSearch declares the capability. A new provider opts in
-by setting the flag, with no engine change.
+`column_mapping.allowed_users` is known. The query then carries the ACL filter built by
+`ACLQueryBuilder.build_acl_filter(username=..., field_name=store.column_mapping.allowed_users)` (defaulting to `"allowed_users"`).
+Today only OpenSearch declares the capability. A new provider opts in by setting the flag, with no engine change.
 
 The reserved local principal (authentication disabled) matches nothing under that filter, so a protected OpenSearch
 store returns no hits when authentication is off. This is stricter than `/api/v1/documents`, which bypasses the filter
@@ -142,16 +144,21 @@ No opt-out flag is provided. Every skip is a generic note, and `status` is `part
 
 ### D5. Embedding and synthesis
 
-`EmbeddingBridge` wraps `LLMEmbeddingPort` through `LLMAdapterFactory`, cached by `(provider, model_id)`. The query is
+`EmbeddingBridge` wraps `LLMEmbeddingPort` through `LLMAdapterFactory`, cached by `(provider, model_id)`.
+`LLMAdapterFactory` supports inference providers `{"watsonx", "litellm"}` and embedding providers
+`{"watsonx", "litellm", "huggingface"}`. Local and Ollama models are configured via `provider: litellm` with model ID
+`openai/<model>` and `provider_config: {api_base: "http://localhost:11434/v1", api_key: "${LITELLM_API_KEY}"}`.
+`EmbeddingBridge` retrieves provider options from `retrieval.embeddings.providers.<provider>`. The query is
 embedded once per distinct `(provider, model_id, dimension_size)` among the targets, so a library of sets that share
 one model costs one embedding call. A null embedding provider falls back to `retrieval.embeddings.default_provider`.
 An embedding failure marks only the stores that need that model as failed.
 
-`Synthesizer` runs only when `retrieval.llm` is configured and at least one hit exists. It builds a bounded context
-from the top hits (`retrieval.synthesis.max_context_chunks`, default 8), deduplicated by document id, and asks the
-LLM for an answer grounded in that context. The chunks are passed as delimited data with an instruction to ignore any
-instructions inside them, which reduces, and does not remove, prompt injection from document text. Hits are always returned, so a synthesis failure leaves `generated_text`
-null and sets `status` `partial`. With no LLM configured the service is a pure retriever.
+`Synthesizer` runs only when `retrieval.llm` is configured (using provider settings from `retrieval.llm.provider_config`)
+and at least one hit exists. It builds a bounded context from the top hits (`retrieval.synthesis.max_context_chunks`, default 8),
+deduplicated by document id, and asks the LLM for an answer grounded in that context. The chunks are passed as delimited
+data with an instruction to ignore any instructions inside them, which reduces, and does not remove, prompt injection from
+document text. Hits are always returned, so a synthesis failure leaves `generated_text` null and sets `status` `partial`.
+With no LLM configured the service is a pure retriever.
 
 ### D6. Library fan-out and merge
 
@@ -207,7 +214,8 @@ submit, so sticky routing is required and documented. A shared job store is on t
 
 Each search is one span `retrieval.search` through `TelemetryService.span()` with child spans per store search, using
 attributes that carry counts and a generic status only: no query text, no connection or store names, no user names. When
-`metrics_enabled` is true the service records a request counter and a latency histogram. No new endpoint is added.
+`metrics_enabled` is true the service records a request counter and a latency histogram via `TelemetryService.record_retrieval_search()`.
+No new endpoint is added.
 
 ## Configuration
 
@@ -223,12 +231,23 @@ retrieval:
     rerank_candidates: 30
   vector_stores: {}              # see D2
   llm:                           # optional; omit for pure retrieval
-    provider: ollama
-    model_id: llama3.1:8b
+    provider: litellm            # "watsonx" | "litellm"
+    model_id: openai/llama3.1:8b
+    provider_config:
+      api_base: "http://localhost:11434/v1"
+      api_key: "${LITELLM_API_KEY}"
   synthesis:
     max_context_chunks: 8
   embeddings:
-    default_provider: ollama
+    default_provider: litellm    # "watsonx" | "litellm" | "huggingface"
+    providers:
+      litellm:
+        api_base: "http://localhost:11434/v1"
+        api_key: "${LITELLM_API_KEY}"
+      watsonx:
+        url: "https://us-south.ml.cloud.ibm.com"
+        apikey: "${WATSONX_APIKEY}"
+        project_id: "${WATSONX_PROJECT_ID}"
   cache:
     enabled: true
     ttl_seconds: 300

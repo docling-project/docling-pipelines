@@ -8,8 +8,9 @@ Each task is at most 2 hours and ordered by dependency.
 ## 1. Dependencies and configuration
 
 - [ ] 1.1 [backend] Add pinned `cachetools` to `[project.dependencies]`, run `uv lock`, then `uv pip install -e ".[dev]"`. Verify: `uv run python -c "import cachetools"` succeeds and `pyproject.toml` and `uv.lock` change together.
-- [ ] 1.2 [backend] Add the `retrieval:` block (disabled, empty `vector_stores`, limits, `async_queue`, `cache`, `embeddings`, `synthesis`) to `docling-pipelines-config.yaml.example`. Verify: the file loads with `DocpipeConfigLoader` in a unit test.
-- [ ] 1.3 [backend] Add the typed config accessor `core/retrieval/factories/config.py`: defaults, bounds, `${VAR}` expansion, flat versus nested `vector_stores` normalization into `{provider: {connection: settings}}`, rejection of a mixed block. Verify: unit tests for flat, nested, mixed, unresolved variable, and defaults.
+- [ ] 1.2 [backend] Add the `retrieval:` block (disabled, empty `vector_stores`, limits, `async_queue`, `cache`, `embeddings.providers`, `llm.provider_config`, `synthesis`) to `docling-pipelines-config.yaml.example`. Verify: the file loads with `DocpipeConfigLoader` in a unit test.
+- [ ] 1.3 [backend] Add the typed config accessor `core/retrieval/factories/config.py`: defaults, bounds, `${VAR}` and `${VAR:-default}` expansion via `resolve_env_var`, flat versus nested `vector_stores` normalization into `{provider: {connection: settings}}`, rejection of a mixed block. Verify: unit tests for flat, nested, mixed, unresolved variable, and defaults.
+- [ ] 1.4 [backend] Add `record_retrieval_search(*, duration_seconds, status)` to `TelemetryService` and extend `ACLQueryBuilder.build_acl_filter(*, username, field_name="allowed_users")` to accept custom field names. Verify: unit tests in `tests/unit/utils/infrastructure/test_telemetry_service.py` and `tests/unit/api/services/test_acl_query_builder.py`.
 
 ## 2. Domain
 
@@ -24,10 +25,10 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 4. Adapters
 
-- [ ] 4.1 [backend] Implement `OpenSearchVectorQueryAdapter` (k-NN, hybrid with BM25, `ACLQueryBuilder.build_acl_filter`, `supports_acl_filter = True`, client closed). Verify: unit tests with a mocked client, including the local principal matching nothing.
+- [ ] 4.1 [backend] Implement `OpenSearchVectorQueryAdapter` (k-NN, hybrid with BM25, `ACLQueryBuilder.build_acl_filter` using `store.column_mapping.allowed_users`, `supports_acl_filter = True`, graceful missing `"text"` in `_source`, client closed). Verify: unit tests with a mocked client, including the local principal matching nothing and custom mapped ACL column.
 - [ ] 4.2 [backend] Implement `MilvusVectorQueryAdapter` (dense, hybrid with RRF, dense fallback). Verify: unit tests with a mocked client for hybrid, fallback, and field names.
 - [ ] 4.3 [backend] Implement `WeaviateVectorQueryAdapter` (`near_vector` and `hybrid` on the named vector, client closed in `finally`). Verify: unit tests with a mocked client.
-- [ ] 4.4 [backend] Implement `InferenceBridge` and `EmbeddingBridge` over `LLMInferencePort` and `LLMEmbeddingPort` with `asyncio.to_thread`, embedding cache by `(provider, model_id)`. Verify: unit tests for caching and a null provider falling back to `default_provider`.
+- [ ] 4.4 [backend] Implement `InferenceBridge` and `EmbeddingBridge` over `LLMInferencePort` and `LLMEmbeddingPort` with `asyncio.to_thread`, reading provider configs from `retrieval.llm.provider_config` and `retrieval.embeddings.providers.<provider>`, and embedding cache by `(provider, model_id)`. Verify: unit tests for caching and a null provider falling back to `default_provider`.
 - [ ] 4.5 [backend] Implement `MemoryRetrievalCache` over `cachetools.TTLCache`. Verify: unit tests for TTL, max size, and only `success` stored.
 
 ## 5. Application

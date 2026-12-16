@@ -149,7 +149,7 @@ access. Input: the operator config, the stored table, and a small stats value. O
 
 **Derivative sinks downstream of the node.** A walk in the opposite direction (over the reverse of `input_edges`)
 collects the descendants of the `document_set` node, and of those only nodes whose operator is `vectordb` are kept.
-This covers flows such as `sample_flows/advanced/branching_dual_embeddings.json`, where the vector index is written
+This covers flows such as `sample_flows/advanced/branching_dual_embeddings_with_ingest_report.json`, where the vector index is written
 after the document set (`document_set -> vectordb`). Other descendants are not listed. The card describes the flow as
 declared, so a downstream sink is listed even if it has not run yet when the card is recorded. A node that is neither an
 ancestor nor a kept descendant, such as a `vectordb` on a sibling branch, is excluded. This is a known gap, and a
@@ -197,9 +197,12 @@ documentation. The value is a boolean derived from three non-secret settings, so
 
 Everything is read with `.get()` and type-checked, so malformed node configs degrade to null fields.
 
-**Embedding dimension.** Read from the stored table: take the embeddings column, find the first non-null value, and use
-`len(value)`. For a list column this is a cheap scalar read of one element. If the column is absent or all null, the
-dimension is null. The model is never loaded and no provider is called.
+**Embedding dimension.** Read from the stored table via the shared `detect_vector_dimension` helper in
+`docpipe.utils.operators.vectordb_utils`. This helper handles flat float vectors (`len(value)`), nested chunked float
+vectors (`len(value[0])`), binary quantized embeddings (`bytes` or `list[bytes]`, where dimension in bits is `len(bytes) * 8`),
+and memmap-backed vector files (`read_embedding_metadata`). If the column is absent or all null, the dimension is null.
+When the embeddings node config specifies `quantization: "binary" | "ubinary"` or table rows hold raw bytes, `type` is
+recorded as `"binary"`; otherwise `"dense"`. The model is never loaded and no provider is called.
 
 **Language.** If any ancestor is `lang_detect` and the table has `lang_name`, take the most frequent value that is not
 `UNKNOWN`. Counting uses `pyarrow.compute.value_counts` on the column, so it does not materialise Python rows.
@@ -230,6 +233,7 @@ host, port and path of a URL.
 | `google_drive` | `drive_id` when present | `[folder_path]`, `[folder_id]` or `[file_id]` |
 | `box`, `box_driver` | none | `[folder_id]` or `[file_id]` |
 | `web` | host of the first URL | each URL reduced to scheme, host, port, path |
+| `slack` | none | `channel_names` or `channel_ids` when present |
 
 Rules that apply to every row:
 
@@ -327,13 +331,16 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
 - **Roles** (`backend/authorization`): `GET` needs no guard, because a viewer may call every `GET` under `/api/v1/`.
   `PATCH` carries `require_role(Role.EDITOR)` like the other document set write routes. `PATCH` is how a curator
   declares that a set written before this change is unprotected (`propagate_source_acls` false), so this guard is the
-  access control for that decision.
+  access control for that decision. Every successful `PATCH` emits an audit event via `audit_event` matching
+  `backend/authorization` write-audit requirements.
 - **404 for an unknown set:** the route first calls the document set service's `get_document_set`, so the error type,
   message, and format are identical to existing routes.
-- **Flow name refresh.** For `GET`, the route collects the distinct flow IDs in the card and calls the flow service
+- **Flow name refresh.** For `GET` and `PATCH`, the route collects the distinct flow IDs in the card and calls the flow service
   `get_flow(flow_id)` once per ID, catching any exception to fall back to the recorded name. Lookups hit the local flow
   repository, and the number of distinct flows writing to one document set is small. The refreshed names go to the
   mapper only, never back to storage.
+- **Field preservation on PATCH.** Omitting a field or passing `null` intentionally leaves the existing value unchanged;
+  descriptive fields and `propagate_source_acls` cannot be cleared to null once set.
 
 ### D11. Why the card is not in `DocumentSetResponse`
 

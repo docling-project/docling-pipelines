@@ -189,7 +189,7 @@ For an upstream `chunker` node, the entry SHALL carry `chunk_details` with `type
 - **THEN** its entry shows `chunk_details` with type `hybrid` and size 512
 
 ### Requirement: Embedding details
-For an upstream `embeddings` node, the entry SHALL carry one `embeddings` item with `type` `dense`, `provider` set to the node's embedding provider (`litellm` when the node does not set one), `model_id` from the provider configuration, `feature` set to the embeddings column name, and `dimension_size` set to the length of the first non-null vector in that column of the stored table, or null. A provider value that is a `vault://` reference SHALL be omitted.
+For an upstream `embeddings` node, the entry SHALL carry one `embeddings` item with `type` (`binary` or `dense`), `provider` (defaulting to `litellm`), `model_id` from provider config, `feature` column name, and `dimension_size` auto-detected via `detect_vector_dimension` (or null). A provider value that is a `vault://` reference SHALL be omitted.
 
 #### Scenario: Provider recorded
 - **WHEN** an embeddings node sets provider `watsonx` and model `ibm/slate-125m-english-rtrvr`

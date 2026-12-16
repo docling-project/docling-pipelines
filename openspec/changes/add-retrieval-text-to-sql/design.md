@@ -55,8 +55,12 @@ A set gets a SQL target only when all of these hold, and otherwise a generic not
 - the attachment `backend_type` is `duckdb`;
 - the attachment `database_path` equals the DuckDB path that the document set data store is configured with, compared
   after resolving it. The engine never opens a path taken from stored data alone, so a corrupted or forged attachment
-  cannot make retrieval open another file;
+  cannot make retrieval open another file (document sets written via a node-level `database_path` override are skipped
+  with `sql_target_invalid` by design);
 - `table_name` matches the identifier pattern the storage layer already enforces, and exists.
+
+`DuckDBConnectionManager._get_file_lock` normalizes paths via `str(Path(database_path).resolve())` for non-`:memory:` paths,
+ensuring relative and absolute paths for the same database file share the same `threading.Lock` instance and serialize properly.
 
 The allowlist for the validator is this one table name (case-insensitive compare). A library query builds one target
 and one statement per set.
@@ -75,10 +79,10 @@ enforces an allowlist. Anything not explicitly allowed is rejected, including un
 
 | Rule | Detail |
 |---|---|
-| One statement | Exactly one statement, and it is a `SELECT` (optionally with CTEs and set operations). |
-| Tables | Every relation is an unqualified reference to `allowed_table` or to a CTE defined in the same statement. Catalog or schema qualified names, `information_schema`, and `main.t` are rejected. A CTE named like the allowed table is rejected. |
+| One statement | Exactly one statement, and it is a pure `SELECT` (optionally with CTEs and set operations). Statement variants and extensions like `SELECT * INTO ...`, `EXPLAIN SELECT ...`, `SUMMARIZE ...`, and `COPY ... TO ...` are rejected. |
+| Tables | Every relation is an unqualified reference to `allowed_table` or to a CTE defined in the same statement. Catalog or schema qualified names, `information_schema`, and `main.t` are rejected. A CTE named like the allowed table is rejected. String-literal table sources (e.g. `SELECT * FROM '/etc/passwd'` or `SELECT * FROM 'data.parquet'`) are rejected. |
 | Table-valued functions | All rejected: `read_csv`, `read_parquet`, `read_text`, `glob`, `query`, `query_table`, `duckdb_*()`, `pragma_*()`, `sniff_csv`, `parquet_*()`, `range`, `generate_series`, and every other function in `FROM`. |
-| Scalar, aggregate, window functions | Only a fixed in-code list: aggregates, string, numeric, date and time, `CAST`, `TRY_CAST`, `COALESCE`, `NULLIF`, `LOWER`, `UPPER`, `CASE`. Not configurable at runtime. |
+| Scalar, aggregate, window functions | Only a fixed in-code list: aggregates, string, numeric, date and time, `CAST`, `TRY_CAST`, `COALESCE`, `NULLIF`, `LOWER`, `UPPER`, `CASE`. Sensitive inspection/system functions such as `getenv()`, `current_setting()`, `version()`, and `duckdb_settings()` are rejected. Not configurable at runtime. |
 | Other nodes | Subqueries over allowed tables are allowed. Unknown node types, parameters, `PRAGMA`, `SET`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `CALL`, `EXPORT`, DDL and DML are rejected. |
 | Output | The text that runs is `expression.sql(dialect="duckdb")` of the validated tree, never the model text. This removes parser differences between `sqlglot` and DuckDB from the trust boundary. |
 
@@ -88,17 +92,20 @@ the rows above. A test fails if a rejection category in this table has no corpus
 
 ### D5. The hardened connection (gate 2)
 
-Per query, the engine does the following inside `asyncio.to_thread`:
+`SQLEnginePort` splits database operations into `describe()` and `execute()`. The file lock is **never held across LLM calls**:
 
-1. `DuckDBConnectionManager.get_connection(database_path, read_only=True, lock_timeout_seconds=...)`.
-2. Trusted `DESCRIBE` of the allowed table (only for prompt building, before hardening).
-3. `SET enable_external_access = false`, `SET autoinstall_known_extensions = false`,
-   `SET autoload_known_extensions = false`, `SET max_memory = '<retrieval.sql.max_memory>'`,
-   `SET threads = <retrieval.sql.threads>`, then `SET lock_configuration = true`, in that order so nothing can be
-   undone afterwards.
-4. Run the validated statement and `fetchmany(max_rows + 1)`.
+1. **Describe phase:** `describe()` acquires a read-only connection via `DuckDBConnectionManager.get_connection(database_path, read_only=True, lock_timeout_seconds=...)`, runs a trusted `DESCRIBE` of the allowed table, and releases the connection and lock immediately before returning schema metadata to build the LLM prompt.
+2. **LLM inference:** The LLM generates the SQL statement while no DuckDB lock is held.
+3. **Execute phase:** Each attempt in the repair loop calls `execute()`, which inside `asyncio.to_thread`:
+   - Acquires a fresh read-only connection with `lock_timeout_seconds`.
+   - Hardens the connection: `SET enable_external_access = false`, `SET autoinstall_known_extensions = false`,
+     `SET autoload_known_extensions = false`, `SET max_memory = '<retrieval.sql.max_memory>'`,
+     `SET threads = <retrieval.sql.threads>`, then `SET lock_configuration = true`, in that order so nothing can be
+     undone afterwards.
+   - Runs the validated statement, applies cell-level truncation, and calls `fetchmany(max_rows + 1)`.
+   - Releases the connection and lock upon completion or error.
 
-A failure in step 3 aborts the query (fail closed) and is reported as `sql_unavailable`. The validator rejecting `SET` is
+A failure during hardening aborts the query (fail closed) and is reported as `sql_unavailable`. The validator rejecting `SET` is
 defence in depth: even a statement that reached DuckDB could not change a locked setting.
 
 ### D6. Locks
@@ -128,8 +135,10 @@ the grace bound plus `max_memory` and `threads` keep it small.
 
 `max_rows` (default 1000) is a hard cap through `fetchmany(max_rows + 1)`. Extra rows are dropped, the note
 `sql_rows_truncated` is recorded, and the response is `partial`. Values are made JSON-safe (decimals as strings,
-dates in ISO format, blobs replaced by a length marker). The result item carries `columns`, `rows`, and the executed
-statement. The statement contains only the set's table name, which a viewer can already list.
+dates in ISO format, blobs replaced by a length marker). To prevent memory spikes when querying large text or vector columns,
+individual cell values are bounded: strings exceeding 10,000 characters are truncated with a trailing marker, and array/list
+elements are capped at 50 items. The result item carries `columns`, `rows`, and the executed statement. The statement
+contains only the set's table name, which a viewer can already list.
 
 ### D9. Error handling and the repair loop
 

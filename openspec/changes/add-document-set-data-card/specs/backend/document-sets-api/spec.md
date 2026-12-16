@@ -33,7 +33,7 @@ When a flow listed in the card still exists, `GET .../data-card` SHALL return it
 - **THEN** the response shows the name recorded at run time
 
 ### Requirement: Update document set data card descriptive fields
-`PATCH /api/v1/document-sets/{document_set_id}/data-card` SHALL update `purpose`, `summary`, `curator`, `language`, `collection_criteria`, and `propagate_source_acls`. A field that is omitted or null SHALL be left unchanged. On success the response SHALL be 200 with the complete updated `DataCardResponse`. An unknown `document_set_id` SHALL return 404.
+`PATCH /api/v1/document-sets/{document_set_id}/data-card` SHALL update `purpose`, `summary`, `curator`, `language`, `collection_criteria`, and `propagate_source_acls`. A field that is omitted or null SHALL be left unchanged (values cannot be cleared to null once set). On success, the response SHALL be 200 with the complete updated `DataCardResponse` (including refreshed flow names), and an audit event SHALL be emitted via `audit_event`. An unknown `document_set_id` SHALL return 404.
 
 #### Scenario: Purpose updated, rest unchanged
 - **WHEN** the endpoint is called with only `{"purpose": "Support knowledge base"}`

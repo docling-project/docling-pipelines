@@ -31,10 +31,10 @@ Non-goals: see the proposal.
 ```text
 core/assets/derivatives/
   domain/
-    models/derivative.py            DocumentSetDerivative, VectorStoreDerivative, EmbeddingSpec, ColumnMapping,
-                                    DerivativeConflict, AclState (dataclasses, no framework imports)
+    models/derivative.py            DocumentSetDerivative (incl. document_set_id, updated_at), VectorStoreDerivative,
+                                    EmbeddingSpec, ColumnMapping, DerivativeConflict, AclState (dataclasses, no framework imports)
     ports/derivative_resolver.py    DerivativeResolverPort (ABC)  -- consumed by retrieval
-    ports/data_card_source.py       DataCardSourcePort (ABC): get_card, list_document_set_ids
+    ports/data_card_source.py       DataCardSourcePort (ABC): get_card, get_updated_at, list_document_set_ids
   application/
     services/derivative_resolution.py     DerivativeResolution (pure, staticmethods: card -> DocumentSetDerivative)
     services/derivative_query_service.py  DerivativeQueryService (implements DerivativeResolverPort)
@@ -125,7 +125,9 @@ assumed to be open. A curator can state the truth by `PATCH`ing `propagate_sourc
 `DerivativeResolverPort.list_for_library(*, library_id)` returns every document set's derivatives in the library's
 `document_set_ids` order, with no paging, because the one consumer fans out over the whole library and bounds that fan-out
 itself (see `add-retrieval-service`). A paged variant can be added if a REST view returns later. Unknown IDs raise the
-existing not-found exceptions, so no new error code is needed.
+existing `DocpipeException` with status 404 and `ErrorCode.DOCUMENT_SET_NOT_FOUND` / `ErrorCode.DOCUMENT_LIBRARY_NOT_FOUND`.
+Each `DocumentSetDerivative` carries `document_set_id` and `updated_at` (populated via `DataCardSourcePort`) so downstream
+consumers (e.g. retrieval result cache) remain strictly behind `DerivativeResolverPort`.
 
 ### D7. Library listing
 
