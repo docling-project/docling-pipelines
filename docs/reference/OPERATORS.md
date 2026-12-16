@@ -34,6 +34,7 @@ title: Operator Reference
       - [MergeOperator](#mergeoperator)
       - [NOOPOperator](#noopoperator)
       - [DocIdHashOperator](#docidhashoperator)
+      - [KeywordCountOperator](#keywordcountoperator)
     - [VectorDB Operators](#vectordb-operators)
       - [VectorDBOperator](#vectordboperator)
     - [Storage Operators](#storage-operators)
@@ -164,7 +165,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 #### IngestSourceOperator
 
-**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, web pages, and filesystem adapters.
+**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack, web pages, and filesystem adapters.
 
 **Category:** Ingest
 
@@ -172,7 +173,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 | Parameter          | Type   | Required | Default | Description                                                                  |
 | ------------------ | ------ | -------: | ------- | ---------------------------------------------------------------------------- |
-| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `web` |
+| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
 | `provider_config`  | object |      Yes | -       | All provider-specific parameters including credentials in a single dict      |
 | `connection_params`| object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
 | `credentials`      | object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
@@ -265,10 +266,20 @@ For full details on the priority system, override behaviour, and registering cus
 | `text_extraction.doc_column`                                  | string |          No | `content`               | All                             | Column name for storing extracted text content                                                     |
 | `doc_format`                                                  | string |          No | `markdown`              | All                             | Primary content format: `"markdown"` (default) or `"doclang"`. When `"doclang"`, the `content` column contains DocLang XML instead of Markdown. Use `"doclang"` for pipelines that must preserve DocLang's structured element hierarchy through redaction and vector indexing. |
 | `text_extraction.provider_config.additional_formats`          | array  |          No | `[]`                    | All                             | Additional output formats beyond the primary format: `html`, `json`, `text`, `doctags`, `doclang`, `markdown`. When `doc_format=doclang`, add `"markdown"` here to also produce a `content_markdown` column. |
-| `text_extraction.provider_config.vlm_pipeline`                | object |          No | `null`                  | `docling_library`               | VLM (Vision-Language Model) pipeline configuration. When present, VLM processing is enabled. |
-| `text_extraction.provider_config.vlm_pipeline.preset`         | string |          No | `granite_docling`       | `docling_library`               | VLM preset name. Valid presets: `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`, `got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`, `lightonocr`, `falcon_ocr` |
-| `text_extraction.provider_config.vlm_pipeline.engine`         | string |          No | `api_ollama`            | `docling_library`               | VLM engine type. Valid engines: `api_ollama`, `api_openai`, `api_watsonx`, `api_lmstudio`, `api` (generic), `transformers` (local), `mlx` (macOS) |
+| `text_extraction.provider_config.vlm_pipeline`                | object |          No | `null`                  | `docling_library`, `docling_serve` | VLM (Vision-Language Model) pipeline configuration. When present, VLM processing is enabled. |
+| `text_extraction.provider_config.vlm_pipeline.preset`         | string |          No | `granite_docling`       | `docling_library`, `docling_serve` | VLM preset name. Valid presets: `smoldocling`, `granite_docling`, `deepseek_ocr`, `granite_vision`, `pixtral`, `got_ocr`, `phi4`, `qwen`, `nanonets_ocr2`, `gemma_12b`, `gemma_27b`, `dolphin`, `glm_ocr`, `lightonocr`, `falcon_ocr`, `chandra_ocr2`. For `docling_serve`, when `api` is set, `preset` is not forwarded and only selects the default `response_format`. |
+| `text_extraction.provider_config.vlm_pipeline.engine`         | string |          No | `transformers`          | `docling_library`               | VLM engine type. Valid engines: `api_ollama`, `api_openai`, `api_watsonx`, `api_lmstudio`, `api` (generic), `transformers` (local), `mlx` (macOS) |
 | `text_extraction.provider_config.vlm_pipeline.engine_options` | object |          No | `{}`                    | `docling_library`               | Engine-specific options (api_base, model_id, etc.)                                                 |
+| `text_extraction.provider_config.vlm_pipeline.api`            | object |          No | `null`                  | `docling_serve`                 | Optional per-request remote OpenAI-compatible VLM API configuration (maps to `vlm_pipeline_model_api`, tested on `docling-serve` `v1.40.0` and flagged upstream for deprecation in favor of server-side presets / `vlm_pipeline_custom_config`). |
+| `text_extraction.provider_config.vlm_pipeline.api.url`        | string |         Yes | None                    | `docling_serve`                 | OpenAI-compatible chat completions endpoint URL (required when `vlm_pipeline.api` is provided). |
+| `text_extraction.provider_config.vlm_pipeline.api.model`      | string |          No | `null`                  | `docling_serve`                 | Model identifier passed in `params['model']` when not already set in `params`. |
+| `text_extraction.provider_config.vlm_pipeline.api.api_key`    | string |          No | `null`                  | `docling_serve`                 | Bearer API key mapped to `headers['Authorization']` when not already set in `headers` (vault-aware; `api.headers` is a free-form dict, so use `api_key` for `vault://` tokens). | <!-- pragma: allowlist secret -->
+| `text_extraction.provider_config.vlm_pipeline.api.headers`    | object |          No | `{}`                    | `docling_serve`                 | Additional HTTP headers sent to the remote VLM endpoint. |
+| `text_extraction.provider_config.vlm_pipeline.api.params`     | object |          No | `{}`                    | `docling_serve`                 | Additional request parameters forwarded to the remote VLM endpoint. |
+| `text_extraction.provider_config.vlm_pipeline.api.timeout`    | int    |          No | `90`                    | `docling_serve`                 | Request timeout in seconds for remote VLM API calls. |
+| `text_extraction.provider_config.vlm_pipeline.api.prompt`     | string |          No | `null`                  | `docling_serve`                 | Optional prompt override for the remote VLM model. |
+| `text_extraction.provider_config.vlm_pipeline.api.response_format` | string |     No | `null`                  | `docling_serve`                 | Optional VLM response format (`"doctags"`, `"doclang"`, `"markdown"`, `"deepseekocr_markdown"`, `"html"`, `"otsl"`, `"plaintext"`, `"chandra_html"`, `"dots_json"`). Defaults to `"chandra_html"` for `chandra_ocr2`, `"doctags"` for `granite_docling`, and `"markdown"` otherwise. |
+| `text_extraction.provider_config.vlm_pipeline.api.concurrency` | int   |          No | `null`                  | `docling_serve`                 | Optional maximum concurrent requests to the remote VLM endpoint. |
 | `text_extraction.provider_config.asr_pipeline`                | object |          No | `null`                  | `docling_library`               | ASR (Automatic Speech Recognition) pipeline configuration. When present, ASR processing is enabled. |
 | `text_extraction.provider_config.asr_pipeline.model_id`       | string |          No | `whisper_turbo`         | `docling_library`               | ASR model name. Valid values: `whisper_tiny`, `whisper_small`, `whisper_medium`, `whisper_base`, `whisper_large`, `whisper_turbo`, and their `_mlx`/`_native` variants (e.g., `whisper_tiny_mlx`, `whisper_tiny_native`) |
 | `text_extraction.provider_config.standard_pipeline`           | object |          No | `null`                  | `docling_library`               | Standard pipeline acceleration configuration. Omit entirely for default behaviour. |
@@ -433,6 +444,37 @@ The operator provides the following metadata after execution:
           "engine": "easyocr"
         },
         "pdf_backend": "dlparse_v4"
+      }
+    },
+    "entity_extraction": {
+      "provider": "none"
+    }
+  }
+}
+```
+
+**Example: Docling Serve with VLM Pipeline (Granite Docling V2 Pod)**
+
+```json
+{
+  "id": "extract-node",
+  "name": "extract",
+  "operator": "extract_operator",
+  "config": {
+    "text_extraction": {
+      "provider": "docling_serve",
+      "provider_config": {
+        "base_url": "http://localhost:5001",
+        "timeout": 300,
+        "vlm_pipeline": {
+          "preset": "granite_docling",
+          "api": {
+            "url": "http://vllm-server:8000",
+            "model": "ibm-granite/granite-docling-v2-2b",
+            "response_format": "doclang",
+            "timeout": 300
+          }
+        }
       }
     },
     "entity_extraction": {
@@ -1007,6 +1049,37 @@ The operator provides the following metadata after execution:
 }
 ```
 
+**Example: Docling Serve with VLM Pipeline (Granite Docling V2 Pod)**
+
+```json
+{
+  "id": "extract-node",
+  "name": "extract",
+  "operator": "extract_operator",
+  "config": {
+    "text_extraction": {
+      "provider": "docling_serve",
+      "provider_config": {
+        "base_url": "http://localhost:5001",
+        "timeout": 300,
+        "vlm_pipeline": {
+          "preset": "granite_docling",
+          "api": {
+            "url": "http://vllm-server:8000",
+            "model": "ibm-granite/granite-docling-v2-2b",
+            "response_format": "doclang",
+            "timeout": 300
+          }
+        }
+      }
+    },
+    "entity_extraction": {
+      "provider": "none"
+    }
+  }
+}
+```
+
 **Example: Text + LiteLLM Entity Extraction (with Ollama)**
 
 ```json
@@ -1306,7 +1379,7 @@ The ExtractOperator uses hexagonal architecture (ports and adapters pattern) wit
 
 **Category:** Quality
 
-**Short Name:** `pii_and_hap`
+**Short Name:** `pii_and_hap_extract_redact`
 
 **Class:** `core.operators.quality.pii_and_hap.pii_and_hap_annotator.PIIAndHAPAnnotator`
 
@@ -1370,7 +1443,7 @@ The ExtractOperator uses hexagonal architecture (ports and adapters pattern) wit
 | `local_files_only` | boolean | No | Load only from the local Hugging Face cache (default: `false`) |
 
 Unknown `huggingface` keys are rejected by flow validation. Detections are sentence spans with exact offsets; see the
-[PII and HAP documentation](../operators/quality/pii_and_hap_readme.md#hugging-face-provider_config) for choosing
+[PII and HAP documentation](../operators/quality/pii_and_hap_extract_redact_readme.md#hugging-face-provider_config) for choosing
 `toxic_labels`.
 
 A provider selected for a capability it does not support (e.g. `hap_provider: "presidio"` or `pii_provider: "huggingface"`) fails validation before any document is processed.
@@ -1396,7 +1469,7 @@ A provider selected for a capability it does not support (e.g. `hap_provider: "p
 
 When `display_pii: true`, additional `*_info` columns are appended for each PII type. **Never enable in production.**
 
-**See Also:** [PII and HAP Documentation](../operators/quality/pii_and_hap_readme.md)
+**See Also:** [PII and HAP Documentation](../operators/quality/pii_and_hap_extract_redact_readme.md)
 
 ---
 
@@ -2045,6 +2118,32 @@ Schemas are defined with `target_tables` specifying field mappings and transform
 
 - `doc_id_hash`
 
+#### KeywordCountOperator
+
+**Purpose:** Count keyword and phrase occurrences in each document and write per-document counts to a fixed map column.
+
+**Category:** Functional
+
+**Class:** `core.operators.functional.keyword_count.KeywordCountOperator`
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `keywords` | array | Yes | — | Keywords to count. 1–20 strings, each at most 50 Unicode code points. |
+| `match_mode` | string | No | `literal` | `literal`, `stem`, or `lemma` |
+| `language` | string | No | `english` | Snowball stemmer language (stem mode only) |
+| `lemmatizer_model` | string | No | — | Installed spaCy model package name (lemma mode only) |
+| `case_sensitive` | boolean | No | `false` | Case-sensitive matching (literal mode only) |
+| `whole_word` | boolean | No | `true` | Whole-word boundary enforcement |
+| `unicode_normalization` | string | No | `NFC` | `NFC`, `NFKC`, or `none` |
+| `allow_overlapping` | boolean | No | `false` | Count overlapping matches |
+| `doc_column` | string | No | `content` | Input text column |
+
+**Output Schema**
+
+- `keyword_counts` — `map<string, int64>`: per-keyword occurrence counts
+
+See [`docs/operators/functional/keyword_count_readme.md`](../operators/functional/keyword_count_readme.md) for full details.
+
 ### VectorDB Operators
 
 #### VectorDBOperator
@@ -2341,10 +2440,14 @@ When `add_sparse_vector: true` is set:
 - `connection_type`: `custom` (default; host and ports for a local or remote server) or `cloud` (managed Weaviate Cloud; requires `cluster_url`)
 - `host`, `port`, `secure`: HTTP connection (defaults: `localhost`, 8080, `false`)
 - `grpc_host`, `grpc_port`, `grpc_secure`: gRPC connection (defaults: `host`, 50051, `secure`)
-- `trust_env`: opt the standard SDK transport into environment CA and proxy settings (default: `false`; `null` is invalid). OIDC HTTP sessions may use environment settings independently. See [Custom CA certificates](../operators/vectordb/vectordb_readme.md#custom-ca-certificates-weaviate) for HTTPS and gRPC trust settings.
+- `trust_env`: opt the SDK's HTTP clients, including OIDC sessions, into environment CA and supported proxy settings
+  (default: `false`; `null` is invalid). gRPC uses separate trust settings. See
+  [Custom CA certificates](../operators/vectordb/vectordb_readme.md#custom-ca-certificates-weaviate).
 - `auth_type`: `none` (default), `api_key`, `bearer_token`, or `client_password`
 - `index_type`, `distance_metric`, `index_parameters`, `batch_size`: index and write settings
-- `add_sparse_vector`: set at the top level of the node config; enables BM25 keyword retrieval over the mapped `content` property. Weaviate stores no separate sparse vector, so no `sparse_embeddings` mapping or BM25 metric is needed
+- `add_sparse_vector`: set at the top level of the node `config` to configure the operator's sparse mode. BM25
+  queries use the searchable property mapped from `content`, even when this flag is off. No stored sparse vector,
+  `sparse_embeddings` mapping, or BM25 distance metric is needed.
 
 See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
 

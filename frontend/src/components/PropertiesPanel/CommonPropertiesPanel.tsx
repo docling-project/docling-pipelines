@@ -31,6 +31,8 @@ import {
 } from '@carbon/react';
 import { Edit } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
 import { NodeOperator } from '@/constants/operators';
 import { getOperatorLabel } from '@/constants/operatorLabels';
 import { getIconForOperator } from '@/utils/paletteEnhancer';
@@ -47,6 +49,7 @@ import {
   EntityCurationPanelBody,
   ExtractPanelBody,
   IngestSourcePanelBody,
+  KeywordCountPanelBody,
   LanguageDetectPanelBody,
   MergingPanelBody,
   MlEnrichmentPanelBody,
@@ -64,7 +67,7 @@ import styles from './CommonPropertiesPanel.module.scss';
 import { PROPERTIES_PANEL_CONSTANTS } from '@/constants/propertiesPanelConstants';
 import { shouldDisableSave } from './saveValidation';
 import { messages } from './CommonPropertiesPanel.messages';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { OperatorFeature } from '@/types';
 
 // ---------------------------------------------------------------------------
 // Operator → ConfigureComponent map
@@ -89,10 +92,11 @@ const OPERATOR_PANEL_MAP: Record<string, ComponentType<{ controller: ElyraContro
   [NodeOperator.VECTORDB]: VectorDBPanelBody,
   [NodeOperator.ACL_OPERATOR]: ACLPanelBody,
   [NodeOperator.NOOP]: NoopPanelBody,
-  [NodeOperator.PII_AND_HAP]: PiiAndHapPanelBody,
+  [NodeOperator.PII_AND_HAP_EXTRACT_REDACT]: PiiAndHapPanelBody,
   [NodeOperator.BRANCHING]: BranchingPanelBody,
   [NodeOperator.MERGING]: MergingPanelBody,
   [NodeOperator.STORAGE_OUTPUT]: StorageOutputPanelBody,
+  [NodeOperator.KEYWORD_COUNT]: KeywordCountPanelBody,
 };
 
 interface CommonPropertiesPanelProps {
@@ -152,10 +156,7 @@ export function CommonPropertiesPanel({
     setIsEditingLabel(false);
   };
 
-  const operatorMetadata = useMemo(
-    () => (controller?.getAppData().operatorMetadata as Record<string, OperatorMetadata> | undefined) ?? {},
-    [controller]
-  );
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
 
   const nodeAttributes = useMemo(
     (): Record<string, OperatorFeature> => operatorMetadata[operatorName]?.attributes ?? {},

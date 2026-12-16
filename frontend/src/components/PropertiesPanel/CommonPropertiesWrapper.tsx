@@ -12,7 +12,9 @@ import {
 } from '@elyra/canvas';
 import CommonPropertiesPanelWrapper from './CommonPropertiesPanelWrapper';
 import { shouldDisableSave } from './saveValidation';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { OperatorFeature } from '@/types';
 
 // Correcting Elyra's typing for getPropertyValues as it does not internally type `options` as optional
 type PropertiesController = Omit<CommonPropertiesController, 'getPropertyValues'> & {
@@ -27,7 +29,6 @@ export interface CommonPropertiesWrapperProps {
   propertiesInfo: Record<string, unknown>;
   canvasController: CanvasController;
   selectedOperator: string;
-  operatorMetadata: Record<string, OperatorMetadata>;
   setIsDirty: (dirty: boolean) => void;
   onClose: () => void;
   readOnly?: boolean;
@@ -37,12 +38,12 @@ export function CommonPropertiesWrapper({
   propertiesInfo,
   canvasController,
   selectedOperator,
-  operatorMetadata,
   setIsDirty,
   onClose,
   readOnly = false,
 }: CommonPropertiesWrapperProps): JSX.Element {
   const controllerRef = useRef<PropertiesController | null>(null);
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
 
   const handleControllerHandler = useCallback(
     (propertiesController: CommonPropertiesController) => {

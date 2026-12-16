@@ -4,7 +4,8 @@
  * Renders the configuration UI for a `vectordb` operator node on the canvas.
  *
  * **Data flow**:
- * - `controller.getAppData()` — reads operator metadata, nodeId, and pipelineFlow
+ * - `useAppSelector(selectOperatorMetadata)` — reads operator metadata
+ * - `controller.getAppData()` — reads nodeId and pipelineFlow
  * - `controller.getPropertyValue({ name })` — reads a saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes a node parameter
  *
@@ -22,8 +23,10 @@
  */
 
 import type React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip, VaultInput } from '@/components/common';
 import {
@@ -49,10 +52,26 @@ import {
 } from './constants';
 import { messages } from './VectorDB.messages';
 import { clearProviderConfigResource, mergeProviderConfig } from './vectordb-save';
+import {
+  WEAVIATE_FIELD_IDS,
+  WEAVIATE_TLS_ALERT_ID,
+  WeaviateAuthFields,
+  WeaviateConnectionFields,
+  buildEnrichmentConfig,
+  changedKeys,
+  firstInvalidField,
+  hasTlsError,
+  isAuthenticationField,
+  validateWeaviateConfig,
+  visibleErrors,
+} from './providers/weaviate';
 import { VectorDBSummaryTable } from './VectorDBSummaryTable';
 import { VectorDBFeatureMappingTearsheet } from './VectorDBFeatureMappingTearsheet';
 import common from '../../CommonPropertiesPanel.module.scss';
 import styles from './VectorDB.module.scss';
+
+/** Elements that can take keyboard focus inside a field wrapper. */
+const FOCUSABLE_SELECTOR = 'input, button, select, textarea';
 
 interface VectorDBPanelBodyProps {
   controller: ElyraController;
@@ -98,11 +117,20 @@ export function VectorDBPanelBody({
   // dropdown changes. Keeps the selector showing the chosen method even while the
   // relevant fields are still empty (before the user types a value).
   const [opensearchAuthMethod, setOpensearchAuthMethod] = useState<'none' | 'basic' | 'jwt' | 'aws'>('none');
+  // Weaviate field errors are shown once the field is edited or an open attempt is blocked.
+  const [weaviateTouched, setWeaviateTouched] = useState<ReadonlySet<string>>(new Set());
+  const [weaviateOpenAttempted, setWeaviateOpenAttempted] = useState(false);
+  // A new object per blocked attempt re-triggers focus even when the same field stays first.
+  const [weaviateFocusRequest, setWeaviateFocusRequest] = useState<{ id: string } | null>(null);
+  const [connectionOpen, setConnectionOpen] = useState(true);
+  const [authenticationOpen, setAuthenticationOpen] = useState(true);
 
-  // ── Operator metadata ──
-  const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
-  const operatorMetadata = appData.operatorMetadata ?? {};
+  // ── Operator metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes = operatorMetadata[NodeOperator.VECTORDB]?.attributes ?? {};
+
+  // ── Node data from Elyra appData ──
+  const appData = (controller?.getAppData() ?? {}) as ElyraAppData;
   const currentNodeId: string = appData.nodeId ?? '';
   const pipelineFlow: object = appData.pipelineFlow ?? {};
   const rawNodeInputFeatures = appData.nodeFeatureMap?.[currentNodeId]?.input_features;
@@ -206,9 +234,10 @@ export function VectorDBPanelBody({
     controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, nextConfig);
   };
 
-  // Stamp auth_type alongside any Milvus credential field so the backend always
-  // knows which auth mode is active, even if the dropdown was never touched.
-  const updateMilvusAuthField = (key: string, value: unknown): void => {
+  // Stamp auth_type alongside any Milvus field written from the panel (connection or
+  // credential) so the backend always knows which auth mode is active, even if the
+  // dropdown was never touched. An explicitly saved auth_type is preserved as-is.
+  const updateMilvusConfigField = (key: string, value: unknown): void => {
     updateProviderConfigField(key, value, { auth_type: milvusAuthType });
   };
 
@@ -255,22 +284,17 @@ export function VectorDBPanelBody({
   const milvusUri = (parsedSavedConfig.uri as string | undefined) ?? '';
 
   // Keys managed by the structured UI fields (connection, auth, settings accordions)
-  // and by the feature mapping tearsheet (resource name, similarity, engine, algorithm, index type).
-  // All of these are excluded from the advanced JSON textarea so the user never sees duplicates.
-  // resourceSpecificKeys (index_name/collection_name, space_type/metric_type, engine,
-  // algorithm/index_type) are all managed by the tearsheet.
-  const tearsheetManagedKeys = cfg.resourceSpecificKeys;
-  const OPENSEARCH_MANAGED_KEYS = new Set([
-    'host', 'port', 'use_ssl', 'verify_certs',
-    'username', 'password', 'jwt_token', 'aws_auth', 'aws_region',
-    ...tearsheetManagedKeys,
-  ]);
-  const MILVUS_MANAGED_KEYS = new Set([
-    'host', 'port', 'database', 'secure',
-    'auth_type', 'username', 'password', 'token', 'uri',
-    ...tearsheetManagedKeys,
-  ]);
-  const managedKeys = provider === VECTORDB_PROVIDERS.OPENSEARCH ? OPENSEARCH_MANAGED_KEYS : MILVUS_MANAGED_KEYS;
+  // and by the feature mapping tearsheet (resource name, similarity, engine, index type).
+  // These are excluded from the advanced JSON textarea. The provider's advancedOnlyKeys have
+  // no dedicated control and stay editable there.
+  const managedKeys = useMemo(
+    () =>
+      new Set([
+        ...cfg.connectionKeys,
+        ...cfg.resourceSpecificKeys.filter((k) => !cfg.advancedOnlyKeys.includes(k)),
+      ]),
+    [cfg]
+  );
 
   // Advanced config: only the keys NOT covered by a structured input field.
   const advancedConfig = useMemo(() => {
@@ -309,6 +333,9 @@ export function VectorDBPanelBody({
       }
       return { ...defaults, ...parsedSavedConfig };
     }
+    if (provider === VECTORDB_PROVIDERS.WEAVIATE) {
+      return buildEnrichmentConfig(parsedSavedConfig);
+    }
     return parsedSavedConfig;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, parsedSavedConfig]);
@@ -330,6 +357,44 @@ export function VectorDBPanelBody({
   const showOpenSearchBinaryWarning =
     provider === VECTORDB_PROVIDERS.OPENSEARCH &&
     hasUpstreamBinaryVector;
+
+  // ── Weaviate validation ───────────────────────────────────────────────────
+  const weaviateErrors = useMemo(
+    () => (provider === VECTORDB_PROVIDERS.WEAVIATE ? validateWeaviateConfig(parsedSavedConfig) : {}),
+    [provider, parsedSavedConfig]
+  );
+  const shownWeaviateErrors = visibleErrors(weaviateErrors, weaviateTouched, weaviateOpenAttempted);
+  // Announce the error in Authentication if the user cannot see the Connection controls.
+  const weaviateTlsAlert = hasTlsError(shownWeaviateErrors) ? (
+    <div id={WEAVIATE_TLS_ALERT_ID} className={common.formField}>
+      <InlineNotification
+        kind="error"
+        role="alert"
+        title={intl.formatMessage(messages.weaviateTlsAlertTitle)}
+        subtitle={intl.formatMessage(messages.weaviateTlsAlert)}
+        lowContrast
+        hideCloseButton
+      />
+    </div>
+  ) : null;
+
+  // Focus moves one frame after render so the error text is attached and a re-opened section is focusable.
+  useEffect(() => {
+    if (!weaviateFocusRequest) { return undefined; }
+    const frame = requestAnimationFrame(() => {
+      const field = document.getElementById(weaviateFocusRequest.id);
+      // Some controls carry the id on a wrapper; focus the control inside it.
+      const target = field?.matches(FOCUSABLE_SELECTOR) ? field : field?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+      target?.focus();
+    });
+    return () => { cancelAnimationFrame(frame); };
+  }, [weaviateFocusRequest]);
+
+  // Weaviate controls report a complete next provider_config, so type switches are atomic writes.
+  const handleWeaviateConfigChange = (next: Record<string, unknown>): void => {
+    setWeaviateTouched((previous) => new Set([...previous, ...changedKeys(parsedSavedConfig, next)]));
+    controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, next);
+  };
 
   // ── Required param validation ─────────────────────────────────────────────
   const validate = getRequiredParamValidator(nodeAttributes);
@@ -379,6 +444,17 @@ export function VectorDBPanelBody({
   // ── Open tearsheet: validate config then open immediately ──
   // The tearsheet itself owns the API call and loading state.
   const handleOpenTearsheet = (): void => {
+    const invalidWeaviateField = firstInvalidField(weaviateErrors);
+    if (invalidWeaviateField) {
+      setWeaviateOpenAttempted(true);
+      if (isAuthenticationField(invalidWeaviateField)) {
+        setAuthenticationOpen(true);
+      } else {
+        setConnectionOpen(true);
+      }
+      setWeaviateFocusRequest({ id: WEAVIATE_FIELD_IDS[invalidWeaviateField] });
+      return;
+    }
     if (advancedConfigDraft !== null || (advancedConfig !== '' && !isAdvancedConfigValid)) {
       setProviderConfigError(intl.formatMessage(messages.advancedConfigInvalidError));
       return;
@@ -401,6 +477,10 @@ export function VectorDBPanelBody({
       [cfg.resourceNameKey]: data.resourceName,
       [cfg.similarityKey]: data.similarityMetric,
     };
+    if (provider === VECTORDB_PROVIDERS.MILVUS) {
+      // Persist the displayed auth_type (saved value or the 'standalone' default).
+      configPatch.auth_type = milvusAuthType;
+    }
     if (cfg.hasEngine) {
       configPatch[cfg.engineKey] = data.engine;
     }
@@ -419,9 +499,9 @@ export function VectorDBPanelBody({
     }
     controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, mergedConfig);
     controller?.updatePropertyValue({ name: ATTR.FEATURE_MAPPINGS }, data.featureMappings);
-    // Persist add_sparse_vector as a top-level node parameter (Milvus-only).
-    // For other providers it is saved as false so a provider switch produces
-    // a clean state — the backend treats absent/false identically.
+    // Persist add_sparse_vector as a top-level node parameter (Milvus sparse vectors,
+    // Weaviate BM25). Providers without sparse support save false so a provider switch
+    // produces a clean state — the backend treats absent/false identically.
     controller?.updatePropertyValue({ name: ATTR.ADD_SPARSE_VECTOR }, data.addSparseVector);
   };
 
@@ -484,6 +564,8 @@ export function VectorDBPanelBody({
               setProviderConfigError(null);
               setAdvancedConfigDraft(null);
               setAdvancedConfigDirty(false);
+              setWeaviateTouched(new Set());
+              setWeaviateOpenAttempted(false);
             }
           }}
           invalid={providerValidation.isInvalid}
@@ -495,7 +577,11 @@ export function VectorDBPanelBody({
       <div className={common.formField}>
         <Accordion className={styles.providerAccordion}>
           {/* Connection Settings Accordion Item */}
-          <AccordionItem title={intl.formatMessage(messages.connectionTitle)} open>
+          <AccordionItem
+            title={intl.formatMessage(messages.connectionTitle)}
+            open={connectionOpen}
+            onHeadingClick={({ isOpen }) => { setConnectionOpen(isOpen); }}
+          >
             {provider === VECTORDB_PROVIDERS.OPENSEARCH && (
               <div className={common.accordionContent}>
                 <div className={common.formField}>
@@ -560,7 +646,7 @@ export function VectorDBPanelBody({
                         labelText={intl.formatMessage(messages.host)}
                         value={milvusHostDisplay}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                          updateProviderConfigField('host', e.target.value);
+                          updateMilvusConfigField('host', e.target.value);
                         }}
                         placeholder="localhost"
                       />
@@ -572,7 +658,7 @@ export function VectorDBPanelBody({
                         value={milvusPortDisplay}
                         onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                           const num = parseInt(e.target.value, 10);
-                          updateProviderConfigField('port', Number.isNaN(num) ? e.target.value : num);
+                          updateMilvusConfigField('port', Number.isNaN(num) ? e.target.value : num);
                         }}
                         placeholder="19530"
                       />
@@ -585,7 +671,7 @@ export function VectorDBPanelBody({
                     labelText={intl.formatMessage(messages.databaseName)}
                     value={milvusDatabaseDisplay}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateProviderConfigField('database', e.target.value);
+                      updateMilvusConfigField('database', e.target.value);
                     }}
                     placeholder="default"
                   />
@@ -599,17 +685,30 @@ export function VectorDBPanelBody({
                       labelB={intl.formatMessage(messages.on)}
                       toggled={milvusSecure}
                       onToggle={(checked: boolean) => {
-                        updateProviderConfigField('secure', checked);
+                        updateMilvusConfigField('secure', checked);
                       }}
                     />
                   </div>
                 )}
               </div>
             )}
+
+            {provider === VECTORDB_PROVIDERS.WEAVIATE && (
+              <WeaviateConnectionFields
+                config={parsedSavedConfig}
+                errors={shownWeaviateErrors}
+                onChange={handleWeaviateConfigChange}
+              />
+            )}
+            {connectionOpen && weaviateTlsAlert}
           </AccordionItem>
 
           {/* Authentication Accordion Item */}
-          <AccordionItem title={intl.formatMessage(messages.authenticationTitle)} open>
+          <AccordionItem
+            title={intl.formatMessage(messages.authenticationTitle)}
+            open={authenticationOpen}
+            onHeadingClick={({ isOpen }) => { setAuthenticationOpen(isOpen); }}
+          >
             {provider === VECTORDB_PROVIDERS.OPENSEARCH && (
               <div className={common.accordionContent}>
                 {/* Auth method selector — maps to the three mutually exclusive backend auth paths */}
@@ -735,7 +834,7 @@ export function VectorDBPanelBody({
                       labelText={intl.formatMessage(messages.username)}
                       value={milvusUsername}
                       onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                        updateMilvusAuthField('username', e.target.value);
+                        updateMilvusConfigField('username', e.target.value);
                       }}
                     />
                   </div>
@@ -758,7 +857,7 @@ export function VectorDBPanelBody({
                       }
                       value={milvusPassword}
                       onChange={(v: string) => {
-                        updateMilvusAuthField('password', v);
+                        updateMilvusConfigField('password', v);
                       }}
                     />
                   </div>
@@ -781,7 +880,7 @@ export function VectorDBPanelBody({
                       }
                       value={milvusToken}
                       onChange={(v: string) => {
-                        updateMilvusAuthField('token', v);
+                        updateMilvusConfigField('token', v);
                       }}
                     />
                   </div>
@@ -793,7 +892,7 @@ export function VectorDBPanelBody({
                       labelText={intl.formatMessage(messages.uri)}
                       value={milvusUri}
                       onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                        updateMilvusAuthField('uri', e.target.value);
+                        updateMilvusConfigField('uri', e.target.value);
                       }}
                       placeholder={milvusAuthType === 'lite' ? './milvus_demo.db' : 'https://xxx.zillizcloud.com'}
                     />
@@ -801,6 +900,15 @@ export function VectorDBPanelBody({
                 )}
               </div>
             )}
+
+            {provider === VECTORDB_PROVIDERS.WEAVIATE && (
+              <WeaviateAuthFields
+                config={parsedSavedConfig}
+                errors={shownWeaviateErrors}
+                onChange={handleWeaviateConfigChange}
+              />
+            )}
+            {!connectionOpen && weaviateTlsAlert}
           </AccordionItem>
 
           {/* Advanced JSON Accordion Item */}

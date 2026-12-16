@@ -18,7 +18,7 @@ class WatsonxPIIAndHAPConfig(BaseModel):
     """User-facing provider_config for the WatsonX PII/HAP detection adapter.
 
     Describes the fields the user writes inside ``provider_config`` when
-    selecting the ``watsonx`` provider in the ``pii_and_hap`` operator node.
+    selecting the ``watsonx`` provider in the ``pii_and_hap_extract_redact`` operator node.
     """
 
     # Secret-capable keys (design D2); see docpipe.core.operators.secret_fields.

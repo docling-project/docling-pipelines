@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from docpipe.api.auth.config import (
     DEFAULT_COOKIE_NAME,
+    DEFAULT_TRUSTED_PROXY_COUNT,
     AuthSettings,
     get_auth_settings,
 )
@@ -26,6 +27,7 @@ _ALL_VARIABLES = [
     EnvironmentVariables.DOCPIPE_AUTH_COOKIE_NAME,
     EnvironmentVariables.DOCPIPE_AUTH_COOKIE_SECURE,
     EnvironmentVariables.DOCPIPE_TRUST_PROXY_HEADERS,
+    EnvironmentVariables.DOCPIPE_TRUSTED_PROXY_COUNT,
     EnvironmentVariables.DOCPIPE_AUTH_BOOTSTRAP_USERNAME,
     EnvironmentVariables.DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH,
 ]
@@ -95,6 +97,28 @@ class TestParsing:
     def test_blank_bootstrap_values_are_unset(self, monkeypatch):
         monkeypatch.setenv(EnvironmentVariables.DOCPIPE_AUTH_BOOTSTRAP_USERNAME, "   ")
         assert AuthSettings.from_env().bootstrap_username is None
+
+    def test_trusted_proxy_count_defaults_to_one(self):
+        """Without DOCPIPE_TRUSTED_PROXY_COUNT the count is DEFAULT_TRUSTED_PROXY_COUNT (1)."""
+        assert AuthSettings.from_env().trusted_proxy_count == DEFAULT_TRUSTED_PROXY_COUNT == 1
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            pytest.param("1", 1, id="minimum"),
+            pytest.param("2", 2, id="above_minimum"),
+            pytest.param(" 3 ", 3, id="padded"),
+            pytest.param("0", DEFAULT_TRUSTED_PROXY_COUNT, id="zero_below_minimum"),
+            pytest.param("-2", DEFAULT_TRUSTED_PROXY_COUNT, id="negative"),
+            pytest.param("two", DEFAULT_TRUSTED_PROXY_COUNT, id="not_a_number"),
+            pytest.param("1.5", DEFAULT_TRUSTED_PROXY_COUNT, id="not_an_integer"),
+        ],
+    )
+    def test_trusted_proxy_count_parsing(self, monkeypatch, raw, expected):
+        """A positive integer is used as is; zero, negative or non-integer values fall back to 1."""
+        monkeypatch.setenv(EnvironmentVariables.DOCPIPE_TRUSTED_PROXY_COUNT, raw)
+
+        assert AuthSettings.from_env().trusted_proxy_count == expected
 
     @pytest.mark.parametrize(
         ("raw", "expected"),

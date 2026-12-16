@@ -10,12 +10,14 @@ import { NodeOperator } from '@/constants/operators';
 import { hasAnyRequiredParamMissing } from '@/utils/requiredParamValidation';
 import type { OperatorFeature } from '@/types';
 import { hasInvalidChunkSize } from './CustomPanels/Chunker/chunkSizeValidation';
+import { hasInvalidKeywordCountConfig } from './CustomPanels/KeywordCount/keywordCountValidation';
 
 type OperatorValueValidator = (propertyValues: Record<string, unknown>) => boolean;
 
 /** Per-operator validators returning true when the current values are invalid. */
 const OPERATOR_VALUE_VALIDATORS: Partial<Record<string, OperatorValueValidator>> = {
   [NodeOperator.CHUNKER]: hasInvalidChunkSize,
+  [NodeOperator.KEYWORD_COUNT]: hasInvalidKeywordCountConfig,
 };
 
 /**

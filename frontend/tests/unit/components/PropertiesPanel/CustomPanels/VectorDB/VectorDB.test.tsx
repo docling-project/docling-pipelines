@@ -5,7 +5,6 @@ import { VectorDBPanelBody } from '@/components/PropertiesPanel/CustomPanels/Vec
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({
-    operatorMetadata: {},
     nodeId: 'node-1',
     pipelineFlow: { pipelines: [{ nodes: [] }] },
     nodeFeatureMap: {},
@@ -146,10 +145,15 @@ describe('VectorDBPanelBody', () => {
     expect(container).toBeInTheDocument();
   });
 
-  it('renders provider dropdown', () => {
+  it('renders the provider dropdown with the fallback providers when metadata lists none', () => {
+    Element.prototype.scrollIntoView = vi.fn();
     renderWithProviders(<VectorDBPanelBody controller={makeController()} />);
-    const providerEl = document.getElementById('vectordb-provider');
-    expect(providerEl ?? document.body).toBeInTheDocument();
+
+    const dropdown = screen.getByRole('combobox', { name: /^provider$/i });
+    expect(document.getElementById('vectordb-provider-dropdown')).toBeInTheDocument();
+
+    fireEvent.click(dropdown);
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['opensearch', 'milvus']);
   });
 
   it('renders provider_config TextArea', () => {
@@ -773,6 +777,7 @@ describe('VectorDBPanelBody', () => {
   // ── Provider dropdown change clears config ────────────────────────────────
 
   it('changing provider dropdown clears provider_config and feature_mappings', () => {
+    Element.prototype.scrollIntoView = vi.fn();
     const controller = makeController({
       getPropertyValue: vi.fn((p: { name: string }) => {
         if (p.name === 'provider') return 'opensearch';
@@ -782,21 +787,13 @@ describe('VectorDBPanelBody', () => {
       }),
     });
     renderWithProviders(<VectorDBPanelBody controller={controller} />);
-    // Find the provider dropdown and change to milvus
-    const providerDropdown = document.getElementById('vectordb-provider-dropdown') as HTMLButtonElement | null;
-    if (providerDropdown) {
-      fireEvent.click(providerDropdown);
-      const milvusOption = screen.queryByText('milvus');
-      if (milvusOption) {
-        fireEvent.click(milvusOption);
-        // updatePropertyValue called for provider, provider_config clear, feature_mappings clear
-        expect(controller.updatePropertyValue).toHaveBeenCalled();
-      } else {
-        expect(document.body).toBeInTheDocument();
-      }
-    } else {
-      expect(document.body).toBeInTheDocument();
-    }
+
+    fireEvent.click(screen.getByRole('combobox', { name: /^provider$/i }));
+    fireEvent.click(screen.getByRole('option', { name: 'milvus' }));
+
+    expect(controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'provider' }, 'milvus');
+    expect(controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'provider_config' }, {});
+    expect(controller.updatePropertyValue).toHaveBeenCalledWith({ name: 'feature_mappings' }, []);
   });
 
   // ── VectorDB summary table select-all and remove ──────────────────────────
@@ -861,7 +858,6 @@ describe('VectorDBPanelBody', () => {
       <VectorDBPanelBody
         controller={makeController({
           getAppData: vi.fn(() => ({
-            operatorMetadata: {},
             nodeId: 'node-1',
             pipelineFlow: { pipelines: [{ nodes: [] }] },
             nodeFeatureMap: {},
@@ -1253,7 +1249,6 @@ describe('VectorDBPanelBody', () => {
       <VectorDBPanelBody
         controller={makeController({
           getAppData: vi.fn(() => ({
-            operatorMetadata: {},
             nodeId: 'node-1',
             pipelineFlow: {},
             nodeFeatureMap: {},
@@ -1483,7 +1478,6 @@ describe('VectorDBPanelBody', () => {
   it('renders warning InlineNotification when Milvus Lite is configured with upstream vector_binary features', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {
@@ -1519,7 +1513,6 @@ describe('VectorDBPanelBody', () => {
   it('does not render Milvus Lite warning when auth_type is not lite', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {
@@ -1554,7 +1547,6 @@ describe('VectorDBPanelBody', () => {
   it('does not render Milvus Lite warning when upstream features are only dense vectors', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {
@@ -1605,7 +1597,6 @@ describe('VectorDBPanelBody', () => {
   it('renders OpenSearch binary vector warning when provider is opensearch and input features include vector_binary', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {
@@ -1640,7 +1631,6 @@ describe('VectorDBPanelBody', () => {
   it('does not render OpenSearch binary vector warning when input features are dense only', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {

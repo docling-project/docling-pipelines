@@ -102,6 +102,7 @@ Ingest sources and storage sinks (for example a vector database or a document se
 | `sharepoint` | `mssharepoint://graph.microsoft.com:443/{drive}` | `file_path`, else `folder_path` |
 | `onedrive` | `onedrive://graph.microsoft.com:443/{drive}` | `file_path`, else `folder_path` |
 | `dropbox` | `dropbox://api.dropbox.com` | `file_path`, else `folder_path` |
+| `slack` | `slack://slack.com` | Comma-separated `channel_names` (without `#`), else `channel_ids`, else `/` |
 | `google_drive` | `googledrive://drive.google.com` (plus `/{drive_id}` when set) | `file_id`, `folder_id`, `folder_path`, or `root` |
 | `web` | `{scheme}://{host}[:{port}]` of the first URL | URL path |
 | `opensearch` | `opensearch://{host}:{port}` | `index_name` |
