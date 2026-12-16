@@ -11,13 +11,13 @@ The operator's hexagonal architecture (`VectorStorePort`, `VectorStoreFactory` l
 ### Backend
 
 - **New `pinecone` VectorDB outbound adapter** at `src/docpipe/core/operators/vectordb/adapters/outbound/pinecone/`:
-  - `adapter.py`: Implements `VectorStorePort` via `PineconeAdapter`, annotated with `@register_vector_store`. Handles dimension detection, chunk primary key generation, index lifecycle delegation, batch document indexing, deletion, count, queries, flow validation Vault placeholder deferral, and non-applicable feature warnings (ACL `allowed_users`, `schema_template_path`).
-  - `config.py`: `PineconeConfig` Pydantic model defining required fields (`index_name`, `api_key`), optional connection parameters (`namespace`, `host`, `cloud`, `region`, `metric`, `spec_type`, `pod_type`, `replicas`, `pods`, `batch_size`, `timeout`, `index_ready_timeout`), sensitive field masking (`api_key`), and cross-field validation rules (e.g., cloud/region required for serverless specs). **Maintains zero import-time dependency on `pinecone`** so schema introspection works without optional extras.
-  - `constants.py`: Constants for default metrics (`cosine`, `dotproduct`, `euclidean`), serverless/pod spec types, supported cloud providers (`aws`, `gcp`, `azure`), default timeouts, and metadata limits.
-  - `client.py`: `PineconeClient` encapsulating SDK connection management (`pinecone.Pinecone`), secret resolution via `resolve_env_var`, connection lifecycle, and secret redaction helper to prevent API keys from leaking into log messages or exception traces.
-  - `index_manager.py`: `PineconeIndexManager` handling index existence checking (`has_index` / `list_indexes`), automatic index creation with `ServerlessSpec` or `PodSpec`, asynchronous index readiness polling with timeout, and runtime schema validation (verifying dimension and metric compatibility against existing indexes).
-  - `batch_processor.py`: `PineconeBatchProcessor` managing chunk preparation, strict metadata serialization conforming to Pinecone metadata types (`str`, `int`, `float`, `bool`, `list[str]`), stripping `None` values, serializing nested objects to JSON strings, batch size capping, upserting to Pinecone namespaces via `index.upsert()`, OpenSearch/Weaviate standard failed-item formatting, stale chunk cleanup by querying/filtering document IDs, document deletion by ID, document counting via `describe_index_stats()`, and query-by-document-name operations.
-  - `resource_metadata.py`: `PineconeResourceMetadata` implementing live index metadata retrieval and vector store introspection for flow enrichment.
+  - `adapter.py`: Implements `VectorStorePort` via `PineconeAdapter`, annotated with `@register_vector_store`. Handles dimension detection, chunk primary key generation, index lifecycle delegation, batch document indexing, deletion, count, queries, flow validation Vault placeholder deferral, non-applicable feature warnings (ACL `allowed_users`, `schema_template_path`), and rejection of unsupported upstream vector modes (`vector_binary` via `validate_vector_feature_types()`, `add_sparse_vector=True`, more than one dense vector column).
+  - `config.py`: `PineconeConfig` Pydantic model defining required fields (`index_name`, `api_key`), optional connection parameters (`namespace`, `host`, `cloud`, `region`, `metric`, `spec_type`, `environment`, `pod_type`, `replicas`, `pods`, `batch_size`, `timeout`, `index_ready_timeout`), sensitive field masking (`api_key`), and validation rules: `index_name` format (`^[a-z0-9-]+$`, max 45 chars), `environment` and `pod_type` required for `spec_type="pod"` (`PodSpec` requires `environment` in `pinecone>=5.0.0`), serverless-only (`cloud`, `region`) versus pod-only fields, and `https`-only `host`. **Maintains zero import-time dependency on `pinecone`** so schema introspection works without optional extras.
+  - `constants.py`: Constants for default metrics (`cosine`, `dotproduct`, `euclidean`), serverless/pod spec types, supported cloud providers (`aws`, `gcp`, `azure`), index name pattern, default timeouts, and Pinecone service limits (40 KB metadata per vector, 2 MB upsert request, 10,000 `top_k`, 500 IDs per delete).
+  - `client.py`: `PineconeClient` encapsulating SDK connection management (`pinecone.Pinecone`), secret resolution via `resolve_env_var`, connection lifecycle, and a Pinecone-local `redact_secrets(*, text, secrets)` helper (no shared utility exists today; the Weaviate one is adapter-local and is left untouched) to prevent API keys from leaking into log messages or exception traces.
+  - `index_manager.py`: `PineconeIndexManager` handling index existence checking (`has_index` / `list_indexes`), automatic index creation with `ServerlessSpec` or `PodSpec(environment, pod_type, pods, replicas)`, asynchronous index readiness polling with timeout, runtime schema validation (verifying dimension and metric compatibility against existing indexes), and the direct-`host` mode that opens `pc.Index(host=host)` and bypasses `has_index` / `create_index` / `describe_index`.
+  - `batch_processor.py`: `PineconeBatchProcessor` managing chunk preparation, strict metadata serialization conforming to Pinecone metadata types (`str`, `int`, `float`, `bool`, `list[str]`), stripping `None` values, serializing nested objects to JSON strings, per-chunk rejection of metadata over 40 KB (recorded in `failed_items`, no truncation), byte-aware batch splitting under the 2 MB upsert request limit in addition to `batch_size`, upserting to Pinecone namespaces via `index.upsert()`, OpenSearch/Weaviate standard failed-item formatting, stale chunk lookup keyed by `file_ids` (the mapped `id` feature) using `index.list(prefix=...)` on serverless indexes and a dummy-vector metadata-filter query on pod indexes, document deletion by ID, namespace-scoped document counting via `describe_index_stats()`, and query-by-document-name operations bounded by the 10,000 `top_k` cap.
+  - `resource_metadata.py`: `PineconeResourceMetadata` implementing live index metadata retrieval and vector store introspection for flow enrichment (including normalized `stored_resource_metadata` with `index_type: null`, a pure `project_mappable_features` that drops `vector_sparse` features, an empty fallback when the store is unreachable, and tolerance of blank `provider_config`).
 - **Flow Enrichment Routing**:
   - Update `VectorDBMetadataFetcher` in `src/docpipe/core/operators/vectordb/metadata_fetcher.py` to route `pinecone` in `project_mappable_features` and `fetch_metadata`.
 - **Lazy Adapter Registration**:
@@ -26,7 +26,7 @@ The operator's hexagonal architecture (`VectorStorePort`, `VectorStoreFactory` l
   - Register `pinecone` in `VectorDBOperator._get_secret_fields_by_provider()`.
   - Update `VectorDBOperator.get_metadata()` descriptions and attribute definitions to include `pinecone`.
 - **Packaging and Dependencies**:
-  - Add optional dependency extra `pinecone = ["pinecone>=5.0.0"]` under `[project.optional-dependencies]` in `pyproject.toml`.
+  - Add optional dependency extra `pinecone` under `[project.optional-dependencies]` in `pyproject.toml`, exact-pinned with `==` to the latest stable release `>=5.0.0` to match the existing extras (`confluent-kafka`, `openlineage-python`, `presidio-analyzer`).
   - Regenerate `uv.lock`.
 - **Constants**:
   - Add `OperatorConstants.VectorDB.PINECONE` and Pinecone-specific config keys in `src/docpipe/core/constants/operator_constants.py`.
@@ -46,17 +46,19 @@ The operator's hexagonal architecture (`VectorStorePort`, `VectorStoreFactory` l
 ## Capabilities
 
 ### New Capabilities
-- `backend/vectordb-pinecone`: The Pinecone provider contract for the `vectordb` operator: lazy registration, Pydantic configuration validation, secret redaction, serverless and pod index lifecycle management with readiness polling, runtime dimension validation, batch upserting to namespaces, strict metadata serialization, stale chunk cleanup, deletions, counting, flow enrichment introspection, and query operations.
+- `backend/vectordb-pinecone`: The Pinecone provider contract for the `vectordb` operator: lazy registration, Pydantic configuration validation (including pod `environment` and index-name format), secret redaction, serverless and pod index lifecycle management with readiness polling and direct-host mode, runtime dimension validation, rejection of unsupported upstream vector modes, batch upserting to namespaces with metadata-size and request-size limits, strict metadata serialization, serverless and pod stale chunk lookup, deletions, namespace-scoped counting, flow enrichment introspection, and query operations.
 
 ### Modified Capabilities
-- `backend/vectordb-operator`: Provider-agnostic contract extended to include `pinecone` in supported vector database provider enumerations, metadata schemas, and secret-masking declarations.
+- `backend/vectordb-operator`: The existing `Provider selection`, `Operator metadata and parameter introspection`, and `Vector store resource metadata and flow enrichment` requirements are MODIFIED (not duplicated) to include `pinecone` in provider enumerations, metadata schemas, and the unconfigured-`provider_config` enrichment scenario.
 
 ## Non-goals
 
-- Adding native Pinecone hybrid sparse-dense index types beyond dense vectors with metadata filtering in the initial adapter release (can be extended in a future increment).
+- Adding native Pinecone hybrid sparse-dense index types beyond dense vectors with metadata filtering in the initial adapter release (can be extended in a future increment). Consequently `add_sparse_vector=True`, `vector_binary` features, and more than one dense vector column are rejected with a clear configuration error rather than ignored.
+- Extracting a shared `redact_secrets` utility and migrating the Weaviate adapter to it (the Pinecone adapter defines its own helper; consolidation is a follow-up).
 - Managing Pinecone API keys or project lifecycle through docpipe (users supply existing project API keys).
 - Requiring Pinecone SDK at base installation: `pinecone` is an optional dependency loaded lazily on demand.
 - Modifying other vector store adapters (`opensearch`, `milvus`, `weaviate`).
+- Frontend/UI support (VectorDB panel and tearsheet controls for Pinecone, `frontend/properties-panel` spec delta, and UI tests). This is scoped to a separate follow-up OpenSpec change and PR. This change is backend-only and modifies no `frontend/*` capability.
 
 ## Impact
 
@@ -65,4 +67,5 @@ The operator's hexagonal architecture (`VectorStorePort`, `VectorStoreFactory` l
 - **Enrichment**: `VectorDBMetadataFetcher` (`metadata_fetcher.py`) routes `pinecone` provider metadata queries.
 - **Dependencies**: `pinecone` added as an optional dependency in `pyproject.toml`.
 - **Documentation**: `docs/reference/OPERATORS.md`, `docs/operators/vectordb/vectordb_readme.md`, `sample_flows/vectordb/pinecone_integration.json`.
+- **Rollout**: backend only. Until the separate UI change ships, the panel renders its OpenSearch fallback fields for a `pinecone` node (the provider list comes from operator metadata), so the two changes should be released together; `pinecone` can still be configured through flow JSON and the REST API.
 - **Compatibility**: 100% backward compatible. No existing flows, operators, or providers are modified.
