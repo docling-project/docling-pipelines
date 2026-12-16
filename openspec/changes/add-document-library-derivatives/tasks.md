@@ -1,12 +1,12 @@
 # Tasks
 
 Prerequisite: `add-document-set-data-card` is implemented, so the card records `derivative_store` (including
-`connection`), `feature_mappings`, `embeddings[].provider`, `add_sparse_vector`, and the three-state
+`connection`), `feature_mappings`, `embeddings[].type`, `embeddings[].provider`, `add_sparse_vector`, and the three-state
 `propagate_source_acls`.
 
 ## 1. Domain
 
-- [ ] 1.1 [backend] Add derivative dataclasses in `core/assets/derivatives/domain/models/derivative.py` (`DocumentSetDerivative` including `document_set_id` and `updated_at`, `VectorStoreDerivative` incl. `connection` and `correlatable`, `EmbeddingSpec`, `ColumnMapping`, `DerivativeConflict`, `AclState`) with no framework imports. Verify: `uv run python -c "import docpipe.core.assets.derivatives.domain.models.derivative"` succeeds.
+- [ ] 1.1 [backend] Add derivative dataclasses in `core/assets/derivatives/domain/models/derivative.py` (`DocumentSetDerivative` including `document_set_id` and `updated_at`, `VectorStoreDerivative` incl. `connection` and `correlatable`, `EmbeddingSpec` (`embedding_type`, `provider`, `model_id`, `dimension_size`), `ColumnMapping`, `DerivativeConflict`, `AclState`) with no framework imports. Verify: `uv run python -c "import docpipe.core.assets.derivatives.domain.models.derivative"` succeeds.
 - [ ] 1.2 [backend] Add `DerivativeResolverPort` (`list_for_library`, `get_for_document_set`) and `DataCardSourcePort` (`get_card`, `get_updated_at`, `list_document_set_ids`) ABCs in `domain/ports/`. Verify: `uv run mypy src/docpipe/core/assets/derivatives` passes.
 
 ## 2. Resolution

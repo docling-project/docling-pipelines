@@ -67,7 +67,7 @@ For each `vectordb` entry the resolver SHALL select an `embeddings` entry of the
 
 #### Scenario: Nearest preceding embedding
 - **WHEN** the vectordb entry has no mappings and one embeddings entry precedes it
-- **THEN** that entry supplies the embedding provider, `model_id`, and `dimension_size`
+- **THEN** that entry supplies the embedding type, provider, `model_id`, and `dimension_size`
 
 #### Scenario: Embedding after the document set
 - **WHEN** the flow is embeddings, document set, then vectordb

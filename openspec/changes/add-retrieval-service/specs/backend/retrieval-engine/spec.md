@@ -22,11 +22,19 @@ The engine SHALL take the vector stores of each target document set from the der
 - **THEN** routing and ACL handling are the same as without them
 
 ### Requirement: Stores that cannot be routed are skipped with a generic note
-The engine SHALL skip a store, record one generic note code, and mark the response `partial` when the store has no embedding model, has an embedding without `model_id` or `dimension_size`, names a provider with no adapter, or names a connection that is not configured. Notes SHALL NOT contain store, host, path, or model names.
+The engine SHALL skip a store, record one generic note code, and mark the response `partial` when the store has no embedding model, has an embedding without `model_id` or `dimension_size`, has an embedding whose `embedding_type` is set and is not `dense`, names a provider with no adapter, or names a connection that is not configured. A null `embedding_type` SHALL remain routable. Notes SHALL NOT contain store, host, path, or model names.
 
 #### Scenario: No embedding model
 - **WHEN** a resolved store has a null embedding
 - **THEN** it is not searched and the note `no_embedding_model` is recorded
+
+#### Scenario: Binary embedding type
+- **WHEN** a resolved store has an embedding with `embedding_type` `binary`
+- **THEN** it is not searched, no query vector is built for it, and the note `embedding_type_unsupported` is recorded
+
+#### Scenario: Embedding type not recorded
+- **WHEN** a resolved store has an embedding with a null `embedding_type` and a model and dimension
+- **THEN** it is routed as a dense store
 
 #### Scenario: Unsupported provider
 - **WHEN** a resolved store names a provider for which no adapter is registered

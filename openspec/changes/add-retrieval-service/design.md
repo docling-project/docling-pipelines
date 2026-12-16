@@ -67,6 +67,7 @@ reads `DocumentSet.metadata`. A store is skipped, with a generic note and no sto
 |---|---|
 | `embedding` is null | `no_embedding_model` |
 | embedding `model_id` or `dimension_size` is null | `no_embedding_model` |
+| embedding `embedding_type` is set and is not `dense` (for example `binary`) | `embedding_type_unsupported` |
 | no adapter is registered for `provider` | `provider_unsupported` |
 | `connection` is not configured for the provider (see D2) | `connection_not_configured` |
 | the set is ACL-protected and D4 says the store cannot be filtered | `acl_protected_store_skipped` |
@@ -246,7 +247,7 @@ retrieval:
         api_key: "${LITELLM_API_KEY}"
       watsonx:
         url: "https://us-south.ml.cloud.ibm.com"
-        apikey: "${WATSONX_APIKEY}"
+        api_key: "${WATSONX_APIKEY}"
         project_id: "${WATSONX_PROJECT_ID}"
   cache:
     enabled: true

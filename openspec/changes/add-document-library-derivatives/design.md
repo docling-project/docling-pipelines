@@ -6,7 +6,8 @@
 `flows[] -> details.jobs[] -> runs[] -> operators[]`. For each run it lists the flow's upstream operators and its
 downstream `vectordb` sinks, each with allowlisted, credential-free details:
 
-- `embeddings[]` entries: `provider`, `model_id`, `feature` (the source table column), `dimension_size`.
+- `embeddings[]` entries: `type` (`dense` or `binary`), `provider`, `model_id`, `feature` (the source table column),
+  `dimension_size`.
 - `vectordb` entries: `derivative_store` with `name` (provider), `path` (index or collection), `connection` (optional
   cluster label), `add_sparse_vector`, and `feature_mappings` (the explicit `{feature_name, mapped_column_name}` items,
   or null).

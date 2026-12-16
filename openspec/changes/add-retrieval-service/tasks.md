@@ -20,7 +20,7 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 3. Target planning
 
-- [ ] 3.1 [backend] Implement `TargetPlanner` (pure, `@staticmethod`): skip rules and notes for embedding, provider, connection, and conflicts; column defaults; `connection` null uses `default` and a named connection never falls back. Verify: unit tests for each skip reason, mapping defaults, card `feature` not used as an index field, and an unmapped connection with a `default` present.
+- [ ] 3.1 [backend] Implement `TargetPlanner` (pure, `@staticmethod`): skip rules and notes for embedding, embedding type (a set non-dense `embedding_type` such as `binary` is skipped with `embedding_type_unsupported`, a null type stays routable), provider, connection, and conflicts; column defaults; `connection` null uses `default` and a named connection never falls back. Verify: unit tests for each skip reason, mapping defaults, card `feature` not used as an index field, and an unmapped connection with a `default` present.
 - [ ] 3.2 [backend] Add the ACL rule to `TargetPlanner`: protected sets keep only filterable providers with a known `allowed_users` column. Verify: unit tests for protected, unprotected, unknown, unmapped column, and a provider without the capability.
 
 ## 4. Adapters
