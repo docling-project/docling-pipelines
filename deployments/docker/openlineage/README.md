@@ -9,8 +9,8 @@ Run all commands from repository root.
 ## 1. Setup & Start Stack
 
 ```bash
-cp -n docker/openlineage/.env.example docker/openlineage/.env
-docker compose --env-file docker/openlineage/.env -f docker/openlineage/docker-compose.yml up --build -d
+cp -n deployments/docker/openlineage/.env.example deployments/docker/openlineage/.env
+docker compose --env-file deployments/docker/openlineage/.env -f deployments/docker/openlineage/docker-compose.yml up --build -d
 ```
 
 Verify backend health:
@@ -24,7 +24,7 @@ curl -fs http://localhost:8080/health
 
 Pull required embeddings model in Ollama container:
 ```bash
-docker compose --env-file docker/openlineage/.env -f docker/openlineage/docker-compose.yml \
+docker compose --env-file deployments/docker/openlineage/.env -f deployments/docker/openlineage/docker-compose.yml \
   exec ollama ollama pull nomic-embed-text
 ```
 
@@ -61,8 +61,8 @@ curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" | 
 
 ### Verify OpenSearch Documents
 ```bash
-source docker/openlineage/.env
-curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-e2e-documents/_count
+source deployments/docker/openlineage/.env
+curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-full-flow/_count
 ```
 
 ---
@@ -70,17 +70,17 @@ curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/
 ## 4. View Lineage in Marquez UI
 
 1. Open `http://localhost:3030` and go to **Jobs**.
-2. Open `docker-e2e-documents` in the `docpipe` namespace.
+2. Open `docker-full-flow` in the `docpipe` namespace.
 
 ---
 
 ## 5. Stop Stack
 
 ```bash
-docker compose --env-file docker/openlineage/.env -f docker/openlineage/docker-compose.yml down
+docker compose --env-file deployments/docker/openlineage/.env -f deployments/docker/openlineage/docker-compose.yml down
 ```
 
 Add `-v` to delete persistent data volumes:
 ```bash
-docker compose --env-file docker/openlineage/.env -f docker/openlineage/docker-compose.yml down -v
+docker compose --env-file deployments/docker/openlineage/.env -f deployments/docker/openlineage/docker-compose.yml down -v
 ```

@@ -250,7 +250,8 @@ override-dependencies = [
     # CVE-2026-49476, CVE-2026-49477: Security fix for soupsieve vulnerability (transitive via beautifulsoup4).
     "soupsieve>=2.8.4",
     # CVE-2026-85670: tokenizers <= 0.23.2 vulnerable (CVSS 6.5); fix is 0.23.3+ (transitive via sentence-transformers/transformers).
-    "tokenizers>=0.23.3",
+    # Upper bound: transformers requires tokenizers<0.24; tokenizers 1.0.0 breaks import.
+    "tokenizers>=0.23.3,<0.24",
 ]
 
 [tool.ruff]

@@ -10,8 +10,8 @@
 # Without this PVC, DuckDB files and job history are lost on every pod restart.
 #
 # Usage:
-#   kubectl apply -f docker/k8s/pvc.yaml
-#   kubectl apply -f docker/k8s/deployment.yaml
+#   kubectl apply -f deployments/kubernetes/standalone/pvc.yaml
+#   kubectl apply -f deployments/kubernetes/standalone/deployment.yaml
 #
 # Sizing: 1 Gi covers most deployments. Increase if document set metadata or
 # job history grows large (each job_stats.duckdb row is ~1 KB).

@@ -9,8 +9,8 @@ Run all commands from repository root.
 ## 1. Setup & Start Stack
 
 ```bash
-cp -n docker/event-streaming/.env.example docker/event-streaming/.env
-docker compose --env-file docker/event-streaming/.env -f docker/event-streaming/docker-compose.yml up --build -d
+cp -n deployments/docker/event-streaming/.env.example deployments/docker/event-streaming/.env
+docker compose --env-file deployments/docker/event-streaming/.env -f deployments/docker/event-streaming/docker-compose.yml up --build -d
 ```
 
 Verify backend health:
@@ -24,7 +24,7 @@ curl -fs http://localhost:8080/health
 
 Pull required embeddings model in Ollama container:
 ```bash
-docker compose --env-file docker/event-streaming/.env -f docker/event-streaming/docker-compose.yml \
+docker compose --env-file deployments/docker/event-streaming/.env -f deployments/docker/event-streaming/docker-compose.yml \
   exec ollama ollama pull nomic-embed-text
 ```
 
@@ -64,8 +64,8 @@ curl --fail-with-body -sS http://localhost:8080/api/v1/event_mappings/invoices-c
 In a separate terminal, start the consumer helper to observe messages as they arrive:
 ```bash
 KAFKA_GROUP_ID=docpipe-sample-consumer uv run --with "confluent-kafka[schemaregistry]==2.16.2" \
-  --env-file docker/event-streaming/.env \
-  python docker/event-streaming/helpers/kafka_consumer.py
+  --env-file deployments/docker/event-streaming/.env \
+  python deployments/docker/event-streaming/helpers/kafka_consumer.py
 ```
 
 ---
@@ -77,8 +77,8 @@ Publish a sample document creation event using the producer helper:
 EVENT_ID=$(python3 -c 'from uuid import uuid4; print(uuid4())')
 EVENT_TIMESTAMP=$(python3 -c 'from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())')
 
-uv run --with "confluent-kafka[schemaregistry]==2.16.2" --env-file docker/event-streaming/.env \
-  python docker/event-streaming/helpers/kafka_producer.py \
+uv run --with "confluent-kafka[schemaregistry]==2.16.2" --env-file deployments/docker/event-streaming/.env \
+  python deployments/docker/event-streaming/helpers/kafka_producer.py \
   --message "{\"event_id\":\"$EVENT_ID\",\"event_timestamp\":\"$EVENT_TIMESTAMP\",\"routing_key\":\"invoices-created\",\"operation\":\"create\",\"file_reference\":\"/documents/TR-INV_001_3_2.1.pdf\"}"
 ```
 
@@ -89,14 +89,14 @@ uv run --with "confluent-kafka[schemaregistry]==2.16.2" --env-file docker/event-
 ### Check API Logs
 Confirm successful event processing:
 ```bash
-docker compose --env-file docker/event-streaming/.env -f docker/event-streaming/docker-compose.yml \
+docker compose --env-file deployments/docker/event-streaming/.env -f deployments/docker/event-streaming/docker-compose.yml \
   logs --tail=100 docpipe | grep "Event processing completed"
 ```
 
 ### Verify OpenSearch Documents
 ```bash
-source docker/event-streaming/.env
-curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-e2e-documents/_count
+source deployments/docker/event-streaming/.env
+curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-full-flow/_count
 ```
 
 ---
@@ -104,10 +104,10 @@ curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/
 ## 8. Stop Stack
 
 ```bash
-docker compose --env-file docker/event-streaming/.env -f docker/event-streaming/docker-compose.yml down
+docker compose --env-file deployments/docker/event-streaming/.env -f deployments/docker/event-streaming/docker-compose.yml down
 ```
 
 Add `-v` to delete persistent data volumes:
 ```bash
-docker compose --env-file docker/event-streaming/.env -f docker/event-streaming/docker-compose.yml down -v
+docker compose --env-file deployments/docker/event-streaming/.env -f deployments/docker/event-streaming/docker-compose.yml down -v
 ```

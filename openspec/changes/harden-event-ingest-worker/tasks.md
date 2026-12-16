@@ -8,7 +8,7 @@
 
 ## 2. Event operation and schema
 
-- [x] 2.1 [backend] Add `delete` to `InputEventOperation` in `models.py` and to the `operation` enum in `docker/event-streaming/schemas/event_schema.json` and verify tests accept `create`, `update`, and `delete` and reject any other value
+- [x] 2.1 [backend] Add `delete` to `InputEventOperation` in `models.py` and to the `operation` enum in `deployments/docker/event-streaming/schemas/event_schema.json` and verify tests accept `create`, `update`, and `delete` and reject any other value
 - [x] 2.2 [backend] Reject the reserved routing key `__dlq_unparseable__` in `EventMappingService` and verify a test that no flow mapping can be created or resolved for it
 
 ## 3. Fail-fast dead-letter
@@ -44,7 +44,7 @@
 
 ## 7. Deployment provisioning
 
-- [x] 7.1 [backend] Create the dead-letter topic with fourteen-day retention in `kafka-init` in `docker/event-streaming/docker-compose.yml` and verify the topic exists after the stack starts, including with a custom `DOCPIPE_EVENT_DLQ_TOPIC`
+- [x] 7.1 [backend] Create the dead-letter topic with fourteen-day retention in `kafka-init` in `deployments/docker/event-streaming/docker-compose.yml` and verify the topic exists after the stack starts, including with a custom `DOCPIPE_EVENT_DLQ_TOPIC`
 - [x] 7.2 [backend] Extend the schema-registration helper to accept more than one topic and register the schema for the input and dead-letter `-value` subjects in `register-schema`, and verify both subjects exist and list `create`, `update`, and `delete`
 
 ## 8. Documentation and validation

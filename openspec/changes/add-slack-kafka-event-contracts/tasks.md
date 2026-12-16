@@ -18,7 +18,7 @@
 
 ## 3. Slack Compose profile and access control
 
-- [ ] 3.1 [backend] Add `services/slack/.env.slack.example` setting `KAFKA_INPUT_TOPIC=docpipe.input`, leave `docker/event-streaming/.env.example` unchanged, and verify the layered stack registers the subject `docpipe.input-value` while the core stack alone still uses `docpipe-input`
+- [ ] 3.1 [backend] Add `services/slack/.env.slack.example` setting `KAFKA_INPUT_TOPIC=docpipe.input`, leave `deployments/docker/event-streaming/.env.example` unchanged, and verify the layered stack registers the subject `docpipe.input-value` while the core stack alone still uses `docpipe-input`
 - [ ] 3.2 [backend] Add a Compose override in `services/slack/` that creates `slack.raw`, `slack.questions`, and `slack.questions.dlq` with default retention (alongside the core `kafka-init`, without editing core files) and verify `kafka-topics --describe` shows the expected `retention.ms` values
 - [ ] 3.3 [backend] Register the question schema from the same override and verify the subject exists before any Slack service starts
 - [ ] 3.4 [backend] Verify that starting the core stack without the Slack override creates only the input topic, its dead-letter topic, and their schema, and no `slack.*` topic

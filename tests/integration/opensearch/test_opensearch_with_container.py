@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Integration tests for OpenSearch operator with Docker Compose container management.
 
@@ -59,7 +62,7 @@ def start_opensearch_container():
     """Start OpenSearch using docker-compose"""
     # Get path to docker-compose file
     project_root = Path(__file__).parent.parent.parent.parent
-    compose_file = project_root / "docker" / "docker-compose.opensearch.yml"
+    compose_file = project_root / "deployments" / "docker" / "docker-compose.opensearch.yml"
 
     if not compose_file.exists():
         pytest.skip(f"docker-compose file not found: {compose_file}")
@@ -107,7 +110,7 @@ def start_opensearch_container():
 def stop_opensearch_container():
     """Stop OpenSearch using docker-compose"""
     project_root = Path(__file__).parent.parent.parent.parent
-    compose_file = project_root / "docker" / "docker-compose.opensearch.yml"
+    compose_file = project_root / "deployments" / "docker" / "docker-compose.opensearch.yml"
 
     try:
         subprocess.run(
