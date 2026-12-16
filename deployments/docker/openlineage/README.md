@@ -32,7 +32,7 @@ docker compose --env-file deployments/docker/openlineage/.env -f deployments/doc
 
 ## 3. Create & Run Flow
 
-Uses the full Docker flow (`../../../sample_flows/quickstart/docker_full_flow.json`):
+Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow.json`):
 `ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`.
 
 ### Upload Flow Definition

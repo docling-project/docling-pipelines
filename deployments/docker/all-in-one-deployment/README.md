@@ -60,7 +60,7 @@ Change the host side of the `ports:` mapping in `docker-compose.yml`, for exampl
 Ingest runs in the `docpipe` container for both deployments, so the volume and the allowed path below go in `docker-compose.yml`.
 
 1. Copy your documents into a folder on your machine, for example `/home/user/custom-documents`.
-2. In `docker-compose.yml`, under `docpipe` > `volumes`, add the line:
+2. In `deployments/docker/all-in-one-deployment/docker-compose.yml`, under `docpipe` > `volumes`, add the line:
    ```yaml
    - /home/user/custom-documents:/custom-documents:ro
    ```
@@ -81,7 +81,7 @@ Ingest runs in the `docpipe` container for both deployments, so the volume and t
 - uv 0.13+
 - At least 6GB RAM available for containers
 
-Both deployments read the same environment file, `.env`.
+Both deployments read the same environment file, `deployments/docker/all-in-one-deployment/.env`.
 
 | Variable | Required by |
 |----------|-------------|
@@ -102,7 +102,7 @@ cp -n deployments/docker/all-in-one-deployment/.env.example deployments/docker/a
 
 ## 2. Generate JWT Signing Secret
 
-Replace the `JWT_SECRET_KEY` line in `.env` with the printed line:
+Replace the `JWT_SECRET_KEY` line in `deployments/docker/all-in-one-deployment/.env` with the printed line:
 
 ```bash
 python3 -c 'import secrets; print("JWT_SECRET_KEY=\x27" + secrets.token_hex(32) + "\x27")'
@@ -110,7 +110,7 @@ python3 -c 'import secrets; print("JWT_SECRET_KEY=\x27" + secrets.token_hex(32) 
 
 ## 3. Generate Administrator Password Hash
 
-Prompts for the password. Replace the `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` line in `.env` with the printed line:
+Prompts for the password. Replace the `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` line in `deployments/docker/all-in-one-deployment/.env` with the printed line:
 
 ```bash
 uv run --no-project --with bcrypt python3 -c 'import bcrypt, getpass; print("DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=\x27" + bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode() + "\x27")'
@@ -118,7 +118,7 @@ uv run --no-project --with bcrypt python3 -c 'import bcrypt, getpass; print("DOC
 
 ## 4. Set the PostgreSQL Password
 
-Set `POSTGRES_PASSWORD` in `.env`.
+Set `POSTGRES_PASSWORD` in `deployments/docker/all-in-one-deployment/.env`.
 
 **Requirements**
 
@@ -126,12 +126,12 @@ Set `POSTGRES_PASSWORD` in `.env`.
 - Must not contain `@`. It splits the connection URL at the wrong place, so the host is misread.
 - Must not contain `%`. It breaks the migration configuration, which runs at startup.
 
-> **Note:** </br>`config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
-> > **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `.env`, wrapped in double quotes.
+> **Note:** </br>`deployments/docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
+> > **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `deployments/docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
 ## 5. Set the OpenSearch Password
 
-Set `OPENSEARCH_PASSWORD` in `.env`.
+Set `OPENSEARCH_PASSWORD` in `deployments/docker/all-in-one-deployment/.env`.
 
 **Requirements**
 
@@ -149,7 +149,7 @@ Flows run inside the `docpipe` container. Run all commands from the repository r
 
 ## 1. Setup Environment
 
-Create and fill `.env` as described in [Environment Setup](#environment-setup).
+Create and fill `deployments/docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup).
 
 ---
 
@@ -185,7 +185,7 @@ echo "TOKEN=${TOKEN:0:24}..."
 
 ### Upload Flow Definition
 
-Uses the full Docker flow (`../../../sample_flows/quickstart/docker_full_flow.json`):
+Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow.json`):
 `ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`.
 
 ```bash
@@ -256,7 +256,7 @@ Adds a Prefect server and two Prefect workers to the stack, so flow batches run 
 
 ## 1. Setup Environment
 
-Create and fill `.env` as described in [Environment Setup](#environment-setup).
+Create and fill `deployments/docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup).
 
 ---
 
@@ -296,7 +296,7 @@ echo "TOKEN=${TOKEN:0:24}..."
 
 ### Upload Flow Definition
 
-Uses the distributed full Docker flow (`../../../sample_flows/quickstart/docker_distributed_full_flow.json`):
+Uses the distributed full Docker flow (`sample_flows/quickstart/docker_distributed_full_flow.json`):
 `ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`, with batches run on the workers.
 
 ```bash

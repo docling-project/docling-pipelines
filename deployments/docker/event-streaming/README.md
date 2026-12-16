@@ -32,7 +32,7 @@ docker compose --env-file deployments/docker/event-streaming/.env -f deployments
 
 ## 3. Upload Flow Definition
 
-Upload the sample document processing flow (`../../../sample_flows/quickstart/docker_full_flow.json`):
+Upload the sample document processing flow (`sample_flows/quickstart/docker_full_flow.json`):
 ```bash
 FLOW_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/flows \
   -H 'Content-Type: application/json' \
