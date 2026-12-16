@@ -149,7 +149,7 @@ export function CommonPropertiesWrapper({
 
   return (
     <div className={styles.readOnlyContainer}>
-      {commonProperties}
+      <div className={styles.readOnlyContent}>{commonProperties}</div>
       <div className={styles.readOnlyFooter}>
         <Button
           kind="secondary"

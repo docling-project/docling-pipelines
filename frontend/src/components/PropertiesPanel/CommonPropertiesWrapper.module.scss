@@ -1,28 +1,49 @@
 @use '@carbon/react/scss/spacing' as *;
 
 .readOnlyContainer {
-  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
   min-width: 0;
+  min-height: 0;
   height: 100%;
   width: 100%;
+  overflow: hidden;
+}
 
-  :global(.properties-custom-container) {
-    padding-bottom: $spacing-10;
+.readOnlyContainer .readOnlyContent {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+
+  :global(.properties-right-flyout-container),
+  :global(.properties-right-flyout) {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  :global(.properties-right-flyout > .properties-custom-container),
+  :global(.properties-right-flyout > .properties-custom-container.properties-custom-container-with-heading),
+  :global(.properties-right-flyout > .properties-custom-container.properties-custom-container-applyOnBlur),
+  :global(.properties-right-flyout > .properties-custom-container.properties-custom-container-applyOnBlur-with-heading) {
+    height: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    padding-bottom: $spacing-06;
+    box-sizing: border-box;
   }
 }
 
 .readOnlyFooter {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  flex-shrink: 0;
   width: 100%;
   margin: 0;
   padding: 0;
-  z-index: 2;
 
   .readOnlyCloseButton:global(.cds--btn) {
     width: 100%;
