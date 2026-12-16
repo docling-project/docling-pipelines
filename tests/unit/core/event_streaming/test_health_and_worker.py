@@ -3,43 +3,56 @@
 
 """Unit tests for /health endpoint liveness reporting and standalone worker lifecycle."""
 
+import importlib
+import os
 import signal
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from docpipe.api.main import app
 from docpipe.cli.ingest_worker import main as worker_main
 
 
-def test_health_endpoint_healthy_when_streaming_disabled() -> None:
+@pytest.fixture(autouse=True)
+def _restore_signal_handlers():
+    """Restore SIGTERM and SIGINT handlers after tests that invoke worker_main()."""
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
+    prev_sigint = signal.getsignal(signal.SIGINT)
+    yield
+    signal.signal(signal.SIGTERM, prev_sigterm)
+    signal.signal(signal.SIGINT, prev_sigint)
+
+
+def test_health_endpoint_healthy_when_streaming_disabled(monkeypatch) -> None:
     """The /health endpoint returns 200 healthy when event streaming is not active."""
     client = TestClient(app)
-    app.state.event_listener = None
+    monkeypatch.setattr(app.state, "event_listener", None, raising=False)
 
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "healthy"}
 
 
-def test_health_endpoint_healthy_when_listener_is_alive_and_not_failed() -> None:
+def test_health_endpoint_healthy_when_listener_is_alive_and_not_failed(monkeypatch) -> None:
     """The /health endpoint returns 200 healthy when listener is running normally."""
     client = TestClient(app)
     mock_listener = MagicMock()
     mock_listener.is_healthy.return_value = True
-    app.state.event_listener = mock_listener
+    monkeypatch.setattr(app.state, "event_listener", mock_listener, raising=False)
 
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "healthy"}
 
 
-def test_health_endpoint_503_when_listener_dies_or_fails() -> None:
+def test_health_endpoint_503_when_listener_dies_or_fails(monkeypatch) -> None:
     """The /health endpoint returns 503 service unavailable when listener is dead or failed."""
     client = TestClient(app)
     mock_listener = MagicMock()
     mock_listener.is_healthy.return_value = False
-    app.state.event_listener = mock_listener
+    monkeypatch.setattr(app.state, "event_listener", mock_listener, raising=False)
 
     response = client.get("/health")
     assert response.status_code == 503
@@ -134,8 +147,9 @@ def test_worker_exits_1_when_listener_fails(monkeypatch) -> None:
         assert exit_code == 1
 
 
-def test_initialize_worker_services_success() -> None:
+def test_initialize_worker_services_success(monkeypatch) -> None:
     """Test successful initialization of worker services."""
+    monkeypatch.setenv("DOCPIPE_CUSTOM_OPERATORS", "")
     mock_factory = MagicMock()
     with (
         patch(
@@ -152,6 +166,7 @@ def test_initialize_worker_services_success() -> None:
         mock_factory.initialize_storage.assert_called_once()
         mock_secrets.assert_called_once()
         mock_audit.assert_called_once()
+        assert os.environ["DOCPIPE_CUSTOM_OPERATORS"] == "/tmp/custom_operators"
 
 
 def test_initialize_worker_services_failure() -> None:
@@ -164,9 +179,13 @@ def test_initialize_worker_services_failure() -> None:
             return_value=mock_factory,
         ),
     ):
-        import pytest
-
         from docpipe.cli.ingest_worker import _initialize_worker_services
 
         with pytest.raises(Exception, match="storage error"):
             _initialize_worker_services()
+
+
+def test_event_streaming_module_entrypoint() -> None:
+    """Importing docpipe.core.event_streaming.__main__ exposes ingest_worker.main."""
+    entry_mod = importlib.import_module("docpipe.core.event_streaming.__main__")
+    assert entry_mod.main is worker_main
