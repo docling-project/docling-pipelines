@@ -12,7 +12,8 @@
  * @module Merging
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import type React from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useIntl } from 'react-intl';
 import {
   RadioButton,
@@ -31,6 +32,8 @@ import { WarningAlt } from '@carbon/icons-react';
 import { Tearsheet } from '@carbon/ibm-products';
 import type { ElyraAppData, ElyraController } from '@/types';
 import { enrichFlowFeatures } from '@/services/api';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import { messages } from './Merging.messages';
 import styles from './Merging.module.scss';
 
@@ -367,6 +370,9 @@ interface MergingPanelBodyProps {
 
 export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   const appData = controller.getAppData() as ElyraAppData;
 
   const nodeId      = appData.nodeId ?? '';
@@ -385,8 +391,12 @@ export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.J
 
   // Reset the Save button state on unmount (runs when the panel closes or switches nodes).
   // On the next open, Elyra remounts the panel fresh. For the merge node there are no required
-  // params so Save is always enabled.
-  useEffect(() => () => { controller.setSaveButtonDisable(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // params so Save is always enabled — except in read-only mode where Save must stay disabled.
+  useEffect(() => () => {
+    if (!readOnlyRef.current) {
+      controller.setSaveButtonDisable(false);
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Track previous values so we only fire enrichment when something actually changed
   const prevMergeTypeRef    = useRef<MergeType>(mergeType);
@@ -449,6 +459,7 @@ export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.J
   }, [mergeType, columnOption]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateMergeType = (value: MergeType): void => {
+    if (readOnly) { return; }
     setMergeType(value);
     controller.updatePropertyValue?.({ name: 'merge_type' }, value);
     if (value === MERGE_TYPE.ROWS) {
@@ -462,6 +473,7 @@ export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.J
   };
 
   const updateColumnOption = (value: ColumnOption): void => {
+    if (readOnly) { return; }
     setColumnOption(value);
     controller.updatePropertyValue?.({ name: 'column_option' }, value);
     setPreviewType(value === COLUMN_OPTION.INNER_JOIN ? PREVIEW_TYPE.INNER_JOIN : PREVIEW_TYPE.FULL_OUTER);
@@ -520,55 +532,81 @@ export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.J
         <p className={styles.fieldLabel}>{intl.formatMessage(messages.mergeType)}</p>
         <p className={styles.fieldHint}>{intl.formatMessage(messages.mergeTypeHint)}</p>
 
-        <div className={styles.radioButtonGroup}>
-          <div className={styles.radioOption}>
-            <RadioButton
-              id="merge-rows"
-              name="mergeTypeGroupRows"
-              labelText={intl.formatMessage(messages.mergeRowsLabel)}
-              value={MERGE_TYPE.ROWS}
-              checked={mergeType === MERGE_TYPE.ROWS}
-              onChange={() => { updateMergeType(MERGE_TYPE.ROWS); }}
+        {readOnly ? (
+          <>
+            <ReadOnlyFieldValue
+              id="merge-type"
+              value={
+                mergeType === MERGE_TYPE.ROWS
+                  ? intl.formatMessage(messages.mergeRowsLabel)
+                  : intl.formatMessage(messages.mergeColumnsLabel)
+              }
             />
-          </div>
-          <div className={styles.radioOption}>
-            <RadioButton
-              id="merge-columns"
-              name="mergeTypeGroupColumns"
-              labelText={intl.formatMessage(messages.mergeColumnsLabel)}
-              value={MERGE_TYPE.COLUMNS}
-              checked={mergeType === MERGE_TYPE.COLUMNS}
-              onChange={() => { updateMergeType(MERGE_TYPE.COLUMNS); }}
-            />
-          </div>
-        </div>
+            {mergeType === MERGE_TYPE.COLUMNS && (
+              <div className={styles.combineColumnsContent}>
+                <div className={styles.formField}>
+                  <p className={styles.fieldLabel}>{intl.formatMessage(messages.columnMergeOptionTitle)}</p>
+                  <ReadOnlyFieldValue
+                    id="merge-column-option"
+                    value={columnOptionLabel(columnOption)}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <div className={styles.radioButtonGroup}>
+              <div className={styles.radioOption}>
+                <RadioButton
+                  id="merge-rows"
+                  name="mergeTypeGroupRows"
+                  labelText={intl.formatMessage(messages.mergeRowsLabel)}
+                  value={MERGE_TYPE.ROWS}
+                  checked={mergeType === MERGE_TYPE.ROWS}
+                  onChange={() => { updateMergeType(MERGE_TYPE.ROWS); }}
+                />
+              </div>
+              <div className={styles.radioOption}>
+                <RadioButton
+                  id="merge-columns"
+                  name="mergeTypeGroupColumns"
+                  labelText={intl.formatMessage(messages.mergeColumnsLabel)}
+                  value={MERGE_TYPE.COLUMNS}
+                  checked={mergeType === MERGE_TYPE.COLUMNS}
+                  onChange={() => { updateMergeType(MERGE_TYPE.COLUMNS); }}
+                />
+              </div>
+            </div>
 
-        {mergeType === MERGE_TYPE.COLUMNS && (
-          <div className={styles.combineColumnsContent}>
-            <div className={styles.formField}>
-              <Dropdown
-                id="merge-column-option"
-                titleText={intl.formatMessage(messages.columnMergeOptionTitle)}
-                label={intl.formatMessage(messages.selectJoinType)}
-                hideLabel
-                selectedItem={columnOption}
-                items={columnOptionItems}
-                itemToString={columnOptionLabel}
-                onChange={({ selectedItem }) => {
-                  if (selectedItem) { updateColumnOption(selectedItem); }
-                }}
-              />
-            </div>
-            <div className={styles.formField}>
-              <InlineNotification
-                kind="info"
-                lowContrast
-                hideCloseButton
-                title={intl.formatMessage(messages.columnNoteTitle)}
-                subtitle={intl.formatMessage(messages.columnNoteSubtitle)}
-              />
-            </div>
-          </div>
+            {mergeType === MERGE_TYPE.COLUMNS && (
+              <div className={styles.combineColumnsContent}>
+                <div className={styles.formField}>
+                  <Dropdown
+                    id="merge-column-option"
+                    titleText={intl.formatMessage(messages.columnMergeOptionTitle)}
+                    label={intl.formatMessage(messages.selectJoinType)}
+                    hideLabel
+                    selectedItem={columnOption}
+                    items={columnOptionItems}
+                    itemToString={columnOptionLabel}
+                    onChange={({ selectedItem }) => {
+                      if (selectedItem) { updateColumnOption(selectedItem); }
+                    }}
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <InlineNotification
+                    kind="info"
+                    lowContrast
+                    hideCloseButton
+                    title={intl.formatMessage(messages.columnNoteTitle)}
+                    subtitle={intl.formatMessage(messages.columnNoteSubtitle)}
+                  />
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
 

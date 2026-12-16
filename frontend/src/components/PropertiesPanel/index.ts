@@ -5,6 +5,12 @@
 export { CommonPropertiesPanel } from './CommonPropertiesPanel';
 export { CommonPropertiesWrapper, type CommonPropertiesWrapperProps } from './CommonPropertiesWrapper';
 export {
+  PropertiesPanelProvider,
+  usePropertiesPanelReadOnly,
+  type PropertiesPanelProviderProps,
+  type PropertiesPanelReadOnlyState,
+} from './PropertiesPanelContext';
+export {
   CHUNKER_ATTRIBUTE,
   ConditionBuilder,
   EMBEDDINGS_PROVIDER,

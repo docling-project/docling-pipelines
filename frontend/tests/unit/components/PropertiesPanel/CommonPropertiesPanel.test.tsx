@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
 import { CommonPropertiesPanel } from '@/components/PropertiesPanel';
 
@@ -69,5 +69,63 @@ describe('CommonPropertiesPanel', () => {
       <CommonPropertiesPanel controller={undefined} />
     );
     expect(container).toBeTruthy();
+  });
+
+  it('renders read-only notice without fieldset disabled and keeps tabs interactive', () => {
+    const controller = makeController({
+      readOnly: true,
+      readOnlyReason: 'You need the editor role to do this',
+    });
+    const { container } = renderWithProviders(
+      <CommonPropertiesPanel controller={controller} />
+    );
+
+    expect(container.querySelector('fieldset[disabled]')).toBeNull();
+    expect(container.querySelector('.cds--inline-notification')).toBeNull();
+    expect(screen.queryByRole('button', { name: /edit display name/i })).toBeNull();
+    expect(controller.setSaveButtonDisable).toHaveBeenCalledWith(true);
+
+    // Tabs remain interactive in read-only mode
+    fireEvent.click(screen.getByRole('tab', { name: 'Output' }));
+    expect(screen.getByRole('tab', { name: 'Output' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows edit display name button in editable mode', () => {
+    const controller = makeController({ readOnly: false });
+    renderWithProviders(<CommonPropertiesPanel controller={controller} />);
+
+    expect(screen.getByRole('button', { name: /edit display name/i })).toBeInTheDocument();
+  });
+
+  it('renders plain informational text without InlineNotification for DocQuality in read-only mode', () => {
+    const controller = makeController({
+      pipelineFlow: {
+        pipelines: [{ nodes: [{ id: 'node-1', op: 'doc_quality', app_data: { ui_data: { label: 'DocQuality' } } }] }],
+      },
+      readOnly: true,
+      readOnlyReason: 'You need the editor role to do this',
+    });
+    const { container } = renderWithProviders(
+      <CommonPropertiesPanel controller={controller} />
+    );
+
+    expect(container.querySelector('.cds--inline-notification')).toBeNull();
+    expect(screen.getByText('No configuration required')).toBeInTheDocument();
+  });
+
+  it('renders plain informational text without InlineNotification for Ededup in read-only mode', () => {
+    const controller = makeController({
+      pipelineFlow: {
+        pipelines: [{ nodes: [{ id: 'node-1', op: 'ededup', app_data: { ui_data: { label: 'Ededup' } } }] }],
+      },
+      readOnly: true,
+      readOnlyReason: 'Only the owner or an administrator can change this',
+    });
+    const { container } = renderWithProviders(
+      <CommonPropertiesPanel controller={controller} />
+    );
+
+    expect(container.querySelector('.cds--inline-notification')).toBeNull();
+    expect(screen.getByText('No configuration required')).toBeInTheDocument();
   });
 });

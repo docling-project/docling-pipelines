@@ -68,4 +68,31 @@ describe('TagInput', () => {
     const input = screen.getByRole('textbox');
     expect(input).toHaveProperty('disabled', true);
   });
+
+  it('disabled suppresses chip dismiss buttons and ignores add/blur events', () => {
+    const onChange = vi.fn();
+    renderTagInput({ tags: ['en', 'fr'], onChange, disabled: true });
+
+    expect(screen.getByText('en')).toBeDefined();
+    expect(screen.getByText('fr')).toBeDefined();
+    // No dismiss close buttons rendered on tags when disabled
+    expect(document.querySelectorAll('button').length).toBe(0);
+
+    const input = screen.getByRole('textbox');
+    fireEvent.change(input, { target: { value: 'de' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.blur(input);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('readOnly hides input and renders non-dismissible tags or "-" when empty', () => {
+    const { rerender } = render(<TagInput id="ro-tags" tags={['en', 'fr']} onChange={vi.fn()} readOnly />);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('en')).toBeDefined();
+    expect(screen.getByText('fr')).toBeDefined();
+    expect(document.querySelectorAll('button').length).toBe(0);
+
+    rerender(<TagInput id="ro-tags" tags={[]} onChange={vi.fn()} readOnly />);
+    expect(screen.getByText('-')).toBeDefined();
+  });
 });

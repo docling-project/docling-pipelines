@@ -10,11 +10,13 @@
  * - Accepts optional `invalid`/`invalidText` props for external validation
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { TextArea } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import { isValidJsonObject, toJsonString } from '@/utils/json';
 import { messages } from './JsonTextArea.messages';
+import styles from './JsonTextArea.module.scss';
 
 interface JsonTextAreaProps {
   /** Carbon TextArea `id` — must be unique on the page */
@@ -33,6 +35,10 @@ interface JsonTextAreaProps {
   invalid?: boolean;
   /** Error message shown when `invalid` is true */
   invalidText?: string;
+  /** When true, the textarea is disabled and cannot be edited */
+  disabled?: boolean;
+  /** When true, the textarea is read-only and cannot be edited */
+  readOnly?: boolean;
 }
 
 export function JsonTextArea({
@@ -44,6 +50,8 @@ export function JsonTextArea({
   rows = 4,
   invalid: externalInvalid,
   invalidText: externalInvalidText,
+  disabled = false,
+  readOnly = false,
 }: JsonTextAreaProps): React.JSX.Element {
   const intl = useIntl();
   // The raw string the user is currently typing.
@@ -60,7 +68,12 @@ export function JsonTextArea({
     ? (externalInvalidText ?? '')
     : intl.formatMessage(messages.invalidJson);
 
+  const isLocked = disabled || readOnly;
+
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>): void => {
+    if (isLocked) {
+      return;
+    }
     const raw = e.target.value;
     setRawEdit(raw);
 
@@ -81,12 +94,31 @@ export function JsonTextArea({
   };
 
   const handleBlur = (): void => {
+    if (isLocked) {
+      return;
+    }
     setTouched(true);
     // If the current text is valid, clear rawEdit so display reverts to storedValue
     if (rawEdit !== null && isValidJsonObject(rawEdit)) {
       setRawEdit(null);
     }
   };
+
+  if (readOnly) {
+    const formatted = toJsonString(storedValue).trim();
+    if (!formatted) {
+      return (
+        <div id={id} className={styles.readOnlyEmpty} data-readonly-value="empty">
+          -
+        </div>
+      );
+    }
+    return (
+      <pre id={id} className={styles.readOnlyCode} data-readonly-value="code">
+        {formatted}
+      </pre>
+    );
+  }
 
   return (
     <TextArea
@@ -96,6 +128,8 @@ export function JsonTextArea({
       placeholder={placeholder}
       value={displayValue}
       rows={rows}
+      disabled={disabled}
+      readOnly={readOnly}
       invalid={showError}
       invalidText={errorMessage}
       onChange={handleChange}

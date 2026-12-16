@@ -11,7 +11,7 @@
  * - Changes are written back immediately via `controller.updatePropertyValue()`.
  */
 
-import React from 'react';
+import type React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { NumberInput } from '@carbon/react';
@@ -20,6 +20,8 @@ import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types
 import { NodeOperator } from '@/constants/operators';
 import { NOOP_ATTRIBUTE as ATTR, NOOP_DEFAULTS } from './constants';
 import { messages } from './Noop.messages';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface NoopPanelBodyProps {
@@ -28,6 +30,7 @@ interface NoopPanelBodyProps {
 
 export function NoopPanelBody({ controller }: NoopPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
   // ── Read operator attribute metadata from Redux (passed in via Canvas.tsx) ──
   const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.NOOP]?.attributes ?? {};
@@ -59,22 +62,27 @@ export function NoopPanelBody({ controller }: NoopPanelBodyProps): React.JSX.Ele
             {intl.formatMessage(messages.sleepSec)}
           </RequiredParamTooltip>
         </div>
-        <NumberInput
-          id="sleep_sec"
-          label={intl.formatMessage(messages.sleepSec)}
-          hideLabel
-          value={sleepSec}
-          min={0}
-          step={1}
-          onChange={(_e: unknown, { value }: { value: number | string }) => {
-            const parsedNumInput = Number(value);
-            if (!Number.isNaN(parsedNumInput)) {
-              controller.updatePropertyValue({ name: ATTR.SLEEP_SEC }, parsedNumInput);
-            }
-          }}
-          invalid={sleepSecValidation.isInvalid}
-          invalidText={sleepSecValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="sleep_sec" value={sleepSec} />
+        ) : (
+          <NumberInput
+            id="sleep_sec"
+            label={intl.formatMessage(messages.sleepSec)}
+            hideLabel
+            value={sleepSec}
+            min={0}
+            step={1}
+            onChange={(_e: unknown, { value }: { value: number | string }) => {
+              if (readOnly) { return; }
+              const parsedNumInput = Number(value);
+              if (!Number.isNaN(parsedNumInput)) {
+                controller.updatePropertyValue({ name: ATTR.SLEEP_SEC }, parsedNumInput);
+              }
+            }}
+            invalid={sleepSecValidation.isInvalid}
+            invalidText={sleepSecValidation.errorMessage}
+          />
+        )}
       </div>
 
     </div>

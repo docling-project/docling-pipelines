@@ -34,7 +34,7 @@ import { useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
-import { ProviderFieldsForm } from '../shared';
+import { ProviderFieldsForm, ReadOnlyFieldValue } from '../shared';
 import {
   Accordion,
   AccordionItem,
@@ -53,6 +53,7 @@ import {
   PII_LIST_OPTIONS,
 } from './constants';
 import { messages } from './PiiAndHap.messages';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
@@ -62,6 +63,7 @@ interface PiiAndHapPanelBodyProps {
 
 export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
   // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
   const operatorMetadata = (controller?.getAppData()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.PII_AND_HAP_EXTRACT_REDACT]?.attributes ?? {};
@@ -205,21 +207,26 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
             {intl.formatMessage(messages.expectedRedactions)}
           </RequiredParamTooltip>
         </div>
-        <FilterableMultiSelect
-          key={selectedExpectedRedactions.join(',')}
-          id="expected_redactions"
-          titleText={intl.formatMessage(messages.expectedRedactions)}
-          hideLabel
-          placeholder={intl.formatMessage(messages.expectedRedactionsPlaceholder)}
-          items={[...EXPECTED_REDACTIONS_OPTIONS]}
-          itemToString={(item: string | null) => item ?? ''}
-          initialSelectedItems={selectedExpectedRedactions}
-          onChange={({ selectedItems }: { selectedItems: string[] }) => {
-            controller?.updatePropertyValue({ name: ATTR.EXPECTED_REDACTIONS }, selectedItems);
-          }}
-          invalid={expectedRedactionsValidation.isInvalid}
-          invalidText={expectedRedactionsValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="expected_redactions" value={selectedExpectedRedactions} />
+        ) : (
+          <FilterableMultiSelect
+            key={selectedExpectedRedactions.join(',')}
+            id="expected_redactions"
+            titleText={intl.formatMessage(messages.expectedRedactions)}
+            hideLabel
+            placeholder={intl.formatMessage(messages.expectedRedactionsPlaceholder)}
+            items={[...EXPECTED_REDACTIONS_OPTIONS]}
+            itemToString={(item: string | null) => item ?? ''}
+            initialSelectedItems={selectedExpectedRedactions}
+            onChange={({ selectedItems }: { selectedItems: string[] }) => {
+              if (readOnly) { return; }
+              controller?.updatePropertyValue({ name: ATTR.EXPECTED_REDACTIONS }, selectedItems);
+            }}
+            invalid={expectedRedactionsValidation.isInvalid}
+            invalidText={expectedRedactionsValidation.errorMessage}
+          />
+        )}
       </div>
 
       {/* ── PII section — only when "PII" is selected ────────────────── */}
@@ -236,21 +243,26 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                 {intl.formatMessage(messages.piiList)}
               </RequiredParamTooltip>
             </div>
-            <FilterableMultiSelect
-              key={selectedPiiList.join(',')}
-              id="pii_list"
-              titleText={intl.formatMessage(messages.piiList)}
-              hideLabel
-              placeholder={intl.formatMessage(messages.piiListPlaceholder)}
-              items={[...PII_LIST_OPTIONS]}
-              itemToString={(item: string | null) => item ?? ''}
-              initialSelectedItems={selectedPiiList}
-              onChange={({ selectedItems }: { selectedItems: string[] }) => {
-                controller?.updatePropertyValue({ name: ATTR.PII_LIST }, selectedItems);
-              }}
-              invalid={piiListValidation.isInvalid}
-              invalidText={piiListValidation.errorMessage}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="pii_list" value={selectedPiiList} />
+            ) : (
+              <FilterableMultiSelect
+                key={selectedPiiList.join(',')}
+                id="pii_list"
+                titleText={intl.formatMessage(messages.piiList)}
+                hideLabel
+                placeholder={intl.formatMessage(messages.piiListPlaceholder)}
+                items={[...PII_LIST_OPTIONS]}
+                itemToString={(item: string | null) => item ?? ''}
+                initialSelectedItems={selectedPiiList}
+                onChange={({ selectedItems }: { selectedItems: string[] }) => {
+                  if (readOnly) { return; }
+                  controller?.updatePropertyValue({ name: ATTR.PII_LIST }, selectedItems);
+                }}
+                invalid={piiListValidation.isInvalid}
+                invalidText={piiListValidation.errorMessage}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -264,17 +276,25 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                 {intl.formatMessage(messages.redaction)}
               </DefinitionTooltip>
             </div>
-            <Toggle
-              id="redaction"
-              labelText={intl.formatMessage(messages.redaction)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={redaction}
-              onToggle={(checked: boolean) => {
-                controller?.updatePropertyValue({ name: ATTR.REDACTION }, checked);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="redaction"
+                value={redaction ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="redaction"
+                labelText={intl.formatMessage(messages.redaction)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={redaction}
+                onToggle={(checked: boolean) => {
+                  if (readOnly) { return; }
+                  controller?.updatePropertyValue({ name: ATTR.REDACTION }, checked);
+                }}
+              />
+            )}
           </div>
 
           {redaction && (
@@ -289,19 +309,24 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                   {intl.formatMessage(messages.redactionCharacter)}
                 </RequiredParamTooltip>
               </div>
-              <TextInput
-                id="redaction_character"
-                labelText={intl.formatMessage(messages.redactionCharacter)}
-                hideLabel
-                placeholder="*"
-                maxLength={1}
-                value={redactionCharacter}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue({ name: ATTR.REDACTION_CHARACTER }, e.target.value);
-                }}
-                invalid={redactionCharacterValidation.isInvalid}
-                invalidText={redactionCharacterValidation.errorMessage}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="redaction_character" value={redactionCharacter} />
+              ) : (
+                <TextInput
+                  id="redaction_character"
+                  labelText={intl.formatMessage(messages.redactionCharacter)}
+                  hideLabel
+                  placeholder="*"
+                  maxLength={1}
+                  value={redactionCharacter}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    if (readOnly) { return; }
+                    controller?.updatePropertyValue({ name: ATTR.REDACTION_CHARACTER }, e.target.value);
+                  }}
+                  invalid={redactionCharacterValidation.isInvalid}
+                  invalidText={redactionCharacterValidation.errorMessage}
+                />
+              )}
             </div>
           )}
 
@@ -316,20 +341,25 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                 {intl.formatMessage(messages.piiThreshold)}
               </RequiredParamTooltip>
             </div>
-            <NumberInput
-              id="pii_threshold"
-              label={intl.formatMessage(messages.piiThreshold)}
-              hideLabel
-              value={piiThreshold}
-              min={0}
-              max={1}
-              step={0.05}
-              onChange={(_e: unknown, { value }: { value: number | string }) => {
-                controller?.updatePropertyValue({ name: ATTR.PII_THRESHOLD }, Number(value));
-              }}
-              invalid={piiThresholdValidation.isInvalid}
-              invalidText={piiThresholdValidation.errorMessage}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="pii_threshold" value={piiThreshold} />
+            ) : (
+              <NumberInput
+                id="pii_threshold"
+                label={intl.formatMessage(messages.piiThreshold)}
+                hideLabel
+                value={piiThreshold}
+                min={0}
+                max={1}
+                step={0.05}
+                onChange={(_e: unknown, { value }: { value: number | string }) => {
+                  if (readOnly) { return; }
+                  controller?.updatePropertyValue({ name: ATTR.PII_THRESHOLD }, Number(value));
+                }}
+                invalid={piiThresholdValidation.isInvalid}
+                invalidText={piiThresholdValidation.errorMessage}
+              />
+            )}
           </div>
 
           {/* ── Display PII toggle — only relevant when PII is selected ── */}
@@ -344,17 +374,25 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                 {intl.formatMessage(messages.displayPii)}
               </DefinitionTooltip>
             </div>
-            <Toggle
-              id="display_pii"
-              labelText={intl.formatMessage(messages.displayPii)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={displayPii}
-              onToggle={(checked: boolean) => {
-                controller?.updatePropertyValue({ name: ATTR.DISPLAY_PII }, checked);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="display_pii"
+                value={displayPii ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="display_pii"
+                labelText={intl.formatMessage(messages.displayPii)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={displayPii}
+                onToggle={(checked: boolean) => {
+                  if (readOnly) { return; }
+                  controller?.updatePropertyValue({ name: ATTR.DISPLAY_PII }, checked);
+                }}
+              />
+            )}
           </div>
         </>
       )}
@@ -373,17 +411,25 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                 {intl.formatMessage(messages.hapRedaction)}
               </DefinitionTooltip>
             </div>
-            <Toggle
-              id="hap_redaction"
-              labelText={intl.formatMessage(messages.hapRedaction)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={hapRedaction}
-              onToggle={(checked: boolean) => {
-                controller?.updatePropertyValue({ name: ATTR.HAP_REDACTION }, checked);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="hap_redaction"
+                value={hapRedaction ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="hap_redaction"
+                labelText={intl.formatMessage(messages.hapRedaction)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={hapRedaction}
+                onToggle={(checked: boolean) => {
+                  if (readOnly) { return; }
+                  controller?.updatePropertyValue({ name: ATTR.HAP_REDACTION }, checked);
+                }}
+              />
+            )}
           </div>
 
           {hapRedaction && (
@@ -398,19 +444,24 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                   {intl.formatMessage(messages.hapRedactionCharacter)}
                 </RequiredParamTooltip>
               </div>
-              <TextInput
-                id="hap_redaction_character"
-                labelText={intl.formatMessage(messages.hapRedactionCharacter)}
-                hideLabel
-                placeholder="*"
-                maxLength={1}
-                value={hapRedactionCharacter}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  controller?.updatePropertyValue({ name: ATTR.HAP_REDACTION_CHARACTER }, e.target.value);
-                }}
-                invalid={hapRedactionCharacterValidation.isInvalid}
-                invalidText={hapRedactionCharacterValidation.errorMessage}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="hap_redaction_character" value={hapRedactionCharacter} />
+              ) : (
+                <TextInput
+                  id="hap_redaction_character"
+                  labelText={intl.formatMessage(messages.hapRedactionCharacter)}
+                  hideLabel
+                  placeholder="*"
+                  maxLength={1}
+                  value={hapRedactionCharacter}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    if (readOnly) { return; }
+                    controller?.updatePropertyValue({ name: ATTR.HAP_REDACTION_CHARACTER }, e.target.value);
+                  }}
+                  invalid={hapRedactionCharacterValidation.isInvalid}
+                  invalidText={hapRedactionCharacterValidation.errorMessage}
+                />
+              )}
             </div>
           )}
 
@@ -425,20 +476,25 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                 {intl.formatMessage(messages.hapThreshold)}
               </RequiredParamTooltip>
             </div>
-            <NumberInput
-              id="hap_threshold"
-              label={intl.formatMessage(messages.hapThreshold)}
-              hideLabel
-              value={hapThreshold}
-              min={0}
-              max={1}
-              step={0.05}
-              onChange={(_e: unknown, { value }: { value: number | string }) => {
-                controller?.updatePropertyValue({ name: ATTR.HAP_THRESHOLD }, Number(value));
-              }}
-              invalid={hapThresholdValidation.isInvalid}
-              invalidText={hapThresholdValidation.errorMessage}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="hap_threshold" value={hapThreshold} />
+            ) : (
+              <NumberInput
+                id="hap_threshold"
+                label={intl.formatMessage(messages.hapThreshold)}
+                hideLabel
+                value={hapThreshold}
+                min={0}
+                max={1}
+                step={0.05}
+                onChange={(_e: unknown, { value }: { value: number | string }) => {
+                  if (readOnly) { return; }
+                  controller?.updatePropertyValue({ name: ATTR.HAP_THRESHOLD }, Number(value));
+                }}
+                invalid={hapThresholdValidation.isInvalid}
+                invalidText={hapThresholdValidation.errorMessage}
+              />
+            )}
           </div>
         </>
       )}
@@ -455,23 +511,28 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
             {intl.formatMessage(messages.provider)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="provider"
-          titleText={intl.formatMessage(messages.provider)}
-          hideLabel
-          label={intl.formatMessage(messages.selectProvider)}
-          items={providerItems}
-          selectedItem={provider ?? null}
-          onChange={({ selectedItem }: { selectedItem: string | null }) => {
-            if (selectedItem) {
-              controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
-              controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
-              setProviderFieldValues({});
-            }
-          }}
-          invalid={providerValidation.isInvalid}
-          invalidText={providerValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="provider" value={provider} />
+        ) : (
+          <Dropdown
+            id="provider"
+            titleText={intl.formatMessage(messages.provider)}
+            hideLabel
+            label={intl.formatMessage(messages.selectProvider)}
+            items={providerItems}
+            selectedItem={provider ?? null}
+            onChange={({ selectedItem }: { selectedItem: string | null }) => {
+              if (readOnly) { return; }
+              if (selectedItem) {
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
+                controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
+                setProviderFieldValues({});
+              }
+            }}
+            invalid={providerValidation.isInvalid}
+            invalidText={providerValidation.errorMessage}
+          />
+        )}
       </div>
 
       {/* ── Provider configuration accordion ─────────────────────────── */}
@@ -489,7 +550,9 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                   <ProviderFieldsForm
                     properties={providerSchemas[provider].properties}
                     values={providerFieldValues}
+                    readOnly={readOnly}
                     onChange={(fieldKey, value) => {
+                      if (readOnly) { return; }
                       const updated = { ...providerFieldValues, [fieldKey]: value };
                       setProviderFieldValues(updated);
                       controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, updated);
@@ -515,9 +578,11 @@ export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): Rea
                       placeholder='{"model": "ollama/mistral", "api_base": "http://localhost:11434/v1"}'
                       storedValue={providerConfigRaw ?? null}
                       rows={3}
+                      readOnly={readOnly}
                       invalid={providerConfigValidation.isInvalid}
                       invalidText={providerConfigValidation.errorMessage}
                       onChange={(value) => {
+                        if (readOnly) { return; }
                         controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
                       }}
                     />

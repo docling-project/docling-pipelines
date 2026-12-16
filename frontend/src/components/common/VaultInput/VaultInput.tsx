@@ -25,6 +25,8 @@ export interface VaultInputProps {
   invalid?: boolean;
   invalidText?: React.ReactNode;
   disabled?: boolean;
+  /** When true, renders a read-only display: vault:// refs as text, raw secrets masked as ••••••••, or "-" when empty. */
+  readOnly?: boolean;
   helperText?: string;
   hideLabel?: boolean;
   multiline?: boolean;
@@ -42,6 +44,7 @@ export function VaultInput({
   invalid = false,
   invalidText,
   disabled,
+  readOnly = false,
   helperText,
   hideLabel = false,
   multiline = false,
@@ -75,6 +78,9 @@ export function VaultInput({
   }, [value]);
 
   const handleToggle = (checked: boolean): void => {
+    if (disabled) {
+      return;
+    }
     setUseVault(checked);
     if (checked) {
       // Switching to vault mode — save the current direct value, restore last vault URI
@@ -100,6 +106,9 @@ export function VaultInput({
   const isInvalid = invalid || isInvalidVaultUri;
 
   const handleVaultChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    if (disabled) {
+      return;
+    }
     const suffix = e.target.value;
     // Always prepend vault:// so the stored value is always a valid URI prefix.
     // An empty suffix produces 'vault://' which is flagged as invalid above.
@@ -120,6 +129,7 @@ export function VaultInput({
           invalid={invalid}
           invalidText={invalidText}
           onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+            if (disabled) { return; }
             onChange(e.target.value);
           }}
           helperText={helperText}
@@ -138,12 +148,40 @@ export function VaultInput({
         invalid={invalid}
         invalidText={invalidText}
         onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+          if (disabled) { return; }
           onChange(e.target.value);
         }}
         helperText={helperText}
       />
     );
   };
+
+  if (readOnly) {
+    const trimmed = value.trim();
+    const isEmpty = trimmed.length === 0;
+    const displayText = isEmpty
+      ? '-'
+      : isVaultReference(trimmed)
+        ? trimmed
+        : '••••••••';
+
+    return (
+      <div className={styles.container}>
+        <div className={styles.headerRow}>
+          <div className={styles.labelSection}>
+            {labelComponent ?? (!hideLabel ? <span className={styles.label}>{labelText}</span> : null)}
+          </div>
+        </div>
+        <div
+          id={id}
+          className={isEmpty ? styles.readOnlyEmpty : styles.readOnlyValue}
+          data-readonly-value={isEmpty ? 'empty' : isVaultReference(trimmed) ? 'vault' : 'masked'}
+        >
+          {displayText}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.container}>

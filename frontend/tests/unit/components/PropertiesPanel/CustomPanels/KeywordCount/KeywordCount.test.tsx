@@ -227,18 +227,18 @@ describe('KeywordCountPanelBody', () => {
     expect(updatePropertyValue).not.toHaveBeenCalled();
   });
 
-  it('disables controls in read-only mode', () => {
+  it('renders read-only values without editable inputs in read-only mode', () => {
     const { controller } = makeController(
       { keywords: ['contract'], match_mode: 'literal' },
       { readOnly: true }
     );
     renderWithProviders(<KeywordCountPanelBody controller={controller} />);
 
-    expect((document.getElementById('keyword-count-keywords') as HTMLInputElement).disabled).toBe(
-      true
-    );
-    expect(screen.getByRole('button', { name: 'Remove' })).toHaveProperty('disabled', true);
-    expect(screen.getByRole('combobox', { name: /match mode/i })).toHaveProperty('disabled', true);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /match mode/i })).toBeNull();
+    expect(screen.getByText('contract')).toBeDefined();
+    expect(document.getElementById('keyword-count-match-mode')?.textContent).toBe('Literal');
   });
 
   it('renders malformed non-string keyword entries safely and displays invalid_entry banner', () => {

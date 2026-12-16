@@ -38,6 +38,10 @@ export const messages = defineMessages({
     id: 'src.pages.Canvas.edit',
     defaultMessage: 'Edit',
   },
+  view: {
+    id: 'src.pages.Canvas.view',
+    defaultMessage: 'View',
+  },
   recommendNodes: {
     id: 'src.pages.Canvas.recommendNodes',
     defaultMessage: 'Recommend nodes',
@@ -258,6 +262,10 @@ export const messages = defineMessages({
   editingDisabledPermission: {
     id: 'src.pages.Canvas.editingDisabledPermission',
     defaultMessage: 'You do not have permission to edit this flow',
+  },
+  readOnlyBadge: {
+    id: 'src.pages.Canvas.readOnlyBadge',
+    defaultMessage: 'Read-only',
   },
   editingDisabledOwnership: {
     id: 'src.pages.Canvas.editingDisabledOwnership',

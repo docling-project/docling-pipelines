@@ -51,6 +51,8 @@ import {
   formatKeywordListError,
 } from './formatKeywordCountErrors';
 import { messages } from './KeywordCount.messages';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 const MATCH_MODE_MESSAGES: Record<MatchMode, MessageDescriptor> = {
@@ -134,7 +136,7 @@ export function KeywordCountPanelBody({
   const intl = useIntl();
 
   const appData = controller.getAppData();
-  const isReadOnly = appData.readOnly === true;
+  const { readOnly: isReadOnly } = usePropertiesPanelReadOnly(controller);
   const operatorMetadata = (appData.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> =
     operatorMetadata[NodeOperator.KEYWORD_COUNT]?.attributes ?? {};
@@ -277,14 +279,17 @@ export function KeywordCountPanelBody({
   // ── Handlers ─────────────────────────────────────────────────────────────
   const handleKeywordsChange = useCallback(
     (updated: string[]): void => {
+      if (isReadOnly) {
+        return;
+      }
       controller.updatePropertyValue({ name: ATTR.KEYWORDS }, updated);
     },
-    [controller]
+    [controller, isReadOnly]
   );
 
   const handleMatchModeChange = useCallback(
     ({ selectedItem }: { selectedItem: MatchMode | null }): void => {
-      if (!selectedItem) {
+      if (isReadOnly || !selectedItem) {
         return;
       }
       controller.updatePropertyValue({ name: ATTR.MATCH_MODE }, selectedItem);
@@ -313,6 +318,7 @@ export function KeywordCountPanelBody({
     },
     [
       controller,
+      isReadOnly,
       rawCaseSensitive,
       rawWholeWord,
       rawLanguage,
@@ -324,20 +330,26 @@ export function KeywordCountPanelBody({
 
   const handleLanguageChange = useCallback(
     ({ selectedItem }: { selectedItem: SnowballLanguage | null }): void => {
+      if (isReadOnly) {
+        return;
+      }
       if (selectedItem) {
         controller.updatePropertyValue({ name: ATTR.LANGUAGE }, selectedItem);
       }
     },
-    [controller]
+    [controller, isReadOnly]
   );
 
   const handleUnicodeNormChange = useCallback(
     ({ selectedItem }: { selectedItem: UnicodeNormalizationForm | null }): void => {
+      if (isReadOnly) {
+        return;
+      }
       if (selectedItem) {
         controller.updatePropertyValue({ name: ATTR.UNICODE_NORMALIZATION }, selectedItem);
       }
     },
-    [controller]
+    [controller, isReadOnly]
   );
 
   const offLabel = intl.formatMessage(messages.off);
@@ -369,7 +381,7 @@ export function KeywordCountPanelBody({
           })}
           trimOnCommit={false}
           commitOnComma={false}
-          disabled={isReadOnly}
+          readOnly={isReadOnly}
           validateItem={validateCandidate}
         />
 
@@ -391,19 +403,25 @@ export function KeywordCountPanelBody({
         label={intl.formatMessage(messages.matchMode)}
         fallbackDefinition={intl.formatMessage(messages.matchModeDescription)}
       >
-        <Dropdown
-          id="keyword-count-match-mode"
-          titleText={intl.formatMessage(messages.matchMode)}
-          hideLabel
-          disabled={isReadOnly}
-          label={intl.formatMessage(messages.selectMatchMode)}
-          items={matchModeItems}
-          selectedItem={matchMode}
-          itemToString={(item: MatchMode | null) =>
-            item ? intl.formatMessage(MATCH_MODE_MESSAGES[item]) : ''
-          }
-          onChange={handleMatchModeChange}
-        />
+        {isReadOnly ? (
+          <ReadOnlyFieldValue
+            id="keyword-count-match-mode"
+            value={intl.formatMessage(MATCH_MODE_MESSAGES[matchMode])}
+          />
+        ) : (
+          <Dropdown
+            id="keyword-count-match-mode"
+            titleText={intl.formatMessage(messages.matchMode)}
+            hideLabel
+            label={intl.formatMessage(messages.selectMatchMode)}
+            items={matchModeItems}
+            selectedItem={matchMode}
+            itemToString={(item: MatchMode | null) =>
+              item ? intl.formatMessage(MATCH_MODE_MESSAGES[item]) : ''
+            }
+            onChange={handleMatchModeChange}
+          />
+        )}
 
         {modeConstraintError !== null && (
           <InlineNotification
@@ -425,18 +443,25 @@ export function KeywordCountPanelBody({
             label={intl.formatMessage(messages.caseSensitive)}
             fallbackDefinition={intl.formatMessage(messages.caseSensitiveDescription)}
           >
-            <Toggle
-              id="keyword-count-case-sensitive"
-              labelText={intl.formatMessage(messages.caseSensitive)}
-              hideLabel
-              disabled={isReadOnly}
-              labelA={offLabel}
-              labelB={onLabel}
-              toggled={caseSensitive}
-              onToggle={(checked: boolean) => {
-                controller.updatePropertyValue({ name: ATTR.CASE_SENSITIVE }, checked);
-              }}
-            />
+            {isReadOnly ? (
+              <ReadOnlyFieldValue
+                id="keyword-count-case-sensitive"
+                value={caseSensitive ? onLabel : offLabel}
+              />
+            ) : (
+              <Toggle
+                id="keyword-count-case-sensitive"
+                labelText={intl.formatMessage(messages.caseSensitive)}
+                hideLabel
+                labelA={offLabel}
+                labelB={onLabel}
+                toggled={caseSensitive}
+                onToggle={(checked: boolean) => {
+                  if (isReadOnly) { return; }
+                  controller.updatePropertyValue({ name: ATTR.CASE_SENSITIVE }, checked);
+                }}
+              />
+            )}
           </ParamField>
 
           <ParamField
@@ -445,18 +470,25 @@ export function KeywordCountPanelBody({
             label={intl.formatMessage(messages.wholeWord)}
             fallbackDefinition={intl.formatMessage(messages.wholeWordDescription)}
           >
-            <Toggle
-              id="keyword-count-whole-word"
-              labelText={intl.formatMessage(messages.wholeWord)}
-              hideLabel
-              disabled={isReadOnly}
-              labelA={offLabel}
-              labelB={onLabel}
-              toggled={wholeWord}
-              onToggle={(checked: boolean) => {
-                controller.updatePropertyValue({ name: ATTR.WHOLE_WORD }, checked);
-              }}
-            />
+            {isReadOnly ? (
+              <ReadOnlyFieldValue
+                id="keyword-count-whole-word"
+                value={wholeWord ? onLabel : offLabel}
+              />
+            ) : (
+              <Toggle
+                id="keyword-count-whole-word"
+                labelText={intl.formatMessage(messages.wholeWord)}
+                hideLabel
+                labelA={offLabel}
+                labelB={onLabel}
+                toggled={wholeWord}
+                onToggle={(checked: boolean) => {
+                  if (isReadOnly) { return; }
+                  controller.updatePropertyValue({ name: ATTR.WHOLE_WORD }, checked);
+                }}
+              />
+            )}
           </ParamField>
         </div>
       )}
@@ -469,19 +501,25 @@ export function KeywordCountPanelBody({
           label={intl.formatMessage(messages.language)}
           fallbackDefinition={intl.formatMessage(messages.languageDescription)}
         >
-          <Dropdown
-            id="keyword-count-language"
-            titleText={intl.formatMessage(messages.language)}
-            hideLabel
-            disabled={isReadOnly}
-            label={intl.formatMessage(messages.selectLanguage)}
-            items={languageItems}
-            selectedItem={language}
-            itemToString={(item: SnowballLanguage | null) =>
-              item ? intl.formatMessage(LANGUAGE_MESSAGES[item]) : ''
-            }
-            onChange={handleLanguageChange}
-          />
+          {isReadOnly ? (
+            <ReadOnlyFieldValue
+              id="keyword-count-language"
+              value={intl.formatMessage(LANGUAGE_MESSAGES[language])}
+            />
+          ) : (
+            <Dropdown
+              id="keyword-count-language"
+              titleText={intl.formatMessage(messages.language)}
+              hideLabel
+              label={intl.formatMessage(messages.selectLanguage)}
+              items={languageItems}
+              selectedItem={language}
+              itemToString={(item: SnowballLanguage | null) =>
+                item ? intl.formatMessage(LANGUAGE_MESSAGES[item]) : ''
+              }
+              onChange={handleLanguageChange}
+            />
+          )}
         </ParamField>
       )}
 
@@ -501,19 +539,23 @@ export function KeywordCountPanelBody({
                 {intl.formatMessage(messages.lemmatizerModelRequiredLabel)}
               </DefinitionTooltip>
             </div>
-            <TextInput
-              id="keyword-count-lemmatizer-model"
-              labelText={intl.formatMessage(messages.lemmatizerModel)}
-              hideLabel
-              disabled={isReadOnly}
-              placeholder={intl.formatMessage(messages.lemmatizerModelPlaceholder)}
-              value={lemmatizerModel}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                controller.updatePropertyValue({ name: ATTR.LEMMATIZER_MODEL }, e.target.value);
-              }}
-              invalid={lemmatizerError !== null}
-              invalidText={lemmatizerErrorText}
-            />
+            {isReadOnly ? (
+              <ReadOnlyFieldValue id="keyword-count-lemmatizer-model" value={lemmatizerModel} />
+            ) : (
+              <TextInput
+                id="keyword-count-lemmatizer-model"
+                labelText={intl.formatMessage(messages.lemmatizerModel)}
+                hideLabel
+                placeholder={intl.formatMessage(messages.lemmatizerModelPlaceholder)}
+                value={lemmatizerModel}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                  if (isReadOnly) { return; }
+                  controller.updatePropertyValue({ name: ATTR.LEMMATIZER_MODEL }, e.target.value);
+                }}
+                invalid={lemmatizerError !== null}
+                invalidText={lemmatizerErrorText}
+              />
+            )}
           </div>
 
           <InlineNotification
@@ -536,19 +578,25 @@ export function KeywordCountPanelBody({
               label={intl.formatMessage(messages.unicodeNormalization)}
               fallbackDefinition={intl.formatMessage(messages.unicodeNormalizationDescription)}
             >
-              <Dropdown
-                id="keyword-count-unicode-normalization"
-                titleText={intl.formatMessage(messages.unicodeNormalization)}
-                hideLabel
-                disabled={isReadOnly}
-                label={intl.formatMessage(messages.selectUnicodeNormalization)}
-                items={unicodeFormItems}
-                selectedItem={unicodeNormalization}
-                itemToString={(item: UnicodeNormalizationForm | null) =>
-                  item ? intl.formatMessage(UNICODE_FORM_MESSAGES[item]) : ''
-                }
-                onChange={handleUnicodeNormChange}
-              />
+              {isReadOnly ? (
+                <ReadOnlyFieldValue
+                  id="keyword-count-unicode-normalization"
+                  value={intl.formatMessage(UNICODE_FORM_MESSAGES[unicodeNormalization])}
+                />
+              ) : (
+                <Dropdown
+                  id="keyword-count-unicode-normalization"
+                  titleText={intl.formatMessage(messages.unicodeNormalization)}
+                  hideLabel
+                  label={intl.formatMessage(messages.selectUnicodeNormalization)}
+                  items={unicodeFormItems}
+                  selectedItem={unicodeNormalization}
+                  itemToString={(item: UnicodeNormalizationForm | null) =>
+                    item ? intl.formatMessage(UNICODE_FORM_MESSAGES[item]) : ''
+                  }
+                  onChange={handleUnicodeNormChange}
+                />
+              )}
             </ParamField>
 
             <ParamField
@@ -557,18 +605,25 @@ export function KeywordCountPanelBody({
               label={intl.formatMessage(messages.allowOverlapping)}
               fallbackDefinition={intl.formatMessage(messages.allowOverlappingDescription)}
             >
-              <Toggle
-                id="keyword-count-allow-overlapping"
-                labelText={intl.formatMessage(messages.allowOverlapping)}
-                hideLabel
-                disabled={isReadOnly}
-                labelA={offLabel}
-                labelB={onLabel}
-                toggled={allowOverlapping}
-                onToggle={(checked: boolean) => {
-                  controller.updatePropertyValue({ name: ATTR.ALLOW_OVERLAPPING }, checked);
-                }}
-              />
+              {isReadOnly ? (
+                <ReadOnlyFieldValue
+                  id="keyword-count-allow-overlapping"
+                  value={allowOverlapping ? onLabel : offLabel}
+                />
+              ) : (
+                <Toggle
+                  id="keyword-count-allow-overlapping"
+                  labelText={intl.formatMessage(messages.allowOverlapping)}
+                  hideLabel
+                  labelA={offLabel}
+                  labelB={onLabel}
+                  toggled={allowOverlapping}
+                  onToggle={(checked: boolean) => {
+                    if (isReadOnly) { return; }
+                    controller.updatePropertyValue({ name: ATTR.ALLOW_OVERLAPPING }, checked);
+                  }}
+                />
+              )}
             </ParamField>
 
             <ParamField
@@ -577,22 +632,26 @@ export function KeywordCountPanelBody({
               label={intl.formatMessage(messages.docColumn)}
               fallbackDefinition={intl.formatMessage(messages.docColumnDescription)}
             >
-              <TextInput
-                id="keyword-count-doc-column"
-                labelText={intl.formatMessage(messages.docColumn)}
-                hideLabel
-                disabled={isReadOnly}
-                value={docColumn}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                  controller.updatePropertyValue({ name: ATTR.DOC_COLUMN }, e.target.value);
-                }}
-                invalid={docColumnInvalid}
-                invalidText={
-                  docColumnInvalid
-                    ? intl.formatMessage(messages.docColumnRequiredError)
-                    : undefined
-                }
-              />
+              {isReadOnly ? (
+                <ReadOnlyFieldValue id="keyword-count-doc-column" value={docColumn} />
+              ) : (
+                <TextInput
+                  id="keyword-count-doc-column"
+                  labelText={intl.formatMessage(messages.docColumn)}
+                  hideLabel
+                  value={docColumn}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                    if (isReadOnly) { return; }
+                    controller.updatePropertyValue({ name: ATTR.DOC_COLUMN }, e.target.value);
+                  }}
+                  invalid={docColumnInvalid}
+                  invalidText={
+                    docColumnInvalid
+                      ? intl.formatMessage(messages.docColumnRequiredError)
+                      : undefined
+                  }
+                />
+              )}
             </ParamField>
           </div>
         </AccordionItem>

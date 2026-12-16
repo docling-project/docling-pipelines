@@ -9,7 +9,8 @@
  * - `controller.updatePropertyValue({ name }, value)` — writes node parameter on change
  */
 
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import {
   Accordion,
   AccordionItem,
@@ -28,7 +29,8 @@ import {
   SUPPORTED_FILE_EXTENSIONS,
 } from './constants';
 import { messages } from './IngestSource.messages';
-import { ProviderFieldsForm } from '../shared';
+import { ProviderFieldsForm, ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
@@ -78,6 +80,7 @@ export function IngestSourcePanelBody({
   controller,
 }: IngestSourcePanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   // ── Read operator attribute metadata ──
   const operatorMetadata = (controller?.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
@@ -182,28 +185,42 @@ export function IngestSourcePanelBody({
             {intl.formatMessage(messages.provider)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="provider"
-          titleText={intl.formatMessage(messages.provider)}
-          hideLabel
-          label={intl.formatMessage(messages.selectProvider)}
-          items={providerItems}
-          selectedItem={provider || null}
-          itemToString={(item: string | null) => {
-            if (!item) { return ''; }
-            const descriptor = PROVIDER_LABEL_MESSAGES[item];
-            return descriptor ? intl.formatMessage(descriptor) : (PROVIDER_BRAND_LABELS[item] ?? item);
-          }}
-          invalid={providerValidation.isInvalid}
-          invalidText={providerValidation.errorMessage}
-          onChange={({ selectedItem }: { selectedItem: string | null }) => {
-              if (selectedItem) {
-                controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
-                controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
-                setProviderFieldValues({});
-              }
+        {readOnly ? (
+          <ReadOnlyFieldValue
+            id="provider"
+            value={
+              provider
+                ? (PROVIDER_LABEL_MESSAGES[provider]
+                    ? intl.formatMessage(PROVIDER_LABEL_MESSAGES[provider])
+                    : (PROVIDER_BRAND_LABELS[provider] ?? provider))
+                : ''
+            }
+          />
+        ) : (
+          <Dropdown
+            id="provider"
+            titleText={intl.formatMessage(messages.provider)}
+            hideLabel
+            label={intl.formatMessage(messages.selectProvider)}
+            items={providerItems}
+            selectedItem={provider || null}
+            itemToString={(item: string | null) => {
+              if (!item) { return ''; }
+              const descriptor = PROVIDER_LABEL_MESSAGES[item];
+              return descriptor ? intl.formatMessage(descriptor) : (PROVIDER_BRAND_LABELS[item] ?? item);
             }}
-        />
+            invalid={providerValidation.isInvalid}
+            invalidText={providerValidation.errorMessage}
+            onChange={({ selectedItem }: { selectedItem: string | null }) => {
+                if (readOnly) { return; }
+                if (selectedItem) {
+                  controller?.updatePropertyValue({ name: ATTR.PROVIDER }, selectedItem);
+                  controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, null);
+                  setProviderFieldValues({});
+                }
+              }}
+          />
+        )}
       </div>
 
       {/* ── Provider-dependent fields hidden until a provider is selected ── */}
@@ -225,7 +242,9 @@ export function IngestSourcePanelBody({
                 <ProviderFieldsForm
                   properties={providerSchemas[provider].properties}
                   values={providerFieldValues}
+                  readOnly={readOnly}
                   onChange={(fieldKey, value) => {
+                    if (readOnly) { return; }
                     const updated = { ...providerFieldValues, [fieldKey]: value };
                     setProviderFieldValues(updated);
                     controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, updated);
@@ -242,9 +261,11 @@ export function IngestSourcePanelBody({
                     placeholder='{"loader_class_path": "my_package.loaders.MyLoader"}'
                     storedValue={typeof providerConfigRaw === 'object' ? providerConfigRaw as Record<string, unknown> : null}
                     rows={4}
+                    readOnly={readOnly}
                     invalid={providerConfigValidation.isInvalid}
                     invalidText={providerConfigValidation.errorMessage}
                     onChange={(value) => {
+                      if (readOnly) { return; }
                       controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, value);
                     }}
                   />
@@ -272,18 +293,23 @@ export function IngestSourcePanelBody({
                     {intl.formatMessage(messages.maxFiles)}
                   </RequiredParamTooltip>
                 </div>
-                <NumberInput
-                  id="max_files"
-                  label={intl.formatMessage(messages.maxFiles)}
-                  hideLabel
-                  value={maxFiles}
-                  min={1}
-                  invalid={maxFilesValidation.isInvalid}
-                  invalidText={maxFilesValidation.errorMessage}
-                  onChange={(_e: unknown, { value }: { value: number | string }) => {
-                    controller?.updatePropertyValue({ name: ATTR.MAX_FILES }, Number(value));
-                  }}
-                />
+                {readOnly ? (
+                  <ReadOnlyFieldValue id="max_files" value={maxFiles} />
+                ) : (
+                  <NumberInput
+                    id="max_files"
+                    label={intl.formatMessage(messages.maxFiles)}
+                    hideLabel
+                    value={maxFiles}
+                    min={1}
+                    invalid={maxFilesValidation.isInvalid}
+                    invalidText={maxFilesValidation.errorMessage}
+                    onChange={(_e: unknown, { value }: { value: number | string }) => {
+                      if (readOnly) { return; }
+                      controller?.updatePropertyValue({ name: ATTR.MAX_FILES }, Number(value));
+                    }}
+                  />
+                )}
               </div>
 
               <div className={common.formField}>
@@ -296,23 +322,28 @@ export function IngestSourcePanelBody({
                     {intl.formatMessage(messages.includeFilter)}
                   </RequiredParamTooltip>
                 </div>
-                <FilterableMultiSelect
-                  key={selectedIncludeFilter.join(',')}
-                  id="include_filter"
-                  titleText={intl.formatMessage(messages.includeFilter)}
-                  hideLabel
-                  placeholder={intl.formatMessage(messages.includeFilterPlaceholder)}
-                  items={[...SUPPORTED_FILE_EXTENSIONS]}
-                  itemToString={(item: string | null) => item ?? ''}
-                  initialSelectedItems={selectedIncludeFilter}
-                  onChange={({ selectedItems }: { selectedItems: string[] }) => {
-                    controller?.updatePropertyValue({ name: ATTR.INCLUDE_FILTER }, selectedItems);
-                  }}
-                  invalid={includeFilterValidation.isInvalid}
-                  invalidText={includeFilterValidation.errorMessage}
-                  warn={!!filterConflictWarning}
-                  warnText={filterConflictWarning ?? undefined}
-                />
+                {readOnly ? (
+                  <ReadOnlyFieldValue id="include_filter" value={selectedIncludeFilter} />
+                ) : (
+                  <FilterableMultiSelect
+                    key={selectedIncludeFilter.join(',')}
+                    id="include_filter"
+                    titleText={intl.formatMessage(messages.includeFilter)}
+                    hideLabel
+                    placeholder={intl.formatMessage(messages.includeFilterPlaceholder)}
+                    items={[...SUPPORTED_FILE_EXTENSIONS]}
+                    itemToString={(item: string | null) => item ?? ''}
+                    initialSelectedItems={selectedIncludeFilter}
+                    onChange={({ selectedItems }: { selectedItems: string[] }) => {
+                      if (readOnly) { return; }
+                      controller?.updatePropertyValue({ name: ATTR.INCLUDE_FILTER }, selectedItems);
+                    }}
+                    invalid={includeFilterValidation.isInvalid}
+                    invalidText={includeFilterValidation.errorMessage}
+                    warn={!!filterConflictWarning}
+                    warnText={filterConflictWarning ?? undefined}
+                  />
+                )}
               </div>
 
               <div className={common.formField}>
@@ -325,23 +356,28 @@ export function IngestSourcePanelBody({
                     {intl.formatMessage(messages.excludeFilter)}
                   </RequiredParamTooltip>
                 </div>
-                <FilterableMultiSelect
-                  key={selectedExcludeFilter.join(',')}
-                  id="exclude_filter"
-                  titleText={intl.formatMessage(messages.excludeFilter)}
-                  hideLabel
-                  placeholder={intl.formatMessage(messages.excludeFilterPlaceholder)}
-                  items={[...SUPPORTED_FILE_EXTENSIONS]}
-                  itemToString={(item: string | null) => item ?? ''}
-                  initialSelectedItems={selectedExcludeFilter}
-                  onChange={({ selectedItems }: { selectedItems: string[] }) => {
-                    controller?.updatePropertyValue({ name: ATTR.EXCLUDE_FILTER }, selectedItems);
-                  }}
-                  invalid={excludeFilterValidation.isInvalid}
-                  invalidText={excludeFilterValidation.errorMessage}
-                  warn={!!filterConflictWarning}
-                  warnText={filterConflictWarning ?? undefined}
-                />
+                {readOnly ? (
+                  <ReadOnlyFieldValue id="exclude_filter" value={selectedExcludeFilter} />
+                ) : (
+                  <FilterableMultiSelect
+                    key={selectedExcludeFilter.join(',')}
+                    id="exclude_filter"
+                    titleText={intl.formatMessage(messages.excludeFilter)}
+                    hideLabel
+                    placeholder={intl.formatMessage(messages.excludeFilterPlaceholder)}
+                    items={[...SUPPORTED_FILE_EXTENSIONS]}
+                    itemToString={(item: string | null) => item ?? ''}
+                    initialSelectedItems={selectedExcludeFilter}
+                    onChange={({ selectedItems }: { selectedItems: string[] }) => {
+                      if (readOnly) { return; }
+                      controller?.updatePropertyValue({ name: ATTR.EXCLUDE_FILTER }, selectedItems);
+                    }}
+                    invalid={excludeFilterValidation.isInvalid}
+                    invalidText={excludeFilterValidation.errorMessage}
+                    warn={!!filterConflictWarning}
+                    warnText={filterConflictWarning ?? undefined}
+                  />
+                )}
               </div>
 
               <div className={common.formField}>
@@ -354,17 +390,25 @@ export function IngestSourcePanelBody({
                     {intl.formatMessage(messages.ignoreHiddenFiles)}
                   </RequiredParamTooltip>
                 </div>
-                <Toggle
-                  id="ignore_hidden_files"
-                  labelText={intl.formatMessage(messages.ignoreHiddenFiles)}
-                  hideLabel
-                  labelA={intl.formatMessage(messages.off)}
-                  labelB={intl.formatMessage(messages.on)}
-                  toggled={ignoreHiddenFiles}
-                  onToggle={(checked: boolean) => {
-                    controller?.updatePropertyValue({ name: ATTR.IGNORE_HIDDEN_FILES }, checked);
-                  }}
-                />
+                {readOnly ? (
+                  <ReadOnlyFieldValue
+                    id="ignore_hidden_files"
+                    value={ignoreHiddenFiles ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                  />
+                ) : (
+                  <Toggle
+                    id="ignore_hidden_files"
+                    labelText={intl.formatMessage(messages.ignoreHiddenFiles)}
+                    hideLabel
+                    labelA={intl.formatMessage(messages.off)}
+                    labelB={intl.formatMessage(messages.on)}
+                    toggled={ignoreHiddenFiles}
+                    onToggle={(checked: boolean) => {
+                      if (readOnly) { return; }
+                      controller?.updatePropertyValue({ name: ATTR.IGNORE_HIDDEN_FILES }, checked);
+                    }}
+                  />
+                )}
               </div>
 
             </div>

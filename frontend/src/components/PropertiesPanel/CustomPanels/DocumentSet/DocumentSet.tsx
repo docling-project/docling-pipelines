@@ -4,7 +4,7 @@
  * Renders the configuration UI for the `document_set` operator node.
  */
 
-import React from 'react';
+import type React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
 import { Dropdown, TextInput } from '@carbon/react';
@@ -13,6 +13,8 @@ import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types
 import { NodeOperator } from '@/constants/operators';
 import { DOCUMENT_SET_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './DocumentSet.messages';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface DocumentSetPanelBodyProps {
@@ -23,6 +25,7 @@ export function DocumentSetPanelBody({
   controller,
 }: DocumentSetPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   // ── Read operator attribute metadata from Redux ──
   const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
@@ -88,19 +91,24 @@ export function DocumentSetPanelBody({
             {intl.formatMessage(messages.documentSetName)}
           </RequiredParamTooltip>
         </div>
-        <TextInput
-          id="document_set_name"
-          labelText={intl.formatMessage(messages.documentSetName)}
-          hideLabel
-          required
-          placeholder="research_papers"
-          value={documentSetName}
-          invalid={documentSetName.trim() === '' || documentSetNameValidation.isInvalid}
-          invalidText={intl.formatMessage(messages.requiredParameter)}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller.updatePropertyValue({ name: ATTR.DOCUMENT_SET_NAME }, e.target.value);
-          }}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="document_set_name" value={documentSetName} />
+        ) : (
+          <TextInput
+            id="document_set_name"
+            labelText={intl.formatMessage(messages.documentSetName)}
+            hideLabel
+            required
+            placeholder="research_papers"
+            value={documentSetName}
+            invalid={documentSetName.trim() === '' || documentSetNameValidation.isInvalid}
+            invalidText={intl.formatMessage(messages.requiredParameter)}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.DOCUMENT_SET_NAME }, e.target.value);
+            }}
+          />
+        )}
       </div>
 
       {/* ── Document set description ─────────────────────────────────────────────── */}
@@ -115,18 +123,23 @@ export function DocumentSetPanelBody({
             {intl.formatMessage(messages.description)}
           </RequiredParamTooltip>
         </div>
-        <TextInput
-          id="description"
-          labelText={intl.formatMessage(messages.description)}
-          hideLabel
-          placeholder={intl.formatMessage(messages.descriptionPlaceholder)}
-          value={description}
-          invalid={descriptionValidation.isInvalid}
-          invalidText={descriptionValidation.errorMessage}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller.updatePropertyValue({ name: ATTR.DESCRIPTION }, e.target.value);
-          }}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="description" value={description} />
+        ) : (
+          <TextInput
+            id="description"
+            labelText={intl.formatMessage(messages.description)}
+            hideLabel
+            placeholder={intl.formatMessage(messages.descriptionPlaceholder)}
+            value={description}
+            invalid={descriptionValidation.isInvalid}
+            invalidText={descriptionValidation.errorMessage}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.DESCRIPTION }, e.target.value);
+            }}
+          />
+        )}
       </div>
 
       {/* ── Metadata (JSON) ──────────────────────────────────────────── */}
@@ -146,7 +159,9 @@ export function DocumentSetPanelBody({
           labelText={intl.formatMessage(messages.metadata)}
           storedValue={metadataStored}
           placeholder='{"department": "finance", "year": 2024}'
+          readOnly={readOnly}
           onChange={(value) => {
+            if (readOnly) { return; }
             controller.updatePropertyValue({ name: ATTR.METADATA }, value);
           }}
         />
@@ -164,18 +179,23 @@ export function DocumentSetPanelBody({
             {intl.formatMessage(messages.documentSetId)}
           </RequiredParamTooltip>
         </div>
-        <TextInput
-          id="document_set_id"
-          labelText={intl.formatMessage(messages.documentSetId)}
-          hideLabel
-          placeholder="123e4567-e89b-12d3-a456-426614174000"
-          value={documentSetId}
-          invalid={documentSetIdValidation.isInvalid}
-          invalidText={documentSetIdValidation.errorMessage}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller.updatePropertyValue({ name: ATTR.DOCUMENT_SET_ID }, e.target.value);
-          }}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="document_set_id" value={documentSetId} />
+        ) : (
+          <TextInput
+            id="document_set_id"
+            labelText={intl.formatMessage(messages.documentSetId)}
+            hideLabel
+            placeholder="123e4567-e89b-12d3-a456-426614174000"
+            value={documentSetId}
+            invalid={documentSetIdValidation.isInvalid}
+            invalidText={documentSetIdValidation.errorMessage}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.DOCUMENT_SET_ID }, e.target.value);
+            }}
+          />
+        )}
       </div>
 
       {/* ── Database path ─────────────────────────────────────────────── */}
@@ -190,18 +210,23 @@ export function DocumentSetPanelBody({
             {intl.formatMessage(messages.databasePath)}
           </RequiredParamTooltip>
         </div>
-        <TextInput
-          id="database_path"
-          labelText={intl.formatMessage(messages.databasePath)}
-          hideLabel
-          placeholder="data/duckdb/document_sets.duckdb"
-          value={databasePath}
-          invalid={databasePathValidation.isInvalid}
-          invalidText={databasePathValidation.errorMessage}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller.updatePropertyValue({ name: ATTR.DATABASE_PATH }, e.target.value);
-          }}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="database_path" value={databasePath} />
+        ) : (
+          <TextInput
+            id="database_path"
+            labelText={intl.formatMessage(messages.databasePath)}
+            hideLabel
+            placeholder="data/duckdb/document_sets.duckdb"
+            value={databasePath}
+            invalid={databasePathValidation.isInvalid}
+            invalidText={databasePathValidation.errorMessage}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.DATABASE_PATH }, e.target.value);
+            }}
+          />
+        )}
       </div>
 
       {/* ── Data backend ─────────────────────────────────────────────── */}
@@ -216,21 +241,26 @@ export function DocumentSetPanelBody({
             {intl.formatMessage(messages.dataBackend)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="data_backend"
-          titleText={intl.formatMessage(messages.dataBackend)}
-          hideLabel
-          label={intl.formatMessage(messages.selectBackend)}
-          items={dataBackendItems}
-          selectedItem={dataBackend}
-          onChange={({ selectedItem }: { selectedItem: string | null }) => {
-            if (selectedItem) {
-              controller.updatePropertyValue({ name: ATTR.DATA_BACKEND }, selectedItem);
-            }
-          }}
-          invalid={dataBackendValidation.isInvalid}
-          invalidText={dataBackendValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="data_backend" value={dataBackend} />
+        ) : (
+          <Dropdown
+            id="data_backend"
+            titleText={intl.formatMessage(messages.dataBackend)}
+            hideLabel
+            label={intl.formatMessage(messages.selectBackend)}
+            items={dataBackendItems}
+            selectedItem={dataBackend}
+            onChange={({ selectedItem }: { selectedItem: string | null }) => {
+              if (readOnly) { return; }
+              if (selectedItem) {
+                controller.updatePropertyValue({ name: ATTR.DATA_BACKEND }, selectedItem);
+              }
+            }}
+            invalid={dataBackendValidation.isInvalid}
+            invalidText={dataBackendValidation.errorMessage}
+          />
+        )}
       </div>
     </div>
   );

@@ -51,6 +51,8 @@ import {
 import { messages } from './StorageOutput.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 
 interface StorageOutputPanelBodyProps {
   controller: ElyraController;
@@ -60,6 +62,7 @@ export function StorageOutputPanelBody({
   controller,
 }: StorageOutputPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   const writeModeLabels: Record<WriteMode, string> = {
     processed_content: intl.formatMessage(messages.modeProcessedContent),
@@ -261,6 +264,7 @@ export function StorageOutputPanelBody({
 
   /** Merge a single key into provider_config and persist destination_config. */
   const updateProviderConfig = useCallback((key: string, value: unknown): void => {
+    if (readOnly) { return; }
     controller.updatePropertyValue(
       { name: ATTR.DESTINATION_CONFIG },
       {
@@ -268,21 +272,23 @@ export function StorageOutputPanelBody({
         [DESTINATION_CONFIG_KEY.PROVIDER_CONFIG]: { ...providerConfigRef.current, [key]: value },
       }
     );
-  }, [controller]);
+  }, [controller, readOnly]);
 
   const updateOutputFormat = useCallback((key: string, value: unknown): void => {
+    if (readOnly) { return; }
     controller.updatePropertyValue(
       { name: ATTR.OUTPUT_FORMAT },
       { ...outputFormatRef.current, [key]: value }
     );
-  }, [controller]);
+  }, [controller, readOnly]);
 
   const updateOutputStructure = useCallback((key: string, value: unknown): void => {
+    if (readOnly) { return; }
     controller.updatePropertyValue(
       { name: ATTR.OUTPUT_STRUCTURE },
       { ...outputStructureRef.current, [key]: value }
     );
-  }, [controller]);
+  }, [controller, readOnly]);
 
   return (
     <div className={common.commonPropertiesPanelBody}>
@@ -298,22 +304,27 @@ export function StorageOutputPanelBody({
             {intl.formatMessage(messages.mode)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="mode"
-          titleText={intl.formatMessage(messages.mode)}
-          hideLabel
-          label={intl.formatMessage(messages.selectMode)}
-          items={modeItems}
-          selectedItem={mode ?? null}
-          itemToString={(item: WriteMode | null) => (item ? writeModeLabels[item] : '')}
-          invalid={modeValidation.isInvalid}
-          invalidText={modeValidation.errorMessage}
-          onChange={({ selectedItem }: { selectedItem: WriteMode | null }) => {
-            if (selectedItem) {
-              controller.updatePropertyValue({ name: ATTR.MODE }, selectedItem);
-            }
-          }}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="mode" value={mode ? writeModeLabels[mode] : ''} />
+        ) : (
+          <Dropdown
+            id="mode"
+            titleText={intl.formatMessage(messages.mode)}
+            hideLabel
+            label={intl.formatMessage(messages.selectMode)}
+            items={modeItems}
+            selectedItem={mode ?? null}
+            itemToString={(item: WriteMode | null) => (item ? writeModeLabels[item] : '')}
+            invalid={modeValidation.isInvalid}
+            invalidText={modeValidation.errorMessage}
+            onChange={({ selectedItem }: { selectedItem: WriteMode | null }) => {
+              if (readOnly) { return; }
+              if (selectedItem) {
+                controller.updatePropertyValue({ name: ATTR.MODE }, selectedItem);
+              }
+            }}
+          />
+        )}
       </div>
 
       {/* ══ DESTINATION CONFIGURATION ════════════════════════════════════ */}
@@ -337,29 +348,34 @@ export function StorageOutputPanelBody({
             {intl.formatMessage(messages.provider)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="destination_provider"
-          titleText={intl.formatMessage(messages.provider)}
-          hideLabel
-          label={intl.formatMessage(messages.selectProvider)}
-          items={providerItems}
-          selectedItem={provider || null}
-          invalid={destConfigValidation.isInvalid && !provider}
-          invalidText={destConfigValidation.errorMessage}
-          onChange={({ selectedItem }: { selectedItem: string | null }) => {
-            if (selectedItem) {
-              // Reset provider_config when provider changes. Any legacy credentials
-              // block is dropped because the new object does not carry it over.
-              controller.updatePropertyValue(
-                { name: ATTR.DESTINATION_CONFIG },
-                {
-                  [DESTINATION_CONFIG_KEY.PROVIDER]: selectedItem,
-                  [DESTINATION_CONFIG_KEY.PROVIDER_CONFIG]: {},
-                }
-              );
-            }
-          }}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="destination_provider" value={provider} />
+        ) : (
+          <Dropdown
+            id="destination_provider"
+            titleText={intl.formatMessage(messages.provider)}
+            hideLabel
+            label={intl.formatMessage(messages.selectProvider)}
+            items={providerItems}
+            selectedItem={provider || null}
+            invalid={destConfigValidation.isInvalid && !provider}
+            invalidText={destConfigValidation.errorMessage}
+            onChange={({ selectedItem }: { selectedItem: string | null }) => {
+              if (readOnly) { return; }
+              if (selectedItem) {
+                // Reset provider_config when provider changes. Any legacy credentials
+                // block is dropped because the new object does not carry it over.
+                controller.updatePropertyValue(
+                  { name: ATTR.DESTINATION_CONFIG },
+                  {
+                    [DESTINATION_CONFIG_KEY.PROVIDER]: selectedItem,
+                    [DESTINATION_CONFIG_KEY.PROVIDER_CONFIG]: {},
+                  }
+                );
+              }
+            }}
+          />
+        )}
       </div>
 
       {showStringCredentialsWarning && (
@@ -385,15 +401,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.rootPath)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="fs_root_path"
-              labelText={intl.formatMessage(messages.rootPath)}
-              hideLabel
-              value={fsRootPath}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(FILESYSTEM_CONFIG_KEY.ROOT_PATH, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="fs_root_path" value={fsRootPath} />
+            ) : (
+              <TextInput
+                id="fs_root_path"
+                labelText={intl.formatMessage(messages.rootPath)}
+                hideLabel
+                value={fsRootPath}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(FILESYSTEM_CONFIG_KEY.ROOT_PATH, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -405,15 +425,22 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.createDirs)}
               </RequiredParamTooltip>
             </div>
-            <Toggle
-              id="fs_create_dirs"
-              labelText={intl.formatMessage(messages.createDirs)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={createDirs}
-              onToggle={(checked: boolean) => { updateProviderConfig(FILESYSTEM_CONFIG_KEY.CREATE_DIRS, checked); }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="fs_create_dirs"
+                value={createDirs ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="fs_create_dirs"
+                labelText={intl.formatMessage(messages.createDirs)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={createDirs}
+                onToggle={(checked: boolean) => { updateProviderConfig(FILESYSTEM_CONFIG_KEY.CREATE_DIRS, checked); }}
+              />
+            )}
           </div>
         </div>
       )}
@@ -434,7 +461,9 @@ export function StorageOutputPanelBody({
             <VaultInput
               id="s3_access_key"
               labelText={intl.formatMessage(messages.accessKey)}
+              hideLabel={readOnly}
               value={s3AccessKey}
+              readOnly={readOnly}
               onChange={(val: string) => {
                 updateProviderConfig(S3_CONFIG_KEY.ACCESS_KEY, val);
               }}
@@ -453,7 +482,9 @@ export function StorageOutputPanelBody({
             <VaultInput
               id="s3_secret_key"
               labelText={intl.formatMessage(messages.secretKey)}
+              hideLabel={readOnly}
               value={s3SecretKey}
+              readOnly={readOnly}
               onChange={(val: string) => {
                 updateProviderConfig(S3_CONFIG_KEY.SECRET_KEY, val);
               }}
@@ -469,15 +500,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.bucket)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="s3_bucket"
-              labelText={intl.formatMessage(messages.bucket)}
-              hideLabel
-              value={s3Bucket}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(S3_CONFIG_KEY.BUCKET, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="s3_bucket" value={s3Bucket} />
+            ) : (
+              <TextInput
+                id="s3_bucket"
+                labelText={intl.formatMessage(messages.bucket)}
+                hideLabel
+                value={s3Bucket}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(S3_CONFIG_KEY.BUCKET, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -489,15 +524,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.keyPrefix)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="s3_key_prefix"
-              labelText={intl.formatMessage(messages.keyPrefix)}
-              hideLabel
-              value={s3KeyPrefix}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(S3_CONFIG_KEY.KEY_PREFIX, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="s3_key_prefix" value={s3KeyPrefix} />
+            ) : (
+              <TextInput
+                id="s3_key_prefix"
+                labelText={intl.formatMessage(messages.keyPrefix)}
+                hideLabel
+                value={s3KeyPrefix}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(S3_CONFIG_KEY.KEY_PREFIX, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -509,15 +548,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.endpointUrl)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="s3_endpoint_url"
-              labelText={intl.formatMessage(messages.endpointUrl)}
-              hideLabel
-              value={s3EndpointUrl}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(S3_CONFIG_KEY.ENDPOINT_URL, e.target.value || null);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="s3_endpoint_url" value={s3EndpointUrl} />
+            ) : (
+              <TextInput
+                id="s3_endpoint_url"
+                labelText={intl.formatMessage(messages.endpointUrl)}
+                hideLabel
+                value={s3EndpointUrl}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(S3_CONFIG_KEY.ENDPOINT_URL, e.target.value || null);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -529,15 +572,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.region)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="s3_region"
-              labelText={intl.formatMessage(messages.region)}
-              hideLabel
-              value={s3Region}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(S3_CONFIG_KEY.REGION, e.target.value || null);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="s3_region" value={s3Region} />
+            ) : (
+              <TextInput
+                id="s3_region"
+                labelText={intl.formatMessage(messages.region)}
+                hideLabel
+                value={s3Region}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(S3_CONFIG_KEY.REGION, e.target.value || null);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -549,15 +596,22 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.verifyExpectedBucketOwner)}
               </RequiredParamTooltip>
             </div>
-            <Toggle
-              id="s3_verify_bucket_owner"
-              labelText={intl.formatMessage(messages.verifyExpectedBucketOwner)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={s3VerifyBucketOwner}
-              onToggle={(checked: boolean) => { updateProviderConfig(S3_CONFIG_KEY.VERIFY_EXPECTED_BUCKET_OWNER, checked); }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="s3_verify_bucket_owner"
+                value={s3VerifyBucketOwner ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="s3_verify_bucket_owner"
+                labelText={intl.formatMessage(messages.verifyExpectedBucketOwner)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={s3VerifyBucketOwner}
+                onToggle={(checked: boolean) => { updateProviderConfig(S3_CONFIG_KEY.VERIFY_EXPECTED_BUCKET_OWNER, checked); }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -569,15 +623,22 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.createDirs)}
               </RequiredParamTooltip>
             </div>
-            <Toggle
-              id="s3_create_dirs"
-              labelText={intl.formatMessage(messages.createDirs)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={createDirs}
-              onToggle={(checked: boolean) => { updateProviderConfig(S3_CONFIG_KEY.CREATE_DIRS, checked); }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="s3_create_dirs"
+                value={createDirs ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="s3_create_dirs"
+                labelText={intl.formatMessage(messages.createDirs)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={createDirs}
+                onToggle={(checked: boolean) => { updateProviderConfig(S3_CONFIG_KEY.CREATE_DIRS, checked); }}
+              />
+            )}
           </div>
           {/* content_type_map: power-user override — keep as JSON textarea */}
           <div className={common.formField}>
@@ -595,6 +656,7 @@ export function StorageOutputPanelBody({
               labelText={intl.formatMessage(messages.contentTypeMap)}
               storedValue={contentTypeMapStored}
               rows={3}
+              readOnly={readOnly}
               onChange={(value) => {
                 updateProviderConfig(S3_CONFIG_KEY.CONTENT_TYPE_MAP, value ?? undefined);
               }}
@@ -616,15 +678,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.boxCredentialsPath)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="box_credentials_path"
-              labelText={intl.formatMessage(messages.boxCredentialsPath)}
-              hideLabel
-              value={boxCredentialsPath}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(BOX_CONFIG_KEY.CREDENTIALS_PATH, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="box_credentials_path" value={boxCredentialsPath} />
+            ) : (
+              <TextInput
+                id="box_credentials_path"
+                labelText={intl.formatMessage(messages.boxCredentialsPath)}
+                hideLabel
+                value={boxCredentialsPath}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(BOX_CONFIG_KEY.CREDENTIALS_PATH, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -636,15 +702,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.boxFolderId)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="box_folder_id"
-              labelText={intl.formatMessage(messages.boxFolderId)}
-              hideLabel
-              value={boxFolderId}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(BOX_CONFIG_KEY.FOLDER_ID, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="box_folder_id" value={boxFolderId} />
+            ) : (
+              <TextInput
+                id="box_folder_id"
+                labelText={intl.formatMessage(messages.boxFolderId)}
+                hideLabel
+                value={boxFolderId}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(BOX_CONFIG_KEY.FOLDER_ID, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -656,15 +726,22 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.createDirs)}
               </RequiredParamTooltip>
             </div>
-            <Toggle
-              id="box_create_dirs"
-              labelText={intl.formatMessage(messages.createDirs)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={createDirs}
-              onToggle={(checked: boolean) => { updateProviderConfig(BOX_CONFIG_KEY.CREATE_DIRS, checked); }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="box_create_dirs"
+                value={createDirs ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="box_create_dirs"
+                labelText={intl.formatMessage(messages.createDirs)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={createDirs}
+                onToggle={(checked: boolean) => { updateProviderConfig(BOX_CONFIG_KEY.CREATE_DIRS, checked); }}
+              />
+            )}
           </div>
         </div>
       )}
@@ -682,15 +759,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.clientId)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="sp_client_id"
-              labelText={intl.formatMessage(messages.clientId)}
-              hideLabel
-              value={spClientId}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(SHAREPOINT_CONFIG_KEY.CLIENT_ID, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="sp_client_id" value={spClientId} />
+            ) : (
+              <TextInput
+                id="sp_client_id"
+                labelText={intl.formatMessage(messages.clientId)}
+                hideLabel
+                value={spClientId}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(SHAREPOINT_CONFIG_KEY.CLIENT_ID, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -705,7 +786,9 @@ export function StorageOutputPanelBody({
             <VaultInput
               id="sp_client_secret"
               labelText={intl.formatMessage(messages.clientSecret)}
+              hideLabel={readOnly}
               value={spClientSecret}
+              readOnly={readOnly}
               onChange={(val: string) => {
                 updateProviderConfig(SHAREPOINT_CONFIG_KEY.CLIENT_SECRET, val);
               }}
@@ -721,15 +804,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.tenantId)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="sp_tenant_id"
-              labelText={intl.formatMessage(messages.tenantId)}
-              hideLabel
-              value={spTenantId}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(SHAREPOINT_CONFIG_KEY.TENANT_ID, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="sp_tenant_id" value={spTenantId} />
+            ) : (
+              <TextInput
+                id="sp_tenant_id"
+                labelText={intl.formatMessage(messages.tenantId)}
+                hideLabel
+                value={spTenantId}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(SHAREPOINT_CONFIG_KEY.TENANT_ID, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -741,15 +828,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.spDriveId)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="sp_drive_id"
-              labelText={intl.formatMessage(messages.spDriveId)}
-              hideLabel
-              value={spDriveId}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(SHAREPOINT_CONFIG_KEY.DRIVE_ID, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="sp_drive_id" value={spDriveId} />
+            ) : (
+              <TextInput
+                id="sp_drive_id"
+                labelText={intl.formatMessage(messages.spDriveId)}
+                hideLabel
+                value={spDriveId}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(SHAREPOINT_CONFIG_KEY.DRIVE_ID, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -761,15 +852,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.folderPath)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="sp_folder_path"
-              labelText={intl.formatMessage(messages.folderPath)}
-              hideLabel
-              value={spFolderPath}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(SHAREPOINT_CONFIG_KEY.FOLDER_PATH, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="sp_folder_path" value={spFolderPath} />
+            ) : (
+              <TextInput
+                id="sp_folder_path"
+                labelText={intl.formatMessage(messages.folderPath)}
+                hideLabel
+                value={spFolderPath}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(SHAREPOINT_CONFIG_KEY.FOLDER_PATH, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -781,17 +876,21 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.graphApiVersion)}
               </RequiredParamTooltip>
             </div>
-            <Dropdown
-              id="sp_graph_api_version"
-              titleText={intl.formatMessage(messages.graphApiVersion)}
-              hideLabel
-              label={intl.formatMessage(messages.selectVersion)}
-              items={['v1.0', 'beta']}
-              selectedItem={spGraphApiVersion}
-              onChange={({ selectedItem }: { selectedItem: string | null }) => {
-                if (selectedItem) { updateProviderConfig(SHAREPOINT_CONFIG_KEY.GRAPH_API_VERSION, selectedItem); }
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="sp_graph_api_version" value={spGraphApiVersion} />
+            ) : (
+              <Dropdown
+                id="sp_graph_api_version"
+                titleText={intl.formatMessage(messages.graphApiVersion)}
+                hideLabel
+                label={intl.formatMessage(messages.selectVersion)}
+                items={['v1.0', 'beta']}
+                selectedItem={spGraphApiVersion}
+                onChange={({ selectedItem }: { selectedItem: string | null }) => {
+                  if (selectedItem) { updateProviderConfig(SHAREPOINT_CONFIG_KEY.GRAPH_API_VERSION, selectedItem); }
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -803,15 +902,22 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.createDirs)}
               </RequiredParamTooltip>
             </div>
-            <Toggle
-              id="sp_create_dirs"
-              labelText={intl.formatMessage(messages.createDirs)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={createDirs}
-              onToggle={(checked: boolean) => { updateProviderConfig(SHAREPOINT_CONFIG_KEY.CREATE_DIRS, checked); }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="sp_create_dirs"
+                value={createDirs ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="sp_create_dirs"
+                labelText={intl.formatMessage(messages.createDirs)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={createDirs}
+                onToggle={(checked: boolean) => { updateProviderConfig(SHAREPOINT_CONFIG_KEY.CREATE_DIRS, checked); }}
+              />
+            )}
           </div>
         </div>
       )}
@@ -829,15 +935,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.gdFolderId)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="gd_folder_id"
-              labelText={intl.formatMessage(messages.gdFolderId)}
-              hideLabel
-              value={gdFolderId}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.FOLDER_ID, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="gd_folder_id" value={gdFolderId} />
+            ) : (
+              <TextInput
+                id="gd_folder_id"
+                labelText={intl.formatMessage(messages.gdFolderId)}
+                hideLabel
+                value={gdFolderId}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.FOLDER_ID, e.target.value);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -849,15 +959,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.gdDriveId)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="gd_drive_id"
-              labelText={intl.formatMessage(messages.gdDriveId)}
-              hideLabel
-              value={gdDriveId}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.DRIVE_ID, e.target.value || null);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="gd_drive_id" value={gdDriveId} />
+            ) : (
+              <TextInput
+                id="gd_drive_id"
+                labelText={intl.formatMessage(messages.gdDriveId)}
+                hideLabel
+                value={gdDriveId}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.DRIVE_ID, e.target.value || null);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -869,15 +983,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.serviceAccountJsonPath)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="gd_service_account_path"
-              labelText={intl.formatMessage(messages.serviceAccountJsonPath)}
-              hideLabel
-              value={gdServiceAccountPath}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.SERVICE_ACCOUNT_JSON_PATH, e.target.value || null);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="gd_service_account_path" value={gdServiceAccountPath} />
+            ) : (
+              <TextInput
+                id="gd_service_account_path"
+                labelText={intl.formatMessage(messages.serviceAccountJsonPath)}
+                hideLabel
+                value={gdServiceAccountPath}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.SERVICE_ACCOUNT_JSON_PATH, e.target.value || null);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -889,15 +1007,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.gdCredentialsPath)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="gd_credentials_path"
-              labelText={intl.formatMessage(messages.gdCredentialsPath)}
-              hideLabel
-              value={gdCredentialsPath}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.CREDENTIALS_PATH, e.target.value || null);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="gd_credentials_path" value={gdCredentialsPath} />
+            ) : (
+              <TextInput
+                id="gd_credentials_path"
+                labelText={intl.formatMessage(messages.gdCredentialsPath)}
+                hideLabel
+                value={gdCredentialsPath}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.CREDENTIALS_PATH, e.target.value || null);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -909,15 +1031,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.tokenPath)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="gd_token_path"
-              labelText={intl.formatMessage(messages.tokenPath)}
-              hideLabel
-              value={gdTokenPath}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.TOKEN_PATH, e.target.value || null);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="gd_token_path" value={gdTokenPath} />
+            ) : (
+              <TextInput
+                id="gd_token_path"
+                labelText={intl.formatMessage(messages.tokenPath)}
+                hideLabel
+                value={gdTokenPath}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.TOKEN_PATH, e.target.value || null);
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -935,6 +1061,7 @@ export function StorageOutputPanelBody({
               labelText={intl.formatMessage(messages.scopes)}
               hideLabel
               helperText={intl.formatMessage(messages.scopesHelperText)}
+              readOnly={readOnly}
               onChange={(newScopes) => {
                 updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.SCOPES, newScopes);
               }}
@@ -950,16 +1077,20 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.chunkSizeMb)}
               </RequiredParamTooltip>
             </div>
-            <NumberInput
-              id="gd_chunk_size_mb"
-              label={intl.formatMessage(messages.chunkSizeMb)}
-              hideLabel
-              min={1}
-              value={gdChunkSizeMb}
-              onChange={(_e: unknown, { value }: { value: number | string }) => {
-                updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.CHUNK_SIZE_MB, Number(value));
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="gd_chunk_size_mb" value={gdChunkSizeMb} />
+            ) : (
+              <NumberInput
+                id="gd_chunk_size_mb"
+                label={intl.formatMessage(messages.chunkSizeMb)}
+                hideLabel
+                min={1}
+                value={gdChunkSizeMb}
+                onChange={(_e: unknown, { value }: { value: number | string }) => {
+                  updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.CHUNK_SIZE_MB, Number(value));
+                }}
+              />
+            )}
           </div>
           <div className={common.formField}>
             <div className={common.labelWithTooltip}>
@@ -971,15 +1102,22 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.createDirs)}
               </RequiredParamTooltip>
             </div>
-            <Toggle
-              id="gd_create_dirs"
-              labelText={intl.formatMessage(messages.createDirs)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={createDirs}
-              onToggle={(checked: boolean) => { updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.CREATE_DIRS, checked); }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="gd_create_dirs"
+                value={createDirs ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="gd_create_dirs"
+                labelText={intl.formatMessage(messages.createDirs)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={createDirs}
+                onToggle={(checked: boolean) => { updateProviderConfig(GOOGLE_DRIVE_CONFIG_KEY.CREATE_DIRS, checked); }}
+              />
+            )}
           </div>
         </div>
       )}
@@ -1006,18 +1144,25 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.contentFormat)}
               </RequiredParamTooltip>
             </div>
-            <Dropdown
-              id="content_format"
-              titleText={intl.formatMessage(messages.contentFormat)}
-              hideLabel
-              label={intl.formatMessage(messages.selectFormat)}
-              items={contentFormatItems}
-              selectedItem={contentFormat}
-              itemToString={(item: ContentFormat | null) => (item ? contentFormatLabels[item] : '')}
-              onChange={({ selectedItem }: { selectedItem: ContentFormat | null }) => {
-                if (selectedItem) { updateOutputFormat(OUTPUT_FORMAT_KEY.CONTENT_FORMAT, selectedItem); }
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="content_format"
+                value={contentFormat ? contentFormatLabels[contentFormat] : ''}
+              />
+            ) : (
+              <Dropdown
+                id="content_format"
+                titleText={intl.formatMessage(messages.contentFormat)}
+                hideLabel
+                label={intl.formatMessage(messages.selectFormat)}
+                items={contentFormatItems}
+                selectedItem={contentFormat}
+                itemToString={(item: ContentFormat | null) => (item ? contentFormatLabels[item] : '')}
+                onChange={({ selectedItem }: { selectedItem: ContentFormat | null }) => {
+                  if (selectedItem) { updateOutputFormat(OUTPUT_FORMAT_KEY.CONTENT_FORMAT, selectedItem); }
+                }}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -1030,15 +1175,22 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.includeMetadataSidecar)}
               </RequiredParamTooltip>
             </div>
-            <Toggle
-              id="include_metadata_sidecar"
-              labelText={intl.formatMessage(messages.includeMetadataSidecar)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={includeMetadataSidecar}
-              onToggle={(checked: boolean) => { updateOutputFormat(OUTPUT_FORMAT_KEY.INCLUDE_METADATA_SIDECAR, checked); }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="include_metadata_sidecar"
+                value={includeMetadataSidecar ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="include_metadata_sidecar"
+                labelText={intl.formatMessage(messages.includeMetadataSidecar)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={includeMetadataSidecar}
+                onToggle={(checked: boolean) => { updateOutputFormat(OUTPUT_FORMAT_KEY.INCLUDE_METADATA_SIDECAR, checked); }}
+              />
+            )}
           </div>
 
           </div>
@@ -1063,18 +1215,25 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.structureType)}
               </RequiredParamTooltip>
             </div>
-            <Dropdown
-              id="structure_type"
-              titleText={intl.formatMessage(messages.structureType)}
-              hideLabel
-              label={intl.formatMessage(messages.selectStructure)}
-              items={structureTypeItems}
-              selectedItem={structureType}
-              itemToString={(item: OutputStructureType | null) => (item ? structureTypeLabels[item] : '')}
-              onChange={({ selectedItem }: { selectedItem: OutputStructureType | null }) => {
-                if (selectedItem) { updateOutputStructure(OUTPUT_STRUCTURE_KEY.TYPE, selectedItem); }
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="structure_type"
+                value={structureType ? structureTypeLabels[structureType] : ''}
+              />
+            ) : (
+              <Dropdown
+                id="structure_type"
+                titleText={intl.formatMessage(messages.structureType)}
+                hideLabel
+                label={intl.formatMessage(messages.selectStructure)}
+                items={structureTypeItems}
+                selectedItem={structureType}
+                itemToString={(item: OutputStructureType | null) => (item ? structureTypeLabels[item] : '')}
+                onChange={({ selectedItem }: { selectedItem: OutputStructureType | null }) => {
+                  if (selectedItem) { updateOutputStructure(OUTPUT_STRUCTURE_KEY.TYPE, selectedItem); }
+                }}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -1087,15 +1246,19 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.pathTemplate)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="path_template"
-              labelText={intl.formatMessage(messages.pathTemplate)}
-              hideLabel
-              value={pathTemplate}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateOutputStructure(OUTPUT_STRUCTURE_KEY.PATH_TEMPLATE, e.target.value || undefined);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="path_template" value={pathTemplate} />
+            ) : (
+              <TextInput
+                id="path_template"
+                labelText={intl.formatMessage(messages.pathTemplate)}
+                hideLabel
+                value={pathTemplate}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                  updateOutputStructure(OUTPUT_STRUCTURE_KEY.PATH_TEMPLATE, e.target.value || undefined);
+                }}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -1108,15 +1271,22 @@ export function StorageOutputPanelBody({
                 {intl.formatMessage(messages.overwriteExisting)}
               </RequiredParamTooltip>
             </div>
-            <Toggle
-              id="overwrite_existing"
-              labelText={intl.formatMessage(messages.overwriteExisting)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={overwriteExisting}
-              onToggle={(checked: boolean) => { updateOutputStructure(OUTPUT_STRUCTURE_KEY.OVERWRITE_EXISTING, checked); }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="overwrite_existing"
+                value={overwriteExisting ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="overwrite_existing"
+                labelText={intl.formatMessage(messages.overwriteExisting)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={overwriteExisting}
+                onToggle={(checked: boolean) => { updateOutputStructure(OUTPUT_STRUCTURE_KEY.OVERWRITE_EXISTING, checked); }}
+              />
+            )}
           </div>
 
           </div>

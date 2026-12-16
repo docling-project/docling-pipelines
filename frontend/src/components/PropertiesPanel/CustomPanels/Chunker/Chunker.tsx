@@ -21,7 +21,7 @@ import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
-import { ProviderFieldsForm } from '../shared';
+import { ProviderFieldsForm, ReadOnlyFieldValue } from '../shared';
 import {
   Accordion,
   AccordionItem,
@@ -42,6 +42,7 @@ import {
 import { getChunkSizeRange, isChunkSizeOutOfRange } from './chunkSizeValidation';
 import { buildRangeText } from '../shared/rangeValidation';
 import { messages } from './Chunker.messages';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
@@ -71,6 +72,7 @@ interface ChunkerPanelBodyProps {
 
 export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   // ── Operator attribute metadata ──────────────────────────────────────────
   const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
@@ -187,8 +189,9 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
   const providerConfigValidation = validate(ATTR.PROVIDER_CONFIG, providerConfigStored);
 
   const update = useCallback((name: string, value: unknown): void => {
+    if (readOnly) { return; }
     controller.updatePropertyValue({ name }, value);
-  }, [controller]);
+  }, [controller, readOnly]);
 
   const handleChunkTypeChange = useCallback(
     ({ selectedItem }: { selectedItem: ChunkType | null }): void => {
@@ -218,12 +221,13 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
 
   const handleSummarizationToggle = useCallback(
     (checked: boolean): void => {
+      if (readOnly) { return; }
       // Enable: seed with minimum meaningful object
       // Disable: write null so backend omits the key entirely.
       const seed = checked ? { provider: 'litellm', provider_config: {} } : null;
       update(ATTR.SUMMARIZATION, seed);
       setSummarizationProviderConfigValues({});
-    }, [update]
+    }, [update, readOnly]
   );
 
   return (
@@ -242,15 +246,22 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
             {intl.formatMessage(messages.useDoclingServe)}
           </DefinitionTooltip>
         </div>
-        <Toggle
-          id="chunker-use-docling-serve"
-          labelText={intl.formatMessage(messages.useDoclingServe)}
-          hideLabel
-          labelA={intl.formatMessage(messages.off)}
-          labelB={intl.formatMessage(messages.on)}
-          toggled={doclingServeEnabled}
-          onToggle={handleDoclingServeToggle}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue
+            id="chunker-use-docling-serve"
+            value={doclingServeEnabled ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+          />
+        ) : (
+          <Toggle
+            id="chunker-use-docling-serve"
+            labelText={intl.formatMessage(messages.useDoclingServe)}
+            hideLabel
+            labelA={intl.formatMessage(messages.off)}
+            labelB={intl.formatMessage(messages.on)}
+            toggled={doclingServeEnabled}
+            onToggle={handleDoclingServeToggle}
+          />
+        )}
       </div>
 
       {/* Provider config — only when Docling Serve is active */}
@@ -272,6 +283,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
               rows={4}
               storedValue={providerConfigStored ?? null}
               placeholder='{"api_base": "https://docling-serve.example.com"}'
+              readOnly={readOnly}
               invalid={providerConfigValidation.isInvalid}
               invalidText={providerConfigValidation.errorMessage}
               onChange={(value) => {
@@ -295,18 +307,25 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
             {intl.formatMessage(messages.chunkType)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="chunker-chunk-type"
-          titleText={intl.formatMessage(messages.chunkType)}
-          hideLabel
-          label={intl.formatMessage(messages.selectChunkType)}
-          items={[...CHUNK_TYPES]}
-          selectedItem={chunkType}
-          itemToString={(item: ChunkType | null) => (item ? intl.formatMessage(CHUNK_TYPE_MESSAGES[item]) : '')}
-          invalid={chunkTypeValidation.isInvalid}
-          invalidText={chunkTypeValidation.errorMessage}
-          onChange={handleChunkTypeChange}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue
+            id="chunker-chunk-type"
+            value={intl.formatMessage(CHUNK_TYPE_MESSAGES[chunkType])}
+          />
+        ) : (
+          <Dropdown
+            id="chunker-chunk-type"
+            titleText={intl.formatMessage(messages.chunkType)}
+            hideLabel
+            label={intl.formatMessage(messages.selectChunkType)}
+            items={[...CHUNK_TYPES]}
+            selectedItem={chunkType}
+            itemToString={(item: ChunkType | null) => (item ? intl.formatMessage(CHUNK_TYPE_MESSAGES[item]) : '')}
+            invalid={chunkTypeValidation.isInvalid}
+            invalidText={chunkTypeValidation.errorMessage}
+            onChange={handleChunkTypeChange}
+          />
+        )}
       </div>
 
       {/* ═══════════════════════════════════════════════════════════════════
@@ -328,22 +347,26 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                 {intl.formatMessage(messages.chunkSize)}
               </RequiredParamTooltip>
             </div>
-            <NumberInput
-              id="chunker-chunk-size"
-              label={intl.formatMessage(messages.chunkSize)}
-              hideLabel
-              value={chunkSize}
-              min={chunkSizeRange?.min}
-              max={chunkSizeRange?.max}
-              step={chunkSizeRange?.step}
-              invalid={chunkSizeValidation.isInvalid || chunkSizeOutOfRange}
-              invalidText={chunkSizeOutOfRange ? chunkSizeRangeText : chunkSizeValidation.errorMessage}
-              onChange={(_e: unknown, { value }: { value: number | string }) => {
-                const n = Number(value);
-                // Out-of-range values are stored on purpose so they are flagged and block Save
-                if (value !== '' && Number.isFinite(n)) { update(ATTR.CHUNK_SIZE, n); }
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="chunker-chunk-size" value={chunkSize} />
+            ) : (
+              <NumberInput
+                id="chunker-chunk-size"
+                label={intl.formatMessage(messages.chunkSize)}
+                hideLabel
+                value={chunkSize}
+                min={chunkSizeRange?.min}
+                max={chunkSizeRange?.max}
+                step={chunkSizeRange?.step}
+                invalid={chunkSizeValidation.isInvalid || chunkSizeOutOfRange}
+                invalidText={chunkSizeOutOfRange ? chunkSizeRangeText : chunkSizeValidation.errorMessage}
+                onChange={(_e: unknown, { value }: { value: number | string }) => {
+                  const n = Number(value);
+                  // Out-of-range values are stored on purpose so they are flagged and block Save
+                  if (value !== '' && Number.isFinite(n)) { update(ATTR.CHUNK_SIZE, n); }
+                }}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -356,21 +379,25 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                 {intl.formatMessage(messages.chunkOverlap)}
               </RequiredParamTooltip>
             </div>
-            <NumberInput
-              id="chunker-chunk-overlap"
-              label={intl.formatMessage(messages.chunkOverlap)}
-              hideLabel
-              value={chunkOverlap}
-              min={0}
-              max={512}
-              step={10}
-              invalid={chunkOverlapValidation.isInvalid}
-              invalidText={chunkOverlapValidation.errorMessage}
-              onChange={(_e: unknown, { value }: { value: number | string }) => {
-                const n = Number(value);
-                if (Number.isFinite(n) && n >= 0) { update(ATTR.CHUNK_OVERLAP, n); }
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="chunker-chunk-overlap" value={chunkOverlap} />
+            ) : (
+              <NumberInput
+                id="chunker-chunk-overlap"
+                label={intl.formatMessage(messages.chunkOverlap)}
+                hideLabel
+                value={chunkOverlap}
+                min={0}
+                max={512}
+                step={10}
+                invalid={chunkOverlapValidation.isInvalid}
+                invalidText={chunkOverlapValidation.errorMessage}
+                onChange={(_e: unknown, { value }: { value: number | string }) => {
+                  const n = Number(value);
+                  if (Number.isFinite(n) && n >= 0) { update(ATTR.CHUNK_OVERLAP, n); }
+                }}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -383,21 +410,25 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                 {intl.formatMessage(messages.chunkOverlapPercentage)}
               </RequiredParamTooltip>
             </div>
-            <NumberInput
-              id="chunker-chunk-overlap-percentage"
-              label={intl.formatMessage(messages.chunkOverlapPercentage)}
-              hideLabel
-              value={chunkOverlapPercentage}
-              min={0}
-              max={40}
-              step={1}
-              invalid={chunkOverlapPercentageValidation.isInvalid}
-              invalidText={chunkOverlapPercentageValidation.errorMessage}
-              onChange={(_e: unknown, { value }: { value: number | string }) => {
-                const n = Number(value);
-                if (Number.isFinite(n) && n >= 0) { update(ATTR.CHUNK_OVERLAP_PERCENTAGE, n); }
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="chunker-chunk-overlap-percentage" value={chunkOverlapPercentage} />
+            ) : (
+              <NumberInput
+                id="chunker-chunk-overlap-percentage"
+                label={intl.formatMessage(messages.chunkOverlapPercentage)}
+                hideLabel
+                value={chunkOverlapPercentage}
+                min={0}
+                max={40}
+                step={1}
+                invalid={chunkOverlapPercentageValidation.isInvalid}
+                invalidText={chunkOverlapPercentageValidation.errorMessage}
+                onChange={(_e: unknown, { value }: { value: number | string }) => {
+                  const n = Number(value);
+                  if (Number.isFinite(n) && n >= 0) { update(ATTR.CHUNK_OVERLAP_PERCENTAGE, n); }
+                }}
+              />
+            )}
           </div>
         </div>
       )}
@@ -416,18 +447,22 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
               {intl.formatMessage(messages.doclingTokenizer)}
             </RequiredParamTooltip>
           </div>
-          <TextInput
-            id="chunker-docling-tokenizer"
-            labelText={intl.formatMessage(messages.doclingTokenizer)}
-            hideLabel
-            placeholder="sentence-transformers/all-MiniLM-L6-v2"
-            value={doclingTokenizer}
-            invalid={doclingTokenizerValidation.isInvalid}
-            invalidText={doclingTokenizerValidation.errorMessage}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => {
-              update(ATTR.DOCLING_TOKENIZER, e.target.value);
-            }}
-          />
+          {readOnly ? (
+            <ReadOnlyFieldValue id="chunker-docling-tokenizer" value={doclingTokenizer} />
+          ) : (
+            <TextInput
+              id="chunker-docling-tokenizer"
+              labelText={intl.formatMessage(messages.doclingTokenizer)}
+              hideLabel
+              placeholder="sentence-transformers/all-MiniLM-L6-v2"
+              value={doclingTokenizer}
+              invalid={doclingTokenizerValidation.isInvalid}
+              invalidText={doclingTokenizerValidation.errorMessage}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                update(ATTR.DOCLING_TOKENIZER, e.target.value);
+              }}
+            />
+          )}
         </div>
       )}
 
@@ -446,22 +481,26 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                 {intl.formatMessage(messages.semanticEmbeddingsModel)}
               </RequiredParamTooltip>
             </div>
-            <TextInput
-              id="chunker-semantic-embeddings-model"
-              labelText={intl.formatMessage(messages.semanticEmbeddingsModel)}
-              hideLabel
-              placeholder={intl.formatMessage(messages.semanticEmbeddingsModelPlaceholder)}
-              value={semanticEmbeddingsModel}
-              invalid={semanticEmbeddingsModelValidation.isInvalid || semanticEmbeddingsModel.trim() === ''}
-              invalidText={
-                semanticEmbeddingsModelValidation.isInvalid
-                  ? semanticEmbeddingsModelValidation.errorMessage
-                  : intl.formatMessage(messages.semanticEmbeddingsModelRequired)
-              }
-              onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                update(ATTR.SEMANTIC_EMBEDDINGS_MODEL, e.target.value);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="chunker-semantic-embeddings-model" value={semanticEmbeddingsModel} />
+            ) : (
+              <TextInput
+                id="chunker-semantic-embeddings-model"
+                labelText={intl.formatMessage(messages.semanticEmbeddingsModel)}
+                hideLabel
+                placeholder={intl.formatMessage(messages.semanticEmbeddingsModelPlaceholder)}
+                value={semanticEmbeddingsModel}
+                invalid={semanticEmbeddingsModelValidation.isInvalid || semanticEmbeddingsModel.trim() === ''}
+                invalidText={
+                  semanticEmbeddingsModelValidation.isInvalid
+                    ? semanticEmbeddingsModelValidation.errorMessage
+                    : intl.formatMessage(messages.semanticEmbeddingsModelRequired)
+                }
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                  update(ATTR.SEMANTIC_EMBEDDINGS_MODEL, e.target.value);
+                }}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -474,20 +513,27 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                 {intl.formatMessage(messages.breakpointThresholdType)}
               </RequiredParamTooltip>
             </div>
-            <Dropdown
-              id="chunker-breakpoint-threshold-type"
-              titleText={intl.formatMessage(messages.breakpointThresholdType)}
-              hideLabel
-              label={intl.formatMessage(messages.selectThresholdType)}
-              items={[...BREAKPOINT_THRESHOLD_TYPES]}
-              selectedItem={breakpointThresholdType}
-              itemToString={(item: BreakpointThresholdType | null) =>
-                item ? intl.formatMessage(BREAKPOINT_THRESHOLD_TYPE_MESSAGES[item]) : ''
-              }
-              invalid={breakpointThresholdTypeValidation.isInvalid}
-              invalidText={breakpointThresholdTypeValidation.errorMessage}
-              onChange={handleBreakpointTypeChange}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="chunker-breakpoint-threshold-type"
+                value={intl.formatMessage(BREAKPOINT_THRESHOLD_TYPE_MESSAGES[breakpointThresholdType])}
+              />
+            ) : (
+              <Dropdown
+                id="chunker-breakpoint-threshold-type"
+                titleText={intl.formatMessage(messages.breakpointThresholdType)}
+                hideLabel
+                label={intl.formatMessage(messages.selectThresholdType)}
+                items={[...BREAKPOINT_THRESHOLD_TYPES]}
+                selectedItem={breakpointThresholdType}
+                itemToString={(item: BreakpointThresholdType | null) =>
+                  item ? intl.formatMessage(BREAKPOINT_THRESHOLD_TYPE_MESSAGES[item]) : ''
+                }
+                invalid={breakpointThresholdTypeValidation.isInvalid}
+                invalidText={breakpointThresholdTypeValidation.errorMessage}
+                onChange={handleBreakpointTypeChange}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -500,20 +546,24 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                 {intl.formatMessage(messages.breakpointThresholdAmount)}
               </RequiredParamTooltip>
             </div>
-            <NumberInput
-              id="chunker-breakpoint-threshold-amount"
-              label={intl.formatMessage(messages.breakpointThresholdAmount)}
-              hideLabel
-              value={breakpointThresholdAmount ?? ''}
-              min={0}
-              step={0.5}
-              invalid={breakpointThresholdAmountValidation.isInvalid}
-              invalidText={breakpointThresholdAmountValidation.errorMessage}
-              onChange={(_e: unknown, { value }: { value: number | string }) => {
-                const n = Number(value);
-                update(ATTR.BREAKPOINT_THRESHOLD_AMOUNT, Number.isFinite(n) && n >= 0 ? n : undefined);
-              }}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="chunker-breakpoint-threshold-amount" value={breakpointThresholdAmount} />
+            ) : (
+              <NumberInput
+                id="chunker-breakpoint-threshold-amount"
+                label={intl.formatMessage(messages.breakpointThresholdAmount)}
+                hideLabel
+                value={breakpointThresholdAmount ?? ''}
+                min={0}
+                step={0.5}
+                invalid={breakpointThresholdAmountValidation.isInvalid}
+                invalidText={breakpointThresholdAmountValidation.errorMessage}
+                onChange={(_e: unknown, { value }: { value: number | string }) => {
+                  const n = Number(value);
+                  update(ATTR.BREAKPOINT_THRESHOLD_AMOUNT, Number.isFinite(n) && n >= 0 ? n : undefined);
+                }}
+              />
+            )}
           </div>
         </div>
       )}
@@ -531,15 +581,22 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
             {intl.formatMessage(messages.retainOriginalContent)}
           </RequiredParamTooltip>
         </div>
-        <Toggle
-          id="chunker-retain-original-content"
-          labelText={intl.formatMessage(messages.retainOriginalContent)}
-          hideLabel
-          labelA={intl.formatMessage(messages.off)}
-          labelB={intl.formatMessage(messages.on)}
-          toggled={retainOriginalContent}
-          onToggle={(checked: boolean) => { update(ATTR.RETAIN_ORIGINAL_CONTENT, checked); }}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue
+            id="chunker-retain-original-content"
+            value={retainOriginalContent ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+          />
+        ) : (
+          <Toggle
+            id="chunker-retain-original-content"
+            labelText={intl.formatMessage(messages.retainOriginalContent)}
+            hideLabel
+            labelA={intl.formatMessage(messages.off)}
+            labelB={intl.formatMessage(messages.on)}
+            toggled={retainOriginalContent}
+            onToggle={(checked: boolean) => { update(ATTR.RETAIN_ORIGINAL_CONTENT, checked); }}
+          />
+        )}
       </div>
 
       {/* ═══════════════════════════════════════════════════════════════════
@@ -563,15 +620,22 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                 {intl.formatMessage(messages.summarization)}
               </RequiredParamTooltip>
             </div>
-            <Toggle
-              id="chunker-summarization-toggle"
-              labelText={intl.formatMessage(messages.summarization)}
-              hideLabel
-              labelA={intl.formatMessage(messages.off)}
-              labelB={intl.formatMessage(messages.on)}
-              toggled={summarizationEnabled}
-              onToggle={handleSummarizationToggle}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="chunker-summarization-toggle"
+                value={summarizationEnabled ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+              />
+            ) : (
+              <Toggle
+                id="chunker-summarization-toggle"
+                labelText={intl.formatMessage(messages.summarization)}
+                hideLabel
+                labelA={intl.formatMessage(messages.off)}
+                labelB={intl.formatMessage(messages.on)}
+                toggled={summarizationEnabled}
+                onToggle={handleSummarizationToggle}
+              />
+            )}
           </div>
 
           {summarizationEnabled && (
@@ -589,22 +653,27 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                         {intl.formatMessage(messages.provider)}
                       </DefinitionTooltip>
                     </div>
-                    <Dropdown
-                      id="chunker-summarization-provider"
-                      titleText={intl.formatMessage(messages.provider)}
-                      hideLabel
-                      label={intl.formatMessage(messages.selectProvider)}
-                      items={summarizationProviderItems}
-                      selectedItem={summarizationProvider}
-                      itemToString={(item: string | null) => item ?? ''}
-                      onChange={({ selectedItem }: { selectedItem: string | null }) => {
-                        if (selectedItem) {
-                          const updated = { ...summarizationStored, provider: selectedItem, provider_config: {} };
-                          update(ATTR.SUMMARIZATION, updated);
-                          setSummarizationProviderConfigValues({});
-                        }
-                      }}
-                    />
+                    {readOnly ? (
+                      <ReadOnlyFieldValue id="chunker-summarization-provider" value={summarizationProvider} />
+                    ) : (
+                      <Dropdown
+                        id="chunker-summarization-provider"
+                        titleText={intl.formatMessage(messages.provider)}
+                        hideLabel
+                        label={intl.formatMessage(messages.selectProvider)}
+                        items={summarizationProviderItems}
+                        selectedItem={summarizationProvider}
+                        itemToString={(item: string | null) => item ?? ''}
+                        onChange={({ selectedItem }: { selectedItem: string | null }) => {
+                          if (readOnly) { return; }
+                          if (selectedItem) {
+                            const updated = { ...summarizationStored, provider: selectedItem, provider_config: {} };
+                            update(ATTR.SUMMARIZATION, updated);
+                            setSummarizationProviderConfigValues({});
+                          }
+                        }}
+                      />
+                    )}
                   </div>
 
                   {/* Provider config fields indented under provider dropdown */}
@@ -613,7 +682,9 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                       <ProviderFieldsForm
                         properties={summarizationProviderSchemas[summarizationProvider].properties}
                         values={summarizationProviderConfigValues}
+                        readOnly={readOnly}
                         onChange={(fieldKey, value) => {
+                          if (readOnly) { return; }
                           const updatedConfig = { ...summarizationProviderConfigValues, [fieldKey]: value };
                           setSummarizationProviderConfigValues(updatedConfig);
                           update(ATTR.SUMMARIZATION, { ...summarizationStored, provider_config: updatedConfig });
@@ -639,6 +710,7 @@ export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Ele
                     labelText={intl.formatMessage(messages.summarizationConfig)}
                     rows={5}
                     storedValue={summarizationStored ?? null}
+                    readOnly={readOnly}
                     invalid={summarizationValidation.isInvalid}
                     invalidText={summarizationValidation.errorMessage}
                     onChange={(value) => {

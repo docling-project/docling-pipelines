@@ -7,7 +7,8 @@
  * the provider models API.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip, VaultInput } from '@/components/common';
@@ -37,6 +38,8 @@ import type { ElyraController, ModelInfo, OperatorFeature, OperatorMetadata } fr
 import { NodeOperator } from '@/constants/operators';
 import { getProviderModels } from '@/services/api';
 import { filterModelsForEmbeddingsPanel } from '@/utils/providerModels';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
@@ -61,6 +64,7 @@ interface EmbeddingsPanelBodyProps {
  */
 export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
   // ── Operator metadata ─────────────────────────────────────────────────────
   const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.EMBEDDINGS]?.attributes ?? {};
@@ -186,8 +190,9 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
   }, []);
 
   const update = useCallback((name: string, value: unknown): void => {
+    if (readOnly) { return; }
     controller.updatePropertyValue({ name }, value);
-  }, [controller]);
+  }, [controller, readOnly]);
 
   // Keep a stable ref to providerConfigObject so updateProviderConfig's closure
   // always reads the latest value without needing it in its dependency array,
@@ -208,12 +213,13 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
   const handleProviderChange = useCallback((
     { selectedItem }: { selectedItem: EmbeddingsProvider | null }
   ): void => {
+    if (readOnly) { return; }
     if (selectedItem) {
       update(ATTR.PROVIDER, selectedItem);
       update(ATTR.PROVIDER_CONFIG, {});
       void loadProviderModels(selectedItem, '');
     }
-  }, [loadProviderModels, update]);
+  }, [loadProviderModels, update, readOnly]);
 
   return (
     <div className={common.commonPropertiesPanelBody}>
@@ -227,18 +233,25 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
             {intl.formatMessage(messages.provider)}
           </RequiredParamTooltip>
         </div>
-        <Dropdown
-          id="embeddings-provider"
-          titleText={intl.formatMessage(messages.provider)}
-          hideLabel
-          label={intl.formatMessage(messages.selectProvider)}
-          items={[...EMBEDDINGS_PROVIDERS]}
-          selectedItem={provider}
-          itemToString={(item: EmbeddingsProvider | null) => (item ? EMBEDDINGS_PROVIDER_LABELS[item] : '')}
-          onChange={handleProviderChange}
-          invalid={providerValidation.isInvalid}
-          invalidText={providerValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue
+            id="embeddings-provider"
+            value={EMBEDDINGS_PROVIDER_LABELS[provider] ?? provider}
+          />
+        ) : (
+          <Dropdown
+            id="embeddings-provider"
+            titleText={intl.formatMessage(messages.provider)}
+            hideLabel
+            label={intl.formatMessage(messages.selectProvider)}
+            items={[...EMBEDDINGS_PROVIDERS]}
+            selectedItem={provider}
+            itemToString={(item: EmbeddingsProvider | null) => (item ? EMBEDDINGS_PROVIDER_LABELS[item] : '')}
+            onChange={handleProviderChange}
+            invalid={providerValidation.isInvalid}
+            invalidText={providerValidation.errorMessage}
+          />
+        )}
       </div>
 
       {/* Shared subsection groups provider-specific configuration under the
@@ -256,19 +269,24 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
               {intl.formatMessage(messages.apiBase)}
             </DefinitionTooltip>
           </div>
-          <TextInput
-            id="embeddings-api-base"
-            labelText={intl.formatMessage(messages.apiBase)}
-            hideLabel
-            placeholder="http://localhost:11434/v1"
-            value={apiBase}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-              updateProviderConfig(ATTR.PROVIDER_CONFIG_API_BASE, e.target.value);
-            }}
-            onBlur={(e: React.FocusEvent<HTMLInputElement>) => {
-              void loadProviderModels(provider, e.target.value);
-            }}
-          />
+          {readOnly ? (
+            <ReadOnlyFieldValue id="embeddings-api-base" value={apiBase} />
+          ) : (
+            <TextInput
+              id="embeddings-api-base"
+              labelText={intl.formatMessage(messages.apiBase)}
+              hideLabel
+              placeholder="http://localhost:11434/v1"
+              value={apiBase}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                updateProviderConfig(ATTR.PROVIDER_CONFIG_API_BASE, e.target.value);
+              }}
+              onBlur={(e: React.FocusEvent<HTMLInputElement>) => {
+                if (readOnly) { return; }
+                void loadProviderModels(provider, e.target.value);
+              }}
+            />
+          )}
         </div>
 
         <div className={common.formField}>
@@ -286,6 +304,7 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
             }
             placeholder="sk-..."
             value={apiKey}
+            readOnly={readOnly}
             onChange={(v: string) => {
               updateProviderConfig(ATTR.PROVIDER_CONFIG_API_KEY, v);
             }}
@@ -307,46 +326,52 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
             </DefinitionTooltip>
           </div>
 
-          {modelsLoading && (
-            <InlineLoading description={intl.formatMessage(messages.loadingModels)} />
-          )}
-
-          {!modelsLoading && modelsError && (
-            <InlineNotification
-              kind="warning"
-              title=""
-              subtitle={modelsError}
-              lowContrast
-              hideCloseButton
-            />
-          )}
-
-          {!modelsLoading && availableModels.length > 0 ? (
-            <Dropdown
-              id="embeddings-model-id"
-              titleText={intl.formatMessage(messages.modelId)}
-              hideLabel
-              label={intl.formatMessage(messages.selectModel)}
-              items={availableModels}
-              selectedItem={availableModels.find((model) => model.model_id === modelId) ?? null}
-              itemToString={(item: ModelInfo | null) => item?.model_id ?? ''}
-              onChange={({ selectedItem }: { selectedItem: ModelInfo | null }) => {
-                if (selectedItem) {
-                  updateProviderConfig(ATTR.PROVIDER_CONFIG_MODEL_ID, selectedItem.model_id);
-                }
-              }}
-            />
+          {readOnly ? (
+            <ReadOnlyFieldValue id="embeddings-model-id" value={modelId} />
           ) : (
-            <TextInput
-              id="embeddings-model-id"
-              labelText={intl.formatMessage(messages.modelId)}
-              hideLabel
-              placeholder={provider === 'litellm' ? 'openai/nomic-embed-text' : 'ibm/slate-30m-english-rtrvr'}
-              value={modelId}
-              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                updateProviderConfig(ATTR.PROVIDER_CONFIG_MODEL_ID, e.target.value);
-              }}
-            />
+            <>
+              {modelsLoading && (
+                <InlineLoading description={intl.formatMessage(messages.loadingModels)} />
+              )}
+
+              {!modelsLoading && modelsError && (
+                <InlineNotification
+                  kind="warning"
+                  title=""
+                  subtitle={modelsError}
+                  lowContrast
+                  hideCloseButton
+                />
+              )}
+
+              {!modelsLoading && availableModels.length > 0 ? (
+                <Dropdown
+                  id="embeddings-model-id"
+                  titleText={intl.formatMessage(messages.modelId)}
+                  hideLabel
+                  label={intl.formatMessage(messages.selectModel)}
+                  items={availableModels}
+                  selectedItem={availableModels.find((model) => model.model_id === modelId) ?? null}
+                  itemToString={(item: ModelInfo | null) => item?.model_id ?? ''}
+                  onChange={({ selectedItem }: { selectedItem: ModelInfo | null }) => {
+                    if (selectedItem) {
+                      updateProviderConfig(ATTR.PROVIDER_CONFIG_MODEL_ID, selectedItem.model_id);
+                    }
+                  }}
+                />
+              ) : (
+                <TextInput
+                  id="embeddings-model-id"
+                  labelText={intl.formatMessage(messages.modelId)}
+                  hideLabel
+                  placeholder={provider === 'litellm' ? 'openai/nomic-embed-text' : 'ibm/slate-30m-english-rtrvr'}
+                  value={modelId}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    updateProviderConfig(ATTR.PROVIDER_CONFIG_MODEL_ID, e.target.value);
+                  }}
+                />
+              )}
+            </>
           )}
         </div>
 
@@ -364,16 +389,20 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
                   {intl.formatMessage(messages.watsonxUrl)}
                 </DefinitionTooltip>
               </div>
-              <TextInput
-                id="embeddings-watsonx-url"
-                labelText={intl.formatMessage(messages.watsonxUrl)}
-                hideLabel
-                placeholder="https://us-south.ml.cloud.ibm.com"
-                value={watsonxUrl}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  updateProviderConfig(ATTR.PROVIDER_CONFIG_URL, e.target.value);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="embeddings-watsonx-url" value={watsonxUrl} />
+              ) : (
+                <TextInput
+                  id="embeddings-watsonx-url"
+                  labelText={intl.formatMessage(messages.watsonxUrl)}
+                  hideLabel
+                  placeholder="https://us-south.ml.cloud.ibm.com"
+                  value={watsonxUrl}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    updateProviderConfig(ATTR.PROVIDER_CONFIG_URL, e.target.value);
+                  }}
+                />
+              )}
             </div>
 
             <div className={common.formField}>
@@ -386,20 +415,24 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
                   {intl.formatMessage(messages.containerKind)}
                 </DefinitionTooltip>
               </div>
-              <Dropdown
-                id="embeddings-watsonx-container-kind"
-                titleText={intl.formatMessage(messages.containerKind)}
-                hideLabel
-                label={intl.formatMessage(messages.selectContainerType)}
-                items={[...WATSONX_CONTAINER_KINDS]}
-                selectedItem={watsonxContainerKind}
-                itemToString={(item: WatsonxContainerKind | null) => item ?? ''}
-                onChange={({ selectedItem }: { selectedItem: WatsonxContainerKind | null }) => {
-                  if (selectedItem) {
-                    updateProviderConfig(ATTR.PROVIDER_CONFIG_CONTAINER_KIND, selectedItem);
-                  }
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="embeddings-watsonx-container-kind" value={watsonxContainerKind} />
+              ) : (
+                <Dropdown
+                  id="embeddings-watsonx-container-kind"
+                  titleText={intl.formatMessage(messages.containerKind)}
+                  hideLabel
+                  label={intl.formatMessage(messages.selectContainerType)}
+                  items={[...WATSONX_CONTAINER_KINDS]}
+                  selectedItem={watsonxContainerKind}
+                  itemToString={(item: WatsonxContainerKind | null) => item ?? ''}
+                  onChange={({ selectedItem }: { selectedItem: WatsonxContainerKind | null }) => {
+                    if (selectedItem) {
+                      updateProviderConfig(ATTR.PROVIDER_CONFIG_CONTAINER_KIND, selectedItem);
+                    }
+                  }}
+                />
+              )}
             </div>
 
             <div className={common.formField}>
@@ -412,16 +445,20 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
                   {intl.formatMessage(messages.containerId)}
                 </DefinitionTooltip>
               </div>
-              <TextInput
-                id="embeddings-watsonx-container-id"
-                labelText={intl.formatMessage(messages.containerId)}
-                hideLabel
-                placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                value={watsonxContainerId}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  updateProviderConfig(ATTR.PROVIDER_CONFIG_CONTAINER_ID, e.target.value);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="embeddings-watsonx-container-id" value={watsonxContainerId} />
+              ) : (
+                <TextInput
+                  id="embeddings-watsonx-container-id"
+                  labelText={intl.formatMessage(messages.containerId)}
+                  hideLabel
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  value={watsonxContainerId}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    updateProviderConfig(ATTR.PROVIDER_CONFIG_CONTAINER_ID, e.target.value);
+                  }}
+                />
+              )}
             </div>
           </>
         )}
@@ -439,21 +476,25 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
                 {intl.formatMessage(messages.overlapRatio)}
               </RequiredParamTooltip>
             </div>
-            <NumberInput
-              id="embeddings-overlap-ratio"
-              label={intl.formatMessage(messages.overlapRatio)}
-              hideLabel
-              value={overlapRatio}
-              min={0}
-              max={0.5}
-              step={0.1}
-              onChange={(_e: unknown, { value }: { value: number | string }) => {
-                const numericValue = Number(value);
-                update(ATTR.OVERLAP_RATIO, Number.isFinite(numericValue) ? numericValue : undefined);
-              }}
-              invalid={overlapRatioValidation.isInvalid}
-              invalidText={overlapRatioValidation.errorMessage}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="embeddings-overlap-ratio" value={overlapRatio} />
+            ) : (
+              <NumberInput
+                id="embeddings-overlap-ratio"
+                label={intl.formatMessage(messages.overlapRatio)}
+                hideLabel
+                value={overlapRatio}
+                min={0}
+                max={0.5}
+                step={0.1}
+                onChange={(_e: unknown, { value }: { value: number | string }) => {
+                  const numericValue = Number(value);
+                  update(ATTR.OVERLAP_RATIO, Number.isFinite(numericValue) ? numericValue : undefined);
+                }}
+                invalid={overlapRatioValidation.isInvalid}
+                invalidText={overlapRatioValidation.errorMessage}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -466,20 +507,24 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
                 {intl.formatMessage(messages.tokenLimit)}
               </RequiredParamTooltip>
             </div>
-            <NumberInput
-              id="embeddings-token-limit"
-              label={intl.formatMessage(messages.tokenLimit)}
-              hideLabel
-              value={tokenLimit}
-              min={1}
-              step={1}
-              onChange={(_e: unknown, { value }: { value: number | string }) => {
-                const numericValue = Number(value);
-                update(ATTR.TOKEN_LIMIT, Number.isFinite(numericValue) && numericValue > 0 ? numericValue : undefined);
-              }}
-              invalid={tokenLimitValidation.isInvalid}
-              invalidText={tokenLimitValidation.errorMessage}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue id="embeddings-token-limit" value={tokenLimit} />
+            ) : (
+              <NumberInput
+                id="embeddings-token-limit"
+                label={intl.formatMessage(messages.tokenLimit)}
+                hideLabel
+                value={tokenLimit}
+                min={1}
+                step={1}
+                onChange={(_e: unknown, { value }: { value: number | string }) => {
+                  const numericValue = Number(value);
+                  update(ATTR.TOKEN_LIMIT, Number.isFinite(numericValue) && numericValue > 0 ? numericValue : undefined);
+                }}
+                invalid={tokenLimitValidation.isInvalid}
+                invalidText={tokenLimitValidation.errorMessage}
+              />
+            )}
           </div>
 
           <div className={common.formField}>
@@ -492,20 +537,27 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
                 {intl.formatMessage(messages.quantization)}
               </RequiredParamTooltip>
             </div>
-            <Dropdown
-              id="embeddings-quantization"
-              titleText={intl.formatMessage(messages.quantization)}
-              hideLabel
-              label={intl.formatMessage(messages.selectQuantization)}
-              items={[...EMBEDDINGS_QUANTIZATION_OPTIONS]}
-              selectedItem={quantization}
-              itemToString={(item: EmbeddingsQuantization | null) => (item ? quantizationLabelMap[item] : '')}
-              onChange={({ selectedItem }: { selectedItem: EmbeddingsQuantization | null }) => {
-                update(ATTR.QUANTIZATION, selectedItem ?? 'none');
-              }}
-              invalid={quantizationValidation.isInvalid}
-              invalidText={quantizationValidation.errorMessage}
-            />
+            {readOnly ? (
+              <ReadOnlyFieldValue
+                id="embeddings-quantization"
+                value={quantizationLabelMap[quantization] ?? quantization}
+              />
+            ) : (
+              <Dropdown
+                id="embeddings-quantization"
+                titleText={intl.formatMessage(messages.quantization)}
+                hideLabel
+                label={intl.formatMessage(messages.selectQuantization)}
+                items={[...EMBEDDINGS_QUANTIZATION_OPTIONS]}
+                selectedItem={quantization}
+                itemToString={(item: EmbeddingsQuantization | null) => (item ? quantizationLabelMap[item] : '')}
+                onChange={({ selectedItem }: { selectedItem: EmbeddingsQuantization | null }) => {
+                  update(ATTR.QUANTIZATION, selectedItem ?? 'none');
+                }}
+                invalid={quantizationValidation.isInvalid}
+                invalidText={quantizationValidation.errorMessage}
+              />
+            )}
           </div>
         </AccordionItem>
       </Accordion>

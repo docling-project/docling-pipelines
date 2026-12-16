@@ -115,6 +115,8 @@ export interface WeaviateFieldsProps {
   errors: WeaviateErrors;
   /** Receives the complete next `provider_config`. */
   onChange: (next: ProviderConfigRecord) => void;
+  /** When true, all inputs are disabled and edits are ignored. */
+  readOnly?: boolean;
 }
 
 const isBlank = (value: unknown): boolean =>
