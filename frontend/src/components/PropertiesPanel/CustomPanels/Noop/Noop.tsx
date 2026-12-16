@@ -16,7 +16,9 @@ import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { NumberInput } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { NOOP_ATTRIBUTE as ATTR, NOOP_DEFAULTS } from './constants';
 import { messages } from './Noop.messages';
@@ -31,8 +33,8 @@ interface NoopPanelBodyProps {
 export function NoopPanelBody({ controller }: NoopPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
   const { readOnly } = usePropertiesPanelReadOnly(controller);
-  // ── Read operator attribute metadata from Redux (passed in via Canvas.tsx) ──
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Read operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.NOOP]?.attributes ?? {};
 
   // ── Read current saved value, falling back to backend default then frontend default ──

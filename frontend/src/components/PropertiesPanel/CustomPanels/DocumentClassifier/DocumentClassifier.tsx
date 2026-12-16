@@ -10,9 +10,8 @@
  *
  * **Data flow**:
  * 1. `Canvas.tsx` fetches operator metadata on mount and stores it in Redux
- * 2. On node edit, `operatorMetadata` is passed into `propertiesInfo.appData`
- * 3. This component reads it via `controller.getAppData().operatorMetadata`
- * 4. Field values are read from `controller.getPropertyValue()` (saved node params),
+ * 2. This component reads it from Redux via `useAppSelector(selectOperatorMetadata)`
+ * 3. Field values are read from `controller.getPropertyValue()` (saved node params),
  *    falling back to `nodeAttributes[key].default` from metadata
  *
  * **Document types** are loaded from `GET /api/v1/document_classes` on panel mount.
@@ -40,7 +39,9 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { ElyraController, OperatorFeature, OperatorMetadata, DocumentClassItem } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature, DocumentClassItem } from '@/types';
 import { getDocumentClasses } from '@/services/api';
 import { NodeOperator } from '@/constants/operators';
 import { DOCUMENT_CLASSIFIER_ATTRIBUTE as ATTR } from './constants';
@@ -57,7 +58,7 @@ import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
  * not export a public TypeScript interface for it.
  *
  * Relevant methods used in this panel:
- * - `controller.getAppData()` — returns `{ operatorMetadata, nodeId, … }`
+ * - `controller.getAppData()` — returns `{ nodeId, … }`
  * - `controller.getPropertyValue({ name })` — reads a saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes a node parameter
  */
@@ -103,8 +104,8 @@ export function DocumentClassifierPanelBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Read operator attribute metadata from Redux (passed in via Canvas.tsx) ──
-  const operatorMetadata = (controller?.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Read operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.DOCUMENT_CLASSIFIER]?.attributes ?? {};
 
   // ── Provider dropdown: items and default come entirely from operator metadata ──

@@ -4,7 +4,7 @@
  * Configuration panel body for the `ml_enrichment` operator node.
  *
  * **Data flow**:
- * - `controller.getAppData().operatorMetadata` — backend attribute metadata (descriptions, defaults)
+ * - `useAppSelector(selectOperatorMetadata)` — backend attribute metadata (descriptions, defaults)
  * - `controller.getPropertyValue({ name })` — reads saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes node parameter on change
  */
@@ -14,7 +14,9 @@ import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { TextInput } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { ML_ENRICHMENT_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './MlEnrichment.messages';
@@ -31,8 +33,8 @@ export function MlEnrichmentPanelBody({
 }: MlEnrichmentPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
   const { readOnly } = usePropertiesPanelReadOnly(controller);
-  // ── Read operator attribute metadata ──────────────────────────────────
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Read operator attribute metadata from Redux ──────────────────────
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.ML_ENRICHMENT]?.attributes ?? {};
 
   // ── Read current saved values, falling back to backend defaults ────────

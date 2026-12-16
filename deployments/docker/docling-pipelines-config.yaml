@@ -1,4 +1,4 @@
-# Container configuration for docker/docker-compose.yml and docker/event-streaming/docker-compose.yml.
+# Container configuration for deployments/docker/docker-compose.yml and deployments/docker/event-streaming/docker-compose.yml.
 # Mounted into the docpipe container and selected through DOCPIPE_CONFIG_PATH.
 #
 # The flow and project repositories are set here because the FLOW_REPOSITORY_BASE_DIR and

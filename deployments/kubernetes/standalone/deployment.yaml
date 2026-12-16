@@ -7,13 +7,13 @@
 # will detect the env var and skip the Popen sidecar path entirely.
 #
 # Usage:
-#   kubectl apply -f docker/k8s/pvc.yaml        # create PVC first
-#   kubectl apply -f docker/k8s/deployment.yaml
-#   kubectl apply -f docker/k8s/service.yaml
+#   kubectl apply -f deployments/kubernetes/standalone/pvc.yaml        # create PVC first
+#   kubectl apply -f deployments/kubernetes/standalone/deployment.yaml
+#   kubectl apply -f deployments/kubernetes/standalone/service.yaml
 #
 # Image build (run from repo root):
-#   docker build -f docker/Dockerfile    -t docling-pipelines:latest .
-#   docker build -f docker/bff.Dockerfile -t docling-pipelines-bff:latest .
+#   docker build -f deployments/docker/Dockerfile    -t docling-pipelines:latest .
+#   docker build -f deployments/docker/bff.Dockerfile -t docling-pipelines-bff:latest .
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -91,7 +91,7 @@ spec:
           volumeMounts:
             # FastAPI writes DuckDB files (job_stats.duckdb, document_sets.duckdb)
             # and job stats here at runtime. Backed by the docpipe-data PVC so data
-            # survives pod restarts. See docker/k8s/pvc.yaml.
+            # survives pod restarts. See deployments/kubernetes/standalone/pvc.yaml.
             - name: data
               mountPath: /opt/app-root/src/data
             # Log files written by the Python logger land here.

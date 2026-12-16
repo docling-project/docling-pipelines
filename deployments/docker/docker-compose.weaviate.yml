@@ -6,9 +6,9 @@
 #   approved source for deployment. Do not use this file to deploy Weaviate.
 #
 # Default server (immediately consistent vector queries):
-#   docker compose -f docker/docker-compose.weaviate.yml up -d
+#   docker compose -f deployments/docker/docker-compose.weaviate.yml up -d
 # Async-indexing server (only for the "dynamic" index scenario):
-#   docker compose -f docker/docker-compose.weaviate.yml --profile async up -d weaviate-async
+#   docker compose -f deployments/docker/docker-compose.weaviate.yml --profile async up -d weaviate-async
 
 # Pinned for integration test reproducibility; bump together with a rerun of tests/integration/weaviate/.
 x-weaviate-image: &weaviate-image cr.weaviate.io/semitechnologies/weaviate:1.40.2

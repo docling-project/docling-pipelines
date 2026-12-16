@@ -9,7 +9,7 @@
  * Typed as `unknown` returns where Elyra's runtime shape varies by parameter.
  */
 
-import type { NodeFeatureEntry, OperatorMetadata } from './operator';
+import type { NodeFeatureEntry } from './operator';
 
 /** Minimal shape of a pipeline-flow node read from the controller's `appData`. */
 export interface ElyraPipelineFlowNode {
@@ -38,7 +38,6 @@ export interface ElyraPipelineFlow {
  */
 export interface ElyraAppData {
   nodeId?: string;
-  operatorMetadata?: Record<string, OperatorMetadata>;
   pipelineFlow?: ElyraPipelineFlow;
   nodeFeatureMap?: Record<string, NodeFeatureEntry>;
   featuresLoading?: boolean;

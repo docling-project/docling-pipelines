@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, act, fireEvent, waitFor } from '@testing-library/react';
+import { screen, act, fireEvent, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { DocumentClassifierPanelBody } from '@/components/PropertiesPanel/CustomPanels/DocumentClassifier';
 
@@ -9,7 +9,7 @@ vi.mock('@/services/api', () => ({
 }));
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
-  getAppData: vi.fn(() => ({ operatorMetadata: {} })),
+  getAppData: vi.fn(() => ({})),
   getPropertyValue: vi.fn(() => undefined),
   updatePropertyValue: vi.fn(),
   setSaveButtonDisable: vi.fn(),
@@ -171,24 +171,50 @@ describe('DocumentClassifierPanelBody', () => {
   });
 
   it('populates providerItems from metadata valid_values', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    // Real backend lists ['watsonx', 'litellm']; seed a subset to prove the items come from Redux
+    const providerDescription =
+      'LLM provider (litellm or watsonx). Default is litellm configured for Ollama.';
     const metaWithProvider = {
       document_classifier: {
+        label: 'Document Classifier',
+        category: 'Functional',
+        description: null,
+        features: {},
+        required_features: [],
         attributes: {
-          provider: { valid_values: ['litellm', 'watsonx'], description: 'LLM provider' },
+          provider: {
+            type: 'string',
+            valid_values: ['watsonx'],
+            default: 'watsonx',
+            description: providerDescription,
+            required: false,
+          },
         },
       },
     };
-    const controller = makeController({
-      getAppData: vi.fn(() => ({ operatorMetadata: metaWithProvider })),
-      getPropertyValue: vi.fn((p: { name: string }) =>
-        p.name === 'provider' ? 'litellm' : undefined
-      ),
-    });
+    const controller = makeController();
     await act(async () => {
-      renderWithProviders(<DocumentClassifierPanelBody controller={controller} />);
+      renderWithProviders(<DocumentClassifierPanelBody controller={controller} />, {
+        preloadedState: {
+          operators: {
+            metadata: metaWithProvider,
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: false,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      });
     });
-    // The dropdown renders with available items
-    expect(document.getElementById('provider')).toBeTruthy();
+    // Description and default selection come from metadata
+    expect(screen.getByText(providerDescription)).toBeInTheDocument();
+    const dropdown = document.getElementById('provider') as HTMLElement;
+    expect(dropdown).toHaveTextContent('watsonx');
+    // Only the seeded values are offered (no hardcoded fallback list)
+    fireEvent.click(within(dropdown).getByRole('combobox'));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['watsonx']);
   });
 
   // ── Provider configuration accordion ────────────────────────────────────

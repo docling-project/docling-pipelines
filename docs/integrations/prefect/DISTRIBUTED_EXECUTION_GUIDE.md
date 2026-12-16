@@ -273,7 +273,8 @@ The `deployment_path` configuration controls where Prefect workers look for your
 | Scenario | Submitter | Worker | Paths Same? | `os.getcwd()` Works? |
 |---|---|---|---|---|
 | **Local dev** (Steps 1-4 above) | Your machine | Same machine (subprocess) | ✅ Yes | ✅ Yes |
-| **Docker** (docker-compose) | Your machine | Docker container | ❌ No | ❌ No |
+| **Docker, different images** | Your machine | Docker container | ❌ No | ❌ No |
+| **Docker, same image** (All-in-One Distributed) | `docpipe` container | Worker container (same image) | ✅ Yes | ✅ Yes |
 
 *Local Development Flow* (`os.getcwd()` works):
 - Submitter creates deployment with `path = os.getcwd()` (e.g., `/Users/.../docling-pipelines`)
@@ -281,17 +282,21 @@ The `deployment_path` configuration controls where Prefect workers look for your
 - Worker sets working directory to `/Users/.../docling-pipelines`
 - ✅ Path exists! Flow executes successfully
 
-*Docker Flow* (`os.getcwd()` breaks):
+*Docker Flow with a different layout* (`os.getcwd()` breaks):
 - Submitter creates deployment with `path = os.getcwd()` (e.g., `/Users/.../docling-pipelines`)
 - Worker runs in Docker container
 - Worker tries to set working directory to `/Users/.../docling-pipelines`
-- ❌ Path doesn't exist! Code is at `/app/src/docpipe`
+- ❌ Path doesn't exist! Code is at `/opt/app-root/src` in the image
+
+*Docker Flow with the same image on both sides* (`os.getcwd()` works):
+- The `docpipe` service and the `prefect-worker` service use the same image, so the paths match
+- Leave `deployment_path` unset, as `sample_flows/quickstart/docker_distributed_full_flow.json` does
 
 **Solution:**
 
 The `deployment_path` parameter is **optional**:
-- `None` (default) → falls back to `os.getcwd()` → **local dev works**
-- Explicitly set → uses that path → **Docker works**
+- `None` (default) → falls back to `os.getcwd()` → **local dev and same-image Docker work**
+- Explicitly set → uses that path → **needed only when submitter and worker layouts differ**
 
 *Local Development* (no change needed):
 ```json
@@ -305,22 +310,20 @@ The `deployment_path` parameter is **optional**:
 }
 ```
 
-*Docker Compose* (set `deployment_path` explicitly):
+*Different layouts* (set `deployment_path` explicitly to the code path inside the worker image):
 ```json
 {
   "prefect": {
     "batch_execution": {
       "strategy": "work-pool-process",
       "work_pool_name": "docpipe-pool",
-      "deployment_path": "/app/src/docpipe"
+      "deployment_path": "/opt/app-root/src"
     }
   }
 }
 ```
 
-This matches:
-- **Dockerfile** line 43: `ENV PYTHONPATH=/app/src`
-- **docker-compose** line 67: `PYTHONPATH: /app/src`
+The image installs the code at `/opt/app-root/src` (see `deployments/docker/Dockerfile`).
 
 
 **Job stats store guidance:**
@@ -515,7 +518,7 @@ Batch storage determines how PyArrow table data is transferred between submitter
 
 **Overriding size limits:**
 
-Set on Prefect Server (not workers or submitter):
+Set on the Prefect Server and on the submitter. The submitter checks the limit itself in `get_inline_size_limit()`, so without it a batch over 512KB fails before it reaches Prefect. In the All-in-One Distributed stack the submitter is the `docpipe` service:
 
 ```bash
 # Increase to 2MB
@@ -523,6 +526,8 @@ export PREFECT_SERVER_API_MAX_PARAMETER_SIZE=2097152
 
 # Restart Prefect Server
 ```
+
+In `docker-compose.distributed.yml`, set `PREFECT_SERVER_API_MAX_PARAMETER_SIZE` under `environment` of both `prefect-server` and `docpipe`.
 
 **Use cases:**
 - Development and testing
@@ -655,181 +660,49 @@ volumes:
 
 #### Overview
 
-Docker-based distributed execution uses `docker/docker-compose.distributed.yml` to run:
+Docker-based distributed execution is the All-in-One Distributed deployment. It adds a Prefect server and two Prefect workers to the All-in-One stack, so batches run on the workers instead of inside the `docpipe` container.
 
-**Core Services (Required):**
+Prerequisites, environment setup, start, verification, and stop commands are in the [All-in-One Distributed Setup](../../../deployments/docker/all-in-one-deployment/README.md#all-in-one-distributed-setup).
+
+**Services:**
 - Prefect server (central coordinator)
-- Prefect workers (4 replicas for distributed batch processing)
-
-**Optional Services:**
-- Ollama (LLM operations) - *Optional: Skip if you provide `OLLAMA_HOST` pointing to existing instance*
-- Docling Serve (document processing) - *Optional: Skip if you provide `DOCLING_SERVE_URL` pointing to existing instance*
-- OpenSearch (vector storage) - *Optional: Skip if you provide `OPENSEARCH_HOST` pointing to existing instance*
-
-**Note:** The optional services are included for convenience in local/POC setups. In production:
-- Use existing Ollama, Docling, and OpenSearch deployments by configuring environment variables
-- Use local storage (shared filesystem/PVC) for batch data exchange between submitter and workers
+- Two Prefect workers (`process` type) polling the `docpipe-pool` work pool
+- `docpipe` API (the submitter), Docling Serve, Ollama, OpenSearch, and PostgreSQL from the All-in-One stack
 
 #### Architecture
 
 ```
 ┌─────────────────┐
-│ Your Machine    │
+│ docpipe         │
 │ (Submitter)     │──┐
-└─────────────────┘  │
-                     │  Submit Flow
+└─────────────────┘  │  Submit Flow
                      ↓
 ┌──────────────────────────────────────┐
 │         Prefect Server               │
 │      (Central Coordinator)           │
 └──────────────────────────────────────┘
                      │
-        ┌────────────┼────────────┐
-        ↓            ↓            ↓
-┌─────────────┐ ┌─────────────┐ ┌─────────────┐
-│  Worker 1   │ │  Worker 2   │ │  Worker 3   │
-│  (Docker)   │ │  (Docker)   │ │  (Docker)   │
-└─────────────┘ └─────────────┘ └─────────────┘
-        │            │            │
-        └────────────┼────────────┘
-                     ↓
-              ┌─────────────┐
-              │   MinIO     │
-              │ (S3 Storage)│
-              └─────────────┘
+          ┌──────────┴──────────┐
+          ↓                     ↓
+   ┌─────────────┐       ┌─────────────┐
+   │  Worker 1   │       │  Worker 2   │
+   │  (process)  │       │  (process)  │
+   └─────────────┘       └─────────────┘
 ```
-
-#### Prerequisites
-
-1. Docker or Podman installed
-2. Docker Compose or podman-compose installed
-3. Docling Pipelines repository cloned
-
-#### Step-by-Step Setup
-
-**1. Build the Docling Pipelines Image**
-
-```bash
-# From project root
-docker build -t docling-pipelines:latest .
-```
-
-Or with Podman:
-```bash
-podman build -t docling-pipelines:latest .
-```
-
-**2. Start the Distributed Stack**
-
-```bash
-# Start all services
-docker-compose -f docker/docker-compose.distributed.yml up -d
-```
-
-Or with Podman:
-```bash
-podman-compose -f docker/docker-compose.distributed.yml up -d
-```
-
-This starts:
-- `prefect-postgres`: Database for Prefect server
-- `prefect-server`: Prefect orchestration server
-- `prefect-worker`: 4 worker replicas
-- `minio`: S3-compatible storage
-- `ollama`: LLM service with models
-- `docling-serve`: Document processing
-- `opensearch`: Vector database
-- `opensearch-dashboards`: OpenSearch UI
-
-**3. Verify Services**
-
-```bash
-# Check containers
-docker-compose -f docker/docker-compose.distributed.yml ps
-
-# Check Prefect server
-curl http://localhost:4200/api/health
-
-# Check MinIO
-curl http://localhost:9000/minio/health/live
-
-# Check Ollama
-curl http://localhost:11434/api/tags
-```
-
-**4. Create Work Pool**
-
-Workers automatically create the work pool on startup. Verify:
-
-```bash
-export PREFECT_API_URL=http://localhost:4200/api
-prefect work-pool ls
-```
-
-**5. Set Environment Variables**
-
-```bash
-export PREFECT_MODE=server
-export PREFECT_API_URL=http://localhost:4200/api
-```
-
-**Critical**: Without `PREFECT_MODE=server`, Docling Pipelines uses ephemeral mode and ignores work pool configuration.
-
-**6. Configure Flow**
-
-See [Example 1: Docker Work Pool with Local Storage](#example-1-docker-work-pool-with-local-storage) above.
-
-**7. Run Flow**
-
-```bash
-# Place documents in data/input
-mkdir -p data/input
-cp your-documents/* data/input/
-
-# Run flow
-docling-pipelines --flow-file your-flow.json
-```
-
-**8. Monitor Execution**
-
-- **Prefect UI**: http://localhost:4200
-- **MinIO Console**: http://localhost:9001 (minioadmin/minioadmin)
-- **OpenSearch Dashboards**: http://localhost:5601 (admin/&lt;your-opensearch-password&gt;)
 
 #### Key Configuration Points
 
-**Shared Storage:**
+**Batch Storage:**
 
-Batch data must be accessible to both the submitter and all workers. The compose file uses shared volumes for:
-1. Batch tables
-2. Input/output data
+Use `inline` batch storage, as in `sample_flows/quickstart/docker_distributed_full_flow.json`. Batches carry file paths, not file contents, so each batch stays small. The workers mount `/documents` and `docpipe-data` at the same paths as `docpipe`, so extract can open the files on the worker.
 
-```yaml
-volumes:
-  - ./data:/app/data  # Shared data directory
-  - ./logs:/app/logs  # Shared logs directory
-```
+**Work Pool:**
 
-**Docker Network:**
-
-All services must be on the same network (`docpipe-net`).
+The workers start with `--type process` and create `docpipe-pool`. The flow sets `strategy` to `work-pool-process` and `work_pool_name` to `docpipe-pool`. `deployment_path` stays unset because `docpipe` and the workers use the same image.
 
 **Scaling Workers:**
 
-```bash
-# Scale to 8 workers
-docker-compose -f docker/docker-compose.distributed.yml up -d --scale prefect-worker=8
-```
-
-#### Stopping the Stack
-
-```bash
-# Stop services
-docker-compose -f docker/docker-compose.distributed.yml down
-
-# Stop and remove volumes (WARNING: deletes data)
-docker-compose -f docker/docker-compose.distributed.yml down -v
-```
+The number of workers is set by `deploy.replicas` under `prefect-worker` in `deployments/docker/all-in-one-deployment/docker-compose.distributed.yml`.
 
 ---
 
@@ -919,12 +792,10 @@ WorkPoolNotFound: Work pool 'docpipe-pool' not found
 
 **Solution**: Create the work pool:
 ```bash
-# For process work pool
 prefect work-pool create docpipe-pool --type process
-
-# For Docker work pool
-prefect work-pool create docpipe-pool --type docker
 ```
+
+The All-in-One Distributed stack creates `docpipe-pool` (type `process`) when its workers start. A pool of a different type with the same name must be deleted first, because Prefect only warns on a type mismatch.
 
 #### Missing Batch Storage Configuration
 
@@ -1255,7 +1126,7 @@ export PREFECT_API_URL=http://localhost:4200/api
 ### 7.3 Links to Examples
 
 - **Sample Flow**: [`sample_flows/quickstart/complete_pipeline_ollama.json`](../../../sample_flows/quickstart/complete_pipeline_ollama.json)
-- **Docker Compose**: [`docker/docker-compose.distributed.yml`](../../../docker/docker-compose.distributed.yml)
+- **All-in-One Distributed setup**: [`deployments/docker/all-in-one-deployment/README.md`](../../../deployments/docker/all-in-one-deployment/README.md#all-in-one-distributed-setup)
 ### 7.4 Related Documentation
 
 - **User Guide**: [`USER_GUIDE_PIPELINE_SETUP.md`](../../../USER_GUIDE_PIPELINE_SETUP.md)
@@ -1621,7 +1492,7 @@ export PREFECT_API_URL=http://localhost:4200/api
 ### 7.3 Links to Examples
 
 - **Sample Flow**: [`sample_flows/quickstart/complete_pipeline_ollama.json`](../../../sample_flows/quickstart/complete_pipeline_ollama.json)
-- **Docker Compose**: [`docker/docker-compose.distributed.yml`](../../../docker/docker-compose.distributed.yml)
+- **All-in-One Distributed setup**: [`deployments/docker/all-in-one-deployment/README.md`](../../../deployments/docker/all-in-one-deployment/README.md#all-in-one-distributed-setup)
 ### 7.4 Related Documentation
 
 - **User Guide**: [USER_GUIDE_PIPELINE_SETUP.md](../../../USER_GUIDE_PIPELINE_SETUP.md)

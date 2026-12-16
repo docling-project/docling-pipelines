@@ -4,7 +4,7 @@
  * Renders the configuration UI for the `ingest_source` operator node.
  *
  * **Data flow**:
- * - `controller.getAppData().operatorMetadata` — backend attribute metadata (descriptions, defaults)
+ * - `useAppSelector(selectOperatorMetadata)` — backend attribute metadata (descriptions, defaults)
  * - `controller.getPropertyValue({ name })` — reads saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes node parameter on change
  */
@@ -20,7 +20,9 @@ import {
   Toggle,
 } from '@carbon/react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   CUSTOM_PROVIDER,
@@ -82,8 +84,8 @@ export function IngestSourcePanelBody({
   const intl = useIntl();
   const { readOnly } = usePropertiesPanelReadOnly(controller);
 
-  // ── Read operator attribute metadata ──
-  const operatorMetadata = (controller?.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Read operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.INGEST_SOURCE]?.attributes ?? {};
 
   // ── Provider dropdown: items come from operator metadata ──

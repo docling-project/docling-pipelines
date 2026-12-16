@@ -169,35 +169,48 @@ describe('Custom operator panels in read-only mode', () => {
   });
 
   it('IngestSourcePanelBody renders read-only values and read-only ListInput while keeping Accordion enabled', () => {
-    const controller = makeReadOnlyController(
-      {
-        provider: 'filesystem',
-        provider_config: { paths: ['/docs'] },
-        max_files: 50,
-        include_filter: ['pdf'],
-        exclude_filter: ['txt'],
-        ignore_hidden_files: true,
-      },
-      {
-        operatorMetadata: {
-          ingest_source: {
-            attributes: {
-              provider: { valid_values: ['filesystem', 's3'], default: 'filesystem' },
-              provider_config: {
-                providers: {
-                  filesystem: {
-                    properties: {
-                      paths: { type: 'list', name: 'Paths', description: 'Input paths' },
+    const controller = makeReadOnlyController({
+      provider: 'filesystem',
+      provider_config: { paths: ['/docs'] },
+      max_files: 50,
+      include_filter: ['pdf'],
+      exclude_filter: ['txt'],
+      ignore_hidden_files: true,
+    });
+    const { container } = renderWithProviders(<IngestSourcePanelBody controller={controller} />, {
+      preloadedState: {
+        operators: {
+          metadata: {
+            ingest_source: {
+              label: 'Ingest Source',
+              category: 'Ingest',
+              description: null,
+              features: {},
+              required_features: [],
+              attributes: {
+                provider: { type: 'string', valid_values: ['filesystem', 's3'], default: 'filesystem' },
+                provider_config: {
+                  type: 'object',
+                  providers: {
+                    filesystem: {
+                      type: 'object',
+                      properties: {
+                        paths: { type: 'list', name: 'Paths', description: 'Input paths' },
+                      },
                     },
                   },
                 },
               },
             },
           },
+          featureOptions: {},
+          nodeFeatures: {},
+          loading: false,
+          featuresLoading: false,
+          error: null,
         },
-      }
-    );
-    const { container } = renderWithProviders(<IngestSourcePanelBody controller={controller} />);
+      },
+    });
 
     expect(document.getElementById('provider')?.textContent).toBe('Local filesystem');
     expect(screen.getByText('/docs')).toBeInTheDocument();

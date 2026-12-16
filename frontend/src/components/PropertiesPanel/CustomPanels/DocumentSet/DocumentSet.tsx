@@ -9,7 +9,9 @@ import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
 import { Dropdown, TextInput } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { DOCUMENT_SET_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './DocumentSet.messages';
@@ -28,7 +30,7 @@ export function DocumentSetPanelBody({
   const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   // ── Read operator attribute metadata from Redux ──
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.DOCUMENT_SET]?.attributes ?? {};
 
   // ── Data backend: valid values from metadata, static fallback ────────
