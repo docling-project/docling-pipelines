@@ -84,7 +84,7 @@ Mounted directly on the FastAPI app in `src/docpipe/api/main.py` to preserve exa
 - **Health (unauthenticated)**:
   - `GET /v2/retrieval/healthz` → `200 OK` `{"status": "ok"}`
   - `GET /v2/retrieval/readyz` → `200 OK` when wired / `503 Service Unavailable` otherwise
-- **Routing note**: these paths are mounted on the root app (outside `/api/v1`) for wire compatibility. The BFF proxy forwards only `/api/*`, so `/v1/retrieval/*` and `/v2/retrieval/*` are NOT reachable through it; deployments MUST route them (ingress or reverse proxy) or use the API service directly. Authentication uses the existing `get_current_user` dependency, which a future authn/authz change is expected to replace with role-based access.
+- **Routing note**: these paths are mounted on the root app (outside `/api/v1`) for wire compatibility. The BFF proxy forwards only `/api/*`, so `/v1/retrieval/*` and `/v2/retrieval/*` are NOT reachable through it; deployments MUST route them (ingress or reverse proxy) or use the API service directly. Authentication uses `get_current_user`, and every search, polling, and `search_data_assets` route additionally requires at least the `viewer` role through `require_role(Role.VIEWER)` from `backend/authorization`. These are read-only operations, so no `editor` role is needed.
 - Dedicated Pydantic DTOs in `src/docpipe/api/dto/retrieval_dto.py` matching `retrieval-v2`'s `QueryRequest` (including `searchConfig` alias, `container_id`/`container_type`, `document_library_id`, `document_set_id`, `asset_id`, `asset_type`, `search_inference_config`, `disable_cache`, `evaluate`) and `QueryResponse` (`request_id`, `generated_text`, `results`, `additional_info`, `status`, `execution_time`).
 
 ### 4. Configuration & Dependencies

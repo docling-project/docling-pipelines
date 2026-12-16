@@ -7,7 +7,7 @@ Defines the opt-in bounded agentic retrieval capability for Docling Pipelines: a
 ## ADDED Requirements
 
 ### Requirement: Opt-in agentic search endpoints
-The service SHALL expose `POST /v2/retrieval/agent/search` (`202 Accepted` with `query_id`) and `GET /v2/retrieval/agent/search/result/{query_id}` (`202`, `200`, `404`, `500`). Both endpoints SHALL require an authenticated user, SHALL return `501` when the agent is disabled or no LLM is configured, and `POST` SHALL return `503` when `max_concurrency` is saturated.
+The service SHALL expose `POST /v2/retrieval/agent/search` (`202 Accepted` with `query_id`) and `GET /v2/retrieval/agent/search/result/{query_id}` (`202`, `200`, `404`, `500`). Both endpoints SHALL require an authenticated user and the `viewer` role (`require_role(Role.VIEWER)`, see `backend/authorization`), SHALL return `501` when the agent is disabled or no LLM is configured, and `POST` SHALL return `503` when `max_concurrency` is saturated.
 
 #### Scenario: Agent disabled returns 501
 - **WHEN** `retrieval.agent.enabled` is false and a client calls `POST /v2/retrieval/agent/search`
@@ -22,8 +22,12 @@ The service SHALL expose `POST /v2/retrieval/agent/search` (`202 Accepted` with 
 - **THEN** the service returns `400 Bad Request` (via Docling Pipelines' global validation error handler)
 
 #### Scenario: Unauthenticated agent request returns 401
-- **WHEN** a client calls either agent endpoint without a valid bearer token
+- **WHEN** authentication is enabled and a client calls either agent endpoint without a valid bearer token
 - **THEN** the service returns `401 Unauthorized` and no agent run is started
+
+#### Scenario: Viewer may run and poll the agent
+- **WHEN** a caller holding only the `viewer` role submits `POST /v2/retrieval/agent/search` with the agent enabled and polls their own `query_id`
+- **THEN** the service returns `202 Accepted` and then the run result, and does not return `403`
 
 #### Scenario: Poll returns 404 when owned by another user
 - **WHEN** an authenticated user polls an agent `query_id` submitted by a different user

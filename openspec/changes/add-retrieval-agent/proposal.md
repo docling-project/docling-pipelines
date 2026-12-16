@@ -22,6 +22,7 @@ Single-pass hybrid search (Phase 1) works well for direct questions, but multi-h
   - `POST /v2/retrieval/agent/search` → `202 Accepted` `{query_id, status: "pending"}`, `401` unauthenticated, `501` when `retrieval.agent.enabled` is false or no LLM is configured, `503` when concurrency queue is full.
   - `GET /v2/retrieval/agent/search/result/{query_id}` → `202` pending / `200` `QueryResponse` / `404` unknown, expired, or owned by another user / `500` generic error.
   - Agent responses are never cached (`disable_cache`, `evaluate`, `search_config` accepted and ignored).
+  - Both routes require authentication and the `viewer` role (`require_role(Role.VIEWER)` from `backend/authorization`), declared per route because they sit outside `/api/v1`. No `editor` role is needed since every tool is read-only.
 
 ## Capabilities
 

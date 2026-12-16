@@ -105,8 +105,8 @@ The service SHALL discard async job results after 900 seconds, hold at most 2 04
 - **WHEN** the async job queue already contains 100 pending jobs
 - **THEN** a new `POST /v2/retrieval/advanced/search` returns `503 Service Unavailable`
 
-### Requirement: Authentication and ACL propagation
-All v1 and v2 search and result-polling routes SHALL require `get_current_user` and pass the authenticated identity to the retrieval ACL adapter. Only `/v2/retrieval/healthz` and `/v2/retrieval/readyz` are unauthenticated. The service does NOT provide per-library or per-document-set authorization; per-document protection is limited to the fail-closed handling defined in `backend/retrieval-engine`.
+### Requirement: Authentication, role, and ACL propagation
+All v1 and v2 search, result-polling, and `search_data_assets` routes SHALL require `get_current_user` and the `viewer` role (`require_role(Role.VIEWER)`, see `backend/authorization`) and SHALL pass the authenticated identity to the retrieval ACL adapter. Only `/v2/retrieval/healthz` and `/v2/retrieval/readyz` are unauthenticated. The service does NOT provide per-library or per-document-set authorization. Per-document protection is the fail-closed handling in `backend/retrieval-engine`.
 
 #### Scenario: Any authenticated user may query any library
 - **WHEN** an authenticated user queries a `DocumentLibrary` created by a different user and retrieval is enabled
@@ -116,9 +116,17 @@ All v1 and v2 search and result-polling routes SHALL require `get_current_user` 
 - **WHEN** an authenticated user invokes `POST /v1/retrieval/advanced/search`
 - **THEN** the authenticated user identity is passed to `RetrievalACLPort`
 
+#### Scenario: Viewer may search and poll
+- **WHEN** a caller holding only the `viewer` role submits a search to a v1 or v2 route, calls `POST /v2/retrieval/search_data_assets`, or polls their own `query_id`
+- **THEN** the request is processed and the service does not return `403`
+
 #### Scenario: Unauthenticated search is rejected
-- **WHEN** a client calls any v1 or v2 search or result-polling route without a valid bearer token
+- **WHEN** authentication is enabled and a client calls any v1 or v2 search, `search_data_assets`, or result-polling route without a valid bearer token
 - **THEN** the service returns `401 Unauthorized` and no store is queried
+
+#### Scenario: Authentication disabled uses the local principal
+- **WHEN** authentication is disabled and a client calls a search route without credentials
+- **THEN** the request is processed and the reserved local principal identity is passed to `RetrievalACLPort`
 
 #### Scenario: Probes remain unauthenticated
 - **WHEN** a client calls `GET /v2/retrieval/healthz` or `GET /v2/retrieval/readyz` without credentials
