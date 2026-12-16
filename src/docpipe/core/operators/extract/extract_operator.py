@@ -1781,7 +1781,7 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                             OperatorConstants.Config.DEFAULT: OperatorConstants.Misc.ENTITIES,
                             OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                         },
-                        OperatorConstants.ExtractionModes.ENTITY_MAX_DOC_CHARS: {
+                        OperatorConstants.LLM.MAX_DOC_CHARS: {
                             OperatorConstants.Misc.NAME: "Max Document Characters",
                             OperatorConstants.Config.DESCRIPTION: "Maximum characters to pass for entity extraction",
                             OperatorConstants.Config.REQUIRED: False,
