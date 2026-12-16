@@ -11,7 +11,7 @@ export const messages = defineMessages({
   },
   description: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.description',
-    defaultMessage: 'Configure the target {resourceLabel} and map pipeline features to its columns',
+    defaultMessage: 'Configure the target {resource_label} and map pipeline features to its columns',
   },
   save: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.save',
@@ -44,19 +44,23 @@ export const messages = defineMessages({
   readOnlyNotice: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.readOnlyNotice',
     defaultMessage:
-      '{similarityLabel}{hasEngine, select, true {, engine,} other {}} and dimension size are fixed by the existing {resourceLabel} and cannot be changed.',
+      '{similarity_label}{has_engine, select, true {, engine,} other {}} and dimension size are fixed by the existing {resource_label} and cannot be changed.',
   },
   searchOrSelectResource: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.searchOrSelectResource',
-    defaultMessage: 'Search or select a {resourceLabel} name',
+    defaultMessage: 'Search or select a {resource_label} name',
   },
   enterNewResourceName: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.enterNewResourceName',
-    defaultMessage: 'Enter a new {resourceLabel} name',
+    defaultMessage: 'Enter a new {resource_label} name',
   },
   newResourceNamePlaceholder: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.newResourceNamePlaceholder',
-    defaultMessage: 'e.g. my_{resourceLabel}',
+    defaultMessage: 'e.g. my_{resource_label}',
+  },
+  newResourceNameExamplePlaceholder: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.newResourceNameExamplePlaceholder',
+    defaultMessage: 'e.g. {example}',
   },
   engine: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.engine',
@@ -72,11 +76,20 @@ export const messages = defineMessages({
   },
   selectSimilarity: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.selectSimilarity',
-    defaultMessage: 'Select {similarityLabel}',
+    defaultMessage: 'Select {similarity_label}',
   },
   sparseVectorLabel: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.sparseVectorLabel',
     defaultMessage: 'Compute sparse vectors for hybrid search',
+  },
+  bm25Label: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.bm25Label',
+    defaultMessage: 'Enable sparse (BM25) keyword retrieval',
+  },
+  bm25Tooltip: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.bm25Tooltip',
+    defaultMessage:
+      'Uses BM25 keyword matching on the indexed content field (sparse search), without generating or storing separate sparse vectors. Combine with dense vector search for hybrid search.',
   },
   createNew: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.createNew',
@@ -94,23 +107,44 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.nameOnlyLettersNumbersUnderscores',
     defaultMessage: 'Only letters, numbers, and underscores are allowed',
   },
+  weaviateCollectionNameInvalid: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.weaviateCollectionNameInvalid',
+    defaultMessage:
+      'Name must start with an uppercase letter and contain only letters, numbers, and underscores',
+  },
   nameAlreadyExists: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.nameAlreadyExists',
     defaultMessage: '"{name}" already exists — choose a different name',
   },
   unsupportedTitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedTitle',
-    defaultMessage: 'Unsupported {resourceLabel}',
+    defaultMessage: 'Unsupported {resource_label}',
   },
   unsupportedCollectionSubtitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedCollectionSubtitle',
     defaultMessage:
-      'The selected {resourceLabel} is not compatible since it does not have a vector field configured. Select another {resourceLabel} or create a new one.',
+      'The selected {resource_label} is not compatible since it does not have a vector field configured. Select another {resource_label} or create a new one.',
+  },
+  unsupportedReasonSubtitle: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedReasonSubtitle',
+    defaultMessage: 'The selected {resource_label} cannot be used: {reason}.',
+  },
+  enrichmentFailed: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.enrichmentFailed',
+    defaultMessage: 'Could not read from the vector database: {reason}',
+  },
+  mappingError: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.mappingError',
+    defaultMessage: 'Correct the feature mappings before saving: {reason}.',
+  },
+  mappingErrorWithoutReason: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.mappingErrorWithoutReason',
+    defaultMessage: 'Correct the feature mappings before saving.',
   },
   unsupportedIndexSubtitle: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.unsupportedIndexSubtitle',
     defaultMessage:
-      'The selected {resourceLabel} is not compatible since it does not have a dense vector field with indexing enabled on that field. Select another {resourceLabel} or create a new one.',
+      'The selected {resource_label} is not compatible since it does not have a dense vector field with indexing enabled on that field. Select another {resource_label} or create a new one.',
   },
   metricL2: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricL2',
@@ -140,6 +174,18 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricHamming',
     defaultMessage: 'Hamming distance',
   },
+  metricDot: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricDot',
+    defaultMessage: 'Dot product',
+  },
+  metricL2Squared: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricL2Squared',
+    defaultMessage: 'Squared Euclidean distance',
+  },
+  metricManhattan: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricManhattan',
+    defaultMessage: 'Manhattan distance',
+  },
   metricJaccard: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricJaccard',
     defaultMessage: 'Jaccard distance',
@@ -167,6 +213,39 @@ export const messages = defineMessages({
   metricTypeLabel: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricTypeLabel',
     defaultMessage: 'Metric type',
+  },
+  algorithmLabel: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.algorithmLabel',
+    defaultMessage: 'Algorithm',
+  },
+  indexTypeLabel: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.indexTypeLabel',
+    defaultMessage: 'Index type',
+  },
+  selectIndexType: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.selectIndexType',
+    defaultMessage: 'Select {index_type_label}',
+  },
+  indexTypeInvalid: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.indexTypeInvalid',
+    defaultMessage: '"{value}" is not available for this configuration. Select a different {index_type_label} to save.',
+  },
+  indexParametersResetNotice: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.indexParametersResetNotice',
+    defaultMessage: 'Index parameters will be reset because the {index_type_label} changed.',
+  },
+  legacyIndexTypeRemoved: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.legacyIndexTypeRemoved',
+    defaultMessage: 'The saved {index_type_label} "{value}" is not supported and will be removed when you save.',
+  },
+  mixedVectorFeaturesNotice: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.mixedVectorFeaturesNotice',
+    defaultMessage:
+      'The selected index applies to the vector field it fits. The other vector field uses a default index: HNSW with L2 for dense vectors, or BIN_FLAT with HAMMING for binary vectors.',
+  },
+  distanceMetricLabel: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.distanceMetricLabel',
+    defaultMessage: 'Distance metric',
   },
   resourceIndex: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.resourceIndex',

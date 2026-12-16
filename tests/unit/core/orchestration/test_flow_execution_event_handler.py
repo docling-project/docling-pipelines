@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for FlowExecutionEventHandler."""
 
 from unittest.mock import MagicMock, patch
@@ -558,6 +561,58 @@ class TestFlowIdentityEventHandler:
         handler.before_flow_execution_start(orchestrator=MagicMock(), flow_def={DocpipeConstants.NAME: "My Flow"})
 
         mock_job_stats_service.start_tracking_job.assert_not_called()
+
+    def test_before_flow_execution_start_passes_user_id_when_provided(self, handler, mock_job_stats_service):
+        """When user_id is passed, before_flow_execution_start forwards it to start_tracking_job."""
+        handler.flow_id = "5f429668-ded4-41b5-80b9-f1d6278dc07a"
+        flow_def = {DocpipeConstants.NAME: "My Flow", DocpipeConstants.DAG: []}
+
+        handler.before_flow_execution_start(orchestrator=MagicMock(), flow_def=flow_def, user_id="alice")
+
+        mock_job_stats_service.start_tracking_job.assert_called_once_with(
+            job_id="job-123",
+            job_run_id="run-456",
+            flow_id="5f429668-ded4-41b5-80b9-f1d6278dc07a",
+            flow_name="My Flow",
+            user_id="alice",
+        )
+
+    def test_before_flow_execution_start_does_not_clear_existing_user_id(self):
+        """With a real JobTrackerService, before_flow_execution_start preserves previously recorded user_id."""
+        from docpipe.core.job_management.adapters.services.job_tracker_service import JobTrackerService
+        from docpipe.core.job_management.adapters.stores.inmemory.inmemory_job_stats_store import (
+            InMemoryJobStatsStore,
+        )
+
+        store = InMemoryJobStatsStore()
+        tracker = JobTrackerService(job_stats_store=store, node_stats_aggregator=MagicMock())
+        tracker.start_tracking_job(
+            job_id="job-123",
+            job_run_id="run-456",
+            flow_id="asset-uuid-1",
+            flow_name="Authoritative Flow Name",
+            user_id="alice",
+            initial_status=ExecutionStatus.QUEUED,
+        )
+
+        event_handler = FlowExecutionEventHandler(job_stats_service=tracker)
+        event_handler.job_id = "job-123"
+        event_handler.job_run_id = "run-456"
+        event_handler.flow_id = "asset-uuid-1"
+        event_handler.job_log_path = "/tmp/logs/job_stats.json"
+        event_handler.common_log_arguments = {"job_id": "job-123", "job_run_id": "run-456"}
+
+        # Called without user_id (e.g. if params omitted it) and with Elyra fallback name
+        event_handler.before_flow_execution_start(
+            orchestrator=MagicMock(),
+            flow_def={DocpipeConstants.NAME: "Unnamed flow", DocpipeConstants.DAG: []},
+        )
+
+        stats = tracker.get_job_run_stats(job_run_id="run-456")
+        assert stats is not None
+        assert stats.status == ExecutionStatus.RUNNING
+        assert stats.user_id == "alice"
+        assert stats.flow_name == "Authoritative Flow Name"
 
 
 class TestFlowIdentityInitialize:

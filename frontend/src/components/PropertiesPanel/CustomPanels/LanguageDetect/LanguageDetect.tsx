@@ -6,17 +6,19 @@
  * Parameters map directly to `LanguageDetect.get_metadata()["attributes"]`:
  *
  * **Data flow**:
- * - `controller.getAppData().operatorMetadata` — backend attribute metadata (descriptions, defaults)
+ * - `useAppSelector(selectOperatorMetadata)` — backend attribute metadata (descriptions, defaults)
  * - `controller.getPropertyValue({ name })` — reads saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes node parameter on change
  */
 
-import React from 'react';
+import type React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { DefinitionTooltip, Dropdown, Toggle } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   LANGUAGE_DETECT_ATTR as ATTR,
@@ -26,7 +28,7 @@ import { messages } from './LanguageDetect.messages';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface LanguageDetectPanelBodyProps {
-  controller: any;
+  controller: ElyraController;
 }
 
 export function LanguageDetectPanelBody({
@@ -34,21 +36,18 @@ export function LanguageDetectPanelBody({
 }: LanguageDetectPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
-  // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-  const operatorMetadata = (controller?.getAppData?.()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Read operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.LANG_DETECT]?.attributes ?? {};
 
   // ── Read current saved values, falling back to backend defaults ──────────
   const languageProvider: string =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.LANGUAGE_PROVIDER }) as string | undefined)
+    (controller.getPropertyValue({ name: ATTR.LANGUAGE_PROVIDER }) as string | undefined)
     ?? (nodeAttributes[ATTR.LANGUAGE_PROVIDER]?.default as string | undefined)
     ?? 'fasttext';
 
   const filterUnknownLanguage: boolean =
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    (controller?.getPropertyValue?.({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }) as boolean | undefined)
+    (controller.getPropertyValue({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }) as boolean | undefined)
     ?? (nodeAttributes[ATTR.FILTER_UNKNOWN_LANGUAGE]?.default as boolean | undefined)
     ?? false;
 
@@ -79,8 +78,7 @@ export function LanguageDetectPanelBody({
           selectedItem={languageProvider}
           onChange={({ selectedItem }: { selectedItem: string | null }) => {
             if (selectedItem) {
-              // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-              controller?.updatePropertyValue?.({ name: ATTR.LANGUAGE_PROVIDER }, selectedItem);
+              controller.updatePropertyValue({ name: ATTR.LANGUAGE_PROVIDER }, selectedItem);
             }
           }}
           invalid={languageProviderValidation.isInvalid}
@@ -107,8 +105,7 @@ export function LanguageDetectPanelBody({
           labelB={intl.formatMessage(messages.on)}
           toggled={filterUnknownLanguage}
           onToggle={(checked: boolean) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            controller?.updatePropertyValue?.({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }, checked);
+            controller.updatePropertyValue({ name: ATTR.FILTER_UNKNOWN_LANGUAGE }, checked);
           }}
         />
       </div>

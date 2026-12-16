@@ -228,18 +228,50 @@ class TestOperatorTransform:
 class TestPostgresConfiguration:
     """Test PostgreSQL storage configuration."""
 
+    @pytest.fixture(autouse=True)
+    def _no_global_storage(self):
+        """Keep these tests independent of the developer's docling-pipelines-config.yaml."""
+        with patch("docpipe.core.operators.storage.entity_store_operator.DocpipeConfigLoader.get", return_value={}):
+            yield
+
     @patch("docpipe.core.operators.storage.entity_store_operator.StorageFactory.create_table_storage")
     def test_postgres_backend(self, mock_factory):
-        """The operator passes only non-secret settings; the connection comes from DOCPIPE_POSTGRES_*."""
+        """The connection settings come from global_storage.config, never from the flow configuration."""
         mock_factory.return_value = MagicMock()
+        connection = {"host": "pg-host", "password": "from-config"}  # pragma: allowlist secret
 
-        EntityStoreOperator({"data_backend": "postgres", "schema": "invoice_entities"})
+        with patch(
+            "docpipe.core.operators.storage.entity_store_operator.DocpipeConfigLoader.get",
+            return_value={"type": "postgres", "config": connection},
+        ):
+            EntityStoreOperator({"data_backend": "postgres", "schema": "invoice_entities"})
 
         mock_factory.assert_called_once_with(
             storage_type="postgres",
             database_path=":memory:",
             schema="invoice_entities",
+            postgres=connection,
         )
+
+    @pytest.mark.parametrize("backend", ["POSTGRES", "Postgres"])
+    @patch("docpipe.core.operators.storage.entity_store_operator.StorageFactory.create_table_storage")
+    def test_backend_name_is_case_insensitive(self, mock_factory, backend):
+        mock_factory.return_value = MagicMock()
+
+        EntityStoreOperator({"data_backend": backend, "schema": "invoice_entities"})
+
+        mock_factory.assert_called_once_with(
+            storage_type="postgres",
+            database_path=":memory:",
+            schema="invoice_entities",
+            postgres=None,
+        )
+
+    @pytest.mark.parametrize("backend", ["postgresql", "PostgreSQL"])
+    def test_postgresql_alias_is_rejected(self, backend):
+        """The postgresql spelling is not an alias for postgres."""
+        with pytest.raises(ValueError, match="Unsupported entity storage backend"):
+            EntityStoreOperator({"data_backend": backend, "schema": "invoice_entities"})
 
     def test_postgres_credentials_are_rejected(self):
         """Connection settings in the flow configuration would be stored with every run."""
@@ -248,7 +280,7 @@ class TestPostgresConfiguration:
             "postgres": {"password": "test-password"},  # pragma: allowlist secret
         }
 
-        with pytest.raises(ValueError, match="DOCPIPE_POSTGRES_"):
+        with pytest.raises(ValueError, match="global_storage"):
             EntityStoreOperator(config)
 
 

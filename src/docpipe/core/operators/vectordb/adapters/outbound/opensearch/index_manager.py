@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 OpenSearch Index Manager
 Handles index creation, validation, and schema management for OpenSearch.
@@ -200,7 +203,8 @@ class OpenSearchIndexManager:
 
         return default_params
 
-    def _load_schema_template(self) -> dict[str, Any] | None:
+    @staticmethod
+    def _load_schema_template(*, schema_template_path: str) -> dict[str, Any] | None:
         """
         Load JSON schema template from file path.
 
@@ -209,13 +213,13 @@ class OpenSearchIndexManager:
         - Relative paths: Load from package resources (schemas/ directory)
           Uses only the filename to prevent path traversal attacks
 
+        Args:
+            schema_template_path: Absolute file path or package resource name of the template
+
         Returns:
             Loaded schema dictionary, or None if file not found (triggers fallback)
         """
-        if not self.schema_template_path:
-            return None
-
-        schema_path = Path(self.schema_template_path)
+        schema_path = Path(schema_template_path)
 
         # Load schema content
         try:
@@ -223,13 +227,13 @@ class OpenSearchIndexManager:
                 # Absolute path: load from filesystem
                 if not schema_path.exists():
                     logger.warning(
-                        f"Schema template file not found: {schema_path}. Falling back to dynamic schema generation."
+                        "Schema template file not found: %s. Falling back to dynamic schema generation.", schema_path
                     )
                     return None
 
                 with Path(schema_path).open() as f:
                     schema = json.load(f)
-                logger.info(f"Loaded schema template from filesystem: {schema_path}")
+                logger.info("Loaded schema template from filesystem: %s", schema_path)
             else:
                 # Relative path: load from package resources
                 # Use only the filename to prevent path traversal
@@ -242,11 +246,13 @@ class OpenSearchIndexManager:
                         with Path(resource_path).open() as f:
                             schema = json.load(f)
 
-                    logger.info(f"Loaded schema template from package resources: schemas/{template_name}")
+                    logger.info("Loaded schema template from package resources: schemas/%s", template_name)
                 except (FileNotFoundError, AttributeError) as e:
                     logger.warning(
-                        f"Schema template not found in package resources: schemas/{template_name}. "
-                        f"Falling back to dynamic schema generation. Error: {e}"
+                        "Schema template not found in package resources: schemas/%s. "
+                        "Falling back to dynamic schema generation. Error: %s",
+                        template_name,
+                        e,
                     )
                     return None
 
@@ -255,14 +261,16 @@ class OpenSearchIndexManager:
             return deepcopy(schema)
         except json.JSONDecodeError as e:
             logger.warning(
-                f"Invalid JSON in schema template {self.schema_template_path}: {e}. "
-                f"Falling back to dynamic schema generation."
+                "Invalid JSON in schema template %s: %s. Falling back to dynamic schema generation.",
+                schema_template_path,
+                e,
             )
             return None
         except Exception as e:
             logger.warning(
-                f"Error loading schema template {self.schema_template_path}: {e}. "
-                f"Falling back to dynamic schema generation."
+                "Error loading schema template %s: %s. Falling back to dynamic schema generation.",
+                schema_template_path,
+                e,
             )
             return None
 
@@ -516,10 +524,10 @@ class OpenSearchIndexManager:
                 m = parameters.get("m")
                 if m is not None:
                     if not isinstance(m, int) or m < 2:
-                        logger.warning(f"Vector field '{field_name}': HNSW parameter 'm' should be >= 2, got: {m}")
+                        logger.warning("Vector field '%s': HNSW parameter 'm' should be >= 2, got: %s", field_name, m)
                     elif m < 4 or m > 64:
                         logger.warning(
-                            f"Vector field '{field_name}': HNSW parameter 'm' outside optimal range [4-64], got: {m}"
+                            "Vector field '%s': HNSW parameter 'm' outside optimal range [4-64], got: %s", field_name, m
                         )
 
                 # ef_construction parameter
@@ -527,11 +535,15 @@ class OpenSearchIndexManager:
                 if ef_construction is not None:
                     if not isinstance(ef_construction, int) or ef_construction < 1:
                         logger.warning(
-                            f"Vector field '{field_name}': HNSW parameter 'ef_construction' should be >= 1, got: {ef_construction}"
+                            "Vector field '%s': HNSW parameter 'ef_construction' should be >= 1, got: %s",
+                            field_name,
+                            ef_construction,
                         )
                     elif ef_construction < 32 or ef_construction > 1024:
                         logger.warning(
-                            f"Vector field '{field_name}': HNSW parameter 'ef_construction' outside optimal range [32-1024], got: {ef_construction}"
+                            "Vector field '%s': HNSW parameter 'ef_construction' outside optimal range [32-1024], got: %s",
+                            field_name,
+                            ef_construction,
                         )
 
                 # ef_search parameter
@@ -539,11 +551,15 @@ class OpenSearchIndexManager:
                 if ef_search is not None:
                     if not isinstance(ef_search, int) or ef_search < 1:
                         logger.warning(
-                            f"Vector field '{field_name}': HNSW parameter 'ef_search' should be >= 1, got: {ef_search}"
+                            "Vector field '%s': HNSW parameter 'ef_search' should be >= 1, got: %s",
+                            field_name,
+                            ef_search,
                         )
                     elif ef_search < 10 or ef_search > 2000:
                         logger.warning(
-                            f"Vector field '{field_name}': HNSW parameter 'ef_search' outside optimal range [10-2000], got: {ef_search}"
+                            "Vector field '%s': HNSW parameter 'ef_search' outside optimal range [10-2000], got: %s",
+                            field_name,
+                            ef_search,
                         )
 
             # IVF parameter validation
@@ -553,11 +569,13 @@ class OpenSearchIndexManager:
                 if nlist is not None:
                     if not isinstance(nlist, int) or nlist < 1:
                         logger.warning(
-                            f"Vector field '{field_name}': IVF parameter 'nlist' should be >= 1, got: {nlist}"
+                            "Vector field '%s': IVF parameter 'nlist' should be >= 1, got: %s", field_name, nlist
                         )
                     elif nlist < 1 or nlist > 32768:
                         logger.warning(
-                            f"Vector field '{field_name}': IVF parameter 'nlist' outside optimal range [1-32768], got: {nlist}"
+                            "Vector field '%s': IVF parameter 'nlist' outside optimal range [1-32768], got: %s",
+                            field_name,
+                            nlist,
                         )
 
                 # nprobes parameter
@@ -565,11 +583,14 @@ class OpenSearchIndexManager:
                 if nprobes is not None and nlist is not None:
                     if not isinstance(nprobes, int) or nprobes < 1:
                         logger.warning(
-                            f"Vector field '{field_name}': IVF parameter 'nprobes' should be >= 1, got: {nprobes}"
+                            "Vector field '%s': IVF parameter 'nprobes' should be >= 1, got: %s", field_name, nprobes
                         )
                     elif nprobes > nlist:
                         logger.warning(
-                            f"Vector field '{field_name}': IVF parameter 'nprobes' ({nprobes}) should be <= nlist ({nlist})"
+                            "Vector field '%s': IVF parameter 'nprobes' (%s) should be <= nlist (%s)",
+                            field_name,
+                            nprobes,
+                            nlist,
                         )
 
     def _validate_field_depth(self, *, schema: dict[str, Any]) -> None:
@@ -613,15 +634,16 @@ class OpenSearchIndexManager:
         max_depth = count_depth(obj={OperatorConstants.VectorDB.SCHEMA_KEY_PROPERTIES: properties})
         if max_depth > 3:
             logger.warning(
-                f"Schema has deeply nested fields (depth: {max_depth}). "
-                f"Consider flattening structure for better performance."
+                "Schema has deeply nested fields (depth: %s). Consider flattening structure for better performance.",
+                max_depth,
             )
 
         # Check total field count
         total_fields = count_fields(obj={OperatorConstants.VectorDB.SCHEMA_KEY_PROPERTIES: properties})
         if total_fields > 1000:
             logger.warning(
-                f"Schema has many fields (count: {total_fields}). Consider reducing field count for better performance."
+                "Schema has many fields (count: %s). Consider reducing field count for better performance.",
+                total_fields,
             )
 
     def _validate_analyzers(self, *, schema: dict[str, Any]) -> None:
@@ -656,8 +678,10 @@ class OpenSearchIndexManager:
                 if analyzer not in ["standard", "simple", "whitespace", "stop", "keyword", "pattern", "fingerprint"]:
                     if analyzer not in defined_analyzers:
                         logger.warning(
-                            f"Field '{path}' references undefined analyzer '{analyzer}'. "
-                            f"Defined analyzers: {list(defined_analyzers)}"
+                            "Field '%s' references undefined analyzer '%s'. Defined analyzers: %s",
+                            path,
+                            analyzer,
+                            list(defined_analyzers),
                         )
 
             # Recursively check nested properties
@@ -689,11 +713,11 @@ class OpenSearchIndexManager:
         """
         # Try template-based approach if path provided
         if self.schema_template_path:
-            loaded_schema = self._load_schema_template()
+            loaded_schema = self._load_schema_template(schema_template_path=self.schema_template_path)
 
             if loaded_schema is not None:
                 # Template loaded successfully
-                logger.info(f"Building index body from schema template: {self.schema_template_path}")
+                logger.info("Building index body from schema template: %s", self.schema_template_path)
                 schema = self._replace_placeholders(obj=loaded_schema)
 
                 if (
@@ -899,8 +923,10 @@ class OpenSearchIndexManager:
             # Validate against reserved fields
             if mapped_name in RESERVED_FIELDS:
                 logger.warning(
-                    f"Skipping reserved field '{mapped_name}' (feature='{feature_name}'). "
-                    f"Reserved fields: {RESERVED_FIELDS}"
+                    "Skipping reserved field '%s' (feature='%s'). Reserved fields: %s",
+                    mapped_name,
+                    feature_name,
+                    RESERVED_FIELDS,
                 )
                 continue
 
@@ -939,7 +965,7 @@ class OpenSearchIndexManager:
                         f"in dimension_mapping: {dimension_mapping}"
                     )
                 properties[mapped_name]["dimension"] = dimension
-                logger.debug(f"Applied runtime dimension {dimension} to vector field '{mapped_name}'")
+                logger.debug("Applied runtime dimension %s to vector field '%s'", dimension, mapped_name)
 
         return index_body
 
@@ -979,7 +1005,7 @@ class OpenSearchIndexManager:
             DocpipeException: If index creation fails
         """
         if self.client.indices.exists(index=self.index_name):
-            logger.info(f"Index {self.index_name} already exists")
+            logger.info("Index %s already exists", self.index_name)
             self.validate_existing_index(dimension_mapping=dimension_mapping)
             self.update_feature_mappings_in_index()
             return
@@ -988,11 +1014,13 @@ class OpenSearchIndexManager:
             # Build index configuration
             index_body = self.build_index_body(dimension_mapping=dimension_mapping)
 
-            logger.info(f"OpenSearch index body for '{self.index_name}': {json.dumps(index_body, default=str)}")
+            logger.info("OpenSearch index body for '%s': %s", self.index_name, json.dumps(index_body, default=str))
 
             # Create index
             self.client.indices.create(index=self.index_name, body=index_body)
-            logger.info(f"Created index {self.index_name} with engine {self.engine} and algorithm {self.algorithm}")
+            logger.info(
+                "Created index %s with engine %s and algorithm %s", self.index_name, self.engine, self.algorithm
+            )
             # feature_mappings already baked into _meta by build_index_body;
             # call update to keep _meta in sync if mappings changed since last run
             self.update_feature_mappings_in_index()
@@ -1012,14 +1040,17 @@ class OpenSearchIndexManager:
             )
 
             if is_already_exists:
-                logger.info(f"Index '{self.index_name}' was created by another worker, validating and proceeding.")
+                logger.info("Index '%s' was created by another worker, validating and proceeding.", self.index_name)
                 self.validate_existing_index(dimension_mapping=dimension_mapping)
                 self.update_feature_mappings_in_index()
                 return
 
             # 2. Diagnostic logging for genuine failures
             logger.error(
-                f"Index creation failed with raw error: msg='{error_msg}', repr='{error_repr}', status={status_code}"
+                "Index creation failed with raw error: msg='%s', repr='%s', status=%s",
+                error_msg,
+                error_repr,
+                status_code,
             )
 
             from docpipe.exceptions.docpipe_exceptions import DocpipeException
@@ -1046,11 +1077,11 @@ class OpenSearchIndexManager:
             existing_algorithm: str | None = meta.get(OperatorConstants.VectorDB.ALGORITHM)
 
             if existing_engine and existing_engine != self.engine:
-                logger.warning(f"Engine mismatch: index has '{existing_engine}', config specifies '{self.engine}'")
+                logger.warning("Engine mismatch: index has '%s', config specifies '%s'", existing_engine, self.engine)
 
             if existing_algorithm and existing_algorithm != self.algorithm:
                 logger.warning(
-                    f"Algorithm mismatch: index has '{existing_algorithm}', config specifies '{self.algorithm}'"
+                    "Algorithm mismatch: index has '%s', config specifies '%s'", existing_algorithm, self.algorithm
                 )
 
             mismatches: list[str] = []
@@ -1091,14 +1122,14 @@ class OpenSearchIndexManager:
         except DocpipeException:
             raise
         except Exception as e:
-            logger.warning(f"Could not validate existing index: {e}")
+            logger.warning("Could not validate existing index: %s", e)
 
     def index_exists(self) -> bool:
         """Check if the index exists."""
         try:
             return self.client.indices.exists(index=self.index_name)
         except Exception as e:
-            logger.error(f"Error checking index existence: {e}")
+            logger.error("Error checking index existence: %s", e)
             return False
 
     def delete_index(self) -> bool:
@@ -1111,18 +1142,18 @@ class OpenSearchIndexManager:
         try:
             if self.index_exists():
                 self.client.indices.delete(index=self.index_name)
-                logger.info(f"Deleted index {self.index_name}")
+                logger.info("Deleted index %s", self.index_name)
                 return True
-            logger.warning(f"Index {self.index_name} does not exist")
+            logger.warning("Index %s does not exist", self.index_name)
             return False
         except Exception as e:
-            logger.error(f"Error deleting index: {e}")
+            logger.error("Error deleting index: %s", e)
             return False
 
     def refresh_index(self) -> None:
         """Refresh the index to make recent changes visible."""
         try:
             self.client.indices.refresh(index=self.index_name)
-            logger.debug(f"Refreshed index {self.index_name}")
+            logger.debug("Refreshed index %s", self.index_name)
         except Exception as e:
-            logger.warning(f"Failed to refresh index: {e!s}")
+            logger.warning("Failed to refresh index: %s", e)

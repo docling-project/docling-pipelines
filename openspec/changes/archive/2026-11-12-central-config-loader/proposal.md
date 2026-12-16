@@ -9,7 +9,7 @@ A single loader, `DocpipeConfigLoader`, removes the duplication and makes backen
 ## What Changes
 
 - **New capability**: `backend/config-loader` specifies how the config file is located, read, cached and queried, and how a service's storage type and config are resolved.
-- **BREAKING**: `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` no longer override `job_management` settings when the submitter selects a backend. They are still written into worker environments by `JobManagementFactory.resolve_worker_env()`.
+- **BREAKING**: `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` no longer override `job_management` settings when the submitter selects a backend. `JobManagementFactory.resolve_worker_env()` no longer writes them, or any other storage setting, into worker environments; workers read the same config file through `DOCPIPE_CONFIG_PATH`.
 - **BREAKING**: `global_storage.config` and `global_storage.postgres` are no longer merged into job management, incremental metadata, job run report or flow definition snapshot settings. `global_storage` is used only when the service has no `storage` block.
 - **BREAKING**: The legacy `job_management.storage_backend` and `job_management.storage_config` keys are ignored.
 - **BREAKING**: `DOCPIPE_INCREMENTAL_BASE_DIR` is removed.

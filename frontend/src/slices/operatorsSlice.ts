@@ -4,7 +4,6 @@
  */
 
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import type { RootState } from '@/store';
 import type { NodeFeatureEntry, OperatorsState, OperatorMetadata } from '@/types';
 
 const initialState: OperatorsState = {
@@ -25,7 +24,7 @@ const operatorsSlice = createSlice({
   initialState,
   reducers: {
     /**
-     * Sets the complete operators metadata map.
+     * Sets the complete operators metadata map (operator metadata fetch lifecycle).
      * Clears loading and error states on success.
      * @param state - Current operators state
      * @param action - Action containing the metadata map
@@ -40,7 +39,7 @@ const operatorsSlice = createSlice({
      * @param state - Current operators state
      * @param action - Action containing the feature options map
      */
-    setFeatureOptions: (state, action: PayloadAction<Record<string, any>>) => {
+    setFeatureOptions: (state, action: PayloadAction<Record<string, unknown>>) => {
       state.featureOptions = action.payload;
     },
     /**
@@ -59,7 +58,7 @@ const operatorsSlice = createSlice({
       state.featuresLoading = action.payload;
     },
     /**
-     * Sets the loading state for async operations.
+     * Sets the loading state for operator metadata fetch operations.
      * @param state - Current operators state
      * @param action - Action containing the loading boolean
      */
@@ -67,16 +66,16 @@ const operatorsSlice = createSlice({
       state.loading = action.payload;
     },
     /**
-     * Sets an error message and clears loading state.
+     * Sets an error and clears loading state for operator metadata fetch.
      * @param state - Current operators state
-     * @param action - Action containing the error message or null
+     * @param action - Action containing the error or null
      */
     setError: (state, action: PayloadAction<string | null>) => {
       state.error = action.payload;
       state.loading = false;
     },
     /**
-     * Clears the current error message.
+     * Clears the current operator metadata error.
      * @param state - Current operators state
      */
     clearError: (state) => {
@@ -96,18 +95,3 @@ export const {
 } = operatorsSlice.actions;
 
 export default operatorsSlice.reducer;
-
-// Selectors
-const path = (state: RootState) => state.operators;
-export const getOperatorMetadata = (state: RootState) => path(state).metadata;
-export const getOperatorsLoading = (state: RootState) => path(state).loading;
-export const getOperatorsError = (state: RootState) => path(state).error;
-export const getNodeFeatures = (state: RootState) => path(state).nodeFeatures ?? {};
-export const getFeaturesLoading = (state: RootState) => path(state).featuresLoading ?? false;
-
-/**
- * Returns the input_features and output_features for a specific node ID.
- * Each feature entry has: name, type, description, node_id (source node), tags, etc.
- */
-export const getNodeFeaturesForNode = (state: RootState, nodeId: string) =>
-  path(state).nodeFeatures?.[nodeId] ?? { input_features: {}, output_features: {} };

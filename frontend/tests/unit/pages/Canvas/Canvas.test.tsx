@@ -25,8 +25,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
 import { Canvas } from '@/pages/Canvas/Canvas';
-import { buildPreloadedState } from '../../../mocks/fixtures/store.fixture';
+import { authStateFixture, buildPreloadedState } from '../../../mocks/fixtures/store.fixture';
 import { flowFixture, flowDefinitionFixture } from '../../../mocks/fixtures/flow.fixture';
+import { CommonCanvas, CommonProperties, CanvasController } from '@elyra/canvas';
+import { CANVAS_ACTIONS } from '@/constants/canvasActions';
+import { setOperatorMetadata } from '@/slices/operatorsSlice';
+import { operatorsFixture, chunkerOperatorFixture } from '../../../mocks/fixtures/operator.fixture';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Module-level mocks
@@ -652,6 +656,72 @@ describe('Canvas — G5: Properties Panel & Click Handler', () => {
     // selectedNodeId is local state — does not affect Redux
     expect(store.getState().flow.currentFlow?.flow_id).toBe('flow-1');
   });
+
+  it('restores application Redux access for rightFlyoutContent despite Elyra CommonCanvas shadowing', async () => {
+    const { store } = await renderLoaded();
+
+    store.dispatch(
+      setOperatorMetadata({
+        ...operatorsFixture,
+        chunker: {
+          ...chunkerOperatorFixture,
+          attributes: {
+            chunk_size: {
+              type: 'number',
+              description: 'Size of chunk',
+              required: true,
+              default: 512,
+              available_for_filter: null,
+              available_for_vector_db: null,
+            },
+          },
+        },
+      })
+    );
+
+    const controller = vi.mocked(CanvasController).mock.instances[0] as unknown as {
+      getNode: ReturnType<typeof vi.fn>;
+    };
+    controller.getNode.mockReturnValue({
+      id: 'node-1',
+      op: 'chunker',
+      type: 'execution_node',
+      parameters: {},
+    });
+
+    const calls = vi.mocked(CommonCanvas).mock.calls;
+    const lastProps = calls[calls.length - 1]?.[0] as Record<string, unknown> | undefined;
+    const editAction = lastProps?.['editActionHandler'] as ((d: Record<string, unknown>) => void) | undefined;
+    expect(editAction).toBeDefined();
+
+    // Trigger opening the node properties panel
+    editAction?.({ editType: CANVAS_ACTIONS.EDIT_NODE, targetObject: { id: 'node-1' } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('common-properties')).toBeInTheDocument();
+    });
+
+    // Extract the callbacks passed to CommonProperties
+    const lastCommonPropsCall = vi.mocked(CommonProperties).mock.calls.at(-1);
+    const callbacks = lastCommonPropsCall?.[0]?.callbacks as any;
+    expect(callbacks).toBeDefined();
+
+    const mockPropsController = {
+      getPropertyValues: vi.fn(() => ({})), // missing chunk_size
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    callbacks.controllerHandler(mockPropsController);
+    callbacks.propertyListener({});
+
+    // Provider around CommonPropertiesWrapper in Canvas.tsx rightFlyoutContent ensures
+    // operator metadata is read from the application Redux store rather than Elyra's shadowing store
+    expect(mockPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+
+    mockPropsController.getPropertyValues.mockReturnValue({ chunk_size: 512 });
+    callbacks.propertyListener({});
+    expect(mockPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -849,6 +919,251 @@ describe('Canvas — G7: UI Tearsheets, Panels & Error Navigation', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// G8 — RBAC & Permission Gating (Task 7.6)
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('Canvas — G8: RBAC & Permission Gating (Task 7.6)', () => {
+  it('Viewer: Save, Run flow and canvas editing actions are disabled with permission tooltips', async () => {
+    const viewerFlow = {
+      ...flowFixture,
+      created_by: 'creator-user',
+    };
+
+    renderWithProviders(<Canvas />, {
+      preloadedState: buildPreloadedState({
+        auth: authStateFixture({ role: 'viewer', username: 'viewer-user' }),
+        flow: {
+          items: {},
+          currentFlow: viewerFlow,
+          flowRunProperties: {
+            validateFlow: true,
+            enableIncrementalProcessing: false,
+            retainRecordsForDeletedDocuments: false,
+            enableNodeOutputPreview: false,
+            intermediateDataStorage: 'container' as const,
+          },
+          loading: false,
+          error: null,
+        },
+      }),
+      initialEntries: INITIAL_ENTRIES,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('elyra-common-canvas')).toBeInTheDocument();
+    });
+
+    const mockCalls = vi.mocked(CommonCanvas).mock.calls;
+    const lastCallProps = mockCalls[mockCalls.length - 1]?.[0] as Record<string, any>;
+    expect(lastCallProps).toBeDefined();
+
+    // Canvas config: editing actions disabled, palette hidden
+    expect(lastCallProps.config.enableEditingActions).toBe(false);
+    expect(lastCallProps.config.enablePaletteLayout).toBe('None');
+    expect(lastCallProps.config.paletteInitialState).toBe(false);
+
+    // Left toolbar: editing items are disabled with permission tooltip
+    const leftBar = lastCallProps.toolbarConfig.leftBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
+    const paletteItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.PALETTE);
+    const undoItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.UNDO);
+    const cutItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.CUT);
+    const pasteItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.PASTE);
+    const deleteItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.DELETE);
+    const commentItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.CREATE_COMMENT);
+
+    expect(paletteItem?.enable).toBe(false);
+    expect(paletteItem?.tooltip).toBe('You do not have permission to edit this flow');
+    expect(undoItem?.enable).toBe(false);
+    expect(undoItem?.tooltip).toBe('You do not have permission to edit this flow');
+    expect(cutItem?.enable).toBe(false);
+    expect(pasteItem?.enable).toBe(false);
+    expect(deleteItem?.enable).toBe(false);
+    expect(commentItem?.enable).toBe(false);
+
+    // Right toolbar: Save disabled with permission tooltip, Run flow disabled with permission tooltip
+    const rightBar = lastCallProps.toolbarConfig.rightBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
+    const saveItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.SAVE);
+    const runItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.RUN);
+
+    expect(saveItem?.enable).toBe(false);
+    expect(saveItem?.tooltip).toBe('You do not have permission to modify this flow');
+    expect(runItem?.enable).toBe(false);
+    expect(runItem?.tooltip).toBe('You do not have permission to run flows');
+
+    // Context menu: node has Edit but not Recommend/Delete
+    const nodeMenu = (lastCallProps.contextMenuHandler as any)({ type: 'node' }, []);
+    expect(nodeMenu.some((item: { action: string }) => item.action === CANVAS_ACTIONS.EDIT_NODE)).toBe(true);
+    expect(nodeMenu.some((item: { action: string }) => item.action === CANVAS_ACTIONS.DELETE)).toBe(false);
+    expect(nodeMenu.some((item: { action: string }) => item.action === CANVAS_ACTIONS.RECOMMEND_NODES)).toBe(false);
+
+    // Comment and link menus return empty for viewer
+    expect((lastCallProps.contextMenuHandler as any)({ type: 'comment' }, [])).toEqual([]);
+    expect((lastCallProps.contextMenuHandler as any)({ type: 'link' }, [])).toEqual([]);
+  });
+
+  it('Non-owner editor: Save and editing disabled with ownership tooltips, Run flow enabled', async () => {
+    const foreignFlow = {
+      ...flowFixture,
+      created_by: 'original-owner',
+    };
+
+    renderWithProviders(<Canvas />, {
+      preloadedState: buildPreloadedState({
+        auth: authStateFixture({ role: 'editor', username: 'another-editor' }),
+        flow: {
+          items: {},
+          currentFlow: foreignFlow,
+          flowRunProperties: {
+            validateFlow: true,
+            enableIncrementalProcessing: false,
+            retainRecordsForDeletedDocuments: false,
+            enableNodeOutputPreview: false,
+            intermediateDataStorage: 'container' as const,
+          },
+          loading: false,
+          error: null,
+        },
+      }),
+      initialEntries: INITIAL_ENTRIES,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('elyra-common-canvas')).toBeInTheDocument();
+    });
+
+    const mockCalls = vi.mocked(CommonCanvas).mock.calls;
+    const lastCallProps = mockCalls[mockCalls.length - 1]?.[0] as Record<string, any>;
+
+    // Editing config is disabled
+    expect(lastCallProps.config.enableEditingActions).toBe(false);
+    expect(lastCallProps.config.enablePaletteLayout).toBe('None');
+
+    // Left toolbar editing items disabled with ownership tooltip
+    const leftBar = lastCallProps.toolbarConfig.leftBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
+    const paletteItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.PALETTE);
+    expect(paletteItem?.enable).toBe(false);
+    expect(paletteItem?.tooltip).toBe('Only the flow creator or an administrator can edit this flow');
+
+    // Right toolbar: Save is disabled with ownership tooltip
+    const rightBar = lastCallProps.toolbarConfig.rightBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
+    const saveItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.SAVE);
+    expect(saveItem?.enable).toBe(false);
+    expect(saveItem?.tooltip).toBe('Only the flow creator or an administrator can modify this flow');
+
+    // Run flow is enabled for non-owner editor
+    const runItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.RUN);
+    expect(runItem?.enable).toBe(true);
+    expect(runItem?.tooltip).toBe('Run pipeline');
+  });
+
+  it('Flow owner editor: Save, Run flow and all editing actions are enabled', async () => {
+    // flowFixture has created_by: 'test-user', so username: 'test-user' is the flow owner
+    renderWithProviders(<Canvas />, {
+      preloadedState: buildPreloadedState({
+        auth: authStateFixture({ role: 'editor', username: 'test-user' }),
+      }),
+      initialEntries: INITIAL_ENTRIES,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('elyra-common-canvas')).toBeInTheDocument();
+    });
+
+    const mockCalls = vi.mocked(CommonCanvas).mock.calls;
+    const lastCallProps = mockCalls[mockCalls.length - 1]?.[0] as Record<string, any>;
+
+    // Editing config is enabled
+    expect(lastCallProps.config.enableEditingActions).toBe(true);
+    expect(lastCallProps.config.enablePaletteLayout).toBe('Flyout');
+    expect(lastCallProps.config.paletteInitialState).toBe(true);
+
+    // Left toolbar editing items are enabled
+    const leftBar = lastCallProps.toolbarConfig.leftBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
+    const paletteItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.PALETTE);
+    expect(paletteItem?.enable).toBe(true);
+    expect(paletteItem?.tooltip).toBe('Open palette to add operators');
+
+    // Right toolbar: Run flow is enabled
+    const rightBar = lastCallProps.toolbarConfig.rightBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
+    const runItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.RUN);
+    expect(runItem?.enable).toBe(true);
+
+    // Node context menu has Recommend and Delete
+    const nodeMenu = (lastCallProps.contextMenuHandler as any)({ type: 'node' }, []);
+    expect(nodeMenu.some((item: { action: string }) => item.action === CANVAS_ACTIONS.RECOMMEND_NODES)).toBe(true);
+    expect(nodeMenu.some((item: { action: string }) => item.action === CANVAS_ACTIONS.DELETE)).toBe(true);
+  });
+
+  it('Admin: Save, Run flow and all editing actions are enabled on foreign flow', async () => {
+    const foreignFlow = {
+      ...flowFixture,
+      created_by: 'other-user',
+    };
+
+    renderWithProviders(<Canvas />, {
+      preloadedState: buildPreloadedState({
+        auth: authStateFixture({ role: 'admin', username: 'admin-user' }),
+        flow: {
+          items: {},
+          currentFlow: foreignFlow,
+          flowRunProperties: {
+            validateFlow: true,
+            enableIncrementalProcessing: false,
+            retainRecordsForDeletedDocuments: false,
+            enableNodeOutputPreview: false,
+            intermediateDataStorage: 'container' as const,
+          },
+          loading: false,
+          error: null,
+        },
+      }),
+      initialEntries: INITIAL_ENTRIES,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('elyra-common-canvas')).toBeInTheDocument();
+    });
+
+    const mockCalls = vi.mocked(CommonCanvas).mock.calls;
+    const lastCallProps = mockCalls[mockCalls.length - 1]?.[0] as Record<string, any>;
+
+    expect(lastCallProps.config.enableEditingActions).toBe(true);
+    expect(lastCallProps.config.enablePaletteLayout).toBe('Flyout');
+
+    const rightBar = lastCallProps.toolbarConfig.rightBar as Array<{ action: string; enable?: boolean }>;
+    const runItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.RUN);
+    expect(runItem?.enable).toBe(true);
+  });
+
+  it('Viewer: View run is enabled when a job run is active', async () => {
+    const { store } = renderWithProviders(<Canvas />, {
+      preloadedState: buildPreloadedState({
+        auth: authStateFixture({ role: 'viewer', username: 'viewer-user' }),
+      }),
+      initialEntries: INITIAL_ENTRIES,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('elyra-common-canvas')).toBeInTheDocument();
+    });
+
+    // Simulate active run state (e.g. after job run started or polled)
+    const { setRunning, setCurrentRun } = await import('@/slices/jobRunSlice');
+    store.dispatch(setCurrentRun({ jobId: 'flow-1', jobRunId: 'run-active' }));
+    store.dispatch(setRunning(true));
+
+    await waitFor(() => {
+      const mockCalls = vi.mocked(CommonCanvas).mock.calls;
+      const lastCallProps = mockCalls[mockCalls.length - 1]?.[0] as Record<string, any>;
+      const rightBar = lastCallProps.toolbarConfig.rightBar as Array<{ action: string; label?: string; enable?: boolean }>;
+      const runItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.RUN);
+      expect(runItem?.label).toBe('View run');
+      expect(runItem?.enable).toBe(true);
+    });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // G8 — Fetch & MSW integration
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -935,9 +1250,6 @@ describe('Canvas — G8: Fetch & MSW integration', () => {
 // We capture the last call's props via vi.mocked(CommonCanvas) and invoke
 // the handlers directly to drive coverage of the handler code paths.
 // ─────────────────────────────────────────────────────────────────────────────
-
-import { CommonCanvas } from '@elyra/canvas';
-import { CANVAS_ACTIONS } from '@/constants/canvasActions';
 
 describe('Canvas — G9: Handler invocation via CommonCanvas mock', () => {
   /**

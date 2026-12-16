@@ -154,6 +154,14 @@ class DocpipeConstants:
         OWNER_DOCPIPE: 200,
     }
 
+    # Install command for an optional local provider's extra. Each extra is named after the provider value
+    # flows use (for example "presidio", "huggingface"), and the code cannot tell which distribution is
+    # installed, so the command names both. Fill in with .format(extra=<provider name>).
+    PROVIDER_EXTRA_INSTALL_COMMAND = (
+        'pip install "docling-pipelines[{extra}]" (full distribution) or '
+        'pip install "docling-pipelines-slim[{extra}]" (slim distribution)'
+    )
+
     # Feature Flag States
     FEATURE_ENABLED = "enabled"
     FEATURE_DISABLED = "disabled"
@@ -166,6 +174,12 @@ class DocpipeConstants:
     BATCH_COUNT = "batch_count"
     CONTINUE_ON_BATCH_FAILURE = "continue_on_batch_failure"
     CONTINUE_ON_BATCH_FAILURE_DEFAULT = False
+    # Node-level failure resumption: a document is attempted 1 + MAX_RETRY_ATTEMPTS times
+    ENABLE_FAILED_DOC_RESUMPTION = "enable_failed_doc_resumption"
+    MAX_RETRY_ATTEMPTS = "max_retry_attempts"
+    DEFAULT_MAX_RETRY_ATTEMPTS = 3
+    DEFERRED_EXECUTION_DOCS = "deferred_execution_docs"
+    RESUMPTION_PLAN = "resumption_plan"
     INGEST_NODE_ID = "ingest_node_id"
     # Batch-level concurrency control
     MAX_CONCURRENT_BATCHES = "max_concurrent_batches"
@@ -291,6 +305,10 @@ class DocpipeConfigKeys:
     MAX_OVERFLOW = "max_overflow"
     POOL_TIMEOUT = "pool_timeout"
 
+    # API authentication configuration keys (auth.role_mapping.<role> in the config file)
+    AUTH = "auth"
+    ROLE_MAPPING = "role_mapping"
+
     # Incremental metadata configuration keys
     INCREMENTAL_METADATA = "incremental_metadata"
     STORAGE = "storage"
@@ -336,14 +354,6 @@ class EnvironmentVariables:
     DOCPIPE_VAULT_PROVIDER_NAME = (
         "DOCPIPE_VAULT_PROVIDER_NAME"  # provider name used in vault:// URIs (default: hashicorp)
     )
-    DOCPIPE_STORAGE_BACKEND = "DOCPIPE_STORAGE_BACKEND"
-    DOCPIPE_FRAMEWORK_TYPE = "DOCPIPE_FRAMEWORK_TYPE"
-    DOCPIPE_JOB_STATS_BASE_DIR = "DOCPIPE_JOB_STATS_BASE_DIR"
-    DOCPIPE_POSTGRES_HOST = "DOCPIPE_POSTGRES_HOST"
-    DOCPIPE_POSTGRES_PORT = "DOCPIPE_POSTGRES_PORT"
-    DOCPIPE_POSTGRES_DB = "DOCPIPE_POSTGRES_DB"
-    DOCPIPE_POSTGRES_USER = "DOCPIPE_POSTGRES_USER"
-    DOCPIPE_POSTGRES_PASSWORD = "DOCPIPE_POSTGRES_PASSWORD"  # pragma: allowlist secret  # nosec B105
 
     # Docling converter pool (process-wide reuse of DocumentConverter / DocumentExtractor)
     DOCPIPE_DOCLING_CONVERTER_POOL_SIZE = "DOCPIPE_DOCLING_CONVERTER_POOL_SIZE"
@@ -365,6 +375,31 @@ class EnvironmentVariables:
     KAFKA_INPUT_TOPIC = "KAFKA_INPUT_TOPIC"
     KAFKA_GROUP_ID = "KAFKA_GROUP_ID"
     SCHEMA_REGISTRY_URL = "SCHEMA_REGISTRY_URL"
+
+    # API authentication and authorization
+    DOCPIPE_AUTH_ENABLED = "DOCPIPE_AUTH_ENABLED"
+    DOCPIPE_AUTH_DEFAULT_ROLE = "DOCPIPE_AUTH_DEFAULT_ROLE"
+    DOCPIPE_AUTH_ROLE_MAPPING_VIEWER = "DOCPIPE_AUTH_ROLE_MAPPING_VIEWER"
+    DOCPIPE_AUTH_ROLE_MAPPING_EDITOR = "DOCPIPE_AUTH_ROLE_MAPPING_EDITOR"
+    DOCPIPE_AUTH_ROLE_MAPPING_ADMIN = "DOCPIPE_AUTH_ROLE_MAPPING_ADMIN"
+    DOCPIPE_AUTH_COOKIE_NAME = "DOCPIPE_AUTH_COOKIE_NAME"
+    DOCPIPE_AUTH_COOKIE_SECURE = "DOCPIPE_AUTH_COOKIE_SECURE"
+    DOCPIPE_TRUST_PROXY_HEADERS = "DOCPIPE_TRUST_PROXY_HEADERS"
+    DOCPIPE_TRUSTED_PROXY_COUNT = "DOCPIPE_TRUSTED_PROXY_COUNT"
+    DOCPIPE_INGEST_ALLOWED_PATHS = "DOCPIPE_INGEST_ALLOWED_PATHS"
+    DOCPIPE_AUTH_BOOTSTRAP_USERNAME = "DOCPIPE_AUTH_BOOTSTRAP_USERNAME"
+    DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH = "DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH"  # pragma: allowlist secret  # nosec B105
+
+
+_AUTH_TRUE_VALUES: Final[frozenset[str]] = frozenset({"1", "true", "yes", "on"})
+
+
+def is_auth_enabled() -> bool:
+    """Return True when ``DOCPIPE_AUTH_ENABLED`` is set to a truthy value."""
+    raw = os.environ.get(EnvironmentVariables.DOCPIPE_AUTH_ENABLED)
+    if raw is None or not raw.strip():
+        return False
+    return raw.strip().lower() in _AUTH_TRUE_VALUES
 
 
 class LineageConstants:
@@ -389,6 +424,7 @@ class LineageConstants:
     NAMESPACE_GOOGLE_DRIVE = "googledrive://drive.google.com"
     NAMESPACE_DOCUMENT_SET = "docpipe://document_set"
     NAMESPACE_DROPBOX = "dropbox://api.dropbox.com"
+    NAMESPACE_SLACK = "slack://slack.com"
     NAMESPACE_MILVUS_LITE = "milvus://lite"
 
     # Known storage & vector providers
@@ -407,6 +443,7 @@ class LineageConstants:
     PROVIDER_GOOGLE_DRIVE = "google_drive"
     PROVIDER_ONEDRIVE = "onedrive"
     PROVIDER_DROPBOX = "dropbox"
+    PROVIDER_SLACK = "slack"
     PROVIDER_WEB = "web"
 
     # Job and processing types
@@ -473,6 +510,15 @@ class ServiceConstants:
     DEFAULT_HUGGINGFACE_HAP_THRESHOLD = 0.8
     HUGGINGFACE_HAP_TOXIC_LABELS_HINT = (
         "Check the model's config.json id2label on Hugging Face for available label names."
+    )
+    # Install command for the local Hugging Face provider (HAP detection and local embeddings). It follows
+    # "Install with:" in require_package's message. "huggingface" is ProviderConstants.HUGGINGFACE, written
+    # out because ProviderConstants is defined below this class. The torch version is left out on purpose,
+    # so the hint does not go stale when the pin is upgraded.
+    HUGGINGFACE_INSTALL_HINT = (
+        DocpipeConstants.PROVIDER_EXTRA_INSTALL_COMMAND.format(extra="huggingface")
+        + ". If you do not need a GPU, install the CPU-only torch build first from "
+        "https://download.pytorch.org/whl/cpu"
     )
 
     # Local Hugging Face sequence-classification option values
@@ -573,6 +619,8 @@ class Metrics:
         FAILED_DOCS = "failed_docs"
         SKIPPED_DOCS_COUNT = "skipped_docs_count"
         SKIPPED_DOCS = "skipped_docs"
+        DEFERRED_EXECUTION_DOCS = "deferred_execution_docs"
+        DEFERRED_EXECUTION_DOCS_COUNT = "deferred_execution_docs_count"
         DOCUMENT_URL = "document_url"
         TOTAL_PAGES_CONVERTED = "total_pages_converted"
         NODE_STATUS = "node_status"
@@ -613,6 +661,7 @@ class Metrics:
         ALL_DOC_IDS = "all_doc_ids"
         BRANCHES = "branches"
         NON_RECOVERABLE_DOCS_TABLE = "non_recoverable_docs_table"
+        DEFERRED_ENTRIES = "deferred_entries"
 
     # Metrics that require atomic aggregation to prevent race conditions
     AGGREGATION_METRICS = frozenset({External.TOTAL_PAGES_CONVERTED, External.DELETED_DOC_COUNT})

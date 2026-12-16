@@ -5,6 +5,7 @@
 
 import sys
 import threading
+import uuid
 from abc import ABC, abstractmethod
 from operator import itemgetter
 from queue import Queue
@@ -29,9 +30,9 @@ from docpipe.core.models.session_info import SessionInfo, get_session_info, set_
 from docpipe.core.operators.abstract_operator import OperatorCategory
 from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.core.orchestration.abstract_operator_executor import AbstractOperatorExecutor
-from docpipe.core.orchestration.batch_manager import BatchManager
+from docpipe.core.orchestration.batch_manager import BatchInfo, BatchManager
 from docpipe.core.orchestration.flow_execution_event_handler import FlowExecutionEventHandler
-from docpipe.core.orchestration.models.execution_event_context import NodeTableSummary, SinkDatasetInfo
+from docpipe.core.orchestration.models.execution_event_context import NodeInputRef, NodeTableSummary, SinkDatasetInfo
 from docpipe.core.orchestration.operator_factory import OperatorFactory
 from docpipe.core.orchestration.ports.flow_engine import ExecuteStepResults, FlowEnginePort
 from docpipe.exceptions.docpipe_exceptions import FlowExecutionFailedException
@@ -227,7 +228,11 @@ class AbstractOrchestrator(ABC):
         # Store flow name for use in all subsequent lifecycle events
         self.flow_name = flow_def.get(DocpipeConstants.NAME, self.flow_id or "")
 
-        self.flow_execution_event_handler.before_flow_execution_start(orchestrator=self, flow_def=flow_def)
+        self.flow_execution_event_handler.before_flow_execution_start(
+            orchestrator=self,
+            flow_def=flow_def,
+            user_id=params.get(DocpipeConstants.USER_ID),
+        )
         from docpipe.core.orchestration.models.execution_event_context import FlowStartContext
 
         operator_names = [
@@ -457,6 +462,8 @@ class AbstractOrchestrator(ABC):
         )
         from docpipe.core.orchestration.models.execution_event_context import NodeSkipContext
 
+        first_table = next((t for t in tables if isinstance(t, pa.Table)), None)
+        output_summaries = [NodeTableSummary.from_table(first_table)] if first_table is not None else []
         self._notify_observer(
             "on_node_skip",
             context=NodeSkipContext(
@@ -467,6 +474,7 @@ class AbstractOrchestrator(ABC):
                 node_name=op_def.get(OperatorConstants.Columns.NAME, ""),
                 operator_type=op_def.get(OperatorConstants.Misc.OPERATOR, ""),
                 reason="Skipped - no input data to process",
+                output_summaries=output_summaries,
                 start_time=start,
                 end_time=end_time,
             ),
@@ -510,6 +518,58 @@ class AbstractOrchestrator(ABC):
             for edge in op_def.get(DocpipeConstants.INPUT_EDGES, [])
             if DocpipeConstants.NODE_ID_REF in edge
         ]
+
+    def _build_node_input_refs(
+        self,
+        *,
+        op_def: dict,
+        prev_results: ExecuteStepResults | dict[str, ExecuteStepResults],
+        link_id: str | None = None,
+    ) -> list[NodeInputRef]:
+        """Describe each upstream output a node consumes, for lineage.
+
+        One entry per input edge. For an edge leaving a branching node the table is the one produced for that
+        branch, not the first table, and ``output_index`` records which output of the branching node it is.
+        """
+        lookup: dict[str, str] = getattr(self, "_node_id_to_name", {})
+        edges = [e for e in op_def.get(DocpipeConstants.INPUT_EDGES, []) if DocpipeConstants.NODE_ID_REF in e]
+        if isinstance(prev_results, ExecuteStepResults) and len(edges) != 1:
+            return []
+        effective_link_id = link_id if link_id is not None else op_def.get(OperatorConstants.Misc.LINK_ID)
+        refs: list[NodeInputRef] = []
+        for edge in edges:
+            link_name = edge.get(DocpipeConstants.LINK_NAME)
+            result = prev_results if isinstance(prev_results, ExecuteStepResults) else prev_results.get(link_name)
+            if not isinstance(result, ExecuteStepResults):
+                continue
+            branch_link_id = effective_link_id if isinstance(prev_results, ExecuteStepResults) else None
+            table, output_index = self._select_output_table(result=result, link_name=link_name, link_id=branch_link_id)
+            if not isinstance(table, pa.Table):
+                continue
+            node_ref = edge[DocpipeConstants.NODE_ID_REF]
+            refs.append(
+                NodeInputRef(
+                    predecessor_name=lookup.get(node_ref, node_ref),
+                    summary=NodeTableSummary.from_table(table),
+                    output_index=output_index,
+                )
+            )
+        return refs
+
+    @staticmethod
+    def _select_output_table(
+        *, result: ExecuteStepResults, link_name: str | None, link_id: str | None = None
+    ) -> tuple[Any, int]:
+        """Pick the table (and its output index) that an edge reads from ``result``."""
+        metadata = result.internal_metadata
+        branches = metadata.get(Metrics.Internal.BRANCHES) if isinstance(metadata, dict) else None
+        if isinstance(branches, dict):
+            branch_entry = branches.get(link_id) if link_id in branches else branches.get(link_name)
+            if isinstance(branch_entry, dict):
+                index = branch_entry.get("result_index")
+                if isinstance(index, int) and 0 <= index < len(result.tables):
+                    return result.tables[index], index
+        return (result.tables[0] if result.tables else None), 0
 
     def _execute_step(
         self,
@@ -566,7 +626,10 @@ class AbstractOrchestrator(ABC):
         from docpipe.core.orchestration.models.execution_event_context import NodeTableSummary
 
         prev_data_access, prev_table = self._unpack_prev_results(prev_results=prev_results)
-        skip = self.evaluate_execution_skip(executor=executor, tables=prev_table, deleted_docs_count=deleted_docs_count)
+        skip = (
+            self.evaluate_execution_skip(executor=executor, tables=prev_table, deleted_docs_count=deleted_docs_count)
+            and not executor.resumption_injection_pending()
+        )
         metadata = {}
         internal_metadata = {}
         if skip:
@@ -1098,6 +1161,7 @@ class AbstractOrchestrator(ABC):
                     operator_type=op_def.get(OperatorConstants.Misc.OPERATOR, ""),
                     input_summary=input_summary,
                     predecessor_node_ids=predecessor_node_ids,
+                    inputs=self._build_node_input_refs(op_def=op_def, prev_results=prev_results, link_id=link_id),
                     parent_run_id=self.job_run_id or "",
                     start_time=node_start_time,
                 ),
@@ -1400,8 +1464,12 @@ class AbstractOrchestrator(ABC):
             ),
         )
 
+        # Node-level failure resumption: distribute deferred documents across batches
+        deferred_entries = ingest_results.internal_metadata.get(Metrics.Internal.DEFERRED_ENTRIES, []) or []
+        has_deferred = bool(deferred_entries)
+
         # Check if table is empty
-        if ingested_table.num_rows == 0:
+        if ingested_table.num_rows == 0 and not has_deferred:
             if not deleted_doc_ids:
                 self.logger.info(
                     ">>> No documents ingested and no soft-deleted documents — marking downstream nodes as skipped and exiting early",
@@ -1445,6 +1513,14 @@ class AbstractOrchestrator(ABC):
         batches, global_config = self.batch_manager.prepare_batches(
             ingested_table=ingested_table, global_config=global_config, common_log_arguments=self.common_log_arguments
         )
+        if has_deferred:
+            batches, global_config = self._apply_resumption_plan(
+                batches=batches,
+                global_config=global_config,
+                op_flow=op_flow,
+                ingested_table=ingested_table,
+                deferred_entries=deferred_entries,
+            )
         self.logger.debug(
             "After prepare_batches: ingest_source in global_config=%s",
             OperatorConstants.Config.INGEST_SOURCE in global_config,
@@ -1489,6 +1565,55 @@ class AbstractOrchestrator(ABC):
             # This ensures operator summary is printed even when batches fail in fail-fast mode
             clean_up_prefect_home()
             self._finalize_dag_flow(op_flow=op_flow, global_config=global_config)
+
+    def _apply_resumption_plan(
+        self,
+        *,
+        batches,
+        global_config: dict,
+        op_flow: list[dict],
+        ingested_table: pa.Table,
+        deferred_entries: list[dict],
+    ):
+        """Attach deferred (resumed) documents to batches and store the plan in the global config.
+
+        Batches that only hold deferred documents are created when no fresh documents exist. Deferred entries whose
+        target node is not part of the flow fall back to root ingestion on the next run (their records are dropped).
+        All entries of a document that failed at several nodes are placed in the same batch.
+        """
+        from docpipe.core.orchestration.adapters.resumption_factory import create_resumption_service
+        from docpipe.core.orchestration.application.services.resumption_service import (
+            ResumptionService,
+            resumption_batch_key,
+        )
+
+        if not batches:
+            batch_id = str(uuid.uuid4())
+            batches = [BatchInfo(batch_id=batch_id, batch_num=0, table=ingested_table.slice(0, 0))]
+            if global_config.get(DocpipeConstants.ENABLE_MICRO_BATCHING, False):
+                global_config[DocpipeConstants.BATCH_COUNT] = 1
+        batch_keys = [
+            resumption_batch_key(
+                batch_id=batch.batch_id if global_config.get(DocpipeConstants.ENABLE_MICRO_BATCHING, False) else None
+            )
+            for batch in batches
+        ]
+        plan, unresolved = ResumptionService.build_plan(
+            entries=deferred_entries, op_flow=op_flow, batch_keys=batch_keys
+        )
+        if unresolved:
+            service = create_resumption_service(config=global_config)
+            if service is not None:
+                service.discard_all_for_ids(
+                    job_id=self.context_id or self.job_id or "", doc_ids=[e["doc_id"] for e in unresolved]
+                )
+            self.logger.warning(
+                "%s deferred entries cannot be resumed in this flow; their documents will be re-ingested next run",
+                len(unresolved),
+                extra=self.common_log_arguments,
+            )
+        global_config[DocpipeConstants.RESUMPTION_PLAN] = plan
+        return batches, global_config
 
     def _create_empty_result(self):
         """Create an empty ExecuteStepResults for use as the initial ingest input.

@@ -12,8 +12,6 @@
  * @module Merging
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useIntl } from 'react-intl';
 import {
@@ -31,7 +29,7 @@ import {
 } from '@carbon/react';
 import { WarningAlt } from '@carbon/icons-react';
 import { Tearsheet } from '@carbon/ibm-products';
-import type { ElyraController } from '@/types';
+import type { ElyraAppData, ElyraController } from '@/types';
 import { enrichFlowFeatures } from '@/services/api';
 import { messages } from './Merging.messages';
 import styles from './Merging.module.scss';
@@ -94,12 +92,14 @@ function CellContent({ content, showWarning = false }: { content: string; showWa
 // Table row with per-cell class names and optional warning indexes
 function TableRowWithCells({
   rowData,
+  headers,
   rowKey,
   rowClassName = '',
   cellClassNames = [],
   showWarningForIndexes = [],
 }: {
   rowData: string[];
+  headers: string[];
   rowKey: string;
   rowClassName?: string;
   cellClassNames?: string[];
@@ -108,7 +108,7 @@ function TableRowWithCells({
   return (
     <TableRow className={rowClassName}>
       {rowData.map((cell, ci) => (
-        <TableCell key={`${rowKey}-${ci}`} className={cellClassNames[ci] ?? ''}>
+        <TableCell key={`${rowKey}-cell-${headers[ci] ?? ''}`} className={cellClassNames[ci] ?? ''}>
           <CellContent content={cell} showWarning={showWarningForIndexes.includes(ci)} />
         </TableCell>
       ))}
@@ -143,11 +143,12 @@ function PreviewTable({
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.map((row, ri) => (
+            {rows.map((row) => (
               <TableRowWithCells
-                key={`${title}-${ri}`}
+                key={`${title}-${row[0] ?? ''}`}
                 rowData={row}
-                rowKey={`${title}-${ri}`}
+                headers={headers}
+                rowKey={`${title}-${row[0] ?? ''}`}
                 rowClassName={rowClass}
               />
             ))}
@@ -181,20 +182,21 @@ function MergedTablePreview({ previewType }: { previewType: PreviewType }): Reac
   // CSS module classes typed as string|undefined — use '' as fallback
   const b2 = styles.branch2Row ?? '';
 
-  type MergedRow = { data: string[]; cellClassNames: string[]; showWarningForIndexes?: number[] };
+  type MergedRow = { id: string; data: string[]; cellClassNames: string[]; showWarningForIndexes?: number[] };
   let rows: MergedRow[] = [];
 
   if (previewType === PREVIEW_TYPE.INNER_JOIN) {
     rows = [
-      { data: [D.row1, D.doc1, D.alice, D.english, D.doc1, D.q1], cellClassNames: ['','','','',b2,b2] },
-      { data: [D.row2, D.doc2, D.bob,   D.german,  D.doc2, D.q2], cellClassNames: ['','','','',b2,b2] },
+      { id: 'inner-1', data: [D.row1, D.doc1, D.alice, D.english, D.doc1, D.q1], cellClassNames: ['','','','',b2,b2] },
+      { id: 'inner-2', data: [D.row2, D.doc2, D.bob,   D.german,  D.doc2, D.q2], cellClassNames: ['','','','',b2,b2] },
     ];
   } else if (previewType === PREVIEW_TYPE.MERGE_ROWS) {
     rows = [
-      { data: [D.row1, D.doc1, D.alice,   D.english, D.Null], cellClassNames: ['','','','',''] },
-      { data: [D.row2, D.doc2, D.bob,     D.german,  D.Null], cellClassNames: ['','','','',''] },
-      { data: [D.row4, D.doc4, D.charlie, D.french,  D.Null], cellClassNames: ['','','','',''] },
+      { id: 'rows-1', data: [D.row1, D.doc1, D.alice,   D.english, D.Null], cellClassNames: ['','','','',''] },
+      { id: 'rows-2', data: [D.row2, D.doc2, D.bob,     D.german,  D.Null], cellClassNames: ['','','','',''] },
+      { id: 'rows-3', data: [D.row4, D.doc4, D.charlie, D.french,  D.Null], cellClassNames: ['','','','',''] },
       {
+        id: 'rows-4',
         data: [D.row5, D.doc9, D.Null, D.english, D.q4],
         cellClassNames: [b2, b2, b2, b2, b2],
         showWarningForIndexes: [2],
@@ -203,10 +205,10 @@ function MergedTablePreview({ previewType }: { previewType: PreviewType }): Reac
   } else {
     // FULL_OUTER
     rows = [
-      { data: [D.row1, D.doc1, D.alice,   D.english, D.doc1, D.q1],   cellClassNames: ['','','','',b2,b2] },
-      { data: [D.row2, D.doc2, D.bob,     D.german,  D.doc2, D.q2],   cellClassNames: ['','','','',b2,b2] },
-      { data: [D.row4, D.doc4, D.charlie, D.french,  D.Null, D.Null], cellClassNames: ['','','','',b2,b2], showWarningForIndexes: [4,5] },
-      { data: [D.row3, D.Null, D.Null,    D.Null,    D.doc4, D.q3],   cellClassNames: ['','','','',b2,b2], showWarningForIndexes: [1,2,3] },
+      { id: 'outer-1', data: [D.row1, D.doc1, D.alice,   D.english, D.doc1, D.q1],   cellClassNames: ['','','','',b2,b2] },
+      { id: 'outer-2', data: [D.row2, D.doc2, D.bob,     D.german,  D.doc2, D.q2],   cellClassNames: ['','','','',b2,b2] },
+      { id: 'outer-3', data: [D.row4, D.doc4, D.charlie, D.french,  D.Null, D.Null], cellClassNames: ['','','','',b2,b2], showWarningForIndexes: [4,5] },
+      { id: 'outer-4', data: [D.row3, D.Null, D.Null,    D.Null,    D.doc4, D.q3],   cellClassNames: ['','','','',b2,b2], showWarningForIndexes: [1,2,3] },
     ];
   }
 
@@ -221,11 +223,12 @@ function MergedTablePreview({ previewType }: { previewType: PreviewType }): Reac
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.map((row, ri) => (
+            {rows.map((row) => (
               <TableRowWithCells
-                key={`merged-${ri}`}
+                key={`merged-${row.id}`}
                 rowData={row.data}
-                rowKey={`merged-${ri}`}
+                headers={headers}
+                rowKey={`merged-${row.id}`}
                 rowClassName={styles.branch1Row}
                 cellClassNames={row.cellClassNames}
                 showWarningForIndexes={row.showWarningForIndexes ?? []}
@@ -364,10 +367,7 @@ interface MergingPanelBodyProps {
 
 export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
-  const appData = controller.getAppData() as {
-    nodeId?: string;
-    pipelineFlow?: { pipelines?: Array<{ nodes?: any[] }> };
-  };
+  const appData = controller.getAppData() as ElyraAppData;
 
   const nodeId      = appData.nodeId ?? '';
   const {pipelineFlow} = appData;
@@ -418,11 +418,9 @@ export function MergingPanelBody({ controller }: MergingPanelBodyProps): React.J
         const flowToEnrich = structuredClone(pipelineFlow);
         for (const pipeline of flowToEnrich.pipelines ?? []) {
           for (const node of pipeline.nodes ?? []) {
-            if (node['id'] === nodeId) {
-              const params = (node['parameters'] ?? {}) as Record<string, unknown>;
-              params['merge_type']    = mergeType;
-              params['column_option'] = mergeType === MERGE_TYPE.ROWS ? '' : columnOption;
-              node['parameters']      = params;
+            if (node.id === nodeId) {
+              const params = { ...(node.parameters ?? {}), merge_type: mergeType, column_option: mergeType === MERGE_TYPE.ROWS ? '' : columnOption };
+              node.parameters = params;
             }
           }
         }

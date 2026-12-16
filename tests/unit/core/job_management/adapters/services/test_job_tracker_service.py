@@ -550,6 +550,208 @@ class TestStartTrackingJob:
 
         assert job_stats.user_id is None
 
+    def test_start_tracking_job_preserves_existing_identity_fields(self, *, job_tracker_service, mock_store):
+        """Second start_tracking_job call (QUEUED -> RUNNING) must preserve existing identity and metadata fields."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="Authoritative Flow Name",
+            user_id="alice",
+            account_id="acct-1",
+            user_entitlements={"tier": "pro"},
+            orchestrator="Python",
+            container_kind="project",
+            container_id="proj-1",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        # Simulate FlowExecutionEventHandler.before_flow_execution_start calling without user_id
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="unknown",
+            flow_name=None,
+            initial_status=ExecutionStatus.RUNNING,
+        )
+
+        call_args = mock_store.store_job_stats.call_args
+        updated = call_args[0][0]
+
+        assert updated.status == ExecutionStatus.RUNNING
+        assert updated.user_id == "alice"
+        assert updated.account_id == "acct-1"
+        assert updated.user_entitlements == {"tier": "pro"}
+        assert updated.flow_id == "asset-uuid-123"
+        assert updated.flow_name == "Authoritative Flow Name"
+        assert updated.container_kind == "project"
+        assert updated.container_id == "proj-1"
+
+    def test_start_tracking_job_preserves_existing_flow_name_over_elyra_fallback(
+        self, *, job_tracker_service, mock_store
+    ):
+        """Existing non-empty flow_name is preserved even when second call passes a fallback name."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="Renamed Flow",
+            user_id="alice",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="Unnamed flow",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.flow_name == "Renamed Flow"
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_fills_missing_flow_name_and_allows_explicit_user_id(
+        self, *, job_tracker_service, mock_store
+    ):
+        """When existing flow_name is None, incoming flow_name fills it in; explicit user_id is applied."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name=None,
+            user_id=None,
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="Compiled Flow Name",
+            user_id="alice",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.flow_name == "Compiled Flow Name"
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_preserves_existing_user_id_when_incoming_is_empty(
+        self, *, job_tracker_service, mock_store
+    ):
+        """Empty string incoming user_id must not blank out an existing user_id."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="alice",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_preserves_existing_user_id_over_different_incoming_user(
+        self, *, job_tracker_service, mock_store
+    ):
+        """Existing non-empty user_id must not be reassigned to a different user on transition."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="alice",
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="bob",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.user_id == "alice"
+
+    def test_start_tracking_job_normalizes_empty_incoming_user_id_to_none_when_existing_is_none(
+        self, *, job_tracker_service, mock_store
+    ):
+        """When existing user_id is None and incoming user_id is empty string, user_id normalizes to None."""
+        existing = JobStats(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id=None,
+            status=ExecutionStatus.QUEUED,
+            start_time=1000,
+        )
+        mock_store.get_job_stats.return_value = existing
+
+        job_tracker_service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="",
+        )
+
+        updated = mock_store.store_job_stats.call_args[0][0]
+        assert updated.user_id is None
+
+    def test_start_tracking_job_round_trip_with_inmemory_store_preserves_user_id(self, *, mock_aggregator):
+        """Real InMemoryJobStatsStore round-trip preserves user_id across QUEUED -> RUNNING transition."""
+        from docpipe.core.job_management.adapters.stores.inmemory.inmemory_job_stats_store import (
+            InMemoryJobStatsStore,
+        )
+
+        store = InMemoryJobStatsStore()
+        service = JobTrackerService(job_stats_store=store, node_stats_aggregator=mock_aggregator)
+
+        service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name="My Flow",
+            user_id="alice",
+            initial_status=ExecutionStatus.QUEUED,
+        )
+
+        # Second call from before_flow_execution_start without user_id
+        service.start_tracking_job(
+            job_id=JOB_ID,
+            job_run_id=JOB_RUN_ID,
+            flow_id="asset-uuid-123",
+            flow_name=None,
+        )
+
+        stored = service.get_job_run_stats(job_run_id=JOB_RUN_ID)
+        assert stored is not None
+        assert stored.status == ExecutionStatus.RUNNING
+        assert stored.user_id == "alice"
+        assert stored.flow_name == "My Flow"
+
 
 class TestEndJob:
     """Test end_job method."""

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, act, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { EmbeddingsPanelBody } from '@/components/PropertiesPanel/CustomPanels/Embeddings/Embeddings';
+import { EmbeddingsPanelBody } from '@/components/PropertiesPanel/CustomPanels/Embeddings';
 
 // Mock the provider models API
 vi.mock('@/services/api', () => ({
@@ -10,9 +10,10 @@ vi.mock('@/services/api', () => ({
 
 function makeController(overrides: Record<string, unknown> = {}) {
   return {
-    getAppData: vi.fn(() => ({ operatorMetadata: {} })),
+    getAppData: vi.fn(() => ({})),
     getPropertyValue: vi.fn(() => undefined),
     updatePropertyValue: vi.fn(),
+    setSaveButtonDisable: vi.fn(),
     ...overrides,
   };
 }

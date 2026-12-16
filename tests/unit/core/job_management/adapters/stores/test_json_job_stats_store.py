@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for JsonJobStatsStore - Phase 5 compatibility tests
 
@@ -16,8 +19,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import portalocker
 import pytest
-from filelock import Timeout
 
 from docpipe.core.constants.constants import ExecutionStatus
 from docpipe.core.job_management.adapters.stores.json.json_job_stats_store import (
@@ -490,7 +493,7 @@ class TestDeleteOperations:
     """Test delete operations."""
 
     def test_delete_job_stats_removes_files(self, *, store, sample_job_stats, temp_data_dir):
-        """delete_job_stats should remove all files."""
+        """delete_job_stats should remove data files."""
         job_run_id = sample_job_stats.job_run_id
 
         # Store job stats
@@ -499,12 +502,56 @@ class TestDeleteOperations:
         # Verify directory exists
         job_dir = Path(temp_data_dir) / "job_stats" / job_run_id
         assert job_dir.exists()
+        assert (job_dir / "job_stats.json").exists()
 
         # Delete
         store.delete_job_stats(job_run_id)
 
-        # Directory should be removed
+        # Data files should be removed
+        assert not (job_dir / "job_stats.json").exists()
+        assert not (job_dir / "node_stats").exists()
+
+    def test_delete_job_stats_removes_lock_files_and_run_directory(self, *, store, sample_job_stats, temp_data_dir):
+        """delete_job_stats leaves no empty run directory or .locks directory behind."""
+        job_run_id = sample_job_stats.job_run_id
+        store.store_job_stats(sample_job_stats)
+        job_dir = Path(temp_data_dir) / "job_stats" / job_run_id
+        assert (job_dir / ".locks").exists()
+
+        store.delete_job_stats(job_run_id)
+
         assert not job_dir.exists()
+
+    def test_delete_nonexistent_job_leaves_no_directories(self, *, store, temp_data_dir):
+        """Deleting an unknown run must not create the run or lock directories."""
+        store.delete_job_stats("nonexistent")
+
+        assert not (Path(temp_data_dir) / "job_stats" / "nonexistent").exists()
+
+    def test_delete_keeps_run_directory_when_other_data_remains(self, *, store, sample_job_stats, temp_data_dir):
+        """delete_job_stats leaves .locks and the run dir alone if something else is in the run dir."""
+        job_run_id = sample_job_stats.job_run_id
+        store.store_job_stats(sample_job_stats)
+        job_dir = Path(temp_data_dir) / "job_stats" / job_run_id
+        extra = job_dir / "written_by_concurrent_writer.txt"
+        extra.write_text("x")
+
+        store.delete_job_stats(job_run_id)
+
+        assert extra.exists()
+        assert (job_dir / ".locks").exists()
+
+    def test_reads_of_unknown_run_create_no_directories(self, *, store, temp_data_dir):
+        """Read paths for an unknown job_run_id must not create directories or lock files."""
+        base_dir = Path(temp_data_dir) / "job_stats"
+        job_run_id = "unknown-run"
+
+        assert store.get_job_stats(job_run_id) is None
+        assert store.get_node_stats(job_run_id=job_run_id) == []
+        assert store.get_batch_node_stats(job_run_id=job_run_id) == {}
+        assert store.get_node_stats_by_batch_and_node(job_run_id=job_run_id, node_id="n1", batch_id="b1") is None
+
+        assert not (base_dir / job_run_id).exists()
 
     def test_delete_nonexistent_job_succeeds_silently(self, *, store):
         """Deleting nonexistent job should succeed silently (idempotent)."""
@@ -689,11 +736,9 @@ class TestWriteReadFailures:
         """try_store_node_stats returns False (does not raise) when lock times out."""
         from unittest.mock import patch
 
-        from filelock import Timeout
-
         store.store_job_stats(job_stats=sample_job_stats)
 
-        with patch("filelock.FileLock.acquire", side_effect=Timeout("lock")):
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             result = store.try_store_node_stats(
                 job_run_id=sample_job_stats.job_run_id,
                 node_stats=sample_node_stats,
@@ -1005,6 +1050,8 @@ class TestInitAndParseErrorPaths:
         from docpipe.exceptions.docpipe_exceptions import JobStatsStoreDeleteException
 
         store.store_job_stats(sample_job_stats)
+        node_stats_dir = store._get_node_stats_dir(job_run_id=sample_job_stats.job_run_id)
+        node_stats_dir.mkdir(parents=True, exist_ok=True)
 
         with patch("shutil.rmtree", side_effect=OSError("permission denied")):
             with pytest.raises(JobStatsStoreDeleteException):
@@ -1185,21 +1232,58 @@ class TestReadJobStatsIfMatch:
         job_run_id = str(uuid.uuid4())
         job_dir = self._make_job_dir(tmp_path, job_run_id)
 
-        with patch(
-            "docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock"
-        ) as mock_filelock_cls:
-            mock_lock = mock_filelock_cls.return_value
-            mock_lock.acquire.side_effect = Timeout(str(job_dir / "job_stats.json"))
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             result = store._read_job_stats_if_match(job_dir=job_dir, job_id=None, job_ids_set=None, status=None)
         assert result is None
 
 
 class TestJsonJobStatsStore:
     def test_init_with_explicit_base_dir(self, tmp_path, monkeypatch):
-        """Passing base_dir skips get_data_path and uses the provided path."""
+        """Passing base_dir appends job_stats suffix unless already ending in job_stats."""
         explicit_dir = str(tmp_path / "custom_stats")
         store = JsonJobStatsStore(base_dir=explicit_dir, lock_timeout=5.0)
-        assert store._base_dir == Path(explicit_dir)
+        assert store._base_dir == Path(explicit_dir) / "job_stats"
+
+        explicit_with_suffix = str(tmp_path / "custom_stats" / "job_stats")
+        store_suffix = JsonJobStatsStore(base_dir=explicit_with_suffix, lock_timeout=5.0)
+        assert store_suffix._base_dir == Path(explicit_with_suffix)
+
+    def test_warns_when_runs_exist_in_legacy_location(self, tmp_path):
+        """Run directories directly under base_dir are not listed, so the store warns about them."""
+        legacy_run = tmp_path / "run-1"
+        legacy_run.mkdir()
+        (legacy_run / "job_stats.json").write_text("{}")
+        (tmp_path / "unrelated").mkdir()
+
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path), lock_timeout=5.0)
+
+        mock_logger.warning.assert_called_once()
+        assert mock_logger.warning.call_args.args[1] == 1
+
+    def test_no_warning_without_legacy_runs(self, tmp_path):
+        (tmp_path / "unrelated").mkdir()
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path), lock_timeout=5.0)
+        mock_logger.warning.assert_not_called()
+
+    def test_warns_when_runs_exist_next_to_default_job_stats_dir(self, tmp_path):
+        """With base_dir ending in job_stats (the shipped default), runs in the parent directory are legacy."""
+        legacy_run = tmp_path / "run-1"
+        legacy_run.mkdir()
+        (legacy_run / "job_stats.json").write_text("{}")
+
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path / "job_stats"), lock_timeout=5.0)
+
+        mock_logger.warning.assert_called_once()
+        assert mock_logger.warning.call_args.args[1] == 1
+
+    def test_no_warning_for_default_job_stats_dir_without_legacy_runs(self, tmp_path):
+        (tmp_path / "unrelated").mkdir()
+        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.logger") as mock_logger:
+            JsonJobStatsStore(base_dir=str(tmp_path / "job_stats"), lock_timeout=5.0)
+        mock_logger.warning.assert_not_called()
 
     def test_atomic_write_json_cleans_up_temp_on_error(self, store, tmp_path):
         """_atomic_write_json removes temp file and raises on write failure."""
@@ -1236,8 +1320,7 @@ class TestExceptionPaths:
     def test_store_job_stats_raises_on_lock_timeout(self, store):
         """store_job_stats raises JobStatsStoreWriteException on lock Timeout."""
         js = JobStats(job_id="j1", job_run_id=str(uuid.uuid4()), status=ExecutionStatus.RUNNING)
-        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock") as mock_cls:
-            mock_cls.return_value.acquire.side_effect = Timeout("lock")
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreWriteException, match="acquire lock for job stats write"):
                 store.store_job_stats(js)
 
@@ -1255,8 +1338,7 @@ class TestExceptionPaths:
 
     def test_store_node_stats_raises_on_lock_timeout(self, store, sample_node_stats):
         """store_node_stats raises JobStatsStoreWriteException on lock Timeout."""
-        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock") as mock_cls:
-            mock_cls.return_value.acquire.side_effect = Timeout("lock")
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreWriteException, match="acquire lock for node stats write"):
                 store.store_node_stats(job_run_id=str(uuid.uuid4()), node_stats=sample_node_stats)
 
@@ -1268,10 +1350,11 @@ class TestExceptionPaths:
 
     def test_get_node_stats_raises_on_lock_timeout(self, store):
         """get_node_stats raises JobStatsStoreReadException on lock Timeout."""
-        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock") as mock_cls:
-            mock_cls.return_value.acquire.side_effect = Timeout("lock")
+        job_run_id = str(uuid.uuid4())
+        store._get_job_dir(job_run_id=job_run_id).mkdir(parents=True)
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreReadException, match="acquire lock for node stats read"):
-                store.get_node_stats(job_run_id=str(uuid.uuid4()))
+                store.get_node_stats(job_run_id=job_run_id)
 
     def test_get_node_stats_raises_on_parse_error(self, store):
         """get_node_stats raises JobStatsStoreReadException when a node file cannot be parsed."""
@@ -1290,10 +1373,11 @@ class TestExceptionPaths:
 
     def test_get_batch_node_stats_raises_on_lock_timeout(self, store):
         """get_batch_node_stats raises JobStatsStoreReadException on lock Timeout."""
-        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock") as mock_cls:
-            mock_cls.return_value.acquire.side_effect = Timeout("lock")
+        job_run_id = str(uuid.uuid4())
+        store._get_job_dir(job_run_id=job_run_id).mkdir(parents=True)
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreReadException, match="acquire lock for batch node stats read"):
-                store.get_batch_node_stats(job_run_id=str(uuid.uuid4()))
+                store.get_batch_node_stats(job_run_id=job_run_id)
 
     def test_get_batch_node_stats_raises_on_parse_error(self, store):
         """get_batch_node_stats raises JobStatsStoreReadException when a batch file is corrupt."""
@@ -1315,8 +1399,7 @@ class TestExceptionPaths:
 
     def test_try_store_node_stats_returns_false_on_lock_timeout(self, store, sample_node_stats):
         """try_store_node_stats returns False (not raises) on lock Timeout."""
-        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock") as mock_cls:
-            mock_cls.return_value.acquire.side_effect = Timeout("lock")
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             result = store.try_store_node_stats(
                 job_run_id=str(uuid.uuid4()), node_stats=sample_node_stats, lock_timeout=0.01
             )
@@ -1330,8 +1413,7 @@ class TestExceptionPaths:
 
     def test_bulk_store_node_stats_raises_on_lock_timeout(self, store, sample_node_stats):
         """bulk_store_node_stats raises JobStatsStoreWriteException on lock Timeout."""
-        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock") as mock_cls:
-            mock_cls.return_value.acquire.side_effect = Timeout("lock")
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreWriteException, match="acquire lock for bulk node stats write"):
                 store.bulk_store_node_stats(job_run_id=str(uuid.uuid4()), node_stats_list=[sample_node_stats])
 
@@ -1393,8 +1475,7 @@ class TestExceptionPaths:
         """atomic_increment_fields raises JobStatsStoreAtomicUpdateException on Timeout."""
         from docpipe.exceptions.docpipe_exceptions import JobStatsStoreAtomicUpdateException
 
-        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock") as mock_cls:
-            mock_cls.return_value.acquire.side_effect = Timeout("lock")
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreAtomicUpdateException, match="acquire lock for atomic update"):
                 store.atomic_increment_fields(str(uuid.uuid4()), increments={"processed_docs": 1})
 
@@ -1417,10 +1498,11 @@ class TestExceptionPaths:
 
     def test_get_node_stats_by_batch_raises_on_lock_timeout(self, store):
         """get_node_stats_by_batch_and_node raises JobStatsStoreReadException on Timeout."""
-        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock") as mock_cls:
-            mock_cls.return_value.acquire.side_effect = Timeout("lock")
+        job_run_id = str(uuid.uuid4())
+        store._get_job_dir(job_run_id=job_run_id).mkdir(parents=True)
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreReadException, match="acquire lock for node stats read"):
-                store.get_node_stats_by_batch_and_node(job_run_id=str(uuid.uuid4()), node_id="n1", batch_id=None)
+                store.get_node_stats_by_batch_and_node(job_run_id=job_run_id, node_id="n1", batch_id=None)
 
     def test_delete_job_stats_is_noop_when_not_found(self, store):
         """delete_job_stats is a no-op for an unknown job run.
@@ -1437,6 +1519,8 @@ class TestExceptionPaths:
         job_dir = store._base_dir / job_run_id
         job_dir.mkdir(parents=True, exist_ok=True)
         (job_dir / "job_stats.json").write_text("{}")
+        node_stats_dir = job_dir / "node_stats"
+        node_stats_dir.mkdir(parents=True, exist_ok=True)
 
         with patch("shutil.rmtree", side_effect=OSError("permission denied")):
             with pytest.raises(JobStatsStoreDeleteException, match="Failed to delete job stats"):
@@ -1444,10 +1528,11 @@ class TestExceptionPaths:
 
     def test_delete_job_stats_raises_on_lock_timeout(self, store):
         """delete_job_stats raises JobStatsStoreDeleteException on lock Timeout."""
-        with patch("docpipe.core.job_management.adapters.stores.json.json_job_stats_store.FileLock") as mock_cls:
-            mock_cls.return_value.acquire.side_effect = Timeout("lock")
+        job_run_id = str(uuid.uuid4())
+        store._get_job_dir(job_run_id=job_run_id).mkdir(parents=True)
+        with patch("portalocker.Lock.acquire", side_effect=portalocker.exceptions.AlreadyLocked("lock")):
             with pytest.raises(JobStatsStoreDeleteException, match="acquire lock for job stats deletion"):
-                store.delete_job_stats(str(uuid.uuid4()))
+                store.delete_job_stats(job_run_id)
 
     def test_get_all_job_run_ids_returns_empty_when_base_dir_missing(self, store):
         """get_all_job_run_ids returns [] when base_dir does not exist."""

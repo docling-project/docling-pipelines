@@ -134,14 +134,8 @@ class OllamaClient(BaseLLMClient):
         Validate that the specified model is available in Ollama.
 
         Raises:
-            ImportError: If ollama package is not installed
             DocpipeException: If the model is not available or connection fails
         """
-        try:
-            import ollama
-        except ImportError as exc:
-            raise ImportError(f"ollama package not installed: {exc}") from exc
-
         try:
             # Create client with trust_env=False to avoid proxy issues
             client = ollama.Client(host=self.host, trust_env=False)
@@ -196,14 +190,8 @@ class OllamaClient(BaseLLMClient):
             Generated text as string
 
         Raises:
-            ImportError: If ollama package is not installed
-            Exception: For other errors during model execution
+            Exception: For errors during model execution
         """
-        try:
-            import ollama
-        except ImportError as exc:
-            raise ImportError(f"ollama package not installed: {exc}") from exc
-
         try:
             # Create client with trust_env=False to avoid proxy issues
             client = ollama.Client(host=self.host, trust_env=False)
@@ -304,9 +292,8 @@ class OllamaClient(BaseLLMClient):
             if idx != -1:
                 decoder = json.JSONDecoder()
                 obj, _end_idx = decoder.raw_decode(raw, idx)
-                # Wrap array in expected format
-                if isinstance(obj, list):
-                    return {"detections": obj}
+                # A value that starts at "[" always decodes to a list: wrap it in the expected format
+                return {"detections": obj}
         except (json.JSONDecodeError, ValueError):
             pass
 
@@ -490,6 +477,9 @@ class OllamaClient(BaseLLMClient):
                 index, embedding = future.result()
                 with lock:
                     all_embeddings[index] = embedding
+            except (ConnectionError, TimeoutError):
+                executor.shutdown(wait=False, cancel_futures=True)
+                raise
             except Exception as e:
                 executor.shutdown(wait=False, cancel_futures=True)
                 raise DocpipeException(
@@ -537,13 +527,8 @@ class OllamaClient(BaseLLMClient):
                     futures=futures, all_embeddings=all_embeddings, executor=executor, lock=lock
                 )
 
-            if None in all_embeddings:
-                raise DocpipeException(
-                    message="Some embeddings failed to generate",
-                    status_code=500,
-                    error_code=ErrorCode.EXTERNAL_SERVICE_ERROR,
-                )
-
+            # Every future either stored a non-empty embedding at its index or made
+            # _collect_batch_results raise, so no slot is left as None here
             return all_embeddings  # type: ignore[return-value]
 
         except (ConnectionError, TimeoutError) as exc:

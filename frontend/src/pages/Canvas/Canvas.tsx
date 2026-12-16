@@ -3,7 +3,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import type React from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { CanvasConfig, ToolbarConfig } from '@elyra/canvas';
 import { IconButton, InlineLoading } from '@carbon/react';
 import type { CanvasController } from '@elyra/canvas';
@@ -12,7 +13,7 @@ import { useIntl, type MessageDescriptor } from 'react-intl';
 import { useDateTimeFormatter } from '@/utils/dateTimeUtils';
 import { formatDateTime } from '@/utils/formatters';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
-import { useDispatch } from 'react-redux';
+import { Provider, useDispatch, useStore } from 'react-redux';
 import type { AppDispatch } from '@/store';
 import { ErrorEmptyState } from '@carbon/ibm-products';
 import { getProject } from '@/services/api';
@@ -45,7 +46,7 @@ import {
   type NotificationPanelState,
   type NotificationItem,
 } from '@/components/Canvas';
-import { CommonPropertiesWrapper } from '@/components/PropertiesPanel';
+import { CommonPropertiesWrapper, type CriteriaJson } from '@/components/PropertiesPanel';
 import { getParameterDef } from '@/services/parameterDefs';
 import { CANVAS_ACTIONS, JOB_ASSET_REF_TYPE } from '@/constants/canvasActions';
 import { NodeOperator, BRANCHING_OUTPORT_ID, MERGING_INPORT_ID } from '@/constants/operators';
@@ -56,7 +57,6 @@ import { enhancePalette } from '@/utils/paletteEnhancer';
 import { getOperatorMetadata as fetchOperatorMetadata, validateFlow } from '@/services/api';
 import { fetchNodeFeatures } from '@/utils/fetchNodeFeatures';
 import type { FlowValidationResponse } from '@/services/api';
-import { getOperatorMetadata as selectOperatorMetadata } from '@/slices/operatorsSlice';
 import { useBreadcrumbActions } from '@/contexts';
 import { fetchFlow, saveFlow, clearFlow, setFlowRunProperties, setCurrentFlow, updateFlow } from '@/slices/flowSlice';
 import { patchFlow } from '@/services/api';
@@ -65,16 +65,18 @@ import {
   useNotify,
   useNodeSuggestion,
   useJobRunPoller,
+  useSiblingFlowNames,
   useTheme,
+  useAuth,
 } from '@/hooks';
-import { selectCurrentFlow, selectFlowError, selectFlowRunProperties } from '@/selectors';
+import { selectCurrentFlow, selectFlowError, selectFlowRunProperties, selectOperatorMetadata } from '@/selectors';
 import { selectCurrentJobRunId, selectCurrentJobId, selectIsRunning } from '@/selectors/jobRunSelectors';
 import { createJobRun, cancelJobRun } from '@/services/api/actions/job-run-actions';
 import { setCurrentRun, setRunning, setExecutionLogs } from '@/slices/jobRunSlice';
-import { LinkConditionTearsheet } from '@/components/ElyraCanvas/LinkConditionTearsheet';
-import type { LinkConditionValues } from '@/components/ElyraCanvas/LinkConditionTearsheet';
-import type { CriteriaJson } from '@/components/PropertiesPanel/CustomPanels/AnnotationFilter/conditionTypes';
+import { LinkConditionTearsheet, type LinkConditionValues } from '@/components/ElyraCanvas';
 import type { FeatureAttributes } from '@/types';
+import { isConflictError } from '@/utils/httpErrors';
+import { messages as createFlowMessages } from '@/components/ProjectDetail/CreateFlowTearsheet/CreateFlowTearsheet.messages';
 import { messages } from './Canvas.messages';
 import styles from './Canvas.module.scss';
 
@@ -127,6 +129,9 @@ export function Canvas(): React.JSX.Element {
   const flowError = useAppSelector(selectFlowError);
   const flowRunProperties = useAppSelector(selectFlowRunProperties);
 
+  const { canEdit, canModifyAsset } = useAuth();
+  const canEditFlow = canModifyAsset(currentFlow?.created_by);
+
   // project is used to gate the fetch — skip if already in the store.
   const project = useAppSelector(makeSelectProject(projectId));
 
@@ -153,6 +158,7 @@ export function Canvas(): React.JSX.Element {
       created_on:   currentFlow.created_on ? formatDateTime(new Date(currentFlow.created_on)) : '',
       modified_on:  currentFlow.modified_on ? formatDateTime(new Date(currentFlow.modified_on)) : '',
       project_name: project?.name ?? projectId ?? '',
+      created_by:   currentFlow.created_by,
     };
   }, [currentFlow, project, projectId]);
 
@@ -166,6 +172,12 @@ export function Canvas(): React.JSX.Element {
   const [isFlowRunPropertiesOpen, setIsFlowRunPropertiesOpen] = useState(false);
   const [isAboutPanelOpen, setIsAboutPanelOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  // Other flows in this project, for duplicate detection (on blur) in the edit modal.
+  const siblingFlowNames = useSiblingFlowNames({
+    projectId: currentFlow?.container_id,
+    flowId: currentFlow?.flow_id,
+    enabled: isEditOpen,
+  });
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedOperator, setSelectedOperator] = useState<string | null>(null);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
@@ -248,6 +260,7 @@ export function Canvas(): React.JSX.Element {
   // AbortController, cleanup) is encapsulated in useJobRunPoller.
   const { startPoll, stopPoll } = useJobRunPoller();
 
+  const appStore = useStore();
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const isMetadataLoaded = Object.keys(operatorMetadata).length > 0;
 
@@ -856,21 +869,21 @@ export function Canvas(): React.JSX.Element {
   const canvasConfig: CanvasConfig = useMemo(
     () => ({
       enableInternalObjectModel: true,
-      enablePaletteLayout: 'Flyout',
+      enablePaletteLayout: canEditFlow ? 'Flyout' : 'None',
       enableNodeFormatType: 'Horizontal',
       enableToolbarLayout: 'Top',
       enableSnapToGridType: 'After',
-      paletteInitialState: true,
+      paletteInitialState: canEditFlow,
       enableLinkType: 'Curve',
       enableLinkDirection: 'LeftRight',
       // 'None' means links are not independently selectable.
       enableLinkSelection: 'None',
-      enableLinkReplaceOnNewConnection: true,
-      enableDropZoneOnExternalDrag: true,
+      enableLinkReplaceOnNewConnection: canEditFlow,
+      enableDropZoneOnExternalDrag: canEditFlow,
       enableContextToolbar: true,
-      enableHighlightNodeOnNewLinkDrag: true,
+      enableHighlightNodeOnNewLinkDrag: canEditFlow,
       enableSaveZoom: 'None',
-      enableEditingActions: true,
+      enableEditingActions: canEditFlow,
       enableMarkdownInComments: false,
       // linkGap + linkContextToolbar positions for the canvas layout.
       // dataLinkArrowHead exists at runtime but is absent from the bundled .d.ts.
@@ -881,10 +894,9 @@ export function Canvas(): React.JSX.Element {
         linkContextToolbarPosY: -8,
       } as CanvasConfig['enableCanvasLayout'],
     }),
-    []
+    [canEditFlow]
   );
 
-  // Toolbar — recomputes when isDirty / isSaving / lastSavedAt change
   // Context menu handler
   const contextMenuHandler: ContextMenuHandler = useCallback(
     (source, defaultMenu): ReturnType<ContextMenuHandler> => {
@@ -894,17 +906,20 @@ export function Canvas(): React.JSX.Element {
             action: CANVAS_ACTIONS.EDIT_NODE, label: intl.formatMessage(messages.edit),
             enable: true, icon: <Edit size={32} />, toolbarItem: true,
           },
-          {
-            action: CANVAS_ACTIONS.RECOMMEND_NODES, label: intl.formatMessage(messages.recommendNodes),
-            enable: true, icon: <Playlist size={32} />, toolbarItem: true,
-          },
-          {
-            action: CANVAS_ACTIONS.DELETE, label: intl.formatMessage(messages.delete),
-            enable: true, icon: <TrashCan size={32} />, toolbarItem: true,
-          },
+          ...(canEditFlow ? [
+            {
+              action: CANVAS_ACTIONS.RECOMMEND_NODES, label: intl.formatMessage(messages.recommendNodes),
+              enable: true, icon: <Playlist size={32} />, toolbarItem: true,
+            },
+            {
+              action: CANVAS_ACTIONS.DELETE, label: intl.formatMessage(messages.delete),
+              enable: true, icon: <TrashCan size={32} />, toolbarItem: true,
+            },
+          ] : []),
         ];
       }
       if (source.type === 'comment') {
+        if (!canEditFlow) { return []; }
         return [
           {
             action: CANVAS_ACTIONS.EDIT_COMMENT, label: intl.formatMessage(messages.edit),
@@ -918,6 +933,7 @@ export function Canvas(): React.JSX.Element {
       }
       // ── Link context menu ──────────────────────────────────────────────────
       if (source.type === 'link') {
+        if (!canEditFlow) { return []; }
         const linkId = (source as any).id as string;
         const srcPortId = (source.targetObject as any)?.srcNodePortId as string | undefined;
         const trgPortId = (source.targetObject as any)?.trgNodePortId as string | undefined;
@@ -968,7 +984,7 @@ export function Canvas(): React.JSX.Element {
       }
       return defaultMenu;
     },
-    [intl]
+    [intl, canEditFlow]
   );
 
   /**
@@ -1070,11 +1086,11 @@ export function Canvas(): React.JSX.Element {
         parameterDef: paramDefWithValues,
         appData: {
           nodeId,
-          operatorMetadata,
           pipelineFlow: currentPipelineFlow,
           canvasController: controller,
           nodeFeatureMap: {},
           featuresLoading: true,
+          readOnly: !canEditFlow,
         },
         messages: nodeMessages,
         id: nodeId,
@@ -1109,7 +1125,7 @@ export function Canvas(): React.JSX.Element {
       memoizedParamDefs.current[operatorName] = paramDef;
       openWithParamDef(paramDef);
     });
-  }, [operatorMetadata]);
+  }, [canEditFlow]);
 
   const hasNotifications = notifications.length > 0;
   // Button is enabled only when validation is on AND there are results to show
@@ -1122,25 +1138,42 @@ export function Canvas(): React.JSX.Element {
 
   // Toolbar — recomputes when relevant state changes
   const toolbarConfig: ToolbarConfig = useMemo(() => {
-    const barItem = (action: string, label: MessageDescriptor, tooltip: MessageDescriptor): object => ({
+    const editGatedTooltip = !canEdit
+      ? messages.editingDisabledPermission
+      : messages.editingDisabledOwnership;
+
+    const barItem = (
+      action: string,
+      label: MessageDescriptor,
+      tooltip: MessageDescriptor,
+      enable = true,
+      customTooltip?: string
+    ): object => ({
       action,
       label: intl.formatMessage(label),
-      enable: true,
-      tooltip: intl.formatMessage(tooltip),
+      enable,
+      tooltip: customTooltip ?? intl.formatMessage(tooltip),
     });
 
+    const editGatedTooltipText = !canEditFlow ? intl.formatMessage(editGatedTooltip) : undefined;
+    const editBarItem = (
+      action: string,
+      label: MessageDescriptor,
+      tooltip: MessageDescriptor
+    ): object => barItem(action, label, tooltip, canEditFlow, editGatedTooltipText);
+
     const leftBar: object[] = [
-      barItem(CANVAS_ACTIONS.PALETTE, messages.toolbarPalette, messages.toolbarPaletteTooltip),
+      editBarItem(CANVAS_ACTIONS.PALETTE, messages.toolbarPalette, messages.toolbarPaletteTooltip),
       { divider: true },
-      barItem(CANVAS_ACTIONS.UNDO, messages.toolbarUndo, messages.toolbarUndoTooltip),
-      barItem(CANVAS_ACTIONS.REDO, messages.toolbarRedo, messages.toolbarRedoTooltip),
+      editBarItem(CANVAS_ACTIONS.UNDO, messages.toolbarUndo, messages.toolbarUndoTooltip),
+      editBarItem(CANVAS_ACTIONS.REDO, messages.toolbarRedo, messages.toolbarRedoTooltip),
       { divider: true },
-      barItem(CANVAS_ACTIONS.CUT, messages.toolbarCut, messages.toolbarCutTooltip),
-      barItem(CANVAS_ACTIONS.COPY, messages.toolbarCopy, messages.toolbarCopyTooltip),
-      barItem(CANVAS_ACTIONS.PASTE, messages.toolbarPaste, messages.toolbarPasteTooltip),
-      barItem(CANVAS_ACTIONS.DELETE, messages.delete, messages.toolbarDeleteTooltip),
+      editBarItem(CANVAS_ACTIONS.CUT, messages.toolbarCut, messages.toolbarCutTooltip),
+      barItem(CANVAS_ACTIONS.COPY, messages.toolbarCopy, messages.toolbarCopyTooltip, true),
+      editBarItem(CANVAS_ACTIONS.PASTE, messages.toolbarPaste, messages.toolbarPasteTooltip),
+      editBarItem(CANVAS_ACTIONS.DELETE, messages.delete, messages.toolbarDeleteTooltip),
       { divider: true },
-      barItem(CANVAS_ACTIONS.CREATE_COMMENT, messages.toolbarComment, messages.toolbarCommentTooltip),
+      editBarItem(CANVAS_ACTIONS.CREATE_COMMENT, messages.toolbarComment, messages.toolbarCommentTooltip),
       { divider: true },
       {
         action: CANVAS_ACTIONS.FLOW_PROPERTIES,
@@ -1154,6 +1187,16 @@ export function Canvas(): React.JSX.Element {
       barItem(CANVAS_ACTIONS.ZOOM_OUT, messages.toolbarZoomOut, messages.toolbarZoomOutTooltip),
       barItem(CANVAS_ACTIONS.ZOOM_TO_FIT, messages.toolbarZoomToFit, messages.toolbarZoomToFitTooltip),
     ];
+
+    const saveTooltip = !canEditFlow
+      ? intl.formatMessage(!canEdit ? messages.saveDisabledPermission : messages.saveDisabledOwnership)
+      : intl.formatMessage(messages.toolbarSaveTooltip);
+
+    const isViewRun = isRunning && currentJobRunId;
+    const runFlowEnabled = isViewRun ? (!isSaving && !isValidating) : (canEdit && !isSaving && !isValidating);
+    const runFlowTooltip = isViewRun
+      ? intl.formatMessage(messages.viewRunTooltip)
+      : (!canEdit ? intl.formatMessage(messages.runDisabledPermission) : intl.formatMessage(messages.runFlowTooltip));
 
     const rightBar: object[] = [
       // Save/validate status indicator — shown only when relevant
@@ -1182,8 +1225,8 @@ export function Canvas(): React.JSX.Element {
       {
         action: CANVAS_ACTIONS.SAVE,
         label: intl.formatMessage(messages.toolbarSave),
-        enable: isDirty && !isSaving,
-        tooltip: intl.formatMessage(messages.toolbarSaveTooltip),
+        enable: canEditFlow && isDirty && !isSaving,
+        tooltip: saveTooltip,
         iconEnabled: <Save size={32} />,
         kind: 'ghost',
       },
@@ -1191,10 +1234,10 @@ export function Canvas(): React.JSX.Element {
       {
         action: CANVAS_ACTIONS.RUN,
         // "View run" while a run is in-progress; reverts to "Run flow" once complete.
-        label: intl.formatMessage(isRunning && currentJobRunId ? messages.viewRun : messages.runFlow),
-        enable: !isSaving && !isValidating,
+        label: intl.formatMessage(isViewRun ? messages.viewRun : messages.runFlow),
+        enable: runFlowEnabled,
         kind: 'primary',
-        tooltip: intl.formatMessage(isRunning && currentJobRunId ? messages.viewRunTooltip : messages.runFlowTooltip),
+        tooltip: runFlowTooltip,
         iconEnabled: <Play size={32} />,
         incLabelWithIcon: 'before',
       },
@@ -1220,18 +1263,43 @@ export function Canvas(): React.JSX.Element {
 
     return { leftBar, rightBar, overrideAutoEnableDisable: true };
 
-  }, [isDirty, isSaving, isValidating, lastSavedAt, showBottomPanel, isTerminalEnabled, isRunning, currentJobRunId, intl, validationToggleMessage]);
+  }, [
+    isDirty,
+    isSaving,
+    isValidating,
+    lastSavedAt,
+    showBottomPanel,
+    isTerminalEnabled,
+    isRunning,
+    currentJobRunId,
+    canEdit,
+    canEditFlow,
+    intl,
+    validationToggleMessage,
+  ]);
 
   // Edit action handler — also tracks dirty state via canUndo()
   const editActionHandler: EditActionHandler = useCallback(
     (data) => {
-      if (data.editType === CANVAS_ACTIONS.SAVE)            { handleSave(); return; }
-      if (data.editType === CANVAS_ACTIONS.RUN)             { handleRun();  return; }
+      if (data.editType === CANVAS_ACTIONS.SAVE) {
+        if (!canEditFlow) { return; }
+        handleSave();
+        return;
+      }
+      if (data.editType === CANVAS_ACTIONS.RUN) {
+        if (!canEdit && !(isRunning && currentJobRunId)) { return; }
+        handleRun();
+        return;
+      }
       if (data.editType === CANVAS_ACTIONS.FLOW_PROPERTIES) { setIsFlowRunPropertiesOpen(true); return; }
       if (data.editType === 'flow-run-history')             { setIsFlowRunHistoryOpen(true); return; }
 
       if (data.editType === CANVAS_ACTIONS.EDIT_NODE && data.targetObject) {
         openNodePanel((data.targetObject as { id: string }).id);
+        return;
+      }
+
+      if (!canEditFlow) {
         return;
       }
 
@@ -1402,7 +1470,7 @@ export function Canvas(): React.JSX.Element {
   const handleDecorationAction = useCallback(
     (_object: unknown, decorationId: string, _pipelineId: string): void => {
       // Decoration clicks in read-only mode should not open the tearsheet.
-      if (!decorationId) { return; }
+      if (!decorationId || !canEditFlow) { return; }
 
       // Pill decoration: "${linkId}-pill"
       // Add-condition decoration: "${linkId}-${CANVAS_ACTIONS.ADD_CONDITION}"
@@ -1416,7 +1484,7 @@ export function Canvas(): React.JSX.Element {
       }
       if (linkId) { openLinkConditionTearsheet(linkId); }
     },
-    [openLinkConditionTearsheet]
+    [openLinkConditionTearsheet, canEditFlow]
   );
 
   // Stable callback so ElyraCanvas's onCanvasControllerReady useEffect
@@ -1435,19 +1503,24 @@ export function Canvas(): React.JSX.Element {
     if (!isPanelOpen || !selectedNodeId || !selectedOperator || !canvasControllerRef.current || !propertiesInfo) {
       return undefined;
     }
+    // Elyra's CommonCanvas wraps rightFlyoutContent in its own react-redux Provider, which shadows our
+    // application store. Re-provide our application store so CommonPropertiesWrapper can read
+    // application state.
     return (
-      <CommonPropertiesWrapper
-        propertiesInfo={propertiesInfo}
-        canvasController={canvasControllerRef.current}
-        selectedOperator={selectedOperator}
-        operatorMetadata={operatorMetadata}
-        setIsDirty={setIsDirty}
-        onClose={handleClosePropertiesDialog}
-      />
+      <Provider store={appStore}>
+        <CommonPropertiesWrapper
+          propertiesInfo={propertiesInfo}
+          canvasController={canvasControllerRef.current}
+          selectedOperator={selectedOperator}
+          setIsDirty={setIsDirty}
+          onClose={handleClosePropertiesDialog}
+          readOnly={!canEditFlow}
+        />
+      </Provider>
     );
   }, [
     isPanelOpen, selectedNodeId, selectedOperator, propertiesInfo,
-    operatorMetadata, setIsDirty, handleClosePropertiesDialog,
+    appStore, setIsDirty, handleClosePropertiesDialog, canEditFlow,
   ]);
 
   // ── ReadOnlyCanvas callbacks ──────────────────────────────────────────────
@@ -1566,7 +1639,7 @@ export function Canvas(): React.JSX.Element {
           />
           <ElyraCanvas
             pipelineFlow={pipelineFlow}
-            palette={palette}
+            palette={canEditFlow ? palette : undefined}
             canvasConfig={canvasConfig}
             toolbarConfig={toolbarConfig}
             contextMenuHandler={contextMenuHandler}
@@ -1599,6 +1672,8 @@ export function Canvas(): React.JSX.Element {
                 description: currentFlow.description ?? '',
                 tags:        currentFlow.tags ?? [],
               }}
+              existingNames={siblingFlowNames}
+              duplicateNameMessage={intl.formatMessage(createFlowMessages.nameDuplicate)}
               onCancel={() => { setIsEditOpen(false); }}
               onEdit={(updates) => {
                 if (!currentFlow.flow_id) { return Promise.resolve(); }
@@ -1609,10 +1684,14 @@ export function Canvas(): React.JSX.Element {
                     dispatch(updateFlow({ flowId, updates: { name: updates.name, description: updates.description, tags: updates.tags } }));
                     setIsEditOpen(false);
                   })
-                  .catch(() => {
-                    notify.error(intl.formatMessage(messages.saveDetailsError), {
-                      subtitle: intl.formatMessage(messages.saveDetailsErrorSubtitle),
-                    });
+                  .catch((err: unknown) => {
+                    // A 409 is shown inline in the modal as a duplicate-name error.
+                    if (!isConflictError(err)) {
+                      notify.error(intl.formatMessage(messages.saveDetailsError), {
+                        subtitle: intl.formatMessage(messages.saveDetailsErrorSubtitle),
+                      });
+                    }
+                    throw err;
                   });
               }}
             />
@@ -1621,6 +1700,7 @@ export function Canvas(): React.JSX.Element {
             open={isFlowRunPropertiesOpen}
             onClose={() => { setIsFlowRunPropertiesOpen(false); }}
             onSave={handleSaveFlowRunProperties}
+            readOnly={!canEditFlow}
           />
           <FlowRunHistoryTearsheet
             open={isFlowRunHistoryOpen}

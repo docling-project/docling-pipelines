@@ -159,13 +159,13 @@ export PREFECT_API_URL=http://localhost:4200/api
 **Critical**: Without `PREFECT_MODE=server`, Docling Pipelines uses ephemeral mode and ignores work pool configuration.
 
 **Job stats store guidance for this setup:**
-- The worker selects its job stats backend from `docling-pipelines-config.yaml` (the submitter forwards `DOCPIPE_CONFIG_PATH` when the file exists). `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` are still forwarded to workers, but `JobManagementFactory` no longer reads them, so the worker must be able to read the same config file. `DOCPIPE_JOB_STATS_BASE_DIR` and the `DOCPIPE_POSTGRES_*` variables are still honoured
+- The worker selects its job stats backend from `docling-pipelines-config.yaml` (the submitter forwards `DOCPIPE_CONFIG_PATH` when the file exists). The backend, `base_dir` and PostgreSQL connection settings are read from that file only (the `DOCPIPE_STORAGE_BACKEND`, `DOCPIPE_FRAMEWORK_TYPE`, `DOCPIPE_JOB_STATS_BASE_DIR` and `DOCPIPE_POSTGRES_*` variables are not read or forwarded), so the worker must be able to read the same config file
 - [`JsonJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py) can work for `work-pool-process` only when the submitter and worker share the same filesystem semantics
 - Requirement: the submitter and worker must share the same filesystem and the same absolute path namespace for the job stats directory
 - Relative filesystem `base_dir` paths depend on where the submitter and worker processes are started
-- If filesystem storage is effective for the submitter, `DOCPIPE_JOB_STATS_BASE_DIR` is propagated to workers as a resolved absolute path so workers do not reinterpret relative `base_dir` values differently
+- Use an absolute `base_dir` in the config file so workers do not reinterpret relative paths differently
 - For reliable distributed execution across different containers or machines, use [`PostgresJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/postgres/postgres_job_stats_store.py)
-- If PostgreSQL storage is effective for the submitter, the worker inherits `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER`, and `DOCPIPE_POSTGRES_PASSWORD` unless explicitly overridden in work-pool env
+- If PostgreSQL storage is effective, the worker reads `host`, `port`, `database`, `user` and `password` from the same config file
 
 #### Step 5: Configure Flow
 
@@ -273,7 +273,8 @@ The `deployment_path` configuration controls where Prefect workers look for your
 | Scenario | Submitter | Worker | Paths Same? | `os.getcwd()` Works? |
 |---|---|---|---|---|
 | **Local dev** (Steps 1-4 above) | Your machine | Same machine (subprocess) | ✅ Yes | ✅ Yes |
-| **Docker** (docker-compose) | Your machine | Docker container | ❌ No | ❌ No |
+| **Docker, different images** | Your machine | Docker container | ❌ No | ❌ No |
+| **Docker, same image** (All-in-One Distributed) | `docpipe` container | Worker container (same image) | ✅ Yes | ✅ Yes |
 
 *Local Development Flow* (`os.getcwd()` works):
 - Submitter creates deployment with `path = os.getcwd()` (e.g., `/Users/.../docling-pipelines`)
@@ -281,17 +282,21 @@ The `deployment_path` configuration controls where Prefect workers look for your
 - Worker sets working directory to `/Users/.../docling-pipelines`
 - ✅ Path exists! Flow executes successfully
 
-*Docker Flow* (`os.getcwd()` breaks):
+*Docker Flow with a different layout* (`os.getcwd()` breaks):
 - Submitter creates deployment with `path = os.getcwd()` (e.g., `/Users/.../docling-pipelines`)
 - Worker runs in Docker container
 - Worker tries to set working directory to `/Users/.../docling-pipelines`
-- ❌ Path doesn't exist! Code is at `/app/src/docpipe`
+- ❌ Path doesn't exist! Code is at `/opt/app-root/src` in the image
+
+*Docker Flow with the same image on both sides* (`os.getcwd()` works):
+- The `docpipe` service and the `prefect-worker` service use the same image, so the paths match
+- Leave `deployment_path` unset, as `sample_flows/quickstart/docker_distributed_full_flow.json` does
 
 **Solution:**
 
 The `deployment_path` parameter is **optional**:
-- `None` (default) → falls back to `os.getcwd()` → **local dev works**
-- Explicitly set → uses that path → **Docker works**
+- `None` (default) → falls back to `os.getcwd()` → **local dev and same-image Docker work**
+- Explicitly set → uses that path → **needed only when submitter and worker layouts differ**
 
 *Local Development* (no change needed):
 ```json
@@ -305,34 +310,32 @@ The `deployment_path` parameter is **optional**:
 }
 ```
 
-*Docker Compose* (set `deployment_path` explicitly):
+*Different layouts* (set `deployment_path` explicitly to the code path inside the worker image):
 ```json
 {
   "prefect": {
     "batch_execution": {
       "strategy": "work-pool-process",
       "work_pool_name": "docpipe-pool",
-      "deployment_path": "/app/src/docpipe"
+      "deployment_path": "/opt/app-root/src"
     }
   }
 }
 ```
 
-This matches:
-- **Dockerfile** line 43: `ENV PYTHONPATH=/app/src`
-- **docker-compose** line 67: `PYTHONPATH: /app/src`
+The image installs the code at `/opt/app-root/src` (see `deployments/docker/Dockerfile`).
 
 
 **Job stats store guidance:**
-- The worker selects its backend from the config file at `DOCPIPE_CONFIG_PATH`; mount or bake that file into the worker image. `DOCPIPE_STORAGE_BACKEND` and `DOCPIPE_FRAMEWORK_TYPE` are forwarded but not read by `JobManagementFactory`. Backend-specific settings (`DOCPIPE_JOB_STATS_BASE_DIR`, `DOCPIPE_POSTGRES_*`) are still honoured
+- The worker selects its backend from the config file at `DOCPIPE_CONFIG_PATH`; mount or bake that file into the worker image. Backend, `base_dir` and PostgreSQL settings are read from that file only; the corresponding environment variables are not read
 - Filesystem job stats storage is acceptable only when submitter and worker processes read/write the same filesystem path namespace
 - Requirement: submitter and workers must share the same filesystem and must see the same absolute job stats path
-- If using [`JsonJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py), `DOCPIPE_JOB_STATS_BASE_DIR` should resolve to the same absolute shared path for submitter and workers instead of relying on cwd-relative resolution
+- If using [`JsonJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py), `base_dir` in the config file should be the same absolute shared path for submitter and workers instead of relying on cwd-relative resolution
 - Example shared path choices:
-  - local machine process pool: `DOCPIPE_JOB_STATS_BASE_DIR=/absolute/path/to/data/job_stats`
-  - Docker shared volume/process pool: `DOCPIPE_JOB_STATS_BASE_DIR=/app/data/job_stats`
+  - local machine process pool: `base_dir: /absolute/path/to/data/job_stats`
+  - Docker shared volume/process pool: `base_dir: /app/data/job_stats`
 - If workers run on different machines or in isolated runtimes, use [`PostgresJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/postgres/postgres_job_stats_store.py)
-- For PostgreSQL-backed job stats, workers must resolve the same database connection, typically via inherited or explicit `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER`, and `DOCPIPE_POSTGRES_PASSWORD` environment variables
+- For PostgreSQL-backed job stats, workers must resolve the same database connection, which they do by reading the same config file (`host`, `port`, `database`, `user`, `password`)
 
 #### Docker Work Pool (`work-pool-docker`)
 
@@ -480,7 +483,7 @@ Private registries require authentication configured on the worker host machine.
 **Job stats store guidance:**
 - Do not rely on [`JsonJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/json/json_job_stats_store.py) for Docker work pools unless submitter and all worker containers share the same mounted filesystem path for job stats
 - Requirement: submitter and worker containers must share the same filesystem mount and must use the same in-container absolute path for job stats
-- If you switch Docker worker infrastructure to Prefect `process` execution on a shared volume, set `DOCPIPE_JOB_STATS_BASE_DIR` to the mounted absolute path seen inside that runtime, for example `/app/data/job_stats`
+- If you switch Docker worker infrastructure to Prefect `process` execution on a shared volume, set `base_dir` in the config file to the mounted absolute path seen inside that runtime, for example `/app/data/job_stats`
 - For actual distributed Docker execution, use [`PostgresJobStatsStore`](../../../src/docpipe/core/job_management/adapters/stores/postgres/postgres_job_stats_store.py)
 
 ### 3.3 Batch Storage Configuration
@@ -515,7 +518,7 @@ Batch storage determines how PyArrow table data is transferred between submitter
 
 **Overriding size limits:**
 
-Set on Prefect Server (not workers or submitter):
+Set on the Prefect Server and on the submitter. The submitter checks the limit itself in `get_inline_size_limit()`, so without it a batch over 512KB fails before it reaches Prefect. In the All-in-One Distributed stack the submitter is the `docpipe` service:
 
 ```bash
 # Increase to 2MB
@@ -523,6 +526,8 @@ export PREFECT_SERVER_API_MAX_PARAMETER_SIZE=2097152
 
 # Restart Prefect Server
 ```
+
+In `docker-compose.distributed.yml`, set `PREFECT_SERVER_API_MAX_PARAMETER_SIZE` under `environment` of both `prefect-server` and `docpipe`.
 
 **Use cases:**
 - Development and testing
@@ -655,181 +660,49 @@ volumes:
 
 #### Overview
 
-Docker-based distributed execution uses `docker/docker-compose.distributed.yml` to run:
+Docker-based distributed execution is the All-in-One Distributed deployment. It adds a Prefect server and two Prefect workers to the All-in-One stack, so batches run on the workers instead of inside the `docpipe` container.
 
-**Core Services (Required):**
+Prerequisites, environment setup, start, verification, and stop commands are in the [All-in-One Distributed Setup](../../../deployments/docker/all-in-one-deployment/README.md#all-in-one-distributed-setup).
+
+**Services:**
 - Prefect server (central coordinator)
-- Prefect workers (4 replicas for distributed batch processing)
-
-**Optional Services:**
-- Ollama (LLM operations) - *Optional: Skip if you provide `OLLAMA_HOST` pointing to existing instance*
-- Docling Serve (document processing) - *Optional: Skip if you provide `DOCLING_SERVE_URL` pointing to existing instance*
-- OpenSearch (vector storage) - *Optional: Skip if you provide `OPENSEARCH_HOST` pointing to existing instance*
-
-**Note:** The optional services are included for convenience in local/POC setups. In production:
-- Use existing Ollama, Docling, and OpenSearch deployments by configuring environment variables
-- Use local storage (shared filesystem/PVC) for batch data exchange between submitter and workers
+- Two Prefect workers (`process` type) polling the `docpipe-pool` work pool
+- `docpipe` API (the submitter), Docling Serve, Ollama, OpenSearch, and PostgreSQL from the All-in-One stack
 
 #### Architecture
 
 ```
 ┌─────────────────┐
-│ Your Machine    │
+│ docpipe         │
 │ (Submitter)     │──┐
-└─────────────────┘  │
-                     │  Submit Flow
+└─────────────────┘  │  Submit Flow
                      ↓
 ┌──────────────────────────────────────┐
 │         Prefect Server               │
 │      (Central Coordinator)           │
 └──────────────────────────────────────┘
                      │
-        ┌────────────┼────────────┐
-        ↓            ↓            ↓
-┌─────────────┐ ┌─────────────┐ ┌─────────────┐
-│  Worker 1   │ │  Worker 2   │ │  Worker 3   │
-│  (Docker)   │ │  (Docker)   │ │  (Docker)   │
-└─────────────┘ └─────────────┘ └─────────────┘
-        │            │            │
-        └────────────┼────────────┘
-                     ↓
-              ┌─────────────┐
-              │   MinIO     │
-              │ (S3 Storage)│
-              └─────────────┘
+          ┌──────────┴──────────┐
+          ↓                     ↓
+   ┌─────────────┐       ┌─────────────┐
+   │  Worker 1   │       │  Worker 2   │
+   │  (process)  │       │  (process)  │
+   └─────────────┘       └─────────────┘
 ```
-
-#### Prerequisites
-
-1. Docker or Podman installed
-2. Docker Compose or podman-compose installed
-3. Docling Pipelines repository cloned
-
-#### Step-by-Step Setup
-
-**1. Build the Docling Pipelines Image**
-
-```bash
-# From project root
-docker build -t docling-pipelines:latest .
-```
-
-Or with Podman:
-```bash
-podman build -t docling-pipelines:latest .
-```
-
-**2. Start the Distributed Stack**
-
-```bash
-# Start all services
-docker-compose -f docker/docker-compose.distributed.yml up -d
-```
-
-Or with Podman:
-```bash
-podman-compose -f docker/docker-compose.distributed.yml up -d
-```
-
-This starts:
-- `prefect-postgres`: Database for Prefect server
-- `prefect-server`: Prefect orchestration server
-- `prefect-worker`: 4 worker replicas
-- `minio`: S3-compatible storage
-- `ollama`: LLM service with models
-- `docling-serve`: Document processing
-- `opensearch`: Vector database
-- `opensearch-dashboards`: OpenSearch UI
-
-**3. Verify Services**
-
-```bash
-# Check containers
-docker-compose -f docker/docker-compose.distributed.yml ps
-
-# Check Prefect server
-curl http://localhost:4200/api/health
-
-# Check MinIO
-curl http://localhost:9000/minio/health/live
-
-# Check Ollama
-curl http://localhost:11434/api/tags
-```
-
-**4. Create Work Pool**
-
-Workers automatically create the work pool on startup. Verify:
-
-```bash
-export PREFECT_API_URL=http://localhost:4200/api
-prefect work-pool ls
-```
-
-**5. Set Environment Variables**
-
-```bash
-export PREFECT_MODE=server
-export PREFECT_API_URL=http://localhost:4200/api
-```
-
-**Critical**: Without `PREFECT_MODE=server`, Docling Pipelines uses ephemeral mode and ignores work pool configuration.
-
-**6. Configure Flow**
-
-See [Example 1: Docker Work Pool with Local Storage](#example-1-docker-work-pool-with-local-storage) above.
-
-**7. Run Flow**
-
-```bash
-# Place documents in data/input
-mkdir -p data/input
-cp your-documents/* data/input/
-
-# Run flow
-docling-pipelines --flow-file your-flow.json
-```
-
-**8. Monitor Execution**
-
-- **Prefect UI**: http://localhost:4200
-- **MinIO Console**: http://localhost:9001 (minioadmin/minioadmin)
-- **OpenSearch Dashboards**: http://localhost:5601 (admin/&lt;your-opensearch-password&gt;)
 
 #### Key Configuration Points
 
-**Shared Storage:**
+**Batch Storage:**
 
-Batch data must be accessible to both the submitter and all workers. The compose file uses shared volumes for:
-1. Batch tables
-2. Input/output data
+Use `inline` batch storage, as in `sample_flows/quickstart/docker_distributed_full_flow.json`. Batches carry file paths, not file contents, so each batch stays small. The workers mount `/documents` and `docpipe-data` at the same paths as `docpipe`, so extract can open the files on the worker.
 
-```yaml
-volumes:
-  - ./data:/app/data  # Shared data directory
-  - ./logs:/app/logs  # Shared logs directory
-```
+**Work Pool:**
 
-**Docker Network:**
-
-All services must be on the same network (`docpipe-net`).
+The workers start with `--type process` and create `docpipe-pool`. The flow sets `strategy` to `work-pool-process` and `work_pool_name` to `docpipe-pool`. `deployment_path` stays unset because `docpipe` and the workers use the same image.
 
 **Scaling Workers:**
 
-```bash
-# Scale to 8 workers
-docker-compose -f docker/docker-compose.distributed.yml up -d --scale prefect-worker=8
-```
-
-#### Stopping the Stack
-
-```bash
-# Stop services
-docker-compose -f docker/docker-compose.distributed.yml down
-
-# Stop and remove volumes (WARNING: deletes data)
-docker-compose -f docker/docker-compose.distributed.yml down -v
-```
+The number of workers is set by `deploy.replicas` under `prefect-worker` in `deployments/docker/all-in-one-deployment/docker-compose.distributed.yml`.
 
 ---
 
@@ -919,12 +792,10 @@ WorkPoolNotFound: Work pool 'docpipe-pool' not found
 
 **Solution**: Create the work pool:
 ```bash
-# For process work pool
 prefect work-pool create docpipe-pool --type process
-
-# For Docker work pool
-prefect work-pool create docpipe-pool --type docker
 ```
+
+The All-in-One Distributed stack creates `docpipe-pool` (type `process`) when its workers start. A pool of a different type with the same name must be deleted first, because Prefect only warns on a type mismatch.
 
 #### Missing Batch Storage Configuration
 
@@ -1197,14 +1068,6 @@ export PREFECT_API_URL=http://localhost:4200/api
 |----------|----------|-------------|---------|
 | `PREFECT_MODE` | Yes (for distributed) | Execution mode | `server` or `ephemeral` |
 | `PREFECT_API_URL` | Yes (for distributed) | Prefect server URL | `http://localhost:4200/api` |
-| `DOCPIPE_STORAGE_BACKEND` | Optional | Forwarded from the submitter. Not read by `JobManagementFactory`; the backend comes from the config file at `DOCPIPE_CONFIG_PATH` | `filesystem`, `postgresql`, `inmemory` |
-| `DOCPIPE_FRAMEWORK_TYPE` | Optional | Forwarded from the submitter. Not read by `JobManagementFactory`; the framework comes from the config file | `default` |
-| `DOCPIPE_JOB_STATS_BASE_DIR` | Optional for filesystem store | Absolute shared job stats path for filesystem-backed job stats; inherited from submitter if omitted | `/app/data/job_stats` |
-| `DOCPIPE_POSTGRES_HOST` | Optional for PostgreSQL store | PostgreSQL host for job stats store; inherited from submitter if omitted | `postgres` |
-| `DOCPIPE_POSTGRES_PORT` | Optional for PostgreSQL store | PostgreSQL port for job stats store; inherited from submitter if omitted | `5432` |
-| `DOCPIPE_POSTGRES_DB` | Optional for PostgreSQL store | PostgreSQL database name for job stats store; inherited from submitter if omitted | `docpipe` |
-| `DOCPIPE_POSTGRES_USER` | Optional for PostgreSQL store | PostgreSQL user for job stats store; inherited from submitter if omitted | `docpipe_user` |
-| `DOCPIPE_POSTGRES_PASSWORD` | Required for PostgreSQL store unless supplied in config | PostgreSQL password for job stats store | `secret` |
 | `OLLAMA_HOST` | For Ollama operators | Ollama server URL | `http://ollama:11434` |
 | `OPENSEARCH_HOST` | For OpenSearch | OpenSearch host | `localhost` |
 | `OPENSEARCH_PORT` | For OpenSearch | OpenSearch port | `9200` |
@@ -1263,7 +1126,7 @@ export PREFECT_API_URL=http://localhost:4200/api
 ### 7.3 Links to Examples
 
 - **Sample Flow**: [`sample_flows/quickstart/complete_pipeline_ollama.json`](../../../sample_flows/quickstart/complete_pipeline_ollama.json)
-- **Docker Compose**: [`docker/docker-compose.distributed.yml`](../../../docker/docker-compose.distributed.yml)
+- **All-in-One Distributed setup**: [`deployments/docker/all-in-one-deployment/README.md`](../../../deployments/docker/all-in-one-deployment/README.md#all-in-one-distributed-setup)
 ### 7.4 Related Documentation
 
 - **User Guide**: [`USER_GUIDE_PIPELINE_SETUP.md`](../../../USER_GUIDE_PIPELINE_SETUP.md)
@@ -1629,7 +1492,7 @@ export PREFECT_API_URL=http://localhost:4200/api
 ### 7.3 Links to Examples
 
 - **Sample Flow**: [`sample_flows/quickstart/complete_pipeline_ollama.json`](../../../sample_flows/quickstart/complete_pipeline_ollama.json)
-- **Docker Compose**: [`docker/docker-compose.distributed.yml`](../../../docker/docker-compose.distributed.yml)
+- **All-in-One Distributed setup**: [`deployments/docker/all-in-one-deployment/README.md`](../../../deployments/docker/all-in-one-deployment/README.md#all-in-one-distributed-setup)
 ### 7.4 Related Documentation
 
 - **User Guide**: [USER_GUIDE_PIPELINE_SETUP.md](../../../USER_GUIDE_PIPELINE_SETUP.md)
