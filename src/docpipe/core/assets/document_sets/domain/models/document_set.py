@@ -210,8 +210,9 @@ class DocumentSet(Asset):
             updated_at = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
 
         data_card = None
-        if data.get("data_card"):
-            data_card = DataCard.from_dict(data["data_card"])
+        raw_data_card = data.get("data_card")
+        if raw_data_card and isinstance(raw_data_card, dict):
+            data_card = DataCard.from_dict(data=raw_data_card)
 
         # Support both asset_id and id for backward compatibility
         asset_id = data.get("asset_id") or data.get("id")
