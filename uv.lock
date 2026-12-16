@@ -17,7 +17,7 @@ overrides = [
     { name = "oauthlib", specifier = "==4.0.1" },
     { name = "rapidocr", specifier = "==3.10.0" },
     { name = "soupsieve", specifier = ">=2.8.4" },
-    { name = "tokenizers", specifier = ">=0.23.3" },
+    { name = "tokenizers", specifier = ">=0.23.3,<0.24" },
 ]
 
 [[package]]
