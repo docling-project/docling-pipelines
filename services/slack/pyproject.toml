@@ -1,0 +1,68 @@
+# Standalone uv project for the Slack Kafka services. It is intentionally NOT a member of the root
+# workspace: the root pyproject.toml, uv.lock, wheels, and images do not include or depend on it.
+[project]
+name = "slack-kafka-services"
+version = "0.1.0"
+description = "Slack Kafka event contracts (shared helpers) for the docpipe Slack ingest and answering services"
+readme = "docs/SLACK_EVENT_CONTRACTS_GUIDE.md"
+license = "MIT"
+requires-python = ">=3.12,<3.13"
+# The contracts package is dependency-free by design (no docpipe, no third-party runtime imports).
+dependencies = []
+
+[project.optional-dependencies]
+# Only needed by scripts/apply_kafka_acls.py, which reads acl/kafka-acls.yaml.
+ops = ["pyyaml==6.0.4"]
+
+[dependency-groups]
+dev = [
+    "jsonschema>=4.26,<5",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pyyaml==6.0.4",
+    "ruff==0.17.6",
+    "types-jsonschema>=4.26",
+    "types-pyyaml>=6.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["contracts/slack_kafka_contracts"]
+
+[tool.pytest.ini_options]
+testpaths = ["contracts/tests"]
+addopts = "-ra --strict-markers --cov=slack_kafka_contracts --cov-report=term-missing --cov-fail-under=95"
+markers = [
+    "container: needs a container engine (docker or podman) and pulls images; skipped when none is available",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["slack_kafka_contracts"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["contracts", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "RUF", "RET", "PTH", "DTZ", "T10", "ISC", "ICN", "PIE", "PT", "Q", "RSE", "G"]
+ignore = ["E501", "UP035"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["slack_kafka_contracts"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "contracts"
+files = ["contracts", "scripts"]
+explicit_package_bases = true
