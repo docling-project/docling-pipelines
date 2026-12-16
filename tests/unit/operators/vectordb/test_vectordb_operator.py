@@ -665,7 +665,7 @@ class TestConnectionLabel:
     @pytest.mark.parametrize(
         "label",
         [
-            "https://user:pass@host:9200",
+            "https://user:pass@host:9200",  # pragma: allowlist secret
             "${SECRET_HOST}",
             "$SECRET_HOST",
             "",
