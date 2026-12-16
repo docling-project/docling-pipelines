@@ -123,15 +123,23 @@ The card SHALL keep at most 50 runs per flow entry across all of its jobs. When 
 - **THEN** that job is no longer listed
 
 ### Requirement: Run timing and document counts
-A recorded run SHALL carry `executed_at` as an RFC 3339 UTC timestamp of the job run start and `duration` as whole seconds elapsed at the time of recording. When job statistics for the run are available, the job's `documents.input_count` and `documents.processed_count` SHALL come from the run's total and completed document counters, and otherwise SHALL be null. `input_size` and `processed_size` SHALL be null.
+A recorded run SHALL carry `executed_at` (RFC 3339 UTC, the job run start) and `duration` (whole seconds at recording). The job's `documents.input_count` and `processed_count` SHALL be the rows the `document_set` node received and stored, summed over the micro-batches of the same run, and a new run SHALL replace them. They SHALL NOT be read from `JobStats.completed_docs`, which is written only after the flow ends. `input_size` and `processed_size` SHALL be null.
 
-#### Scenario: Statistics available
-- **WHEN** a run is recorded and job statistics report 10 total and 8 completed documents
-- **THEN** the job shows `input_count` 10 and `processed_count` 8
+#### Scenario: One batch
+- **WHEN** a run is recorded by one `document_set` execution that received and stored 10 rows
+- **THEN** the job shows `input_count` 10 and `processed_count` 10
+
+#### Scenario: Micro-batches summed
+- **WHEN** two micro-batches of one run are recorded with 6 and 4 rows
+- **THEN** the job shows `input_count` 10 and `processed_count` 10 and the run appears once
+
+#### Scenario: New run replaces counts
+- **WHEN** a later run of the same job is recorded with 3 rows
+- **THEN** the job shows `input_count` 3 and `processed_count` 3
 
 #### Scenario: Statistics unavailable
 - **WHEN** a run is recorded and no job statistics exist for it
-- **THEN** `executed_at` is the recording time, `documents` counts are null, and recording succeeds
+- **THEN** `executed_at` is the recording time, the counts still come from the node's own rows, and recording succeeds
 
 ### Requirement: Upstream operators are listed
 A recorded run's `operators` SHALL list every node in the flow definition from which the `document_set` node is reachable through its input edges, including all branches feeding a merge node, ordered from upstream to downstream. Each entry SHALL carry `type` (the operator short name), `node_id`, and `name`. The `document_set` node itself SHALL NOT be listed.
@@ -189,11 +197,15 @@ For an upstream `chunker` node, the entry SHALL carry `chunk_details` with `type
 - **THEN** its entry shows `chunk_details` with type `hybrid` and size 512
 
 ### Requirement: Embedding details
-For an upstream `embeddings` node, the entry SHALL carry one `embeddings` item with `type` (`binary` or `dense`), `provider` (defaulting to `litellm`), `model_id` from provider config, `feature` column name, and `dimension_size` auto-detected via `detect_vector_dimension` (or null). A provider value that is a `vault://` reference SHALL be omitted.
+For an upstream `embeddings` node, the entry SHALL carry one `embeddings` item with `type` (`binary` or `dense`), `provider` (lower-cased, defaulting to `litellm`), `model_id` from provider config, `feature` column name, and `dimension_size` auto-detected via `detect_vector_dimension` (or null). A provider value that is a `vault://` reference SHALL be omitted.
 
 #### Scenario: Provider recorded
 - **WHEN** an embeddings node sets provider `watsonx` and model `ibm/slate-125m-english-rtrvr`
 - **THEN** its entry shows `provider` `watsonx` and that `model_id`
+
+#### Scenario: Hugging Face provider recorded
+- **WHEN** an embeddings node sets provider `HuggingFace` and model `sentence-transformers/all-MiniLM-L6-v2`
+- **THEN** its entry shows `provider` `huggingface`, as the operator lower-cases it, and that `model_id`
 
 #### Scenario: Default provider recorded
 - **WHEN** an embeddings node sets no provider
@@ -204,7 +216,7 @@ For an upstream `embeddings` node, the entry SHALL carry one `embeddings` item w
 - **THEN** its entry shows `dimension_size` 384 and `feature` `embeddings`
 
 ### Requirement: Vector database derivative store
-For a listed `vectordb` node (upstream or downstream of the document set), the entry SHALL carry a `derivative_store` whose `name` is the provider, whose `path` is the index or collection name, and whose `connection` is the node's optional `connection` label. The entry SHALL NOT record hosts, URIs, ports, or any connection parameter.
+For a listed `vectordb` node (upstream or downstream of the document set), the entry SHALL carry a `derivative_store` whose `name` is the provider, whose `path` is the index or collection name, and whose `connection` is the node's optional `connection` label when it matches `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` and otherwise null. The entry SHALL NOT record hosts, URIs, ports, or any connection parameter.
 
 #### Scenario: OpenSearch index
 - **WHEN** a vectordb node uses provider `opensearch` with index `docs_v1`
@@ -215,7 +227,7 @@ For a listed `vectordb` node (upstream or downstream of the document set), the e
 - **THEN** its derivative store shows `connection` `opensearch-prod`
 
 #### Scenario: Unusable connection label omitted
-- **WHEN** a vectordb node's `connection` is empty, not a string, or a `vault://` reference
+- **WHEN** a vectordb node's `connection` is empty, not a string, or does not match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` (for example a URL, a `${VAR}` placeholder, or a `vault://` reference)
 - **THEN** its derivative store shows `connection` null
 
 #### Scenario: Connection parameters excluded

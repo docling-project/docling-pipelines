@@ -11,7 +11,7 @@ The `document_set` operator runs at the end of a flow. At that point it holds:
   `name`);
 - the stored `pa.Table`, which includes `embeddings` and `lang_name` columns when upstream operators produced them;
 - access to `JobStatsService` through `get_default_factory().create_job_stats_service()` (as `document_classifier`
-  already does) for the start time and document counters of the run.
+  already does) for the start time of the run only. The document counters are not read from it (D7).
 
 The enterprise product models the same record as `DocumentSetDatacard` with `flows[] -> jobs[] -> runs[] -> operators[]`.
 OSS adopts the field names and drops everything that depends on a catalog (resource keys, container IDs, asset
@@ -93,7 +93,11 @@ results without an error. The decision, agreed in the review of the original dat
 - The builder records it as `derivative_store.connection`. A card without it means "the default connection for that
   provider".
 - The label is a naming value, not a credential, so `backend/secret-management` rejects a `vault://` reference in it
-  at validation. The builder still records only a plain, non-empty string and omits anything else.
+  at validation, and `vectordb` validation requires the label to match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, so a URL, a
+  `${VAR}` placeholder or a typo with credentials in it is refused at flow validation instead of reaching the card. The
+  builder re-checks the same pattern for flows that were stored or run with validation disabled, and records null for a
+  value that does not match. The pattern is the one `add-retrieval-service` requires of connection names in its config,
+  so every recordable label can be configured.
 - The mapping from `(provider, connection)` to a real cluster, and its credentials, belong to the consumer's own
   configuration (see `add-retrieval-service`). The card never carries them.
 
@@ -118,7 +122,7 @@ class DataCardService:
 ```
 
 `DataCardRunRecord` is a small value object carrying `flow_id`, `flow_name`, `job_id`, the built
-`DataCardRun`, the `DataCardDocuments`, and the derived `language` and `propagate_source_acls`. It is defined in the
+`DataCardRun`, the `documents_received` and `documents_stored` counts of this recording, and the derived `language` and `propagate_source_acls`. It is defined in the
 application layer so that the operator layer builds it and the service merges it. The service does not know about
 operators, DAGs, or pyarrow.
 
@@ -126,14 +130,21 @@ operators, DAGs, or pyarrow.
 
 1. `find_by_id`, then take `document_set.data_card` or a new empty card.
 2. Find or create the flow by `details.id`, then the job by `id`, then the run by `id`.
-3. Replace the run if present (preserving its `executed_at`), otherwise append.
+3. Replace the run if present (preserving its `executed_at` and adding this recording's counts to the job's
+   `documents`), otherwise append it (and set the job's `documents` to this recording's counts).
 4. Apply retention (D7).
 5. Set `language` only if it is null. The first batch that detects a language therefore fixes it for the set: a later
    batch or run with a different dominant language does not change it, and a curator corrects it by `PATCH`. Merge `propagate_source_acls` as: true replaces null and false, false replaces null,
    and true is never lowered (D5).
 6. `repository.update(asset=document_set)` and return the card.
 
-`update_descriptive_fields` applies only the six allowed keys and ignores null values. It is decorated with
+`update_descriptive_fields` receives only the keys the caller sent (`model_dump(exclude_unset=True)`) and applies only the
+six allowed ones. A key sent as null clears `purpose`, `summary`, `curator`, `language` or `collection_criteria`. A cleared
+`language` is filled by the next run, since recording sets `language` while it is null. `propagate_source_acls` follows the
+recording rule that true is never lowered: true is always accepted, false only while the stored value is null or false, and
+null is refused. Lowering raises a new `DocpipeException` subclass that the route maps to 409. Without this, any editor
+could expose an ACL-protected set to every viewer by one `PATCH`, which the recording merge deliberately prevents. A set
+that was recorded as protected by mistake stays protected until it is recreated; failing closed is the intent. It is decorated with
 `@audited(action="document_set.data_card.update", target=lambda a: str(a["document_set_id"]))` from
 `docpipe.utils.infrastructure.audit`, the same pattern as `ProjectService` and `FlowService`. That decorator needs the
 keyword-only `actor` argument, which is why it is part of the signature. `record_run` is not audited: it is a system
@@ -148,7 +159,7 @@ of the asset. The `document_set` operator already updates the set on every store
 ### D5. Operator layer: `DataCardRunBuilder`
 
 A pure module `core/operators/document_sets/data_card_run_builder.py`, with static methods, no I/O, and no repository
-access. Input: the operator config, the stored table, and a small stats value. Output: a `DataCardRunRecord`.
+access. Input: the operator config, the stored table, and the run start time (or null). Output: a `DataCardRunRecord`.
 
 **DAG walk.** From the `document_set` node (found by `config["id"]`, falling back to `node_id`), walk `input_edges`
 (`node_id_ref`) breadth-first, collecting every ancestor. Visited set, so a diamond is listed once. Branches that feed a
@@ -186,7 +197,7 @@ always null and its `id` is the job ID. No change to `SessionInfo` or the orches
 |---|---|---|
 | `ingest_source` | `sources[0]` = `{input: provider, name, paths}` | provider-specific location keys only (see D6) |
 | `chunker` | `chunk_details = {type, size}` | `chunk_type`, `chunk_size` in node config |
-| `embeddings` | `embeddings[0] = {type: "dense", provider, model_id, feature, dimension_size}` | node `provider` (default `litellm`, the operator default); `provider_config.model_id`; `embeddings_column` (default `embeddings`); dimension from the stored table |
+| `embeddings` | `embeddings[0] = {type: "dense", provider, model_id, feature, dimension_size}` | node `provider` (lower-cased as the operator does, default `litellm`); `provider_config.model_id`; `embeddings_column` (default `embeddings`); dimension from the stored table |
 | `vectordb` | `derivative_store = {name: provider, path: index_name or collection_name, connection, add_sparse_vector, feature_mappings}` | `provider`, `provider_config.index_name` / `collection_name`, the node's `connection` label, effective sparse mode (see below), the node's `feature_mappings` parameter when it is a non-empty list, otherwise null |
 | `lang_detect`, `acl_operator` | `type`, `node_id`, `name` only | used for derived fields |
 
@@ -268,8 +279,14 @@ work, so a future change to reference resolution cannot silently break it.
   If stats are unavailable, the recording time is used. A replacement copies the existing `executed_at`.
 - **`duration`.** Whole seconds from `executed_at` to now, refreshed on each re-recording, so the last micro-batch leaves the
   final value.
-- **Documents.** `input_count` and `processed_count` are overwritten on each recording with the latest stats
-  (`total_docs`, `completed_docs`), and are null when stats are missing. Counts are per job, last write wins.
+- **Documents.** `input_count` is the rows the `document_set` node received and `processed_count` the rows it stored
+  (the `processed_docs` value the operator already reports), from this recording's own table. They are not read from
+  `JobStats`: `completed_docs` is written only by `determine_and_update_final_documents_count`, after the whole flow
+  ends, so reading it while the node runs always yields 0, and `total_docs` counts ingested files, which can differ from
+  the rows this node sees. A recording that replaces an existing run (a further micro-batch) adds its counts to the job's
+  `documents`. A recording that appends a new run sets them, so the job shows the latest run only. Batches with a failed
+  store are not recorded and so are not counted. A retried batch that had already been recorded counts twice; this is
+  accepted, since the counts describe volume, not identity, and the run's retry is rare.
 - **Operators.** Replaced on each re-recording of the run. Micro-batches share one flow definition, so the content is
   identical.
 - **Retention.** After the merge, collect `(executed_at, flow, job, run)` for the flow entry, sort ascending, and drop the
@@ -307,7 +324,7 @@ paths, call a private helper `_record_data_card(*, table, document_set_id, metad
 
 ```python
 try:
-    record = DataCardRunBuilder.build(config=self.config, table=table, stats=self._read_job_stats())
+    record = DataCardRunBuilder.build(config=self.config, table=table, start_time=self._read_job_start_time())
     DataCardService(repository=metadata_repository).record_run(document_set_id=document_set_id, run=record)
     metadata[META_DATA_CARD_STATUS] = "recorded"
 except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail the node
@@ -322,8 +339,8 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
   is propagated.
 - The operator passes the metadata repository it already built for `DocumentSetService`, so no second connection is
   opened.
-- `_read_job_stats()` calls `JobStatsService.get_job_run_stats(job_run_id=...)`, and returns `None` on any exception or
-  when `job_run_id` is empty.
+- `_read_job_start_time()` calls `JobStatsService.get_job_run_stats(job_run_id=...)` and returns only `start_time`, or
+  `None` on any exception or when `job_run_id` is empty.
 - The returned table is the untouched input table. The existing metadata keys are unchanged. Two keys are added in
   `OperatorConstants.DocumentSet`: `META_DATA_CARD_STATUS` and `META_DATA_CARD_ERROR` (values `data_card_status`,
   `data_card_error`). The unused `OperatorConstants.Metadata.META_DATA_CARD` stays untouched.
@@ -343,7 +360,7 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
 - **Roles** (`backend/authorization`): `GET` needs no guard, because a viewer may call every `GET` under `/api/v1/`.
   `PATCH` carries `require_role(Role.EDITOR)` like the other document set write routes. `PATCH` is how a curator
   declares that a set written before this change is unprotected (`propagate_source_acls` false), so this guard is the
-  access control for that decision. Every `PATCH` is audited by the service decorator (D4), as
+  access control for that decision, and it can only declare a set unprotected while its flag is null or false. Every `PATCH` is audited by the service decorator (D4), as
   `backend/authorization` requires for writes under `/api/v1/`. The route takes the caller through
   `Depends(get_actor_context)` and passes it as `actor`, as the project routes do.
 - **Readers see storage paths.** The card's `sources` and `derivative_store` hold provider names, bucket or index names,
@@ -359,8 +376,9 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
   `get_flow(flow_id)` once per ID, catching any exception to fall back to the recorded name. Lookups hit the local flow
   repository, and the number of distinct flows writing to one document set is small. The refreshed names go to the
   mapper only, never back to storage.
-- **Field preservation on PATCH.** Omitting a field or passing `null` intentionally leaves the existing value unchanged;
-  descriptive fields and `propagate_source_acls` cannot be cleared to null once set.
+- **Field handling on PATCH.** Omitting a field leaves it unchanged. An explicit `null` clears a descriptive field, so a
+  wrong summary can be removed. `propagate_source_acls` is `bool` in the DTO, with no null accepted, so null is a 400.
+  Lowering true to false is a 409 (D4).
 
 ### D11. Why the card is not in `DocumentSetResponse`
 
@@ -394,12 +412,13 @@ list response and keeps the existing contract byte-for-byte. A consumer that wan
 | Enterprise schema drift | A hand-written enterprise-shaped fixture pins the documented fields, and the round-trip test fails if either side renames a field. |
 | Secret leakage through a new provider key | Allowlist table plus the sentinel-secret test. Unknown providers record nothing but the provider name. |
 | A change to secret resolution starts resolving the flow definition in operator configs | The executor-path secret test (D6) fails first. |
+| An editor lowers `propagate_source_acls` to expose a protected set | `PATCH` refuses true to false (409) and refuses null (400). Declaring a legacy set unprotected stays possible while the flag is null or false (D4, D10). |
 | Consumer reads an unrecorded card as "no ACL" | `propagate_source_acls` is true, false, or null, and null means no run has been recorded (D5). The merge never lowers true. |
 | Derivative sink on a sibling branch is not in the card | Accepted gap. Only ancestors and downstream `vectordb` nodes are listed (D5). |
 | Downstream sink listed before it has run | The card records the flow as declared. A consumer must treat an unreachable store as unavailable. |
 | `connection` label typo points a consumer at nothing | The consumer reports the store as unroutable and never falls back to the default connection. |
 | Micro-batch duplicates | Run ID as the identity, with a test of three sequential and N concurrent recordings. |
-| Slow card write delaying the pipeline | One read, one write per `document_set` node execution, and the work is bounded by retention. Stats lookup failures return `None` immediately. |
+| Slow card write delaying the pipeline | One read, one write per `document_set` node execution, and the work is bounded by retention. A start time lookup failure returns `None` immediately. |
 | `updated_at` churn on the set | Accepted. The set is already updated on each store. |
 | Embedding dimension read on a huge table | Reads one element of one column. No materialisation. |
 | Flow renamed or deleted after a run | The card keys by ID. Names are refreshed on read and fall back to the recorded name. |

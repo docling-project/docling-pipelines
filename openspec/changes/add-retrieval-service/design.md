@@ -97,7 +97,9 @@ retrieval:
 
 - A provider block whose values are all mappings is nested (keys are connection names). A block with any scalar value
   is flat and is wrapped as `{default: block}`. A block that mixes mappings and scalars is a configuration error and
-  disables retrieval at startup (fail closed, readiness `503`).
+  disables retrieval at startup (fail closed, readiness `503`). A connection name must match
+  `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, the pattern the data card and the `vectordb` operator enforce for the label, so every
+  label that can be recorded can be configured. A nested key that does not match is a configuration error too.
 - A card with `connection` null uses `default`. A card with `connection: X` uses `X` only. If it is not configured the
   store is unroutable. It never falls back to `default`, because that could send a query, and the caller's identity, to
   a different cluster than the one that holds the data.

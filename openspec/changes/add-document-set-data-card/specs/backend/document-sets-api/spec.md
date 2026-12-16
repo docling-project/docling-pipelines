@@ -33,11 +33,19 @@ When a flow listed in the card still exists, `GET .../data-card` SHALL return it
 - **THEN** the response shows the name recorded at run time
 
 ### Requirement: Update document set data card descriptive fields
-`PATCH /api/v1/document-sets/{document_set_id}/data-card` SHALL update `purpose`, `summary`, `curator`, `language`, `collection_criteria`, and `propagate_source_acls`. A field that is omitted or null SHALL be left unchanged (values cannot be cleared to null once set). On success, the response SHALL be 200 with the complete updated `DataCardResponse` (including refreshed flow names). An unknown `document_set_id` SHALL return 404.
+`PATCH /api/v1/document-sets/{document_set_id}/data-card` SHALL update `purpose`, `summary`, `curator`, `language`, `collection_criteria`, and `propagate_source_acls`. A field that is omitted SHALL be left unchanged. An explicit null SHALL clear `purpose`, `summary`, `curator`, `language`, or `collection_criteria`. On success, the response SHALL be 200 with the complete updated `DataCardResponse` (including refreshed flow names). An unknown `document_set_id` SHALL return 404.
 
 #### Scenario: Purpose updated, rest unchanged
 - **WHEN** the endpoint is called with only `{"purpose": "Support knowledge base"}`
 - **THEN** the response is 200, `purpose` is updated, and every other field including `flows` is unchanged
+
+#### Scenario: Descriptive field cleared
+- **WHEN** the endpoint is called with `{"summary": null}` and the card holds a summary
+- **THEN** the response is 200, `summary` is null, and every field not in the body is unchanged
+
+#### Scenario: Cleared language is detected again
+- **WHEN** `language` is cleared through the endpoint and a later run with a detected language is recorded
+- **THEN** the card takes the detected language
 
 #### Scenario: Card created on first update
 - **WHEN** the endpoint is called for a document set that has no card
@@ -50,6 +58,25 @@ When a flow listed in the card still exists, `GET .../data-card` SHALL return it
 #### Scenario: Survives later runs
 - **WHEN** `purpose` is set through the endpoint and a later pipeline run records itself
 - **THEN** the card still holds the `purpose` that was set
+
+### Requirement: Access-control flag cannot be lowered or cleared by update
+`PATCH` SHALL accept `propagate_source_acls` only as true or false. A true value SHALL always be accepted. A false value SHALL be accepted when the stored value is null or false. A null value SHALL be rejected with 400, and lowering a stored true to false SHALL be rejected with 409, with the card unchanged. This is the same never-lower rule that applies when a run is recorded.
+
+#### Scenario: Declaring a legacy set unprotected
+- **WHEN** the stored `propagate_source_acls` is null and the endpoint is called with `{"propagate_source_acls": false}`
+- **THEN** the response is 200 and the value is false
+
+#### Scenario: Protection raised
+- **WHEN** the stored value is false and the endpoint is called with `{"propagate_source_acls": true}`
+- **THEN** the response is 200 and the value is true
+
+#### Scenario: Lowering refused
+- **WHEN** the stored value is true and the endpoint is called with `{"propagate_source_acls": false}`
+- **THEN** the response is 409 and the stored value is still true
+
+#### Scenario: Clearing refused
+- **WHEN** the endpoint is called with `{"propagate_source_acls": null}`
+- **THEN** the response is 400 and the stored value is unchanged
 
 ### Requirement: Data card updates are audited
 Every `PATCH` of a data card SHALL be written to the audit log with the caller's username, the action `document_set.data_card.update`, and the document set ID as target. A success SHALL be logged as `success`. A failure such as 404 SHALL be logged as `failed` with its status code. The audit entry SHALL NOT contain any field value from the request body.
@@ -103,8 +130,8 @@ Adding the data card routes SHALL NOT change the request or response shape of an
 - **THEN** the response is 403 and the stored card is unchanged
 
 #### Scenario: Editor updates the card
-- **WHEN** a caller with the `editor` role calls `PATCH .../data-card` with `{"propagate_source_acls": false}`
-- **THEN** the response is 200 and `propagate_source_acls` is false
+- **WHEN** a caller with the `editor` role calls `PATCH .../data-card` with `{"purpose": "Support knowledge base"}`
+- **THEN** the response is 200 and `purpose` is updated
 
 #### Scenario: Unauthenticated caller
 - **WHEN** authentication is enabled and a caller sends no session to either route

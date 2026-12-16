@@ -72,7 +72,7 @@ The engine SHALL use the store's `column_mapping` for the id, text, vector, and 
 - **THEN** the search is dense only
 
 ### Requirement: Named connections
-The engine SHALL find a store's cluster from `retrieval.vector_stores.<provider>.<connection>`. A provider block whose values are all mappings SHALL be read as named connections. A provider block with any non-mapping value SHALL be read as one connection named `default`. A block that mixes both SHALL be invalid. A store whose card `connection` is null SHALL use `default`. A store whose card `connection` names a connection that is not configured SHALL be unroutable and SHALL NOT use `default`.
+The engine SHALL find a store's cluster from `retrieval.vector_stores.<provider>.<connection>`. A block of mappings SHALL be named connections, and a block with any non-mapping value SHALL be one connection named `default`. A mixed block, or a name not matching `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, SHALL be invalid. A null card `connection` SHALL use `default`. A named connection that is not configured SHALL be unroutable and SHALL NOT use `default`.
 
 #### Scenario: Flat block is the default
 - **WHEN** `retrieval.vector_stores.opensearch` holds `host` and `port` and the card records no connection
@@ -88,6 +88,10 @@ The engine SHALL find a store's cluster from `retrieval.vector_stores.<provider>
 
 #### Scenario: Mixed block is invalid
 - **WHEN** a provider block contains both a scalar value and a nested mapping
+- **THEN** retrieval stays disabled and `/v2/retrieval/readyz` returns `503`
+
+#### Scenario: Invalid connection name
+- **WHEN** a nested provider block has a key such as `eu cluster` or `https://host`
 - **THEN** retrieval stays disabled and `/v2/retrieval/readyz` returns `503`
 
 #### Scenario: Unresolved variable
