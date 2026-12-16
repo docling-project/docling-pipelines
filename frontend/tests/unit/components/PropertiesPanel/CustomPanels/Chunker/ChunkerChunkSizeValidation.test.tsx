@@ -15,7 +15,7 @@ function setup(initial: Record<string, unknown>) {
   const values: Record<string, unknown> = { ...initial };
   const setSaveButtonDisable = vi.fn();
   const controller = {
-    getAppData: vi.fn(() => ({ operatorMetadata: {} })),
+    getAppData: vi.fn(() => ({})),
     getPropertyValue: vi.fn(({ name }: { name: string }) => values[name]),
     getPropertyValues: vi.fn(() => ({ ...values })),
     updatePropertyValue: vi.fn(({ name }: { name: string }, value: unknown) => {

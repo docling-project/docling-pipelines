@@ -54,7 +54,7 @@ Layers affected: **full-stack** (FastAPI backend, Express BFF, React/Carbon fron
 ## Impact
 
 - Backend: `src/docpipe/api/auth/` (`dependencies.py`, `jwt_handler.py`, `models.py`, `oauth2_routes.py`, `ldap_auth.py`, `oauth2_provider.py`, new `ports.py`, `config.py`, `roles.py`, `bootstrap_auth.py`), `api/main.py`, `api/api_router.py`, `api/routes/custom_operators.py`, `api/routes/job_runs.py`, `api/middleware/rate_limit.py` and `error_handler.py`, `core/models/actor_context.py` (new), `FlowService`, `ProjectService`, `JobManagementService`, `core/constants/constants.py`, `exceptions/`.
-- Frontend BFF: `frontend/server/server.ts`, `server/controllers/*`, `frontend/vite.config.ts`, `docker/bff.Dockerfile`.
+- Frontend BFF: `frontend/server/server.ts`, `server/controllers/*`, `frontend/vite.config.ts`, `deployments/docker/bff.Dockerfile`.
 - Frontend UI: `slices/authSlice.ts`, `store/index.ts`, `hooks/useAuth.ts`, `components/common/ProtectedRoute`, new `pages/Login`, `config/routes.config.ts`, `App.tsx`, `services/api/client.ts` and action modules, page components listed above.
 - Routing under `/ui` gains `/login`; the Vite dev proxy gains `/auth`; Redux gains the `auth` slice.
 - Tests: `tests/unit/auth/test_dependencies.py` cookie test reversed; `tests/unit/auth/test_oauth2_routes.py` fragment assertion replaced; `tests/conftest.py` defaults `DOCPIPE_AUTH_ENABLED=false` for unrelated tests; new route-inventory test.

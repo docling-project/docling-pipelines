@@ -120,6 +120,11 @@ export const OPERATOR_LABELS: Record<string, OperatorLabel> = {
     description:
       'Write pipeline documents to a storage destination. Supports processed content, original binary re-fetch, and comprehensive export modes.',
   },
+  [NodeOperator.KEYWORD_COUNT]: {
+    label: 'Keyword Count',
+    description:
+      'Count keyword and phrase occurrences in each document using literal, stemmed, or lemmatized matching and write results to keyword_counts.',
+  },
 };
 
 /**

@@ -117,14 +117,16 @@ class WeaviateConfig(BaseModel):
     )
     skip_init_checks: bool = Field(
         default=False,
-        description="Whether to skip initial connectivity and version checks.",
+        description=(
+            "Skip optional SDK startup checks. The minimum server version, adapter readiness check, "
+            "and TLS verification still apply."
+        ),
     )
     trust_env: bool = Field(
         default=OperatorConstants.VectorDB.TRUST_ENV_DEFAULT,
         description=(
-            "Allow the SDK connection to use environment CA bundles and supported proxy settings. "
-            "The SDK's separate OIDC HTTP session may use environment settings independently. "
-            "TLS verification remains enabled."
+            "Allow SDK HTTP clients, including OIDC sessions, to use environment CA bundles and supported proxy "
+            "settings. Configure gRPC certificate trust separately. TLS verification remains enabled."
         ),
     )
     batch_size: int = Field(

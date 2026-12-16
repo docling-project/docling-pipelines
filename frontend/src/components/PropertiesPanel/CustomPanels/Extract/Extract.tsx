@@ -20,7 +20,9 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   ACCELERATOR_KEY,
@@ -101,8 +103,8 @@ interface ExtractPanelBodyProps {
 export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
-  // ── Operator metadata ─────────────────────────────────────────────────────
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Operator metadata from Redux ──────────────────────────────────────────
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.EXTRACT]?.attributes ?? {};
 
   // Convenience accessors for nested attribute metadata.

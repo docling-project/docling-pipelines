@@ -165,7 +165,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 #### IngestSourceOperator
 
-**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, web pages, and filesystem adapters.
+**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack, web pages, and filesystem adapters.
 
 **Category:** Ingest
 
@@ -173,7 +173,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 | Parameter          | Type   | Required | Default | Description                                                                  |
 | ------------------ | ------ | -------: | ------- | ---------------------------------------------------------------------------- |
-| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `web` |
+| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
 | `provider_config`  | object |      Yes | -       | All provider-specific parameters including credentials in a single dict      |
 | `connection_params`| object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
 | `credentials`      | object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
@@ -2440,10 +2440,14 @@ When `add_sparse_vector: true` is set:
 - `connection_type`: `custom` (default; host and ports for a local or remote server) or `cloud` (managed Weaviate Cloud; requires `cluster_url`)
 - `host`, `port`, `secure`: HTTP connection (defaults: `localhost`, 8080, `false`)
 - `grpc_host`, `grpc_port`, `grpc_secure`: gRPC connection (defaults: `host`, 50051, `secure`)
-- `trust_env`: opt the standard SDK transport into environment CA and proxy settings (default: `false`; `null` is invalid). OIDC HTTP sessions may use environment settings independently. See [Custom CA certificates](../operators/vectordb/vectordb_readme.md#custom-ca-certificates-weaviate) for HTTPS and gRPC trust settings.
+- `trust_env`: opt the SDK's HTTP clients, including OIDC sessions, into environment CA and supported proxy settings
+  (default: `false`; `null` is invalid). gRPC uses separate trust settings. See
+  [Custom CA certificates](../operators/vectordb/vectordb_readme.md#custom-ca-certificates-weaviate).
 - `auth_type`: `none` (default), `api_key`, `bearer_token`, or `client_password`
 - `index_type`, `distance_metric`, `index_parameters`, `batch_size`: index and write settings
-- `add_sparse_vector`: set at the top level of the node config; enables BM25 keyword retrieval over the mapped `content` property. Weaviate stores no separate sparse vector, so no `sparse_embeddings` mapping or BM25 metric is needed
+- `add_sparse_vector`: set at the top level of the node `config` to configure the operator's sparse mode. BM25
+  queries use the searchable property mapped from `content`, even when this flag is off. No stored sparse vector,
+  `sparse_embeddings` mapping, or BM25 distance metric is needed.
 
 See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
 
