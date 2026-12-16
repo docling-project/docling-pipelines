@@ -88,4 +88,33 @@ describe('JsonTextArea', () => {
     const ta = document.getElementById('cfg') as HTMLTextAreaElement;
     expect(ta.placeholder).toBe('{"key": "value"}');
   });
+
+  it('renders formatted read-only code block when readOnly is true and "-" when empty', () => {
+    const onChange = vi.fn();
+    const { rerender } = renderWithProviders(
+      <JsonTextArea
+        id="cfg-readonly"
+        labelText="Config"
+        storedValue={{ key: 'val' }}
+        onChange={onChange}
+        readOnly
+      />
+    );
+    const el = document.getElementById('cfg-readonly');
+    expect(el?.tagName).toBe('PRE');
+    expect(el?.textContent).toContain('"key": "val"');
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+
+    rerender(
+      <JsonTextArea
+        id="cfg-readonly"
+        labelText="Config"
+        storedValue={null}
+        onChange={onChange}
+        readOnly
+      />
+    );
+    expect(document.getElementById('cfg-readonly')?.textContent).toBe('-');
+  });
 });

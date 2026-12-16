@@ -3,7 +3,9 @@
  * validation listeners, and properties configuration.
  */
 
-import { useCallback, useRef, type JSX } from 'react';
+import { useCallback, useMemo, useRef, type JSX } from 'react';
+import { Button } from '@carbon/react';
+import { useIntl } from 'react-intl';
 import {
   type CanvasController,
   type CommonPropertiesController,
@@ -12,6 +14,8 @@ import {
 } from '@elyra/canvas';
 import CommonPropertiesPanelWrapper from './CommonPropertiesPanelWrapper';
 import { shouldDisableSave } from './saveValidation';
+import { messages } from './CommonPropertiesWrapper.messages';
+import styles from './CommonPropertiesWrapper.module.scss';
 import { useAppSelector } from '@/hooks';
 import { selectOperatorMetadata } from '@/selectors';
 import type { OperatorFeature } from '@/types';
@@ -42,6 +46,7 @@ export function CommonPropertiesWrapper({
   onClose,
   readOnly = false,
 }: CommonPropertiesWrapperProps): JSX.Element {
+  const intl = useIntl();
   const controllerRef = useRef<PropertiesController | null>(null);
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
 
@@ -104,18 +109,58 @@ export function CommonPropertiesWrapper({
     [operatorMetadata, selectedOperator, readOnly]
   );
 
-  return (
+  const propertiesConfig = useMemo<CommonPropertiesProps['propertiesConfig']>(
+    () => ({
+      containerType: 'Custom',
+      rightFlyout: true,
+      applyPropertiesWithoutEdit: true,
+      ...(readOnly ? { applyOnBlur: true } : {}),
+    }),
+    [readOnly]
+  );
+
+  const callbacks = useMemo<CommonPropertiesProps['callbacks']>(
+    () => ({
+      applyPropertyChanges: handleApplyPropertyChanges,
+      closePropertiesDialog: handleClosePropertiesDialog,
+      controllerHandler: handleControllerHandler,
+      propertyListener: handlePropertyListener,
+    }),
+    [
+      handleApplyPropertyChanges,
+      handleClosePropertiesDialog,
+      handleControllerHandler,
+      handlePropertyListener,
+    ]
+  );
+
+  const commonProperties = (
     <CommonProperties
       propertiesInfo={propertiesInfo as CommonPropertiesProps['propertiesInfo']}
-      propertiesConfig={{ containerType: 'Custom', rightFlyout: true, applyPropertiesWithoutEdit: true }}
+      propertiesConfig={propertiesConfig}
       customPanels={[CommonPropertiesPanelWrapper]}
-      callbacks={{
-        applyPropertyChanges: handleApplyPropertyChanges,
-        closePropertiesDialog: handleClosePropertiesDialog,
-        controllerHandler: handleControllerHandler,
-        propertyListener: handlePropertyListener,
-      }}
+      callbacks={callbacks}
     />
+  );
+
+  if (!readOnly) {
+    return commonProperties;
+  }
+
+  return (
+    <div className={styles.readOnlyContainer}>
+      <div className={styles.readOnlyContent}>{commonProperties}</div>
+      <div className={styles.readOnlyFooter}>
+        <Button
+          kind="secondary"
+          size="xl"
+          className={styles.readOnlyCloseButton}
+          onClick={handleClosePropertiesDialog}
+        >
+          {intl.formatMessage(messages.closeButton)}
+        </Button>
+      </div>
+    </div>
   );
 }
 

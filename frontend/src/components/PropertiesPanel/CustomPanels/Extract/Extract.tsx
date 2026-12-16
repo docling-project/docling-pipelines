@@ -55,6 +55,8 @@ import styles from './Extract.module.scss';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { isValidJsonObject } from '@/utils/json';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 
 const TEXT_PROVIDER_MESSAGES: Record<TextProvider, MessageDescriptor> = {
   docling_library: messages.textProviderDoclingLibrary,
@@ -102,6 +104,7 @@ interface ExtractPanelBodyProps {
 
 export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   // ── Operator metadata from Redux ──────────────────────────────────────────
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
@@ -198,8 +201,9 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
 
   // ── Update helpers ────────────────────────────────────────────────────────
   const update = useCallback((name: string, value: unknown): void => {
+    if (readOnly) { return; }
     controller.updatePropertyValue({ name }, value);
-  }, [controller]);
+  }, [controller, readOnly]);
 
   // Stable refs so update callbacks do not re-create on every render when the
   // extracted objects get a new identity from `?? {}`.
@@ -365,20 +369,27 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
               {intl.formatMessage(messages.textProvider)}
             </RequiredParamTooltip>
           </div>
-          <Dropdown
-            id="text_provider"
-            titleText={intl.formatMessage(messages.textProvider)}
-            hideLabel
-            label={intl.formatMessage(messages.selectProvider)}
-            items={[...TEXT_PROVIDERS]}
-            selectedItem={textProvider}
-            itemToString={(item: TextProvider | null) => (item ? intl.formatMessage(TEXT_PROVIDER_MESSAGES[item]) : '')}
-            invalid={textExtractionValidation.isInvalid}
-            invalidText={textExtractionValidation.errorMessage}
-            onChange={({ selectedItem }: { selectedItem: TextProvider | null }) => {
-              if (selectedItem) { updateTextExtraction('provider', selectedItem); }
-            }}
-          />
+          {readOnly ? (
+            <ReadOnlyFieldValue
+              id="text_provider"
+              value={textProvider ? intl.formatMessage(TEXT_PROVIDER_MESSAGES[textProvider]) : ''}
+            />
+          ) : (
+            <Dropdown
+              id="text_provider"
+              titleText={intl.formatMessage(messages.textProvider)}
+              hideLabel
+              label={intl.formatMessage(messages.selectProvider)}
+              items={[...TEXT_PROVIDERS]}
+              selectedItem={textProvider}
+              itemToString={(item: TextProvider | null) => (item ? intl.formatMessage(TEXT_PROVIDER_MESSAGES[item]) : '')}
+              invalid={textExtractionValidation.isInvalid}
+              invalidText={textExtractionValidation.errorMessage}
+              onChange={({ selectedItem }: { selectedItem: TextProvider | null }) => {
+                if (selectedItem) { updateTextExtraction('provider', selectedItem); }
+              }}
+            />
+          )}
         </div>
 
         {/* ── docling_library provider_config ─────────────────────────── */}
@@ -396,25 +407,32 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.vlmPipeline)}
                 </DefinitionTooltip>
               </div>
-              <Toggle
-                id="vlm_pipeline_enabled"
-                labelText={intl.formatMessage(messages.vlmPipeline)}
-                hideLabel
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
-                toggled={vlmEnabled}
-                onToggle={(checked: boolean) => {
-                  if (checked) {
-                    updateTextProviderConfig(DOCLING_LIBRARY_CONFIG_KEY.VLM_PIPELINE, {
-                      [VLM_PIPELINE_KEY.PRESET]: 'granite_docling',
-                      [VLM_PIPELINE_KEY.ENGINE]: 'transformers',
-                    });
-                  } else {
-                    const { vlm_pipeline: _removed, ...rest } = textProviderConfig;
-                    update(ATTR.TEXT_EXTRACTION, { ...textExtraction, provider_config: rest });
-                  }
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="vlm_pipeline_enabled"
+                  value={vlmEnabled ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                />
+              ) : (
+                <Toggle
+                  id="vlm_pipeline_enabled"
+                  labelText={intl.formatMessage(messages.vlmPipeline)}
+                  hideLabel
+                  labelA={intl.formatMessage(messages.off)}
+                  labelB={intl.formatMessage(messages.on)}
+                  toggled={vlmEnabled}
+                  onToggle={(checked: boolean) => {
+                    if (checked) {
+                      updateTextProviderConfig(DOCLING_LIBRARY_CONFIG_KEY.VLM_PIPELINE, {
+                        [VLM_PIPELINE_KEY.PRESET]: 'granite_docling',
+                        [VLM_PIPELINE_KEY.ENGINE]: 'transformers',
+                      });
+                    } else {
+                      const { vlm_pipeline: _removed, ...rest } = textProviderConfig;
+                      update(ATTR.TEXT_EXTRACTION, { ...textExtraction, provider_config: rest });
+                    }
+                  }}
+                />
+              )}
             </div>
 
             {vlmEnabled && (
@@ -429,19 +447,23 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.vlmPreset)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="vlm_preset"
-                    labelText={intl.formatMessage(messages.vlmPreset)}
-                    hideLabel
-                    value={vlmPreset}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateTextProviderConfigNested(
-                        DOCLING_LIBRARY_CONFIG_KEY.VLM_PIPELINE,
-                        VLM_PIPELINE_KEY.PRESET,
-                        e.target.value
-                      );
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue id="vlm_preset" value={vlmPreset} />
+                  ) : (
+                    <TextInput
+                      id="vlm_preset"
+                      labelText={intl.formatMessage(messages.vlmPreset)}
+                      hideLabel
+                      value={vlmPreset}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateTextProviderConfigNested(
+                          DOCLING_LIBRARY_CONFIG_KEY.VLM_PIPELINE,
+                          VLM_PIPELINE_KEY.PRESET,
+                          e.target.value
+                        );
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -454,24 +476,31 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.vlmEngine)}
                     </DefinitionTooltip>
                   </div>
-                  <Dropdown
-                    id="vlm_engine"
-                    titleText={intl.formatMessage(messages.vlmEngine)}
-                    hideLabel
-                    label={intl.formatMessage(messages.selectEngine)}
-                    items={[...VLM_ENGINES]}
-                    selectedItem={vlmEngine}
-                    itemToString={(item: VlmEngine | null) => (item ? intl.formatMessage(VLM_ENGINE_MESSAGES[item]) : '')}
-                    onChange={({ selectedItem }: { selectedItem: VlmEngine | null }) => {
-                      if (selectedItem) {
-                        updateTextProviderConfigNested(
-                          DOCLING_LIBRARY_CONFIG_KEY.VLM_PIPELINE,
-                          VLM_PIPELINE_KEY.ENGINE,
-                          selectedItem
-                        );
-                      }
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="vlm_engine"
+                      value={intl.formatMessage(VLM_ENGINE_MESSAGES[vlmEngine])}
+                    />
+                  ) : (
+                    <Dropdown
+                      id="vlm_engine"
+                      titleText={intl.formatMessage(messages.vlmEngine)}
+                      hideLabel
+                      label={intl.formatMessage(messages.selectEngine)}
+                      items={[...VLM_ENGINES]}
+                      selectedItem={vlmEngine}
+                      itemToString={(item: VlmEngine | null) => (item ? intl.formatMessage(VLM_ENGINE_MESSAGES[item]) : '')}
+                      onChange={({ selectedItem }: { selectedItem: VlmEngine | null }) => {
+                        if (selectedItem) {
+                          updateTextProviderConfigNested(
+                            DOCLING_LIBRARY_CONFIG_KEY.VLM_PIPELINE,
+                            VLM_PIPELINE_KEY.ENGINE,
+                            selectedItem
+                          );
+                        }
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -484,32 +513,37 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.vlmEngineOptions)}
                     </DefinitionTooltip>
                   </div>
-                  <TextArea
-                    id="vlm_engine_options"
-                    labelText={intl.formatMessage(messages.vlmEngineOptions)}
-                    hideLabel
-                    value={vlmEngineOptionsRaw ?? vlmEngineOptions}
-                    rows={3}
-                    invalid={touchedFields.vlmEngineOptions && !isValidJsonObject(vlmEngineOptionsRaw ?? vlmEngineOptions)}
-                    invalidText={intl.formatMessage(messages.vlmEngineOptionsInvalid)}
-                    onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
-                      const raw = e.target.value;
-                      setVlmEngineOptionsRaw(raw);
-                      if (raw === '' || isValidJsonObject(raw)) {
-                        updateTextProviderConfigNested(
-                          DOCLING_LIBRARY_CONFIG_KEY.VLM_PIPELINE,
-                          VLM_PIPELINE_KEY.ENGINE_OPTIONS,
-                          raw === '' ? null : (JSON.parse(raw) as Record<string, unknown>)
-                        );
-                      }
-                    }}
-                    onBlur={() => {
-                      markFieldAsTouched('vlmEngineOptions');
-                      if (vlmEngineOptionsRaw !== null && isValidJsonObject(vlmEngineOptionsRaw)) {
-                        setVlmEngineOptionsRaw(null);
-                      }
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue id="vlm_engine_options" value={vlmEngineOptions} code />
+                  ) : (
+                    <TextArea
+                      id="vlm_engine_options"
+                      labelText={intl.formatMessage(messages.vlmEngineOptions)}
+                      hideLabel
+                      value={vlmEngineOptionsRaw ?? vlmEngineOptions}
+                      rows={3}
+                      invalid={touchedFields.vlmEngineOptions && !isValidJsonObject(vlmEngineOptionsRaw ?? vlmEngineOptions)}
+                      invalidText={intl.formatMessage(messages.vlmEngineOptionsInvalid)}
+                      onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                        if (readOnly) { return; }
+                        const raw = e.target.value;
+                        setVlmEngineOptionsRaw(raw);
+                        if (raw === '' || isValidJsonObject(raw)) {
+                          updateTextProviderConfigNested(
+                            DOCLING_LIBRARY_CONFIG_KEY.VLM_PIPELINE,
+                            VLM_PIPELINE_KEY.ENGINE_OPTIONS,
+                            raw === '' ? null : (JSON.parse(raw) as Record<string, unknown>)
+                          );
+                        }
+                      }}
+                      onBlur={() => {
+                        markFieldAsTouched('vlmEngineOptions');
+                        if (vlmEngineOptionsRaw !== null && isValidJsonObject(vlmEngineOptionsRaw)) {
+                          setVlmEngineOptionsRaw(null);
+                        }
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             )}
@@ -525,22 +559,29 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.asrPipeline)}
                 </DefinitionTooltip>
               </div>
-              <Toggle
-                id="asr_pipeline_enabled"
-                labelText={intl.formatMessage(messages.asrPipeline)}
-                hideLabel
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
-                toggled={asrEnabled}
-                onToggle={(checked: boolean) => {
-                  if (checked) {
-                    updateTextProviderConfig(DOCLING_LIBRARY_CONFIG_KEY.ASR_PIPELINE, {});
-                  } else {
-                    const { asr_pipeline: _removed, ...rest } = textProviderConfig;
-                    update(ATTR.TEXT_EXTRACTION, { ...textExtraction, provider_config: rest });
-                  }
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="asr_pipeline_enabled"
+                  value={asrEnabled ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                />
+              ) : (
+                <Toggle
+                  id="asr_pipeline_enabled"
+                  labelText={intl.formatMessage(messages.asrPipeline)}
+                  hideLabel
+                  labelA={intl.formatMessage(messages.off)}
+                  labelB={intl.formatMessage(messages.on)}
+                  toggled={asrEnabled}
+                  onToggle={(checked: boolean) => {
+                    if (checked) {
+                      updateTextProviderConfig(DOCLING_LIBRARY_CONFIG_KEY.ASR_PIPELINE, {});
+                    } else {
+                      const { asr_pipeline: _removed, ...rest } = textProviderConfig;
+                      update(ATTR.TEXT_EXTRACTION, { ...textExtraction, provider_config: rest });
+                    }
+                  }}
+                />
+              )}
             </div>
 
             {asrEnabled && (
@@ -555,19 +596,23 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.asrModelId)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="asr_model_id"
-                    labelText={intl.formatMessage(messages.asrModelId)}
-                    hideLabel
-                    value={asrModelId}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateTextProviderConfigNested(
-                        DOCLING_LIBRARY_CONFIG_KEY.ASR_PIPELINE,
-                        ASR_PIPELINE_KEY.MODEL_ID,
-                        e.target.value || null
-                      );
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue id="asr_model_id" value={asrModelId} />
+                  ) : (
+                    <TextInput
+                      id="asr_model_id"
+                      labelText={intl.formatMessage(messages.asrModelId)}
+                      hideLabel
+                      value={asrModelId}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateTextProviderConfigNested(
+                          DOCLING_LIBRARY_CONFIG_KEY.ASR_PIPELINE,
+                          ASR_PIPELINE_KEY.MODEL_ID,
+                          e.target.value || null
+                        );
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             )}
@@ -583,22 +628,29 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.additionalFormats)}
                 </DefinitionTooltip>
               </div>
-              <div>
-                {ADDITIONAL_FORMATS.map((fmt) => (
-                  <Checkbox
-                    key={fmt}
-                    id={`additional_format_${fmt}`}
-                    labelText={intl.formatMessage(ADDITIONAL_FORMAT_MESSAGES[fmt])}
-                    checked={additionalFormats.includes(fmt)}
-                    onChange={(_e: unknown, { checked }: { checked: boolean }) => {
-                      const next = checked
-                        ? [...additionalFormats, fmt]
-                        : additionalFormats.filter((f) => f !== fmt);
-                      updateTextProviderConfig(DOCLING_LIBRARY_CONFIG_KEY.ADDITIONAL_FORMATS, next);
-                    }}
-                  />
-                ))}
-              </div>
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="additional_formats"
+                  value={additionalFormats.map((fmt) => intl.formatMessage(ADDITIONAL_FORMAT_MESSAGES[fmt]))}
+                />
+              ) : (
+                <div>
+                  {ADDITIONAL_FORMATS.map((fmt) => (
+                    <Checkbox
+                      key={fmt}
+                      id={`additional_format_${fmt}`}
+                      labelText={intl.formatMessage(ADDITIONAL_FORMAT_MESSAGES[fmt])}
+                      checked={additionalFormats.includes(fmt)}
+                      onChange={(_e: unknown, { checked }: { checked: boolean }) => {
+                        const next = checked
+                          ? [...additionalFormats, fmt]
+                          : additionalFormats.filter((f) => f !== fmt);
+                        updateTextProviderConfig(DOCLING_LIBRARY_CONFIG_KEY.ADDITIONAL_FORMATS, next);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Standard pipeline (GPU acceleration) */}
@@ -612,22 +664,29 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.standardPipeline)}
                 </DefinitionTooltip>
               </div>
-              <Toggle
-                id="standard_pipeline_enabled"
-                labelText={intl.formatMessage(messages.standardPipeline)}
-                hideLabel
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
-                toggled={standardPipelineEnabled}
-                onToggle={(checked: boolean) => {
-                  if (checked) {
-                    updateTextProviderConfig(DOCLING_LIBRARY_CONFIG_KEY.STANDARD_PIPELINE, { accelerator: {} });
-                  } else {
-                    const { standard_pipeline: _removed, ...rest } = textProviderConfig;
-                    update(ATTR.TEXT_EXTRACTION, { ...textExtraction, provider_config: rest });
-                  }
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="standard_pipeline_enabled"
+                  value={standardPipelineEnabled ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                />
+              ) : (
+                <Toggle
+                  id="standard_pipeline_enabled"
+                  labelText={intl.formatMessage(messages.standardPipeline)}
+                  hideLabel
+                  labelA={intl.formatMessage(messages.off)}
+                  labelB={intl.formatMessage(messages.on)}
+                  toggled={standardPipelineEnabled}
+                  onToggle={(checked: boolean) => {
+                    if (checked) {
+                      updateTextProviderConfig(DOCLING_LIBRARY_CONFIG_KEY.STANDARD_PIPELINE, { accelerator: {} });
+                    } else {
+                      const { standard_pipeline: _removed, ...rest } = textProviderConfig;
+                      update(ATTR.TEXT_EXTRACTION, { ...textExtraction, provider_config: rest });
+                    }
+                  }}
+                />
+              )}
             </div>
 
             {standardPipelineEnabled && (
@@ -642,19 +701,23 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.acceleratorDevice)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="accelerator_device"
-                    labelText={intl.formatMessage(messages.acceleratorDevice)}
-                    hideLabel
-                    value={acceleratorDevice}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateTextProviderConfigNested(
-                        DOCLING_LIBRARY_CONFIG_KEY.STANDARD_PIPELINE,
-                        'accelerator',
-                        { ...acceleratorConfig, [ACCELERATOR_KEY.DEVICE]: e.target.value || null }
-                      );
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue id="accelerator_device" value={acceleratorDevice} />
+                  ) : (
+                    <TextInput
+                      id="accelerator_device"
+                      labelText={intl.formatMessage(messages.acceleratorDevice)}
+                      hideLabel
+                      value={acceleratorDevice}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateTextProviderConfigNested(
+                          DOCLING_LIBRARY_CONFIG_KEY.STANDARD_PIPELINE,
+                          'accelerator',
+                          { ...acceleratorConfig, [ACCELERATOR_KEY.DEVICE]: e.target.value || null }
+                        );
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -667,22 +730,26 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.acceleratorNumThreads)}
                     </DefinitionTooltip>
                   </div>
-                  <NumberInput
-                    id="accelerator_num_threads"
-                    label={intl.formatMessage(messages.acceleratorNumThreads)}
-                    hideLabel
-                    value={acceleratorNumThreads ?? 4}
-                    min={1}
-                    step={1}
-                    onChange={(_e: unknown, { value }: { value: number | string }) => {
-                      const n = Number(value);
-                      updateTextProviderConfigNested(
-                        DOCLING_LIBRARY_CONFIG_KEY.STANDARD_PIPELINE,
-                        'accelerator',
-                        { ...acceleratorConfig, [ACCELERATOR_KEY.NUM_THREADS]: Number.isFinite(n) && n > 0 ? n : null }
-                      );
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue id="accelerator_num_threads" value={acceleratorNumThreads ?? 4} />
+                  ) : (
+                    <NumberInput
+                      id="accelerator_num_threads"
+                      label={intl.formatMessage(messages.acceleratorNumThreads)}
+                      hideLabel
+                      value={acceleratorNumThreads ?? 4}
+                      min={1}
+                      step={1}
+                      onChange={(_e: unknown, { value }: { value: number | string }) => {
+                        const n = Number(value);
+                        updateTextProviderConfigNested(
+                          DOCLING_LIBRARY_CONFIG_KEY.STANDARD_PIPELINE,
+                          'accelerator',
+                          { ...acceleratorConfig, [ACCELERATOR_KEY.NUM_THREADS]: Number.isFinite(n) && n > 0 ? n : null }
+                        );
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             )}
@@ -703,15 +770,19 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.serveBaseUrl)}
                 </DefinitionTooltip>
               </div>
-              <TextInput
-                id="serve_base_url"
-                labelText={intl.formatMessage(messages.serveBaseUrl)}
-                hideLabel
-                value={serveBaseUrl}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.BASE_URL, e.target.value);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="serve_base_url" value={serveBaseUrl} />
+              ) : (
+                <TextInput
+                  id="serve_base_url"
+                  labelText={intl.formatMessage(messages.serveBaseUrl)}
+                  hideLabel
+                  value={serveBaseUrl}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.BASE_URL, e.target.value);
+                  }}
+                />
+              )}
             </div>
 
             <div className={styles.formField}>
@@ -730,6 +801,7 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   </div>
                 }
                 value={serveApiKey}
+                readOnly={readOnly}
                 onChange={(v: string) => {
                   updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.API_KEY, v || null);
                 }}
@@ -746,17 +818,24 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.serveVerifySsl)}
                 </DefinitionTooltip>
               </div>
-              <Toggle
-                id="serve_verify_ssl"
-                labelText={intl.formatMessage(messages.serveVerifySsl)}
-                hideLabel
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
-                toggled={serveVerifySsl}
-                onToggle={(checked: boolean) => {
-                  updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.VERIFY_SSL, checked);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="serve_verify_ssl"
+                  value={serveVerifySsl ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                />
+              ) : (
+                <Toggle
+                  id="serve_verify_ssl"
+                  labelText={intl.formatMessage(messages.serveVerifySsl)}
+                  hideLabel
+                  labelA={intl.formatMessage(messages.off)}
+                  labelB={intl.formatMessage(messages.on)}
+                  toggled={serveVerifySsl}
+                  onToggle={(checked: boolean) => {
+                    updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.VERIFY_SSL, checked);
+                  }}
+                />
+              )}
             </div>
 
             <div className={styles.formField}>
@@ -769,17 +848,24 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.serveDoOcr)}
                 </DefinitionTooltip>
               </div>
-              <Toggle
-                id="serve_do_ocr"
-                labelText={intl.formatMessage(messages.serveDoOcr)}
-                hideLabel
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
-                toggled={serveDoOcr}
-                onToggle={(checked: boolean) => {
-                  updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.DO_OCR, checked);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="serve_do_ocr"
+                  value={serveDoOcr ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                />
+              ) : (
+                <Toggle
+                  id="serve_do_ocr"
+                  labelText={intl.formatMessage(messages.serveDoOcr)}
+                  hideLabel
+                  labelA={intl.formatMessage(messages.off)}
+                  labelB={intl.formatMessage(messages.on)}
+                  toggled={serveDoOcr}
+                  onToggle={(checked: boolean) => {
+                    updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.DO_OCR, checked);
+                  }}
+                />
+              )}
             </div>
 
             {serveDoOcr && (
@@ -794,15 +880,19 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.serveOcrEngine)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="serve_ocr_engine"
-                    labelText={intl.formatMessage(messages.serveOcrEngine)}
-                    hideLabel
-                    value={serveOcrEngine}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.OCR_ENGINE, e.target.value || null);
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue id="serve_ocr_engine" value={serveOcrEngine} />
+                  ) : (
+                    <TextInput
+                      id="serve_ocr_engine"
+                      labelText={intl.formatMessage(messages.serveOcrEngine)}
+                      hideLabel
+                      value={serveOcrEngine}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.OCR_ENGINE, e.target.value || null);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -819,6 +909,7 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                     id="serve_ocr_languages"
                     helperText={intl.formatMessage(messages.serveOcrLanguagesHelperText)}
                     tags={serveOcrLanguages}
+                    readOnly={readOnly}
                     onChange={(tags) => {
                       updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.OCR_LANGUAGES, tags.length > 0 ? tags : null);
                     }}
@@ -837,20 +928,27 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.servePdfBackend)}
                 </DefinitionTooltip>
               </div>
-              <Dropdown
-                id="serve_pdf_backend"
-                titleText={intl.formatMessage(messages.servePdfBackend)}
-                hideLabel
-                label={intl.formatMessage(messages.selectBackend)}
-                items={[...PDF_BACKENDS]}
-                selectedItem={servePdfBackend}
-                itemToString={(item: PdfBackend | null) => (item ? intl.formatMessage(PDF_BACKEND_MESSAGES[item]) : '')}
-                onChange={({ selectedItem }: { selectedItem: PdfBackend | null }) => {
-                  if (selectedItem) {
-                    updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.PDF_BACKEND, selectedItem);
-                  }
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="serve_pdf_backend"
+                  value={servePdfBackend ? intl.formatMessage(PDF_BACKEND_MESSAGES[servePdfBackend]) : ''}
+                />
+              ) : (
+                <Dropdown
+                  id="serve_pdf_backend"
+                  titleText={intl.formatMessage(messages.servePdfBackend)}
+                  hideLabel
+                  label={intl.formatMessage(messages.selectBackend)}
+                  items={[...PDF_BACKENDS]}
+                  selectedItem={servePdfBackend}
+                  itemToString={(item: PdfBackend | null) => (item ? intl.formatMessage(PDF_BACKEND_MESSAGES[item]) : '')}
+                  onChange={({ selectedItem }: { selectedItem: PdfBackend | null }) => {
+                    if (selectedItem) {
+                      updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.PDF_BACKEND, selectedItem);
+                    }
+                  }}
+                />
+              )}
             </div>
 
             <div className={styles.formField}>
@@ -863,20 +961,27 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.serveImageExportMode)}
                 </DefinitionTooltip>
               </div>
-              <Dropdown
-                id="serve_image_export_mode"
-                titleText={intl.formatMessage(messages.serveImageExportMode)}
-                hideLabel
-                label={intl.formatMessage(messages.selectMode)}
-                items={[...IMAGE_EXPORT_MODES]}
-                selectedItem={serveImageExportMode}
-                itemToString={(item: ImageExportMode | null) => (item ? intl.formatMessage(IMAGE_EXPORT_MODE_MESSAGES[item]) : '')}
-                onChange={({ selectedItem }: { selectedItem: ImageExportMode | null }) => {
-                  if (selectedItem) {
-                    updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.IMAGE_EXPORT_MODE, selectedItem);
-                  }
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="serve_image_export_mode"
+                  value={serveImageExportMode ? intl.formatMessage(IMAGE_EXPORT_MODE_MESSAGES[serveImageExportMode]) : ''}
+                />
+              ) : (
+                <Dropdown
+                  id="serve_image_export_mode"
+                  titleText={intl.formatMessage(messages.serveImageExportMode)}
+                  hideLabel
+                  label={intl.formatMessage(messages.selectMode)}
+                  items={[...IMAGE_EXPORT_MODES]}
+                  selectedItem={serveImageExportMode}
+                  itemToString={(item: ImageExportMode | null) => (item ? intl.formatMessage(IMAGE_EXPORT_MODE_MESSAGES[item]) : '')}
+                  onChange={({ selectedItem }: { selectedItem: ImageExportMode | null }) => {
+                    if (selectedItem) {
+                      updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.IMAGE_EXPORT_MODE, selectedItem);
+                    }
+                  }}
+                />
+              )}
             </div>
 
             <div className={styles.formField}>
@@ -889,15 +994,19 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.serveTableMode)}
                 </DefinitionTooltip>
               </div>
-              <TextInput
-                id="serve_table_mode"
-                labelText={intl.formatMessage(messages.serveTableMode)}
-                hideLabel
-                value={serveTableMode}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.TABLE_MODE, e.target.value || null);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="serve_table_mode" value={serveTableMode} />
+              ) : (
+                <TextInput
+                  id="serve_table_mode"
+                  labelText={intl.formatMessage(messages.serveTableMode)}
+                  hideLabel
+                  value={serveTableMode}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.TABLE_MODE, e.target.value || null);
+                  }}
+                />
+              )}
             </div>
 
             <div className={styles.formField}>
@@ -910,18 +1019,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.serveTimeout)}
                 </DefinitionTooltip>
               </div>
-              <NumberInput
-                id="serve_timeout"
-                label={intl.formatMessage(messages.serveTimeout)}
-                hideLabel
-                value={serveTimeout}
-                min={1}
-                step={10}
-                onChange={(_e: unknown, { value }: { value: number | string }) => {
-                  const n = Number(value);
-                  updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.TIMEOUT, Number.isFinite(n) && n > 0 ? n : undefined);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="serve_timeout" value={serveTimeout} />
+              ) : (
+                <NumberInput
+                  id="serve_timeout"
+                  label={intl.formatMessage(messages.serveTimeout)}
+                  hideLabel
+                  value={serveTimeout}
+                  min={1}
+                  step={10}
+                  onChange={(_e: unknown, { value }: { value: number | string }) => {
+                    const n = Number(value);
+                    updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.TIMEOUT, Number.isFinite(n) && n > 0 ? n : undefined);
+                  }}
+                />
+              )}
             </div>
 
             <div className={styles.formField}>
@@ -934,18 +1047,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.servePollInterval)}
                 </DefinitionTooltip>
               </div>
-              <NumberInput
-                id="serve_poll_interval"
-                label={intl.formatMessage(messages.servePollInterval)}
-                hideLabel
-                value={servePollInterval}
-                min={1}
-                step={1}
-                onChange={(_e: unknown, { value }: { value: number | string }) => {
-                  const n = Number(value);
-                  updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.POLL_INTERVAL, Number.isFinite(n) && n > 0 ? n : undefined);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="serve_poll_interval" value={servePollInterval} />
+              ) : (
+                <NumberInput
+                  id="serve_poll_interval"
+                  label={intl.formatMessage(messages.servePollInterval)}
+                  hideLabel
+                  value={servePollInterval}
+                  min={1}
+                  step={1}
+                  onChange={(_e: unknown, { value }: { value: number | string }) => {
+                    const n = Number(value);
+                    updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.POLL_INTERVAL, Number.isFinite(n) && n > 0 ? n : undefined);
+                  }}
+                />
+              )}
             </div>
 
             <div className={styles.formField}>
@@ -958,18 +1075,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.serveMaxRetries)}
                 </DefinitionTooltip>
               </div>
-              <NumberInput
-                id="serve_max_retries"
-                label={intl.formatMessage(messages.serveMaxRetries)}
-                hideLabel
-                value={serveMaxRetries}
-                min={0}
-                step={1}
-                onChange={(_e: unknown, { value }: { value: number | string }) => {
-                  const n = Number(value);
-                  updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.MAX_RETRIES, Number.isFinite(n) && n >= 0 ? n : undefined);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="serve_max_retries" value={serveMaxRetries} />
+              ) : (
+                <NumberInput
+                  id="serve_max_retries"
+                  label={intl.formatMessage(messages.serveMaxRetries)}
+                  hideLabel
+                  value={serveMaxRetries}
+                  min={0}
+                  step={1}
+                  onChange={(_e: unknown, { value }: { value: number | string }) => {
+                    const n = Number(value);
+                    updateTextProviderConfig(DOCLING_SERVE_CONFIG_KEY.MAX_RETRIES, Number.isFinite(n) && n >= 0 ? n : undefined);
+                  }}
+                />
+              )}
             </div>
 
           </div>
@@ -986,15 +1107,19 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
               {intl.formatMessage(messages.textDocColumn)}
             </DefinitionTooltip>
           </div>
-          <TextInput
-            id="text_doc_column"
-            labelText={intl.formatMessage(messages.textDocColumn)}
-            hideLabel
-            value={textDocColumn}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-              updateTextExtraction(EXTRACTION_KEY.DOC_COLUMN, e.target.value);
-            }}
-          />
+          {readOnly ? (
+            <ReadOnlyFieldValue id="text_doc_column" value={textDocColumn} />
+          ) : (
+            <TextInput
+              id="text_doc_column"
+              labelText={intl.formatMessage(messages.textDocColumn)}
+              hideLabel
+              value={textDocColumn}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                updateTextExtraction(EXTRACTION_KEY.DOC_COLUMN, e.target.value);
+              }}
+            />
+          )}
         </div>
 
       </AccordionItem>
@@ -1015,20 +1140,27 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
               {intl.formatMessage(messages.entityProvider)}
             </RequiredParamTooltip>
           </div>
-          <Dropdown
-            id="entity_provider"
-            titleText={intl.formatMessage(messages.entityProvider)}
-            hideLabel
-            label={intl.formatMessage(messages.selectProvider)}
-            items={[...ENTITY_PROVIDERS]}
-            selectedItem={entityProvider}
-            itemToString={(item: EntityProvider | null) => (item ? intl.formatMessage(ENTITY_PROVIDER_MESSAGES[item]) : '')}
-            invalid={entityExtractionValidation.isInvalid}
-            invalidText={entityExtractionValidation.errorMessage}
-            onChange={({ selectedItem }: { selectedItem: EntityProvider | null }) => {
-              if (selectedItem) { updateEntityExtraction('provider', selectedItem); }
-            }}
-          />
+          {readOnly ? (
+            <ReadOnlyFieldValue
+              id="entity_provider"
+              value={entityProvider ? intl.formatMessage(ENTITY_PROVIDER_MESSAGES[entityProvider]) : ''}
+            />
+          ) : (
+            <Dropdown
+              id="entity_provider"
+              titleText={intl.formatMessage(messages.entityProvider)}
+              hideLabel
+              label={intl.formatMessage(messages.selectProvider)}
+              items={[...ENTITY_PROVIDERS]}
+              selectedItem={entityProvider}
+              itemToString={(item: EntityProvider | null) => (item ? intl.formatMessage(ENTITY_PROVIDER_MESSAGES[item]) : '')}
+              invalid={entityExtractionValidation.isInvalid}
+              invalidText={entityExtractionValidation.errorMessage}
+              onChange={({ selectedItem }: { selectedItem: EntityProvider | null }) => {
+                if (selectedItem) { updateEntityExtraction('provider', selectedItem); }
+              }}
+            />
+          )}
         </div>
 
         {/* Fields shown only when entity extraction is active */}
@@ -1045,15 +1177,19 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.entityOutputColumn)}
                 </DefinitionTooltip>
               </div>
-              <TextInput
-                id="entity_output_column"
-                labelText={intl.formatMessage(messages.entityOutputColumn)}
-                hideLabel
-                value={entityOutputColumn}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  updateEntityExtraction(EXTRACTION_KEY.OUTPUT_COLUMN, e.target.value);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="entity_output_column" value={entityOutputColumn} />
+              ) : (
+                <TextInput
+                  id="entity_output_column"
+                  labelText={intl.formatMessage(messages.entityOutputColumn)}
+                  hideLabel
+                  value={entityOutputColumn}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                    updateEntityExtraction(EXTRACTION_KEY.OUTPUT_COLUMN, e.target.value);
+                  }}
+                />
+              )}
             </div>
 
             {/* ── litellm provider_config ──────────────────────────────── */}
@@ -1070,15 +1206,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityModelId)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="entity_litellm_model_id"
-                    labelText={intl.formatMessage(messages.entityModelId)}
-                    hideLabel
-                    value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MODEL_ID) || (metaDefault<string>(litellmAttrs, LLM_ENTITY_CONFIG_KEY.MODEL_ID) ?? '')}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.MODEL_ID, e.target.value || null);
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_litellm_model_id"
+                      value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MODEL_ID) || (metaDefault<string>(litellmAttrs, LLM_ENTITY_CONFIG_KEY.MODEL_ID) ?? '')}
+                    />
+                  ) : (
+                    <TextInput
+                      id="entity_litellm_model_id"
+                      labelText={intl.formatMessage(messages.entityModelId)}
+                      hideLabel
+                      value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MODEL_ID) || (metaDefault<string>(litellmAttrs, LLM_ENTITY_CONFIG_KEY.MODEL_ID) ?? '')}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.MODEL_ID, e.target.value || null);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -1091,15 +1234,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityApiBase)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="entity_litellm_api_base"
-                    labelText={intl.formatMessage(messages.entityApiBase)}
-                    hideLabel
-                    value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.API_BASE)}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.API_BASE, e.target.value || null);
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_litellm_api_base"
+                      value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.API_BASE)}
+                    />
+                  ) : (
+                    <TextInput
+                      id="entity_litellm_api_base"
+                      labelText={intl.formatMessage(messages.entityApiBase)}
+                      hideLabel
+                      value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.API_BASE)}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.API_BASE, e.target.value || null);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -1118,6 +1268,7 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       </div>
                     }
                     value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.API_KEY)} // pragma: allowlist secret
+                    readOnly={readOnly}
                     onChange={(v: string) => {
                       updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.API_KEY, v || null);
                     }}
@@ -1134,25 +1285,36 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityTemperature)}
                     </DefinitionTooltip>
                   </div>
-                  <NumberInput
-                    id="entity_litellm_temperature"
-                    label={intl.formatMessage(messages.entityTemperature)}
-                    hideLabel
-                    value={
-                      numVal(
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_litellm_temperature"
+                      value={numVal(
                         entityProviderConfig,
                         LLM_ENTITY_CONFIG_KEY.TEMPERATURE,
                         metaDefault<number>(litellmAttrs, LLM_ENTITY_CONFIG_KEY.TEMPERATURE) ?? 0
-                      )
-                    }
-                    min={0}
-                    max={1}
-                    step={0.1}
-                    onChange={(_e: unknown, { value }: { value: number | string }) => {
-                      const n = Number(value);
-                      updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.TEMPERATURE, Number.isFinite(n) ? n : 0);
-                    }}
-                  />
+                      )}
+                    />
+                  ) : (
+                    <NumberInput
+                      id="entity_litellm_temperature"
+                      label={intl.formatMessage(messages.entityTemperature)}
+                      hideLabel
+                      value={
+                        numVal(
+                          entityProviderConfig,
+                          LLM_ENTITY_CONFIG_KEY.TEMPERATURE,
+                          metaDefault<number>(litellmAttrs, LLM_ENTITY_CONFIG_KEY.TEMPERATURE) ?? 0
+                        )
+                      }
+                      min={0}
+                      max={1}
+                      step={0.1}
+                      onChange={(_e: unknown, { value }: { value: number | string }) => {
+                        const n = Number(value);
+                        updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.TEMPERATURE, Number.isFinite(n) ? n : 0);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -1165,18 +1327,25 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityMaxTokens)}
                     </DefinitionTooltip>
                   </div>
-                  <NumberInput
-                    id="entity_litellm_max_tokens"
-                    label={intl.formatMessage(messages.entityMaxTokens)}
-                    hideLabel
-                    value={numVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, metaDefault<number>(litellmAttrs, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS) ?? '')}
-                    min={1}
-                    step={100}
-                    onChange={(_e: unknown, { value }: { value: number | string }) => {
-                      const n = Number(value);
-                      updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, Number.isFinite(n) && n > 0 ? n : undefined);
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_litellm_max_tokens"
+                      value={numVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, metaDefault<number>(litellmAttrs, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS) ?? '')}
+                    />
+                  ) : (
+                    <NumberInput
+                      id="entity_litellm_max_tokens"
+                      label={intl.formatMessage(messages.entityMaxTokens)}
+                      hideLabel
+                      value={numVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, metaDefault<number>(litellmAttrs, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS) ?? '')}
+                      min={1}
+                      step={100}
+                      onChange={(_e: unknown, { value }: { value: number | string }) => {
+                        const n = Number(value);
+                        updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, Number.isFinite(n) && n > 0 ? n : undefined);
+                      }}
+                    />
+                  )}
                 </div>
 
               </div>
@@ -1196,15 +1365,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityModelId)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="entity_watsonx_model_id"
-                    labelText={intl.formatMessage(messages.entityModelId)}
-                    hideLabel
-                    value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MODEL_ID) || (metaDefault<string>(watsonxAttrs, LLM_ENTITY_CONFIG_KEY.MODEL_ID) ?? '')}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.MODEL_ID, e.target.value || null);
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_watsonx_model_id"
+                      value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MODEL_ID) || (metaDefault<string>(watsonxAttrs, LLM_ENTITY_CONFIG_KEY.MODEL_ID) ?? '')}
+                    />
+                  ) : (
+                    <TextInput
+                      id="entity_watsonx_model_id"
+                      labelText={intl.formatMessage(messages.entityModelId)}
+                      hideLabel
+                      value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MODEL_ID) || (metaDefault<string>(watsonxAttrs, LLM_ENTITY_CONFIG_KEY.MODEL_ID) ?? '')}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.MODEL_ID, e.target.value || null);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -1217,15 +1393,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityWatsonxUrl)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="entity_watsonx_url"
-                    labelText={intl.formatMessage(messages.entityWatsonxUrl)}
-                    hideLabel
-                    value={strVal(entityProviderConfig, WATSONX_ENTITY_CONFIG_KEY.URL)}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateEntityProviderConfig(WATSONX_ENTITY_CONFIG_KEY.URL, e.target.value || null);
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_watsonx_url"
+                      value={strVal(entityProviderConfig, WATSONX_ENTITY_CONFIG_KEY.URL)}
+                    />
+                  ) : (
+                    <TextInput
+                      id="entity_watsonx_url"
+                      labelText={intl.formatMessage(messages.entityWatsonxUrl)}
+                      hideLabel
+                      value={strVal(entityProviderConfig, WATSONX_ENTITY_CONFIG_KEY.URL)}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateEntityProviderConfig(WATSONX_ENTITY_CONFIG_KEY.URL, e.target.value || null);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -1244,6 +1427,7 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       </div>
                     }
                     value={strVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.API_KEY)} // pragma: allowlist secret
+                    readOnly={readOnly}
                     onChange={(v: string) => {
                       updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.API_KEY, v || null);
                     }}
@@ -1260,18 +1444,25 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityContainerKind)}
                     </DefinitionTooltip>
                   </div>
-                  <Dropdown
-                    id="entity_watsonx_container_kind"
-                    titleText={intl.formatMessage(messages.entityContainerKind)}
-                    hideLabel
-                    label={intl.formatMessage(messages.selectContainerType)}
-                    items={[...WATSONX_CONTAINER_KINDS]}
-                    selectedItem={(entityProviderConfig[WATSONX_ENTITY_CONFIG_KEY.CONTAINER_KIND] as WatsonxContainerKind | undefined) ?? metaDefault<WatsonxContainerKind>(watsonxAttrs, WATSONX_ENTITY_CONFIG_KEY.CONTAINER_KIND) ?? 'project'}
-                    itemToString={(item: WatsonxContainerKind | null) => item ?? ''}
-                    onChange={({ selectedItem }: { selectedItem: WatsonxContainerKind | null }) => {
-                      if (selectedItem) { updateEntityProviderConfig(WATSONX_ENTITY_CONFIG_KEY.CONTAINER_KIND, selectedItem); }
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_watsonx_container_kind"
+                      value={(entityProviderConfig[WATSONX_ENTITY_CONFIG_KEY.CONTAINER_KIND] as WatsonxContainerKind | undefined) ?? metaDefault<WatsonxContainerKind>(watsonxAttrs, WATSONX_ENTITY_CONFIG_KEY.CONTAINER_KIND) ?? 'project'}
+                    />
+                  ) : (
+                    <Dropdown
+                      id="entity_watsonx_container_kind"
+                      titleText={intl.formatMessage(messages.entityContainerKind)}
+                      hideLabel
+                      label={intl.formatMessage(messages.selectContainerType)}
+                      items={[...WATSONX_CONTAINER_KINDS]}
+                      selectedItem={(entityProviderConfig[WATSONX_ENTITY_CONFIG_KEY.CONTAINER_KIND] as WatsonxContainerKind | undefined) ?? metaDefault<WatsonxContainerKind>(watsonxAttrs, WATSONX_ENTITY_CONFIG_KEY.CONTAINER_KIND) ?? 'project'}
+                      itemToString={(item: WatsonxContainerKind | null) => item ?? ''}
+                      onChange={({ selectedItem }: { selectedItem: WatsonxContainerKind | null }) => {
+                        if (selectedItem) { updateEntityProviderConfig(WATSONX_ENTITY_CONFIG_KEY.CONTAINER_KIND, selectedItem); }
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -1284,15 +1475,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityContainerId)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="entity_watsonx_container_id"
-                    labelText={intl.formatMessage(messages.entityContainerId)}
-                    hideLabel
-                    value={strVal(entityProviderConfig, WATSONX_ENTITY_CONFIG_KEY.CONTAINER_ID)}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateEntityProviderConfig(WATSONX_ENTITY_CONFIG_KEY.CONTAINER_ID, e.target.value || null);
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_watsonx_container_id"
+                      value={strVal(entityProviderConfig, WATSONX_ENTITY_CONFIG_KEY.CONTAINER_ID)}
+                    />
+                  ) : (
+                    <TextInput
+                      id="entity_watsonx_container_id"
+                      labelText={intl.formatMessage(messages.entityContainerId)}
+                      hideLabel
+                      value={strVal(entityProviderConfig, WATSONX_ENTITY_CONFIG_KEY.CONTAINER_ID)}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateEntityProviderConfig(WATSONX_ENTITY_CONFIG_KEY.CONTAINER_ID, e.target.value || null);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -1305,15 +1503,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityProjectId)}
                     </DefinitionTooltip>
                   </div>
-                  <TextInput
-                    id="entity_watsonx_project_id"
-                    labelText={intl.formatMessage(messages.entityProjectId)}
-                    hideLabel
-                    value={strVal(entityProviderConfig, WATSONX_ENTITY_CONFIG_KEY.PROJECT_ID)}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                      updateEntityProviderConfig(WATSONX_ENTITY_CONFIG_KEY.PROJECT_ID, e.target.value || null);
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_watsonx_project_id"
+                      value={strVal(entityProviderConfig, WATSONX_ENTITY_CONFIG_KEY.PROJECT_ID)}
+                    />
+                  ) : (
+                    <TextInput
+                      id="entity_watsonx_project_id"
+                      labelText={intl.formatMessage(messages.entityProjectId)}
+                      hideLabel
+                      value={strVal(entityProviderConfig, WATSONX_ENTITY_CONFIG_KEY.PROJECT_ID)}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        updateEntityProviderConfig(WATSONX_ENTITY_CONFIG_KEY.PROJECT_ID, e.target.value || null);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -1326,25 +1531,36 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityTemperature)}
                     </DefinitionTooltip>
                   </div>
-                  <NumberInput
-                    id="entity_watsonx_temperature"
-                    label={intl.formatMessage(messages.entityTemperature)}
-                    hideLabel
-                    value={
-                      numVal(
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_watsonx_temperature"
+                      value={numVal(
                         entityProviderConfig,
                         LLM_ENTITY_CONFIG_KEY.TEMPERATURE,
                         metaDefault<number>(watsonxAttrs, LLM_ENTITY_CONFIG_KEY.TEMPERATURE) ?? 0
-                      )
-                    }
-                    min={0}
-                    max={1}
-                    step={0.1}
-                    onChange={(_e: unknown, { value }: { value: number | string }) => {
-                      const n = Number(value);
-                      updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.TEMPERATURE, Number.isFinite(n) ? n : 0);
-                    }}
-                  />
+                      )}
+                    />
+                  ) : (
+                    <NumberInput
+                      id="entity_watsonx_temperature"
+                      label={intl.formatMessage(messages.entityTemperature)}
+                      hideLabel
+                      value={
+                        numVal(
+                          entityProviderConfig,
+                          LLM_ENTITY_CONFIG_KEY.TEMPERATURE,
+                          metaDefault<number>(watsonxAttrs, LLM_ENTITY_CONFIG_KEY.TEMPERATURE) ?? 0
+                        )
+                      }
+                      min={0}
+                      max={1}
+                      step={0.1}
+                      onChange={(_e: unknown, { value }: { value: number | string }) => {
+                        const n = Number(value);
+                        updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.TEMPERATURE, Number.isFinite(n) ? n : 0);
+                      }}
+                    />
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -1357,18 +1573,25 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                       {intl.formatMessage(messages.entityMaxTokens)}
                     </DefinitionTooltip>
                   </div>
-                  <NumberInput
-                    id="entity_watsonx_max_tokens"
-                    label={intl.formatMessage(messages.entityMaxTokens)}
-                    hideLabel
-                    value={numVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, metaDefault<number>(watsonxAttrs, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS) ?? '')}
-                    min={1}
-                    step={100}
-                    onChange={(_e: unknown, { value }: { value: number | string }) => {
-                      const n = Number(value);
-                      updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, Number.isFinite(n) && n > 0 ? n : undefined);
-                    }}
-                  />
+                  {readOnly ? (
+                    <ReadOnlyFieldValue
+                      id="entity_watsonx_max_tokens"
+                      value={numVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, metaDefault<number>(watsonxAttrs, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS) ?? '')}
+                    />
+                  ) : (
+                    <NumberInput
+                      id="entity_watsonx_max_tokens"
+                      label={intl.formatMessage(messages.entityMaxTokens)}
+                      hideLabel
+                      value={numVal(entityProviderConfig, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, metaDefault<number>(watsonxAttrs, LLM_ENTITY_CONFIG_KEY.MAX_TOKENS) ?? '')}
+                      min={1}
+                      step={100}
+                      onChange={(_e: unknown, { value }: { value: number | string }) => {
+                        const n = Number(value);
+                        updateEntityProviderConfig(LLM_ENTITY_CONFIG_KEY.MAX_TOKENS, Number.isFinite(n) && n > 0 ? n : undefined);
+                      }}
+                    />
+                  )}
                 </div>
 
               </div>
@@ -1388,28 +1611,37 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                         {intl.formatMessage(messages.entityDoclingVlmPipeline)}
                       </DefinitionTooltip>
                     </div>
-                    <TextArea
-                      id="entity_docling_vlm_pipeline"
-                      labelText={intl.formatMessage(messages.entityDoclingVlmPipeline)}
-                      hideLabel
-                      value={entityDoclingVlmPipelineRaw ?? (!isNil(entityProviderConfig[DOCLING_ENTITY_CONFIG_KEY.VLM_PIPELINE]) ? JSON.stringify(entityProviderConfig[DOCLING_ENTITY_CONFIG_KEY.VLM_PIPELINE], null, 2) : '')}
-                      rows={4}
-                      invalid={touchedFields.entityDoclingVlmPipeline && !isValidJsonObject(entityDoclingVlmPipelineRaw ?? '')}
-                      invalidText={intl.formatMessage(messages.entityDoclingVlmPipelineInvalid)}
-                      onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
-                        const raw = e.target.value;
-                        setEntityDoclingVlmPipelineRaw(raw);
-                        if (raw === '' || isValidJsonObject(raw)) {
-                          updateEntityProviderConfig(DOCLING_ENTITY_CONFIG_KEY.VLM_PIPELINE, raw === '' ? null : (JSON.parse(raw) as Record<string, unknown>));
-                        }
-                      }}
-                      onBlur={() => {
-                        markFieldAsTouched('entityDoclingVlmPipeline');
-                        if (entityDoclingVlmPipelineRaw !== null && isValidJsonObject(entityDoclingVlmPipelineRaw)) {
-                          setEntityDoclingVlmPipelineRaw(null);
-                        }
-                      }}
-                    />
+                    {readOnly ? (
+                      <ReadOnlyFieldValue
+                        id="entity_docling_vlm_pipeline"
+                        value={!isNil(entityProviderConfig[DOCLING_ENTITY_CONFIG_KEY.VLM_PIPELINE]) ? JSON.stringify(entityProviderConfig[DOCLING_ENTITY_CONFIG_KEY.VLM_PIPELINE], null, 2) : ''}
+                        code
+                      />
+                    ) : (
+                      <TextArea
+                        id="entity_docling_vlm_pipeline"
+                        labelText={intl.formatMessage(messages.entityDoclingVlmPipeline)}
+                        hideLabel
+                        value={entityDoclingVlmPipelineRaw ?? (!isNil(entityProviderConfig[DOCLING_ENTITY_CONFIG_KEY.VLM_PIPELINE]) ? JSON.stringify(entityProviderConfig[DOCLING_ENTITY_CONFIG_KEY.VLM_PIPELINE], null, 2) : '')}
+                        rows={4}
+                        invalid={touchedFields.entityDoclingVlmPipeline && !isValidJsonObject(entityDoclingVlmPipelineRaw ?? '')}
+                        invalidText={intl.formatMessage(messages.entityDoclingVlmPipelineInvalid)}
+                        onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                          if (readOnly) { return; }
+                          const raw = e.target.value;
+                          setEntityDoclingVlmPipelineRaw(raw);
+                          if (raw === '' || isValidJsonObject(raw)) {
+                            updateEntityProviderConfig(DOCLING_ENTITY_CONFIG_KEY.VLM_PIPELINE, raw === '' ? null : (JSON.parse(raw) as Record<string, unknown>));
+                          }
+                        }}
+                        onBlur={() => {
+                          markFieldAsTouched('entityDoclingVlmPipeline');
+                          if (entityDoclingVlmPipelineRaw !== null && isValidJsonObject(entityDoclingVlmPipelineRaw)) {
+                            setEntityDoclingVlmPipelineRaw(null);
+                          }
+                        }}
+                      />
+                    )}
                   </div>
 
                 </div>
@@ -1426,19 +1658,23 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.entityMaxDocChars)}
                 </DefinitionTooltip>
               </div>
-              <NumberInput
-                id="entity_max_doc_chars"
-                label={intl.formatMessage(messages.entityMaxDocChars)}
-                hideLabel
-                value={entityMaxDocChars}
-                min={1}
-                step={1000}
-                onChange={(_e: unknown, { value }: { value: number | string }) => {
-                  const inputNumber = Number(value);
-                  updateEntityExtraction(EXTRACTION_KEY.ENTITY_MAX_DOC_CHARS,
-                    Number.isFinite(inputNumber) && inputNumber > 0 ? inputNumber : undefined);
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="entity_max_doc_chars" value={entityMaxDocChars} />
+              ) : (
+                <NumberInput
+                  id="entity_max_doc_chars"
+                  label={intl.formatMessage(messages.entityMaxDocChars)}
+                  hideLabel
+                  value={entityMaxDocChars}
+                  min={1}
+                  step={1000}
+                  onChange={(_e: unknown, { value }: { value: number | string }) => {
+                    const inputNumber = Number(value);
+                    updateEntityExtraction(EXTRACTION_KEY.ENTITY_MAX_DOC_CHARS,
+                      Number.isFinite(inputNumber) && inputNumber > 0 ? inputNumber : undefined);
+                  }}
+                />
+              )}
             </div>
 
             {/* Custom schema */}
@@ -1452,28 +1688,33 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.entityCustomSchema)}
                 </DefinitionTooltip>
               </div>
-              <TextArea
-                id="entity_custom_schema"
-                labelText={intl.formatMessage(messages.entityCustomSchema)}
-                hideLabel
-                value={customSchemaRaw ?? entityCustomSchemaPersisted}
-                rows={3}
-                invalid={touchedFields.entityCustomSchema && !isValidJsonObject(customSchemaRaw ?? entityCustomSchemaPersisted)}
-                invalidText={intl.formatMessage(messages.entityCustomSchemaInvalid)}
-                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
-                  const raw = e.target.value;
-                  setCustomSchemaRaw(raw);
-                  if (raw === '' || isValidJsonObject(raw)) {
-                    updateEntityExtraction(EXTRACTION_KEY.CUSTOM_SCHEMA, raw === '' ? null : (JSON.parse(raw) as Record<string, unknown>));
-                  }
-                }}
-                onBlur={() => {
-                  markFieldAsTouched('entityCustomSchema');
-                  if (customSchemaRaw !== null && isValidJsonObject(customSchemaRaw)) {
-                    setCustomSchemaRaw(null);
-                  }
-                }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue id="entity_custom_schema" value={entityCustomSchemaPersisted} code />
+              ) : (
+                <TextArea
+                  id="entity_custom_schema"
+                  labelText={intl.formatMessage(messages.entityCustomSchema)}
+                  hideLabel
+                  value={customSchemaRaw ?? entityCustomSchemaPersisted}
+                  rows={3}
+                  invalid={touchedFields.entityCustomSchema && !isValidJsonObject(customSchemaRaw ?? entityCustomSchemaPersisted)}
+                  invalidText={intl.formatMessage(messages.entityCustomSchemaInvalid)}
+                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                    if (readOnly) { return; }
+                    const raw = e.target.value;
+                    setCustomSchemaRaw(raw);
+                    if (raw === '' || isValidJsonObject(raw)) {
+                      updateEntityExtraction(EXTRACTION_KEY.CUSTOM_SCHEMA, raw === '' ? null : (JSON.parse(raw) as Record<string, unknown>));
+                    }
+                  }}
+                  onBlur={() => {
+                    markFieldAsTouched('entityCustomSchema');
+                    if (customSchemaRaw !== null && isValidJsonObject(customSchemaRaw)) {
+                      setCustomSchemaRaw(null);
+                    }
+                  }}
+                />
+              )}
             </div>
 
             {/* Expand extracted data */}
@@ -1487,15 +1728,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                   {intl.formatMessage(messages.entityExpandData)}
                 </DefinitionTooltip>
               </div>
-              <Toggle
-                id="entity_expand_data"
-                labelText={intl.formatMessage(messages.entityExpandData)}
-                hideLabel
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
-                toggled={entityExpandData}
-                onToggle={(checked: boolean) => { updateEntityExtraction(EXTRACTION_KEY.EXPAND_EXTRACTED_DATA, checked); }}
-              />
+              {readOnly ? (
+                <ReadOnlyFieldValue
+                  id="entity_expand_data"
+                  value={entityExpandData ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+                />
+              ) : (
+                <Toggle
+                  id="entity_expand_data"
+                  labelText={intl.formatMessage(messages.entityExpandData)}
+                  hideLabel
+                  labelA={intl.formatMessage(messages.off)}
+                  labelB={intl.formatMessage(messages.on)}
+                  toggled={entityExpandData}
+                  onToggle={(checked: boolean) => { updateEntityExtraction(EXTRACTION_KEY.EXPAND_EXTRACTED_DATA, checked); }}
+                />
+              )}
             </div>
           </div>
         )}
@@ -1515,21 +1763,25 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
               {intl.formatMessage(messages.maxWorkers)}
             </RequiredParamTooltip>
           </div>
-          <NumberInput
-            id="max_workers"
-            label={intl.formatMessage(messages.maxWorkers)}
-            hideLabel
-            value={maxWorkers}
-            min={0}
-            max={64}
-            step={1}
-            invalid={maxWorkersValidation.isInvalid}
-            invalidText={maxWorkersValidation.errorMessage}
-            onChange={(_e: unknown, { value }: { value: number | string }) => {
-              const n = Number(value);
-              update(ATTR.MAX_WORKERS, Number.isFinite(n) && n > 0 ? n : undefined);
-            }}
-          />
+          {readOnly ? (
+            <ReadOnlyFieldValue id="max_workers" value={maxWorkers} />
+          ) : (
+            <NumberInput
+              id="max_workers"
+              label={intl.formatMessage(messages.maxWorkers)}
+              hideLabel
+              value={maxWorkers}
+              min={0}
+              max={64}
+              step={1}
+              invalid={maxWorkersValidation.isInvalid}
+              invalidText={maxWorkersValidation.errorMessage}
+              onChange={(_e: unknown, { value }: { value: number | string }) => {
+                const n = Number(value);
+                update(ATTR.MAX_WORKERS, Number.isFinite(n) && n > 0 ? n : undefined);
+              }}
+            />
+          )}
         </div>
 
         <div className={styles.formField}>
@@ -1542,15 +1794,22 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
               {intl.formatMessage(messages.useProcesses)}
             </RequiredParamTooltip>
           </div>
-          <Toggle
-            id="use_processes"
-            labelText={intl.formatMessage(messages.useProcesses)}
-            hideLabel
-            labelA={intl.formatMessage(messages.off)}
-            labelB={intl.formatMessage(messages.on)}
-            toggled={useProcesses}
-            onToggle={(checked: boolean) => { update(ATTR.USE_PROCESSES, checked); }}
-          />
+          {readOnly ? (
+            <ReadOnlyFieldValue
+              id="use_processes"
+              value={useProcesses ? intl.formatMessage(messages.on) : intl.formatMessage(messages.off)}
+            />
+          ) : (
+            <Toggle
+              id="use_processes"
+              labelText={intl.formatMessage(messages.useProcesses)}
+              hideLabel
+              labelA={intl.formatMessage(messages.off)}
+              labelB={intl.formatMessage(messages.on)}
+              toggled={useProcesses}
+              onToggle={(checked: boolean) => { update(ATTR.USE_PROCESSES, checked); }}
+            />
+          )}
         </div>
       </AccordionItem>
       </Accordion>

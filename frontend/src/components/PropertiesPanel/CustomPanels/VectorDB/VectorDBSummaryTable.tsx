@@ -7,7 +7,8 @@
  * `onRemove` and `onEdit` callbacks.
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Button,
@@ -29,6 +30,7 @@ import {
   TableToolbarSearch,
 } from '@carbon/react';
 import { TrashCan } from '@carbon/icons-react';
+import { PermissionTooltip } from '@/components/common/PermissionTooltip';
 import { messages } from './VectorDBSummaryTable.messages';
 import styles from './VectorDB.module.scss';
 
@@ -46,6 +48,10 @@ interface VectorDBSummaryTableProps {
   onEdit: () => void;
   /** When true the enrich API is still in-flight — show a skeleton instead of the table. */
   loading?: boolean;
+  /** When true, removing rows is disabled while search and read-only inspection remain enabled. */
+  readOnly?: boolean;
+  /** Permission tooltip explanation shown on disabled mutating controls. */
+  readOnlyReason?: string | null;
 }
 
 /** Summary table — owns search and row-selection state internally. */
@@ -55,6 +61,8 @@ export function VectorDBSummaryTable({
   onRemove,
   onEdit,
   loading = false,
+  readOnly = false,
+  readOnlyReason = null,
 }: VectorDBSummaryTableProps): React.JSX.Element {
   const intl = useIntl();
   const [searchFilter, setSearchFilter] = useState('');
@@ -73,6 +81,7 @@ export function VectorDBSummaryTable({
     selectableRows.length > 0 && selectableRows.every((r) => selectedRows.has(r.feature));
 
   const handleRemove = (): void => {
+    if (readOnly) { return; }
     onRemove([...selectedRows]);
     setSelectedRows(new Set());
   };
@@ -101,14 +110,16 @@ export function VectorDBSummaryTable({
         <TableContainer>
           <TableToolbar>
             <TableBatchActions
-              shouldShowBatchActions={selectedRemovable.length > 0}
+              shouldShowBatchActions={!readOnly && selectedRemovable.length > 0}
               totalCount={selectedRemovable.length}
               totalSelected={selectedRemovable.length}
               onCancel={() => { setSelectedRows(new Set()); }}
             >
-              <TableBatchAction renderIcon={TrashCan} onClick={handleRemove}>
-                {intl.formatMessage(messages.remove)}
-              </TableBatchAction>
+              <PermissionTooltip reason={readOnly ? readOnlyReason : null}>
+                <TableBatchAction renderIcon={TrashCan} disabled={readOnly} onClick={handleRemove}>
+                  {intl.formatMessage(messages.remove)}
+                </TableBatchAction>
+              </PermissionTooltip>
             </TableBatchActions>
             <TableToolbarContent>
               <TableToolbarSearch
@@ -121,10 +132,10 @@ export function VectorDBSummaryTable({
                 kind="ghost"
                 size="sm"
                 className={styles.editButton}
-                aria-label={intl.formatMessage(messages.editFeatureMappingsAria)}
+                aria-label={intl.formatMessage(readOnly ? messages.viewFeatureMappingsAria : messages.editFeatureMappingsAria)}
                 onClick={onEdit}
               >
-                {intl.formatMessage(messages.editFeatureMappings)}
+                {intl.formatMessage(readOnly ? messages.viewFeatureMappings : messages.editFeatureMappings)}
               </Button>
             </TableToolbarContent>
           </TableToolbar>
@@ -134,10 +145,12 @@ export function VectorDBSummaryTable({
                 <TableSelectAll
                   id="summary-select-all"
                   name="summary-select-all"
-                  checked={allSelected}
-                  indeterminate={!allSelected && selectableRows.some((r) => selectedRows.has(r.feature))}
+                  checked={!readOnly && allSelected}
+                  indeterminate={!readOnly && !allSelected && selectableRows.some((r) => selectedRows.has(r.feature))}
+                  disabled={readOnly}
                   aria-label={intl.formatMessage(messages.selectAllAria)}
                   onSelect={() => {
+                    if (readOnly) { return; }
                     setSelectedRows(allSelected
                       ? new Set()
                       : new Set(selectableRows.map((r) => r.feature))
@@ -154,11 +167,11 @@ export function VectorDBSummaryTable({
                   <TableSelectRow
                     id={`summary-select-${row.feature}`}
                     name={`summary-select-${row.feature}`}
-                    checked={selectedRows.has(row.feature)}
-                    disabled={row.isMandatory}
+                    checked={!readOnly && selectedRows.has(row.feature)}
+                    disabled={row.isMandatory || readOnly}
                     aria-label={intl.formatMessage(messages.selectFeatureAria, { feature: row.feature })}
                     onSelect={() => {
-                      if (row.isMandatory) { return; }
+                      if (row.isMandatory || readOnly) { return; }
                       setSelectedRows((prev) => {
                         const next = new Set(prev);
                         if (next.has(row.feature)) { next.delete(row.feature); } else { next.add(row.feature); }

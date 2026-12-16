@@ -32,6 +32,7 @@ import {
 import { DefinitionTooltip } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import { JsonTextArea, ListInput, VaultInput } from '@/components/common';
+import { ReadOnlyFieldValue } from './ReadOnlyFieldValue';
 import type { OperatorFeature } from '@/types';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { messages } from './ProviderFieldsForm.messages';
@@ -56,6 +57,8 @@ export interface ProviderFieldsFormProps {
    * Parent component decides how to persist the value.
    */
   onChange: (fieldKey: string, value: unknown) => void;
+  /** When true, all rendered provider fields display as read-only label + value pairs. */
+  readOnly?: boolean;
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -177,8 +180,15 @@ export function ProviderFieldsForm({
   properties,
   values,
   onChange,
+  readOnly = false,
 }: ProviderFieldsFormProps): JSX.Element {
   const intl = useIntl();
+  const handleFieldChange = (fieldKey: string, value: unknown): void => {
+    if (readOnly) {
+      return;
+    }
+    onChange(fieldKey, value);
+  };
   return (
     <>
       {Object.entries(properties).map(([fieldKey, keyInfo]: [string, OperatorFeature]) => {
@@ -208,7 +218,8 @@ export function ProviderFieldsForm({
                   </DefinitionTooltip>
                 }
                 value={asString(values[fieldKey])}
-                onChange={(v: string) => {onChange(fieldKey, v);}}
+                readOnly={readOnly}
+                onChange={(v: string) => { handleFieldChange(fieldKey, v); }}
               />
             </div>
           );
@@ -232,50 +243,79 @@ export function ProviderFieldsForm({
               </DefinitionTooltip>
             </div>
 
-            {/* boolean → Toggle */}
+            {/* boolean → Toggle (or On/Off text in readOnly) */}
             {keyInfo.type === 'boolean' && (
-              <Toggle
-                id={inputId}
-                labelText={label}
-                hideLabel
-                labelA={intl.formatMessage(messages.off)}
-                labelB={intl.formatMessage(messages.on)}
-                toggled={asBoolean(values[fieldKey], keyInfo.default as boolean | undefined ?? false)}
-                onToggle={(checked: boolean) => {onChange(fieldKey, checked);}}
-              />
+              readOnly ? (
+                <ReadOnlyFieldValue
+                  id={inputId}
+                  value={
+                    asBoolean(values[fieldKey], keyInfo.default as boolean | undefined ?? false)
+                      ? intl.formatMessage(messages.on)
+                      : intl.formatMessage(messages.off)
+                  }
+                />
+              ) : (
+                <Toggle
+                  id={inputId}
+                  labelText={label}
+                  hideLabel
+                  labelA={intl.formatMessage(messages.off)}
+                  labelB={intl.formatMessage(messages.on)}
+                  toggled={asBoolean(values[fieldKey], keyInfo.default as boolean | undefined ?? false)}
+                  onToggle={(checked: boolean) => { handleFieldChange(fieldKey, checked); }}
+                />
+              )
             )}
 
-            {/* int64 / double, nullable (default: null) → NullableNumberInput */}
+            {/* int64 / double, nullable (default: null) → NullableNumberInput (or value / No limit in readOnly) */}
             {isNullable && (
-              <NullableNumberInput
-                id={inputId}
-                label={label}
-                value={values[fieldKey] as number | null | undefined}
-                minValue={keyInfo.min_value}
-                maxValue={keyInfo.max_value}
-                onChange={(v) => {onChange(fieldKey, v);}}
-              />
+              readOnly ? (
+                <ReadOnlyFieldValue
+                  id={inputId}
+                  value={
+                    values[fieldKey] !== null && values[fieldKey] !== undefined
+                      ? Number(values[fieldKey])
+                      : intl.formatMessage(messages.noLimit)
+                  }
+                />
+              ) : (
+                <NullableNumberInput
+                  id={inputId}
+                  label={label}
+                  value={values[fieldKey] as number | null | undefined}
+                  minValue={keyInfo.min_value}
+                  maxValue={keyInfo.max_value}
+                  onChange={(v) => { handleFieldChange(fieldKey, v); }}
+                />
+              )
             )}
 
-            {/* int64 / double, non-null default → NumberInput */}
+            {/* int64 / double, non-null default → NumberInput (or value in readOnly) */}
             {isNumeric && !isNullable && (
-              <NumberInput
-                id={inputId}
-                label={label}
-                hideLabel
-                value={currentNum !== '' ? currentNum : keyInfo.default as number | undefined}
-                min={keyInfo.min_value}
-                max={keyInfo.max_value}
-                helperText={!numOutOfRange ? numRangeText : undefined}
-                invalid={numOutOfRange}
-                invalidText={numOutOfRange ? numRangeText : undefined}
-                onChange={(_e: unknown, { value }: { value: number | string }) => {
-                  onChange(fieldKey, value === '' ? undefined : Number(value));
-                }}
-              />
+              readOnly ? (
+                <ReadOnlyFieldValue
+                  id={inputId}
+                  value={currentNum !== '' ? currentNum : (keyInfo.default as number | undefined)}
+                />
+              ) : (
+                <NumberInput
+                  id={inputId}
+                  label={label}
+                  hideLabel
+                  value={currentNum !== '' ? currentNum : keyInfo.default as number | undefined}
+                  min={keyInfo.min_value}
+                  max={keyInfo.max_value}
+                  helperText={!numOutOfRange ? numRangeText : undefined}
+                  invalid={numOutOfRange}
+                  invalidText={numOutOfRange ? numRangeText : undefined}
+                  onChange={(_e: unknown, { value }: { value: number | string }) => {
+                    handleFieldChange(fieldKey, value === '' ? undefined : Number(value));
+                  }}
+                />
+              )
             )}
 
-            {/* list → ListInput (explicit Add button; never commits on blur) */}
+            {/* list → ListInput (read-only paginated table in readOnly) */}
             {keyInfo.type === 'list' && (
               <ListInput
                 id={inputId}
@@ -284,34 +324,40 @@ export function ProviderFieldsForm({
                 items={asStringArray(values[fieldKey])}
                 placeholder={`Enter ${label.toLowerCase()}`}
                 helperText="Type a value and press Enter, comma, or click Add to add it."
-                onChange={(items: string[]) => {onChange(fieldKey, items);}}
+                readOnly={readOnly}
+                onChange={(items: string[]) => { handleFieldChange(fieldKey, items); }}
               />
             )}
 
-            {/* json → JsonTextArea */}
+            {/* json → JsonTextArea (formatted code block in readOnly) */}
             {keyInfo.type === 'json' && (
               <JsonTextArea
                 id={inputId}
                 labelText={label}
                 rows={3}
+                readOnly={readOnly}
                 storedValue={typeof values[fieldKey] === 'object' && values[fieldKey] !== null
                   ? values[fieldKey] as Record<string, unknown>
                   : null}
-                onChange={(value) => {onChange(fieldKey, value ?? undefined);}}
+                onChange={(value) => { handleFieldChange(fieldKey, value ?? undefined); }}
               />
             )}
 
-            {/* string non-sensitive → TextInput */}
+            {/* string non-sensitive → TextInput (or plain text in readOnly) */}
             {keyInfo.type === 'string' && keyInfo.sensitive !== true && (
-              <TextInput
-                id={inputId}
-                labelText={label}
-                hideLabel
-                value={asString(values[fieldKey])}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                  onChange(fieldKey, e.target.value);
-                }}
-              />
+              readOnly ? (
+                <ReadOnlyFieldValue id={inputId} value={asString(values[fieldKey])} />
+              ) : (
+                <TextInput
+                  id={inputId}
+                  labelText={label}
+                  hideLabel
+                  value={asString(values[fieldKey])}
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                    handleFieldChange(fieldKey, e.target.value);
+                  }}
+                />
+              )
             )}
           </div>
         );

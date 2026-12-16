@@ -10,11 +10,13 @@
  * - Accepts optional `invalid`/`invalidText` props for external validation
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { TextArea } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import { isValidJsonObject, toJsonString } from '@/utils/json';
 import { messages } from './JsonTextArea.messages';
+import styles from './JsonTextArea.module.scss';
 
 interface JsonTextAreaProps {
   /** Carbon TextArea `id` — must be unique on the page */
@@ -33,6 +35,8 @@ interface JsonTextAreaProps {
   invalid?: boolean;
   /** Error message shown when `invalid` is true */
   invalidText?: string;
+  /** When true, renders a read-only formatted code block (or `-` when empty) */
+  readOnly?: boolean;
 }
 
 export function JsonTextArea({
@@ -44,6 +48,7 @@ export function JsonTextArea({
   rows = 4,
   invalid: externalInvalid,
   invalidText: externalInvalidText,
+  readOnly = false,
 }: JsonTextAreaProps): React.JSX.Element {
   const intl = useIntl();
   // The raw string the user is currently typing.
@@ -87,6 +92,22 @@ export function JsonTextArea({
       setRawEdit(null);
     }
   };
+
+  if (readOnly) {
+    const formatted = toJsonString(storedValue).trim();
+    if (!formatted) {
+      return (
+        <div id={id} className={styles.readOnlyEmpty} data-readonly-value="empty">
+          -
+        </div>
+      );
+    }
+    return (
+      <pre id={id} className={styles.readOnlyCode} data-readonly-value="code">
+        {formatted}
+      </pre>
+    );
+  }
 
   return (
     <TextArea

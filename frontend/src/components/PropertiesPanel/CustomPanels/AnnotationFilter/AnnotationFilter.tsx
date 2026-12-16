@@ -44,11 +44,14 @@ import { Button, DefinitionTooltip, FormLabel } from '@carbon/react';
 import { Add, Maximize, TrashCan } from '@carbon/icons-react';
 import { NodeOperator } from '@/constants/operators';
 import {
+  PermissionTooltip,
   SharedDataTable,
   type SharedDataTableHeader,
   type SharedDataTableRow,
 } from '@/components/common';
 import type { ElyraController, FeatureAttributes, OperatorFeature } from '@/types';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import {
   type Condition,
   type CriteriaJson,
@@ -114,6 +117,7 @@ export function AnnotationFilterPanelBody({
   controller,
 }: AnnotationFilterPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
   const [isConditionBuilderOpen, setIsConditionBuilderOpen] = useState(false);
   const [isFullViewOpen, setIsFullViewOpen] = useState(false);
 
@@ -240,6 +244,9 @@ export function AnnotationFilterPanelBody({
     logicalOperator: string,
     advancedExpression: string
   ): void => {
+    if (readOnly) {
+      return;
+    }
     if (advancedExpression.trim()) {
 
       controller.updatePropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }, [advancedExpression.trim()]);
@@ -276,6 +283,9 @@ export function AnnotationFilterPanelBody({
    * @param conditionId - The {@link Condition.id} to remove, or `"advanced-expression"`.
    */
   const handleDeleteCondition = useCallback((conditionId: string): void => {
+    if (readOnly) {
+      return;
+    }
     if (conditionId === ADVANCED_EXPRESSION_ROW_ID) {
 
       controller.updatePropertyValue({ name: ANNOTATION_FILTER_ATTRIBUTE.CRITERIA_LIST }, []);
@@ -289,7 +299,7 @@ export function AnnotationFilterPanelBody({
         criteria_list: updated,
       });
     }
-  }, [controller, elyraCriteriaJson]);
+  }, [controller, elyraCriteriaJson, readOnly]);
 
   // ── Criteria table configuration ──────────────────────────────────────
 
@@ -317,20 +327,24 @@ export function AnnotationFilterPanelBody({
             {!row.isAdvanced && idx < criteriaRows.length - 1 && (
               <span className={styles.logicalOperatorBadge}>{logicalOp}</span>
             )}
-            <div className={styles.actionButtons}>
-              <Button
-                kind="ghost"
-                size="sm"
-                hasIconOnly
-                renderIcon={TrashCan}
-                iconDescription={intl.formatMessage(messages.delete)}
-                onClick={() => { handleDeleteCondition(row.id); }}
-              />
-            </div>
+            {!readOnly && (
+              <div className={styles.actionButtons}>
+                <PermissionTooltip reason={null}>
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    hasIconOnly
+                    renderIcon={TrashCan}
+                    iconDescription={intl.formatMessage(messages.delete)}
+                    onClick={() => { handleDeleteCondition(row.id); }}
+                  />
+                </PermissionTooltip>
+              </div>
+            )}
           </div>
         ),
       })),
-    [criteriaRows, logicalOp, handleDeleteCondition, intl]
+    [criteriaRows, logicalOp, handleDeleteCondition, intl, readOnly]
   );
 
   // ── Available features table ──────────────────────────────────────────
@@ -412,15 +426,23 @@ export function AnnotationFilterPanelBody({
           />
         )}
 
-        <Button
-          kind="ghost"
-          size="md"
-          renderIcon={Add}
-          className={styles.addCriteriaButton}
-          onClick={() => { setIsConditionBuilderOpen(true); }}
-        >
-          {intl.formatMessage(hasCriteria ? messages.updateCriteria : messages.addCriteria)}
-        </Button>
+        {criteriaRows.length === 0 && readOnly && (
+          <ReadOnlyFieldValue id="annotation-filter-criteria-empty" value="" />
+        )}
+
+        {!readOnly && (
+          <PermissionTooltip reason={null}>
+            <Button
+              kind="ghost"
+              size="md"
+              renderIcon={Add}
+              className={styles.addCriteriaButton}
+              onClick={() => { setIsConditionBuilderOpen(true); }}
+            >
+              {intl.formatMessage(hasCriteria ? messages.updateCriteria : messages.addCriteria)}
+            </Button>
+          </PermissionTooltip>
+        )}
       </div>
 
       {/* ── Available features ──────────────────────────────────────── */}
@@ -451,6 +473,7 @@ export function AnnotationFilterPanelBody({
           initialLogicalOperator={elyraCriteriaJson?.logical_operator ?? LOGICAL.AND}
           initialAdvancedExpression={initialAdvancedExpression}
           features={inputFeatures}
+          readOnly={readOnly}
         />
       )}
 

@@ -6,7 +6,7 @@
 import type React from 'react';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { CanvasConfig, ToolbarConfig } from '@elyra/canvas';
-import { IconButton, InlineLoading } from '@carbon/react';
+import { IconButton, InlineLoading, Tooltip } from '@carbon/react';
 import type { CanvasController } from '@elyra/canvas';
 import type { ClickActionSource } from '@elyra/canvas';
 import { useIntl, type MessageDescriptor } from 'react-intl';
@@ -20,7 +20,7 @@ import { getProject } from '@/services/api';
 import { setProject } from '@/slices/projectsSlice';
 import { makeSelectProject } from '@/selectors/projectsSelectors';
 import * as projectMapper from '@/services/api/mappers/project-mapper';
-import { Save, Play, Edit, TrashCan, Playlist, SettingsAdjust, Information, ArrowLeft, Add } from '@carbon/icons-react';
+import { Save, Play, Edit, EditOff, View, TrashCan, Playlist, SettingsAdjust, Information, ArrowLeft, Add } from '@carbon/icons-react';
 import { Terminal } from '@carbon/react/icons';
 import type { PipelineFlowDef } from '@elyra/canvas';
 import type {
@@ -68,6 +68,7 @@ import {
   useSiblingFlowNames,
   useTheme,
   useAuth,
+  usePermissionReason,
 } from '@/hooks';
 import { selectCurrentFlow, selectFlowError, selectFlowRunProperties, selectOperatorMetadata } from '@/selectors';
 import { selectCurrentJobRunId, selectCurrentJobId, selectIsRunning } from '@/selectors/jobRunSelectors';
@@ -130,7 +131,9 @@ export function Canvas(): React.JSX.Element {
   const flowRunProperties = useAppSelector(selectFlowRunProperties);
 
   const { canEdit, canModifyAsset } = useAuth();
+  const { getModifyReason } = usePermissionReason();
   const canEditFlow = canModifyAsset(currentFlow?.created_by);
+  const flowReadOnlyReason = getModifyReason(currentFlow?.created_by);
 
   // project is used to gate the fetch — skip if already in the store.
   const project = useAppSelector(makeSelectProject(projectId));
@@ -903,8 +906,11 @@ export function Canvas(): React.JSX.Element {
       if (source.type === 'node') {
         return [
           {
-            action: CANVAS_ACTIONS.EDIT_NODE, label: intl.formatMessage(messages.edit),
-            enable: true, icon: <Edit size={32} />, toolbarItem: true,
+            action: CANVAS_ACTIONS.EDIT_NODE,
+            label: intl.formatMessage(canEditFlow ? messages.edit : messages.view),
+            enable: true,
+            icon: canEditFlow ? <Edit size={32} /> : <View size={32} />,
+            toolbarItem: true,
           },
           ...(canEditFlow ? [
             {
@@ -1091,6 +1097,7 @@ export function Canvas(): React.JSX.Element {
           nodeFeatureMap: {},
           featuresLoading: true,
           readOnly: !canEditFlow,
+          readOnlyReason: flowReadOnlyReason ?? undefined,
         },
         messages: nodeMessages,
         id: nodeId,
@@ -1125,7 +1132,7 @@ export function Canvas(): React.JSX.Element {
       memoizedParamDefs.current[operatorName] = paramDef;
       openWithParamDef(paramDef);
     });
-  }, [canEditFlow]);
+  }, [canEditFlow, flowReadOnlyReason]);
 
   const hasNotifications = notifications.length > 0;
   // Button is enabled only when validation is on AND there are results to show
@@ -1138,10 +1145,6 @@ export function Canvas(): React.JSX.Element {
 
   // Toolbar — recomputes when relevant state changes
   const toolbarConfig: ToolbarConfig = useMemo(() => {
-    const editGatedTooltip = !canEdit
-      ? messages.editingDisabledPermission
-      : messages.editingDisabledOwnership;
-
     const barItem = (
       action: string,
       label: MessageDescriptor,
@@ -1155,26 +1158,23 @@ export function Canvas(): React.JSX.Element {
       tooltip: customTooltip ?? intl.formatMessage(tooltip),
     });
 
-    const editGatedTooltipText = !canEditFlow ? intl.formatMessage(editGatedTooltip) : undefined;
-    const editBarItem = (
-      action: string,
-      label: MessageDescriptor,
-      tooltip: MessageDescriptor
-    ): object => barItem(action, label, tooltip, canEditFlow, editGatedTooltipText);
-
     const leftBar: object[] = [
-      editBarItem(CANVAS_ACTIONS.PALETTE, messages.toolbarPalette, messages.toolbarPaletteTooltip),
-      { divider: true },
-      editBarItem(CANVAS_ACTIONS.UNDO, messages.toolbarUndo, messages.toolbarUndoTooltip),
-      editBarItem(CANVAS_ACTIONS.REDO, messages.toolbarRedo, messages.toolbarRedoTooltip),
-      { divider: true },
-      editBarItem(CANVAS_ACTIONS.CUT, messages.toolbarCut, messages.toolbarCutTooltip),
-      barItem(CANVAS_ACTIONS.COPY, messages.toolbarCopy, messages.toolbarCopyTooltip, true),
-      editBarItem(CANVAS_ACTIONS.PASTE, messages.toolbarPaste, messages.toolbarPasteTooltip),
-      editBarItem(CANVAS_ACTIONS.DELETE, messages.delete, messages.toolbarDeleteTooltip),
-      { divider: true },
-      editBarItem(CANVAS_ACTIONS.CREATE_COMMENT, messages.toolbarComment, messages.toolbarCommentTooltip),
-      { divider: true },
+      ...(canEditFlow
+        ? [
+            barItem(CANVAS_ACTIONS.PALETTE, messages.toolbarPalette, messages.toolbarPaletteTooltip),
+            { divider: true },
+            barItem(CANVAS_ACTIONS.UNDO, messages.toolbarUndo, messages.toolbarUndoTooltip),
+            barItem(CANVAS_ACTIONS.REDO, messages.toolbarRedo, messages.toolbarRedoTooltip),
+            { divider: true },
+            barItem(CANVAS_ACTIONS.CUT, messages.toolbarCut, messages.toolbarCutTooltip),
+            barItem(CANVAS_ACTIONS.COPY, messages.toolbarCopy, messages.toolbarCopyTooltip),
+            barItem(CANVAS_ACTIONS.PASTE, messages.toolbarPaste, messages.toolbarPasteTooltip),
+            barItem(CANVAS_ACTIONS.DELETE, messages.delete, messages.toolbarDeleteTooltip),
+            { divider: true },
+            barItem(CANVAS_ACTIONS.CREATE_COMMENT, messages.toolbarComment, messages.toolbarCommentTooltip),
+            { divider: true },
+          ]
+        : []),
       {
         action: CANVAS_ACTIONS.FLOW_PROPERTIES,
         label: intl.formatMessage(messages.toolbarFlowRunProperties),
@@ -1188,10 +1188,6 @@ export function Canvas(): React.JSX.Element {
       barItem(CANVAS_ACTIONS.ZOOM_TO_FIT, messages.toolbarZoomToFit, messages.toolbarZoomToFitTooltip),
     ];
 
-    const saveTooltip = !canEditFlow
-      ? intl.formatMessage(!canEdit ? messages.saveDisabledPermission : messages.saveDisabledOwnership)
-      : intl.formatMessage(messages.toolbarSaveTooltip);
-
     const isViewRun = isRunning && currentJobRunId;
     const runFlowEnabled = isViewRun ? (!isSaving && !isValidating) : (canEdit && !isSaving && !isValidating);
     const runFlowTooltip = isViewRun
@@ -1199,38 +1195,42 @@ export function Canvas(): React.JSX.Element {
       : (!canEdit ? intl.formatMessage(messages.runDisabledPermission) : intl.formatMessage(messages.runFlowTooltip));
 
     const rightBar: object[] = [
-      // Save/validate status indicator — shown only when relevant
-      ...((isSaving || isValidating || lastSavedAt)
-        ? [{
-            action: 'save-status',
-            jsx: (_tabIndex: number) => {
-              if (isSaving) {
-                return (
-                  <div className={styles.saveStatus}>
-                    <InlineLoading description={intl.formatMessage(messages.saving)} />
-                  </div>
-                );
-              }
-              if (isValidating) {
-                return (
-                  <div className={styles.saveStatus}>
-                    <InlineLoading description={intl.formatMessage(messages.validating)} />
-                  </div>
-                );
-              }
-              return <div className={styles.saveStatus}><LastSavedLabel date={lastSavedAt} /></div>;
+      // Save/validate status indicator and Save button — shown only when user can edit the flow
+      ...(canEditFlow
+        ? [
+            ...((isSaving || isValidating || lastSavedAt)
+              ? [{
+                  action: 'save-status',
+                  jsx: (_tabIndex: number) => {
+                    if (isSaving) {
+                      return (
+                        <div className={styles.saveStatus}>
+                          <InlineLoading description={intl.formatMessage(messages.saving)} />
+                        </div>
+                      );
+                    }
+                    if (isValidating) {
+                      return (
+                        <div className={styles.saveStatus}>
+                          <InlineLoading description={intl.formatMessage(messages.validating)} />
+                        </div>
+                      );
+                    }
+                    return <div className={styles.saveStatus}><LastSavedLabel date={lastSavedAt} /></div>;
+                  },
+                }, { divider: true }]
+              : []),
+            {
+              action: CANVAS_ACTIONS.SAVE,
+              label: intl.formatMessage(messages.toolbarSave),
+              enable: isDirty && !isSaving,
+              tooltip: intl.formatMessage(messages.toolbarSaveTooltip),
+              iconEnabled: <Save size={32} />,
+              kind: 'ghost',
             },
-          }, { divider: true }]
+            { divider: true },
+          ]
         : []),
-      {
-        action: CANVAS_ACTIONS.SAVE,
-        label: intl.formatMessage(messages.toolbarSave),
-        enable: canEditFlow && isDirty && !isSaving,
-        tooltip: saveTooltip,
-        iconEnabled: <Save size={32} />,
-        kind: 'ghost',
-      },
-      { divider: true },
       {
         action: CANVAS_ACTIONS.RUN,
         // "View run" while a run is in-progress; reverts to "Run flow" once complete.
@@ -1654,6 +1654,24 @@ export function Canvas(): React.JSX.Element {
             topPanelContent={topNotificationBar}
             showTopPanel={topNotificationBar !== null}
           />
+          {!canEditFlow && (
+            <div
+              className={`${styles.readOnlyBadgeWrapper} ${
+                isPanelOpen && !isAboutPanelOpen ? styles.readOnlyBadgeShifted : ''
+              }`}
+            >
+              <Tooltip align="bottom" label={flowReadOnlyReason}>
+                <button
+                  type="button"
+                  className={styles.readOnlyBadge}
+                  aria-label={intl.formatMessage(messages.readOnlyBadge)}
+                >
+                  <EditOff size={16} />
+                  <span>{intl.formatMessage(messages.readOnlyBadge)}</span>
+                </button>
+              </Tooltip>
+            </div>
+          )}
           {isAboutPanelOpen && panelFlow && (
             <FlowInfoPanel
               flow={panelFlow}

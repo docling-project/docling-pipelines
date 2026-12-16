@@ -109,6 +109,10 @@ interface VectorDBFeatureMappingTearsheetProps {
   indexTypeDefault?: string;
   /** `applicability` block of the operator metadata for the active provider. */
   applicability?: VectorDBApplicability;
+  /** When true, all editing controls are disabled and the footer is Close-only. */
+  readOnly?: boolean;
+  /** Permission tooltip explanation shown on disabled mutating controls. */
+  readOnlyReason?: string | null;
 }
 
 /** Where the current index type came from; a `saved` value is never silently replaced. */
@@ -199,6 +203,8 @@ export function VectorDBFeatureMappingTearsheet({
   indexTypeValidValues,
   indexTypeDefault,
   applicability,
+  readOnly = false,
+  readOnlyReason = null,
 }: VectorDBFeatureMappingTearsheetProps): React.JSX.Element {
   const intl = useIntl();
   const portalTarget = useThemeElement();
@@ -509,6 +515,7 @@ export function VectorDBFeatureMappingTearsheet({
   }, [effectiveSimilarityOptions, isCreateNew, similarityMetric]);
 
   const handleResourceChange = ({ selectedItem }: { selectedItem?: string | null }): void => {
+    if (readOnly) { return; }
     const selectedResourceName = selectedItem ?? CREATE_NEW;
     // Re-selecting the current resource (a programmatic restore) must not refetch.
     if (isWeaviate && selectedResourceName === selectedResource) { return; }
@@ -573,6 +580,7 @@ export function VectorDBFeatureMappingTearsheet({
    * (an invalid saved value is also replaced here because the user is actively editing).
    */
   const handleEngineChange = (nextEngine: string): void => {
+    if (readOnly) { return; }
     setEngine(nextEngine);
     if (!hasEngine) { return; }
     const nextOptions = getOpenSearchAlgorithmOptions(nextEngine, applicability, validIndexTypes);
@@ -583,6 +591,7 @@ export function VectorDBFeatureMappingTearsheet({
   };
 
   const handleNewNameChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    if (readOnly) { return; }
     const val = e.target.value;
     setNewResourceName(val);
     setResourceNameEdited(true);
@@ -590,18 +599,21 @@ export function VectorDBFeatureMappingTearsheet({
   };
 
   const handleColumnChange = (featureName: string, column: string): void => {
+    if (readOnly) { return; }
     setTableRows((prev) =>
       prev.map((row) => (row.feature === featureName ? { ...row, column } : row))
     );
   };
 
   const handleRemoveSelected = (featureNames: string[]): void => {
+    if (readOnly) { return; }
     setTableRows((prev) =>
       prev.filter((row) => row.isMandatory || !featureNames.includes(row.feature))
     );
   };
 
   const handleAddFeature = (feature: string, column: string): void => {
+    if (readOnly) { return; }
     const isMandatory = availableFeatures[feature]?.mandatory_for_vector_db ?? false;
     const description = availableFeatures[feature]?.description ?? '';
     setTableRows((prev) => [
@@ -611,6 +623,7 @@ export function VectorDBFeatureMappingTearsheet({
   };
 
   const handleSparseVectorChange = (_evt: React.ChangeEvent<HTMLInputElement>, { checked }: { checked: boolean }): void => {
+    if (readOnly) { return; }
     setSparseVectorEnabled(checked);
     setLoadError(null);
     setRefreshError(null);
@@ -720,12 +733,14 @@ export function VectorDBFeatureMappingTearsheet({
             ? indexTypeOptions
             : [effectiveIndexType, ...indexTypeOptions]}
           selectedItem={effectiveIndexType || null}
+          disabled={readOnly}
           invalid={isIndexTypeInvalid}
           invalidText={intl.formatMessage(messages.indexTypeInvalid, {
             value: effectiveIndexType,
             index_type_label: localizedIndexTypeLabel.toLowerCase(),
           })}
           onChange={({ selectedItem }: { selectedItem?: string | null }) => {
+            if (readOnly) { return; }
             if (selectedItem) {
               setIndexType(selectedItem);
               setIndexTypeOrigin('user');
@@ -753,6 +768,7 @@ export function VectorDBFeatureMappingTearsheet({
   };
 
   const handleSave = (): void => {
+    if (readOnly) { return; }
     setSubmitted(true);
     if (!canSave) { return; }
 
@@ -824,14 +840,21 @@ export function VectorDBFeatureMappingTearsheet({
         ? intl.formatMessage(messages.unsupportedCollectionSubtitle, { resource_label: resourceLabel })
         : intl.formatMessage(messages.unsupportedIndexSubtitle, { resource_label: resourceLabel });
 
-  return (
-    <Tearsheet
-      open={open}
-      title={currentFeatureMappings.length > 0 ? intl.formatMessage(messages.editTitle) : intl.formatMessage(messages.addTitle)}
-      description={intl.formatMessage(messages.description, { resource_label: resourceLabel })}
-      onClose={handleClose}
-      portalTarget={portalTarget}
-      actions={[
+  const tearsheetTitle = readOnly
+    ? intl.formatMessage(messages.viewTitle)
+    : currentFeatureMappings.length > 0
+      ? intl.formatMessage(messages.editTitle)
+      : intl.formatMessage(messages.addTitle);
+
+  const tearsheetActions = readOnly
+    ? [
+        {
+          label: intl.formatMessage(messages.close),
+          onClick: handleClose,
+          kind: 'secondary' as const,
+        },
+      ]
+    : [
         {
           label: intl.formatMessage(messages.save),
           onClick: handleSave,
@@ -843,7 +866,16 @@ export function VectorDBFeatureMappingTearsheet({
           onClick: handleClose,
           kind: 'secondary' as const,
         },
-      ]}
+      ];
+
+  return (
+    <Tearsheet
+      open={open}
+      title={tearsheetTitle}
+      description={intl.formatMessage(messages.description, { resource_label: resourceLabel })}
+      onClose={handleClose}
+      portalTarget={portalTarget}
+      actions={tearsheetActions}
     >
       <div className={styles.tearsheetForm}>
         {/* Full-body centered spinner while the enrichment API is in flight */}
@@ -924,6 +956,7 @@ export function VectorDBFeatureMappingTearsheet({
                 placeholder={intl.formatMessage(messages.searchOrSelectResource, { resource_label: resourceLabel })}
                 items={dropdownItems}
                 selectedItem={selectedResource}
+                disabled={readOnly}
                 onChange={handleResourceChange}
               />
 
@@ -941,6 +974,7 @@ export function VectorDBFeatureMappingTearsheet({
                           : intl.formatMessage(messages.newResourceNamePlaceholder, { resource_label: resourceLabel })
                       }
                       value={newResourceName}
+                      disabled={readOnly}
                       invalid={(resourceNameEdited || submitted) && Boolean(newNameError)}
                       invalidText={newNameError ?? undefined}
                       onChange={handleNewNameChange}
@@ -989,8 +1023,9 @@ export function VectorDBFeatureMappingTearsheet({
                         label={intl.formatMessage(messages.selectSimilarity, { similarity_label: similarityLabel.toLowerCase() })}
                         items={effectiveSimilarityOptions.map((v) => similarityMetricLabels[v] ?? v)}
                         selectedItem={similarityMetricLabels[similarityMetric] ?? similarityMetric}
-                        disabled={isWeaviate && loadingMappings}
+                        disabled={readOnly || (isWeaviate && loadingMappings)}
                         onChange={({ selectedItem }: { selectedItem?: string | null }) => {
+                          if (readOnly) { return; }
                           if (selectedItem) {
                             const value = effectiveSimilarityOptions.find(
                               (v) => (similarityMetricLabels[v] ?? v) === selectedItem
@@ -1006,7 +1041,9 @@ export function VectorDBFeatureMappingTearsheet({
                           label={intl.formatMessage(messages.selectEngine)}
                           items={engineOptions.map((v) => engineOptionLabels[v] ?? v)}
                           selectedItem={engineOptionLabels[engine] ?? engine}
+                          disabled={readOnly}
                           onChange={({ selectedItem }: { selectedItem?: string | null }) => {
+                            if (readOnly) { return; }
                             if (selectedItem) {
                               const value = engineOptions.find(
                                 (v) => (engineOptionLabels[v] ?? v) === selectedItem
@@ -1041,6 +1078,7 @@ export function VectorDBFeatureMappingTearsheet({
                         id={sparseCheckboxId}
                         labelText={sparseOptionLabel}
                         checked={sparseVectorEnabled}
+                        disabled={readOnly}
                         onChange={handleSparseVectorChange}
                         aria-describedby={sparseDescriptionId}
                       />
@@ -1054,6 +1092,7 @@ export function VectorDBFeatureMappingTearsheet({
                     id={sparseCheckboxId}
                     labelText={sparseOptionLabel}
                     checked={sparseVectorEnabled}
+                    disabled={readOnly}
                     onChange={handleSparseVectorChange}
                   />
                 )}
@@ -1081,7 +1120,9 @@ export function VectorDBFeatureMappingTearsheet({
                   rows={tableRows}
                   onColumnChange={handleColumnChange}
                   onRemoveSelected={handleRemoveSelected}
-                  onAddClick={() => { setIsAddModalOpen(true); }}
+                  onAddClick={() => { if (!readOnly) { setIsAddModalOpen(true); } }}
+                  readOnly={readOnly}
+                  readOnlyReason={readOnlyReason}
                 />
 
                 {/* Add feature mapping modal — inside Tearsheet so Carbon stacks it correctly */}
@@ -1091,6 +1132,7 @@ export function VectorDBFeatureMappingTearsheet({
                   alreadyMapped={alreadyMapped}
                   onClose={() => { setIsAddModalOpen(false); }}
                   onAdd={handleAddFeature}
+                  readOnly={readOnly}
                 />
               </>
             )}

@@ -21,6 +21,14 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBSummaryTable.editFeatureMappingsAria',
     defaultMessage: 'Edit feature mappings for this index',
   },
+  viewFeatureMappings: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBSummaryTable.viewFeatureMappings',
+    defaultMessage: 'View feature mappings',
+  },
+  viewFeatureMappingsAria: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBSummaryTable.viewFeatureMappingsAria',
+    defaultMessage: 'View feature mappings for this index',
+  },
   selectAllAria: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBSummaryTable.selectAllAria',
     defaultMessage: 'Select all non-mandatory feature mappings',

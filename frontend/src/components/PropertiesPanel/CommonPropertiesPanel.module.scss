@@ -16,6 +16,25 @@
   color: $text-primary;
 }
 
+// Plain informational message for no-configuration panels in read-only mode
+.infoNoticeText {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-02;
+}
+
+.infoNoticeTitle {
+  @include type.type-style('heading-compact-01');
+  color: $text-primary;
+  margin: 0;
+}
+
+.infoNoticeSubtitle {
+  @include type.type-style('body-compact-01');
+  color: $text-secondary;
+  margin: 0;
+}
+
 // Editable display label row
 .displayLabel {
   display: flex;

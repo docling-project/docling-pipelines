@@ -7,7 +7,8 @@
  * (pre-filled from default mappings), and confirms to add the row.
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Dropdown,
@@ -27,6 +28,7 @@ interface AddFeatureMappingModalProps {
   alreadyMapped: string[];
   onClose: () => void;
   onAdd: (feature: string, column: string) => void;
+  readOnly?: boolean;
 }
 
 export function AddFeatureMappingModal({
@@ -35,6 +37,7 @@ export function AddFeatureMappingModal({
   alreadyMapped,
   onClose,
   onAdd,
+  readOnly = false,
 }: AddFeatureMappingModalProps): React.JSX.Element {
   const intl = useIntl();
   const [selectedFeature, setSelectedFeature] = useState<string>('');
@@ -47,6 +50,7 @@ export function AddFeatureMappingModal({
   );
 
   const handleFeatureChange = ({ selectedItem }: { selectedItem?: string | null }): void => {
+    if (readOnly) { return; }
     const f = selectedItem ?? '';
     setSelectedFeature(f);
     // Pre-fill column name from defaults when a feature is picked
@@ -54,6 +58,7 @@ export function AddFeatureMappingModal({
   };
 
   const handleAdd = (): void => {
+    if (readOnly) { return; }
     setSubmitted(true);
     if (!selectedFeature || !columnName.trim()) { return; }
     onAdd(selectedFeature, columnName.trim());
@@ -80,7 +85,7 @@ export function AddFeatureMappingModal({
       modalHeading={intl.formatMessage(messages.modalHeading)}
       primaryButtonText={intl.formatMessage(messages.primaryButton)}
       secondaryButtonText={intl.formatMessage(messages.secondaryButton)}
-      primaryButtonDisabled={!selectedFeature || !columnName.trim()}
+      primaryButtonDisabled={readOnly || !selectedFeature || !columnName.trim()}
       onRequestSubmit={handleAdd}
       onRequestClose={handleClose}
       size="sm"
@@ -91,6 +96,7 @@ export function AddFeatureMappingModal({
         label={intl.formatMessage(messages.selectFeatureLabel)}
         items={unmappedFeatures}
         selectedItem={selectedFeature || null}
+        disabled={readOnly}
         onChange={handleFeatureChange}
         invalid={isFeatureInvalid}
         invalidText={intl.formatMessage(messages.featureRequired)}
@@ -101,9 +107,11 @@ export function AddFeatureMappingModal({
           labelText={intl.formatMessage(messages.columnName)}
           placeholder={intl.formatMessage(messages.columnNamePlaceholder)}
           value={columnName}
+          disabled={readOnly}
           invalid={isColumnInvalid}
           invalidText={intl.formatMessage(messages.columnNameRequired)}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            if (readOnly) { return; }
             setColumnName(e.target.value);
           }}
         />

@@ -20,6 +20,8 @@ import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { ENTITY_CURATION_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './EntityCuration.messages';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface EntityCurationPanelBodyProps {
@@ -30,6 +32,7 @@ export function EntityCurationPanelBody({
   controller,
 }: EntityCurationPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
 
   // ── Read operator attribute metadata from Redux ──
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
@@ -61,17 +64,22 @@ export function EntityCurationPanelBody({
             {intl.formatMessage(messages.entitiesColumn)}
           </RequiredParamTooltip>
         </div>
-        <TextInput
-          id="entities_column"
-          labelText={intl.formatMessage(messages.entitiesColumn)}
-          hideLabel
-          value={entitiesColumn}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller.updatePropertyValue({ name: ATTR.ENTITIES_COLUMN }, e.target.value);
-          }}
-          invalid={entitiesColumnValidation.isInvalid}
-          invalidText={entitiesColumnValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="entities_column" value={entitiesColumn} />
+        ) : (
+          <TextInput
+            id="entities_column"
+            labelText={intl.formatMessage(messages.entitiesColumn)}
+            hideLabel
+            value={entitiesColumn}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.ENTITIES_COLUMN }, e.target.value);
+            }}
+            invalid={entitiesColumnValidation.isInvalid}
+            invalidText={entitiesColumnValidation.errorMessage}
+          />
+        )}
       </div>
 
       {/* ── Document type column ──────────────────────────────────────── */}
@@ -85,17 +93,22 @@ export function EntityCurationPanelBody({
             {intl.formatMessage(messages.documentTypeColumn)}
           </RequiredParamTooltip>
         </div>
-        <TextInput
-          id="document_type_column"
-          labelText={intl.formatMessage(messages.documentTypeColumn)}
-          hideLabel
-          value={documentTypeColumn}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller.updatePropertyValue({ name: ATTR.DOCUMENT_TYPE_COLUMN }, e.target.value);
-          }}
-          invalid={documentTypeColumnValidation.isInvalid}
-          invalidText={documentTypeColumnValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="document_type_column" value={documentTypeColumn} />
+        ) : (
+          <TextInput
+            id="document_type_column"
+            labelText={intl.formatMessage(messages.documentTypeColumn)}
+            hideLabel
+            value={documentTypeColumn}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.DOCUMENT_TYPE_COLUMN }, e.target.value);
+            }}
+            invalid={documentTypeColumnValidation.isInvalid}
+            invalidText={documentTypeColumnValidation.errorMessage}
+          />
+        )}
       </div>
 
     </div>

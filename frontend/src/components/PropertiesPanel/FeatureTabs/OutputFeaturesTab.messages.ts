@@ -61,4 +61,8 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.FeatureTabs.OutputFeaturesTab.cancel',
     defaultMessage: 'Cancel',
   },
+  close: {
+    id: 'src.components.PropertiesPanel.FeatureTabs.OutputFeaturesTab.close',
+    defaultMessage: 'Close',
+  },
 });

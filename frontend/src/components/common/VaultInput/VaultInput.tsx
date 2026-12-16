@@ -25,6 +25,8 @@ export interface VaultInputProps {
   invalid?: boolean;
   invalidText?: React.ReactNode;
   disabled?: boolean;
+  /** When true, renders a read-only display: vault:// refs as text, raw secrets masked as ••••••••, or "-" when empty. */
+  readOnly?: boolean;
   helperText?: string;
   hideLabel?: boolean;
   multiline?: boolean;
@@ -42,6 +44,7 @@ export function VaultInput({
   invalid = false,
   invalidText,
   disabled,
+  readOnly = false,
   helperText,
   hideLabel = false,
   multiline = false,
@@ -119,9 +122,7 @@ export function VaultInput({
           disabled={disabled}
           invalid={invalid}
           invalidText={invalidText}
-          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
-            onChange(e.target.value);
-          }}
+          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => { onChange(e.target.value); }}
           helperText={helperText}
         />
       );
@@ -137,13 +138,38 @@ export function VaultInput({
         disabled={disabled}
         invalid={invalid}
         invalidText={invalidText}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-          onChange(e.target.value);
-        }}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => { onChange(e.target.value); }}
         helperText={helperText}
       />
     );
   };
+
+  if (readOnly) {
+    const trimmed = value.trim();
+    const isEmpty = trimmed.length === 0;
+    const displayText = isEmpty
+      ? '-'
+      : isVaultReference(trimmed)
+        ? trimmed
+        : '••••••••';
+
+    return (
+      <div className={styles.container}>
+        <div className={styles.headerRow}>
+          <div className={styles.labelSection}>
+            {labelComponent ?? (!hideLabel ? <span className={styles.label}>{labelText}</span> : null)}
+          </div>
+        </div>
+        <div
+          id={id}
+          className={isEmpty ? styles.readOnlyEmpty : styles.readOnlyValue}
+          data-readonly-value={isEmpty ? 'empty' : isVaultReference(trimmed) ? 'vault' : 'masked'}
+        >
+          {displayText}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.container}>

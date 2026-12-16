@@ -209,4 +209,49 @@ describe('VaultInput', () => {
     const input = document.querySelector('input');
     expect(input).toBeTruthy();
   });
+
+  it('disabled prevents toggle and input onChange mutations', () => {
+    const onChange = vi.fn();
+    renderVaultInput({ value: 'plain-secret', onChange, disabled: true });
+
+    const toggle = document.querySelector('[id="test-vault-input-vault-toggle"]') as HTMLButtonElement;
+    expect(toggle.disabled).toBe(true);
+    fireEvent.click(toggle);
+
+    const input = document.querySelector('input[id="test-vault-input"]') as HTMLInputElement;
+    expect(input.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: 'mutated' } });
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('readOnly displays vault:// references in plain text, masks raw secrets, and shows "-" when empty', () => {
+    const { rerender } = renderVaultInput({ value: 'vault://hashicorp/app#api_key', readOnly: true });
+    expect(document.querySelector('input')).toBeNull();
+    expect(document.getElementById('test-vault-input-vault-toggle')).toBeNull();
+    expect(document.getElementById('test-vault-input')?.textContent).toBe('vault://hashicorp/app#api_key');
+
+    rerender(
+      <VaultInput
+        id="test-vault-input"
+        labelText="Secret"
+        value="super-secret-value" // pragma: allowlist secret
+        onChange={vi.fn()}
+        readOnly
+      />
+    );
+    expect(document.getElementById('test-vault-input')?.textContent).toBe('••••••••');
+    expect(document.body.textContent).not.toContain('super-secret-value');
+
+    rerender(
+      <VaultInput
+        id="test-vault-input"
+        labelText="Secret"
+        value=""
+        onChange={vi.fn()}
+        readOnly
+      />
+    );
+    expect(document.getElementById('test-vault-input')?.textContent).toBe('-');
+  });
 });

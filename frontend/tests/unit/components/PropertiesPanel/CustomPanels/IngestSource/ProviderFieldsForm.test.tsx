@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { fireEvent } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { ProviderFieldsForm } from '@/components/PropertiesPanel/CustomPanels/shared';
 
@@ -353,5 +353,45 @@ describe('ProviderFieldsForm', () => {
     const input = document.getElementById('provider-field-token') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'abc' } });
     expect(onChange).toHaveBeenCalledWith('token', 'abc');
+  });
+
+  it('renders all field types as read-only values with masked secrets when readOnly is true', () => {
+    const onChange = vi.fn();
+    renderWithProviders(
+      <ProviderFieldsForm
+        readOnly
+        properties={{
+          api_key: { type: 'string', label: 'API Key', description: 'Secret', sensitive: true } as any, // pragma: allowlist secret
+          host: { type: 'string', label: 'Host', description: 'Host', sensitive: false } as any,
+          enabled: { type: 'boolean', label: 'Enabled', description: 'Flag' } as any,
+          max_items: { type: 'int64', label: 'Max items', description: 'Nullable int', default: null } as any,
+          port: { type: 'int64', label: 'Port', description: 'Port', default: 8080 } as any,
+          paths: { type: 'list', label: 'Paths', description: 'List' } as any,
+          extra: { type: 'json', label: 'Extra', description: 'JSON' } as any,
+        }}
+        values={{
+          api_key: 'secret', // pragma: allowlist secret
+          host: 'localhost',
+          enabled: true,
+          max_items: 10,
+          port: 8080,
+          paths: ['/a'],
+          extra: { foo: 'bar' },
+        }}
+        onChange={onChange}
+      />
+    );
+
+    expect(document.querySelector('input')).toBeNull();
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(document.getElementById('provider-field-api_key')?.textContent).toBe('••••••••');
+    expect(document.body.textContent).not.toContain('secret');
+    expect(document.getElementById('provider-field-host')?.textContent).toBe('localhost');
+    expect(document.getElementById('provider-field-enabled')?.textContent).toBe('On');
+    expect(document.getElementById('provider-field-max_items')?.textContent).toBe('10');
+    expect(document.getElementById('provider-field-port')?.textContent).toBe('8080');
+    expect(screen.getByText('/a')).toBeDefined();
+    expect(document.getElementById('provider-field-extra')?.tagName).toBe('PRE');
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

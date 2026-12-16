@@ -6,20 +6,31 @@
  * an informational message explaining that behaviour.
  */
 
-import React from 'react';
+import type React from 'react';
 import { InlineNotification } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import type { ElyraController } from '@/types';
 import { messages } from './Ededup.messages';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
+import common from '../../CommonPropertiesPanel.module.scss';
 
 interface EdedupPanelBodyProps {
   controller: ElyraController;
 }
 
-// controller is required by the OPERATOR_PANEL_MAP signature but unused here
-
-export function EdedupPanelBody({ controller: _controller }: EdedupPanelBodyProps): React.JSX.Element {
+export function EdedupPanelBody({ controller }: EdedupPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
+
+  if (readOnly) {
+    return (
+      <div className={common.infoNoticeText}>
+        <p className={common.infoNoticeTitle}>{intl.formatMessage(messages.title)}</p>
+        <p className={common.infoNoticeSubtitle}>{intl.formatMessage(messages.subtitle)}</p>
+      </div>
+    );
+  }
+
   return (
     <InlineNotification
       kind="info"

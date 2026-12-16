@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { Tag, TextInput } from '@carbon/react';
 import styles from './TagInput.module.scss';
 
@@ -25,6 +26,8 @@ interface TagInputProps {
   placeholder?: string;
   /** When true, the input and tag removal are disabled. */
   disabled?: boolean;
+  /** When true, hides the input and renders non-dismissible tags (or "-" when empty). */
+  readOnly?: boolean;
 }
 
 /**
@@ -48,6 +51,7 @@ export function TagInput({
   helperText = 'Add tags to make projects easier to find. To add tags, separate them with commas and press Enter.',
   placeholder = 'Add tags',
   disabled = false,
+  readOnly = false,
 }: TagInputProps): React.JSX.Element {
   const [inputValue, setInputValue] = useState('');
 
@@ -79,6 +83,31 @@ export function TagInput({
     onChange(tags.filter((t) => t !== tag));
   };
 
+  if (readOnly) {
+    return (
+      <div id={id} className={styles.wrapper} data-readonly-value="tags">
+        {!hideLabel && (
+          <span className={styles.label}>
+            {labelText}
+          </span>
+        )}
+        {tags.length === 0 ? (
+          <div className={styles.readOnlyEmpty} data-readonly-value="empty">
+            -
+          </div>
+        ) : (
+          <div className={styles.tagsRow}>
+            {tags.map((tag) => (
+              <Tag key={tag} type="gray" size="sm" filter={false}>
+                {tag}
+              </Tag>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={styles.wrapper}>
       {/* Label rendered unless hideLabel is true */}
@@ -96,8 +125,9 @@ export function TagInput({
               key={tag}
               type="gray"
               size="sm"
-              filter
-              onClose={() => { handleRemove(tag); }}
+              filter={!disabled}
+              disabled={disabled}
+              onClose={disabled ? undefined : () => { handleRemove(tag); }}
             >
               {tag}
             </Tag>

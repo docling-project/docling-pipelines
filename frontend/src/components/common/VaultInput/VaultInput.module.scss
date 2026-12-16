@@ -81,3 +81,18 @@
   margin-top: 0.625rem;
   flex-shrink: 0;
 }
+
+.readOnlyValue {
+  @include type.type-style('body-compact-01');
+  color: $text-primary;
+  padding-top: $spacing-02;
+  word-break: break-word;
+  user-select: text;
+}
+
+.readOnlyEmpty {
+  @include type.type-style('body-compact-01');
+  color: $text-secondary;
+  padding-top: $spacing-02;
+  user-select: text;
+}

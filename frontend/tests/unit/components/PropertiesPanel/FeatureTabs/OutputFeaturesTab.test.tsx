@@ -321,4 +321,34 @@ describe('OutputFeaturesTab', () => {
     );
     expect(screen.getAllByText('orphan').length).toBeGreaterThan(0);
   });
+
+  // ── 18. Read-only mode disables all checkboxes and uses Close-only tearsheet ──
+  it('disables all downstream-use checkboxes and prevents updates in readOnly mode', async () => {
+    const ctrl = makeController([]);
+    renderWithProviders(
+      <OutputFeaturesTab
+        nodeId="node-1"
+        outputFeatures={SAMPLE_OUTPUT}
+        pipelineNodes={SAMPLE_NODES}
+        isLoading={false}
+        controller={ctrl}
+        readOnly
+      />
+    );
+
+    const checkboxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+    expect(checkboxes.length).toBeGreaterThan(0);
+    for (const cb of checkboxes) {
+      expect(cb.disabled).toBe(true);
+      fireEvent.click(cb);
+    }
+    expect(ctrl.updatePropertyValue).not.toHaveBeenCalled();
+
+    // Expand button stays enabled in readOnly mode and opens tearsheet without Save button
+    const expandBtn = screen.getByTestId('expand-output-table');
+    expect((expandBtn as HTMLButtonElement).disabled).toBe(false);
+    await act(async () => { fireEvent.click(expandBtn); });
+    expect(screen.getAllByText('Output features').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
 });

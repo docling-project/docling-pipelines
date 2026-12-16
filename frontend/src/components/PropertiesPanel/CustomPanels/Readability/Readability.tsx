@@ -29,6 +29,8 @@ import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { READABILITY_ATTRIBUTE as ATTR, READABILITY_SCORE_LABELS, READABILITY_SCORE_OPTIONS } from './constants';
 import { messages } from './Readability.messages';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface ReadabilityPanelBodyProps {
@@ -37,6 +39,7 @@ interface ReadabilityPanelBodyProps {
 
 export function ReadabilityPanelBody({ controller }: ReadabilityPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
   // ── Read operator attribute metadata from Redux ──
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
   // Memoized so the fallback `{}` reference is stable across renders.
@@ -99,23 +102,31 @@ export function ReadabilityPanelBody({ controller }: ReadabilityPanelBodyProps):
             {intl.formatMessage(messages.scoreList)}
           </RequiredParamTooltip>
         </div>
-        <FilterableMultiSelect
-          id="readability_score_list"
-          titleText={intl.formatMessage(messages.scoreList)}
-          hideLabel
-          placeholder={intl.formatMessage(messages.scoreListPlaceholder)}
-          items={scoreOptions}
-          itemToString={(item: string | null) => {
-            if (!item) { return ''; }
-            return READABILITY_SCORE_LABELS[item] ?? item;
-          }}
-          initialSelectedItems={initialSelectedItems}
-          onChange={({ selectedItems }: { selectedItems: string[] }) => {
-            controller.updatePropertyValue({ name: ATTR.SCORE_LIST }, selectedItems);
-          }}
-          invalid={scoreListValidation.isInvalid}
-          invalidText={scoreListValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue
+            id="readability_score_list"
+            value={initialSelectedItems.map((item) => READABILITY_SCORE_LABELS[item] ?? item)}
+          />
+        ) : (
+          <FilterableMultiSelect
+            id="readability_score_list"
+            titleText={intl.formatMessage(messages.scoreList)}
+            hideLabel
+            placeholder={intl.formatMessage(messages.scoreListPlaceholder)}
+            items={scoreOptions}
+            itemToString={(item: string | null) => {
+              if (!item) { return ''; }
+              return READABILITY_SCORE_LABELS[item] ?? item;
+            }}
+            initialSelectedItems={initialSelectedItems}
+            onChange={({ selectedItems }: { selectedItems: string[] }) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.SCORE_LIST }, selectedItems);
+            }}
+            invalid={scoreListValidation.isInvalid}
+            invalidText={scoreListValidation.errorMessage}
+          />
+        )}
       </div>
 
     </div>

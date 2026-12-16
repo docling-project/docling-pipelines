@@ -20,6 +20,8 @@ import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { ML_ENRICHMENT_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './MlEnrichment.messages';
+import { ReadOnlyFieldValue } from '../shared';
+import { usePropertiesPanelReadOnly } from '../../PropertiesPanelContext';
 import common from '../../CommonPropertiesPanel.module.scss';
 
 interface MlEnrichmentPanelBodyProps {
@@ -30,6 +32,7 @@ export function MlEnrichmentPanelBody({
   controller,
 }: MlEnrichmentPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
+  const { readOnly } = usePropertiesPanelReadOnly(controller);
   // ── Read operator attribute metadata from Redux ──────────────────────
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.ML_ENRICHMENT]?.attributes ?? {};
@@ -58,17 +61,22 @@ export function MlEnrichmentPanelBody({
             {intl.formatMessage(messages.outputColumnPrefix)}
           </RequiredParamTooltip>
         </div>
-        <TextInput
-          id="output_column_prefix"
-          labelText={intl.formatMessage(messages.outputColumnPrefix)}
-          hideLabel
-          value={outputColumnPrefix}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            controller.updatePropertyValue({ name: ATTR.OUTPUT_COLUMN_PREFIX }, e.target.value);
-          }}
-          invalid={outputColumnPrefixValidation.isInvalid}
-          invalidText={outputColumnPrefixValidation.errorMessage}
-        />
+        {readOnly ? (
+          <ReadOnlyFieldValue id="output_column_prefix" value={outputColumnPrefix} />
+        ) : (
+          <TextInput
+            id="output_column_prefix"
+            labelText={intl.formatMessage(messages.outputColumnPrefix)}
+            hideLabel
+            value={outputColumnPrefix}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+              if (readOnly) { return; }
+              controller.updatePropertyValue({ name: ATTR.OUTPUT_COLUMN_PREFIX }, e.target.value);
+            }}
+            invalid={outputColumnPrefixValidation.isInvalid}
+            invalidText={outputColumnPrefixValidation.errorMessage}
+          />
+        )}
       </div>
 
     </div>

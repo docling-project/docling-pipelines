@@ -17,7 +17,8 @@
  * @module ConditionBuilderTearsheet
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { useIntl } from 'react-intl';
 import { useThemeElement } from '@/contexts';
 import {
@@ -93,6 +94,8 @@ export interface ConditionBuilderTearsheetProps {
    * Defaults to a generic SQL example string.
    */
   description?: string;
+  /** When `true`, inputs, tab-discard confirmation, and Save are disabled. */
+  readOnly?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -131,6 +134,7 @@ export function ConditionBuilderTearsheet({
   featuresLoading = false,
   title,
   description,
+  readOnly = false,
 }: ConditionBuilderTearsheetProps): React.JSX.Element {
   const intl = useIntl();
   const portalTarget = useThemeElement();
@@ -155,6 +159,11 @@ export function ConditionBuilderTearsheet({
   const handleTabChange = ({ selectedIndex }: { selectedIndex: number }): void => {
     const next: 'simple' | 'advanced' = selectedIndex === 0 ? 'simple' : 'advanced';
     if (next === activeTab) {return;}
+
+    if (readOnly) {
+      setActiveTab(next);
+      return;
+    }
 
     const wouldDiscard =
       (activeTab === 'simple' && conditions.length > 0) ||
@@ -185,6 +194,9 @@ export function ConditionBuilderTearsheet({
   // ── Save ──────────────────────────────────────────────────────────────────
 
   const handleSave = (): void => {
+    if (readOnly) {
+      return;
+    }
     onSave(
       activeTab === 'simple' ? conditions : [],
       logicalOperator,
@@ -204,8 +216,8 @@ export function ConditionBuilderTearsheet({
       closeIconDescription={intl.formatMessage(messages.close)}
       portalTarget={portalTarget}
       actions={[
-        { label: intl.formatMessage(messages.cancel), kind: 'secondary' as const, onClick: onClose },
-        { label: intl.formatMessage(messages.save), kind: 'primary' as const, onClick: handleSave },
+        { label: intl.formatMessage(readOnly ? messages.close : messages.cancel), kind: 'secondary' as const, onClick: onClose },
+        { label: intl.formatMessage(messages.save), kind: 'primary' as const, onClick: handleSave, disabled: readOnly },
       ]}
     >
       <div className={styles.tearsheetBody}>
@@ -227,7 +239,9 @@ export function ConditionBuilderTearsheet({
                 logicalOperator={logicalOperator}
                 features={features}
                 isLoading={featuresLoading}
+                isReadOnlyMode={readOnly}
                 onChange={({ conditions: updated, logicalOperator: updatedOp }) => {
+                  if (readOnly) { return; }
                   setConditions(updated);
                   setLogicalOperator(updatedOp);
                 }}
@@ -242,7 +256,10 @@ export function ConditionBuilderTearsheet({
                   labelText=""
                   placeholder={intl.formatMessage(messages.advancedPlaceholder)}
                   value={advancedExpression}
+                  disabled={readOnly}
+                  readOnly={readOnly}
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+                    if (readOnly) { return; }
                     setAdvancedExpression(e.target.value);
                   }}
                   rows={10}

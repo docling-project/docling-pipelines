@@ -45,3 +45,20 @@
   width: 3rem;
   text-align: right;
 }
+
+.readOnlyEmpty {
+  @include type-style('body-compact-01');
+  color: $text-secondary;
+  padding-top: $spacing-02;
+  user-select: text;
+}
+
+.readOnlyTableWrapper {
+  margin-top: $spacing-02;
+
+  :global(.cds--data-table) tbody tr,
+  :global(.cds--data-table) tbody td,
+  :global(.cds--pagination) {
+    background-color: $field;
+  }
+}

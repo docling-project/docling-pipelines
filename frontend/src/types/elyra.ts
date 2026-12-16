@@ -42,6 +42,7 @@ export interface ElyraAppData {
   nodeFeatureMap?: Record<string, NodeFeatureEntry>;
   featuresLoading?: boolean;
   readOnly?: boolean;
+  readOnlyReason?: string;
   [key: string]: unknown;
 }
 

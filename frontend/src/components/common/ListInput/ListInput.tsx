@@ -56,8 +56,10 @@ interface ListInputProps {
    * Set to false when items may legitimately contain commas.
    */
   commitOnComma?: boolean;
-  /** Disables all controls (input, Add button, and row Remove buttons). */
+  /** When true, adding and removing items is disabled while table viewing and pagination remain interactive. */
   disabled?: boolean;
+  /** When true, renders a read-only paginated table without input, Add, or row Remove controls (or "-" when empty). */
+  readOnly?: boolean;
 }
 
 /**
@@ -91,6 +93,7 @@ export function ListInput({
   trimOnCommit = true,
   commitOnComma = true,
   disabled = false,
+  readOnly = false,
 }: ListInputProps): JSX.Element {
   const intl = useIntl();
   const [inputValue, setInputValue] = useState('');
@@ -105,13 +108,13 @@ export function ListInput({
   // When adding the final allowed item disables the input, move focus to the
   // first visible Remove button so keyboard users do not lose focus to body.
   useEffect(() => {
-    if (!wasAtCapacityRef.current && isAtCapacity) {
+    if (!readOnly && !disabled && !wasAtCapacityRef.current && isAtCapacity) {
       const firstRemoveBtn =
         tableWrapperRef.current?.querySelector<HTMLButtonElement>('tbody button');
       firstRemoveBtn?.focus();
     }
     wasAtCapacityRef.current = isAtCapacity;
-  }, [isAtCapacity]);
+  }, [readOnly, disabled, isAtCapacity]);
 
   const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -174,6 +177,58 @@ export function ListInput({
 
   const effectiveHelperText =
     isAtCapacity && maxItemsHelperText ? maxItemsHelperText : helperText;
+
+  if (readOnly) {
+    if (items.length === 0) {
+      return (
+        <div id={id} className={styles.readOnlyEmpty} data-readonly-value="empty">
+          -
+        </div>
+      );
+    }
+    return (
+      <div id={id} className={styles.wrapper} data-readonly-value="list">
+        <div className={styles.readOnlyTableWrapper} ref={tableWrapperRef}>
+          <Table size="lg" aria-label={tableTitle}>
+            <TableHead>
+              <TableRow>
+                <TableHeader>{tableTitle}</TableHeader>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {pageItems.map((item, idx) => {
+                const absoluteIndex = pageStart + idx;
+                const displayValue =
+                  typeof item === 'string' ? item : (JSON.stringify(item) ?? String(item));
+                return (
+                  <TableRow key={`${absoluteIndex}-${displayValue}`}>
+                    <TableCell className={styles.valueCell}>{displayValue}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+
+          {pageCount > 1 && (
+            <Pagination
+              page={currentPage}
+              pageSize={PAGE_SIZE}
+              pageSizes={[PAGE_SIZE]}
+              totalItems={items.length}
+              itemsPerPageText={intl.formatMessage(messages.itemsPerPage)}
+              backwardText={intl.formatMessage(messages.previousPage)}
+              forwardText={intl.formatMessage(messages.nextPage)}
+              itemRangeText={(min: number, max: number, total: number) =>
+                intl.formatMessage(messages.itemRange, { min, max, total })}
+              pageRangeText={(current: number, total: number) =>
+                intl.formatMessage(messages.pageRange, { current, total })}
+              onChange={({ page: p }) => { setPage(p); }}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.wrapper}>

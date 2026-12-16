@@ -962,37 +962,38 @@ describe('Canvas — G8: RBAC & Permission Gating (Task 7.6)', () => {
     expect(lastCallProps.config.enablePaletteLayout).toBe('None');
     expect(lastCallProps.config.paletteInitialState).toBe(false);
 
-    // Left toolbar: editing items are disabled with permission tooltip
-    const leftBar = lastCallProps.toolbarConfig.leftBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
-    const paletteItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.PALETTE);
-    const undoItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.UNDO);
-    const cutItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.CUT);
-    const pasteItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.PASTE);
-    const deleteItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.DELETE);
-    const commentItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.CREATE_COMMENT);
+    // Left toolbar: editing items are hidden in read-only mode; viewing controls remain
+    const leftBar = lastCallProps.toolbarConfig.leftBar as Array<{ action?: string; enable?: boolean; tooltip?: string }>;
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.PALETTE)).toBeUndefined();
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.UNDO)).toBeUndefined();
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.REDO)).toBeUndefined();
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.CUT)).toBeUndefined();
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.COPY)).toBeUndefined();
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.PASTE)).toBeUndefined();
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.DELETE)).toBeUndefined();
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.CREATE_COMMENT)).toBeUndefined();
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.FLOW_PROPERTIES)?.enable).toBe(true);
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.ZOOM_IN)?.enable).toBe(true);
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.ZOOM_OUT)?.enable).toBe(true);
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.ZOOM_TO_FIT)?.enable).toBe(true);
 
-    expect(paletteItem?.enable).toBe(false);
-    expect(paletteItem?.tooltip).toBe('You do not have permission to edit this flow');
-    expect(undoItem?.enable).toBe(false);
-    expect(undoItem?.tooltip).toBe('You do not have permission to edit this flow');
-    expect(cutItem?.enable).toBe(false);
-    expect(pasteItem?.enable).toBe(false);
-    expect(deleteItem?.enable).toBe(false);
-    expect(commentItem?.enable).toBe(false);
+    // Floating Read-only capsule is rendered in the center of the canvas
+    expect(screen.getByText('Read-only')).toBeInTheDocument();
 
-    // Right toolbar: Save disabled with permission tooltip, Run flow disabled with permission tooltip
-    const rightBar = lastCallProps.toolbarConfig.rightBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
+    // Right toolbar: Save is hidden, Run flow disabled with permission tooltip
+    const rightBar = lastCallProps.toolbarConfig.rightBar as Array<{ action?: string; enable?: boolean; tooltip?: string }>;
     const saveItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.SAVE);
     const runItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.RUN);
 
-    expect(saveItem?.enable).toBe(false);
-    expect(saveItem?.tooltip).toBe('You do not have permission to modify this flow');
+    expect(saveItem).toBeUndefined();
     expect(runItem?.enable).toBe(false);
     expect(runItem?.tooltip).toBe('You do not have permission to run flows');
 
-    // Context menu: node has Edit but not Recommend/Delete
+    // Context menu: node has View (not Edit) and omits Recommend/Delete
     const nodeMenu = (lastCallProps.contextMenuHandler as any)({ type: 'node' }, []);
-    expect(nodeMenu.some((item: { action: string }) => item.action === CANVAS_ACTIONS.EDIT_NODE)).toBe(true);
+    const openNodeItem = nodeMenu.find((item: { action: string }) => item.action === CANVAS_ACTIONS.EDIT_NODE);
+    expect(openNodeItem).toBeDefined();
+    expect(openNodeItem?.label).toBe('View');
     expect(nodeMenu.some((item: { action: string }) => item.action === CANVAS_ACTIONS.DELETE)).toBe(false);
     expect(nodeMenu.some((item: { action: string }) => item.action === CANVAS_ACTIONS.RECOMMEND_NODES)).toBe(false);
 
@@ -1038,19 +1039,15 @@ describe('Canvas — G8: RBAC & Permission Gating (Task 7.6)', () => {
     expect(lastCallProps.config.enableEditingActions).toBe(false);
     expect(lastCallProps.config.enablePaletteLayout).toBe('None');
 
-    // Left toolbar editing items disabled with ownership tooltip
-    const leftBar = lastCallProps.toolbarConfig.leftBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
-    const paletteItem = leftBar.find((i) => i.action === CANVAS_ACTIONS.PALETTE);
-    expect(paletteItem?.enable).toBe(false);
-    expect(paletteItem?.tooltip).toBe('Only the flow creator or an administrator can edit this flow');
+    // Left toolbar editing items are hidden; viewing controls remain
+    const leftBar = lastCallProps.toolbarConfig.leftBar as Array<{ action?: string; enable?: boolean; tooltip?: string }>;
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.PALETTE)).toBeUndefined();
+    expect(leftBar.find((i) => i.action === CANVAS_ACTIONS.FLOW_PROPERTIES)?.enable).toBe(true);
+    expect(screen.getByText('Read-only')).toBeInTheDocument();
 
-    // Right toolbar: Save is disabled with ownership tooltip
-    const rightBar = lastCallProps.toolbarConfig.rightBar as Array<{ action: string; enable?: boolean; tooltip?: string }>;
-    const saveItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.SAVE);
-    expect(saveItem?.enable).toBe(false);
-    expect(saveItem?.tooltip).toBe('Only the flow creator or an administrator can modify this flow');
-
-    // Run flow is enabled for non-owner editor
+    // Right toolbar: Save is hidden, Run flow is enabled for non-owner editor
+    const rightBar = lastCallProps.toolbarConfig.rightBar as Array<{ action?: string; enable?: boolean; tooltip?: string }>;
+    expect(rightBar.find((i) => i.action === CANVAS_ACTIONS.SAVE)).toBeUndefined();
     const runItem = rightBar.find((i) => i.action === CANVAS_ACTIONS.RUN);
     expect(runItem?.enable).toBe(true);
     expect(runItem?.tooltip).toBe('Run pipeline');
