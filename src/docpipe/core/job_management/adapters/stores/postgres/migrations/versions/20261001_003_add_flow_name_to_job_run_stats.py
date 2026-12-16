@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Add flow_name to job_run_stats
 
 Revision ID: 20261001_003
@@ -10,7 +13,6 @@ After this migration, flow_id holds the asset UUID (or job_id slug for CLI/Libra
 runs) and flow_name holds the snapshot of the name at run creation time.
 """
 
-import os
 from typing import Sequence
 
 import sqlalchemy as sa
@@ -24,7 +26,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 # Schema name for opensource
-schema_name = os.getenv("DOCPIPE_POSTGRES_SCHEMA", "docpipe_oss")
+schema_name = "docpipe_oss"
 
 
 def upgrade() -> None:

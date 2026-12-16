@@ -30,6 +30,7 @@ from docpipe.core.operators.quality.pii_and_hap.domain.models import (
 from docpipe.core.operators.quality.pii_and_hap.ports.outbound.hap_detection_port import HAPDetectionPort
 from docpipe.core.ports.text_detection_port import TextDetectionPort
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.utils.infrastructure.exception_sanitizer import format_pydantic_errors
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -143,16 +144,13 @@ class HuggingFaceHAPAdapter(HAPDetectionPort):
     @staticmethod
     def _unknown_key_errors(*, error: ValidationError) -> list[str]:
         """Return one message listing unknown keys and the accepted keys, if there are any."""
-        unknown = sorted(str(item["loc"][0]) for item in error.errors() if item["type"] == _EXTRA_FORBIDDEN)
+        errors = error.errors(include_input=False, include_context=False, include_url=False)
+        unknown = sorted(str(item["loc"][0]) for item in errors if item["type"] == _EXTRA_FORBIDDEN)
         if not unknown:
             return []
         return [f"unknown key(s) {unknown}; accepted keys: {sorted(HuggingFaceHAPConfig.model_fields)}"]
 
     @staticmethod
     def _value_errors(*, error: ValidationError) -> list[str]:
-        """Return ``<field>: <message>`` for every error other than an unknown key."""
-        return [
-            f"{'.'.join(str(part) for part in item['loc']) or 'config'}: {item['msg']}"
-            for item in error.errors()
-            if item["type"] != _EXTRA_FORBIDDEN
-        ]
+        """Return the shared rendering of every error other than an unknown key."""
+        return format_pydantic_errors(exc=error, exclude_types=(_EXTRA_FORBIDDEN,))

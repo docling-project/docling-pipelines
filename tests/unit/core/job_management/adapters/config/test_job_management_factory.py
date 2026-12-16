@@ -45,16 +45,24 @@ class TestJobManagementFactoryStoreSelection:
         assert store is not None
         assert store.__class__.__name__ == "JsonJobStatsStore"
 
+    def test_duckdb_store_creation(self):
+        """Test DuckDBJobStatsStore creation."""
+        factory = JobManagementFactory(storage_backend=StorageBackend.DUCKDB)
+        store = factory.create_job_stats_store()
+
+        assert store is not None
+        assert store.__class__.__name__ == "DuckDBJobStatsStore"
+
     @patch("docpipe.core.job_management.adapters.config.job_management_factory.run_migrations")
     @patch("docpipe.core.job_management.adapters.stores.postgres.postgres_job_stats_store.create_session_factory")
     @patch("docpipe.core.job_management.adapters.stores.postgres.postgres_job_stats_store.create_postgres_engine")
     @patch(
         "docpipe.core.job_management.adapters.stores.postgres.postgres_job_stats_store.get_postgres_connection_string"
     )
-    def test_postgresql_store_creation_with_config(
+    def test_postgres_store_creation_with_config(
         self, mock_conn_string, mock_engine, mock_session_factory, mock_run_migrations
     ):
-        """Test PostgresJobStatsStore creation with config."""
+        """Test PostgresJobStatsStore creation with flat config."""
         # Mock successful PostgreSQL setup
         mock_conn_string.return_value = (
             "postgresql+psycopg2://user:pass@localhost:5432/docpipe"  # pragma: allowlist secret
@@ -64,16 +72,14 @@ class TestJobManagementFactoryStoreSelection:
         mock_session_factory.return_value = MagicMock()
 
         config = {
-            "postgres": {
-                "host": "localhost",
-                "port": 5432,
-                "database": "docpipe",
-                "user": "test_user",
-                "password": "test_password",  # pragma: allowlist secret
-            }
+            "host": "localhost",
+            "port": 5432,
+            "database": "docpipe",
+            "user": "test_user",
+            "password": "test_password",  # pragma: allowlist secret
         }
 
-        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRESQL, config=config)
+        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRES, config=config)
         store = factory.create_job_stats_store()
 
         assert store is not None
@@ -82,9 +88,9 @@ class TestJobManagementFactoryStoreSelection:
         mock_engine.assert_called_once()
         mock_session_factory.assert_called_once_with(engine=mock_engine_instance)
 
-    def test_postgresql_store_creation_without_password_raises_error(self):
+    def test_postgres_store_creation_without_password_raises_error(self):
         """Test PostgresJobStatsStore creation fails without password."""
-        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRESQL)
+        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRES)
 
         from docpipe.exceptions.docpipe_exceptions import (
             JobStatsStoreInitializationException,
@@ -280,7 +286,7 @@ class TestJobManagementFactoryInitializeStorage:
     def test_initialize_storage_skips_when_already_initialized(self):
         """initialize_storage skips if STORAGE_INITIALIZED flag is set."""
         factory = JobManagementFactory(
-            storage_backend=StorageBackend.POSTGRESQL,
+            storage_backend=StorageBackend.POSTGRES,
             config={"storage_initialized": True},
         )
         factory.initialize_storage()  # should return without calling run_migrations
@@ -290,7 +296,7 @@ class TestJobManagementFactoryInitializeStorage:
     def test_initialize_storage_skips_migrations_when_no_connection_string(self, mock_conn_str, mock_migrations):
         """initialize_storage exits early when connection string is empty."""
         mock_conn_str.return_value = ""
-        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRESQL)
+        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRES)
         factory.initialize_storage()
         mock_migrations.assert_not_called()
 
@@ -300,18 +306,18 @@ class TestJobManagementFactoryInitializeStorage:
         """initialize_storage skips migrations when run_migrations=False."""
         mock_conn_str.return_value = "postgresql://user:pass@localhost/db"  # pragma: allowlist secret
         factory = JobManagementFactory(
-            storage_backend=StorageBackend.POSTGRESQL,
+            storage_backend=StorageBackend.POSTGRES,
             config={"run_migrations": False},
         )
         factory.initialize_storage()
         mock_migrations.assert_not_called()
 
-    def test_resolve_worker_env_includes_backend_and_framework(self):
-        """resolve_worker_env always includes storage backend and framework type."""
+    def test_resolve_worker_env_does_not_forward_storage_settings(self):
+        """Storage backend and framework are read from the config file by workers, not from env vars."""
         factory = JobManagementFactory(storage_backend=StorageBackend.IN_MEMORY)
-        env = factory.resolve_worker_env()
-        assert "DOCPIPE_STORAGE_BACKEND" in env
-        assert "DOCPIPE_FRAMEWORK_TYPE" in env
+        with patch.dict(os.environ, {}, clear=True):
+            env = factory.resolve_worker_env()
+        assert env == {}
 
     def test_resolve_worker_env_forwards_enable_custom_operators_when_set(self):
         """The custom-operator switch is forwarded so workers agree with the API."""
@@ -328,133 +334,70 @@ class TestJobManagementFactoryInitializeStorage:
             env = factory.resolve_worker_env()
         assert "DOCPIPE_ENABLE_CUSTOM_OPERATORS" not in env
 
-    # def test_resolve_worker_env_filesystem_with_env_override(self):
-    #     """resolve_worker_env picks up ENV_JOB_STATS_BASE_DIR_KEY for filesystem backend."""
-    #     factory = JobManagementFactory(storage_backend=StorageBackend.FILESYSTEM)
-    #     with patch.dict(os.environ, {"DOCPIPE_JOB_STATS_BASE_DIR": "/data/jobs"}):
-    #         env = factory.resolve_worker_env()
-    #     assert "DOCPIPE_STORAGE_BACKEND" in env
 
-    def test_resolve_worker_env_postgresql_includes_connection_params(self):
-        """resolve_worker_env includes postgres params when configured."""
-        config = {
-            "postgres": {
-                "host": "localhost",
-                "port": "5432",
-                "database": "docpipe",
-                "user": "admin",
-                "password": "secret",  # pragma: allowlist secret
-            }
-        }
-        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRESQL, config=config)
-        env = factory.resolve_worker_env()
-        assert env.get("DOCPIPE_POSTGRES_HOST") == "localhost"
-
-
-class TestResolveFilesystemBaseDir:
-    """Tests for JobManagementFactory._resolve_filesystem_base_dir."""
-
-    def test_returns_env_override_when_set(self, tmp_path):
-        """Environment variable takes priority over config."""
-        factory = JobManagementFactory(storage_backend=StorageBackend.FILESYSTEM)
-        with patch.dict(os.environ, {"DOCPIPE_JOB_STATS_BASE_DIR": str(tmp_path)}):
-            result = factory._resolve_filesystem_base_dir()
-        assert result == str(tmp_path)
-
-    def test_returns_absolute_config_path_unchanged(self, tmp_path):
-        """Absolute path in config is returned as-is."""
+class TestJobManagementFactory:
+    def test_resolve_worker_env_filesystem_does_not_forward_base_dir(self, tmp_path):
+        """The base_dir stays in the config file; it is not forwarded as an environment variable."""
         factory = JobManagementFactory(
             storage_backend=StorageBackend.FILESYSTEM,
             config={"base_dir": str(tmp_path)},
         )
         with patch.dict(os.environ, {}, clear=True):
-            result = factory._resolve_filesystem_base_dir()
-        assert result == str(tmp_path)
+            env = factory.resolve_worker_env()
+        assert env == {}
 
-    def test_resolves_relative_config_path(self):
-        """Relative path in config is resolved to an absolute path."""
+    def test_resolve_worker_env_postgres_does_not_forward_connection_settings(self):
+        """PostgreSQL settings (including the password) are never copied into worker environment variables."""
+        config = {
+            "host": "company-db",
+            "password": "example-password",  # pragma: allowlist secret
+        }
+        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRES, config=config)
+        with patch.dict(os.environ, {"DOCPIPE_POSTGRES_HOST": "env-db"}, clear=True):
+            env = factory.resolve_worker_env()
+        assert env == {}
+
+    def test_duckdb_store_creates_parent_directory(self, tmp_path):
+        """The factory resolves database_path and creates its parent directory."""
+        db_path = tmp_path / "custom_duckdb_dir" / "job_stats.duckdb"
+        assert not db_path.parent.exists()
+
+        factory = JobManagementFactory(
+            storage_backend=StorageBackend.DUCKDB,
+            config={"database_path": str(db_path)},
+        )
+        store = factory.create_job_stats_store()
+
+        assert db_path.parent.exists()
+        assert db_path.parent.is_dir()
+        assert Path(store.database_path) == db_path
+
+    def test_filesystem_store_creates_job_stats_subdirectory(self, tmp_path):
+        """The factory appends 'job_stats' to the base_dir and creates that subdirectory."""
+        base_dir = tmp_path / "my_custom_base"
+        assert not base_dir.exists()
+
         factory = JobManagementFactory(
             storage_backend=StorageBackend.FILESYSTEM,
-            config={"base_dir": "some/relative/path"},
+            config={"base_dir": str(base_dir)},
         )
-        with patch.dict(os.environ, {}, clear=True):
-            result = factory._resolve_filesystem_base_dir()
-        assert result is not None
-        from pathlib import Path
+        store = factory.create_job_stats_store()
 
-        assert Path(result).is_absolute()
+        expected_dir = base_dir / "job_stats"
+        assert expected_dir.exists()
+        assert expected_dir.is_dir()
+        assert store._base_dir == expected_dir
 
-    def test_returns_none_when_no_config_and_no_env(self):
-        """Returns None when neither env var nor config base_dir is set."""
-        factory = JobManagementFactory(storage_backend=StorageBackend.FILESYSTEM)
-        with patch.dict(os.environ, {}, clear=True):
-            result = factory._resolve_filesystem_base_dir()
-        assert result is None
-
-    def test_env_override_takes_priority_over_config(self, tmp_path):
-        """Env var wins even when config also has a base_dir."""
-        env_path = str(tmp_path / "from_env")
+    def test_filesystem_store_ignores_base_dir_environment_variable(self, tmp_path):
+        """DOCPIPE_JOB_STATS_BASE_DIR is not read; base_dir comes from the config only."""
         factory = JobManagementFactory(
             storage_backend=StorageBackend.FILESYSTEM,
             config={"base_dir": str(tmp_path / "from_config")},
         )
-        with patch.dict(os.environ, {"DOCPIPE_JOB_STATS_BASE_DIR": env_path}):
-            result = factory._resolve_filesystem_base_dir()
-        assert result == env_path
-
-
-class TestJobManagementFactory:
-    def test_resolve_worker_env_filesystem_with_base_dir(self, tmp_path):
-        """FILESYSTEM backend adds DOCPIPE_JOB_STATS_BASE_DIR when base_dir configured."""
-        from unittest.mock import patch
-
-        factory = JobManagementFactory(
-            storage_backend=StorageBackend.FILESYSTEM,
-            config={"base_dir": str(tmp_path)},
-        )
-        with patch.dict(os.environ, {}, clear=True):
-            env = factory.resolve_worker_env()
-        assert "DOCPIPE_JOB_STATS_BASE_DIR" in env
-        assert env["DOCPIPE_JOB_STATS_BASE_DIR"] == str(tmp_path)
-        assert env["DOCPIPE_STORAGE_BACKEND"] == "filesystem"
-
-    def test_resolve_worker_env_filesystem_no_base_dir(self):
-        """FILESYSTEM backend omits DOCPIPE_JOB_STATS_BASE_DIR when not configured."""
-        from unittest.mock import patch
-
-        factory = JobManagementFactory(storage_backend=StorageBackend.FILESYSTEM)
-        with patch.dict(os.environ, {}, clear=True):
-            env = factory.resolve_worker_env()
-        assert "DOCPIPE_JOB_STATS_BASE_DIR" not in env
-
-    def test_resolve_worker_env_postgresql_from_config(self):
-        """POSTGRESQL backend propagates postgres config values into env dict."""
-        from unittest.mock import patch
-
-        config = {
-            "postgres": {
-                "host": "pg-host",
-                "port": 5432,
-                "database": "mydb",
-                "user": "user1",
-                "password": "secret",  # pragma: allowlist secret
-            }
-        }
-        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRESQL, config=config)
-        with patch.dict(os.environ, {}, clear=True):
-            env = factory.resolve_worker_env()
-        assert env.get("DOCPIPE_POSTGRES_HOST") == "pg-host"
-        assert env.get("DOCPIPE_POSTGRES_DB") == "mydb"
-
-    def test_resolve_worker_env_postgresql_env_overrides_config(self):
-        """Env var beats config value for postgres keys."""
-        from unittest.mock import patch
-
-        config = {"postgres": {"host": "config-host"}}
-        factory = JobManagementFactory(storage_backend=StorageBackend.POSTGRESQL, config=config)
-        with patch.dict(os.environ, {"DOCPIPE_POSTGRES_HOST": "env-host"}, clear=False):
-            env = factory.resolve_worker_env()
-        assert env.get("DOCPIPE_POSTGRES_HOST") == "env-host"
+        with patch.dict(os.environ, {"DOCPIPE_JOB_STATS_BASE_DIR": str(tmp_path / "from_env")}):
+            store = factory.create_job_stats_store()
+        assert store._base_dir == tmp_path / "from_config" / "job_stats"
+        assert not (tmp_path / "from_env").exists()
 
     @patch("docpipe.core.job_management.adapters.config.job_management_factory.run_migrations")
     @patch("docpipe.core.job_management.adapters.config.job_management_factory.get_postgres_connection_string")
@@ -462,9 +405,45 @@ class TestJobManagementFactory:
         """initialize_storage logs skip when run_migrations=False."""
         mock_conn.return_value = "postgresql://user:pass@host/db"  # pragma: allowlist secret
         factory = JobManagementFactory(
-            storage_backend=StorageBackend.POSTGRESQL,
+            storage_backend=StorageBackend.POSTGRES,
             config={"run_migrations": False},
         )
         factory.initialize_storage()
         mock_migrate.assert_not_called()
         assert factory.config.get("storage_initialized") is True
+
+    @pytest.mark.parametrize("storage_type", ["POSTGRES", "postgres"])
+    def test_create_default_factory_accepts_any_case_for_postgres(self, tmp_path, monkeypatch, storage_type):
+        config_path = tmp_path / "config.yaml"
+        config_path.write_text(yaml.safe_dump({"job_management": {"storage": {"type": storage_type, "config": {}}}}))
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        DocpipeConfigLoader.reset()
+
+        factory = JobManagementFactory.create_default_factory()
+
+        assert factory.storage_backend == StorageBackend.POSTGRES
+        assert factory.storage_backend.value == storage_type.lower()
+
+    def test_create_default_factory_postgres_flat_config(self, tmp_path, monkeypatch):
+        """job_management.storage.config uses flat connection settings."""
+        config_path = tmp_path / "config.yaml"
+        config_data = {
+            "job_management": {
+                "storage": {
+                    "type": "postgres",
+                    "config": {
+                        "host": "db-host",
+                        "database": "mydb",
+                    },
+                },
+            }
+        }
+        config_path.write_text(yaml.safe_dump(config_data))
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        DocpipeConfigLoader.reset()
+
+        factory = JobManagementFactory.create_default_factory()
+
+        assert factory.storage_backend == StorageBackend.POSTGRES
+        assert factory.config.get("host") == "db-host"
+        assert factory.config.get("database") == "mydb"

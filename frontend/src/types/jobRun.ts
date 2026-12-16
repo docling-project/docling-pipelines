@@ -128,6 +128,8 @@ export interface JobRunStatusResponse {
    * Null for older runs or CLI-only runs where no snapshot was captured.
    */
   flow_snapshot: Record<string, unknown> | null;
+  /** Run-level error output, when the backend provides it (string or structured object). */
+  error_logs?: unknown;
   [key: string]: unknown;
 }
 
@@ -203,9 +205,9 @@ export interface RunStats {
   /** ISO 8601 timestamp when execution ended */
   endTime?: string;
   /** Performance and execution metrics */
-  metrics?: Record<string, any>;
+  metrics?: Record<string, unknown>;
   /** Per-node execution statistics */
-  nodeStats?: Record<string, any>;
+  nodeStats?: Record<string, unknown>;
   /** Additional dynamic properties */
   [key: string]: unknown;
 }
