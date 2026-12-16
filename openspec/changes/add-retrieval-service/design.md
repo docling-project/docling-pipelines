@@ -68,6 +68,7 @@ reads `DocumentSet.metadata`. A store is skipped, with a generic note and no sto
 | `embedding` is null | `no_embedding_model` |
 | embedding `model_id` or `dimension_size` is null | `no_embedding_model` |
 | embedding `embedding_type` is set and is not `dense` (for example `binary`) | `embedding_type_unsupported` |
+| the embedding `(provider, model_id)` is not in `retrieval.embeddings.allowed_models` (see D5) | `embedding_model_not_allowed` |
 | no adapter is registered for `provider` | `provider_unsupported` |
 | `connection` is not configured for the provider (see D2) | `connection_not_configured` |
 | the set is ACL-protected and D4 says the store cannot be filtered | `acl_protected_store_skipped` |
@@ -145,6 +146,15 @@ No opt-out flag is provided. Every skip is a generic note, and `status` is `part
 
 ### D5. Embedding and synthesis
 
+**The card does not choose which model the server loads.** `provider` and `model_id` in the card come from flow
+configuration that an editor controls. Used unchecked at query time, they could make the server download an arbitrary
+Hugging Face model or send a LiteLLM model string such as `bedrock/...` through credentials in the deployer's
+environment. A store is therefore routable only when its `(provider, model_id)` is listed in
+`retrieval.embeddings.allowed_models`, a map of provider name to a list of exact model IDs. The single entry `"*"` allows
+every model of that provider, written out on purpose in the same way as `secrets.vault.allowed_paths` needs `*:**`. A
+provider with no entry allows nothing, so the default is fail closed. The check runs after a null provider has been
+replaced by `default_provider`, and a rejected store gets the note `embedding_model_not_allowed` with no model name.
+
 `EmbeddingBridge` wraps `LLMEmbeddingPort` through `LLMAdapterFactory`, cached by `(provider, model_id)`.
 `LLMAdapterFactory` supports inference providers `{"watsonx", "litellm"}` and embedding providers
 `{"watsonx", "litellm", "huggingface"}`. Local and Ollama models are configured via `provider: litellm` with model ID
@@ -165,7 +175,8 @@ With no LLM configured the service is a pure retriever.
 
 A library query resolves all sets with `list_for_library` and searches their stores concurrently. Bounds:
 `retrieval.max_document_sets` (default 20, first N in library order, a generic `document_set_limit` note and
-`partial` if exceeded), `retrieval.max_concurrent_searches` (default 8, a semaphore over store searches), and
+`partial` if exceeded), `retrieval.max_concurrent_searches` (default 8, one process-wide semaphore over store searches,
+shared by all requests so that many concurrent callers cannot multiply it), and
 `retrieval.search_timeout_seconds` (default 20 per store). A store that fails or times out contributes a generic note
 and `partial`. If every attempted store fails the status is `error` and the response code stays `200` for the sync
 route, as `QueryResponse.status` carries the outcome.
@@ -241,6 +252,9 @@ retrieval:
     max_context_chunks: 8
   embeddings:
     default_provider: litellm    # "watsonx" | "litellm" | "huggingface"
+    allowed_models:              # provider -> exact model IDs, or ["*"]; a provider not listed allows nothing
+      litellm: ["openai/nomic-embed-text"]
+      watsonx: ["ibm/slate-125m-english-rtrvr"]
     providers:
       litellm:
         api_base: "http://localhost:11434/v1"
@@ -269,6 +283,9 @@ validates the block at startup. An invalid block disables retrieval and readines
 | Card has no store for a set (sibling-branch `vectordb`, failed recording) | The set returns no hits and a generic note. The gap is owned by the data card. |
 | A set with no recorded run is ACL-protected | Intended. A curator records `propagate_source_acls` false by `PATCH`. Documented. |
 | Wrong cluster queried | A named connection that is not configured is unroutable and never falls back (D2). |
+| A flow editor names an arbitrary embedding model in the card | Only `(provider, model_id)` pairs in `retrieval.embeddings.allowed_models` are routable (D5). |
+| Hits have no text | Returned as they are, left out of the synthesis context (D5). |
+| A cached response goes stale because `updated_at` advances when the card records a run, before a downstream `vectordb` has finished writing | Accepted. The cache TTL bounds the staleness, `disable_cache` skips it, and only `success` responses are cached. |
 | Unprotected set on Milvus or Weaviate is exposed to every viewer | There is no per-library or per-set authorization on the platform. Stated in the guide and spec. |
 | Library fan-out is slow or costly | Capped sets, a concurrency semaphore, a per-store timeout, one embedding call per model. |
 | Credential or topology leak through errors | Generic notes only, driver messages are never returned, connection settings never logged. |

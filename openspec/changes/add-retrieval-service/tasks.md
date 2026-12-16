@@ -8,8 +8,8 @@ Each task is at most 2 hours and ordered by dependency.
 ## 1. Dependencies and configuration
 
 - [ ] 1.1 [backend] Add pinned `cachetools` to `[project.dependencies]`, run `uv lock`, then `uv pip install -e ".[dev]"`. Verify: `uv run python -c "import cachetools"` succeeds and `pyproject.toml` and `uv.lock` change together.
-- [ ] 1.2 [backend] Add the `retrieval:` block (disabled, empty `vector_stores`, limits, `async_queue`, `cache`, `embeddings.providers`, `llm.provider_config`, `synthesis`) to `docling-pipelines-config.yaml.example`. Verify: the file loads with `DocpipeConfigLoader` in a unit test.
-- [ ] 1.3 [backend] Add the typed config accessor `core/retrieval/factories/config.py`: defaults, bounds, `${VAR}` and `${VAR:-default}` expansion via `resolve_env_var`, flat versus nested `vector_stores` normalization into `{provider: {connection: settings}}`, rejection of a mixed block. Verify: unit tests for flat, nested, mixed, unresolved variable, and defaults.
+- [ ] 1.2 [backend] Add the `retrieval:` block (disabled, empty `vector_stores`, limits, `async_queue`, `cache`, `embeddings.default_provider`, `embeddings.allowed_models`, `embeddings.providers`, `llm.provider_config`, `synthesis`) to `docling-pipelines-config.yaml.example`. Verify: the file loads with `DocpipeConfigLoader` in a unit test.
+- [ ] 1.3 [backend] Add the typed config accessor `core/retrieval/factories/config.py`: defaults, bounds, `${VAR}` and `${VAR:-default}` expansion via `resolve_env_var`, flat versus nested `vector_stores` normalization into `{provider: {connection: settings}}`, rejection of a mixed block, and validation of `embeddings.allowed_models` (a map of provider to a list of strings, `"*"` allowed, a missing block means nothing is allowed). Verify: unit tests for flat, nested, mixed, unresolved variable, defaults, and a malformed `allowed_models`.
 - [ ] 1.4 [backend] Add `record_retrieval_search(*, duration_seconds, status)` to `TelemetryService` and extend `ACLQueryBuilder.build_acl_filter(*, username, field_name="allowed_users")` to accept custom field names. Verify: unit tests in `tests/unit/utils/infrastructure/test_telemetry_service.py` and `tests/unit/api/services/test_acl_query_builder.py`.
 
 ## 2. Domain
@@ -20,7 +20,7 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 3. Target planning
 
-- [ ] 3.1 [backend] Implement `TargetPlanner` (pure, `@staticmethod`): skip rules and notes for embedding, embedding type (a set non-dense `embedding_type` such as `binary` is skipped with `embedding_type_unsupported`, a null type stays routable), provider, connection, and conflicts; column defaults; `connection` null uses `default` and a named connection never falls back. Verify: unit tests for each skip reason, mapping defaults, card `feature` not used as an index field, and an unmapped connection with a `default` present.
+- [ ] 3.1 [backend] Implement `TargetPlanner` (pure, `@staticmethod`): skip rules and notes for embedding, embedding type (a set non-dense `embedding_type` such as `binary` is skipped with `embedding_type_unsupported`, a null type stays routable), provider, connection, and conflicts; an embedding `(provider, model_id)` that is not in `retrieval.embeddings.allowed_models` is skipped with `embedding_model_not_allowed` after a null provider is replaced by `default_provider`; column defaults; `connection` null uses `default` and a named connection never falls back. Verify: unit tests for each skip reason, mapping defaults, card `feature` not used as an index field, an unmapped connection with a `default` present, a model not in the allowlist, a provider with no allowlist entry, and a `"*"` entry.
 - [ ] 3.2 [backend] Add the ACL rule to `TargetPlanner`: protected sets keep only filterable providers with a known `allowed_users` column. Verify: unit tests for protected, unprotected, unknown, unmapped column, and a provider without the capability.
 
 ## 4. Adapters
@@ -33,8 +33,8 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 5. Application
 
-- [ ] 5.1 [backend] Implement `VectorRetriever`: embed once per distinct model, semaphore, per-store timeout, containment of failures, optional reranker with fallback, sanitized errors. Verify: unit tests for shared model, one failing store, timeout, reranker error, and a driver error containing a password.
-- [ ] 5.2 [backend] Implement `Synthesizer` with the context bound and dedupe by document id. Verify: unit tests for no LLM, LLM failure, and the chunk limit.
+- [ ] 5.1 [backend] Implement `VectorRetriever`: embed once per distinct model, one process-wide semaphore shared by all requests (created at service start, not per request), per-store timeout, containment of failures, optional reranker with fallback, sanitized errors. Verify: unit tests for shared model, the semaphore limit holding across two concurrent requests, one failing store, timeout, reranker error, and a driver error containing a password.
+- [ ] 5.2 [backend] Implement `Synthesizer` with the context bound and dedupe by document id. Only hits with text enter the context. Verify: unit tests for no LLM, LLM failure, the chunk limit, all hits without text (no LLM call, no `partial`), and mixed hits.
 - [ ] 5.3 [backend] Implement `SearchService`: scope resolution (set or library with `max_document_sets`), planner, retriever, merge and ordering, status rules, cache key with `acl_protected` and `updated_at`, telemetry spans and metrics. Verify: unit tests for status mapping, order, cache hit, invalidation by `updated_at`, per-caller isolation, and span attributes without query text.
 - [ ] 5.4 [backend] Implement `SearchJobQueue`: depth 100, TTL 900 seconds, 2,048 results, owner scoping, cancel on shutdown. Verify: unit tests for each limit, expiry with a fake clock, and a cross-user poll returning not found.
 - [ ] 5.5 [backend] Implement `RetrievalServiceFactory` building the provider registry and the service from the config accessor; invalid config yields a disabled, not-ready service. Verify: unit tests for enabled, disabled, and invalid.
@@ -48,7 +48,7 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 7. Docs
 
-- [ ] 7.1 [backend] Write `docs/guides/RETRIEVAL_SERVICE_GUIDE.md`: enabling, flat and nested `vector_stores` with environment variables for credentials, named connections and the no-fallback rule, ACL behaviour (unknown set, authentication disabled, per-provider filtering), no per-library authorization, ingress routing outside `/api/*`, sticky routing for polling, request and response examples, the roadmap link. Verify: links are relative and code fences have language tags.
+- [ ] 7.1 [backend] Write `docs/guides/RETRIEVAL_SERVICE_GUIDE.md`: enabling, flat and nested `vector_stores` with environment variables for credentials, named connections and the no-fallback rule, the `embeddings.allowed_models` allowlist and its fail-closed default, ACL behaviour (unknown set, authentication disabled, per-provider filtering), no per-library authorization, ingress routing outside `/api/*`, sticky routing for polling, request and response examples, the roadmap link. Verify: links are relative and code fences have language tags.
 
 ## 8. Validation
 

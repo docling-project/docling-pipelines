@@ -40,7 +40,7 @@ The SQL prompt SHALL contain the set's name, the table's column names and types,
 - **THEN** the prompt requires the `id` column
 
 ### Requirement: Validator accepts one read-only SELECT
-The validator SHALL accept exactly one statement, a `SELECT` optionally with CTEs and set operations, whose relations are unqualified references to the target table or to CTEs of the same statement. It SHALL reject DDL, DML, `PRAGMA`, `SET`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `CALL`, `EXPORT`, multiple statements, catalog or schema qualified names, `information_schema`, other tables, and a CTE named like the target table.
+The validator SHALL accept exactly one statement, a `SELECT` optionally with CTEs and set operations, whose relations are unqualified references to the target table or to CTEs of the same statement. It SHALL reject `WITH RECURSIVE`, DDL, DML, `PRAGMA`, `SET`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `CALL`, `EXPORT`, multiple statements, catalog or schema qualified names, `information_schema`, other tables, and a CTE named like the target table.
 
 #### Scenario: Plain select
 - **WHEN** the statement is a single `SELECT` over the target table
@@ -51,7 +51,7 @@ The validator SHALL accept exactly one statement, a `SELECT` optionally with CTE
 - **THEN** it is rejected and not executed
 
 #### Scenario: Statement kinds
-- **WHEN** the text contains `DROP`, `INSERT`, `COPY`, `ATTACH`, `PRAGMA`, `SET`, `SELECT INTO`, `EXPLAIN`, `SUMMARIZE`, or two statements
+- **WHEN** the text contains `DROP`, `INSERT`, `COPY`, `ATTACH`, `PRAGMA`, `SET`, `SELECT INTO`, `EXPLAIN`, `SUMMARIZE`, `WITH RECURSIVE`, or two statements
 - **THEN** it is rejected and not executed
 
 #### Scenario: Qualified, shadowing, and file literal names
@@ -59,14 +59,14 @@ The validator SHALL accept exactly one statement, a `SELECT` optionally with CTE
 - **THEN** it is rejected and not executed
 
 ### Requirement: Validator allowlists functions
-The validator SHALL reject every table-valued function, and SHALL accept scalar, aggregate, and window functions only from a fixed list held in code: aggregates, string, numeric, date and time, `CAST`, `TRY_CAST`, `COALESCE`, `NULLIF`, `LOWER`, `UPPER`, and `CASE`. It SHALL reject any function or syntax node not on the list. The list SHALL NOT be configurable at runtime.
+The validator SHALL reject every table-valued function, and SHALL accept scalar, aggregate, and window functions only from a fixed list held in code: aggregates, string, numeric, date and time, `CAST`, `TRY_CAST`, `COALESCE`, `NULLIF`, `LOWER`, `UPPER`, and `CASE`. The list SHALL exclude functions that build output of a caller-chosen size. It SHALL reject any function or syntax node not on the list, and SHALL NOT be configurable at runtime.
 
 #### Scenario: Table functions
 - **WHEN** the text calls `read_csv`, `read_parquet`, `read_text`, `glob`, `query`, `query_table`, `duckdb_databases`, `pragma_table_info`, or `generate_series`
 - **THEN** it is rejected and not executed
 
 #### Scenario: Unknown or sensitive function
-- **WHEN** the text calls `getenv`, `current_setting`, `version`, or a function that is not on the allowlist
+- **WHEN** the text calls `getenv`, `current_setting`, `version`, `repeat`, `lpad`, `rpad`, or a function that is not on the allowlist
 - **THEN** it is rejected and not executed
 
 #### Scenario: Unknown syntax
@@ -127,9 +127,17 @@ When SQL retrieval is enabled and the document set data file is also used by the
 ### Requirement: Deadline and cancellation
 Each statement SHALL be limited to `retrieval.sql.timeout_seconds`. On expiry or caller cancellation the engine SHALL interrupt the running statement, wait up to `interrupt_grace_seconds` for it to stop, and record the note `sql_timeout`.
 
+#### Scenario: Statement ends within the grace period
+- **WHEN** an interrupted statement stops within `interrupt_grace_seconds`
+- **THEN** the connection is closed, the lock is released, and `sql_timeout` is recorded
+
+#### Scenario: Statement outlasts the grace period
+- **WHEN** an interrupted statement does not stop within `interrupt_grace_seconds`
+- **THEN** the request still returns `sql_timeout` and an error is logged, and the lock is released when the worker ends
+
 #### Scenario: Statement exceeds the deadline
 - **WHEN** a statement runs longer than the timeout
-- **THEN** it is interrupted, the connection is closed, the lock is released, and `sql_timeout` is recorded
+- **THEN** it is interrupted and `sql_timeout` is recorded
 
 #### Scenario: No correction after timeout
 - **WHEN** a statement times out
@@ -143,7 +151,7 @@ The engine SHALL return at most `retrieval.sql.max_rows` rows. Extra rows SHALL 
 - **THEN** only the cap is returned and `sql_rows_truncated` is recorded
 
 ### Requirement: Bounded self-correction
-On a repairable error (syntax, missing column, type mismatch) the engine SHALL ask the LLM for a corrected statement, at most `retrieval.sql.max_retries` times, passing only the error category and its path-scrubbed message. It SHALL NOT call the LLM after the final attempt. A validator rejection, timeout, cancellation, unavailable store, or any other error SHALL NOT trigger a correction. After the final failure the note `sql_failed` SHALL be recorded.
+On a repairable error (syntax, missing column, type mismatch) the engine SHALL ask the LLM for a corrected statement, at most `retrieval.sql.max_retries` times (so `max_retries + 1` attempts in total), passing only the error category and its path-scrubbed message. It SHALL NOT call the LLM after the final attempt. A validator rejection, timeout, cancellation, unavailable store, or any other error SHALL NOT trigger a correction. After the final failure the note `sql_failed` SHALL be recorded.
 
 #### Scenario: Repair succeeds
 - **WHEN** the first statement has a binder error and the corrected one runs
@@ -158,14 +166,14 @@ On a repairable error (syntax, missing column, type mismatch) the engine SHALL a
 - **THEN** no correction call is made and `sql_rejected` is recorded
 
 ### Requirement: Errors disclose nothing
-Responses, notes, telemetry attributes, and the correction prompt SHALL NOT contain file paths, host names, driver tracebacks, or raw engine messages. Responses SHALL carry only the generic note codes `sql_disabled`, `sql_unsupported_backend`, `sql_target_invalid`, `sql_rejected`, `sql_timeout`, `sql_unavailable`, `sql_failed`, and `sql_rows_truncated`.
+Responses, notes, telemetry attributes, and the correction prompt SHALL NOT contain file paths, host names, driver tracebacks, or raw engine messages. Responses SHALL carry only the generic note codes `acl_protected_store_skipped` (defined by `backend/retrieval-engine`), `sql_disabled`, `sql_unsupported_backend`, `sql_target_invalid`, `sql_rejected`, `sql_timeout`, `sql_unavailable`, `sql_failed`, and `sql_rows_truncated`.
 
 #### Scenario: I/O error with a path
 - **WHEN** DuckDB raises an error whose message contains an absolute file path
 - **THEN** the path appears in no response, note, telemetry attribute, or prompt
 
 ### Requirement: Access-controlled sets are never queried by SQL
-SQL SHALL NOT be run for an ACL-protected document set, whatever `retrieval.sql.enabled` is. The note `acl_protected_store_skipped` SHALL be recorded. A set is protected unless its data card records `propagate_source_acls` false.
+SQL SHALL NOT be run for an ACL-protected document set, whatever `retrieval.sql.enabled` is. The note `acl_protected_store_skipped` SHALL be recorded. A set is protected unless its data card records `propagate_source_acls` false, so a set with no card, or a card with a null `propagate_source_acls`, is protected.
 
 #### Scenario: Protected set
 - **WHEN** a protected set has a DuckDB table and SQL is enabled
@@ -174,6 +182,10 @@ SQL SHALL NOT be run for an ACL-protected document set, whatever `retrieval.sql.
 #### Scenario: Unprotected set
 - **WHEN** the card records `propagate_source_acls` false
 - **THEN** SQL may run
+
+#### Scenario: Unknown ACL state
+- **WHEN** the set has no data card, or the card does not record `propagate_source_acls`
+- **THEN** the set is treated as protected, no SQL is generated, and `acl_protected_store_skipped` is recorded
 
 ### Requirement: SQL result item
 A successful statement SHALL produce one result with `source` `sql`, `data` holding `columns` and `rows`, and `metadata` holding the `document_set_id` and the executed statement. Values SHALL be JSON-safe, binary values SHALL be replaced by their length, long strings SHALL be truncated with a marker, and array elements SHALL be bounded.

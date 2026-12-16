@@ -84,6 +84,7 @@ enforces an allowlist. Anything not explicitly allowed is rejected, including un
 | Table-valued functions | All rejected: `read_csv`, `read_parquet`, `read_text`, `glob`, `query`, `query_table`, `duckdb_*()`, `pragma_*()`, `sniff_csv`, `parquet_*()`, `range`, `generate_series`, and every other function in `FROM`. |
 | Scalar, aggregate, window functions | Only a fixed in-code list: aggregates, string, numeric, date and time, `CAST`, `TRY_CAST`, `COALESCE`, `NULLIF`, `LOWER`, `UPPER`, `CASE`. Sensitive inspection/system functions such as `getenv()`, `current_setting()`, `version()`, and `duckdb_settings()` are rejected. Not configurable at runtime. |
 | Other nodes | Subqueries over allowed tables are allowed. Unknown node types, parameters, `PRAGMA`, `SET`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `CALL`, `EXPORT`, DDL and DML are rejected. |
+| Recursion and size amplification | `WITH RECURSIVE` is rejected, since a recursive CTE can run unbounded until `max_memory` or the timeout. Functions that build output longer than their inputs by a caller-chosen size (`repeat`, `lpad`, `rpad`) are not on the function list. `max_memory`, `max_rows` and the timeout remain the backstop. |
 | Output | The text that runs is `expression.sql(dialect="duckdb")` of the validated tree, never the model text. This removes parser differences between `sqlglot` and DuckDB from the trust boundary. |
 
 A golden corpus (`tests/unit/core/retrieval/sql/golden_corpus.yaml`) lists accepted and rejected statements, grouped by
@@ -102,7 +103,7 @@ the rows above. A test fails if a rejection category in this table has no corpus
      `SET autoload_known_extensions = false`, `SET max_memory = '<retrieval.sql.max_memory>'`,
      `SET threads = <retrieval.sql.threads>`, then `SET lock_configuration = true`, in that order so nothing can be
      undone afterwards.
-   - Runs the validated statement, applies cell-level truncation, and calls `fetchmany(max_rows + 1)`.
+   - Runs the validated statement and reads rows in chunks of at most 100 with `fetchmany`, stopping after `max_rows + 1` rows. Cell-level truncation is applied to each chunk before the next is read.
    - Releases the connection and lock upon completion or error.
 
 A failure during hardening aborts the query (fail closed) and is reported as `sql_unavailable`. The validator rejecting `SET` is
@@ -127,7 +128,8 @@ service logs one warning that names the trade-off. Snapshot mode is on the roadm
 `retrieval.sql.timeout_seconds` (default 15) bounds each statement. The coordinator waits on the worker with a timeout;
 on expiry it calls `connection.interrupt()`, then waits up to `interrupt_grace_seconds` (default 5) for the worker to
 return, because the file lock is released only when the worker closes the connection. Caller cancellation takes the
-same path. If the worker does not stop within the grace period, the request returns `sql_timeout` and an error is
+same path. An interrupted statement that stops within the grace period closes its connection and releases the lock before
+the request returns. If the worker does not stop within the grace period, the request returns `sql_timeout` and an error is
 logged, but the lock stays held until the worker ends. This is the one case where the lock can outlive a request, and
 the grace bound plus `max_memory` and `threads` keep it small.
 
@@ -137,7 +139,10 @@ the grace bound plus `max_memory` and `threads` keep it small.
 `sql_rows_truncated` is recorded, and the response is `partial`. Values are made JSON-safe (decimals as strings,
 dates in ISO format, blobs replaced by a length marker). To prevent memory spikes when querying large text or vector columns,
 individual cell values are bounded: strings exceeding 10,000 characters are truncated with a trailing marker, and array/list
-elements are capped at 50 items. The result item carries `columns`, `rows`, and the executed statement. The statement
+elements are capped at 50 items. Truncation happens in Python after DuckDB hands a value over, so it bounds the response and
+the retained rows, not the transient size of one cell: that is limited by `max_memory` inside DuckDB and, in Python, by the
+chunk size times the stored cell size. Truncating inside SQL would need the column types and a rewrite of the validated
+tree, and is left out. The result item carries `columns`, `rows`, and the executed statement. The statement
 contains only the set's table name, which a viewer can already list.
 
 ### D9. Error handling and the repair loop
@@ -153,14 +158,15 @@ contains only the set's table name, which a viewer can already list.
 | anything else | no | `sql_failed` |
 
 Only repairable errors reach the LLM correction call, as the category plus the path-scrubbed engine message. The loop
-runs at most `max_retries + 1` attempts (default 3 total) and makes no correction call after the last. A rejection never
+runs at most `max_retries` correction attempts, that is `max_retries + 1` attempts in total (default 3) and makes no correction call after the last. A rejection never
 triggers a correction, so a model cannot probe the validator by trial. Raw exception text is never returned in
 responses, and tracebacks stay in server logs.
 
 ### D10. ACL
 
 A protected set (phase 3 D4) is never queried by SQL, whatever `retrieval.sql.enabled` says. The note is the same
-`acl_protected_store_skipped`. A set the card marks unprotected is queried with no row filter. As in phase 3, there is
+`acl_protected_store_skipped`. ACL state that is unknown (no card, or a card that does not record `propagate_source_acls`)
+counts as protected, as in phase 3. A set the card marks unprotected is queried with no row filter. As in phase 3, there is
 no per-library authorization: any viewer may read an unprotected set's rows.
 
 ### D11. Hybrid correlation and synthesis
@@ -204,7 +210,7 @@ The accessor from phase 3 validates bounds. An out-of-range value disables retri
 | Prompt injection through rows or chunks | Rows and chunks never reach SQL generation. In synthesis they are delimited data. Residual risk is stated. |
 | Forged attachment points at another file | The engine opens only the configured document set data path (D2). |
 | Data exposure of unprotected sets | Documented. There is no per-library authorization on the platform. |
-| Large result floods memory | `max_rows`, `max_memory`, value truncation, bounded synthesis context. |
+| Large result floods memory | `max_rows`, `max_memory`, chunked reads with value truncation per chunk, bounded synthesis context. A single very large stored cell is bounded only by its stored size (D8). |
 
 ## Migration
 

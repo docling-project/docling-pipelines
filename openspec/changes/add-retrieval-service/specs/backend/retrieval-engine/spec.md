@@ -22,7 +22,7 @@ The engine SHALL take the vector stores of each target document set from the der
 - **THEN** routing and ACL handling are the same as without them
 
 ### Requirement: Stores that cannot be routed are skipped with a generic note
-The engine SHALL skip a store, record one generic note code, and mark the response `partial` when the store has no embedding model, has an embedding without `model_id` or `dimension_size`, has an embedding whose `embedding_type` is set and is not `dense`, names a provider with no adapter, or names a connection that is not configured. A null `embedding_type` SHALL remain routable. Notes SHALL NOT contain store, host, path, or model names.
+The engine SHALL skip a store, record one generic note code, and mark the response `partial` when the store has no embedding model, has an embedding without `model_id` or `dimension_size`, has an embedding whose `embedding_type` is set and is not `dense`, uses an embedding model that is not allowed, names a provider with no adapter, or names a connection that is not configured. A null `embedding_type` SHALL remain routable. Notes SHALL NOT contain store, host, path, or model names.
 
 #### Scenario: No embedding model
 - **WHEN** a resolved store has a null embedding
@@ -35,6 +35,18 @@ The engine SHALL skip a store, record one generic note code, and mark the respon
 #### Scenario: Embedding type not recorded
 - **WHEN** a resolved store has an embedding with a null `embedding_type` and a model and dimension
 - **THEN** it is routed as a dense store
+
+#### Scenario: Embedding model not allowed
+- **WHEN** a resolved store names an embedding `(provider, model_id)` that is not in `retrieval.embeddings.allowed_models`
+- **THEN** it is not searched, no embedding call is made for it, and the note `embedding_model_not_allowed` is recorded without the model name
+
+#### Scenario: Provider without an allowlist entry
+- **WHEN** `allowed_models` has no entry for the store's embedding provider
+- **THEN** the store is skipped with `embedding_model_not_allowed`
+
+#### Scenario: Wildcard entry
+- **WHEN** `allowed_models` lists `"*"` for the provider
+- **THEN** any `model_id` of that provider is routable
 
 #### Scenario: Unsupported provider
 - **WHEN** a resolved store names a provider for which no adapter is registered
@@ -138,11 +150,19 @@ When a reranker is configured, the engine SHALL fetch `max(limit, rerank_candida
 - **THEN** the original order truncated to `limit` is returned
 
 ### Requirement: Optional answer synthesis
-When an inference LLM is configured and at least one hit exists, the engine SHALL populate `generated_text` from a bounded context of at most `retrieval.synthesis.max_context_chunks` hits, deduplicated by document id. The hits SHALL always be returned. A synthesis failure SHALL leave `generated_text` null and mark the response `partial`. With no LLM configured, `generated_text` SHALL be null and no LLM call SHALL be made.
+When an inference LLM is configured and at least one hit has text, the engine SHALL populate `generated_text` from a bounded context of at most `retrieval.synthesis.max_context_chunks` hits that have text, deduplicated by document id. The hits SHALL always be returned. A synthesis failure SHALL leave `generated_text` null and mark the response `partial`. With no LLM configured or no hit with text, `generated_text` SHALL be null and no LLM call SHALL be made.
 
 #### Scenario: Answer from hits
 - **WHEN** an LLM is configured and a search returns hits
 - **THEN** `generated_text` is populated and the hits are in `results`
+
+#### Scenario: Hits without text
+- **WHEN** an LLM is configured and every hit has null `text`
+- **THEN** the hits are returned, no LLM call is made, `generated_text` is null, and the response is not marked `partial` for that reason
+
+#### Scenario: Mixed hits
+- **WHEN** some hits have text and some do not
+- **THEN** only hits with text are used in the synthesis context and all hits are returned
 
 #### Scenario: No LLM
 - **WHEN** no LLM is configured

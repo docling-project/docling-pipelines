@@ -146,6 +146,7 @@ function of the card. The response shape does not change. The cost is one card r
 | The card lacks a store (sibling-branch `vectordb`, a failed recording) | Retrieval sees only what the card holds, with `acl_state` `unknown` when nothing was recorded. The gap is owned by the data card change. |
 | A run that failed after `document_set` still lists its downstream sink | Documented (D2). A consumer treats an unreachable store as unavailable. |
 | Two flows write one store with different embedding models | `conflicts` on the derivative, newest wins. |
+| `updated_at` is the card's last write, not the time a downstream store finished writing | A consumer that caches by `updated_at` can serve data that is slightly old. Documented (D2). The consumer bounds it with a TTL. |
 | Several embedding branches feed one `vectordb` | Only one is represented (D3). Documented limitation. |
 | Large library makes `list_for_library` slow | One card read per set. The consumer caps how many sets it fans out over. |
 | Clients set `is_derivative_available` or `propagate_source_acls` in `metadata` by hand | They now read as the card says. Called out under breaking changes in the proposal and in release notes. |

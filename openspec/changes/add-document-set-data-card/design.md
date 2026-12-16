@@ -128,7 +128,8 @@ operators, DAGs, or pyarrow.
 2. Find or create the flow by `details.id`, then the job by `id`, then the run by `id`.
 3. Replace the run if present (preserving its `executed_at`), otherwise append.
 4. Apply retention (D7).
-5. Set `language` only if it is null. Merge `propagate_source_acls` as: true replaces null and false, false replaces null,
+5. Set `language` only if it is null. The first batch that detects a language therefore fixes it for the set: a later
+   batch or run with a different dominant language does not change it, and a curator corrects it by `PATCH`. Merge `propagate_source_acls` as: true replaces null and false, false replaces null,
    and true is never lowered (D5).
 6. `repository.update(asset=document_set)` and return the card.
 
@@ -289,6 +290,10 @@ then store the stale copy without that entry. Both methods therefore take the sa
 read-modify-write. Their behaviour and signatures are otherwise unchanged. The lock is re-entrant, and `store_data` never
 holds it across the data write itself, only across the metadata read-modify-write.
 
+**The lock registry is not evicted.** It holds one `RLock` per document set id seen by the process, which is a few
+hundred bytes each. A deployment with a bounded number of sets never notices. Eviction is left out because removing a
+lock that another thread is waiting on would break mutual exclusion.
+
 **Cross-process writers (Prefect process workers, multiple API replicas) are not serialized.** For Postgres-backed
 deployments two processes can interleave a read-modify-write and lose one entry. Mitigations: runs are re-recorded on
 every micro-batch, so a lost entry is restored by the next recording of the same run; and the loss window is the
@@ -341,6 +346,11 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
   access control for that decision. Every `PATCH` is audited by the service decorator (D4), as
   `backend/authorization` requires for writes under `/api/v1/`. The route takes the caller through
   `Depends(get_actor_context)` and passes it as `actor`, as the project routes do.
+- **Readers see storage paths.** The card's `sources` and `derivative_store` hold provider names, bucket or index names,
+  URL hosts and filesystem paths (never credentials, D6). Any authenticated viewer can read them through `GET`. This is an
+  accepted trade-off: a viewer already reads the flow definitions through `GET /api/v1/flows`, which carry the same
+  values, so the card exposes nothing new. A deployment that wants to hide them needs flow-level read control, which the
+  platform does not have.
 - **404 for an unknown set:** `GET` first calls the document set service's `get_document_set`, so the error type,
   message, and format are identical to existing routes. `PATCH` does not pre-check, because that would raise the 404
   before the audited service call and leave it out of the audit log. `DataCardService` raises the same 404
@@ -378,6 +388,9 @@ list response and keeps the existing contract byte-for-byte. A consumer that wan
 | Lost update when two processes write the same card (Postgres, multi-replica, process workers) | Documented limitation. Idempotent per-run replacement heals lost entries on the next micro-batch. A repository-level lock or version is a separate change. |
 | Stale write by `store_data` or `update_document_set` erasing a concurrently recorded run (same process) | Both take the same per-set lock as `record_run` (D8), with a test that races them. |
 | Card growth | 50-run retention per flow. Only allowlisted fields are stored. |
+| Lock registry grows with the number of sets | Accepted: one small lock per set (D8). |
+| `language` is fixed by the first detecting batch | Intended. A curator changes it by `PATCH`. |
+| A viewer reads source and store locations from the card | Accepted. The same values are in the flow definitions a viewer can already read (D10). |
 | Enterprise schema drift | A hand-written enterprise-shaped fixture pins the documented fields, and the round-trip test fails if either side renames a field. |
 | Secret leakage through a new provider key | Allowlist table plus the sentinel-secret test. Unknown providers record nothing but the provider name. |
 | A change to secret resolution starts resolving the flow definition in operator configs | The executor-path secret test (D6) fails first. |
