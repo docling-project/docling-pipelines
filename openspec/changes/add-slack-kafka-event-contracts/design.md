@@ -5,7 +5,7 @@
 The ingest worker consumes the input topic (`docpipe-input` by default, `docpipe.input` in the Slack profile) using the
 `InputEvent` contract (five fields, JSON Schema validated by Schema Registry), and dead-letters to a schema-matched
 topic (`harden-event-ingest-worker`). Raw Slack envelopes cannot be carried on that topic, so a router must translate them. The core
-Compose stack (`docker/event-streaming/`) provisions the input topic, its dead-letter topic, and their schema. See proposal.md for
+Compose stack (`deployments/docker/event-streaming/`) provisions the input topic, its dead-letter topic, and their schema. See proposal.md for
 motivation.
 
 ## Goals / Non-Goals

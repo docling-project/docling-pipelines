@@ -221,7 +221,7 @@ Only the bridge SHALL be configured with the Slack app-level (`xapp-`) token. No
 - **THEN** it exits at startup with an error that does not echo the token value
 
 ### Requirement: Slack topic provisioning and schema registration
-The Slack Compose profile under `services/slack/`, layered over `docker/event-streaming/`, SHALL create `slack.raw`, `slack.questions`, and `slack.questions.dlq` with their default retention and SHALL register the question-event schema before any Slack service starts. The core stack SHALL provision the input topic and its dead-letter topic and SHALL create no `slack.*` topic.
+The Slack Compose profile under `services/slack/`, layered over `deployments/docker/event-streaming/`, SHALL create `slack.raw`, `slack.questions`, and `slack.questions.dlq` with their default retention and SHALL register the question-event schema before any Slack service starts. The core stack SHALL provision the input topic and its dead-letter topic and SHALL create no `slack.*` topic.
 
 #### Scenario: Slack topics created on startup
 - **WHEN** the core stack is started with the Slack Compose file layered on it

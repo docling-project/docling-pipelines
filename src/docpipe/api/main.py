@@ -137,7 +137,7 @@ def _start_bff() -> tuple[subprocess.Popen | None, str]:
     Returns:
         A (process, bff_url) tuple. Both are empty/None when the sidecar is not started.
         The caller falls back to the BFF_URL environment variable when the returned URL
-        is empty (e.g. external BFF pre-configured via docker-compose or k8s env injection).
+        is empty (e.g. external BFF pre-configured via docker-compose or standalone env injection).
     """
     if os.getenv("BFF_URL"):
         logger.info("BFF_URL already set - skipping sidecar start (external BFF assumed)")
@@ -200,7 +200,7 @@ def _create_bff_client(*, started_bff_url: str) -> httpx.AsyncClient | None:
 
     The client is reused across all ``proxy_to_bff`` requests so the connection pool is kept
     and TCP setup is paid once. The URL comes from the sidecar, or falls back to a
-    pre-configured external ``BFF_URL`` (set by docker-compose / k8s before the process starts).
+    pre-configured external ``BFF_URL`` (set by docker-compose / standalone before the process starts).
     """
     bff_url = (started_bff_url or os.getenv("BFF_URL", "")).rstrip("/")
     return httpx.AsyncClient(timeout=30.0, base_url=bff_url) if bff_url else None

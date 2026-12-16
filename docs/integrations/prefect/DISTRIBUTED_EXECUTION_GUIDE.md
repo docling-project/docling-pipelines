@@ -323,7 +323,7 @@ The `deployment_path` parameter is **optional**:
 }
 ```
 
-The image installs the code at `/opt/app-root/src` (see `docker/Dockerfile`).
+The image installs the code at `/opt/app-root/src` (see `deployments/docker/Dockerfile`).
 
 
 **Job stats store guidance:**
@@ -662,7 +662,7 @@ volumes:
 
 Docker-based distributed execution is the All-in-One Distributed deployment. It adds a Prefect server and two Prefect workers to the All-in-One stack, so batches run on the workers instead of inside the `docpipe` container.
 
-Prerequisites, environment setup, start, verification, and stop commands are in the [All-in-One Distributed Setup](../../../docker/all-in-one-deployment/README.md#all-in-one-distributed-setup).
+Prerequisites, environment setup, start, verification, and stop commands are in the [All-in-One Distributed Setup](../../../deployments/docker/all-in-one-deployment/README.md#all-in-one-distributed-setup).
 
 **Services:**
 - Prefect server (central coordinator)
@@ -702,7 +702,7 @@ The workers start with `--type process` and create `docpipe-pool`. The flow sets
 
 **Scaling Workers:**
 
-The number of workers is set by `deploy.replicas` under `prefect-worker` in `docker/all-in-one-deployment/docker-compose.distributed.yml`.
+The number of workers is set by `deploy.replicas` under `prefect-worker` in `deployments/docker/all-in-one-deployment/docker-compose.distributed.yml`.
 
 ---
 
@@ -1126,7 +1126,7 @@ export PREFECT_API_URL=http://localhost:4200/api
 ### 7.3 Links to Examples
 
 - **Sample Flow**: [`sample_flows/quickstart/complete_pipeline_ollama.json`](../../../sample_flows/quickstart/complete_pipeline_ollama.json)
-- **All-in-One Distributed setup**: [`docker/all-in-one-deployment/README.md`](../../../docker/all-in-one-deployment/README.md#all-in-one-distributed-setup)
+- **All-in-One Distributed setup**: [`deployments/docker/all-in-one-deployment/README.md`](../../../deployments/docker/all-in-one-deployment/README.md#all-in-one-distributed-setup)
 ### 7.4 Related Documentation
 
 - **User Guide**: [`USER_GUIDE_PIPELINE_SETUP.md`](../../../USER_GUIDE_PIPELINE_SETUP.md)
@@ -1492,7 +1492,7 @@ export PREFECT_API_URL=http://localhost:4200/api
 ### 7.3 Links to Examples
 
 - **Sample Flow**: [`sample_flows/quickstart/complete_pipeline_ollama.json`](../../../sample_flows/quickstart/complete_pipeline_ollama.json)
-- **All-in-One Distributed setup**: [`docker/all-in-one-deployment/README.md`](../../../docker/all-in-one-deployment/README.md#all-in-one-distributed-setup)
+- **All-in-One Distributed setup**: [`deployments/docker/all-in-one-deployment/README.md`](../../../deployments/docker/all-in-one-deployment/README.md#all-in-one-distributed-setup)
 ### 7.4 Related Documentation
 
 - **User Guide**: [USER_GUIDE_PIPELINE_SETUP.md](../../../USER_GUIDE_PIPELINE_SETUP.md)

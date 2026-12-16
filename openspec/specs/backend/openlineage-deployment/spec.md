@@ -8,7 +8,7 @@ Provides a standalone Docker Compose deployment for running a Docling Pipelines 
 
 ### Requirement: Slim Backend Deployment and Support Services
 
-The stack SHALL run from `docker/openlineage/` and build the Docpipe API using the slim profile with `--extra lineage`. It SHALL provide Docling Serve, Ollama, and OpenSearch. Each external Compose service image SHALL use an explicit version tag.
+The stack SHALL run from `deployments/docker/openlineage/` and build the Docpipe API using the slim profile with `--extra lineage`. It SHALL provide Docling Serve, Ollama, and OpenSearch. Each external Compose service image SHALL use an explicit version tag.
 
 #### Scenario: End-to-end sample flow execution
 
