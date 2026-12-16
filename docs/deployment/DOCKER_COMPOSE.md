@@ -30,37 +30,37 @@ To run without authentication on a local, trusted machine, set `DOCPIPE_AUTH_ENA
 ## Step 1: Verify Configuration
 
 ```bash
-docker compose -f docker/docker-compose.yml config --quiet
+docker compose -f deployments/docker/docker-compose.yml config --quiet
 ```
 
 ## Step 2: Build Image
 
 ```bash
-docker compose -f docker/docker-compose.yml build
+docker compose -f deployments/docker/docker-compose.yml build
 ```
 
 or, for a GPU build, use:
 
 ```bash
-# docker compose -f docker/docker-compose.yml build --build-arg BUILD_PROFILE=gpu
+# docker compose -f deployments/docker/docker-compose.yml build --build-arg BUILD_PROFILE=gpu
 ```
 
 For pipelines that use Docling Serve for extraction and chunking, build the slim image.
 
 ```bash
-docker compose -f docker/docker-compose.yml build --build-arg BUILD_PROFILE=slim
+docker compose -f deployments/docker/docker-compose.yml build --build-arg BUILD_PROFILE=slim
 ```
 
 ## Step 3: Start Application
 
 ```bash
-docker compose -f docker/docker-compose.yml up -d --no-build
+docker compose -f deployments/docker/docker-compose.yml up -d --no-build
 ```
 
 ### Check application health:
 
 ```bash
-docker compose -f docker/docker-compose.yml ps
+docker compose -f deployments/docker/docker-compose.yml ps
 curl --fail http://localhost:8080/health
 ```
 
@@ -69,7 +69,7 @@ curl --fail http://localhost:8080/health
 In a separate terminal, run this command to follow the API logs. Press `Ctrl+C` to stop the stream.
 
 ```bash
-docker compose -f docker/docker-compose.yml logs -f docpipe
+docker compose -f deployments/docker/docker-compose.yml logs -f docpipe
 ```
 
 ### View BFF logs (optional)
@@ -77,7 +77,7 @@ docker compose -f docker/docker-compose.yml logs -f docpipe
 In a separate terminal, run this command to follow BFF logs. Press `Ctrl+C` to stop the stream.
 
 ```bash
-docker compose -f docker/docker-compose.yml logs -f bff
+docker compose -f deployments/docker/docker-compose.yml logs -f bff
 ```
 
 API docs: `http://localhost:8080/api/v1/docs`.
@@ -87,7 +87,7 @@ API docs: `http://localhost:8080/api/v1/docs`.
 Pull the embedding model:
 
 ```bash
-docker compose -f docker/docker-compose.yml exec ollama ollama pull nomic-embed-text
+docker compose -f deployments/docker/docker-compose.yml exec ollama ollama pull nomic-embed-text
 ```
 
 Upload the sample flow and use `python3` to capture and print the returned Flow ID:
@@ -119,7 +119,7 @@ curl --fail-with-body -sS \
 ## Stop the stack
 
 ```bash
-docker compose -f docker/docker-compose.yml down
+docker compose -f deployments/docker/docker-compose.yml down
 ```
 
 Named data volumes are retained. Add `-v` to remove them.

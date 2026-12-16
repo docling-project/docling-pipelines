@@ -60,7 +60,7 @@ Change the host side of the `ports:` mapping in `docker-compose.yml`, for exampl
 Ingest runs in the `docpipe` container for both deployments, so the volume and the allowed path below go in `docker-compose.yml`.
 
 1. Copy your documents into a folder on your machine, for example `/home/user/custom-documents`.
-2. In `docker/all-in-one-deployment/docker-compose.yml`, under `docpipe` > `volumes`, add the line:
+2. In `deployments/docker/all-in-one-deployment/docker-compose.yml`, under `docpipe` > `volumes`, add the line:
    ```yaml
    - /home/user/custom-documents:/custom-documents:ro
    ```
@@ -81,7 +81,7 @@ Ingest runs in the `docpipe` container for both deployments, so the volume and t
 - uv 0.13+
 - At least 6GB RAM available for containers
 
-Both deployments read the same environment file, `docker/all-in-one-deployment/.env`.
+Both deployments read the same environment file, `deployments/docker/all-in-one-deployment/.env`.
 
 | Variable | Required by |
 |----------|-------------|
@@ -97,12 +97,12 @@ Wrap every value in single quotes. Docker Compose and bash (`source .env`) both 
 ## 1. Create the Environment File
 
 ```bash
-cp -n docker/all-in-one-deployment/.env.example docker/all-in-one-deployment/.env
+cp -n deployments/docker/all-in-one-deployment/.env.example deployments/docker/all-in-one-deployment/.env
 ```
 
 ## 2. Generate JWT Signing Secret
 
-Replace the `JWT_SECRET_KEY` line in `docker/all-in-one-deployment/.env` with the printed line:
+Replace the `JWT_SECRET_KEY` line in `deployments/docker/all-in-one-deployment/.env` with the printed line:
 
 ```bash
 python3 -c 'import secrets; print("JWT_SECRET_KEY=\x27" + secrets.token_hex(32) + "\x27")'
@@ -110,7 +110,7 @@ python3 -c 'import secrets; print("JWT_SECRET_KEY=\x27" + secrets.token_hex(32) 
 
 ## 3. Generate Administrator Password Hash
 
-Prompts for the password. Replace the `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` line in `docker/all-in-one-deployment/.env` with the printed line:
+Prompts for the password. Replace the `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` line in `deployments/docker/all-in-one-deployment/.env` with the printed line:
 
 ```bash
 uv run --no-project --with bcrypt python3 -c 'import bcrypt, getpass; print("DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH=\x27" + bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt()).decode() + "\x27")'
@@ -118,7 +118,7 @@ uv run --no-project --with bcrypt python3 -c 'import bcrypt, getpass; print("DOC
 
 ## 4. Set the PostgreSQL Password
 
-Set `POSTGRES_PASSWORD` in `docker/all-in-one-deployment/.env`.
+Set `POSTGRES_PASSWORD` in `deployments/docker/all-in-one-deployment/.env`.
 
 **Requirements**
 
@@ -126,12 +126,12 @@ Set `POSTGRES_PASSWORD` in `docker/all-in-one-deployment/.env`.
 - Must not contain `@`. It splits the connection URL at the wrong place, so the host is misread.
 - Must not contain `%`. It breaks the migration configuration, which runs at startup.
 
-> **Note:** </br>`docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
->> **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `docker/all-in-one-deployment/.env`, wrapped in double quotes.
+> **Note:** </br>`deployments/docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
+> > **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `deployments/docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
 ## 5. Set the OpenSearch Password
 
-Set `OPENSEARCH_PASSWORD` in `docker/all-in-one-deployment/.env`.
+Set `OPENSEARCH_PASSWORD` in `deployments/docker/all-in-one-deployment/.env`.
 
 **Requirements**
 
@@ -149,14 +149,14 @@ Flows run inside the `docpipe` container. Run all commands from the repository r
 
 ## 1. Setup Environment
 
-Create and fill `docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup).
+Create and fill `deployments/docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup).
 
 ---
 
 ## 2. Start Stack
 
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml up --build -d
+docker compose --env-file deployments/docker/all-in-one-deployment/.env -f deployments/docker/all-in-one-deployment/docker-compose.yml up --build -d
 ```
 
 Verify backend health:
@@ -216,7 +216,7 @@ curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" \
 
 ### Verify OpenSearch Documents
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml \
+docker compose --env-file deployments/docker/all-in-one-deployment/.env -f deployments/docker/all-in-one-deployment/docker-compose.yml \
   exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-full-flow/_count'
 ```
 
@@ -240,12 +240,12 @@ Browse to `http://localhost:8080/ui` and log in as `admin` with the password you
 ## 5. Stop Stack
 
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml down
+docker compose --env-file deployments/docker/all-in-one-deployment/.env -f deployments/docker/all-in-one-deployment/docker-compose.yml down
 ```
 
 Add `-v` to delete persistent data volumes:
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env -f docker/all-in-one-deployment/docker-compose.yml down -v
+docker compose --env-file deployments/docker/all-in-one-deployment/.env -f deployments/docker/all-in-one-deployment/docker-compose.yml down -v
 ```
 
 ---
@@ -256,16 +256,16 @@ Adds a Prefect server and two Prefect workers to the stack, so flow batches run 
 
 ## 1. Setup Environment
 
-Create and fill `docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup).
+Create and fill `deployments/docker/all-in-one-deployment/.env` as described in [Environment Setup](#environment-setup).
 
 ---
 
 ## 2. Start Stack
 
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env \
-  -f docker/all-in-one-deployment/docker-compose.yml \
-  -f docker/all-in-one-deployment/docker-compose.distributed.yml up --build -d
+docker compose --env-file deployments/docker/all-in-one-deployment/.env \
+  -f deployments/docker/all-in-one-deployment/docker-compose.yml \
+  -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml up --build -d
 ```
 
 Verify backend health:
@@ -329,16 +329,16 @@ curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" \
 
 Open the Prefect UI at `http://localhost:4200` and check that the batch runs under **Runs** are completed. Or check the worker logs:
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env \
-  -f docker/all-in-one-deployment/docker-compose.yml \
-  -f docker/all-in-one-deployment/docker-compose.distributed.yml logs prefect-worker
+docker compose --env-file deployments/docker/all-in-one-deployment/.env \
+  -f deployments/docker/all-in-one-deployment/docker-compose.yml \
+  -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml logs prefect-worker
 ```
 
 ### Verify OpenSearch Documents
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env \
-  -f docker/all-in-one-deployment/docker-compose.yml \
-  -f docker/all-in-one-deployment/docker-compose.distributed.yml \
+docker compose --env-file deployments/docker/all-in-one-deployment/.env \
+  -f deployments/docker/all-in-one-deployment/docker-compose.yml \
+  -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml \
   exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-distributed-full-flow/_count'
 ```
 
@@ -347,14 +347,14 @@ docker compose --env-file docker/all-in-one-deployment/.env \
 ## 4. Stop Stack
 
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env \
-  -f docker/all-in-one-deployment/docker-compose.yml \
-  -f docker/all-in-one-deployment/docker-compose.distributed.yml down
+docker compose --env-file deployments/docker/all-in-one-deployment/.env \
+  -f deployments/docker/all-in-one-deployment/docker-compose.yml \
+  -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml down
 ```
 
 Add `-v` to delete persistent data volumes:
 ```bash
-docker compose --env-file docker/all-in-one-deployment/.env \
-  -f docker/all-in-one-deployment/docker-compose.yml \
-  -f docker/all-in-one-deployment/docker-compose.distributed.yml down -v
+docker compose --env-file deployments/docker/all-in-one-deployment/.env \
+  -f deployments/docker/all-in-one-deployment/docker-compose.yml \
+  -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml down -v
 ```

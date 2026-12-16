@@ -57,7 +57,7 @@ and GitHub issue `#793`.
   submission (`#525`).
 - [x] 4.2 [backend] Wire `EventMappingService`, `FlowService`, and `StreamingOrchestrator` in `EventStreamingFactory`
   without job-management/statistics construction (`#525`).
-- [x] 4.3 [backend] Remove `DOCPIPE_API_BASE_URL` from `EnvironmentVariables` and `docker/event-streaming/` (`#525`).
+- [x] 4.3 [backend] Remove `DOCPIPE_API_BASE_URL` from `EnvironmentVariables` and `deployments/docker/event-streaming/` (`#525`).
 - [x] 4.4 [backend] Update `docs/guides/EVENT_STREAMING_GUIDE.md` to reflect synchronous in-process execution,
   log/sink verification, and post-dispatch offset commits.
 

@@ -53,8 +53,8 @@ services:
 
   prefect-worker:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
     image: docling-pipelines:latest
     user: root  # Required for Docker socket access
     command: |

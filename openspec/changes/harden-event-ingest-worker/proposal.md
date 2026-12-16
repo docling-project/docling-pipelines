@@ -68,7 +68,7 @@ None.
 **Layer: backend-only.** Affected code is `src/docpipe/core/event_streaming/` (`kafka_listener.py`, `factory.py`,
 `mapping_service.py`, `models.py`), the streaming graph engine under `src/docpipe/core/orchestration/streaming/`,
 `src/docpipe/storage/` (a Postgres key-value adapter and factory registration), `src/docpipe/core/constants/constants.py`
-(new environment settings), the `/health` route in `src/docpipe/api/main.py`, `docker/event-streaming/` (`kafka-init`,
+(new environment settings), the `/health` route in `src/docpipe/api/main.py`, `deployments/docker/event-streaming/` (`kafka-init`,
 `register-schema`, the event schema, `.env.example`), and `pyproject.toml` plus `slim/pyproject.toml` (a new console
 script). No other REST routes, operators, or Redux slices change. No new dependency is expected because
 `confluent_kafka` already supports SASL and TLS; if one is added, `uv lock` must be run and `pyproject.toml` and
