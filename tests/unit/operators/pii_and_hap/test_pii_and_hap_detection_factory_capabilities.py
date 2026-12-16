@@ -18,6 +18,7 @@ from docpipe.core.operators.quality.pii_and_hap.domain.models import (
     PIIHAPDetectionResponse,
     ProviderSelection,
 )
+from docpipe.core.operators.quality.pii_and_hap.ports.outbound.detection_adapter_port import DetectionAdapterPort
 from docpipe.core.operators.quality.pii_and_hap.ports.outbound.hap_detection_port import HAPDetectionPort
 from docpipe.core.operators.quality.pii_and_hap.ports.outbound.pii_and_hap_detection_port import (
     PIIAndHAPDetectionPort,
@@ -91,9 +92,9 @@ def _isolate_registry():
 
 
 def test_single_capability_adapters_register_with_their_capability():
-    assert PIIAndHAPDetectionFactory.get_adapter_class("piionly").get_capabilities() == ["pii"]
-    assert PIIAndHAPDetectionFactory.get_adapter_class("haponly").get_capabilities() == ["hap"]
-    assert PIIAndHAPDetectionFactory.get_adapter_class("dual").get_capabilities() == ["pii", "hap"]
+    assert PIIAndHAPDetectionFactory.get_adapter_classes()["piionly"].get_capabilities() == ["pii"]
+    assert PIIAndHAPDetectionFactory.get_adapter_classes()["haponly"].get_capabilities() == ["hap"]
+    assert PIIAndHAPDetectionFactory.get_adapter_classes()["dual"].get_capabilities() == ["pii", "hap"]
 
 
 def test_register_rejects_flag_without_port():
@@ -114,6 +115,18 @@ def test_register_rejects_port_without_flag():
         PIIAndHAPDetectionFactory.register(_Undeclared)
 
 
+def test_register_rejects_adapter_without_any_capability():
+    """An adapter that neither declares nor implements a capability port is rejected and not registered."""
+
+    class _NoCapability(_BaseTestAdapter, DetectionAdapterPort):
+        ADAPTER_NAME = "nocapability"
+        ADAPTER_DISPLAY_NAME = "No capability"
+
+    with pytest.raises(ValueError, match="must implement PIIDetectionPort and/or HAPDetectionPort"):
+        PIIAndHAPDetectionFactory.register(_NoCapability)
+    assert PIIAndHAPDetectionFactory.get_adapter_class("nocapability") is None
+
+
 # ---------------------------------------------------------------------------
 # Capability lookups
 # ---------------------------------------------------------------------------
@@ -126,6 +139,24 @@ def test_list_adapters_filters_by_capability():
     assert "haponly" not in pii_providers
     assert {"haponly", "dual"} <= set(hap_providers)
     assert "piionly" not in hap_providers
+
+
+def test_get_adapter_classes_maps_every_registered_name_to_its_class():
+    """Without a capability, every registered provider name maps to its adapter class, in sorted order."""
+    adapter_classes = PIIAndHAPDetectionFactory.get_adapter_classes()
+    assert list(adapter_classes) == PIIAndHAPDetectionFactory.list_adapters()
+    assert adapter_classes["piionly"] is _PIIOnlyAdapter
+    assert adapter_classes["haponly"] is _HAPOnlyAdapter
+    assert adapter_classes["dual"] is _DualAdapter
+
+
+def test_get_adapter_classes_filters_by_capability():
+    """With a capability, only the adapter classes supporting it are returned."""
+    hap_classes = PIIAndHAPDetectionFactory.get_adapter_classes(capability=DetectionCapability.HAP)
+    assert list(hap_classes) == PIIAndHAPDetectionFactory.list_adapters(capability=DetectionCapability.HAP)
+    assert hap_classes["haponly"] is _HAPOnlyAdapter
+    assert hap_classes["dual"] is _DualAdapter
+    assert "piionly" not in hap_classes
 
 
 def test_builtin_adapter_capabilities():

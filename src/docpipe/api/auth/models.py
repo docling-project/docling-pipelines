@@ -3,9 +3,26 @@
 
 """Pydantic models for authentication."""
 
+from typing import TypeGuard
+
 from pydantic import BaseModel, Field
 
 from .roles import Role
+
+
+def is_valid_username(username: object) -> TypeGuard[str]:
+    """Return True when ``username`` is a string that is not empty or whitespace-only.
+
+    Kept in this leaf module so ``jwt_handler``, ``dependencies`` and ``ports`` can all
+    import it without an import cycle.
+
+    Args:
+        username: Value of a ``username`` claim or ``User.username``.
+
+    Returns:
+        True when the value can be used as a principal name.
+    """
+    return isinstance(username, str) and bool(username.strip())
 
 
 class LoginRequest(BaseModel):

@@ -281,7 +281,7 @@ class LLMAdapterFactory:
             model_id: Model identifier for the provider
             provider_config: Provider-specific configuration dictionary.  For 'huggingface'
                 it must contain ``toxic_labels``; the other keys are optional.  Callers
-                resolve HAP defaults (the pii_and_hap operator does it in its config model).
+                resolve HAP defaults (the pii_and_hap_extract_redact operator does it in its config model).
 
         Returns:
             Adapter instance with TextDetectionPort interface (detect methods)
@@ -350,7 +350,7 @@ class LLMAdapterFactory:
         """Build a detection-configured ``HuggingFaceAdapter`` from explicit values.
 
         Holds no HAP defaults: callers pass the model and its toxic labels (the
-        pii_and_hap operator resolves them in ``HuggingFaceHAPConfig``).
+        pii_and_hap_extract_redact operator resolves them in ``HuggingFaceHAPConfig``).
 
         Raises:
             ValueError: If ``model_id`` is empty or ``toxic_labels`` is missing.

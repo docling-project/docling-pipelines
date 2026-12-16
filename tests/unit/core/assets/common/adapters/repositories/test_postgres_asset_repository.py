@@ -317,7 +317,7 @@ class TestFind:
 
         sql = _compiled(statement=connection.execute.call_args.args[0])
         assert sql.endswith(
-            "WHERE docpipe_assets.asset_records.collection = %(collection_1)s "
+            "WHERE docpipe_assets.asset_records.collection = %(collection_1)s::VARCHAR "
             "ORDER BY docpipe_assets.asset_records.asset_created_at DESC NULLS LAST, "
             "docpipe_assets.asset_records.created_at, docpipe_assets.asset_records.asset_id"
         )
@@ -325,9 +325,9 @@ class TestFind:
     @pytest.mark.parametrize(
         ("limit", "offset", "clause"),
         [
-            (2, None, " LIMIT %(param_1)s"),
-            (None, 3, " LIMIT ALL OFFSET %(param_1)s"),
-            (2, 3, " LIMIT %(param_1)s OFFSET %(param_2)s"),
+            (2, None, " LIMIT %(param_1)s::INTEGER"),
+            (None, 3, " LIMIT ALL OFFSET %(param_1)s::INTEGER"),
+            (2, 3, " LIMIT %(param_1)s::INTEGER OFFSET %(param_2)s::INTEGER"),
             (None, 0, "asset_records.asset_id"),
         ],
     )

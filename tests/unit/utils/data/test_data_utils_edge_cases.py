@@ -52,7 +52,8 @@ class TestDeleteFileErrors:
 
         assert path.exists()
         mock_logger.exception.assert_called_once()
-        assert mock_logger.exception.call_args.args[0] == "locked"
+        assert mock_logger.exception.call_args.args[0] == "%s"
+        assert str(mock_logger.exception.call_args.args[1]) == "locked"
 
 
 class TestCombineTablesErrors:

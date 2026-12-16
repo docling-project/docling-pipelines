@@ -3,7 +3,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /* eslint-disable @typescript-eslint/no-unsafe-argument */
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import type React from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import type { CanvasConfig, ToolbarConfig } from '@elyra/canvas';
 import { IconButton, InlineLoading } from '@carbon/react';
 import type { CanvasController } from '@elyra/canvas';
@@ -12,7 +13,7 @@ import { useIntl, type MessageDescriptor } from 'react-intl';
 import { useDateTimeFormatter } from '@/utils/dateTimeUtils';
 import { formatDateTime } from '@/utils/formatters';
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
-import { useDispatch } from 'react-redux';
+import { Provider, useDispatch, useStore } from 'react-redux';
 import type { AppDispatch } from '@/store';
 import { ErrorEmptyState } from '@carbon/ibm-products';
 import { getProject } from '@/services/api';
@@ -56,7 +57,6 @@ import { enhancePalette } from '@/utils/paletteEnhancer';
 import { getOperatorMetadata as fetchOperatorMetadata, validateFlow } from '@/services/api';
 import { fetchNodeFeatures } from '@/utils/fetchNodeFeatures';
 import type { FlowValidationResponse } from '@/services/api';
-import { getOperatorMetadata as selectOperatorMetadata } from '@/slices/operatorsSlice';
 import { useBreadcrumbActions } from '@/contexts';
 import { fetchFlow, saveFlow, clearFlow, setFlowRunProperties, setCurrentFlow, updateFlow } from '@/slices/flowSlice';
 import { patchFlow } from '@/services/api';
@@ -65,15 +65,18 @@ import {
   useNotify,
   useNodeSuggestion,
   useJobRunPoller,
+  useSiblingFlowNames,
   useTheme,
   useAuth,
 } from '@/hooks';
-import { selectCurrentFlow, selectFlowError, selectFlowRunProperties } from '@/selectors';
+import { selectCurrentFlow, selectFlowError, selectFlowRunProperties, selectOperatorMetadata } from '@/selectors';
 import { selectCurrentJobRunId, selectCurrentJobId, selectIsRunning } from '@/selectors/jobRunSelectors';
 import { createJobRun, cancelJobRun } from '@/services/api/actions/job-run-actions';
 import { setCurrentRun, setRunning, setExecutionLogs } from '@/slices/jobRunSlice';
 import { LinkConditionTearsheet, type LinkConditionValues } from '@/components/ElyraCanvas';
 import type { FeatureAttributes } from '@/types';
+import { isConflictError } from '@/utils/httpErrors';
+import { messages as createFlowMessages } from '@/components/ProjectDetail/CreateFlowTearsheet/CreateFlowTearsheet.messages';
 import { messages } from './Canvas.messages';
 import styles from './Canvas.module.scss';
 
@@ -169,6 +172,12 @@ export function Canvas(): React.JSX.Element {
   const [isFlowRunPropertiesOpen, setIsFlowRunPropertiesOpen] = useState(false);
   const [isAboutPanelOpen, setIsAboutPanelOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  // Other flows in this project, for duplicate detection (on blur) in the edit modal.
+  const siblingFlowNames = useSiblingFlowNames({
+    projectId: currentFlow?.container_id,
+    flowId: currentFlow?.flow_id,
+    enabled: isEditOpen,
+  });
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedOperator, setSelectedOperator] = useState<string | null>(null);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
@@ -251,6 +260,7 @@ export function Canvas(): React.JSX.Element {
   // AbortController, cleanup) is encapsulated in useJobRunPoller.
   const { startPoll, stopPoll } = useJobRunPoller();
 
+  const appStore = useStore();
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const isMetadataLoaded = Object.keys(operatorMetadata).length > 0;
 
@@ -1076,7 +1086,6 @@ export function Canvas(): React.JSX.Element {
         parameterDef: paramDefWithValues,
         appData: {
           nodeId,
-          operatorMetadata,
           pipelineFlow: currentPipelineFlow,
           canvasController: controller,
           nodeFeatureMap: {},
@@ -1116,7 +1125,7 @@ export function Canvas(): React.JSX.Element {
       memoizedParamDefs.current[operatorName] = paramDef;
       openWithParamDef(paramDef);
     });
-  }, [operatorMetadata, canEditFlow]);
+  }, [canEditFlow]);
 
   const hasNotifications = notifications.length > 0;
   // Button is enabled only when validation is on AND there are results to show
@@ -1494,20 +1503,24 @@ export function Canvas(): React.JSX.Element {
     if (!isPanelOpen || !selectedNodeId || !selectedOperator || !canvasControllerRef.current || !propertiesInfo) {
       return undefined;
     }
+    // Elyra's CommonCanvas wraps rightFlyoutContent in its own react-redux Provider, which shadows our
+    // application store. Re-provide our application store so CommonPropertiesWrapper can read
+    // application state.
     return (
-      <CommonPropertiesWrapper
-        propertiesInfo={propertiesInfo}
-        canvasController={canvasControllerRef.current}
-        selectedOperator={selectedOperator}
-        operatorMetadata={operatorMetadata}
-        setIsDirty={setIsDirty}
-        onClose={handleClosePropertiesDialog}
-        readOnly={!canEditFlow}
-      />
+      <Provider store={appStore}>
+        <CommonPropertiesWrapper
+          propertiesInfo={propertiesInfo}
+          canvasController={canvasControllerRef.current}
+          selectedOperator={selectedOperator}
+          setIsDirty={setIsDirty}
+          onClose={handleClosePropertiesDialog}
+          readOnly={!canEditFlow}
+        />
+      </Provider>
     );
   }, [
     isPanelOpen, selectedNodeId, selectedOperator, propertiesInfo,
-    operatorMetadata, setIsDirty, handleClosePropertiesDialog, canEditFlow,
+    appStore, setIsDirty, handleClosePropertiesDialog, canEditFlow,
   ]);
 
   // ── ReadOnlyCanvas callbacks ──────────────────────────────────────────────
@@ -1659,6 +1672,8 @@ export function Canvas(): React.JSX.Element {
                 description: currentFlow.description ?? '',
                 tags:        currentFlow.tags ?? [],
               }}
+              existingNames={siblingFlowNames}
+              duplicateNameMessage={intl.formatMessage(createFlowMessages.nameDuplicate)}
               onCancel={() => { setIsEditOpen(false); }}
               onEdit={(updates) => {
                 if (!currentFlow.flow_id) { return Promise.resolve(); }
@@ -1669,10 +1684,14 @@ export function Canvas(): React.JSX.Element {
                     dispatch(updateFlow({ flowId, updates: { name: updates.name, description: updates.description, tags: updates.tags } }));
                     setIsEditOpen(false);
                   })
-                  .catch(() => {
-                    notify.error(intl.formatMessage(messages.saveDetailsError), {
-                      subtitle: intl.formatMessage(messages.saveDetailsErrorSubtitle),
-                    });
+                  .catch((err: unknown) => {
+                    // A 409 is shown inline in the modal as a duplicate-name error.
+                    if (!isConflictError(err)) {
+                      notify.error(intl.formatMessage(messages.saveDetailsError), {
+                        subtitle: intl.formatMessage(messages.saveDetailsErrorSubtitle),
+                      });
+                    }
+                    throw err;
                   });
               }}
             />

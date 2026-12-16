@@ -3,7 +3,7 @@
  * validation listeners, and properties configuration.
  */
 
-import React, { useCallback, useRef } from 'react';
+import { useCallback, useRef, type JSX } from 'react';
 import {
   type CanvasController,
   type CommonPropertiesController,
@@ -11,8 +11,10 @@ import {
   CommonProperties,
 } from '@elyra/canvas';
 import CommonPropertiesPanelWrapper from './CommonPropertiesPanelWrapper';
-import { hasAnyRequiredParamMissing } from '@/utils/requiredParamValidation';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import { shouldDisableSave } from './saveValidation';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { OperatorFeature } from '@/types';
 
 // Correcting Elyra's typing for getPropertyValues as it does not internally type `options` as optional
 type PropertiesController = Omit<CommonPropertiesController, 'getPropertyValues'> & {
@@ -27,7 +29,6 @@ export interface CommonPropertiesWrapperProps {
   propertiesInfo: Record<string, unknown>;
   canvasController: CanvasController;
   selectedOperator: string;
-  operatorMetadata: Record<string, OperatorMetadata>;
   setIsDirty: (dirty: boolean) => void;
   onClose: () => void;
   readOnly?: boolean;
@@ -37,12 +38,12 @@ export function CommonPropertiesWrapper({
   propertiesInfo,
   canvasController,
   selectedOperator,
-  operatorMetadata,
   setIsDirty,
   onClose,
   readOnly = false,
-}: CommonPropertiesWrapperProps): React.JSX.Element {
+}: CommonPropertiesWrapperProps): JSX.Element {
   const controllerRef = useRef<PropertiesController | null>(null);
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
 
   const handleControllerHandler = useCallback(
     (propertiesController: CommonPropertiesController) => {
@@ -98,9 +99,7 @@ export function CommonPropertiesWrapper({
       const attrs: Record<string, OperatorFeature> =
         selectedOperator ? (operatorMetadata[selectedOperator]?.attributes ?? {}) : {};
 
-      const shouldDisable = hasAnyRequiredParamMissing(attrs, propertyValues);
-
-      controller.setSaveButtonDisable?.(shouldDisable);
+      controller.setSaveButtonDisable?.(shouldDisableSave(selectedOperator, attrs, propertyValues));
     },
     [operatorMetadata, selectedOperator, readOnly]
   );

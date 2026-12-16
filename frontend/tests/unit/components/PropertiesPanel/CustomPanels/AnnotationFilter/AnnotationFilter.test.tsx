@@ -16,7 +16,6 @@ const FEATURES = {
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({
-    operatorMetadata: {},
     nodeId: 'node-1',
     nodeFeatureMap: {
       'node-1': { input_features: FEATURES },
@@ -85,7 +84,6 @@ describe('AnnotationFilterPanelBody', () => {
   it('renders no-features empty state when nodeFeatureMap is empty', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-1',
         nodeFeatureMap: {},
       })),
@@ -97,7 +95,6 @@ describe('AnnotationFilterPanelBody', () => {
   it('renders no-features empty state when input_features is missing', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-1',
         nodeFeatureMap: { 'node-1': {} },
       })),
@@ -261,21 +258,46 @@ describe('AnnotationFilterPanelBody', () => {
   // ── Operator metadata description ─────────────────────────────────────────
 
   it('uses operator metadata description when available', () => {
+    const metadataDescription =
+      'Add different Filter criteria as part of the WHERE clause in JSON format';
+    const fallbackDescription = /List of SQL queries \(not including the where clause\)/;
+    const metadata = {
+      sql_filter: {
+        label: 'SQL Filter',
+        category: 'Quality',
+        description: null,
+        features: {},
+        required_features: [],
+        attributes: {
+          criteria_json: { type: 'json', description: metadataDescription, required: false },
+        },
+      },
+    };
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {
-          sql_filter: {
-            attributes: {
-              criteria_json: { description: 'Custom criteria description' },
-            },
-          },
-        },
         nodeId: 'node-1',
         nodeFeatureMap: { 'node-1': { input_features: FEATURES } },
       })),
     });
-    renderWithProviders(<AnnotationFilterPanelBody controller={controller as any} />);
-    expect(document.body).toBeInTheDocument();
+    renderWithProviders(<AnnotationFilterPanelBody controller={controller as any} />, {
+      preloadedState: {
+        operators: {
+          metadata,
+          featureOptions: {},
+          nodeFeatures: {},
+          loading: false,
+          featuresLoading: false,
+          error: null,
+        },
+      },
+    });
+    expect(screen.getByText(metadataDescription)).toBeInTheDocument();
+    expect(screen.queryByText(fallbackDescription)).not.toBeInTheDocument();
+  });
+
+  it('falls back to the built-in criteria description when metadata has none', () => {
+    renderWithProviders(<AnnotationFilterPanelBody controller={makeController() as any} />);
+    expect(screen.getByText(/List of SQL queries \(not including the where clause\)/)).toBeInTheDocument();
   });
 
   // ── Features loading state ────────────────────────────────────────────────
@@ -283,7 +305,6 @@ describe('AnnotationFilterPanelBody', () => {
   it('renders with featuresLoading=true without crashing', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-1',
         featuresLoading: true,
         nodeFeatureMap: { 'node-1': { input_features: FEATURES } },
@@ -493,7 +514,6 @@ describe('AnnotationFilterPanelBody', () => {
   it('delete button in advanced mode calls updatePropertyValue with empty criteria_list (lines 270-273)', () => {
     const controller = {
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-1',
         nodeFeatureMap: { 'node-1': { input_features: { lang_score: { type: 'float' } } } },
       })),
@@ -637,7 +657,6 @@ describe('AnnotationFilterPanelBody', () => {
     };
     const controller = {
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-1',
         nodeFeatureMap: {
           'node-1': {
@@ -694,7 +713,6 @@ describe('AnnotationFilterPanelBody', () => {
     // Condition has no id — the `c.id ? c : {...c, id: generateConditionId()}` branch fires
     const controller = {
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-1',
         nodeFeatureMap: { 'node-1': { input_features: { lang_score: { type: 'float' } } } },
       })),
@@ -739,7 +757,6 @@ describe('AnnotationFilterPanelBody', () => {
   it('handleSaveConditions converts datetime value to epoch on save (lines 244-246)', () => {
     const controller = {
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-1',
         nodeFeatureMap: {
           'node-1': {

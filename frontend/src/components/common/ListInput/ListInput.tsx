@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Button,
@@ -36,17 +36,44 @@ interface ListInputProps {
   placeholder?: string;
   /** Helper text rendered below the input. */
   helperText?: string;
+  /**
+   * Optional pre-commit validator called with the candidate item and current
+   * committed list. Returning a non-empty string prevents commit and displays
+   * the message as the input's invalid state until edited.
+   */
+  validateItem?: (candidate: string, items: string[]) => string | null;
+  /** Optional maximum number of committed items allowed. */
+  maxItems?: number;
+  /** Helper text shown instead of `helperText` when `items.length >= maxItems`. */
+  maxItemsHelperText?: string;
+  /**
+   * When true (default), trims whitespace and trailing commas before commit.
+   * Set to false to preserve raw text for strict pre-commit validation.
+   */
+  trimOnCommit?: boolean;
+  /**
+   * When true (default), pressing the comma key commits the pending text.
+   * Set to false when items may legitimately contain commas.
+   */
+  commitOnComma?: boolean;
+  /** Disables all controls (input, Add button, and row Remove buttons). */
+  disabled?: boolean;
 }
 
 /**
  * Text input with an explicit **Add +** button and a table of committed items.
  *
  * Behaviour:
- * - Pending text is committed only on Enter, comma, or clicking **Add +**.
+ * - Pending text is committed only on Enter, comma (unless `commitOnComma={false}`),
+ *   or clicking **Add +**.
  * - Losing focus never commits or clears the pending text, so users can switch
  *   to another application (e.g. to copy a filename) and return to append.
+ * - Optional `validateItem` runs before commit; returning a message keeps the
+ *   text and flags the input invalid until edited.
  * - Adding a value that already exists is rejected: the text is kept and the
  *   input is flagged invalid with an explanatory message until it is edited.
+ * - When `maxItems` is reached, entry and the Add button are disabled while
+ *   row Remove buttons stay enabled so items can still be removed.
  * - Each row has a remove button; the table is paginated, and adding an item
  *   jumps to the page that contains it.
  */
@@ -58,40 +85,95 @@ export function ListInput({
   tableTitle,
   placeholder,
   helperText,
-}: ListInputProps): React.JSX.Element {
+  validateItem,
+  maxItems,
+  maxItemsHelperText,
+  trimOnCommit = true,
+  commitOnComma = true,
+  disabled = false,
+}: ListInputProps): JSX.Element {
   const intl = useIntl();
   const [inputValue, setInputValue] = useState('');
   const [duplicateValue, setDuplicateValue] = useState<string | null>(null);
+  const [customError, setCustomError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const tableWrapperRef = useRef<HTMLDivElement>(null);
+
+  const isAtCapacity = maxItems !== undefined && items.length >= maxItems;
+  const wasAtCapacityRef = useRef(isAtCapacity);
+
+  // When adding the final allowed item disables the input, move focus to the
+  // first visible Remove button so keyboard users do not lose focus to body.
+  useEffect(() => {
+    if (!wasAtCapacityRef.current && isAtCapacity) {
+      const firstRemoveBtn =
+        tableWrapperRef.current?.querySelector<HTMLButtonElement>('tbody button');
+      firstRemoveBtn?.focus();
+    }
+    wasAtCapacityRef.current = isAtCapacity;
+  }, [isAtCapacity]);
 
   const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
-  const pageItems = items.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pageItems = items.slice(pageStart, currentPage * PAGE_SIZE);
 
   const commit = (): void => {
-    const trimmed = inputValue.trim().replace(/,+$/, '').trim();
-    if (trimmed && items.includes(trimmed)) {
-      setDuplicateValue(trimmed);
+    if (disabled || isAtCapacity) {
       return;
     }
-    if (trimmed) {
-      onChange([...items, trimmed]);
-      // Show the page that contains the newly added item
-      setPage(Math.ceil((items.length + 1) / PAGE_SIZE));
+
+    const candidate = trimOnCommit
+      ? inputValue.trim().replace(/,+$/, '').trim()
+      : inputValue;
+
+    if (!candidate || (!validateItem && !candidate.trim())) {
+      setInputValue('');
+      return;
     }
+
+    if (validateItem) {
+      const errorMessage = validateItem(candidate, items);
+      if (errorMessage) {
+        setCustomError(errorMessage);
+        setDuplicateValue(null);
+        return;
+      }
+    }
+
+    if (items.includes(candidate)) {
+      setDuplicateValue(candidate);
+      setCustomError(null);
+      return;
+    }
+
+    onChange([...items, candidate]);
+    // Show the page that contains the newly added item
+    setPage(Math.ceil((items.length + 1) / PAGE_SIZE));
     setInputValue('');
+    setCustomError(null);
+    setDuplicateValue(null);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === 'Enter' || e.key === ',') {
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === 'Enter' || (commitOnComma && e.key === ',')) {
       e.preventDefault();
       commit();
     }
   };
 
-  const handleRemove = (item: string): void => {
-    onChange(items.filter((i) => i !== item));
+  const handleRemove = (indexToRemove: number): void => {
+    onChange(items.filter((_, idx) => idx !== indexToRemove));
   };
+
+  const activeError =
+    customError ??
+    (duplicateValue !== null
+      ? intl.formatMessage(messages.duplicateValue, { value: duplicateValue })
+      : undefined);
+
+  const effectiveHelperText =
+    isAtCapacity && maxItemsHelperText ? maxItemsHelperText : helperText;
 
   return (
     <div className={styles.wrapper}>
@@ -103,18 +185,16 @@ export function ListInput({
             hideLabel
             placeholder={placeholder}
             value={inputValue}
+            disabled={disabled || isAtCapacity}
             onChange={(e) => {
               setInputValue(e.target.value);
               setDuplicateValue(null);
+              setCustomError(null);
             }}
             onKeyDown={handleKeyDown}
-            helperText={helperText}
-            invalid={duplicateValue !== null}
-            invalidText={
-              duplicateValue !== null
-                ? intl.formatMessage(messages.duplicateValue, { value: duplicateValue })
-                : undefined
-            }
+            helperText={effectiveHelperText}
+            invalid={!isAtCapacity && activeError !== undefined}
+            invalidText={!isAtCapacity ? activeError : undefined}
           />
         </div>
 
@@ -123,7 +203,7 @@ export function ListInput({
           size="md"
           renderIcon={Add}
           className={styles.addButton}
-          disabled={!inputValue.trim()}
+          disabled={disabled || isAtCapacity || !inputValue.trim()}
           onClick={commit}
         >
           {intl.formatMessage(messages.addButton)}
@@ -131,7 +211,7 @@ export function ListInput({
       </div>
 
       {items.length > 0 && (
-        <div className={styles.tableWrapper}>
+        <div className={styles.tableWrapper} ref={tableWrapperRef}>
           <Table size="lg" aria-label={tableTitle}>
             <TableHead>
               <TableRow>
@@ -139,21 +219,27 @@ export function ListInput({
               </TableRow>
             </TableHead>
             <TableBody>
-              {pageItems.map((item) => (
-                <TableRow key={item}>
-                  <TableCell className={styles.valueCell}>{item}</TableCell>
-                  <TableCell className={styles.removeCell}>
-                    <IconButton
-                      kind="ghost"
-                      size="sm"
-                      label={intl.formatMessage(messages.removeItem)}
-                      onClick={() => { handleRemove(item); }}
-                    >
-                      <SubtractAlt />
-                    </IconButton>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {pageItems.map((item, idx) => {
+                const absoluteIndex = pageStart + idx;
+                const displayValue =
+                  typeof item === 'string' ? item : (JSON.stringify(item) ?? String(item));
+                return (
+                  <TableRow key={`${absoluteIndex}-${displayValue}`}>
+                    <TableCell className={styles.valueCell}>{displayValue}</TableCell>
+                    <TableCell className={styles.removeCell}>
+                      <IconButton
+                        kind="ghost"
+                        size="sm"
+                        disabled={disabled}
+                        label={intl.formatMessage(messages.removeItem)}
+                        onClick={() => { handleRemove(absoluteIndex); }}
+                      >
+                        <SubtractAlt />
+                      </IconButton>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
 

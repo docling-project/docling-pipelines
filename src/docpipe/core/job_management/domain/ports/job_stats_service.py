@@ -49,9 +49,11 @@ class JobStatsService(ABC):
         initial_status: ExecutionStatus = ExecutionStatus.RUNNING,
     ) -> "JobStats":
         """
-        Start tracking a new job run with initial statistics.
+        Start tracking a new job run with initial statistics, or transition an
+        already-tracked job run (e.g. from QUEUED to RUNNING) without losing
+        previously recorded identity or metadata fields.
 
-        Called by orchestrator when job execution begins.
+        Called when a job run is queued or when the orchestrator begins execution.
 
         Args:
             job_id: Unique job identifier
@@ -62,7 +64,8 @@ class JobStatsService(ABC):
                 Snapshotted here; historical runs preserve the name even if the
                 flow is later renamed. None is acceptable (e.g. CLI/Library runs
                 where the flow has no registered name).
-            user_id: Optional user identifier
+            user_id: Optional user identifier. Preserved if already set on an
+                existing record.
             metadata: Optional metadata dictionary
             initial_status: Initial status for the job stats record.
                 Defaults to ExecutionStatus.RUNNING for backward compatibility.
@@ -71,9 +74,6 @@ class JobStatsService(ABC):
 
         Returns:
             JobStats with the given initial_status
-
-        Raises:
-            JobRunAlreadyExistsException: If job_run_id already exists
         """
         ...
 

@@ -10,12 +10,15 @@
  * CustomPanels/<OperatorName>/ and add it to OPERATOR_PANEL_MAP below.
  */
 
-import React, {
+import {
   useState,
   useRef,
   useEffect,
   useCallback,
   useMemo,
+  type ChangeEvent,
+  type ComponentType,
+  type JSX,
 } from 'react';
 import {
   Tabs,
@@ -28,6 +31,8 @@ import {
 } from '@carbon/react';
 import { Edit } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
 import { NodeOperator } from '@/constants/operators';
 import { getOperatorLabel } from '@/constants/operatorLabels';
 import { getIconForOperator } from '@/utils/paletteEnhancer';
@@ -44,6 +49,7 @@ import {
   EntityCurationPanelBody,
   ExtractPanelBody,
   IngestSourcePanelBody,
+  KeywordCountPanelBody,
   LanguageDetectPanelBody,
   MergingPanelBody,
   MlEnrichmentPanelBody,
@@ -59,16 +65,16 @@ import type { NodeFeatureMap } from '@/utils/fetchNodeFeatures';
 import type { ElyraAppData, ElyraController, FeatureAttributes } from '@/types';
 import styles from './CommonPropertiesPanel.module.scss';
 import { PROPERTIES_PANEL_CONSTANTS } from '@/constants/propertiesPanelConstants';
-import { hasAnyRequiredParamMissing } from '@/utils/requiredParamValidation';
+import { shouldDisableSave } from './saveValidation';
 import { messages } from './CommonPropertiesPanel.messages';
-import type { OperatorFeature, OperatorMetadata } from '@/types';
+import type { OperatorFeature } from '@/types';
 
 // ---------------------------------------------------------------------------
 // Operator → ConfigureComponent map
 // Add new operator panels here as they are implemented.
 // TODO: Register additional operator panels here once their metadata is confirmed.
 // ---------------------------------------------------------------------------
-const OPERATOR_PANEL_MAP: Record<string, React.ComponentType<{ controller: ElyraController }>> = {
+const OPERATOR_PANEL_MAP: Record<string, ComponentType<{ controller: ElyraController }>> = {
   [NodeOperator.INGEST_SOURCE]: IngestSourcePanelBody,
   [NodeOperator.EXTRACT]: ExtractPanelBody,
   [NodeOperator.CHUNKER]: ChunkerPanelBody,
@@ -86,10 +92,11 @@ const OPERATOR_PANEL_MAP: Record<string, React.ComponentType<{ controller: Elyra
   [NodeOperator.VECTORDB]: VectorDBPanelBody,
   [NodeOperator.ACL_OPERATOR]: ACLPanelBody,
   [NodeOperator.NOOP]: NoopPanelBody,
-  [NodeOperator.PII_AND_HAP]: PiiAndHapPanelBody,
+  [NodeOperator.PII_AND_HAP_EXTRACT_REDACT]: PiiAndHapPanelBody,
   [NodeOperator.BRANCHING]: BranchingPanelBody,
   [NodeOperator.MERGING]: MergingPanelBody,
   [NodeOperator.STORAGE_OUTPUT]: StorageOutputPanelBody,
+  [NodeOperator.KEYWORD_COUNT]: KeywordCountPanelBody,
 };
 
 interface CommonPropertiesPanelProps {
@@ -106,7 +113,7 @@ interface CommonPropertiesPanelProps {
  */
 export function CommonPropertiesPanel({
   controller,
-}: CommonPropertiesPanelProps): React.JSX.Element {
+}: CommonPropertiesPanelProps): JSX.Element {
   const intl = useIntl();
   const [selectedTab, setSelectedTab] = useState(0);
 
@@ -140,7 +147,7 @@ export function CommonPropertiesPanel({
     }, 0);
   };
 
-  const handleLabelChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
+  const handleLabelChange = (e: ChangeEvent<HTMLInputElement>): void => {
     const newValue = e.target.value;
     controller?.updatePropertyValue({ name: PROPERTIES_PANEL_CONSTANTS.DISPLAY_LABEL_PROPERTY }, newValue);
   };
@@ -149,24 +156,22 @@ export function CommonPropertiesPanel({
     setIsEditingLabel(false);
   };
 
-  const operatorMetadata = useMemo(
-    () => (controller?.getAppData().operatorMetadata as Record<string, OperatorMetadata> | undefined) ?? {},
-    [controller]
-  );
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
 
   const nodeAttributes = useMemo(
     (): Record<string, OperatorFeature> => operatorMetadata[operatorName]?.attributes ?? {},
     [operatorMetadata, operatorName]
   );
 
-  // Disable the Save button whenever readOnly or at least one required attribute is missing a value.
+  // Disable the Save button whenever readOnly, a required attribute is missing a value,
+  // or an operator-specific value (e.g. chunker chunk_size) is out of range.
   const updateSaveButton = useCallback((): void => {
     const propertyValues = (controller?.getPropertyValues?.() ?? {}) as Record<string, unknown>;
 
-    const shouldDisable = isReadOnly || hasAnyRequiredParamMissing(nodeAttributes, propertyValues);
+    const shouldDisable = isReadOnly || shouldDisableSave(operatorName, nodeAttributes, propertyValues);
 
     controller?.setSaveButtonDisable(shouldDisable);
-  }, [controller, nodeAttributes, isReadOnly]);
+  }, [controller, nodeAttributes, isReadOnly, operatorName]);
 
   useEffect(() => {
     updateSaveButton();

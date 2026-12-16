@@ -5,7 +5,7 @@ import { LanguageDetectPanelBody } from '@/components/PropertiesPanel/CustomPane
 
 function makeController(overrides: Record<string, unknown> = {}) {
   return {
-    getAppData: vi.fn(() => ({ operatorMetadata: {} })),
+    getAppData: vi.fn(() => ({})),
     getPropertyValue: vi.fn(() => undefined),
     updatePropertyValue: vi.fn(),
     setSaveButtonDisable: vi.fn(),
