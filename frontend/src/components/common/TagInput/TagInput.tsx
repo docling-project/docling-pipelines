@@ -57,9 +57,6 @@ export function TagInput({
 
   /** Trims the value, strips any trailing comma, and appends it as a new tag. */
   const commitPending = (value: string): void => {
-    if (disabled) {
-      return;
-    }
     const trimmed = value.trim().replace(/,+$/, '');
     if (trimmed && !tags.includes(trimmed)) {
       onChange([...tags, trimmed]);
@@ -68,9 +65,6 @@ export function TagInput({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>): void => {
-    if (disabled) {
-      return;
-    }
     if (e.key === 'Enter' || e.key === ',') {
       e.preventDefault();
       commitPending(inputValue);
@@ -80,18 +74,12 @@ export function TagInput({
   // Commit any pending text when focus leaves — ensures tags typed before
   // clicking Next are not lost even if the user never pressed Enter.
   const handleBlur = (): void => {
-    if (disabled) {
-      return;
-    }
     if (inputValue.trim()) {
       commitPending(inputValue);
     }
   };
 
   const handleRemove = (tag: string): void => {
-    if (disabled) {
-      return;
-    }
     onChange(tags.filter((t) => t !== tag));
   };
 
@@ -154,10 +142,7 @@ export function TagInput({
         hideLabel
         placeholder={placeholder}
         value={inputValue}
-        onChange={(e) => {
-          if (disabled) { return; }
-          setInputValue(e.target.value);
-        }}
+        onChange={(e) => { setInputValue(e.target.value); }}
         onKeyDown={handleKeyDown}
         onBlur={handleBlur}
         helperText={helperText}

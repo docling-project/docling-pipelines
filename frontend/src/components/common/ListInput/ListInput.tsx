@@ -105,18 +105,16 @@ export function ListInput({
   const isAtCapacity = maxItems !== undefined && items.length >= maxItems;
   const wasAtCapacityRef = useRef(isAtCapacity);
 
-  const isLocked = disabled || readOnly;
-
   // When adding the final allowed item disables the input, move focus to the
   // first visible Remove button so keyboard users do not lose focus to body.
   useEffect(() => {
-    if (!isLocked && !wasAtCapacityRef.current && isAtCapacity) {
+    if (!readOnly && !disabled && !wasAtCapacityRef.current && isAtCapacity) {
       const firstRemoveBtn =
         tableWrapperRef.current?.querySelector<HTMLButtonElement>('tbody button');
       firstRemoveBtn?.focus();
     }
     wasAtCapacityRef.current = isAtCapacity;
-  }, [isLocked, isAtCapacity]);
+  }, [readOnly, disabled, isAtCapacity]);
 
   const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -124,7 +122,7 @@ export function ListInput({
   const pageItems = items.slice(pageStart, currentPage * PAGE_SIZE);
 
   const commit = (): void => {
-    if (isLocked || isAtCapacity) {
+    if (disabled || isAtCapacity) {
       return;
     }
 
@@ -161,9 +159,6 @@ export function ListInput({
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (isLocked) {
-      return;
-    }
     if (e.key === 'Enter' || (commitOnComma && e.key === ',')) {
       e.preventDefault();
       commit();
@@ -171,9 +166,6 @@ export function ListInput({
   };
 
   const handleRemove = (indexToRemove: number): void => {
-    if (isLocked) {
-      return;
-    }
     onChange(items.filter((_, idx) => idx !== indexToRemove));
   };
 
@@ -250,7 +242,6 @@ export function ListInput({
             value={inputValue}
             disabled={disabled || isAtCapacity}
             onChange={(e) => {
-              if (disabled) { return; }
               setInputValue(e.target.value);
               setDuplicateValue(null);
               setCustomError(null);

@@ -89,23 +89,6 @@ describe('JsonTextArea', () => {
     expect(ta.placeholder).toBe('{"key": "value"}');
   });
 
-  it('disables textarea and ignores change events when disabled is true', () => {
-    const onChange = vi.fn();
-    renderWithProviders(
-      <JsonTextArea
-        id="cfg-disabled"
-        labelText="Config"
-        storedValue={{ key: 'val' }}
-        onChange={onChange}
-        disabled
-      />
-    );
-    const ta = document.getElementById('cfg-disabled') as HTMLTextAreaElement;
-    expect(ta.disabled).toBe(true);
-    fireEvent.change(ta, { target: { value: '{"key":"changed"}' } });
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
   it('renders formatted read-only code block when readOnly is true and "-" when empty', () => {
     const onChange = vi.fn();
     const { rerender } = renderWithProviders(

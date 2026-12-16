@@ -57,7 +57,7 @@ export interface ProviderFieldsFormProps {
    * Parent component decides how to persist the value.
    */
   onChange: (fieldKey: string, value: unknown) => void;
-  /** When true, all rendered provider fields are disabled and ignore changes. */
+  /** When true, all rendered provider fields display as read-only label + value pairs. */
   readOnly?: boolean;
 }
 
@@ -97,7 +97,6 @@ interface NullableNumberInputProps {
   value: number | null | undefined;
   minValue?: number;
   maxValue?: number;
-  disabled?: boolean;
   onChange: (value: number | null) => void;
 }
 
@@ -107,7 +106,6 @@ function NullableNumberInput({
   value,
   minValue,
   maxValue,
-  disabled = false,
   onChange,
 }: NullableNumberInputProps): JSX.Element {
   const intl = useIntl();
@@ -123,9 +121,6 @@ function NullableNumberInput({
   const rangeText = buildRangeText(intl, minValue, maxValue);
 
   function handleToggle(checked: boolean): void {
-    if (disabled) {
-      return;
-    }
     if (checked) {
       const initial = minValue ?? 1;
       setDraft(initial);
@@ -137,9 +132,6 @@ function NullableNumberInput({
   }
 
   function handleNumberChange(_e: unknown, { value: v }: { value: number | string }): void {
-    if (disabled) {
-      return;
-    }
     setDraft(v);
     if (v === '' || v === undefined) {
       onChange(null);
@@ -158,7 +150,6 @@ function NullableNumberInput({
         labelA={intl.formatMessage(messages.noLimit)}
         labelB={intl.formatMessage(messages.setLimit)}
         toggled={isEnabled}
-        disabled={disabled}
         onToggle={handleToggle}
       />
       {isEnabled && (
@@ -169,7 +160,6 @@ function NullableNumberInput({
           value={draft}
           min={minValue}
           max={maxValue}
-          disabled={disabled}
           helperText={!outOfRange ? rangeText : undefined}
           invalid={outOfRange}
           invalidText={outOfRange ? rangeText : undefined}

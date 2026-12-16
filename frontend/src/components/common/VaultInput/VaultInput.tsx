@@ -78,9 +78,6 @@ export function VaultInput({
   }, [value]);
 
   const handleToggle = (checked: boolean): void => {
-    if (disabled) {
-      return;
-    }
     setUseVault(checked);
     if (checked) {
       // Switching to vault mode — save the current direct value, restore last vault URI
@@ -106,9 +103,6 @@ export function VaultInput({
   const isInvalid = invalid || isInvalidVaultUri;
 
   const handleVaultChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
-    if (disabled) {
-      return;
-    }
     const suffix = e.target.value;
     // Always prepend vault:// so the stored value is always a valid URI prefix.
     // An empty suffix produces 'vault://' which is flagged as invalid above.
@@ -128,10 +122,7 @@ export function VaultInput({
           disabled={disabled}
           invalid={invalid}
           invalidText={invalidText}
-          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
-            if (disabled) { return; }
-            onChange(e.target.value);
-          }}
+          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => { onChange(e.target.value); }}
           helperText={helperText}
         />
       );
@@ -147,10 +138,7 @@ export function VaultInput({
         disabled={disabled}
         invalid={invalid}
         invalidText={invalidText}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-          if (disabled) { return; }
-          onChange(e.target.value);
-        }}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => { onChange(e.target.value); }}
         helperText={helperText}
       />
     );

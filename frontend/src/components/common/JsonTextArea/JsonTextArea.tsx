@@ -35,9 +35,7 @@ interface JsonTextAreaProps {
   invalid?: boolean;
   /** Error message shown when `invalid` is true */
   invalidText?: string;
-  /** When true, the textarea is disabled and cannot be edited */
-  disabled?: boolean;
-  /** When true, the textarea is read-only and cannot be edited */
+  /** When true, renders a read-only formatted code block (or `-` when empty) */
   readOnly?: boolean;
 }
 
@@ -50,7 +48,6 @@ export function JsonTextArea({
   rows = 4,
   invalid: externalInvalid,
   invalidText: externalInvalidText,
-  disabled = false,
   readOnly = false,
 }: JsonTextAreaProps): React.JSX.Element {
   const intl = useIntl();
@@ -68,12 +65,7 @@ export function JsonTextArea({
     ? (externalInvalidText ?? '')
     : intl.formatMessage(messages.invalidJson);
 
-  const isLocked = disabled || readOnly;
-
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>): void => {
-    if (isLocked) {
-      return;
-    }
     const raw = e.target.value;
     setRawEdit(raw);
 
@@ -94,9 +86,6 @@ export function JsonTextArea({
   };
 
   const handleBlur = (): void => {
-    if (isLocked) {
-      return;
-    }
     setTouched(true);
     // If the current text is valid, clear rawEdit so display reverts to storedValue
     if (rawEdit !== null && isValidJsonObject(rawEdit)) {
@@ -128,8 +117,6 @@ export function JsonTextArea({
       placeholder={placeholder}
       value={displayValue}
       rows={rows}
-      disabled={disabled}
-      readOnly={readOnly}
       invalid={showError}
       invalidText={errorMessage}
       onChange={handleChange}
