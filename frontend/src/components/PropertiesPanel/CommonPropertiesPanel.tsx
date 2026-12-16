@@ -13,8 +13,6 @@
 import {
   useState,
   useRef,
-  useEffect,
-  useCallback,
   useMemo,
   type ChangeEvent,
   type ComponentType,
@@ -71,14 +69,12 @@ import type { NodeFeatureMap } from '@/utils/fetchNodeFeatures';
 import type { ElyraAppData, ElyraController, FeatureAttributes } from '@/types';
 import styles from './CommonPropertiesPanel.module.scss';
 import { PROPERTIES_PANEL_CONSTANTS } from '@/constants/propertiesPanelConstants';
-import { shouldDisableSave } from './saveValidation';
 import {
   messages,
   getErrorMessageForCode,
 } from './CommonPropertiesPanel.messages';
 import {
   ConfigurationPanelState,
-  METADATA_INDEPENDENT_OPERATORS,
   getConfigurationPanelState,
 } from './panelState';
 import type { OperatorFeature } from '@/types';
@@ -186,33 +182,16 @@ export function CommonPropertiesPanel({
 
   // Look up the operator-specific configuration panel (falls back to null = placeholder)
   const ConfigureComponent = OPERATOR_PANEL_MAP[operatorName] ?? null;
-  const hasRegisteredPanel = Boolean(ConfigureComponent);
-  const isMetadataIndependent = METADATA_INDEPENDENT_OPERATORS.has(operatorName);
 
   const panelState = useMemo(
     (): ConfigurationPanelState =>
       getConfigurationPanelState({
-        hasRegisteredPanel,
-        isMetadataIndependent,
+        operatorName,
         hasPopulatedAttributes,
         isLoading: operatorsLoading,
       }),
-    [hasRegisteredPanel, isMetadataIndependent, hasPopulatedAttributes, operatorsLoading]
+    [operatorName, hasPopulatedAttributes, operatorsLoading]
   );
-
-  // Disable the Save button whenever readOnly, a required attribute is missing a value,
-  // or an operator-specific value (e.g. chunker chunk_size) is out of range.
-  const updateSaveButton = useCallback((): void => {
-    const propertyValues = (controller?.getPropertyValues?.() ?? {}) as Record<string, unknown>;
-
-    const shouldDisable = isReadOnly || shouldDisableSave(operatorName, nodeAttributes, propertyValues);
-
-    controller?.setSaveButtonDisable(shouldDisable);
-  }, [controller, nodeAttributes, isReadOnly, operatorName]);
-
-  useEffect(() => {
-    updateSaveButton();
-  }, [updateSaveButton]);
 
   const inputFeatures = currentNodeFeatures.input_features;
   const ownOutputFeatures = currentNodeFeatures.output_features;

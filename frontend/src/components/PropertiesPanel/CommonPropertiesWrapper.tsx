@@ -3,7 +3,7 @@
  * validation listeners, and properties configuration.
  */
 
-import { useCallback, useRef, type JSX } from 'react';
+import { useCallback, useEffect, useRef, type JSX } from 'react';
 import {
   type CanvasController,
   type CommonPropertiesController,
@@ -12,8 +12,12 @@ import {
 } from '@elyra/canvas';
 import CommonPropertiesPanelWrapper from './CommonPropertiesPanelWrapper';
 import { shouldDisableSave } from './saveValidation';
+import {
+  ConfigurationPanelState,
+  getConfigurationPanelState,
+} from './panelState';
 import { useAppSelector } from '@/hooks';
-import { selectOperatorMetadata } from '@/selectors';
+import { selectOperatorMetadata, selectOperatorsLoading } from '@/selectors';
 import type { OperatorFeature } from '@/types';
 
 // Correcting Elyra's typing for getPropertyValues as it does not internally type `options` as optional
@@ -44,15 +48,52 @@ export function CommonPropertiesWrapper({
 }: CommonPropertiesWrapperProps): JSX.Element {
   const controllerRef = useRef<PropertiesController | null>(null);
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
+  const operatorsLoading = useAppSelector(selectOperatorsLoading);
+
+  const updateSaveButton = useCallback(
+    (controller: PropertiesController | null): void => {
+      if (!controller) {
+        return;
+      }
+
+      if (readOnly) {
+        controller.setSaveButtonDisable?.(true);
+        return;
+      }
+
+      const attrs: Record<string, OperatorFeature> =
+        selectedOperator ? (operatorMetadata[selectedOperator]?.attributes ?? {}) : {};
+      const hasPopulatedAttributes = Object.keys(attrs).length > 0;
+
+      const panelState = getConfigurationPanelState({
+        operatorName: selectedOperator,
+        hasPopulatedAttributes,
+        isLoading: operatorsLoading,
+      });
+
+      if (
+        panelState === ConfigurationPanelState.LOADING ||
+        panelState === ConfigurationPanelState.ERROR ||
+        panelState === ConfigurationPanelState.PLACEHOLDER
+      ) {
+        controller.setSaveButtonDisable?.(true);
+        return;
+      }
+
+      const propertyValues = (controller.getPropertyValues?.() ?? {}) as Record<string, unknown>;
+      const shouldDisable = shouldDisableSave(selectedOperator, attrs, propertyValues);
+
+      controller.setSaveButtonDisable?.(shouldDisable);
+    },
+    [selectedOperator, operatorMetadata, operatorsLoading, readOnly]
+  );
 
   const handleControllerHandler = useCallback(
     (propertiesController: CommonPropertiesController) => {
       controllerRef.current = propertiesController;
-      if (readOnly) {
-        propertiesController.setSaveButtonDisable?.(true);
-      }
+      updateSaveButton(propertiesController);
     },
-    [readOnly]
+    [updateSaveButton]
   );
 
   const handleApplyPropertyChanges = useCallback(
@@ -85,24 +126,14 @@ export function CommonPropertiesWrapper({
 
   const handlePropertyListener = useCallback(
     (_data: unknown): void => {
-      const controller = controllerRef.current;
-      if (!controller) {
-        return;
-      }
-
-      if (readOnly) {
-        controller.setSaveButtonDisable?.(true);
-        return;
-      }
-
-      const propertyValues = (controller.getPropertyValues?.() ?? {}) as Record<string, unknown>;
-      const attrs: Record<string, OperatorFeature> =
-        selectedOperator ? (operatorMetadata[selectedOperator]?.attributes ?? {}) : {};
-
-      controller.setSaveButtonDisable?.(shouldDisableSave(selectedOperator, attrs, propertyValues));
+      updateSaveButton(controllerRef.current);
     },
-    [operatorMetadata, selectedOperator, readOnly]
+    [updateSaveButton]
   );
+
+  useEffect(() => {
+    updateSaveButton(controllerRef.current);
+  }, [updateSaveButton]);
 
   return (
     <CommonProperties

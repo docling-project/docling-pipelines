@@ -29,6 +29,8 @@ export function shouldDisableSave(
   nodeAttributes: Record<string, OperatorFeature>,
   propertyValues: Record<string, unknown>
 ): boolean {
-  if (hasAnyRequiredParamMissing(nodeAttributes, propertyValues)) { return true; }
+  if (hasAnyRequiredParamMissing(nodeAttributes, propertyValues)) {
+    return true;
+  }
   return OPERATOR_VALUE_VALIDATORS[operatorName]?.(propertyValues) ?? false;
 }

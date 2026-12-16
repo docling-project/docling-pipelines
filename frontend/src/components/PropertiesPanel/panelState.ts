@@ -33,9 +33,20 @@ export const METADATA_INDEPENDENT_OPERATORS: ReadonlySet<string> = new Set([
   NodeOperator.DOC_QUALITY,
 ]);
 
+/**
+ * Set of known operators that have a registered custom configuration panel.
+ */
+export const REGISTERED_OPERATORS: ReadonlySet<string> = new Set(Object.values(NodeOperator));
+
+/**
+ * Returns whether an operator has a registered configuration panel.
+ */
+export function isRegisteredOperator(operatorName: string): boolean {
+  return REGISTERED_OPERATORS.has(operatorName);
+}
+
 export interface GetPanelStateParams {
-  hasRegisteredPanel: boolean;
-  isMetadataIndependent: boolean;
+  operatorName: string;
   hasPopulatedAttributes: boolean;
   isLoading: boolean;
 }
@@ -51,15 +62,14 @@ export interface GetPanelStateParams {
  * 5. Otherwise (failed or empty/unpopulated metadata) -> ERROR
  */
 export function getConfigurationPanelState({
-  hasRegisteredPanel,
-  isMetadataIndependent,
+  operatorName,
   hasPopulatedAttributes,
   isLoading,
 }: GetPanelStateParams): ConfigurationPanelState {
-  if (!hasRegisteredPanel) {
+  if (!isRegisteredOperator(operatorName)) {
     return ConfigurationPanelState.PLACEHOLDER;
   }
-  if (isMetadataIndependent) {
+  if (METADATA_INDEPENDENT_OPERATORS.has(operatorName)) {
     return ConfigurationPanelState.METADATA_INDEPENDENT;
   }
   if (hasPopulatedAttributes) {

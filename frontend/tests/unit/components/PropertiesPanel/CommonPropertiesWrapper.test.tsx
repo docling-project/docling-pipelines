@@ -152,6 +152,8 @@ describe('CommonPropertiesWrapper', () => {
     };
 
     callbacks.controllerHandler(mockElyraPropsController);
+    mockElyraPropsController.setSaveButtonDisable.mockClear();
+
     callbacks.closePropertiesDialog();
     callbacks.propertyListener({});
 
@@ -212,5 +214,78 @@ describe('CommonPropertiesWrapper', () => {
     mockElyraPropsController.getPropertyValues.mockReturnValue({ chunk_size: 500 });
     callbacks.propertyListener({});
     expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenCalledWith(false);
+  });
+
+  it('disables Save when metadata is loading', () => {
+    renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="chunker"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: {},
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: true,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      }
+    );
+
+    const callbacks = getCallbacks();
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({ chunk_size: 500 })),
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    callbacks.controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+
+    callbacks.propertyListener({});
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+  });
+
+  it('keeps Save disabled when readOnly is true', () => {
+    renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="chunker"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+        readOnly
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: mockOperatorMetadata,
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: false,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      }
+    );
+
+    const callbacks = getCallbacks();
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({ chunk_size: 500 })),
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    callbacks.controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+
+    callbacks.propertyListener({});
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
   });
 });

@@ -24,28 +24,25 @@ describe('panelState', () => {
   });
 
   describe('getConfigurationPanelState', () => {
-    it('returns PLACEHOLDER when hasRegisteredPanel is false', () => {
+    it('returns PLACEHOLDER when operator is not registered', () => {
       const state = getConfigurationPanelState({
-        hasRegisteredPanel: false,
-        isMetadataIndependent: false,
+        operatorName: 'unknown_operator',
         hasPopulatedAttributes: false,
         isLoading: false,
       });
       expect(state).toBe(ConfigurationPanelState.PLACEHOLDER);
     });
 
-    it('returns METADATA_INDEPENDENT when isMetadataIndependent is true even if loading or empty', () => {
+    it('returns METADATA_INDEPENDENT for operators in the metadata-independent set even if loading or empty', () => {
       const stateWhileLoading = getConfigurationPanelState({
-        hasRegisteredPanel: true,
-        isMetadataIndependent: true,
+        operatorName: NodeOperator.BRANCHING,
         hasPopulatedAttributes: false,
         isLoading: true,
       });
       expect(stateWhileLoading).toBe(ConfigurationPanelState.METADATA_INDEPENDENT);
 
       const stateWhenError = getConfigurationPanelState({
-        hasRegisteredPanel: true,
-        isMetadataIndependent: true,
+        operatorName: NodeOperator.MERGING,
         hasPopulatedAttributes: false,
         isLoading: false,
       });
@@ -54,8 +51,7 @@ describe('panelState', () => {
 
     it('returns FORM when hasPopulatedAttributes is true', () => {
       const state = getConfigurationPanelState({
-        hasRegisteredPanel: true,
-        isMetadataIndependent: false,
+        operatorName: NodeOperator.INGEST_SOURCE,
         hasPopulatedAttributes: true,
         isLoading: false,
       });
@@ -64,28 +60,25 @@ describe('panelState', () => {
 
     it('returns FORM when hasPopulatedAttributes is true even if isLoading is true', () => {
       const state = getConfigurationPanelState({
-        hasRegisteredPanel: true,
-        isMetadataIndependent: false,
+        operatorName: NodeOperator.INGEST_SOURCE,
         hasPopulatedAttributes: true,
         isLoading: true,
       });
       expect(state).toBe(ConfigurationPanelState.FORM);
     });
 
-    it('returns LOADING when hasPopulatedAttributes is false and isLoading is true', () => {
+    it('returns LOADING when hasPopulatedAttributes is false and isLoading is true for metadata-dependent operators', () => {
       const state = getConfigurationPanelState({
-        hasRegisteredPanel: true,
-        isMetadataIndependent: false,
+        operatorName: NodeOperator.INGEST_SOURCE,
         hasPopulatedAttributes: false,
         isLoading: true,
       });
       expect(state).toBe(ConfigurationPanelState.LOADING);
     });
 
-    it('returns ERROR when hasPopulatedAttributes is false and isLoading is false', () => {
+    it('returns ERROR when hasPopulatedAttributes is false and isLoading is false for metadata-dependent operators', () => {
       const state = getConfigurationPanelState({
-        hasRegisteredPanel: true,
-        isMetadataIndependent: false,
+        operatorName: NodeOperator.INGEST_SOURCE,
         hasPopulatedAttributes: false,
         isLoading: false,
       });
