@@ -291,6 +291,60 @@ class TestDerivedFields:
         assert card.curator == DataCardCurator(id="alice", type="user")
 
 
+class TestRaiseAclFlag:
+    @pytest.mark.parametrize("stored", [None, False])
+    def test_null_and_false_are_raised_to_true(self, service: DataCardService, stored: bool | None) -> None:
+        if stored is not None:
+            service.record_run(document_set_id=SET_ID, run=_record(acl=stored))
+
+        card = service.raise_acl_flag(document_set_id=SET_ID)
+
+        assert card.propagate_source_acls is True
+        assert service.get_card(document_set_id=SET_ID).propagate_source_acls is True
+
+    def test_true_is_left_unchanged(self, service: DataCardService) -> None:
+        service.record_run(document_set_id=SET_ID, run=_record(acl=True))
+
+        card = service.raise_acl_flag(document_set_id=SET_ID)
+
+        assert card.propagate_source_acls is True
+        assert len(card.flows) == 1
+
+    def test_card_is_created_for_a_set_without_one(self, service: DataCardService) -> None:
+        card = service.raise_acl_flag(document_set_id=SET_ID)
+
+        assert card == DataCard(propagate_source_acls=True)
+
+    def test_other_card_fields_are_kept(self, service: DataCardService) -> None:
+        service.record_run(document_set_id=SET_ID, run=_record(acl=False, language="en"))
+
+        card = service.raise_acl_flag(document_set_id=SET_ID)
+
+        assert card.language == "en"
+        assert len(_runs(card=card)) == 1
+
+    def test_unknown_set_returns_404(self, service: DataCardService) -> None:
+        with pytest.raises(DocpipeException) as excinfo:
+            service.raise_acl_flag(document_set_id="missing")
+
+        assert excinfo.value.status_code == 404
+
+    def test_repository_error_propagates_and_leaves_the_flag(
+        self, service: DataCardService, repository, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        service.record_run(document_set_id=SET_ID, run=_record(acl=False))
+
+        def _fail(**_: Any) -> None:
+            raise RuntimeError("storage down")
+
+        monkeypatch.setattr(repository, "update", _fail)
+        with pytest.raises(RuntimeError):
+            service.raise_acl_flag(document_set_id=SET_ID)
+        monkeypatch.undo()
+
+        assert service.get_card(document_set_id=SET_ID).propagate_source_acls is False
+
+
 class TestUnknownSet:
     def test_record_run_returns_404(self, service: DataCardService) -> None:
         with pytest.raises(DocpipeException) as excinfo:
