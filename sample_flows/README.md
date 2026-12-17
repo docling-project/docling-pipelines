@@ -226,7 +226,8 @@ curl http://localhost:11434/api/tags
 ### For OpenSearch Flows
 ```bash
 # Start OpenSearch (from project root)
-docker-compose -f deployments/docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+docker-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 
 # Verify
 curl -u admin:MyStrongPass123! http://localhost:9200
@@ -383,7 +384,8 @@ ollama serve
 docker ps | grep opensearch
 
 # Start if not running
-docker-compose -f deployments/docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+docker-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 ```
 
 **3. Import errors**
