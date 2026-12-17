@@ -1,5 +1,6 @@
 include:
-  - ../docker-compose.services.yml
+  - ../services/docker-compose.ollama.yml
+  - ../services/docker-compose.opensearch.yml
 
 services:
   docpipe:
@@ -7,12 +8,10 @@ services:
       context: ../../..
       dockerfile: deployments/docker/Dockerfile
       args:
-        BUILD_PROFILE: slim
         EXTRAS: telemetry
     environment:
       # Auth is on by default. This sample disables it for local telemetry testing.
       DOCPIPE_AUTH_ENABLED: "false"
-      DOCPIPE_CONFIG_PATH: /opt/app-root/src/config/docling-pipelines-config.yaml
       DOCPIPE_DATA_PATH: /data
       HF_HOME: /data/models/huggingface
       OLLAMA_HOST: http://ollama:11434
@@ -25,7 +24,6 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - docpipe-data:/data
-      - ../docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
       - ../../../tests/fixtures/invoices:/documents:ro
     healthcheck:
       test:
@@ -37,10 +35,6 @@ services:
       retries: 5
       start_period: 30s
     depends_on:
-      postgres:
-        condition: service_healthy
-      docling-serve:
-        condition: service_healthy
       ollama-init:
         condition: service_completed_successfully
       opensearch:

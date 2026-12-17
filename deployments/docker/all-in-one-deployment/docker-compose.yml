@@ -1,5 +1,8 @@
 include:
-  - ../docker-compose.services.yml
+  - ../services/docker-compose.postgres.yml
+  - ../services/docker-compose.docling-serve.yml
+  - ../services/docker-compose.ollama.yml
+  - ../services/docker-compose.opensearch.yml
 
 services:
   docpipe:
@@ -33,7 +36,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - docpipe-data:/data
-      - ../docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
+      - ./config/docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
       - ../../../tests/fixtures/invoices:/documents:ro
       - ../../../sample_documents:/opt/app-root/src/sample_documents:ro
     healthcheck:

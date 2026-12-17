@@ -10,7 +10,7 @@ Run all commands from repository root.
 
 ```bash
 cp -n deployments/docker/opentelemetry/.env.example deployments/docker/opentelemetry/.env
-# Edit deployments/docker/opentelemetry/.env to set POSTGRES_PASSWORD and OPENSEARCH_PASSWORD
+# Edit deployments/docker/opentelemetry/.env to set OPENSEARCH_PASSWORD
 docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml up --build -d
 ```
 

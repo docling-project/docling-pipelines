@@ -59,7 +59,7 @@ services:
       OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD:?Set OPENSEARCH_PASSWORD}
     volumes:
       - docpipe-data:/data
-      - ../docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
+      - ./config/docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
       - ../../../tests/fixtures/invoices:/documents:ro
       - ../../../sample_documents:/opt/app-root/src/sample_documents:ro
     deploy:

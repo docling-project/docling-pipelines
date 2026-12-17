@@ -10,7 +10,7 @@ Run all commands from repository root.
 
 ```bash
 cp -n deployments/docker/event-streaming/.env.example deployments/docker/event-streaming/.env
-# Edit deployments/docker/event-streaming/.env to set OPENSEARCH_PASSWORD and POSTGRES_PASSWORD
+# Edit deployments/docker/event-streaming/.env to set OPENSEARCH_PASSWORD
 docker compose --env-file deployments/docker/event-streaming/.env -f deployments/docker/event-streaming/docker-compose.yml up --build -d
 ```
 
