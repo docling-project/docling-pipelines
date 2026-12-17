@@ -25,7 +25,7 @@ def _node(node_id: str, operator: str, *, parents: tuple[str, ...] = (), config:
     }
 
 
-def _config(dag: list[dict], **extra: Any) -> dict[str, Any]:
+def _config(dag: list[Any], **extra: Any) -> dict[str, Any]:
     return {
         "id": DOC_SET,
         "job_id": "job-1",
@@ -186,7 +186,7 @@ class TestDag:
     def test_edges_to_unknown_nodes_and_junk_are_ignored(self):
         node = _node(DOC_SET, "document_set", parents=("ghost",))
         node["input_edges"].extend(["junk", {"node_id_ref": 5}])
-        dag = [node, "junk-node", {"operator": "x"}]
+        dag: list[Any] = [node, "junk-node", {"operator": "x"}]
         assert _build(_config(dag)).run.operators == []
 
 
@@ -519,9 +519,9 @@ class TestRunHeader:
 
 SENTINELS = {
     "access_key": "SENTINEL-ACCESS-KEY",
-    "secret_key": "SENTINEL-SECRET-KEY",
+    "secret_key": "SENTINEL-SECRET-KEY",  # pragma: allowlist secret
     "api_key": "SENTINEL-API-KEY",  # pragma: allowlist secret
-    "client_secret": "SENTINEL-CLIENT-SECRET",
+    "client_secret": "SENTINEL-CLIENT-SECRET",  # pragma: allowlist secret
     "password": "SENTINEL-PASSWORD",  # pragma: allowlist secret
     "token": "SENTINEL-TOKEN",
     "uri": "SENTINEL-URI",
