@@ -8,6 +8,7 @@ import { ConditionBuilderTearsheet } from '@/components/PropertiesPanel/CustomPa
 import { DocQualityPanelBody } from '@/components/PropertiesPanel/CustomPanels/DocQuality/DocQuality';
 import { DocumentClassifierPanelBody } from '@/components/PropertiesPanel/CustomPanels/DocumentClassifier/DocumentClassifier';
 import { EdedupPanelBody } from '@/components/PropertiesPanel/CustomPanels/Ededup/Ededup';
+import { EmbeddingsPanelBody } from '@/components/PropertiesPanel/CustomPanels/Embeddings/Embeddings';
 import { ExtractPanelBody } from '@/components/PropertiesPanel/CustomPanels/Extract/Extract';
 import { IngestSourcePanelBody } from '@/components/PropertiesPanel/CustomPanels/IngestSource/IngestSource';
 import { KeywordCountPanelBody } from '@/components/PropertiesPanel/CustomPanels/KeywordCount/KeywordCount';
@@ -18,6 +19,7 @@ import { StorageOutputPanelBody } from '@/components/PropertiesPanel/CustomPanel
 import { VectorDBPanelBody } from '@/components/PropertiesPanel/CustomPanels/VectorDB/VectorDB';
 import { VectorDBFeatureMappingTearsheet } from '@/components/PropertiesPanel/CustomPanels/VectorDB/VectorDBFeatureMappingTearsheet';
 import { getProviderConfig } from '@/components/PropertiesPanel/CustomPanels/VectorDB/constants';
+import { getProviderModels } from '@/services/api';
 
 vi.mock('@/services/api', () => ({
   getDocumentClasses: vi.fn().mockResolvedValue({
@@ -544,5 +546,50 @@ describe('Custom operator panels in read-only mode', () => {
       <EdedupPanelBody controller={controller} />
     );
     expect(edContainer.querySelector('.cds--inline-notification')).toBeNull();
+  });
+
+  it('StorageOutputPanelBody skips legacy credentials migration and shows read-only error notice for string credentials', () => {
+    const legacyObjController = makeReadOnlyController({
+      mode: 'processed_content',
+      destination_config: {
+        provider: 's3',
+        credentials: { access_key: 'legacy-key' }, // pragma: allowlist secret
+        provider_config: { bucket: 'my-bucket' },
+      },
+    });
+    const { unmount } = renderWithProviders(
+      <StorageOutputPanelBody controller={legacyObjController} />
+    );
+    expect(legacyObjController.updatePropertyValue).not.toHaveBeenCalled();
+    unmount();
+
+    const stringCredsController = makeReadOnlyController({
+      mode: 'processed_content',
+      destination_config: {
+        provider: 's3',
+        credentials: 'vault://legacy-s3-creds',
+        provider_config: { bucket: 'my-bucket' },
+      },
+    });
+    const { container } = renderWithProviders(
+      <StorageOutputPanelBody controller={stringCredsController} />
+    );
+    expect(stringCredsController.updatePropertyValue).not.toHaveBeenCalled();
+    expect(container.querySelector('.cds--inline-notification--error')).not.toBeNull();
+    expect(
+      screen.getByText(/Contact the flow owner or an administrator to update it/i)
+    ).toBeInTheDocument();
+  });
+
+  it('EmbeddingsPanelBody skips getProviderModels request in read-only mode', () => {
+    const controller = makeReadOnlyController({
+      provider: 'ollama',
+      model_name: 'nomic-embed-text',
+      provider_config: { api_base: 'http://localhost:11434' },
+    });
+    renderWithProviders(<EmbeddingsPanelBody controller={controller} />);
+
+    expect(getProviderModels).not.toHaveBeenCalled();
+    expect(controller.updatePropertyValue).not.toHaveBeenCalled();
   });
 });

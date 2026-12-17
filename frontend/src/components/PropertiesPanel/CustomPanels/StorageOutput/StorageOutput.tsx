@@ -235,8 +235,9 @@ export function StorageOutputPanelBody({
 
   // Move a legacy object `credentials` block into provider_config, or drop a string one that cannot be
   // migrated. The current value is read from the controller so it sees any defaults seeded above.
+  // Skip in read-only mode so opening the panel never mutates controller state.
   useEffect(() => {
-    if (!shouldMigrateCredentials && !hasStringCredentialsValue) { return; }
+    if (readOnly || (!shouldMigrateCredentials && !hasStringCredentialsValue)) { return; }
     const current = controller?.getPropertyValue?.({ name: ATTR.DESTINATION_CONFIG }) as
       | Record<string, unknown>
       | undefined;
@@ -244,7 +245,7 @@ export function StorageOutputPanelBody({
     if (updated) {
       controller?.updatePropertyValue?.({ name: ATTR.DESTINATION_CONFIG }, updated);
     }
-  }, [controller, shouldMigrateCredentials, hasStringCredentialsValue]);
+  }, [controller, readOnly, shouldMigrateCredentials, hasStringCredentialsValue]);
 
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = getRequiredParamValidator(nodeAttributes);
@@ -382,9 +383,11 @@ export function StorageOutputPanelBody({
 
       {showStringCredentialsWarning && (
         <InlineNotification
-          kind="warning"
+          kind={readOnly ? 'error' : 'warning'}
           title=""
-          subtitle={intl.formatMessage(messages.stringCredentialsWarning)}
+          subtitle={intl.formatMessage(
+            readOnly ? messages.stringCredentialsWarningReadOnly : messages.stringCredentialsWarning
+          )}
           lowContrast
           hideCloseButton
         />

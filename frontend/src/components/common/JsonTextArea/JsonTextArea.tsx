@@ -14,7 +14,7 @@ import type React from 'react';
 import { useState } from 'react';
 import { TextArea } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import { isValidJsonObject, toJsonString } from '@/utils/json';
+import { isValidJsonObject, maskSensitiveJsonValues, toJsonString } from '@/utils/json';
 import { messages } from './JsonTextArea.messages';
 import styles from './JsonTextArea.module.scss';
 
@@ -94,7 +94,7 @@ export function JsonTextArea({
   };
 
   if (readOnly) {
-    const formatted = toJsonString(storedValue).trim();
+    const formatted = toJsonString(maskSensitiveJsonValues(storedValue)).trim();
     if (!formatted) {
       return (
         <div id={id} className={styles.readOnlyEmpty} data-readonly-value="empty">

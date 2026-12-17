@@ -114,6 +114,9 @@ export function CommonPropertiesWrapper({
       containerType: 'Custom',
       rightFlyout: true,
       applyPropertiesWithoutEdit: true,
+      // Enable applyOnBlur in read-only mode so Elyra hides its default Cancel/Save
+      // footer buttons (handleApplyPropertyChanges returns early when readOnly, so
+      // blur never writes changes to the canvas).
       ...(readOnly ? { applyOnBlur: true } : {}),
     }),
     [readOnly]

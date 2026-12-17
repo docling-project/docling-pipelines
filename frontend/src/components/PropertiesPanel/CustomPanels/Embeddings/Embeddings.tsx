@@ -185,11 +185,15 @@ export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): R
   }, [intl]);
 
   useEffect(() => {
+    if (readOnly) {
+      return;
+    }
     void loadProviderModels(provider, apiBase);
-    // Initial load only. Subsequent reloads are triggered explicitly on provider
-    // change and API base blur to avoid per-keystroke requests.
+    // Initial load only (skipped in read-only mode since only ReadOnlyFieldValue
+    // is rendered for the selected model). Subsequent reloads are triggered
+    // explicitly on provider change and API base blur to avoid per-keystroke requests.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [readOnly]);
 
   const update = useCallback((name: string, value: unknown): void => {
     if (readOnly) { return; }
