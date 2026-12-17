@@ -139,6 +139,33 @@ class DataCardService:
         logger.info("Recorded data card run for document set %s", document_set_id)
         return updated.data_card or card
 
+    def raise_acl_flag(self, *, document_set_id: str) -> DataCard:
+        """Set ``propagate_source_acls`` to true and save it, creating the card when the set has none.
+
+        A stored true is left unchanged. Unlike ``record_run`` this is not best effort: every error
+        propagates, so a caller can refuse to write rows whose protection could not be recorded.
+
+        Args:
+            document_set_id: Identifier of the document set.
+
+        Returns:
+            The saved card.
+
+        Raises:
+            DocpipeException: 400 for an empty ID, 404 when the document set does not exist.
+        """
+        with document_set_lock(document_set_id=document_set_id):
+            document_set = self._load(document_set_id=document_set_id)
+            card = document_set.data_card or DataCard()
+            if card.propagate_source_acls is True:
+                return card
+
+            card.propagate_source_acls = True
+            document_set.data_card = card
+            updated = self._repository.update(asset=document_set)
+        logger.info("Raised the ACL flag of document set %s", document_set_id)
+        return updated.data_card or card
+
     @audited(action="document_set.data_card.update", target=lambda a: str(a["document_set_id"]))
     def update_descriptive_fields(
         self, *, document_set_id: str, updates: dict[str, Any], actor: ActorContext | None
