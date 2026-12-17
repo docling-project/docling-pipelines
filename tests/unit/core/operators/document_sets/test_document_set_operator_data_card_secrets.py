@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""A vault reference in an upstream node never reaches the data card (design D6, executor path).
+
+The operator is built by a real ``PythonOperatorExecutor``, so the configuration the builder reads is the one the
+executor prepares: the node's own fields resolved, the flow definition left as written.
+"""
+
+import json
+
+import pyarrow as pa
+import pytest
+
+from docpipe.core.constants.constants import DocpipeConstants
+from docpipe.core.operators.document_sets.data_card_run_builder import DataCardRunBuilder
+from docpipe.core.operators.document_sets.document_set_operator import DocumentSetOperator
+from docpipe.core.orchestration.python.python_operator_executor import PythonOperatorExecutor
+from docpipe.integrations.secrets.secret_provider import SecretProvider, clear_providers, register_provider
+from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
+
+CANARY = "CANARY_BUCKET_VALUE_4242"
+REFERENCE = "vault://fake/s3/creds#bucket"  # pragma: allowlist secret
+NODE_ID = "node_store"
+
+
+class _CanaryProvider(SecretProvider):
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str | None]] = []
+
+    def authenticate(self) -> None:
+        pass
+
+    def get_secret(self, *, path: str, key: str | None = None) -> str:
+        self.calls.append((path, key))
+        return CANARY
+
+    def is_available(self) -> bool:
+        return True
+
+
+@pytest.fixture(autouse=True)
+def _isolated_providers():
+    clear_providers()
+    DocpipeConfigLoader.reset()
+    yield
+    clear_providers()
+    DocpipeConfigLoader.reset()
+
+
+def _flow_definition() -> dict:
+    return {
+        "name": "secret-flow",
+        "flow_id": "flow-1",
+        "dag": [
+            {
+                "id": "node_ingest",
+                "name": "Ingest",
+                "operator": "ingest_source",
+                "config": {
+                    "provider": "s3",
+                    "provider_config": {"bucket": REFERENCE, "prefix": "incoming/"},
+                },
+                "input_edges": [],
+            },
+            {
+                "id": NODE_ID,
+                "name": "Store",
+                "operator": "document_set",
+                "config": {},
+                "input_edges": [{"node_id_ref": "node_ingest"}],
+            },
+        ],
+    }
+
+
+def test_upstream_reference_and_resolved_value_stay_out_of_the_card(tmp_path):
+    provider = _CanaryProvider()
+    register_provider(name="fake", provider=provider)
+    params = {
+        "document_set_name": "Secret Set",
+        "database_path": str(tmp_path / "sets.duckdb"),
+        "id": NODE_ID,
+        "job_id": "job-1",
+        "job_run_id": "run-1",
+        DocpipeConstants.FLOW_DEFINITION: _flow_definition(),
+    }
+    executor = PythonOperatorExecutor(name="Store", operator="document_set", params=params)
+
+    operator = executor.get_operator()
+    assert isinstance(operator, DocumentSetOperator)
+    record = DataCardRunBuilder.build(config=operator.config, table=pa.table({"id": ["a", "b"]}), start_time=None)
+
+    serialized = json.dumps(record.run.to_dict()) + json.dumps(
+        {"flow_id": record.flow_id, "flow_name": record.flow_name, "job_id": record.job_id}
+    )
+    assert REFERENCE not in serialized
+    assert "vault://" not in serialized
+    assert CANARY not in serialized
+    assert provider.calls == [], "the document_set node must not resolve another node's reference"
+    ingest = record.run.operators[0]
+    assert ingest.type == "ingest_source"
+    assert ingest.sources[0].name is None
+    assert ingest.sources[0].paths == ["incoming/"]
