@@ -552,11 +552,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate All-in-One Compose File
-        run: docker compose -f docker/all-in-one-deployment/docker-compose.yml config --quiet
+        run: docker compose -f deployments/docker/all-in-one-deployment/docker-compose.yml config --quiet
 
       - name: Validate All-in-One Distributed Compose Files
         run: >
           docker compose
-          -f docker/all-in-one-deployment/docker-compose.yml
-          -f docker/all-in-one-deployment/docker-compose.distributed.yml
+          -f deployments/docker/all-in-one-deployment/docker-compose.yml
+          -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml
           config --quiet

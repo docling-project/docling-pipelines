@@ -34,8 +34,8 @@ services:
   prefect-worker:
     image: docpipe:latest
     build:
-      context: ../..
-      dockerfile: docker/Dockerfile
+      context: ../../..
+      dockerfile: deployments/docker/Dockerfile
       args:
         BUILD_PROFILE: cpu
     command: prefect worker start --pool docpipe-pool --type process --with-healthcheck
@@ -61,8 +61,8 @@ services:
     volumes:
       - docpipe-data:/data
       - ./config/docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
-      - ../../tests/fixtures/invoices:/documents:ro
-      - ../../sample_documents:/opt/app-root/src/sample_documents:ro
+      - ../../../tests/fixtures/invoices:/documents:ro
+      - ../../../sample_documents:/opt/app-root/src/sample_documents:ro
     depends_on:
       prefect-server:
         condition: service_healthy
