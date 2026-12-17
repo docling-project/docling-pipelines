@@ -287,6 +287,11 @@ class DocumentSetOperator(AbstractOperator):
                 "Using document set: %s (ID: %s)", self.document_set_name, doc_set_id, extra=self.common_log_arguments
             )
 
+            # A flow with an ACL operator must record the protection before its rows become visible.
+            # This is not best effort: a failure fails the node and no row is written.
+            if DataCardRunBuilder.flow_has_acl_operator(config=self.config):
+                DataCardService(repository=metadata_repository).raise_acl_flag(document_set_id=doc_set_id)
+
             # Store data
             logger.info("Storing %d rows in document set", table.num_rows, extra=self.common_log_arguments)
 

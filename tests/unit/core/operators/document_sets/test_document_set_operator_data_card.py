@@ -288,6 +288,130 @@ class TestFailureIsolation:
         assert "/secret/path/value" not in caplog.text
 
 
+def _acl_flow_definition() -> dict[str, Any]:
+    definition = _flow_definition()
+    definition["dag"].insert(
+        1,
+        {
+            "id": "node_acl",
+            "name": "Acl",
+            "operator": "acl_operator",
+            "config": {},
+            "input_edges": [{"node_id_ref": "node_ingest"}],
+        },
+    )
+    return definition
+
+
+class TestAclFlagBeforeWrite:
+    @staticmethod
+    def _flag(database_path: str, document_set_id: str) -> bool | None:
+        return _card(database_path, document_set_id).propagate_source_acls
+
+    def test_flag_is_true_before_the_rows_are_written(self, database_path, table, monkeypatch):
+        _, first = DocumentSetOperator(_config(database_path)).transform(table)
+        document_set_id = first["document_set_id"]
+        assert self._flag(database_path, document_set_id) is False
+
+        seen: list[bool | None] = []
+        original = DocumentSetService.store_data
+
+        def _store_data(self, *, document_set_id, data):
+            seen.append(TestAclFlagBeforeWrite._flag(database_path, document_set_id))
+            return original(self, document_set_id=document_set_id, data=data)
+
+        monkeypatch.setattr(DocumentSetService, "store_data", _store_data)
+
+        config = _config(
+            database_path,
+            document_set_id=document_set_id,
+            job_run_id="run-2",
+            flow_definition=_acl_flow_definition(),
+        )
+        DocumentSetOperator(config).transform(table)
+
+        assert seen == [True]
+        assert self._flag(database_path, document_set_id) is True
+
+    def test_failing_raise_fails_the_node_and_writes_no_rows(self, database_path, table, monkeypatch):
+        _, first = DocumentSetOperator(_config(database_path)).transform(table)
+        document_set_id = first["document_set_id"]
+
+        def _raise_acl_flag(self, *, document_set_id):
+            raise RuntimeError("storage down")
+
+        def _store_data(self, *, document_set_id, data):
+            raise AssertionError("rows must not be written when the flag could not be raised")
+
+        monkeypatch.setattr(DataCardService, "raise_acl_flag", _raise_acl_flag)
+        monkeypatch.setattr(DocumentSetService, "store_data", _store_data)
+
+        config = _config(
+            database_path,
+            document_set_id=document_set_id,
+            job_run_id="run-2",
+            flow_definition=_acl_flow_definition(),
+        )
+        with pytest.raises(FlowExecutionFailedException):
+            DocumentSetOperator(config).transform(table)
+
+        assert self._flag(database_path, document_set_id) is False
+
+    def test_failing_record_after_the_raise_leaves_the_flag_true(self, database_path, table, monkeypatch):
+        _, first = DocumentSetOperator(_config(database_path)).transform(table)
+        document_set_id = first["document_set_id"]
+
+        def _record_run(self, *, document_set_id, run):
+            raise RuntimeError("storage down")
+
+        monkeypatch.setattr(DataCardService, "record_run", _record_run)
+
+        config = _config(
+            database_path,
+            document_set_id=document_set_id,
+            job_run_id="run-2",
+            flow_definition=_acl_flow_definition(),
+        )
+        _, metadata = DocumentSetOperator(config).transform(table)
+
+        assert metadata[STATUS_KEY] == "failed"
+        assert self._flag(database_path, document_set_id) is True
+
+    def test_new_set_is_raised_before_its_rows_are_written(self, database_path, table, monkeypatch):
+        def _record_run(self, *, document_set_id, run):
+            raise RuntimeError("storage down")
+
+        monkeypatch.setattr(DataCardService, "record_run", _record_run)
+
+        _, metadata = DocumentSetOperator(_config(database_path, flow_definition=_acl_flow_definition())).transform(
+            table
+        )
+
+        assert metadata[STATUS_KEY] == "failed"
+        assert self._flag(database_path, metadata["document_set_id"]) is True
+
+    def test_flow_without_an_acl_operator_does_not_raise(self, database_path, table, monkeypatch):
+        def _raise_acl_flag(self, *, document_set_id):
+            raise AssertionError("the flag must not be raised without an acl_operator")
+
+        monkeypatch.setattr(DataCardService, "raise_acl_flag", _raise_acl_flag)
+
+        _, metadata = DocumentSetOperator(_config(database_path)).transform(table)
+
+        assert metadata[STATUS_KEY] == "recorded"
+        assert self._flag(database_path, metadata["document_set_id"]) is False
+
+    def test_flow_without_a_definition_does_not_raise(self, database_path, table, monkeypatch):
+        def _raise_acl_flag(self, *, document_set_id):
+            raise AssertionError("the flag must not be raised without a definition")
+
+        monkeypatch.setattr(DataCardService, "raise_acl_flag", _raise_acl_flag)
+
+        _, metadata = DocumentSetOperator(_config(database_path, flow_definition=None)).transform(table)
+
+        assert metadata[STATUS_KEY] == "recorded"
+
+
 class TestJobStartTime:
     @staticmethod
     def _patch_service(monkeypatch, service) -> None:

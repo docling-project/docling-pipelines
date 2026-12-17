@@ -493,6 +493,29 @@ class TestDerivedFields:
         assert self._record(["en"]).propagate_source_acls is False
 
 
+class TestFlowHasAclOperator:
+    def test_acl_node_anywhere_in_the_dag(self):
+        dag = [
+            _node("a", "ingest_source"),
+            _node("acl", "acl_operator", parents=("a",)),
+            _node(DOC_SET, "document_set"),
+        ]
+
+        assert DataCardRunBuilder.flow_has_acl_operator(config=_config(dag)) is True
+
+    def test_no_acl_node(self):
+        dag = [_node("a", "ingest_source"), _node(DOC_SET, "document_set", parents=("a",))]
+
+        assert DataCardRunBuilder.flow_has_acl_operator(config=_config(dag)) is False
+
+    @pytest.mark.parametrize("flow_definition", [None, "not a dict", {}, {"dag": "not a list"}, {"dag": []}])
+    def test_missing_or_malformed_definition_is_false(self, flow_definition):
+        assert DataCardRunBuilder.flow_has_acl_operator(config={"flow_definition": flow_definition}) is False
+
+    def test_missing_definition_key_is_false(self):
+        assert DataCardRunBuilder.flow_has_acl_operator(config={}) is False
+
+
 class TestRunHeader:
     def test_start_time_present(self):
         started = int(datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC).timestamp())

@@ -122,6 +122,24 @@ class DataCardRunBuilder:
         )
 
     @staticmethod
+    def flow_has_acl_operator(*, config: dict[str, Any]) -> bool:
+        """Return True when the flow definition in ``config`` contains an ``acl_operator`` node.
+
+        Used to decide whether the ACL flag must be raised before rows are written. False when the
+        definition or its DAG is missing, because nothing can then be derived.
+
+        Args:
+            config: Operator configuration holding ``flow_definition``.
+        """
+        flow_definition = config.get(DocpipeConstants.FLOW_DEFINITION)
+        definition = flow_definition if isinstance(flow_definition, dict) else {}
+        return bool(
+            DataCardRunBuilder._derive_acl_flag(
+                nodes=DataCardRunBuilder._dag_nodes(flow_definition=definition), flow_definition=definition
+            )
+        )
+
+    @staticmethod
     def _text(*, value: Any) -> str | None:
         """Return the value when it is a non-blank string that is not a ``vault://`` reference."""
         if isinstance(value, str) and value.strip() and not is_vault_reference(value):
