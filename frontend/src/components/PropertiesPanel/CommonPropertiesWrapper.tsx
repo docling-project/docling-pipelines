@@ -73,8 +73,7 @@ export function CommonPropertiesWrapper({
 
       if (
         panelState === ConfigurationPanelState.LOADING ||
-        panelState === ConfigurationPanelState.ERROR ||
-        panelState === ConfigurationPanelState.PLACEHOLDER
+        panelState === ConfigurationPanelState.ERROR
       ) {
         controller.setSaveButtonDisable?.(true);
         return;

@@ -288,4 +288,87 @@ describe('CommonPropertiesWrapper', () => {
     callbacks.propertyListener({});
     expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
   });
+
+  it('disables Save when the metadata request failed for an operator that depends on metadata', () => {
+    renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="chunker"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: {},
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: false,
+            featuresLoading: false,
+            error: 'GET_OPERATOR_FAILED',
+          },
+        },
+      }
+    );
+
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({ chunk_size: 500 })),
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    getCallbacks().controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+  });
+
+  describe('operator with no registered panel (placeholder)', () => {
+    const renderUnregistered = (readOnly: boolean): void => {
+      renderWithProviders(
+        <CommonPropertiesWrapper
+          propertiesInfo={mockPropertiesInfo}
+          canvasController={mockCanvasController}
+          selectedOperator="unknown_operator"
+          setIsDirty={mockSetIsDirty}
+          onClose={mockOnClose}
+          readOnly={readOnly}
+        />,
+        {
+          preloadedState: {
+            operators: {
+              metadata: {},
+              featureOptions: {},
+              nodeFeatures: {},
+              loading: false,
+              featuresLoading: false,
+              error: 'GET_OPERATOR_FAILED',
+            },
+          },
+        }
+      );
+    };
+
+    it('does not disable Save because of the metadata state when the panel is editable', () => {
+      renderUnregistered(false);
+
+      const mockElyraPropsController = {
+        getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({})),
+        setSaveButtonDisable: vi.fn(),
+      };
+
+      getCallbacks().controllerHandler(mockElyraPropsController);
+      expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
+    });
+
+    it('keeps Save disabled when readOnly is true', () => {
+      renderUnregistered(true);
+
+      const mockElyraPropsController = {
+        getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({})),
+        setSaveButtonDisable: vi.fn(),
+      };
+
+      getCallbacks().controllerHandler(mockElyraPropsController);
+      expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+    });
+  });
 });
