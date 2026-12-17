@@ -126,7 +126,7 @@ Set `POSTGRES_PASSWORD` in `deployments/docker/all-in-one-deployment/.env`.
 - Must not contain `@`. It splits the connection URL at the wrong place, so the host is misread.
 - Must not contain `%`. It breaks the migration configuration, which runs at startup.
 
-> **Note:** </br>`deployments/docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
+> **Note:** </br>`deployments/docker/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
 > > **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `deployments/docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
 ## 5. Set the OpenSearch Password

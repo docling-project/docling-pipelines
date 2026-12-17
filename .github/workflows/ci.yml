@@ -544,6 +544,8 @@ jobs:
     env:
       JWT_SECRET_KEY: ci-only # pragma: allowlist secret
       DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ci-only # pragma: allowlist secret
+      POSTGRES_DB: docpipe
+      POSTGRES_USER: docpipe
       POSTGRES_PASSWORD: ci-only # pragma: allowlist secret
       OPENSEARCH_PASSWORD: ci-only # pragma: allowlist secret
 

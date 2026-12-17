@@ -1,6 +1,6 @@
 services:
   docpipe:
-    image: docpipe:latest
+    image: docpipe:local
     environment:
       # prefect
       PREFECT_MODE: server
@@ -12,27 +12,26 @@ services:
   prefect-server:
     image: prefecthq/prefect:3.9.3-python3.12
     command: prefect server start --host 0.0.0.0
+    environment:
+      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://${POSTGRES_USER:?Set POSTGRES_USER}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB}
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
     ports:
       - "127.0.0.1:4200:4200"
-    environment:
-      PREFECT_API_DATABASE_CONNECTION_URL: postgresql+asyncpg://docpipe:${POSTGRES_PASSWORD}@postgres:5432/docpipe
-      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
-    depends_on:
-      postgres:
-        condition: service_healthy
-    restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL
         - >-
-          python -c "from urllib.request import urlopen; urlopen('http://localhost:4200/api/health', timeout=3)"
+          python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1:4200/api/health', timeout=3)"
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   prefect-worker:
-    image: docpipe:latest
+    image: docpipe:local
     build:
       context: ../../..
       dockerfile: deployments/docker/Dockerfile
@@ -60,19 +59,11 @@ services:
       OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD:?Set OPENSEARCH_PASSWORD}
     volumes:
       - docpipe-data:/data
-      - ./config/docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
+      - ../docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
       - ../../../tests/fixtures/invoices:/documents:ro
       - ../../../sample_documents:/opt/app-root/src/sample_documents:ro
-    depends_on:
-      prefect-server:
-        condition: service_healthy
-      docling-serve:
-        condition: service_healthy
-      ollama-pull:
-        condition: service_completed_successfully
-      opensearch:
-        condition: service_healthy
-    restart: unless-stopped
+    deploy:
+      replicas: 2
     healthcheck:
       test:
         - CMD-SHELL
@@ -82,5 +73,12 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
-    deploy:
-      replicas: 2
+    depends_on:
+      prefect-server:
+        condition: service_healthy
+      docling-serve:
+        condition: service_healthy
+      ollama-init:
+        condition: service_completed_successfully
+      opensearch:
+        condition: service_healthy
