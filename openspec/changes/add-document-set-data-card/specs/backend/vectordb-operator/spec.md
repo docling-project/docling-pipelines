@@ -18,7 +18,7 @@ The `vectordb` operator SHALL accept an optional top-level string parameter `con
 - **THEN** flow validation reports an error naming the `connection` key
 
 #### Scenario: URL or placeholder in the label rejected
-- **WHEN** a `vectordb` node sets `connection` to `https://user:pass@host:9200` or `${SECRET_HOST}`
+- **WHEN** a `vectordb` node sets `connection` to `https://user:pass@host:9200` or `${SECRET_HOST}` <!-- pragma: allowlist secret -->
 - **THEN** flow validation reports an error naming the `connection` key and the value is not echoed
 
 #### Scenario: Label listed in parameter metadata
