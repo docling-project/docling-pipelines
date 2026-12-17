@@ -3,12 +3,12 @@
 # Milvus v2.6.16 - Latest production-ready, ultra-stable release
 #
 # Usage:
-#   Docker:  docker compose -f docker/docker-compose.milvus.yml up -d
-#   Podman:  podman-compose -f docker/docker-compose.milvus.yml up -d
+#   Docker:  docker compose -f deployments/docker/docker-compose.milvus.yml up -d
+#   Podman:  podman-compose -f deployments/docker/docker-compose.milvus.yml up -d
 #
 # Stop:
-#   Docker:  docker compose -f docker/docker-compose.milvus.yml down
-#   Podman:  podman-compose -f docker/docker-compose.milvus.yml down
+#   Docker:  docker compose -f deployments/docker/docker-compose.milvus.yml down
+#   Podman:  podman-compose -f deployments/docker/docker-compose.milvus.yml down
 #
 # Authentication:
 #   Default credentials: root / Milvus

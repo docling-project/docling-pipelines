@@ -1,8 +1,8 @@
 services:
   docpipe:
     build:
-      context: ../..
-      dockerfile: docker/openlineage/Dockerfile
+      context: ../../..
+      dockerfile: deployments/docker/openlineage/Dockerfile
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -22,7 +22,7 @@ services:
       OPENLINEAGE__TRANSPORT__ENDPOINT: /api/v1/lineage
     volumes:
       - docpipe-data:/data
-      - ../../tests/fixtures/invoices:/documents:ro
+      - ../../../tests/fixtures/invoices:/documents:ro
     healthcheck:
       test:
         - CMD-SHELL

@@ -37,7 +37,8 @@ export const EXTRACTION_KEY = {
   PROVIDER_CONFIG: 'provider_config',
   DOC_COLUMN: 'doc_column',
   OUTPUT_COLUMN: 'output_column',
-  ENTITY_MAX_DOC_CHARS: 'entity_max_doc_chars',
+  MAX_DOC_CHARS: 'max_doc_chars',
+  LEGACY_ENTITY_MAX_DOC_CHARS: 'entity_max_doc_chars',
   EXPAND_EXTRACTED_DATA: 'expand_extracted_data',
   CUSTOM_SCHEMA: 'custom_schema',
 } as const;

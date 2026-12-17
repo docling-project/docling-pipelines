@@ -28,7 +28,7 @@ could not be built or tested independently.
   ingest worker in the Slack Compose file.
 - Provide the Slack Compose profile under `services/slack/`, layered over the core event-streaming stack: it creates the
   Slack topics, registers the question schema, and ships the Slack env file and ACL definitions. Core files under
-  `docker/event-streaming/` stay free of Slack content.
+  `deployments/docker/event-streaming/` stay free of Slack content.
 
 This change adds no services. It adds one small shared helper package, `slack_kafka_contracts` (key derivation,
 event-identity derivation, channel-type derivation, question schema, `xapp-` guard), located at
@@ -55,7 +55,7 @@ None.
   `harden-event-ingest-worker`).
 - No change to the existing five-field `InputEvent` shape; its `delete` operation is added in
   `harden-event-ingest-worker`.
-- No Slack content in core files: `docker/event-streaming/`, `docs/guides/EVENT_STREAMING_GUIDE.md`, and docpipe
+- No Slack content in core files: `deployments/docker/event-streaming/`, `docs/guides/EVENT_STREAMING_GUIDE.md`, and docpipe
   settings stay application-neutral.
 - No production Kafka cluster provisioning, Terraform, or managed-service configuration; only the local Compose stack.
 - No choice of partition counts beyond "configurable"; sizing follows the benchmark in the design.

@@ -2,8 +2,8 @@ services:
   docpipe:
     image: docling-pipelines:latest
     build:
-      context: ..
-      dockerfile: docker/Dockerfile
+      context: ../..
+      dockerfile: deployments/docker/Dockerfile
       args:
         BUILD_PROFILE: cpu
     ports:
@@ -26,8 +26,8 @@ services:
     volumes:
       - docpipe-data:/data
       - ./docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
-      - ../tests/fixtures/invoices:/documents:ro
-      - ../sample_documents:/opt/app-root/src/sample_documents:ro
+      - ../../tests/fixtures/invoices:/documents:ro
+      - ../../sample_documents:/opt/app-root/src/sample_documents:ro
     depends_on:
       bff:
         condition: service_healthy
@@ -41,8 +41,8 @@ services:
   bff:
     image: docpipe-bff:latest
     build:
-      context: ..
-      dockerfile: docker/bff.Dockerfile
+      context: ../..
+      dockerfile: deployments/docker/bff.Dockerfile
     environment:
       BACKEND_API_URL: http://docpipe:8080
 

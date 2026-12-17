@@ -1271,7 +1271,7 @@ curl http://localhost:5001/health
    - VLM extraction: Use 1 worker due to high memory requirements
 
 2. **Document Size:**
-   - For large documents with entity extraction, adjust `entity_max_doc_chars` to control LLM input size
+   - For large documents with entity extraction, adjust `max_doc_chars` to control LLM input size
    - Consider chunking very large documents before extraction
 
 3. **Parallel Processing:**
@@ -1346,7 +1346,7 @@ Complete sample flows are available in [`sample_flows/`](../../../sample_flows/)
 
 **Issue: "Entity extraction returns empty results"**
 - Verify document content is not empty after text extraction
-- Check `entity_max_doc_chars` is not too restrictive
+- Check `max_doc_chars` is not too restrictive
 - For schema-based extraction, ensure the schema matches the document structure
 - Review LLM model capabilities for the extraction task
 
