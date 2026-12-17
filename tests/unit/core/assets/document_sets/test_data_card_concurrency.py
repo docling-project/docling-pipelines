@@ -5,6 +5,7 @@
 
 import threading
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pyarrow as pa
@@ -93,7 +94,7 @@ def _run_together(*, targets: list[Callable[[], None]]) -> list[BaseException]:
 def test_twenty_threads_recording_different_runs_keep_all_runs(card_service: DataCardService) -> None:
     failures = _run_together(
         targets=[
-            lambda number=number: card_service.record_run(document_set_id=SET_ID, run=_record(run_id=f"run-{number}"))
+            partial(card_service.record_run, document_set_id=SET_ID, run=_record(run_id=f"run-{number}"))
             for number in range(20)
         ]
     )
@@ -106,7 +107,7 @@ def test_twenty_threads_recording_different_runs_keep_all_runs(card_service: Dat
 def test_two_flows_recording_in_parallel_keep_both(card_service: DataCardService) -> None:
     failures = _run_together(
         targets=[
-            lambda flow=flow: card_service.record_run(document_set_id=SET_ID, run=_record(flow_id=flow, run_id=flow))
+            partial(card_service.record_run, document_set_id=SET_ID, run=_record(flow_id=flow, run_id=flow))
             for flow in ("flow-a", "flow-b")
         ]
     )
@@ -134,9 +135,7 @@ def test_metrics_refresh_racing_a_recording_keeps_the_run(
     targets: list[Callable[[], None]] = []
     for number in range(10):
         targets.append(lambda: set_service.compute_and_update_metrics(document_set_id=SET_ID))
-        targets.append(
-            lambda number=number: card_service.record_run(document_set_id=SET_ID, run=_record(run_id=f"run-{number}"))
-        )
+        targets.append(partial(card_service.record_run, document_set_id=SET_ID, run=_record(run_id=f"run-{number}")))
 
     failures = _run_together(targets=targets)
 
@@ -152,7 +151,7 @@ def test_description_update_racing_a_recording_keeps_both(
         lambda: set_service.update_document_set(document_set_id=SET_ID, description="updated")
     ]
     targets.extend(
-        lambda number=number: card_service.record_run(document_set_id=SET_ID, run=_record(run_id=f"run-{number}"))
+        partial(card_service.record_run, document_set_id=SET_ID, run=_record(run_id=f"run-{number}"))
         for number in range(10)
     )
 
