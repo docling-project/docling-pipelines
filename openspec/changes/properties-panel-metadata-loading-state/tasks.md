@@ -62,13 +62,15 @@ must merge after PR 1.
   Verify the new ids appear in `messages_en.json` and none were added by hand.
 - [ ] 2.3 In `CommonPropertiesPanel`, read the loading flag from the `operators` slice
   with `useAppSelector` and `selectOperatorsLoading`, in addition to the metadata from task 1.1.
-  Keep the existing check for a registered configuration panel first, so an operator with no
-  registered panel still shows the placeholder. Add a set of operators whose panel does not
-  depend on operator metadata (`branching`, `merge`, `ededup`, `doc_quality`) next to
-  `OPERATOR_PANEL_MAP`, with a comment that a panel that reads operator metadata must not be
-  added. For these operators, render the form whatever the metadata and `loading` are. For any
-  other operator with a registered panel, show the form if the metadata has attributes for the
-  node's operator, otherwise the loading state if `loading` is true, otherwise the error state.
+  Add `getConfigurationPanelState` in `panelState.ts` to derive the branch. Move
+  `OPERATOR_PANEL_MAP` to `operatorPanelMap.ts` with `hasRegisteredPanel`, which
+  `getConfigurationPanelState` checks first, so an operator with no registered panel still
+  shows the placeholder. Add `METADATA_INDEPENDENT_OPERATORS` (`branching`, `merge`, `ededup`,
+  `doc_quality`) in `panelState.ts`, with a comment that a panel that reads operator metadata
+  must not be added. For these operators, render the form whatever the metadata and `loading`
+  are. For any other operator with a registered panel, show the form if the metadata has
+  attributes for the node's operator, otherwise the loading state if `loading` is true,
+  otherwise the error state.
   Render `InlineLoading` or `InlineNotification kind="error"` in the Configuration tab in
   place of the form. In the error state, read the error code with `selectOperatorsError` and
   show its intl message, or the message of the default code when `error` is null. Verify the
@@ -79,12 +81,14 @@ must merge after PR 1.
   `renderWithProviders`.
 - [ ] 2.4 Verify that an open panel moves from the loading state to the
   form, and from the loading state to the error state, when the slice changes.
-- [ ] 2.5 Call `controller.setSaveButtonDisable(true)` while the loading or error
-  state is shown, and re-evaluate required fields when the form renders. Verify Save is
-  disabled in both states, that the saved parameters of an existing node are unchanged,
-  that Save is not disabled by the metadata request for an operator in the set from task 2.3,
-  and that form controls, display name editing, and the Save button remain disabled or read-only
-  when the properties panel is in read-only state due to permission-based restrictions.
+- [ ] 2.5 In `CommonPropertiesWrapper`, disable Save while the loading or error state is
+  shown (using `getConfigurationPanelState`), and re-evaluate required fields when the form
+  renders. Remove the Save logic from `CommonPropertiesPanel`. Verify Save is disabled in both
+  states, that the saved parameters of an existing node are unchanged, that Save is not
+  disabled by the metadata state for an operator in the set from task 2.3 or for an operator
+  with no registered panel, and that form controls, display name editing, and the Save button
+  remain disabled or read-only when the properties panel is in read-only state due to
+  permission-based restrictions.
 - [ ] 2.6 Verify the accessibility scenarios: the loading indicator exposes a
   status message and the error is announced as an alert.
 - [ ] 2.7 Run `npm run lint` and `npm run test:coverage` in `frontend/` and verify
@@ -104,5 +108,6 @@ must merge after PR 1.
   change to `openspec/changes/archive/`. Until then, the change stays in
   `openspec/changes/` and the implementation of PRs 1 and 2 proceeds against this change's spec
   delta. Verify the canonical spec contains both new requirements and the
-  three modified requirements (`Three-tab structure`, `Operator-specific configuration
-  panel`, `General operator configuration lifecycle`), each with all of its scenarios.
+  four modified requirements (`Three-tab structure`, `Operator-specific configuration
+  panel`, `General operator configuration lifecycle`, `Save button disabled when required
+  params are missing`), each with all of its scenarios.
