@@ -74,7 +74,10 @@ class DataCardRunBuilder:
 
         Args:
             config: Operator configuration. Holds ``flow_definition``, ``id`` (or ``node_id``),
-                ``job_id``, ``job_run_id`` and optionally ``flow_id``.
+                ``job_id``, ``job_run_id`` and optionally ``flow_id``. The ``flow_id`` is read from
+                this config only. The flow definition is not a source, because the authoring
+                compiler mints a random ``flow_id`` for a flow that has none, so a flow without a
+                stored identity is keyed by its name instead.
             table: The table the node received and stored.
             start_time: Run start as epoch seconds, or None or a non-positive value when unknown.
 
@@ -88,11 +91,7 @@ class DataCardRunBuilder:
         nodes = DataCardRunBuilder._dag_nodes(flow_definition=definition)
 
         flow_name = DataCardRunBuilder._flow_name(flow_definition=definition)
-        flow_id = (
-            DataCardRunBuilder._text(value=config.get(DocpipeConstants.FLOW_ID))
-            or DataCardRunBuilder._text(value=definition.get(DocpipeConstants.FLOW_ID))
-            or flow_name
-        )
+        flow_id = DataCardRunBuilder._text(value=config.get(DocpipeConstants.FLOW_ID)) or flow_name
 
         self_id = DataCardRunBuilder._text(value=config.get(OperatorConstants.Columns.ID)) or DataCardRunBuilder._text(
             value=config.get(DocpipeConstants.NODE_ID)

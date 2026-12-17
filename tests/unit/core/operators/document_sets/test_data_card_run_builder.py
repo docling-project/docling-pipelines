@@ -30,7 +30,7 @@ def _config(dag: list[Any], **extra: Any) -> dict[str, Any]:
         "id": DOC_SET,
         "job_id": "job-1",
         "job_run_id": "run-1",
-        "flow_definition": {"name": "my-flow", "flow_id": "flow-1", "dag": dag},
+        "flow_definition": {"name": "my-flow", "dag": dag},
         **extra,
     }
 
@@ -191,8 +191,8 @@ class TestDag:
 
 
 class TestFlowIdentity:
-    def test_name_and_id_from_definition(self):
-        record = _build(_config([_node(DOC_SET, "document_set")]))
+    def test_name_from_definition_and_id_from_config(self):
+        record = _build(_config([_node(DOC_SET, "document_set")], flow_id="flow-1"))
         assert (record.flow_id, record.flow_name, record.job_id, record.run.id) == (
             "flow-1",
             "my-flow",
@@ -206,10 +206,16 @@ class TestFlowIdentity:
 
     def test_inline_flow_keyed_by_name(self):
         config = _config([_node(DOC_SET, "document_set")])
-        del config["flow_definition"]["flow_id"]
         config["flow_definition"]["name"] = "adhoc-docs"
         record = _build(config)
         assert (record.flow_id, record.flow_name) == ("adhoc-docs", "adhoc-docs")
+
+    def test_definition_flow_id_is_not_a_source(self):
+        # The authoring compiler mints a random flow_id for a flow without one, so it must not key the card.
+        config = _config([_node(DOC_SET, "document_set")])
+        config["flow_definition"]["flow_id"] = "random-compiler-uuid"
+        record = _build(config)
+        assert (record.flow_id, record.flow_name) == ("my-flow", "my-flow")
 
     def test_flow_name_falls_back_to_authoring_key(self):
         config = _config([_node(DOC_SET, "document_set")])
@@ -220,7 +226,6 @@ class TestFlowIdentity:
     def test_unnamed_flow(self):
         config = _config([_node(DOC_SET, "document_set")])
         del config["flow_definition"]["name"]
-        del config["flow_definition"]["flow_id"]
         record = _build(config)
         assert (record.flow_id, record.flow_name) == ("unknown-flow", "unknown-flow")
 
