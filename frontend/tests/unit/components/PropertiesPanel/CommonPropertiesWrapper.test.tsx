@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { CommonProperties, CanvasController } from '@elyra/canvas';
 import { CommonPropertiesWrapper } from '@/components/PropertiesPanel';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
+import { setOperatorMetadata } from '@/slices/operatorsSlice';
 import type { OperatorMetadata } from '@/types';
 
 /**
@@ -319,6 +320,75 @@ describe('CommonPropertiesWrapper', () => {
 
     getCallbacks().controllerHandler(mockElyraPropsController);
     expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+  });
+
+  it('does not disable Save because of the metadata state for a metadata-independent operator', () => {
+    renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="branching"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: {},
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: true,
+            featuresLoading: false,
+            error: 'GET_OPERATOR_FAILED',
+          },
+        },
+      }
+    );
+
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({})),
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    getCallbacks().controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
+  });
+
+  it('re-evaluates Save when the metadata arrives and the form replaces the loading state', () => {
+    const { store } = renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="chunker"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: {},
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: true,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      }
+    );
+
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({ chunk_size: 500 })),
+      setSaveButtonDisable: vi.fn(),
+    };
+    getCallbacks().controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+
+    act(() => {
+      store.dispatch(setOperatorMetadata(mockOperatorMetadata));
+    });
+
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
   });
 
   describe('operator with no registered panel (placeholder)', () => {

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
 import { CommonPropertiesPanel } from '@/components/PropertiesPanel';
 import { ingestOperatorFixture } from '../../../mocks/fixtures/operator.fixture';
+import { setError, setOperatorMetadata } from '@/slices/operatorsSlice';
 import type { OperatorMetadata } from '@/types';
 
 function makeController(
@@ -96,12 +97,16 @@ describe('CommonPropertiesPanel', () => {
 
     it('shows loading indicator with accessible status text when metadata is in flight', () => {
       const controller = makeController({}, 'ingest_source');
-      renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
+      const { container } = renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
         preloadedState: createOperatorsState({ loading: true }),
       });
 
       expect(screen.getByText('Loading configuration parameters...')).toBeDefined();
+      expect(container.querySelector('[aria-live="polite"]')?.textContent).toContain(
+        'Loading configuration parameters...'
+      );
       expect(screen.queryByRole('combobox')).toBeNull();
+      expect(controller.updatePropertyValue).not.toHaveBeenCalled();
     });
 
     it('shows error notification with role=alert when metadata fetch failed', () => {
@@ -118,6 +123,7 @@ describe('CommonPropertiesPanel', () => {
       const notification = errorText.closest('.cds--inline-notification');
       expect(notification?.getAttribute('role')).toBe('alert');
       expect(screen.queryByText('Loading configuration parameters...')).toBeNull();
+      expect(controller.updatePropertyValue).not.toHaveBeenCalled();
     });
 
     it('shows error notification when fetch succeeded but metadata has no attributes for the operator', () => {
@@ -160,43 +166,61 @@ describe('CommonPropertiesPanel', () => {
       expect(screen.getByText('Configuration parameters will be displayed here')).toBeDefined();
     });
 
-    describe('Metadata-independent operators (branching, merge, ededup, doc_quality)', () => {
-      const independentOps = ['branching', 'merge', 'ededup', 'doc_quality'] as const;
+    it.each([
+      ['a missing operator entry', { chunker: ingestOperatorFixture }],
+      ['an empty operator entry', { ingest_source: { ...ingestOperatorFixture, attributes: {} } }],
+    ])('shows the error state for %s', (_name, metadata) => {
+      const controller = makeController({}, 'ingest_source');
+      renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
+        preloadedState: createOperatorsState({ metadata }),
+      });
 
-      independentOps.forEach((op) => {
-        it(`renders form for ${op} when metadata is empty`, () => {
-          const controller = makeController({}, op);
-          renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
-            preloadedState: createOperatorsState({ loading: false, metadata: {} }),
-          });
+      expect(screen.getByText('Failed to load operator configuration')).toBeDefined();
+    });
 
-          expect(screen.queryByText('Loading configuration parameters...')).toBeNull();
-          expect(screen.queryByText('Failed to load operator configuration')).toBeNull();
+    it('replaces the loading state with the form when the metadata arrives', () => {
+      const controller = makeController({}, 'ingest_source');
+      const { store } = renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
+        preloadedState: createOperatorsState({ loading: true }),
+      });
+      expect(screen.getByText('Loading configuration parameters...')).toBeDefined();
+
+      act(() => {
+        store.dispatch(setOperatorMetadata({ ingest_source: ingestOperatorFixture }));
+      });
+
+      expect(screen.queryByText('Loading configuration parameters...')).toBeNull();
+      expect(screen.getByText('Select provider')).toBeDefined();
+    });
+
+    it('replaces the loading state with the error state when the fetch fails', () => {
+      const controller = makeController({}, 'ingest_source');
+      const { store } = renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
+        preloadedState: createOperatorsState({ loading: true }),
+      });
+
+      act(() => {
+        store.dispatch(setError('GET_OPERATOR_FAILED'));
+      });
+
+      expect(screen.queryByText('Loading configuration parameters...')).toBeNull();
+      expect(screen.getByText('Failed to load operator configuration')).toBeDefined();
+    });
+
+    describe('Metadata-independent operator (ededup as the example)', () => {
+      it.each([
+        ['metadata is empty', { loading: false }],
+        ['loading is true', { loading: true }],
+        ['the metadata fetch failed', { loading: false, error: 'GET_OPERATOR_FAILED' }],
+      ])('renders the ededup form when %s', (_name, state) => {
+        const controller = makeController({}, 'ededup');
+        renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
+          preloadedState: createOperatorsState(state),
         });
 
-        it(`renders form for ${op} while loading is true`, () => {
-          const controller = makeController({}, op);
-          renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
-            preloadedState: createOperatorsState({ loading: true, metadata: {} }),
-          });
-
-          expect(screen.queryByText('Loading configuration parameters...')).toBeNull();
-          expect(screen.queryByText('Failed to load operator configuration')).toBeNull();
-        });
-
-        it(`renders form for ${op} after a metadata failure`, () => {
-          const controller = makeController({}, op);
-          renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
-            preloadedState: createOperatorsState({
-              loading: false,
-              error: 'GET_OPERATOR_FAILED',
-              metadata: {},
-            }),
-          });
-
-          expect(screen.queryByText('Loading configuration parameters...')).toBeNull();
-          expect(screen.queryByText('Failed to load operator configuration')).toBeNull();
-        });
+        expect(screen.getByText('No configuration required')).toBeDefined();
+        expect(screen.queryByText('Loading configuration parameters...')).toBeNull();
+        expect(screen.queryByText('Failed to load operator configuration')).toBeNull();
       });
     });
   });

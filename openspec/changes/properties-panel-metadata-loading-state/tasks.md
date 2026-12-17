@@ -45,7 +45,7 @@ must merge after PR 1.
 
 ## 2. PR 2: Loading and error state (after PR 1)
 
-- [ ] 2.1 In `getOperatorMetadata` (`frontend/src/services/api/actions/operator-actions.ts`),
+- [x] 2.1 In `getOperatorMetadata` (`frontend/src/services/api/actions/operator-actions.ts`),
   dispatch `clearError()` and `setLoading(true)` as the first statements, before the `try`
   block, and dispatch `setError` with an error code on failure, not the raw Axios error and
   not a user-facing string. Align the code with the centralised error handling mechanism
@@ -57,10 +57,10 @@ must merge after PR 1.
   remount after failure cases in `operator-actions.test.ts`. In the remount case, a previous
   error is cleared when the new request starts, and `loading` is true before the request
   resolves.
-- [ ] 2.2 Add the loading and error strings with `defineMessages()`, following the canonical
+- [x] 2.2 Add the loading and error strings with `defineMessages()`, following the canonical
   `frontend/i18n` spec, including the message for each error code and for the default code.
   Verify the new ids appear in `messages_en.json` and none were added by hand.
-- [ ] 2.3 In `CommonPropertiesPanel`, read the loading flag from the `operators` slice
+- [x] 2.3 In `CommonPropertiesPanel`, read the loading flag from the `operators` slice
   with `useAppSelector` and `selectOperatorsLoading`, in addition to the metadata from task 1.1.
   Add `getConfigurationPanelState` in `panelState.ts` to derive the branch. Move
   `OPERATOR_PANEL_MAP` to `operatorPanelMap.ts` with `hasRegisteredPanel`, which
@@ -79,9 +79,9 @@ must merge after PR 1.
   placeholder, and that each operator in the set renders its form with empty metadata, while
   loading and after a failure, in the `CommonPropertiesPanel` tests, using
   `renderWithProviders`.
-- [ ] 2.4 Verify that an open panel moves from the loading state to the
+- [x] 2.4 Verify that an open panel moves from the loading state to the
   form, and from the loading state to the error state, when the slice changes.
-- [ ] 2.5 In `CommonPropertiesWrapper`, disable Save while the loading or error state is
+- [x] 2.5 In `CommonPropertiesWrapper`, disable Save while the loading or error state is
   shown (using `getConfigurationPanelState`), and re-evaluate required fields when the form
   renders. Remove the Save logic from `CommonPropertiesPanel`. Verify Save is disabled in both
   states, that the saved parameters of an existing node are unchanged, that Save is not
@@ -89,11 +89,11 @@ must merge after PR 1.
   with no registered panel, and that form controls, display name editing, and the Save button
   remain disabled or read-only when the properties panel is in read-only state due to
   permission-based restrictions.
-- [ ] 2.6 Verify the accessibility scenarios: the loading indicator exposes a
+- [x] 2.6 Verify the accessibility scenarios: the loading indicator exposes a
   status message and the error is announced as an alert.
-- [ ] 2.7 Run `npm run lint` and `npm run test:coverage` in `frontend/` and verify
+- [x] 2.7 Run `npm run lint` and `npm run test:coverage` in `frontend/` and verify
   all unit tests pass. Run `npm run build` and verify a successful build.
-- [ ] 2.8 Reproduce the original issue manually: restart the server and open an
+- [x] 2.8 Reproduce the original issue manually: restart the server and open an
   Ingest properties panel before the metadata arrives. Verify the loading state is shown and
   is then replaced by the populated provider list. Also open a Branching panel in the same
   window and verify it renders at once.

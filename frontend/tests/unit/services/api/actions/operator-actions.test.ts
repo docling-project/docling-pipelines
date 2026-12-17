@@ -48,12 +48,16 @@ describe('operator-actions', () => {
       // Second fetch (remount) succeeds: verify clearError and setLoading are dispatched first
       dispatch.mockClear();
       server.resetHandlers();
-      await getOperatorMetadata(dispatch);
+      const pending = getOperatorMetadata(dispatch);
 
-      expect(dispatch).toHaveBeenCalledTimes(3);
+      // Before the request resolves: the previous error is cleared and loading is true
+      expect(dispatch).toHaveBeenCalledTimes(2);
       expect(dispatch.mock.calls[0]?.[0]).toEqual({ type: 'operators/clearError' });
       expect(dispatch.mock.calls[1]?.[0]).toEqual({ type: 'operators/setLoading', payload: true });
-      expect(dispatch.mock.calls[2]?.[0]).toEqual({
+
+      await pending;
+
+      expect(dispatch).toHaveBeenLastCalledWith({
         type: 'operators/setOperatorMetadata',
         payload: operatorsFixture,
       });
