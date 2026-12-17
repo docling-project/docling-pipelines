@@ -1,0 +1,68 @@
+# Standalone Milvus with embedded etcd, local storage, authentication enabled, and the Attu web UI.
+#
+# Usage (from the repo root):
+#   docker compose -f deployments/docker/services/milvus/docker-compose.milvus.yml up -d
+#   podman-compose -f deployments/docker/services/milvus/docker-compose.milvus.yml up -d
+#
+# Stop (add -v to remove stored data):
+#   docker compose -f deployments/docker/services/milvus/docker-compose.milvus.yml down
+#   podman-compose -f deployments/docker/services/milvus/docker-compose.milvus.yml down
+#
+# Authentication is enabled and starts with default credentials root / Milvus.
+# Ports are bound to 127.0.0.1. To change the default password or create a dedicated user:
+#   python - <<'PY'
+#   from pymilvus import MilvusClient
+#   client = MilvusClient(uri="http://localhost:19530", token="root:Milvus")
+#   client.update_password(user_name="root", old_password="Milvus", new_password="<root-password>")
+#   client = MilvusClient(uri="http://localhost:19530", token="root:<root-password>")
+#   client.create_user(user_name="<user>", password="<password>")
+#   client.grant_role(user_name="<user>", role_name="admin")
+#   PY
+#
+# Connect: uri http://localhost:19530, token "<user>:<password>"
+# Attu UI: http://localhost:8000 (sign in with a Milvus user)
+
+services:
+  milvus:
+    image: docker.io/milvusdb/milvus:v2.6.16
+    command:
+      - milvus
+      - run
+      - standalone
+    environment:
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+      DEPLOY_MODE: STANDALONE
+    ports:
+      - "127.0.0.1:19530:19530"
+      - "127.0.0.1:9091:9091"
+    volumes:
+      - milvus-data:/var/lib/milvus
+      - ./config/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+      - ./config/user.yaml:/milvus/configs/user.yaml:ro
+    security_opt:
+      - seccomp:unconfined
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS http://127.0.0.1:9091/healthz -o /dev/null
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+
+  attu:
+    image: docker.io/zilliz/attu:v2.6.5
+    environment:
+      MILVUS_URL: milvus:19530
+    ports:
+      - "127.0.0.1:8000:3000"
+    depends_on:
+      milvus:
+        condition: service_healthy
+
+volumes:
+  milvus-data:
