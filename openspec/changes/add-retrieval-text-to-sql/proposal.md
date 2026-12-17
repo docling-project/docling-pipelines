@@ -49,7 +49,8 @@ ship without it.
 **Affected operators:** none.
 
 **Affected storage adapters:** read-only use of the DuckDB document set store. `DuckDBConnectionManager.get_connection`
-gains an optional keyword-only `lock_timeout_seconds` (default `None`, current blocking behaviour).
+gains an optional keyword-only `lock_timeout_seconds` (default `None`, current blocking behaviour) and `quiet` (default
+`False`, current logging), so the SQL path logs no database path or engine message.
 
 ## Capabilities
 

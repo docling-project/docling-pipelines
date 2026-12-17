@@ -114,7 +114,11 @@ defence in depth: even a statement that reached DuckDB could not change a locked
 The manager lock is held for the life of the query, so retrieval and writers to the same file serialize.
 `get_connection` gains a keyword-only `lock_timeout_seconds: float | None = None`. `None` keeps the current blocking
 acquire. A number uses `lock.acquire(timeout=...)` and raises `DuckDBLockTimeoutError` (a `DocpipeException` subclass),
-and the connection logic is otherwise unchanged. If the lock is not obtained in time, or DuckDB raises an `IOException`
+and the connection logic is otherwise unchanged. It also gains a keyword-only `quiet: bool = False`. With `quiet=True` the
+manager logs no record that carries the database path or exception text (it skips the `Error with DuckDB connection`,
+`Error closing connection`, and the path-bearing debug lines) and re-raises the exception unchanged. The default keeps
+the existing logging for the other callers. Without it every failing generated statement would log the path and the raw
+DuckDB message through `logger.exception`, and a conversion error can quote cell values. If the lock is not obtained in time, or DuckDB raises an `IOException`
 because another process holds the file, SQL is `unavailable` for that request, the repair loop is not entered, and the
 response is `partial` (or `error` if nothing else succeeded).
 
@@ -160,7 +164,8 @@ contains only the set's table name, which a viewer can already list.
 Only repairable errors reach the LLM correction call, as the category plus the path-scrubbed engine message. The loop
 runs at most `max_retries` correction attempts, that is `max_retries + 1` attempts in total (default 3) and makes no correction call after the last. A rejection never
 triggers a correction, so a model cannot probe the validator by trial. Raw exception text is never returned in
-responses, and tracebacks stay in server logs.
+responses, and tracebacks are not logged either: the SQL path opens connections in quiet mode (D6) and logs one record per
+failure with the category and the exception class name only.
 
 ### D10. ACL
 

@@ -316,15 +316,36 @@ hundred bytes each. A deployment with a bounded number of sets never notices. Ev
 lock that another thread is waiting on would break mutual exclusion.
 
 **Cross-process writers (Prefect process workers, multiple API replicas) are not serialized.** For Postgres-backed
-deployments two processes can interleave a read-modify-write and lose one entry. Mitigations: runs are re-recorded on
-every micro-batch, so a lost entry is restored by the next recording of the same run; and the loss window is the
-milliseconds between read and write. A real fix needs a row-level lock or optimistic version on the asset repository
-port, which is a separate change. This is documented in the guide.
+deployments two processes can interleave a read-modify-write and lose one change. What is lost depends on the writer:
+
+- **A run entry heals.** A run is re-recorded on every micro-batch, so a lost entry is written again by the next batch of
+  the same run. A job with a single batch has no later batch, so even this is not guaranteed there.
+- **A `PATCH` edit does not heal.** A worker in another process can write a stale card over a `PATCH`, and nothing
+  writes the edit again. This includes a `PATCH` that set `propagate_source_acls` to true.
+- **A raise of `propagate_source_acls` does not heal.** The raise (D9) happens once, before the rows are written. A stale
+  write from another process can put the flag back to its old value, and nothing writes it again.
+
+The loss window is the milliseconds between a read and a write. The raise in D9 is also under the per-set lock, so it
+cannot lose to a writer in the same process. A real fix needs a row-level lock or an optimistic version column on the
+asset repository port, which is a separate change. It is tracked as a follow-up and as a gap for the ACL flag in
+particular: until it lands, a multi-replica or process-worker deployment can lose a raised flag. The guide states
+which cases are affected.
 
 ### D9. Operator integration and failure isolation
 
-In `DocumentSetOperator.transform()`, after `service.store_data(...)` succeeds on both the create and the update-by-ID
-paths, call a private helper `_record_data_card(*, table, document_set_id, metadata)`:
+`DocumentSetOperator.transform()` touches the card in two steps with different failure rules.
+
+**Step 1: raise the ACL flag before the rows are written (required).** On the update-by-ID path, when the flow
+definition contains an `acl_operator`, call `DataCardService.raise_acl_flag(*, document_set_id)` before
+`service.store_data(...)`. It takes the per-set lock and sets `propagate_source_acls` to true, creating the card if the
+set has none. It is not wrapped in the best-effort handler. Any exception propagates, the node fails, and the rows are
+not written. This keeps the flag from being `false` while protected rows are visible: retrieval and SQL read the flag and
+serve a set with no filter when it is `false`. On the create path no raise is needed. The set does not exist, so it has
+no card, its flag is null, and null counts as protected until a run is recorded. If that recording fails, the flag stays
+null and the set stays protected.
+
+**Step 2: record the run after the rows are written (best effort).** After `service.store_data(...)` succeeds on both the
+create and the update-by-ID paths, call a private helper `_record_data_card(*, table, document_set_id, metadata)`:
 
 ```python
 try:
@@ -339,6 +360,8 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
 
 - The helper is not reached for empty tables, a missing `id` column, or a failed store, because those paths return or
   raise earlier.
+- Step 2 can still derive and merge the flag. The raise in step 1 is why a failure of step 2 cannot leave the flag lower
+  than the flow requires.
 - Only the exception class name goes to metadata and the log, so no message text, which could contain paths or values,
   is propagated.
 - The operator passes the metadata repository it already built for `DocumentSetService`, so no second connection is
@@ -407,7 +430,8 @@ list response and keeps the existing contract byte-for-byte. A consumer that wan
 
 | Risk | Mitigation |
 |---|---|
-| Lost update when two processes write the same card (Postgres, multi-replica, process workers) | Documented limitation. Idempotent per-run replacement heals lost entries on the next micro-batch. A repository-level lock or version is a separate change. |
+| Lost update when two processes write the same card (Postgres, multi-replica, process workers) | Documented limitation. Per-run replacement heals a lost run entry on the next micro-batch of the same run, but not in a single-batch job. It does not heal a lost `PATCH` edit or a lost raise of `propagate_source_acls`. A repository-level lock or version column is a separate change, tracked as a gap for the ACL flag (D8). |
+| A failed card write leaves `propagate_source_acls` false while protected rows are visible | The raise of the flag happens before the rows are written and is required: if it fails, the node fails and nothing is written (D9). |
 | Stale write by `store_data` or `update_document_set` erasing a concurrently recorded run (same process) | Both take the same per-set lock as `record_run` (D8), with a test that races them. |
 | Card growth | 50-run retention per flow. Only allowlisted fields are stored. |
 | Lock registry grows with the number of sets | Accepted: one small lock per set (D8). |
@@ -441,4 +465,5 @@ that as unknown and protected. A curator opens such a set with `PATCH .../data-c
 ## Open Questions
 
 None blocking. Deferred on purpose and recorded as non-goals: an opt-out parameter, the derivatives view, entity store
-recording, and cross-process locking.
+recording, and cross-process locking. The version column that would close the cross-process gap is a follow-up, and the
+ACL flag is the case that matters most for it (D8).

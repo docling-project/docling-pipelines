@@ -322,6 +322,25 @@ Recording SHALL derive `propagate_source_acls` from the whole flow definition: t
 - **WHEN** recording the first run fails
 - **THEN** `propagate_source_acls` remains null, not false
 
+### Requirement: Raising the ACL flag is required and precedes the data write
+Before writing the rows of a run, when the flow definition contains an `acl_operator` and the document set already exists, the operator SHALL raise `propagate_source_acls` to true and save it. If that fails, the node SHALL fail and SHALL NOT write the rows. Only the rest of the card, recorded after the write, is best effort. A set with no card has a null flag, which counts as protected, so a new set needs no raise.
+
+#### Scenario: Flag raised before rows are written
+- **WHEN** a set whose card records `propagate_source_acls` false is updated by a flow that contains an `acl_operator`
+- **THEN** the stored flag is true before the new rows are written
+
+#### Scenario: Raising the flag fails
+- **WHEN** the flag cannot be saved before the write
+- **THEN** the node fails, no rows of this run are written, and the stored flag is unchanged
+
+#### Scenario: Data written and card write fails
+- **WHEN** the flag was raised, the rows were written, and saving the rest of the card fails
+- **THEN** the node completes with `data_card_status` `failed` and the stored flag is true
+
+#### Scenario: New set with a failed card write
+- **WHEN** a flow with an `acl_operator` creates a document set and saving the card fails
+- **THEN** the stored flag is null and consumers treat the set as protected
+
 ### Requirement: Recording does not overwrite user-managed fields
 Recording a run SHALL change only the `flows` section, a null `language`, and `propagate_source_acls` as merged by the derived-fields requirement. It SHALL NOT change `purpose`, `summary`, `curator`, or `collection_criteria`, and SHALL NOT change a non-null `language`.
 
@@ -345,7 +364,7 @@ The card SHALL be built only from the allowlisted fields named in this capabilit
 - **THEN** neither the reference nor the canary value appears in the serialized card
 
 ### Requirement: Recording failures are isolated
-A failure while building or saving the card SHALL be logged and SHALL NOT fail the node, the flow, or the stored data. The node metadata SHALL report `data_card_status` as `recorded` or `failed`, and on failure SHALL add `data_card_error` holding the exception class name only.
+A failure while building or saving the card after the rows are written SHALL be logged and SHALL NOT fail the node, the flow, or the stored data. The ACL flag raise before the write is not covered by this rule. The node metadata SHALL report `data_card_status` as `recorded` or `failed`, and on failure SHALL add `data_card_error` holding the exception class name only.
 
 #### Scenario: Save fails
 - **WHEN** saving the card raises an error after rows were stored

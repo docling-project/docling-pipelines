@@ -166,12 +166,22 @@ On a repairable error (syntax, missing column, type mismatch) the engine SHALL a
 - **THEN** no correction call is made and `sql_rejected` is recorded
 
 ### Requirement: Errors disclose nothing
-Responses, notes, telemetry attributes, and the correction prompt SHALL NOT contain file paths, host names, driver tracebacks, or raw engine messages. Responses SHALL carry only the generic note codes `acl_protected_store_skipped` (defined by `backend/retrieval-engine`), `sql_disabled`, `sql_unsupported_backend`, `sql_target_invalid`, `sql_rejected`, `sql_timeout`, `sql_unavailable`, `sql_failed`, and `sql_rows_truncated`.
+Responses, notes, telemetry attributes, the correction prompt, and server logs SHALL NOT contain file paths, host names, driver tracebacks, raw engine messages, or cell values. A failing statement SHALL be logged as one record holding the error category and the exception class name only.
 
 #### Scenario: I/O error with a path
 - **WHEN** DuckDB raises an error whose message contains an absolute file path
-- **THEN** the path appears in no response, note, telemetry attribute, or prompt
+- **THEN** the path appears in no response, note, telemetry attribute, prompt, or log record
 
+#### Scenario: Failing statement leaves no trace in logs
+- **WHEN** a generated statement fails with a conversion error that quotes a cell value, and the failure is repairable
+- **THEN** no log record contains the database path, the engine message, a traceback, or the cell value, and one record names the category and the exception class
+
+### Requirement: Generic note codes
+Responses SHALL carry only the generic note codes `acl_protected_store_skipped` (defined by `backend/retrieval-engine`), `sql_disabled`, `sql_unsupported_backend`, `sql_target_invalid`, `sql_rejected`, `sql_timeout`, `sql_unavailable`, `sql_failed`, and `sql_rows_truncated`.
+
+#### Scenario: Failure note
+- **WHEN** a generated statement fails with an error that is not repairable
+- **THEN** the response carries `sql_failed` and no other text about the failure
 ### Requirement: Access-controlled sets are never queried by SQL
 SQL SHALL NOT be run for an ACL-protected document set, whatever `retrieval.sql.enabled` is. The note `acl_protected_store_skipped` SHALL be recorded. A set is protected unless its data card records `propagate_source_acls` false, so a set with no card, or a card with a null `propagate_source_acls`, is protected.
 
