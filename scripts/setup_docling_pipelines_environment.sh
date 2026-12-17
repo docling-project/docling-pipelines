@@ -667,32 +667,41 @@ start_opensearch() {
         return 0
     fi
 
-    if [ ! -f "deployments/docker/docker-compose.opensearch.yml" ]; then
-        log_error "deployments/docker/docker-compose.opensearch.yml not found"
+    local compose_file="deployments/docker/services/docker-compose.opensearch.yml"
+    if [ ! -f "$compose_file" ]; then
+        log_error "$compose_file not found"
         return 1
     fi
 
     local runtime=$(load_config "CONTAINER_RUNTIME")
+    if [ -z "${OPENSEARCH_PASSWORD:-}" ] && [ -f ".env" ]; then
+        OPENSEARCH_PASSWORD=$(get_env_value ".env" "OPENSEARCH_PASSWORD")
+    fi
+    if [ -z "${OPENSEARCH_PASSWORD:-}" ]; then
+        log_error "OPENSEARCH_PASSWORD is not set. Export OPENSEARCH_PASSWORD or set it in .env before starting OpenSearch."
+        return 1
+    fi
+    export OPENSEARCH_PASSWORD
 
     log "Starting OpenSearch using $runtime..."
 
     if [ "$runtime" = "docker" ]; then
-        docker-compose -f deployments/docker/docker-compose.opensearch.yml up -d
+        docker-compose -f "$compose_file" up -d
     else
-        podman-compose -f deployments/docker/docker-compose.opensearch.yml up -d
+        podman-compose -f "$compose_file" up -d
     fi
 
     # Wait for OpenSearch to be ready (max 60 seconds)
     log "Waiting for OpenSearch to be ready..."
     local count=0
     while [ $count -lt 60 ]; do
-        if curl -s -u admin:MyStrongPass123! http://localhost:9200/_cluster/health >/dev/null 2>&1; then
+        if curl -s -u "admin:${OPENSEARCH_PASSWORD}" http://localhost:9200/_cluster/health >/dev/null 2>&1; then
             log "OpenSearch started successfully"
             save_config "OPENSEARCH_RUNNING" "true"
 
             # Show cluster health
             log_info "Cluster health:"
-            curl -s -u admin:MyStrongPass123! http://localhost:9200/_cluster/health?pretty | tee -a "$LOG_FILE"
+            curl -s -u "admin:${OPENSEARCH_PASSWORD}" http://localhost:9200/_cluster/health?pretty | tee -a "$LOG_FILE"
             return 0
         fi
         sleep 2
@@ -700,7 +709,7 @@ start_opensearch() {
     done
 
     log_error "OpenSearch failed to start within 60 seconds"
-    log_info "Check logs with: podman-compose -f deployments/docker/docker-compose.opensearch.yml logs"
+    log_info "Check logs with: podman-compose -f $compose_file logs"
     return 1
 }
 

@@ -44,7 +44,7 @@ pre-commit run nbqa-ruff-check --all-files
 2. **OpenSearch** (optional, for vector storage examples)
    ```bash
    # Start OpenSearch with Docker
-   docker-compose -f deployments/docker/docker-compose.opensearch.yml up -d
+   OPENSEARCH_PASSWORD=<your-opensearch-password> docker-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 
    # Verify it's running
    curl http://localhost:9200
