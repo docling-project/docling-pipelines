@@ -401,6 +401,10 @@ class TestVectorDB:
     def test_vector_mode_sparse(self):
         assert self._store({"provider_config": {"vector_mode": "sparse"}}).add_sparse_vector is True
 
+    def test_vector_mode_sparse_overrides_false_flag(self):
+        store = self._store({"add_sparse_vector": False, "provider_config": {"vector_mode": "sparse"}})
+        assert store.add_sparse_vector is True
+
     def test_sparse_default(self):
         assert self._store({}).add_sparse_vector is False
 
