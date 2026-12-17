@@ -9,9 +9,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, Request
 
 import docpipe.core.assets.document_sets.adapters.duckdb  # noqa: F401
+from docpipe.api.auth.actor import get_actor_context
 from docpipe.api.auth.guards import require_role
 from docpipe.api.auth.roles import Role
-from docpipe.api.dependencies import get_document_set_service
+from docpipe.api.dependencies import get_data_card_service, get_document_set_service, get_flow_service
+from docpipe.api.dto.data_card_dto import DataCardResponse, DataCardUpdateRequest
 from docpipe.api.dto.document_set_dto import (
     DocumentSetCreateRequest,
     DocumentSetListResponse,
@@ -26,13 +28,18 @@ from docpipe.api.dto.field_definitions import (
     UUID_LENGTH,
     UUID_PATTERN,
 )
+from docpipe.api.dto.mappers.data_card_mapper import DataCardMapper
 from docpipe.api.routes.document_set_utils import (
     document_set_to_response,
     table_to_preview_response,
 )
+from docpipe.core.assets.document_sets.application.services.data_card_service import DataCardService
 from docpipe.core.assets.document_sets.application.services.document_set_service import (
     DocumentSetService,
 )
+from docpipe.core.assets.document_sets.domain.models.data_card import DataCard
+from docpipe.core.assets.flows.application.services.flow_service import FlowService
+from docpipe.core.models.actor_context import ActorContext
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
@@ -95,6 +102,30 @@ def get_pagination_params(
 # Dependency injection now handled in api/dependencies.py
 DocumentSetServiceDep = Annotated[DocumentSetService, Depends(get_document_set_service)]
 PaginationDep = Annotated[tuple[int, int], Depends(get_pagination_params)]
+DataCardServiceDep = Annotated[DataCardService, Depends(get_data_card_service)]
+FlowServiceDep = Annotated[FlowService, Depends(get_flow_service)]
+ActorDep = Annotated[ActorContext, Depends(get_actor_context)]
+
+
+def current_flow_names(*, card: DataCard, flow_service: FlowService) -> dict[str, str]:
+    """Look up the current name of every flow listed in a card, once per distinct flow ID.
+
+    A flow that was deleted, or whose lookup fails, is left out so the recorded name is shown. Nothing is
+    written back to the card.
+    """
+    names: dict[str, str] = {}
+    for flow in card.flows:
+        flow_id = flow.details.id
+        if not flow_id or flow_id in names:
+            continue
+        try:
+            name = flow_service.get_flow(flow_id).name
+        except Exception as exc:
+            logger.debug("Flow name lookup failed for %s: %s", flow_id, type(exc).__name__)
+            continue
+        if name:
+            names[flow_id] = name
+    return names
 
 
 @document_sets_router.post(
@@ -402,3 +433,67 @@ async def preview_document_set_data(
         table.num_rows,
     )
     return table_to_preview_response(table=table)
+
+
+@document_sets_router.get(
+    "/{document_set_id}/data-card",
+    response_model=DataCardResponse,
+    operation_id="get_document_set_data_card",
+    summary="Get document set data card",
+    responses={
+        200: {"description": "Data card retrieved successfully. A set without a card returns empty fields."},
+        400: {"model": ErrorResponse, "description": "Validation error"},
+        404: {"model": ErrorResponse, "description": "Document set not found"},
+        500: {"model": ErrorResponse, "description": "Internal server error"},
+    },
+)
+async def get_document_set_data_card(
+    service: DocumentSetServiceDep,
+    data_card_service: DataCardServiceDep,
+    flow_service: FlowServiceDep,
+    document_set_id: DocumentSetIdPath,
+) -> DataCardResponse:
+    """Return the provenance data card of a document set, with current flow names."""
+    logger.debug("Retrieving data card of document set: %s", document_set_id)
+    # Resolve the set first so an unknown ID gives the same 404 as every other document set route.
+    service.get_document_set(document_set_id=document_set_id)
+    card = data_card_service.get_card(document_set_id=document_set_id)
+    flow_names = current_flow_names(card=card, flow_service=flow_service)
+    return DataCardMapper.to_response(card=card, flow_names=flow_names)
+
+
+@document_sets_router.patch(
+    "/{document_set_id}/data-card",
+    dependencies=[Depends(require_role(Role.EDITOR))],
+    response_model=DataCardResponse,
+    operation_id="update_document_set_data_card",
+    summary="Update document set data card descriptive fields",
+    responses={
+        200: {"description": "Data card updated successfully"},
+        400: {
+            "model": ErrorResponse,
+            "description": "Validation error, an unknown field such as flows, or propagate_source_acls null",
+        },
+        404: {"model": ErrorResponse, "description": "Document set not found"},
+        409: {"model": ErrorResponse, "description": "propagate_source_acls cannot be lowered from true to false"},
+        500: {"model": ErrorResponse, "description": "Internal server error"},
+    },
+)
+async def update_document_set_data_card(
+    payload: DataCardUpdateRequest,
+    data_card_service: DataCardServiceDep,
+    flow_service: FlowServiceDep,
+    actor: ActorDep,
+    document_set_id: DocumentSetIdPath,
+) -> DataCardResponse:
+    """Update the descriptive fields of a data card. Omitted fields are unchanged and null clears one."""
+    logger.debug("Updating data card of document set: %s", document_set_id)
+    # No pre-check: the audited service call raises the 404, so a failed update is audited.
+    card = data_card_service.update_descriptive_fields(
+        document_set_id=document_set_id,
+        updates=payload.model_dump(exclude_unset=True),
+        actor=actor,
+    )
+    flow_names = current_flow_names(card=card, flow_service=flow_service)
+    logger.info("Successfully updated data card of document set %s", document_set_id)
+    return DataCardMapper.to_response(card=card, flow_names=flow_names)

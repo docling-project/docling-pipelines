@@ -24,6 +24,7 @@ point in a pipeline without disrupting downstream operators.
 - Pass-through design — input table is returned unchanged
 - Idempotent: safe to re-run (get-or-create on `document_set_name`)
 - `AttachmentRef` captures adapter-specific storage coordinates and is managed independently of the document set metadata record
+- Records each run in the document set's provenance data card (see the [Document Set Data Card guide](../../guides/DOCUMENT_SET_DATA_CARD.md))
 
 ---
 
@@ -65,6 +66,18 @@ This operator does not add or remove columns. The original input table is return
 | Column | Type | Description |
 |---|---|---|
 | `id` | string | Unique document identifier — used as the upsert key |
+
+**Data card.** After the rows are stored, the operator records the run (flow, job, upstream operators, source
+locations, embedding and chunking details, derivative store) in the document set's data card. It records names and
+locations only, never credentials. The card is best effort: a failure never fails the node. Two output metadata keys
+report the outcome:
+
+| Metadata key | Description |
+|---|---|
+| `data_card_status` | `recorded` when the run was written to the card, `failed` when it was not. Absent when nothing was stored (empty table or missing `id` column). |
+| `data_card_error` | Class name of the exception when `data_card_status` is `failed`. Never carries a message. |
+
+See the [Document Set Data Card guide](../../guides/DOCUMENT_SET_DATA_CARD.md) for the card contents and the REST API.
 
 ---
 
@@ -132,6 +145,7 @@ This operator does not add or remove columns. The original input table is return
 | `Error: Invalid database path: Path traversal detected` | `database_path` contains `..` segments | Use an absolute path or a path relative to the workspace root |
 | `Error: Cannot evolve schema: incompatible types` | A column's type changed between runs | Ensure upstream operators produce stable schemas, or recreate the document set |
 | Duplicate documents accumulate across runs | Upsert requires a stable `id` per document | Use `DocIdHashOperator` to generate deterministic IDs |
+| `data_card_status` is `failed` | Recording the run in the data card raised an error; the data was stored | Read `data_card_error` for the exception class, then check the log of the node. The next run records itself again |
 
 ---
 
