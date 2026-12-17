@@ -39,13 +39,14 @@ what this one records. This change stands alone and is useful without them.
 - **ACL flag that does not fail open.** `propagate_source_acls` becomes a three-state value. It is true when the flow
   contains any `acl_operator` node, false when a run was recorded for a flow without one, and null only while no run
   has been recorded. True is sticky across runs. A consumer can therefore treat null as unknown instead of as
-  unprotected. A curator can also set it with `PATCH`.
+  unprotected. A curator can also set it with `PATCH`. When a flow with an `acl_operator` updates an existing set, the
+  flag is raised before the rows are written, and if that fails the node fails.
 - **Safe accumulation.** Recording is idempotent per job run (micro-batches rewrite the same entry), accumulates runs
   across jobs and flows, keeps the most recent 50 runs per flow entry, and never overwrites user-managed fields.
 - **No secrets.** The card is built from an allowlist of non-secret fields. Credentials, vault references, query strings,
   and URL user info are never recorded.
-- **Failure isolation.** A failure while recording the card is logged and reported in node metadata. It never fails
-  the node or the flow.
+- **Failure isolation.** A failure while recording the card after the rows are written is logged and reported in node
+  metadata. It never fails the node or the flow. The one exception is the ACL flag raise before the write.
 - **REST API.** `GET /api/v1/document-sets/{id}/data-card` returns the card (flow names refreshed from the current flow
   when it still exists). `PATCH /api/v1/document-sets/{id}/data-card` updates the descriptive fields and requires the
   `editor` role. The `flows` section is system-maintained and read-only over the API. Existing document set responses

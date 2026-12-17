@@ -14,8 +14,8 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 2. Domain
 
-- [ ] 2.1 [backend] Add query models in `domain/models/query.py` (`QueryRequest`, `QueryResponse`, `ResultItem`, `AdditionalInfo`, note-code enum). Verify: model unit tests for target exclusivity and limit bounds.
-- [ ] 2.2 [backend] Add `domain/models/targets.py` (`VectorStoreTarget` with field names, `acl_user`, embedding spec) and `domain/exceptions.py` (`RetrievalDisabledException`, `QueueFullException`, `RetrievalException` extending `DocpipeException`). Verify: `uv run mypy src/docpipe/core/retrieval/domain` passes.
+- [ ] 2.1 [backend] Add query models in `domain/models/query.py` (`QueryRequest` with query length bounded to 2,048, `QueryResponse`, `ResultItem`, `AdditionalInfo`, note-code enum). Verify: model unit tests for target exclusivity and limit bounds.
+- [ ] 2.2 [backend] Add `domain/models/targets.py` (`VectorStoreTarget` with field names, `acl_user`, embedding spec) and `domain/exceptions.py` (`RetrievalDisabledException`, `QueueFullException`, `RetrievalException` extending `DocpipeException`). Register `RETRIEVAL_DISABLED = "retrieval_disabled"`, `RETRIEVAL_QUEUE_FULL = "retrieval_queue_full"`, `QUERY_TIMEOUT = "query_timeout"`, and `QUERY_NOT_FOUND = "query_not_found"` in `exceptions/error_codes.py` and `api/dto/error_dto.py`. Verify: `uv run mypy src/docpipe/core/retrieval/domain` passes.
 - [ ] 2.3 [backend] Add ports: `VectorStoreQueryPort` (with `supports_acl_filter`, default false), `RerankerPort`, `RetrievalCachePort`. Verify: `grep -rn "import" src/docpipe/core/retrieval/domain` shows no framework or driver imports.
 
 ## 3. Target planning
@@ -41,7 +41,7 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 6. REST API
 
-- [ ] 6.1 [backend] Add `api/dto/retrieval_dto.py` (request with `searchConfig` alias, extra fields ignored, response, error) and mappers. Verify: DTO unit tests including ignored compatibility fields.
+- [ ] 6.1 [backend] Add `api/dto/retrieval_dto.py` (request with query length bounded to 2,048 chars, `searchConfig` alias, extra fields ignored, response, error) and mappers. Verify: DTO unit tests including ignored compatibility fields.
 - [ ] 6.2 [backend] Add the synchronous routes in `api/routes/retrieval.py` with `require_role(Role.VIEWER)` on each and the `503 retrieval_disabled` gate. Verify: route tests for 200, 400, 401, 404, 503, and a viewer-only caller.
 - [ ] 6.3 [backend] Add the asynchronous submit and poll routes (aliases included) and the two open probes. Verify: route tests for 202, 200, 404 (unknown, expired, other user), 500 generic body, queue-full 503, and probes without credentials.
 - [ ] 6.4 [backend] Mount the routers and wire lifespan startup and shutdown in `api/main.py`. Verify: a test that `/v1/retrieval/search` is not handled by the `/api/{path}` proxy or the `/ui` fallback.

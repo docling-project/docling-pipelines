@@ -49,7 +49,8 @@ ship without it.
 **Affected operators:** none.
 
 **Affected storage adapters:** read-only use of the DuckDB document set store. `DuckDBConnectionManager.get_connection`
-gains an optional keyword-only `lock_timeout_seconds` (default `None`, current blocking behaviour).
+gains an optional keyword-only `lock_timeout_seconds` (default `None`, current blocking behaviour) and `quiet` (default
+`False`, current logging), so the SQL path logs no database path or engine message.
 
 ## Capabilities
 
@@ -61,7 +62,8 @@ gains an optional keyword-only `lock_timeout_seconds` (default `None`, current b
 
 ### Modified Capabilities
 
-None. Phase 3 specs are not changed: SQL results are added by this capability.
+- `backend/retrieval-api`: allows `source: "sql"` result items in query responses and declares informational SQL note codes.
+- `backend/retrieval-engine`: integrates SQL retrieval with target planning, synthesizer correlation, and cache validity rules.
 
 ## Dependencies
 

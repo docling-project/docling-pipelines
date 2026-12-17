@@ -179,7 +179,7 @@ When the flow definition is not available to the operator, the run SHALL still b
 - **THEN** the run is recorded with `operators` equal to an empty list and the flow's identifiers
 
 ### Requirement: Ingest source details
-For an upstream `ingest_source` node, the operator entry SHALL carry one `sources` item whose `input` is the provider name, with a `name` and `paths` built only from the provider's location fields: filesystem `paths`; S3 and IBM COS `bucket` and `prefix`; SharePoint, OneDrive, and Dropbox `folder_path` and `file_path`; Google Drive and Box folder and file identifiers; web `urls` reduced to scheme, host, port, and path.
+For an upstream `ingest_source` node, the entry SHALL carry one `sources` item with provider `input`, `name`, and location `paths`: filesystem `paths`; S3/COS `bucket` and `prefix`; SharePoint, OneDrive, Dropbox `folder_path` and `file_path`; Google Drive and Box identifiers; and web `urls`. Any `http(s)://` URL SHALL be reduced to scheme, host, port, and path.
 
 #### Scenario: S3 source
 - **WHEN** an ingest node uses provider `s3` with bucket `docs` and prefix `incoming/`
@@ -188,6 +188,10 @@ For an upstream `ingest_source` node, the operator entry SHALL carry one `source
 #### Scenario: Web URL reduced
 - **WHEN** a web ingest node lists the URL `https://example.com/a/b` with user information, a query string, and a fragment added
 - **THEN** the recorded path is `https://example.com/a/b`
+
+#### Scenario: File path URL reduced
+- **WHEN** a SharePoint ingest node lists a `file_path` URL with query parameters
+- **THEN** query parameters and fragments are stripped from the recorded path
 
 ### Requirement: Chunking details
 For an upstream `chunker` node, the entry SHALL carry `chunk_details` with `type` set to the chunk type and `size` set to the configured chunk size or null.
@@ -235,23 +239,27 @@ For a listed `vectordb` node (upstream or downstream of the document set), the e
 - **THEN** none of those values appears in the card
 
 ### Requirement: Vector database sparse mode
-The `derivative_store` of a listed `vectordb` node SHALL carry `add_sparse_vector` true when the node runs in sparse mode and false otherwise. Sparse mode is set by the node's `add_sparse_vector` when present, otherwise by `provider_config.add_sparse_vector`, or by `provider_config.vector_mode` equal to `sparse`.
+The `derivative_store` of a listed `vectordb` node SHALL carry `add_sparse_vector` true when the node runs in sparse mode and false otherwise. Sparse mode is determined by explicit `provider_config.vector_mode` when present (`true` for `sparse`, `false` otherwise), otherwise by boolean `add_sparse_vector` on the node, or by boolean `provider_config.add_sparse_vector`.
 
-#### Scenario: Sparse vectors enabled
-- **WHEN** a vectordb node sets `add_sparse_vector` to true
+#### Scenario: Sparse vector mode
+- **WHEN** a Milvus vectordb node sets `provider_config.vector_mode` to `sparse`
+- **THEN** its derivative store shows `add_sparse_vector` true
+
+#### Scenario: Sparse vector mode overrides false node flag
+- **WHEN** a Milvus vectordb node sets `add_sparse_vector` to false and `provider_config.vector_mode` to `sparse`
+- **THEN** its derivative store shows `add_sparse_vector` true
+
+#### Scenario: Sparse vectors enabled on node
+- **WHEN** a vectordb node sets `add_sparse_vector` to true and no `vector_mode` is set
 - **THEN** its derivative store shows `add_sparse_vector` true
 
 #### Scenario: Sparse flag in provider configuration
-- **WHEN** a vectordb node sets `add_sparse_vector` to true only inside `provider_config`
+- **WHEN** a vectordb node sets `add_sparse_vector` to true only inside `provider_config` and no `vector_mode` is set
 - **THEN** its derivative store shows `add_sparse_vector` true
 
-#### Scenario: Node setting wins
-- **WHEN** a vectordb node sets `add_sparse_vector` to false and `provider_config.add_sparse_vector` to true
+#### Scenario: Node setting wins over provider configuration
+- **WHEN** a vectordb node sets `add_sparse_vector` to false, `provider_config.add_sparse_vector` to true, and no `vector_mode` is set
 - **THEN** its derivative store shows `add_sparse_vector` false
-
-#### Scenario: Sparse vector mode
-- **WHEN** a Milvus vectordb node sets `provider_config.vector_mode` to `sparse` and no `add_sparse_vector`
-- **THEN** its derivative store shows `add_sparse_vector` true
 
 #### Scenario: Sparse vectors default
 - **WHEN** no sparse setting is present
@@ -314,6 +322,29 @@ Recording SHALL derive `propagate_source_acls` from the whole flow definition: t
 - **WHEN** recording the first run fails
 - **THEN** `propagate_source_acls` remains null, not false
 
+### Requirement: Raising the ACL flag is required and precedes the data write
+Before writing the rows of a run, when the flow definition contains an `acl_operator`, the operator SHALL raise `propagate_source_acls` to true and save it, once the document set has been created or found. If that fails, the node SHALL fail and SHALL NOT write the rows. Only the rest of the card, recorded after the write, is best effort. A flow without an `acl_operator`, or without a definition, does not raise the flag.
+
+#### Scenario: Flag raised before rows are written
+- **WHEN** a set whose card records `propagate_source_acls` false is updated by a flow that contains an `acl_operator`
+- **THEN** the stored flag is true before the new rows are written
+
+#### Scenario: Raising the flag fails
+- **WHEN** the flag cannot be saved before the write
+- **THEN** the node fails, no rows of this run are written, and the stored flag is unchanged
+
+#### Scenario: Data written and card write fails
+- **WHEN** the flag was raised, the rows were written, and saving the rest of the card fails
+- **THEN** the node completes with `data_card_status` `failed` and the stored flag is true
+
+#### Scenario: New set
+- **WHEN** a flow with an `acl_operator` creates a document set and saving the rest of the card fails
+- **THEN** the stored flag is true
+
+#### Scenario: Flow without an ACL operator
+- **WHEN** a flow without an `acl_operator`, or without a flow definition, writes to a set
+- **THEN** the flag is not raised before the write
+
 ### Requirement: Recording does not overwrite user-managed fields
 Recording a run SHALL change only the `flows` section, a null `language`, and `propagate_source_acls` as merged by the derived-fields requirement. It SHALL NOT change `purpose`, `summary`, `curator`, or `collection_criteria`, and SHALL NOT change a non-null `language`.
 
@@ -337,7 +368,7 @@ The card SHALL be built only from the allowlisted fields named in this capabilit
 - **THEN** neither the reference nor the canary value appears in the serialized card
 
 ### Requirement: Recording failures are isolated
-A failure while building or saving the card SHALL be logged and SHALL NOT fail the node, the flow, or the stored data. The node metadata SHALL report `data_card_status` as `recorded` or `failed`, and on failure SHALL add `data_card_error` holding the exception class name only.
+A failure while building or saving the card after the rows are written SHALL be logged and SHALL NOT fail the node, the flow, or the stored data. The ACL flag raise before the write is not covered by this rule. The node metadata SHALL report `data_card_status` as `recorded` or `failed`, and on failure SHALL add `data_card_error` holding the exception class name only.
 
 #### Scenario: Save fails
 - **WHEN** saving the card raises an error after rows were stored
