@@ -23,11 +23,11 @@ x-weaviate-environment: &weaviate-environment
 services:
   weaviate:
     image: *weaviate-image
+    environment:
+      <<: *weaviate-environment
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:50051:50051"
-    environment:
-      <<: *weaviate-environment
     volumes:
       - weaviate-data:/var/lib/weaviate
 
@@ -35,12 +35,12 @@ services:
     image: *weaviate-image
     profiles:
       - async
-    ports:
-      - "127.0.0.1:8081:8080"
-      - "127.0.0.1:50052:50051"
     environment:
       <<: *weaviate-environment
       ASYNC_INDEXING: "true"
+    ports:
+      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:50052:50051"
     volumes:
       - weaviate-async-data:/var/lib/weaviate
 
