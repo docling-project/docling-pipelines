@@ -102,7 +102,7 @@ the rows above. A test fails if a rejection category in this table has no corpus
    - Hardens the connection: `SET enable_external_access = false`, `SET autoinstall_known_extensions = false`,
      `SET autoload_known_extensions = false`, `SET max_memory = '<retrieval.sql.max_memory>'`,
      `SET threads = <retrieval.sql.threads>`, then `SET lock_configuration = true`, in that order so nothing can be
-     undone afterwards.
+     undone afterwards (`max_memory` and `threads` are strictly validated against integer/memory string patterns at startup before interpolation).
    - Runs the validated statement and reads rows in chunks of at most 100 with `fetchmany`, stopping after `max_rows + 1` rows. Cell-level truncation is applied to each chunk before the next is read.
    - Releases the connection and lock upon completion or error.
 
@@ -120,7 +120,7 @@ response is `partial` (or `error` if nothing else succeeded).
 
 Because the default `document_sets.duckdb` also serves the asset API, data-card recording, and `document_set` writes, a
 running retrieval query delays them for up to `timeout_seconds`. This is why SQL is opt-in and supported for a single
-API process. At startup, when SQL is enabled and the data file path equals the path of the asset repositories, the
+API process. At startup, when SQL is enabled and the data file path equals the path of either the `documentset_repository` or `documentlibrary_repository` DuckDB store, the
 service logs one warning that names the trade-off. Snapshot mode is on the roadmap if this proves painful.
 
 ### D7. Deadline and cancel
@@ -136,7 +136,7 @@ the grace bound plus `max_memory` and `threads` keep it small.
 ### D8. Rows and values
 
 `max_rows` (default 1000) is a hard cap through `fetchmany(max_rows + 1)`. Extra rows are dropped, the note
-`sql_rows_truncated` is recorded, and the response is `partial`. Values are made JSON-safe (decimals as strings,
+`sql_rows_truncated` is recorded, and the response is `partial`. When 0 rows match, the SQL result item is returned with an empty `data: []` list and its metadata preserved, keeping `status="success"` when no other errors occur. Values are made JSON-safe (decimals as strings,
 dates in ISO format, blobs replaced by a length marker). To prevent memory spikes when querying large text or vector columns,
 individual cell values are bounded: strings exceeding 10,000 characters are truncated with a trailing marker, and array/list
 elements are capped at 50 items. Truncation happens in Python after DuckDB hands a value over, so it bounds the response and

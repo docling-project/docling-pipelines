@@ -7,15 +7,15 @@ How the retrieval service answers from the DuckDB table of a document set: when 
 ## ADDED Requirements
 
 ### Requirement: SQL retrieval is opt-in
-SQL retrieval SHALL run only when `retrieval.sql.enabled` is true and an inference LLM is configured. Otherwise a document set with a table SHALL be searched through its vector stores only, and `additional_info` SHALL carry the note `sql_disabled`.
+SQL retrieval SHALL run only when `retrieval.sql.enabled` is true and an inference LLM is configured. Otherwise a document set table SHALL be searched via vector stores only. The `sql_disabled` note is informational and SHALL NOT degrade status to partial or invalidate caching. Degrading SQL notes (e.g. `sql_failed`, `sql_timeout`, `sql_unavailable`) SHALL degrade status and prevent caching.
 
 #### Scenario: Disabled by default
 - **WHEN** `retrieval.sql.enabled` is not set and a document set has a DuckDB table
-- **THEN** no SQL is generated and the note `sql_disabled` is recorded
+- **THEN** no SQL is generated, `status` is `success` when vector stores succeed, and the response remains cacheable
 
 #### Scenario: No LLM configured
 - **WHEN** `retrieval.sql.enabled` is true and no LLM is configured
-- **THEN** no SQL is generated and the note `sql_disabled` is recorded
+- **THEN** no SQL is generated, the informational note `sql_disabled` is recorded, and `status` is not degraded
 
 ### Requirement: Eligible tables only
 A document set SHALL be queried by SQL only when its storage attachment is a DuckDB table, its `database_path` equals the DuckDB path the document set data store is configured with, and its table name is a valid identifier of an existing table. Any other set SHALL be skipped with the note `sql_unsupported_backend` or `sql_target_invalid`.

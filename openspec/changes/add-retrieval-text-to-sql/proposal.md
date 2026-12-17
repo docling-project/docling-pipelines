@@ -61,7 +61,8 @@ gains an optional keyword-only `lock_timeout_seconds` (default `None`, current b
 
 ### Modified Capabilities
 
-None. Phase 3 specs are not changed: SQL results are added by this capability.
+- `backend/retrieval-api`: allows `source: "sql"` result items in query responses and declares informational SQL note codes.
+- `backend/retrieval-engine`: integrates SQL retrieval with target planning, synthesizer correlation, and cache validity rules.
 
 ## Dependencies
 

@@ -104,7 +104,7 @@ results without an error. The decision, agreed in the review of the original dat
 **Alternatives rejected.** Resolving the connection from the flow snapshot through flow, run and node ID: the snapshot
 save is best effort, can be missing, and ties a consumer to job storage. Recording a hash of host and port: node
 configs hold unresolved `${VAR}` and `vault://` hosts, and `localhost` differs from `127.0.0.1`, so the hash would not
-match the consumer's configuration. Recording the host: breaks the no-host guarantee (D5).
+match the consumer's configuration. Recording the host: breaks the no-host guarantee (D6).
 
 ### D4. Application service owns the read-modify-write
 
@@ -117,7 +117,7 @@ class DataCardService:
     def get_card(self, *, document_set_id: str) -> DataCard
     def record_run(self, *, document_set_id: str, run: DataCardRunRecord) -> DataCard
     def update_descriptive_fields(
-        self, *, document_set_id: str, updates: dict[str, Any], actor: ActorContext | None
+        self, *, document_set_id: str, updates: dict[str, Any], actor: ActorContext
     ) -> DataCard
 ```
 
@@ -195,9 +195,9 @@ always null and its `id` is the job ID. No change to `SessionInfo` or the orches
 
 | Operator | Recorded | Source of values |
 |---|---|---|
-| `ingest_source` | `sources[0]` = `{input: provider, name, paths}` | provider-specific location keys only (see D6) |
+| `ingest_source` | `sources[0]` = `{input: provider, name, paths}` | provider-specific location keys only under `provider_config` (see D6) |
 | `chunker` | `chunk_details = {type, size}` | `chunk_type`, `chunk_size` in node config |
-| `embeddings` | `embeddings[0] = {type: "dense", provider, model_id, feature, dimension_size}` | node `provider` (lower-cased as the operator does, default `litellm`); `provider_config.model_id`; `embeddings_column` (default `embeddings`); dimension from the stored table |
+| `embeddings` | `embeddings[0] = {type: "dense" \| "binary", provider, model_id, feature, dimension_size}` | node `provider` (lower-cased as the operator does, default `litellm`); `provider_config.model_id`; `embeddings_column` (default `embeddings`); dimension from the stored table |
 | `vectordb` | `derivative_store = {name: provider, path: index_name or collection_name, connection, add_sparse_vector, feature_mappings}` | `provider`, `provider_config.index_name` / `collection_name`, the node's `connection` label, effective sparse mode (see below), the node's `feature_mappings` parameter when it is a non-empty list, otherwise null |
 | `lang_detect`, `acl_operator` | `type`, `node_id`, `name` only | used for derived fields |
 
@@ -205,14 +205,18 @@ always null and its `id` is the job ID. No change to `SessionInfo` or the orches
 `vector_embeddings`, and so on) depend on the features that reach the node at run time, which the builder cannot see.
 When the node sets no mappings, `feature_mappings` is null and a consumer applies the `vectordb` operator defaults. A
 mapping entry is kept only when both `feature_name` and `mapped_column_name` are strings; the values are column names
-and are not secrets. The `allowed_users` column is "known" only when an explicit mapping names it.
+and are not secrets. The `allowed_users` column is "known" only when an explicit mapping names it. Note that when an upstream
+`acl_operator` is used and `feature_mappings` is omitted on `vectordb`, the store is recorded with `feature_mappings: null`,
+and retrieval fails closed by skipping the store (`acl_protected_store_skipped`) unless an explicit mapping for `allowed_users`
+is configured.
 
 **Effective sparse mode.** `add_sparse_vector` is not a single key. The vectordb operator copies the node-level
 `add_sparse_vector` over the same key in `provider_config` when the node sets it (so the node wins), the Milvus and
 Weaviate adapters read it from `provider_config`, and Milvus also enters sparse mode from `provider_config.vector_mode`
-equal to `sparse`. The builder mirrors that order: node key if present, else `provider_config.add_sparse_vector`, else
-`vector_mode == "sparse"`, else false. Reading only the node key would record `false` for flows that follow the Milvus
-documentation. The value is a boolean derived from three non-secret settings, so it adds no secret exposure.
+equal to `sparse`. Following the Milvus adapter resolution order (`_resolve_vector_mode`), explicit `vector_mode` in
+`provider_config` takes precedence over boolean flags (`vector_mode == "sparse"` returns true, any other mode returns false).
+When `vector_mode` is absent, the builder checks boolean `add_sparse_vector` on the node, then in `provider_config`, defaulting
+to false. The value is a boolean derived from three non-secret settings, so it adds no secret exposure.
 
 Everything is read with `.get()` and type-checked, so malformed node configs degrade to null fields.
 

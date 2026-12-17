@@ -179,7 +179,7 @@ When the flow definition is not available to the operator, the run SHALL still b
 - **THEN** the run is recorded with `operators` equal to an empty list and the flow's identifiers
 
 ### Requirement: Ingest source details
-For an upstream `ingest_source` node, the operator entry SHALL carry one `sources` item whose `input` is the provider name, with a `name` and `paths` built only from the provider's location fields: filesystem `paths`; S3 and IBM COS `bucket` and `prefix`; SharePoint, OneDrive, and Dropbox `folder_path` and `file_path`; Google Drive and Box folder and file identifiers; web `urls` reduced to scheme, host, port, and path.
+For an upstream `ingest_source` node, the entry SHALL carry one `sources` item with provider `input`, `name`, and location `paths`: filesystem `paths`; S3/COS `bucket` and `prefix`; SharePoint, OneDrive, Dropbox `folder_path` and `file_path`; Google Drive and Box identifiers; and web `urls`. Any `http(s)://` URL SHALL be reduced to scheme, host, port, and path.
 
 #### Scenario: S3 source
 - **WHEN** an ingest node uses provider `s3` with bucket `docs` and prefix `incoming/`
@@ -188,6 +188,10 @@ For an upstream `ingest_source` node, the operator entry SHALL carry one `source
 #### Scenario: Web URL reduced
 - **WHEN** a web ingest node lists the URL `https://example.com/a/b` with user information, a query string, and a fragment added
 - **THEN** the recorded path is `https://example.com/a/b`
+
+#### Scenario: File path URL reduced
+- **WHEN** a SharePoint ingest node lists a `file_path` URL with query parameters
+- **THEN** query parameters and fragments are stripped from the recorded path
 
 ### Requirement: Chunking details
 For an upstream `chunker` node, the entry SHALL carry `chunk_details` with `type` set to the chunk type and `size` set to the configured chunk size or null.
@@ -235,23 +239,27 @@ For a listed `vectordb` node (upstream or downstream of the document set), the e
 - **THEN** none of those values appears in the card
 
 ### Requirement: Vector database sparse mode
-The `derivative_store` of a listed `vectordb` node SHALL carry `add_sparse_vector` true when the node runs in sparse mode and false otherwise. Sparse mode is set by the node's `add_sparse_vector` when present, otherwise by `provider_config.add_sparse_vector`, or by `provider_config.vector_mode` equal to `sparse`.
+The `derivative_store` of a listed `vectordb` node SHALL carry `add_sparse_vector` true when the node runs in sparse mode and false otherwise. Sparse mode is determined by explicit `provider_config.vector_mode` when present (`true` for `sparse`, `false` otherwise), otherwise by boolean `add_sparse_vector` on the node, or by boolean `provider_config.add_sparse_vector`.
 
-#### Scenario: Sparse vectors enabled
-- **WHEN** a vectordb node sets `add_sparse_vector` to true
+#### Scenario: Sparse vector mode
+- **WHEN** a Milvus vectordb node sets `provider_config.vector_mode` to `sparse`
+- **THEN** its derivative store shows `add_sparse_vector` true
+
+#### Scenario: Sparse vector mode overrides false node flag
+- **WHEN** a Milvus vectordb node sets `add_sparse_vector` to false and `provider_config.vector_mode` to `sparse`
+- **THEN** its derivative store shows `add_sparse_vector` true
+
+#### Scenario: Sparse vectors enabled on node
+- **WHEN** a vectordb node sets `add_sparse_vector` to true and no `vector_mode` is set
 - **THEN** its derivative store shows `add_sparse_vector` true
 
 #### Scenario: Sparse flag in provider configuration
-- **WHEN** a vectordb node sets `add_sparse_vector` to true only inside `provider_config`
+- **WHEN** a vectordb node sets `add_sparse_vector` to true only inside `provider_config` and no `vector_mode` is set
 - **THEN** its derivative store shows `add_sparse_vector` true
 
-#### Scenario: Node setting wins
-- **WHEN** a vectordb node sets `add_sparse_vector` to false and `provider_config.add_sparse_vector` to true
+#### Scenario: Node setting wins over provider configuration
+- **WHEN** a vectordb node sets `add_sparse_vector` to false, `provider_config.add_sparse_vector` to true, and no `vector_mode` is set
 - **THEN** its derivative store shows `add_sparse_vector` false
-
-#### Scenario: Sparse vector mode
-- **WHEN** a Milvus vectordb node sets `provider_config.vector_mode` to `sparse` and no `add_sparse_vector`
-- **THEN** its derivative store shows `add_sparse_vector` true
 
 #### Scenario: Sparse vectors default
 - **WHEN** no sparse setting is present
