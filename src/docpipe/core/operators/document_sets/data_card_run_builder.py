@@ -411,13 +411,16 @@ class DataCardRunBuilder:
 
     @staticmethod
     def _sparse_mode(*, node_config: dict[str, Any], provider_config: dict[str, Any]) -> bool:
-        """Mirror the operator: the node key, else ``provider_config``, else Milvus ``vector_mode`` ``sparse``."""
+        """Mirror the operator: explicit Milvus ``vector_mode`` first, else the node key, else ``provider_config``."""
+        vector_mode = provider_config.get(OperatorConstants.VectorDB.VECTOR_MODE)
+        if vector_mode is not None:
+            return vector_mode == DataCardRunBuilder.VECTOR_MODE_SPARSE
         key = OperatorConstants.VectorDB.ADD_SPARSE_VECTOR
         if isinstance(node_config.get(key), bool):
             return bool(node_config[key])
         if isinstance(provider_config.get(key), bool):
             return bool(provider_config[key])
-        return provider_config.get(OperatorConstants.VectorDB.VECTOR_MODE) == DataCardRunBuilder.VECTOR_MODE_SPARSE
+        return False
 
     @staticmethod
     def _feature_mappings(*, value: Any) -> list[DataCardFeatureMapping] | None:
