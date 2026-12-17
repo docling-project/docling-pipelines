@@ -95,7 +95,7 @@ def _decryptor(config: dict[str, Any] | None) -> DocumentDecryptor:
 
 
 def _run_decrypt(*, decryptor: DocumentDecryptor, docs: list[tuple[str, str | None, bytes]]) -> list[dict[str, Any]]:
-    """Run decrypt_tasks over (name, path, bytes) documents and return the tasks."""
+    """Run decrypt_content over (name, path, bytes) documents and return the tasks."""
     tasks = []
     for i, (name, path, data) in enumerate(docs):
         task: dict[str, Any] = {"idx": i, "doc_id": f"doc_{i}", "doc_name": name}
@@ -103,7 +103,7 @@ def _run_decrypt(*, decryptor: DocumentDecryptor, docs: list[tuple[str, str | No
         if path is not None:
             task[OperatorConstants.Columns.PATH] = path
         tasks.append(task)
-    decryptor.decrypt_tasks(tasks=tasks)
+    decryptor.decrypt_content(tasks=tasks)
     return tasks
 
 
@@ -487,7 +487,7 @@ def test_unsupported_formats_pass_through_unchanged(name: str) -> None:
 @pytest.mark.unit
 def test_tasks_with_fetch_errors_are_left_alone() -> None:
     task = {"idx": 0, "doc_id": "doc_0", "doc_name": "a.pdf", "error": "fetch failed"}
-    _decryptor(None).decrypt_tasks(tasks=[task])
+    _decryptor(None).decrypt_content(tasks=[task])
     assert task == {"idx": 0, "doc_id": "doc_0", "doc_name": "a.pdf", "error": "fetch failed"}
 
 
@@ -643,11 +643,11 @@ def test_zip_based_office_file_exits_at_the_signature_check(monkeypatch: pytest.
 
 
 @pytest.mark.unit
-def test_failed_result_future_only_for_failed_tasks() -> None:
-    assert DocumentDecryptor.failed_result_future(task={"idx": 0}) is None
+def test_get_future_for_decryption_failure_only_for_failed_tasks() -> None:
+    assert DocumentDecryptor.get_future_for_decryption_failure(task={"idx": 0}) is None
 
     failed = {OperatorConstants.Extraction.SUCCESS: False}
-    future = DocumentDecryptor.failed_result_future(task={DocumentDecryptor.FAILED_RESULT_KEY: failed})
+    future = DocumentDecryptor.get_future_for_decryption_failure(task={DocumentDecryptor.FAILED_RESULT_KEY: failed})
     assert future is not None
     assert future.done()
     assert future.result() is failed

@@ -186,7 +186,7 @@ class DocumentDecryptor:
         self._winners: dict[int, int] = {}
         self._winners_lock = threading.Lock()
 
-    def decrypt_tasks(self, *, tasks: list[dict[str, Any]]) -> None:
+    def decrypt_content(self, *, tasks: list[dict[str, Any]]) -> None:
         """Decrypt the ``binary_content`` of each fetched task in place.
 
         Tasks whose document cannot be decrypted get a failed extraction result under
@@ -224,7 +224,7 @@ class DocumentDecryptor:
                 )
 
     @classmethod
-    def failed_result_future(cls, *, task: dict[str, Any]) -> Future | None:
+    def get_future_for_decryption_failure(cls, *, task: dict[str, Any]) -> Future | None:
         """Return an already-completed future carrying the task's failed result, if it has one."""
         failed_result = task.get(cls.FAILED_RESULT_KEY)
         if failed_result is None:

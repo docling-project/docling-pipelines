@@ -235,7 +235,7 @@ class TextExtractionPort(ABC):
             table=table, global_config=self.global_config
         )
         if self.document_decryptor is not None:
-            self.document_decryptor.decrypt_tasks(tasks=doc_tasks)
+            self.document_decryptor.decrypt_content(tasks=doc_tasks)
         doc_contents: list[str] = [""] * table.num_rows
         doc_metadata_list: list[dict[str, Any]] = [{}] * table.num_rows
 
@@ -338,7 +338,7 @@ class TextExtractionPort(ABC):
                     failed_count += 1
                     continue
                 # A document that could not be decrypted is reported through the normal result handling
-                future = DocumentDecryptor.failed_result_future(task=task)
+                future = DocumentDecryptor.get_future_for_decryption_failure(task=task)
                 if future is None:
                     future = self._submit_extraction_task(executor=executor, task=task)
                 future_to_task[future] = task

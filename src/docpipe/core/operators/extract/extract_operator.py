@@ -265,18 +265,23 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                 ) from None
             self.document_passwords_errors = e.messages
             self.document_passwords_config = DocumentPasswordsConfig()
+        # DocumentDecryptor is always created, even when no passwords are configured. This is by
+        # design: detection still runs so an encrypted document produces an explicit, recoverable
+        # ``password_required`` failure rather than an opaque Docling parse error. Creating it
+        # unconditionally also avoids a None-check at every call site.
         self.document_decryptor = DocumentDecryptor(passwords_config=self.document_passwords_config)
 
         # Warn once at startup when passwords are configured and intermediate data is written to
         # persistent storage. Extracted text is not re-encrypted; only the input bytes are protected.
-        # Users who need the output to remain protected should use ``global_config.storage: in-memory``.
+        # Users who need the output to remain protected should configure
+        # ``global_config.storage: in-memory``.
         _has_passwords = bool(self.document_passwords_config.rules or self.document_passwords_config.default)
         _storage_type = config.get(DataAccessConstants.DATA_STORAGE_TYPE)
         if _has_passwords and _storage_type and _storage_type != DataAccessConstants.MEMORY:
             logger.warning(
                 "document_passwords is configured: encrypted source documents are decrypted in memory, "
                 "but extracted text is written to intermediate storage (%s) without re-encryption. "
-                "If the extracted content must remain protected, set storage: in-memory in global_config.",
+                "To keep extracted content protected, set global_config.storage to in-memory.",
                 _storage_type,
             )
 
@@ -946,7 +951,7 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
             table=table, global_config=self.text_adapter.global_config
         )
         # Decrypt before submission so both the text adapter and binary entity adapters get plain bytes
-        self.document_decryptor.decrypt_tasks(tasks=doc_tasks)
+        self.document_decryptor.decrypt_content(tasks=doc_tasks)
         total_docs = len(doc_tasks)
 
         # Per-row accumulators (positional, same length as table)
@@ -1026,7 +1031,7 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                     continue
 
                 # A document that could not be decrypted is reported through the normal result handling
-                future = DocumentDecryptor.failed_result_future(task=task)
+                future = DocumentDecryptor.get_future_for_decryption_failure(task=task)
                 if future is None:
                     future = text_executor.submit(
                         self.text_adapter.extract_single_document,
