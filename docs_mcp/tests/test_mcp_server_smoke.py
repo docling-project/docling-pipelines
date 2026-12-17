@@ -3,6 +3,7 @@ Integration smoke test: verifies the MCP server starts and tools return results
 against the real docs corpus.
 """
 
+import asyncio
 import subprocess
 import sys
 import textwrap
@@ -94,3 +95,46 @@ def test_mcp_server_operator_lookup_works():
     )
     assert result.returncode == 0, f"Operator lookup smoke test failed:\n{result.stderr}"
     assert "OK" in result.stdout
+
+
+def test_mcp_server_lists_and_calls_tools():
+    """MCPServer registers all 5 tools and executes them via call_tool."""
+    from mcp.types import CallToolResult, TextContent
+
+    from docs_mcp.server import create_server
+
+    server = create_server()
+
+    async def _call_text(*, name: str, arguments: dict[str, object]) -> str:
+        result = await server.call_tool(name, arguments)
+        assert isinstance(result, CallToolResult)
+        assert not result.is_error
+        assert result.content
+        block = result.content[0]
+        assert isinstance(block, TextContent)
+        return block.text
+
+    async def _exercise():
+        tools = await server.list_tools()
+        tool_names = {tool.name for tool in tools}
+        assert tool_names == {
+            "search_docs",
+            "get_operator",
+            "list_operators",
+            "get_guide",
+            "list_guides",
+        }
+
+        assert (
+            "chunker"
+            in (await _call_text(name="search_docs", arguments={"query": "chunker overlap", "max_results": 2})).lower()
+        )
+        assert "chunker" in (await _call_text(name="get_operator", arguments={"operator_name": "chunker"})).lower()
+        assert "chunker" in (await _call_text(name="list_operators", arguments={"category": "functional"})).lower()
+        assert (await _call_text(name="list_guides", arguments={})).strip()
+        assert (
+            "operator"
+            in (await _call_text(name="get_guide", arguments={"guide_name": "custom-operators-guide"})).lower()
+        )
+
+    asyncio.run(_exercise())
