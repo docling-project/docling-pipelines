@@ -1,4 +1,5 @@
 import { NodeOperator } from '@/constants/operators';
+import { hasRegisteredPanel } from './operatorPanelMap';
 
 /**
  * Enumeration of possible display states for the Configuration tab in the properties panel.
@@ -33,18 +34,6 @@ export const METADATA_INDEPENDENT_OPERATORS: ReadonlySet<string> = new Set([
   NodeOperator.DOC_QUALITY,
 ]);
 
-/**
- * Set of known operators that have a registered custom configuration panel.
- */
-export const REGISTERED_OPERATORS: ReadonlySet<string> = new Set(Object.values(NodeOperator));
-
-/**
- * Returns whether an operator has a registered configuration panel.
- */
-export function isRegisteredOperator(operatorName: string): boolean {
-  return REGISTERED_OPERATORS.has(operatorName);
-}
-
 export interface GetPanelStateParams {
   operatorName: string;
   hasPopulatedAttributes: boolean;
@@ -66,7 +55,7 @@ export function getConfigurationPanelState({
   hasPopulatedAttributes,
   isLoading,
 }: GetPanelStateParams): ConfigurationPanelState {
-  if (!isRegisteredOperator(operatorName)) {
+  if (!hasRegisteredPanel(operatorName)) {
     return ConfigurationPanelState.PLACEHOLDER;
   }
   if (METADATA_INDEPENDENT_OPERATORS.has(operatorName)) {
