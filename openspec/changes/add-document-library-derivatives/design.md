@@ -87,8 +87,8 @@ the resolver picks the embedding as follows.
 
 1. If the entry's `feature_mappings` is non-empty, take the first `embeddings` entry of the same run whose `feature`
    equals the `feature_name` of a mapping item. That item's `mapped_column_name` is the vector column.
-2. Otherwise (no mappings, or no match), take the nearest `embeddings` entry that precedes the `vectordb` entry in the
-   run's `operators` order, that is, the last `embeddings` entry before it. The vector column is then unknown.
+2. Otherwise (no mappings, or no mapping item matches an embedding feature), take the nearest `embeddings` entry that
+   precedes the `vectordb` entry in the run's `operators` order, that is, the last `embeddings` entry before it. The vector column is then unknown.
 3. If the run has no `embeddings` entry, the store has no embedding and is returned with `embedding: null`. Retrieval
    cannot route a store without an embedding model, so it skips it.
 
