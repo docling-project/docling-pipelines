@@ -182,6 +182,11 @@ at any time, and can set `false` only while the stored value is `null` or `false
 prevents one editor request from exposing an access-controlled set to every reader. The `acl_operator` check covers the
 whole flow definition, including nodes on sibling branches, so it errs towards protected.
 
+When a flow with an `acl_operator` writes to a document set, the operator raises the flag to `true` and saves it
+**before** the rows are written. This step is required: if the flag cannot be saved, the node fails and no row is
+written. Every other part of the card is recorded after the rows are stored and is best effort. A failure there never
+fails the node, so a failed card write cannot leave protected rows visible while the flag still reads `false`.
+
 ## Curating the descriptive fields
 
 Use the REST API. `GET` is open to every authenticated role. `PATCH` needs the `editor` role and is audited as
@@ -224,8 +229,18 @@ refused at flow validation. A stored flow with a value that does not match is re
 
 Writes to one document set's card are serialized by a per-set lock, so concurrent micro-batches of the same run, and a
 metrics refresh racing a recording, do not lose entries. The lock is held in one process. With several API replicas or
-process workers writing to one document set, two writers can overwrite each other's change. The per-run replacement
-heals this: a lost run entry is written again by the next micro-batch of that run.
+process workers writing to one document set, two writers can overwrite each other's change. What is lost depends on the
+writer:
+
+| Writer | After a lost update |
+|---|---|
+| A run entry | Heals: the next micro-batch of the same run writes it again. A job with a single batch has no later batch, so nothing writes it again there |
+| A `PATCH` edit | Does not heal. A stale write from another process can replace the edit, and nothing writes it again |
+| A raise of `propagate_source_acls` | Does not heal. The raise happens once before the rows are written, so a stale write can put the old value back |
+
+The ACL flag is the case that matters most. Until the asset repository gets a row-level lock or an optimistic version
+column (a tracked follow-up), a deployment with several API replicas or process workers that write to the same document
+set should check the flag after a run and after a `PATCH` that sets it.
 
 ## Relation to the enterprise data card
 
@@ -252,6 +267,7 @@ mapped_column_name}` items, recorded as written on the `vectordb` node and null 
 | `flows` is empty | No run has written to the set since the card was introduced, or the flow has no `document_set` node | Run the flow again. A run records itself after the rows are stored |
 | `operators` is empty for a run | The operator ran without a flow definition, for example in a unit test | Run the flow through the CLI, the API or `DocpipeFlowManager` |
 | `data_card_status` is `failed` in the node metadata | Recording raised an error; the data was stored | Read `data_card_error` for the exception class, check the node log. The next run records again |
+| The node fails before storing any row, in a flow with an `acl_operator` | The ACL flag could not be saved, so the write was refused | Check the repository and the node log, then run the flow again. No rows were written |
 | `PATCH` returns `409` | `propagate_source_acls` is `true` and the request sets `false` | By design. The flag is never lowered |
 | `PATCH` returns `400` | The body has `flows`, an unknown key, a value over its limit, or `propagate_source_acls: null` | Send only the descriptive fields within their limits |
 | `connection` is null although the node sets it | The label does not match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` | Use a short label without URLs, placeholders or references |
