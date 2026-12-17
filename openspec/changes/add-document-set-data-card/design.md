@@ -335,14 +335,15 @@ which cases are affected.
 
 `DocumentSetOperator.transform()` touches the card in two steps with different failure rules.
 
-**Step 1: raise the ACL flag before the rows are written (required).** On the update-by-ID path, when the flow
-definition contains an `acl_operator`, call `DataCardService.raise_acl_flag(*, document_set_id)` before
-`service.store_data(...)`. It takes the per-set lock and sets `propagate_source_acls` to true, creating the card if the
+**Step 1: raise the ACL flag before the rows are written (required).** Once the set has been created or found, and
+when the flow definition contains an `acl_operator` (`DataCardRunBuilder.flow_has_acl_operator(*, config)`), call
+`DataCardService.raise_acl_flag(*, document_set_id)` before `service.store_data(...)`. It takes the per-set lock and sets `propagate_source_acls` to true, creating the card if the
 set has none. It is not wrapped in the best-effort handler. Any exception propagates, the node fails, and the rows are
 not written. This keeps the flag from being `false` while protected rows are visible: retrieval and SQL read the flag and
-serve a set with no filter when it is `false`. On the create path no raise is needed. The set does not exist, so it has
-no card, its flag is null, and null counts as protected until a run is recorded. If that recording fails, the flag stays
-null and the set stays protected.
+serve a set with no filter when it is `false`. The raise is not limited to the update-by-ID path, because
+`create_document_set` can return an existing set found by name. A flow without an `acl_operator`, or without a
+definition, does not raise. A set whose first recording fails and whose flow has no `acl_operator` keeps a null flag,
+which counts as protected.
 
 **Step 2: record the run after the rows are written (best effort).** After `service.store_data(...)` succeeds on both the
 create and the update-by-ID paths, call a private helper `_record_data_card(*, table, document_set_id, metadata)`:

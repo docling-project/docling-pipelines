@@ -323,7 +323,7 @@ Recording SHALL derive `propagate_source_acls` from the whole flow definition: t
 - **THEN** `propagate_source_acls` remains null, not false
 
 ### Requirement: Raising the ACL flag is required and precedes the data write
-Before writing the rows of a run, when the flow definition contains an `acl_operator` and the document set already exists, the operator SHALL raise `propagate_source_acls` to true and save it. If that fails, the node SHALL fail and SHALL NOT write the rows. Only the rest of the card, recorded after the write, is best effort. A set with no card has a null flag, which counts as protected, so a new set needs no raise.
+Before writing the rows of a run, when the flow definition contains an `acl_operator`, the operator SHALL raise `propagate_source_acls` to true and save it, once the document set has been created or found. If that fails, the node SHALL fail and SHALL NOT write the rows. Only the rest of the card, recorded after the write, is best effort. A flow without an `acl_operator`, or without a definition, does not raise the flag.
 
 #### Scenario: Flag raised before rows are written
 - **WHEN** a set whose card records `propagate_source_acls` false is updated by a flow that contains an `acl_operator`
@@ -337,9 +337,13 @@ Before writing the rows of a run, when the flow definition contains an `acl_oper
 - **WHEN** the flag was raised, the rows were written, and saving the rest of the card fails
 - **THEN** the node completes with `data_card_status` `failed` and the stored flag is true
 
-#### Scenario: New set with a failed card write
-- **WHEN** a flow with an `acl_operator` creates a document set and saving the card fails
-- **THEN** the stored flag is null and consumers treat the set as protected
+#### Scenario: New set
+- **WHEN** a flow with an `acl_operator` creates a document set and saving the rest of the card fails
+- **THEN** the stored flag is true
+
+#### Scenario: Flow without an ACL operator
+- **WHEN** a flow without an `acl_operator`, or without a flow definition, writes to a set
+- **THEN** the flag is not raised before the write
 
 ### Requirement: Recording does not overwrite user-managed fields
 Recording a run SHALL change only the `flows` section, a null `language`, and `propagate_source_acls` as merged by the derived-fields requirement. It SHALL NOT change `purpose`, `summary`, `curator`, or `collection_criteria`, and SHALL NOT change a non-null `language`.
