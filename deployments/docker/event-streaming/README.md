@@ -10,6 +10,7 @@ Run all commands from repository root.
 
 ```bash
 cp -n deployments/docker/event-streaming/.env.example deployments/docker/event-streaming/.env
+# Edit deployments/docker/event-streaming/.env to set OPENSEARCH_PASSWORD
 docker compose --env-file deployments/docker/event-streaming/.env -f deployments/docker/event-streaming/docker-compose.yml up --build -d
 ```
 
@@ -20,17 +21,7 @@ curl -fs http://localhost:8080/health
 
 ---
 
-## 2. Pull Embedding Model
-
-Pull required embeddings model in Ollama container:
-```bash
-docker compose --env-file deployments/docker/event-streaming/.env -f deployments/docker/event-streaming/docker-compose.yml \
-  exec ollama ollama pull nomic-embed-text
-```
-
----
-
-## 3. Upload Flow Definition
+## 2. Upload Flow Definition
 
 Upload the sample document processing flow (`sample_flows/quickstart/docker_full_flow.json`):
 ```bash
@@ -43,7 +34,7 @@ echo "FLOW_ID=$FLOW_ID"
 
 ---
 
-## 4. Create Event Mapping
+## 3. Create Event Mapping
 
 Bind the incoming Kafka routing key (`invoices-created`) to the uploaded flow:
 ```bash
@@ -59,7 +50,7 @@ curl --fail-with-body -sS http://localhost:8080/api/v1/event_mappings/invoices-c
 
 ---
 
-## 5. Optional: Listen for Events with Kafka Consumer
+## 4. Optional: Listen for Events with Kafka Consumer
 
 In a separate terminal, start the consumer helper to observe messages as they arrive:
 ```bash
@@ -70,7 +61,7 @@ KAFKA_GROUP_ID=docpipe-sample-consumer uv run --with "confluent-kafka[schemaregi
 
 ---
 
-## 6. Publish Event & Trigger Processing
+## 5. Publish Event & Trigger Processing
 
 Publish a sample document creation event using the producer helper:
 ```bash
@@ -84,7 +75,7 @@ uv run --with "confluent-kafka[schemaregistry]==2.16.2" --env-file deployments/d
 
 ---
 
-## 7. Verify Execution & Indexed Documents
+## 6. Verify Execution & Indexed Documents
 
 ### Check API Logs
 Confirm successful event processing:
@@ -101,7 +92,7 @@ curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/
 
 ---
 
-## 8. Stop Stack
+## 7. Stop Stack
 
 ```bash
 docker compose --env-file deployments/docker/event-streaming/.env -f deployments/docker/event-streaming/docker-compose.yml down

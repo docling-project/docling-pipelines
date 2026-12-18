@@ -1,3 +1,9 @@
+include:
+  - ../services/docker-compose.postgres.yml
+  - ../services/docker-compose.docling-serve.yml
+  - ../services/docker-compose.ollama.yml
+  - ../services/docker-compose.opensearch.yml
+
 services:
   docpipe:
     build:
@@ -5,8 +11,6 @@ services:
       dockerfile: deployments/docker/Dockerfile
       args:
         BUILD_PROFILE: cpu
-    ports:
-      - "127.0.0.1:8080:8080"
     environment:
       # auth
       DOCPIPE_AUTH_ENABLED: "true"
@@ -28,12 +32,13 @@ services:
       OPENSEARCH_HOST: opensearch
       OPENSEARCH_USERNAME: admin
       OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD:?Set OPENSEARCH_PASSWORD}
+    ports:
+      - "127.0.0.1:8080:8080"
     volumes:
       - docpipe-data:/data
       - ./config/docling-pipelines-config.yaml:/opt/app-root/src/config/docling-pipelines-config.yaml:ro
       - ../../../tests/fixtures/invoices:/documents:ro
       - ../../../sample_documents:/opt/app-root/src/sample_documents:ro
-    restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL
@@ -50,117 +55,26 @@ services:
         condition: service_healthy
       docling-serve:
         condition: service_healthy
-      ollama-pull:
+      ollama-init:
         condition: service_completed_successfully
       opensearch:
         condition: service_healthy
 
   bff:
-    image: docpipe-bff:latest
     build:
       context: ../../..
       dockerfile: deployments/docker/bff.Dockerfile
     environment:
       BACKEND_API_URL: http://docpipe:8080
-    restart: unless-stopped
     healthcheck:
       test:
         - CMD-SHELL
         - >-
-          curl -fs http://localhost:3001/health || exit 1
+          curl -fsS http://127.0.0.1:3001/health -o /dev/null
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 20s
 
-  postgres:
-    image: postgres:19.0
-    environment:
-      POSTGRES_DB: docpipe
-      POSTGRES_USER: docpipe
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-    volumes:
-      - postgres-data:/var/lib/postgresql
-    restart: unless-stopped
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-
-  docling-serve:
-    image: ghcr.io/docling-project/docling-serve-cpu:v1.41.0
-    restart: unless-stopped
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          curl -fsS http://127.0.0.1:5001/ready
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
-
-  ollama:
-    image: ollama/ollama:0.40.21
-    ports:
-      - "127.0.0.1:11434:11434"
-    volumes:
-      - ollama-data:/root/.ollama
-    restart: unless-stopped
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          ollama list
-      interval: 5s
-      timeout: 3s
-      retries: 5
-      start_period: 5s
-
-  ollama-pull:
-    image: ollama/ollama:0.40.21
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["ollama", "pull", "nomic-embed-text"]
-    restart: "no"
-    depends_on:
-      ollama:
-        condition: service_healthy
-
-  opensearch:
-    image: opensearchproject/opensearch:3.10.1
-    ports:
-      - "127.0.0.1:9200:9200"
-    environment:
-      discovery.type: single-node
-      plugins.security.ssl.http.enabled: "false"
-      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_PASSWORD:?Set OPENSEARCH_PASSWORD}
-      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
-    volumes:
-      - opensearch-data:/usr/share/opensearch/data
-    ulimits:
-      nofile:
-        soft: 65536
-        hard: 65536
-    restart: unless-stopped
-    healthcheck:
-      test:
-        - CMD-SHELL
-        - >-
-          curl -fsS -u "admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://127.0.0.1:9200/_cluster/health
-          | grep -qE '"status"[[:space:]]*:[[:space:]]*"(green|yellow)"'
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-
 volumes:
   docpipe-data:
-  postgres-data:
-  ollama-data:
-  opensearch-data:

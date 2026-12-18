@@ -185,14 +185,14 @@ echo "TOKEN=${TOKEN:0:24}..."
 
 ### Upload Flow Definition
 
-Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow.json`):
+Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow_with_docling_serve.json`):
 `ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`.
 
 ```bash
 FLOW_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/flows \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  --data-binary @sample_flows/quickstart/docker_full_flow.json \
+  --data-binary @sample_flows/quickstart/docker_full_flow_with_docling_serve.json \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["flow_id"])')
 echo "FLOW_ID=$FLOW_ID"
 ```
@@ -217,7 +217,7 @@ curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" \
 ### Verify OpenSearch Documents
 ```bash
 docker compose --env-file deployments/docker/all-in-one-deployment/.env -f deployments/docker/all-in-one-deployment/docker-compose.yml \
-  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-full-flow/_count'
+  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-full-flow-with-docling-serve/_count'
 ```
 
 ---
