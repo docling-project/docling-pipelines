@@ -79,7 +79,7 @@ When a flow listed in the card still exists, `GET .../data-card` SHALL return it
 - **THEN** the response is 400 and the stored value is unchanged
 
 ### Requirement: Data card updates are audited
-Every `PATCH` of a data card SHALL be written to the audit log with the caller's username, the action `document_set.data_card.update`, and the document set ID as target. A success SHALL be logged as `success`. A failure such as 404 SHALL be logged as `failed` with its status code. The audit entry SHALL NOT contain any field value from the request body.
+Every `PATCH` of a data card that reaches the update, that is one that passed request validation and the `editor` role check, SHALL be written to the audit log with the caller's username, the action `document_set.data_card.update`, and the document set ID as target. A success SHALL be logged as `success`. A failure such as 404 SHALL be logged as `failed` with its status code. The audit entry SHALL NOT contain any field value from the request body.
 
 #### Scenario: Successful update audited
 - **WHEN** an editor updates `purpose` through the endpoint
@@ -88,6 +88,14 @@ Every `PATCH` of a data card SHALL be written to the audit log with the caller's
 #### Scenario: Unknown ID audited
 - **WHEN** the endpoint is called with an unknown document set ID
 - **THEN** the response is 404 and an audit entry records the outcome `failed` with status 404
+
+#### Scenario: Refused lowering audited
+- **WHEN** an editor sets `propagate_source_acls` to false on a card where it is true
+- **THEN** the response is 409 and an audit entry records the outcome `failed` with status 409
+
+#### Scenario: Rejected before the update is not audited by this entry
+- **WHEN** the endpoint is called with an unknown field, or by a caller without the `editor` role
+- **THEN** the response is 400 or 403 and no `document_set.data_card.update` entry is written
 
 #### Scenario: Field values not logged
 - **WHEN** an editor updates `purpose` with the text `confidential note`
