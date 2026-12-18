@@ -24,14 +24,8 @@ class OperatorFactoryProvider:
         """Merge env packages into package_names and return the cache key and merged list."""
         env_packages = os.getenv(EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS, "")
         if env_packages:
-            if not isinstance(env_packages, str):
-                logger.warning(
-                    "DOCPIPE_CUSTOM_OPERATORS must be a string, got %s. Ignoring environment variable.",
-                    type(env_packages).__name__,
-                )
-            else:
-                env_package_list = [pkg.strip() for pkg in env_packages.split(",") if pkg.strip()]
-                package_names = (package_names or []) + env_package_list
+            env_package_list = [pkg.strip() for pkg in env_packages.split(",") if pkg.strip()]
+            package_names = (package_names or []) + env_package_list
 
         merged = package_names or []
         enable_flag = DocpipeConstants.FEATURE_ENABLED if enable_custom_operators else DocpipeConstants.FEATURE_DISABLED
@@ -388,11 +382,8 @@ class OperatorFactory:
                 del self.operators[short_name]
 
             # Use CustomOperatorLoader to reload operators from packages with cache clearing
-            try:
-                self._load_custom_operators_from_packages(clear_cache=True)
-            except Exception as e:
-                logger.error("Failed to refresh custom operators: %s", e)
-                raise
+            # Never raises: load failures are logged by _load_custom_operators_from_packages
+            self._load_custom_operators_from_packages(clear_cache=True)
 
     def get_operator(self, *, operator_name: str) -> type[AbstractOperator] | None:
         """Get operator."""

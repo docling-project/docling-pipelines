@@ -1,5 +1,12 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for flow_executor module."""
 
+import linecache
+import logging
+import tracemalloc
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
@@ -41,7 +48,7 @@ class TestFlowExecutor:
         flow_def = {"name": "Test", "dag": []}
         executor = FlowExecutor(flow_def=flow_def, orchestrator=mock_orchestrator)
 
-        assert executor._FlowExecutor__orchestrator == mock_orchestrator
+        assert executor._FlowExecutor__orchestrator == mock_orchestrator  # type: ignore[attr-defined]  # name-mangled private
 
     @patch("docpipe.core.orchestration.flow_executor.get_session_info")
     def test_str_representation(self, mock_session):
@@ -535,3 +542,91 @@ class TestFlowExecutorSaveFlowDefinitionError:
                 params={DocpipeConstants.JOB_ID: "job1", DocpipeConstants.JOB_RUN_ID: "run1"},
             )
         mock_orch.execute.assert_called_once()
+
+
+@pytest.fixture
+def docpipe_caplog(caplog, monkeypatch):
+    """caplog that also sees docpipe records when setup_logging() disabled their propagation."""
+    monkeypatch.setattr(logging.getLogger("docpipe"), "propagate", True)
+    caplog.set_level(logging.INFO, logger="docpipe")
+    return caplog
+
+
+class TestFlowExecutorWithoutOrchestrator:
+    """pause() and resume() before execute() have no orchestrator to forward to."""
+
+    @pytest.mark.parametrize("action", ["pause", "resume"])
+    def test_action_without_orchestrator_is_a_noop(self, action):
+        """The call returns None and leaves the executor without an orchestrator."""
+        executor = _make_executor_simple()
+
+        assert getattr(executor, action)() is None
+        assert executor._FlowExecutor__orchestrator is None
+
+
+class TestFlowExecutorFeatureInjection:
+    """Only nodes with propagated features get an available_features config entry."""
+
+    @patch("docpipe.core.orchestration.flow_executor.FlowValidator")
+    def test_node_without_propagated_features_keeps_its_config(self, mock_validator):
+        """A node absent from the propagation result is left without a config dict."""
+        mock_validator.return_value.propagate_features_per_node.return_value = {
+            "other-node": {OperatorConstants.Config.AVAILABLE_FEATURES: {}}
+        }
+        node: dict[str, Any] = {"id": "node-1"}
+        executor = _make_executor_simple(flow_def={"name": "f", "global_config": {}, "dag": [node]})
+        executor.trace_memory_allocations = False
+        orchestrator = MagicMock()
+        orchestrator.job_stats_service = None
+
+        executor.execute(orchestrator=orchestrator, params={})
+
+        assert node == {"id": "node-1"}
+        orchestrator.execute.assert_called_once()
+
+
+class TestFlowExecutorDiagnosticReport:
+    """print_diagnostic_info() summarises the top allocations of a tracemalloc snapshot."""
+
+    @staticmethod
+    def _stat(*, filename: str, lineno: int, size: int) -> SimpleNamespace:
+        return SimpleNamespace(traceback=[SimpleNamespace(filename=filename, lineno=lineno)], size=size)
+
+    def test_takes_snapshot_and_reports_top_lines_others_and_total(self, docpipe_caplog, tmp_path):
+        """Without a snapshot argument one is taken; source lines are logged only when readable."""
+        stats = [
+            self._stat(filename=__file__, lineno=1, size=2048),
+            self._stat(filename=str(tmp_path / "missing.py"), lineno=7, size=1024),
+            self._stat(filename=__file__, lineno=1, size=512),
+        ]
+        snapshot = MagicMock(spec=tracemalloc.Snapshot)
+        snapshot.statistics.return_value = stats
+        executor = _make_executor_simple()
+        executor.trace_memory_allocations = True
+
+        with patch.object(tracemalloc, "take_snapshot", return_value=snapshot) as take_snapshot:
+            executor.print_diagnostic_info(key_type="filename", limit=2)
+
+        take_snapshot.assert_called_once_with()
+        snapshot.statistics.assert_called_once_with("filename")
+        messages = [record.getMessage() for record in docpipe_caplog.records]
+        source_line = linecache.getline(__file__, 1).strip()
+        first = next(i for i, message in enumerate(messages) if message.startswith("| #1:"))
+        second = next(i for i, message in enumerate(messages) if message.startswith("| #2:"))
+        assert messages[first + 1].endswith(source_line)
+        assert messages[second + 1].startswith("| 1 other:")
+        assert messages[second + 1].endswith("0.5 KiB")
+        assert any(message.endswith("Total allocated size: 3.5 KiB") for message in messages)
+
+    def test_no_other_line_when_all_stats_fit_the_limit(self, docpipe_caplog, tmp_path):
+        """When every statistic is within the limit no 'other' summary is logged."""
+        snapshot = MagicMock(spec=tracemalloc.Snapshot)
+        snapshot.statistics.return_value = [self._stat(filename=str(tmp_path / "missing.py"), lineno=1, size=1024)]
+        executor = _make_executor_simple()
+        executor.trace_memory_allocations = True
+
+        executor.print_diagnostic_info(snapshot=snapshot, limit=1)
+
+        messages = [record.getMessage() for record in docpipe_caplog.records]
+        assert not any("other:" in message for message in messages)
+        assert any(message.endswith("Total allocated size: 1.0 KiB") for message in messages)
