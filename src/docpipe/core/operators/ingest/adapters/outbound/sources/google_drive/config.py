@@ -96,7 +96,9 @@ class GoogleDriveSourceConfig(BaseModel):
     )
 
     max_files: int | None = Field(
-        None, description="Maximum number of files to fetch. None means no limit. Helps optimize performance."
+        None,
+        description="Maximum number of files to fetch. None means no limit. Helps optimize performance.",
+        ge=1,
     )
 
     @model_validator(mode="after")
