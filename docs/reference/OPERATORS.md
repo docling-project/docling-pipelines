@@ -2632,10 +2632,13 @@ Common upstream fields from the sample flow:
 - `metadata_storage_type`: Metadata adapter used (from `global_config.metadata_storage_type`)
 - `data_storage_type`: Data adapter used (from `data_backend`)
 - `error`: Error message when persistence fails
+- `data_card_status`: `recorded` or `failed`; whether the run was written to the document set's data card
+- `data_card_error`: Exception class name when `data_card_status` is `failed`
 
 **Features**
 
 - Persistent storage of document collections
+- Records each run in the document set data card (see the [Document Set Data Card guide](../guides/DOCUMENT_SET_DATA_CARD.md))
 - Hexagonal architecture for backend extensibility
 - Separate metadata and data persistence layers
 - Automatic schema handling through data-store adapters
@@ -2735,6 +2738,8 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `PATCH /api/v1/document-sets/{id}`
 - `DELETE /api/v1/document-sets/{id}`
 - `GET /api/v1/document-sets/{id}/preview`
+- `GET /api/v1/document-sets/{id}/data-card`
+- `PATCH /api/v1/document-sets/{id}/data-card`
 
 **Error Codes**
 
@@ -2744,6 +2749,7 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `document_set_already_exists`
 - `document_set_data_store_error`
 - `document_set_table_not_found`
+- `document_set_constraint_violation`
 
 **Testing**
 
