@@ -8,8 +8,8 @@
 
 ## 2. `vectordb` connection label
 
-- [ ] 2.1 [backend] Add the optional top-level string parameter `connection` to the `vectordb` operator metadata and config handling, with a description, no secret-capable declaration, validation against `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, and no effect on the write path. Verify: `uv run pytest tests/unit/core/operators/vectordb -q` passes, a node with and without `connection` writes identically, and flow validation of a `vault://` value, a URL, and a `${VAR}` placeholder in `connection` each name the key without echoing the value, and a valid label such as `opensearch-prod` passes.
-- [ ] 2.2 [backend] Add unit tests for the three `vectordb-operator` delta scenarios (label ignored for writing, no label unchanged, label in parameter metadata) and update the `vectordb` row in `docs/reference/OPERATORS.md` and `docs/operators/vectordb/` README with the parameter. Verify: tests pass and the README keeps its required sections in order.
+- [x] 2.1 [backend] Add the optional top-level string parameter `connection` to the `vectordb` operator metadata and config handling, with a description, no secret-capable declaration, validation against `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, and no effect on the write path. Verify: `uv run pytest tests/unit/core/operators/vectordb -q` passes, a node with and without `connection` writes identically, and flow validation of a `vault://` value, a URL, and a `${VAR}` placeholder in `connection` each name the key without echoing the value, and a valid label such as `opensearch-prod` passes.
+- [x] 2.2 [backend] Add unit tests for the three `vectordb-operator` delta scenarios (label ignored for writing, no label unchanged, label in parameter metadata) and update the `vectordb` row in `docs/reference/OPERATORS.md` and `docs/operators/vectordb/` README with the parameter. Verify: tests pass and the README keeps its required sections in order.
 
 ## 3. Per-document-set lock and DataCardService
 
