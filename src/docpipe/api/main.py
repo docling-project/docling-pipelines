@@ -69,6 +69,7 @@ from docpipe.core.constants.constants import EnvironmentVariables
 from docpipe.core.event_streaming.factory import EventStreamingFactory
 from docpipe.core.job_management.adapters.config.job_management_factory import get_default_factory
 from docpipe.exceptions.docpipe_exceptions import DocpipeException, ExternalServiceError
+from docpipe.mcp.server import mount_mcp_routes
 from docpipe.utils.infrastructure.audit import sanitize_for_log
 from docpipe.utils.infrastructure.logging import (
     configure_third_party_loggers,
@@ -259,6 +260,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if event_listener is not None:
             event_listener.start()
             cleanup.push_async_callback(event_listener.stop)
+        if _mcp_app is not None:
+            await cleanup.enter_async_context(_mcp_app.router.lifespan_context(_mcp_app))
         yield
 
 
@@ -751,6 +754,9 @@ def mount_ui_routes(target_app: FastAPI, ui_static_dir: Path) -> None:
 # Mount static files for React frontend
 static_dir = Path(__file__).parent / "static"
 mount_ui_routes(app, static_dir)
+
+# Mount Flow MCP Streamable HTTP server at /mcp (lifespan entered in FastAPI lifespan())
+_mcp_app = mount_mcp_routes(target_app=app)
 
 
 def run() -> None:
