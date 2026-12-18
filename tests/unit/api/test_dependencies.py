@@ -176,43 +176,18 @@ class TestGetDocumentSetRepository:
 
 
 class TestGetDocumentSetDataStore:
-    """get_document_set_data_store reads config via get_repository_config
-    and creates a data store through DataStoreFactory."""
+    """get_document_set_data_store delegates config resolution to DataStoreFactory."""
 
-    def test_returns_data_store_with_defaults_when_config_is_empty(self):
-        """When get_repository_config returns an empty config dict the function
-        falls back to RepositoryType.DUCKDB and DOCUMENT_SET_DEFAULT_DB_PATH."""
+    def test_delegates_to_create_from_config(self):
         mock_store = MagicMock()
 
-        with (
-            patch("docpipe.api.dependencies.AssetRepositoryFactory.get_repository_config", return_value=("duckdb", {})),
-            patch("docpipe.api.dependencies.DataStoreFactory.create", return_value=mock_store) as mock_create,
-        ):
+        with patch(
+            "docpipe.api.dependencies.DataStoreFactory.create_from_config", return_value=mock_store
+        ) as mock_create:
             result = get_document_set_data_store()
 
         assert result is mock_store
-        call_kwargs = mock_create.call_args.kwargs
-        assert call_kwargs["adapter_name"] == "duckdb"
-        assert call_kwargs["config"]["database_path"].endswith("document_sets.duckdb")
-
-    def test_uses_storage_adapter_and_database_path_from_config(self):
-        """Explicit values in repo_config are forwarded to DataStoreFactory."""
-        mock_store = MagicMock()
-        repo_config = {"storage_adapter": "duckdb", "database_path": "/custom/path/ds.duckdb"}
-
-        with (
-            patch(
-                "docpipe.api.dependencies.AssetRepositoryFactory.get_repository_config",
-                return_value=("duckdb", repo_config),
-            ),
-            patch("docpipe.api.dependencies.DataStoreFactory.create", return_value=mock_store) as mock_create,
-        ):
-            result = get_document_set_data_store()
-
-        assert result is mock_store
-        call_kwargs = mock_create.call_args.kwargs
-        assert call_kwargs["adapter_name"] == "duckdb"
-        assert call_kwargs["config"]["database_path"] == "/custom/path/ds.duckdb"
+        mock_create.assert_called_once_with()
 
 
 # ---------------------------------------------------------------------------
@@ -221,60 +196,18 @@ class TestGetDocumentSetDataStore:
 
 
 class TestGetDocumentSetAttachmentRepository:
-    """get_document_set_attachment_repository mirrors data store config resolution."""
+    """get_document_set_attachment_repository delegates config resolution to the factory."""
 
-    def test_returns_attachment_repo_with_defaults_when_config_is_empty(self):
+    def test_delegates_to_create_from_config(self):
         mock_repo = MagicMock()
 
-        with (
-            patch("docpipe.api.dependencies.AssetRepositoryFactory.get_repository_config", return_value=("duckdb", {})),
-            patch("docpipe.api.dependencies.AttachmentRepositoryFactory.create", return_value=mock_repo) as mock_create,
-        ):
+        with patch(
+            "docpipe.api.dependencies.AttachmentRepositoryFactory.create_from_config", return_value=mock_repo
+        ) as mock_create:
             result = get_document_set_attachment_repository()
 
         assert result is mock_repo
-        call_kwargs = mock_create.call_args.kwargs
-        assert call_kwargs["adapter_name"] == "duckdb"
-        assert call_kwargs["config"]["database_path"].endswith("document_sets.duckdb")
-
-    def test_uses_storage_adapter_and_database_path_from_config(self):
-        mock_repo = MagicMock()
-        repo_config = {"storage_adapter": "duckdb", "database_path": "/custom/path/ds.duckdb"}
-
-        with (
-            patch(
-                "docpipe.api.dependencies.AssetRepositoryFactory.get_repository_config",
-                return_value=("duckdb", repo_config),
-            ),
-            patch("docpipe.api.dependencies.AttachmentRepositoryFactory.create", return_value=mock_repo) as mock_create,
-        ):
-            result = get_document_set_attachment_repository()
-
-        assert result is mock_repo
-        call_kwargs = mock_create.call_args.kwargs
-        assert call_kwargs["adapter_name"] == "duckdb"
-        assert call_kwargs["config"]["database_path"] == "/custom/path/ds.duckdb"
-
-    def test_postgres_repository_type_stores_attachments_in_postgres(self):
-        """type: postgres co-locates attachments with metadata, like DocumentSetOperator does."""
-        mock_repo = MagicMock()
-        repo_config = {"host": "db", "schema": "assets"}
-
-        with (
-            patch(
-                "docpipe.api.dependencies.AssetRepositoryFactory.get_repository_config",
-                return_value=("Postgres", repo_config),
-            ),
-            patch("docpipe.api.dependencies.AttachmentRepositoryFactory.create", return_value=mock_repo) as mock_create,
-        ):
-            result = get_document_set_attachment_repository()
-
-        assert result is mock_repo
-        call_kwargs = mock_create.call_args.kwargs
-        assert call_kwargs["adapter_name"] == "postgres"
-        assert call_kwargs["config"]["host"] == "db"
-        assert call_kwargs["config"]["schema"] == "assets"
-        assert call_kwargs["config"]["database_path"].endswith("document_sets.duckdb")
+        mock_create.assert_called_once_with(asset_type_name="documentset")
 
 
 # ---------------------------------------------------------------------------
