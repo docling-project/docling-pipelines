@@ -808,6 +808,8 @@ class PIIAndHAPAnnotator(AbstractOperator):  # type: ignore[misc]
 
         remove_row_idx: list[int] = []
         remove_row_id: list[str] = []
+        # Row indexes whose annotation values were appended, in append order.
+        annotated_row_indices: list[int] = []
         # LLM-based PII/HAP detection may benefit from structured DocLang XML; pass content as-is
         new_doc_content = table[self.doc_column].to_pylist()
         name_column = table[OperatorConstants.Misc.NAME].to_pylist()
@@ -909,6 +911,7 @@ class PIIAndHAPAnnotator(AbstractOperator):  # type: ignore[misc]
                     )
 
                 self.populate_table_columns(table_columns, columns_to_add, fields_to_redact)
+                annotated_row_indices.append(doc_info["idx"])
                 metadata[Metrics.External.PROCESSED_DOCS] += 1
 
                 logger.info(
@@ -941,11 +944,21 @@ class PIIAndHAPAnnotator(AbstractOperator):  # type: ignore[misc]
                 )
                 continue
 
-        # Remove failed documents
+        # Remove failed documents. partial_ingest false drops every row that shares a
+        # failed id, including rows that were annotated successfully, so those annotation
+        # values have to be dropped before they are written onto the shorter table.
         if self.partial_ingest and len(remove_row_idx) > 0:
             table = OperatorUtils.remove_rows(table=table, remove_row_idx=remove_row_idx)
         elif not self.partial_ingest and len(remove_row_id) > 0:
             table = OperatorUtils.remove_all_rows(table=table, remove_row_id=remove_row_id)
+            PIIAndHAPAnnotator._drop_annotations_for_removed_ids(
+                table_columns=table_columns,
+                annotated_row_indices=annotated_row_indices,
+                id_column=id_column,
+                remove_row_id=remove_row_id,
+                metadata=metadata,
+                fields_to_redact=fields_to_redact,
+            )
 
         table = update_table(table, table_columns, fields_to_redact, self.display_pii)
         metadata[Metrics.External.PROCESSED_ROWS] = table.num_rows
@@ -1067,6 +1080,68 @@ class PIIAndHAPAnnotator(AbstractOperator):  # type: ignore[misc]
                 f"'{PROVIDER}' is unset; set '{capability_config_key}' to configure '{selection.provider}' separately"
             )
         return key_errors
+
+    @staticmethod
+    def _drop_annotations_for_removed_ids(
+        *,
+        table_columns: dict[str, list[Any]],
+        annotated_row_indices: list[int],
+        id_column: list[Any],
+        remove_row_id: list[Any],
+        metadata: dict[str, Any],
+        fields_to_redact: list[str],
+    ) -> None:
+        """Drop annotation values for rows removed because they share a failed document id.
+
+        Annotation lists contain one entry per successfully processed row. When every row
+        with a failed id is removed, successful rows that share that id leave the table and
+        their column values and detection counts must leave with them.
+        """
+        if not annotated_row_indices:
+            return
+        failed_ids = set(remove_row_id)
+        keep_positions = [
+            position
+            for position, row_index in enumerate(annotated_row_indices)
+            if id_column[row_index] not in failed_ids
+        ]
+        if len(keep_positions) == len(annotated_row_indices):
+            return
+
+        from .pii_and_hap_helper import (
+            COLUMN_NAME_SUFFIX,
+            DEFAULT_PII_TO_COLUMN_MAPPING,
+            DISPLAY_PII_COLUMN_SUFFIX,
+            PII_COLUMN_PREFIX,
+        )
+
+        keep_set = set(keep_positions)
+        dropped_positions = [position for position in range(len(annotated_row_indices)) if position not in keep_set]
+
+        def retain(values: list[Any]) -> list[Any]:
+            return [values[position] for position in keep_positions]
+
+        for field in fields_to_redact:
+            if field == METADATA_HAP_FIELD_NAME:
+                column_name = OperatorConstants.PIIHAP.HAP_FIELD_NAME
+                values = table_columns[column_name]
+                metadata[field] -= sum(values[position] for position in dropped_positions)
+                table_columns[column_name] = retain(values)
+                continue
+
+            mapped_name = DEFAULT_PII_TO_COLUMN_MAPPING.get(field)
+            if not mapped_name:
+                continue
+            pii_column_name = PII_COLUMN_PREFIX + mapped_name + COLUMN_NAME_SUFFIX
+            values = table_columns[pii_column_name]
+            metadata[field] -= sum(values[position] for position in dropped_positions)
+            table_columns[pii_column_name] = retain(values)
+
+            display_column_name = PII_COLUMN_PREFIX + mapped_name + DISPLAY_PII_COLUMN_SUFFIX + COLUMN_NAME_SUFFIX
+            if display_column_name in table_columns:
+                table_columns[display_column_name] = retain(table_columns[display_column_name])
+
+        metadata[Metrics.External.PROCESSED_DOCS] -= len(dropped_positions)
 
     def _populate_remove_row_id_and_index(
         self,
