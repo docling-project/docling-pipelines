@@ -121,5 +121,5 @@ The API SHALL accept `OperatorSpec(type=..., config=...)` for registered custom 
 Importing `docpipe` or `docpipe.config` SHALL NOT load the flow engine, operator registry, data_processing, PyArrow, job management, or optional model and provider packages.
 
 #### Scenario: Fresh interpreter import
-- **WHEN** `docpipe` and `docpipe.config` are imported in a new interpreter
-- **THEN** `sys.modules` contains none of the flow engine, operator registry, data_processing, PyArrow, job management, or optional provider modules
+- **WHEN** `docpipe`, `docpipe.config`, and reused provider configuration models (such as `WeaviateConfig` or `FilesystemSource`) are imported from `docpipe.core.operators.configuration` in a new interpreter
+- **THEN** `sys.modules` contains none of the flow engine, operator registry, operator packages, `data_processing`, PyArrow, job management, or optional provider SDK modules

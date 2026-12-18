@@ -10,7 +10,7 @@ Current gaps are concrete:
 - `FlowValidator` constructs operators with `validating_flow=True`. Some custom parameter checks are then skipped by `should_validate_field()`, while constructors can load models or instantiate adapters.
 - Filesystem source config validation checks path existence; static schema reuse therefore needs a pure mode, not unconditional use of the existing validators.
 - `AuthoringFlow.to_dict()` currently omits its optional flow ID. Round-trip support needs to preserve it without changing generated runtime-ID semantics.
-- The actual registry has 23 classes: 22 public components plus internal `doc_id_hash`. Do not expose the internal class merely to match registry size.
+- The actual registry has 24 classes: 23 public components (including `KeywordCountOperator` / `keyword_count` added in #732, and `PIIAndHAPAnnotator` renamed to `pii_and_hap_extract_redact` in #890) plus internal `doc_id_hash`. Do not expose the internal class merely to match registry size.
 
 Relevant existing tests include `tests/unit/test_docpipe_flow_manager*.py`, authoring model/compiler tests under `tests/unit/core/assets_management/`, and `tests/unit/utils/operators/test_config_validation.py`. Active source/extraction proposals overlap some provider config files; this change adds schemas for current behavior only.
 
@@ -24,7 +24,7 @@ Relevant existing tests include `tests/unit/test_docpipe_flow_manager*.py`, auth
 
 ### 1. A small public builder over the authoring model
 
-Expose `FlowBuilder` and `OperatorSpec` from `docpipe`, and stable configuration classes from `docpipe.config`. Put the facade in `src/docpipe/lib/flow.py`, report types in the library layer, and shared schemas/services under `src/docpipe/core/operators/configuration/`. Import schema definitions without importing concrete runtime operators or adapters. Top-level `docpipe` exports must be lazy: importing `docpipe` or `docpipe.config` must not load the flow engine, operator registry, data_processing, PyArrow, job management, or optional provider packages.
+Expose `FlowBuilder` and `OperatorSpec` from `docpipe`, and stable configuration classes from `docpipe.config`. Put the facade in `src/docpipe/lib/flow.py`, report types in the library layer, and all pure operator and reused provider schemas/services under the dependency-light `src/docpipe/core/operators/configuration/` package (for example, `src/docpipe/core/operators/configuration/providers/`), which imports only standard library modules and Pydantic. Never import `docpipe.core.operators.<op>` packages from `configuration/` because operator package `__init__.py` modules (such as `vectordb/__init__.py`) eagerly import concrete operator classes, `data_processing`, or PyArrow. Existing adapter config modules (such as `core/operators/vectordb/adapters/outbound/weaviate/config.py`) import and re-export—or extend for runtime checks—these pure schemas so adapter import paths stay backward-compatible without breaking lazy imports. Import schema definitions without importing concrete runtime operators or adapters. Top-level `docpipe` exports must be lazy: importing `docpipe` or `docpipe.config` (including reused provider schemas such as `WeaviateConfig`) must not load the flow engine, operator registry, data_processing, PyArrow, job management, or optional provider packages.
 
 Public shape:
 
@@ -91,12 +91,13 @@ Baseline exports:
 | LanguageDetect | lang_detect |
 | Readability | readability |
 | Redaction | redaction |
-| PIIAndHAP | pii_and_hap |
+| PIIAndHAP | pii_and_hap_extract_redact |
 | ExactDedup | ededup |
 | MLEnrichment | ml_enrichment |
 | SQLFilter | sql_filter |
 | Chunker | chunker |
 | Embeddings | embeddings |
+| KeywordCount | keyword_count |
 | EntityCuration | entity_curation |
 | Branching | branching |
 | Merge | merge |
@@ -106,7 +107,7 @@ Baseline exports:
 | EntityStore | entity_store |
 | StorageOutput | storage_output |
 
-`BranchRule` is a nested configuration model, not an executable operator. Existing provider config models are reused after separating environment checks (including OpenSearch, Milvus, and Weaviate `WeaviateConfig` for pure static validation without live server connections). The public `FilesystemSource` and `FilesystemDestination` models are pure; path existence stays in the runtime `FilesystemSourceConfig` and is checked at execution. Nested mappings are accepted and parsed by provider-specific schemas; model instances can be accepted too and serialize to the same dictionary. Preserve extraction's text/entity blocks, PII/HAP independent provider selection, chunker summarization, vector feature mappings, and output-format/structure settings.
+`BranchRule` is a nested configuration model, not an executable operator. `KeywordCount` aligns with `openspec/specs/backend/keyword-count-operator/spec.md`, and `Chunker` reuses the shared per-chunk-type `chunk_size` range constants defined by `fix-chunk-size-range-validation` (#449: Simple 500–5000 characters, Hybrid 100–2048 tokens, Semantic not range-checked) rather than maintaining a duplicate copy. Existing provider config models are reused by extracting pure schemas into `src/docpipe/core/operators/configuration/providers/` and re-exporting them from adapter modules (including OpenSearch, Milvus, and `WeaviateConfig` for pure static validation without live server connections or eager `vectordb` package imports). The public `FilesystemSource` and `FilesystemDestination` models are pure; path existence stays in the runtime `FilesystemSourceConfig` and is checked at execution. Nested mappings are accepted and parsed by provider-specific schemas; model instances can be accepted too and serialize to the same dictionary. Preserve extraction's text/entity blocks, PII/HAP independent provider selection, chunker summarization, vector feature mappings, and output-format/structure settings.
 
 Schema registration associates the selected operator class identity with its pure model and optional static feature resolver. Do not key extension schemas only by short name: overrides can have different contracts. Add an optional schema hook to the operator contract with a backward-compatible default of no schema; providers register their schema classes without adapter instantiation. Runtime factories keep priority resolution. Use lazy imports for schema discovery and optional providers.
 
@@ -118,7 +119,7 @@ Models retain which fields users explicitly supplied. `to_dict()` exports detach
 
 Separate known flow-wide settings and compiler/runtime envelope fields from strict authored operator keys. Validate authored node dictionaries before injecting fields such as available features and generated merge links. Internally generated fields are an explicit trusted set, not a blanket exemption for unknown authored keys. Flow-global extension keys are allowed only when claimed by a selected extension; do not let arbitrary globals bypass typo detection.
 
-Deferred secret references use the existing supported syntax, represented by a schema-level reference type without resolving their values. Static validation reuses the existing offline Vault reference policy checks (`inspect_node_references`, `SECRET_FIELDS`, `allowed_paths`, `allowed_destinations`) without contacting Vault, so permitted credential references pass while references in non-secret fields (such as `index_name`) or disallowed paths fail statically. Validate literal fields normally; defer only checks depending on references. Resolve through the existing environment/vault path and revalidate the resolved effective config before use. After resolution, secret-bearing fields hold the existing `SecretValue` from `docpipe.integrations.secrets.secret_value` (delivered by the archived `add-secret-management` change); this change reuses that existing type rather than defining a new wrapper or waiting on an unarchived change, and revalidation accepts it for those fields without coercing it to `str`. Length and pattern constraints are not checked on secret-bearing fields, because `SecretValue` does not expose its contents. Never include raw input values in secret-related diagnostics. Export preserves references for the caller's existing execution environment.
+Deferred secret references use the existing supported syntax, represented by a schema-level reference type without resolving their values. Static validation reuses the existing offline Vault reference policy checks (`inspect_node_references`, `SECRET_FIELDS`, `allowed_paths`, `allowed_destinations`) without contacting Vault, so permitted credential references pass while references in non-secret fields (such as `index_name`) or disallowed paths fail statically. Validate literal fields normally; defer only checks depending on references. Resolve through the existing environment/vault path and revalidate the resolved effective config before use. After resolution, secret-bearing fields hold the existing `SecretValue` from `docpipe.integrations.secrets.secret_value` (delivered by the archived `add-secret-management` change); this change reuses that existing type rather than defining a new wrapper or waiting on an unarchived change, and revalidation accepts it for those fields without coercing it to `str`. Length and pattern constraints are not checked on secret-bearing fields, because `SecretValue` does not expose its contents. Secret-bearing fields on typed configuration models (matching `SECRET_FIELDS`) also redact literal secret values in `repr()`, `str()`, and log formatting (rendering a fixed placeholder such as `"***"` so `print(cfg.VectorDB(...))` and notebook display never leak passwords, tokens, or API keys, while preserving safe unresolved references such as `${ENV_VAR}` or `vault:...` and keeping `to_dict()` intact for serialization and execution). Never include raw input values in secret-related diagnostics. Export preserves references for the caller's existing execution environment.
 
 Alternative: materialize every default on model construction. Rejected because that would silently override inherited `doc_column` and other global settings. Blind Pydantic coercion would also hide user mistakes.
 
@@ -130,7 +131,7 @@ Stages:
 
 1. Typed construction: validate known authored values without resource access.
 2. `FlowBuilder.validate()`, manager validation, CLI validation, REST validation: validate effective schemas, structural rules, and known input/output features without runtime constructors.
-3. Execution: existing cancellation check first, pure parameter preflight on the final merged effective settings (including job-run overrides) next, secret resolution and deferred/environment checks before affected resources, then existing orchestrator execution. Mandatory parameter checks remain active when DAG validation is disabled.
+3. Execution: existing cancellation check first, pure parameter preflight on the final merged effective settings (including job-run overrides) next, secret resolution and deferred/environment checks before affected resources, then existing orchestrator execution. During the transition release, execution preflight respects `validation.strict_parameter_mode` / `DOCPIPE_STRICT_PARAMETER_VALIDATION` (`warn` | `error`, defaulting to `warn` for execution preflight while Python authoring and `validate_flow` enforce `error` immediately): in `warn` mode, saved flows or `disable_validation=True` runs with strict parameter violations emit structured node/field deprecation warnings instead of failing immediately, giving operators a warning period before `error` becomes the default in the next minor release, where mandatory parameter checks remain active even when DAG validation is disabled.
 
 Filesystem source existence, destination access, model availability, vector index compatibility, and network credentials remain execution concerns. Existing provider validators that perform these checks must be split or supplied with an explicit pure context that does not probe resources. Existing execution checks are retained. Do not promise that static success proves credentials or remote index compatibility.
 
@@ -156,7 +157,7 @@ No new REST routes or DTO shape changes. Existing metadata/validation service ad
 
 ## Risks / Trade-offs
 
-- Stricter checks reject formerly ignored fields -> Explicit breaking-change notice, validated existing examples, documented aliases and provider passthrough; do not silently drop unknown settings.
+- Stricter checks reject formerly ignored fields -> Phased rollout (`warn` default for execution preflight during the transition release, `error` in the next minor release), an offline `--audit-stored-flows` CLI scan for persisted DuckDB/PostgreSQL flows, explicit breaking-change and `disable_validation` migration notes, validated existing examples, documented aliases and provider passthrough; do not silently drop unknown settings.
 - Provider/schema drift and evolving extraction features -> Schema-to-metadata tests, registry coverage tests, and coordination with active proposals; never implement their planned features here.
 - Optional imports initialize resources -> Lazy schema imports and tests that fail if constructors, network, downloads, storage opens, or path probes are used during static operations.
 - Inheritance/reference handling changes behavior -> Differential tests for omitted fields, explicit defaults, nested references, node overrides, and JSON/Elyra parity.
@@ -165,6 +166,12 @@ No new REST routes or DTO shape changes. Existing metadata/validation service ad
 
 ## Migration Plan
 
-Implement pure contracts and registry coverage first, then integrate validation and metadata, then expose the builder. Keep existing file/dictionary manager entrypoints and authoring JSON shape. Run focused compatibility tests and validate documented examples before enabling strict checks. Document corrected invalid configurations in the programmatic guide/reference; do not modify CHANGELOG.md.
+Implement pure contracts and registry coverage first, then integrate validation and metadata, then expose the builder. Keep existing file/dictionary manager entrypoints and authoring JSON shape. Run focused compatibility tests and validate documented examples before enabling strict checks. Document corrected invalid configurations and the `disable_validation` behavior change (graph-validation bypass only; parameter safety checks remain mandatory in `error` mode) in `docs/guides/PYTHON_API_GUIDE.md` and `docs/reference/` migration/validation docs; do not modify CHANGELOG.md.
 
-No persistent data migration is needed. Rollback consists of reverting the new validation/builder integration; previously stored valid authoring dictionaries and runtime outputs remain usable. No dependency changes are planned; if implementation genuinely requires one, regenerate `uv.lock` and sync the venv according to repository policy.
+Phased rollout for already-saved flows in DuckDB and PostgreSQL:
+1. Transition release defaults execution preflight to `warn` mode (`validation.strict_parameter_mode: warn | error`, overridable via `DOCPIPE_STRICT_PARAMETER_VALIDATION=warn|error`), logging structured diagnostics (node, field path) and a deprecation warning whenever a saved flow or `disable_validation=True` run fails strict checks.
+2. Ship an offline stored-flow audit CLI option (`docling-pipelines --audit-stored-flows`) that scans all flows in the configured DuckDB or PostgreSQL repository using the pure validation service without executing or mutating them.
+3. Document the `disable_validation` behavior change and remediation workflow in migration/validation docs.
+4. Flip the default execution preflight mode to `error` in the following minor release.
+
+No database schema migration is needed, though stored flows containing previously ignored invalid keys must be audited with `--audit-stored-flows` and cleaned up before enabling `error` mode. Rollback consists of reverting the new validation/builder integration (or setting `strict_parameter_mode: warn` during the transition); previously stored valid authoring dictionaries and runtime outputs remain usable. No dependency changes are planned; if implementation genuinely requires one, regenerate `uv.lock` and sync the venv according to repository policy.

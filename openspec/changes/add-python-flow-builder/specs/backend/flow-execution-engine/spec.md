@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Parameter preflight precedes runtime resource initialization
-After the existing cancellation check, execution SHALL validate the final merged effective built-in operator parameters (flow `global_config`, saved node configuration, and job-run parameter overrides) using the shared configuration contracts before initializing operator resources. Parameter failures SHALL identify the node and field. Existing graph-validation controls (`disable_validation`) SHALL NOT bypass mandatory parameter safety checks.
+After the existing cancellation check, execution SHALL validate the final merged effective built-in operator parameters (flow `global_config`, saved node configuration, and job-run overrides) before initializing operator resources. Parameter failures SHALL identify the node and field. Once `error` mode is active, `disable_validation` SHALL NOT bypass mandatory parameter checks; during the transition release, `validation.strict_parameter_mode` (`warn` default | `error`) SHALL control enforcement.
 
 #### Scenario: Invalid value before vector connection
 - **WHEN** a flow contains an invalid built-in parameter and its vector database is unavailable
@@ -20,6 +20,17 @@ After the existing cancellation check, execution SHALL validate the final merged
 #### Scenario: Invalid job override with graph validation disabled
 - **WHEN** a saved flow sets `chunk_size=512` and disables graph validation, and a job run overrides `chunk_size="large"`
 - **THEN** parameter preflight validates the final merged settings and rejects the invalid override before initializing operator resources
+
+#### Scenario: Warn-first transition mode for saved flows
+- **WHEN** execution preflight runs in `warn` mode on a saved flow (including a flow with `disable_validation=True`) containing a strict parameter violation
+- **THEN** execution logs structured diagnostics identifying the node, field, and `disable_validation` deprecation notice without aborting the run
+
+### Requirement: Stored flows can be audited offline
+The CLI SHALL provide an offline stored-flow audit check (`docling-pipelines --audit-stored-flows`) that scans flows persisted in the configured DuckDB or PostgreSQL repository using the shared pure validation service without executing or mutating stored flows.
+
+#### Scenario: Audit persisted flows before enabling strict mode
+- **WHEN** an operator runs `docling-pipelines --audit-stored-flows` against a DuckDB or PostgreSQL repository containing a saved flow with an unknown key or invalid parameter type
+- **THEN** the audit reports the flow identifier/name and all node/field parameter violations without executing operators or modifying stored records
 
 ### Requirement: Resolved values receive execution checks
 Execution SHALL retain existing environment and provider checks after secret resolution. Deferred schema constraints SHALL be checked against resolved values before the affected resource is used. Diagnostics SHALL NOT reveal resolved secret values.
