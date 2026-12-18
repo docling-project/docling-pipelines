@@ -214,7 +214,7 @@ class DocumentSet(Asset):
 
         data_card = None
         raw_data_card = data.get("data_card")
-        if raw_data_card and isinstance(raw_data_card, dict):
+        if isinstance(raw_data_card, dict):
             data_card = DataCard.from_dict(data=raw_data_card)
 
         # Support both asset_id and id for backward compatibility

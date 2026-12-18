@@ -10,7 +10,21 @@ from typing import Any
 
 import pytest
 
-from docpipe.core.assets.document_sets.domain.models.data_card import DataCard, DataCardDerivativeStore
+from docpipe.core.assets.document_sets.domain.models.data_card import (
+    DataCard,
+    DataCardChunkDetails,
+    DataCardCurator,
+    DataCardDerivativeStore,
+    DataCardDocuments,
+    DataCardEmbedding,
+    DataCardFeatureMapping,
+    DataCardFlow,
+    DataCardFlowDetails,
+    DataCardJob,
+    DataCardOperator,
+    DataCardRun,
+    DataCardSource,
+)
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "enterprise_data_card.json"
 
@@ -44,7 +58,7 @@ def _subset(*, expected: Any, actual: Any) -> bool:
             and len(expected) == len(actual)
             and all(_subset(expected=e, actual=a) for e, a in zip(expected, actual, strict=True))
         )
-    return bool(expected == actual)
+    return type(expected) is type(actual) and bool(expected == actual)
 
 
 def _operators(*, card: DataCard) -> list:
@@ -142,3 +156,33 @@ class TestLenientLoading:
 
     def test_empty_dictionary_loads_empty_card(self) -> None:
         assert DataCard.from_dict(data={}) == DataCard()
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            DataCard,
+            DataCardFlow,
+            DataCardFlowDetails,
+            DataCardJob,
+            DataCardRun,
+            DataCardOperator,
+            DataCardSource,
+            DataCardEmbedding,
+            DataCardFeatureMapping,
+        ],
+    )
+    @pytest.mark.parametrize("value", [None, "text", 7, ["a"], True])
+    def test_value_that_is_not_a_dictionary_loads_empty(self, model: Any, value: Any) -> None:
+        assert model.from_dict(data=value) == model()
+
+    @pytest.mark.parametrize(
+        "model", [DataCardCurator, DataCardDocuments, DataCardChunkDetails, DataCardDerivativeStore]
+    )
+    @pytest.mark.parametrize("value", [None, "text", 7, ["a"], True])
+    def test_optional_value_that_is_not_a_dictionary_loads_as_none(self, model: Any, value: Any) -> None:
+        assert model.from_dict(data=value) is None
+
+    def test_leaf_comparison_distinguishes_a_boolean_from_an_integer(self) -> None:
+        assert not _subset(expected=1, actual=True)
+        assert not _subset(expected=0, actual=False)
+        assert _subset(expected=True, actual=True)

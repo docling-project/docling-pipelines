@@ -673,7 +673,11 @@ class TestConnectionLabel:
             "has space",
             "x" * 65,
             12,
+            True,
             ["opensearch-prod"],
+            "opensearch-prod\n",
+            ".leading-dot",
+            "_leading_underscore",
         ],
     )
     def test_unusable_label_is_rejected_without_echo(self, label):
