@@ -109,6 +109,3 @@ frontend/coverage/
 
 # Slack app tokens for the Slack RAG demo
 .slack_env
-
-# Local Milvus data from deployments/docker/docker-compose.milvus-embed.yml
-deployments/docker/volumes/
