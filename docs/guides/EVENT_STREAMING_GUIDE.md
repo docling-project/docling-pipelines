@@ -16,7 +16,12 @@ Event mapping is part of event streaming. It connects an event's routing key to 
     - [Example: an invoice is created](#example-an-invoice-is-created)
     - [What the event triggers](#what-the-event-triggers)
     - [Update events](#update-events)
-    - [Processing failures](#processing-failures)
+    - [Delete events](#delete-events)
+    - [Processing failures and dead-letter queue](#processing-failures-and-dead-letter-queue)
+    - [Timeouts and shutdown](#timeouts-and-shutdown)
+    - [Rebalance and partition assignment](#rebalance-and-partition-assignment)
+    - [Security settings](#security-settings)
+    - [Standalone ingest worker](#standalone-ingest-worker)
 
 ## Event mapping
 
@@ -32,8 +37,8 @@ An event mapping stores two fields:
 The event payload uses `routing_key`; the mapping API uses `key` for the same value. A mapping with `key: "invoices"`
 associates events whose `routing_key` is `"invoices"` with the saved flow identified by `flow_id`.
 
-Keys contain ASCII letters, digits, hyphens, and underscores. Lookups are case-insensitive, and responses preserve the
-key's original letter casing.
+Keys contain ASCII letters, digits, hyphens, underscores, and dots (e.g. `invoices` or `invoices.eu.tax`). Lookups are case-insensitive, and responses preserve the
+key's original letter casing. The key `__dlq_unparseable__` is reserved for dead-letter placeholders and cannot be registered.
 
 ### Setup
 
@@ -272,13 +277,84 @@ ingest fetches that item and does not scan the library or drive. For `slack`, `f
 shared files. In every case the flow's own `provider_config` supplies the credentials and connection details, which are
 never read from the event.
 
-### Processing failures
+### Delete events
 
-The listener processes one event at a time on its consumer thread. Invalid events, missing mappings, missing or
-invalid flows, operator exceptions, and operator-reported failures (such as a failed node status or `failed_docs`) halt
-remaining nodes in that attempt, release constructed operators, and log the failure with Kafka record context.
+An event with `operation: "delete"` and a matching `routing_key` dispatches to the mapped saved flow just like `create`
+and `update` events. The listener and dispatch service are operation-agnostic; handling the deletion (e.g., purging
+embeddings or vector database entries) is governed by the operators within the flow.
 
-Automatic retries are not currently enabled, and the listener commits the Kafka offset synchronously after each
-dispatch attempt finishes (whether it succeeded or failed) or an invalid event is rejected. Kafka consumer error
-records are logged and skipped without committing. An offset commit failure is logged separately and can cause an event
-to be delivered again after a restart or rebalance.
+### Processing failures and dead-letter queue
+
+The listener processes one event at a time on its consumer thread. When an event fails (due to schema validation errors,
+missing routing mappings, flow compilation failures, or operator exceptions), the listener fails fast with no in-loop
+retries and publishes the record to a configured dead-letter topic (`DOCPIPE_EVENT_DLQ_TOPIC`, defaulting to `<input_topic>.dlq`).
+
+The offset is committed synchronously **only after** the dead-letter publication succeeds. If dead-letter publication fails,
+the offset is not committed, the listener seeks back to the failed offset, and the message is redelivered.
+
+Dead-letter records adhere to the same `InputEvent` JSON schema as the input topic and preserve the original record's key.
+Every dead-letter record includes standard metadata headers:
+
+- `x-source-topic`: Input topic of the original message.
+- `x-source-partition`: Partition number of the original message.
+- `x-source-offset`: Offset of the original message.
+- `x-failed-at`: RFC 3339 timestamp when the failure occurred.
+- `x-error-class`: Sanitized name of the error class.
+- `x-error-message`: Sanitized error description (capped at 512 bytes, with sensitive paths, credentials, and URIs redacted).
+
+#### Placeholders for unparseable messages
+
+When a message cannot be parsed as JSON or violates the `InputEvent` schema, the listener creates a placeholder `InputEvent`
+with a fresh `event_id`, failure timestamp, and the reserved routing key `__dlq_unparseable__`. The placeholder carries:
+
+- `x-dlq-placeholder`: Set to `"true"`.
+- `x-original-routing-key`: The original routing key if it could be extracted from JSON bytes.
+
+Placeholders do not carry raw payload bytes to avoid exceeding message size limits.
+
+#### Generic replay rule
+
+When replaying records from the dead-letter topic, compare `x-source-offset` with later records for the same key and
+drop any superseded records before re-producing payloads to the input topic.
+
+### Timeouts and shutdown
+
+- **Maximum poll interval (`KAFKA_MAX_POLL_INTERVAL_MS`)**: Configures the consumer's maximum poll interval (default: `300000` ms).
+- **Per-event execution timeout (`DOCPIPE_EVENT_EXECUTION_TIMEOUT_SECONDS`)**: Enforces a strict execution deadline for each event (default: 80% of poll interval). If an event exceeds this timeout, the listener signals cooperative cancellation, publishes the event to the dead-letter topic with error class `EventTimeout`, commits the offset, and pauses consumption for a brief grace window to allow the worker thread to exit.
+- **Stop timeout (`DOCPIPE_EVENT_STOP_TIMEOUT_SECONDS`)**: Defines the maximum time `stop()` will wait for the active event cycle to complete (default: execution timeout + 30 seconds).
+
+### Rebalance and partition assignment
+
+The consumer uses the `cooperative-sticky` partition assignment strategy (`partition.assignment.strategy=cooperative-sticky`).
+Because librdkafka rejects consumer groups with mixed assignment strategies, upgrading from eager assignment requires
+stopping the consumer group or changing the `group.id`.
+
+### Security settings
+
+To connect to secured Kafka clusters and Schema Registry instances, configure:
+
+- `KAFKA_SECURITY_PROTOCOL`: `PLAINTEXT` (default), `SSL`, `SASL_PLAINTEXT`, or `SASL_SSL`.
+- `KAFKA_SASL_MECHANISM`: `PLAIN` (default for SASL), `SCRAM-SHA-256`, `SCRAM-SHA-512`, `GSSAPI`, or `OAUTHBEARER`.
+- `KAFKA_SASL_USERNAME`: Username for SASL authentication.
+- `KAFKA_SASL_PASSWORD`: Password for SASL authentication.
+- `KAFKA_SSL_CA_LOCATION`: Path to SSL CA certificate bundle.
+- `SCHEMA_REGISTRY_BASIC_AUTH_USER_INFO`: Basic auth credentials (`username:password`) for Schema Registry.
+
+### Standalone ingest worker
+
+A dedicated ingest worker can be run independently of the REST API:
+
+```bash
+docling-pipelines-ingest-worker
+```
+
+Or as a Python module:
+
+```bash
+python -m docpipe.cli.ingest_worker
+```
+
+The worker initializes logging, secret providers (such as Vault), audit logging, and custom operators identical to the API
+lifespan. It handles `SIGTERM` and `SIGINT` gracefully by draining any active event before shutting down.
+
+When running as part of the REST API, the `/health` endpoint checks listener health and returns HTTP 503 if the listener thread terminates unexpectedly.

@@ -29,15 +29,29 @@ def register_schema(*, topic: str, schema_file: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Register a JSON schema with Schema Registry.")
-    parser.add_argument("topic", help="Kafka topic whose value schema to register.")
-    parser.add_argument("schema_file", help="Path to the JSON schema file.")
-    args = parser.parse_args()
-    try:
-        register_schema(topic=args.topic, schema_file=args.schema_file)
-    except Exception as error:
-        logger.exception("Failed to register schema")
-        raise SystemExit(1) from error
+    parser = argparse.ArgumentParser(description="Register a JSON schema with Schema Registry for one or more topics.")
+    parser.add_argument("args", nargs="+", help="Topics followed by schema file, or topics with --schema-file.")
+    parser.add_argument("--schema-file", "-s", dest="schema_file", default=None, help="Path to the JSON schema file.")
+    parsed_args = parser.parse_args()
+
+    if parsed_args.schema_file:
+        schema_file = parsed_args.schema_file
+        topics = parsed_args.args
+    else:
+        if len(parsed_args.args) < 2:
+            parser.error("Must provide at least one topic and a schema file.")
+        schema_file = parsed_args.args[-1]
+        topics = parsed_args.args[:-1]
+
+    for topic in topics:
+        topic_clean = topic.strip()
+        if not topic_clean:
+            continue
+        try:
+            register_schema(topic=topic_clean, schema_file=schema_file)
+        except Exception as error:
+            logger.exception("Failed to register schema for topic %s", topic_clean)
+            raise SystemExit(1) from error
 
 
 if __name__ == "__main__":

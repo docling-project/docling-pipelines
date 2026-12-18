@@ -128,6 +128,7 @@ services:
     image: apache/kafka:4.4.0
     environment:
       KAFKA_INPUT_TOPIC: ${KAFKA_INPUT_TOPIC:?Set KAFKA_INPUT_TOPIC}
+      DOCPIPE_EVENT_DLQ_TOPIC: ${DOCPIPE_EVENT_DLQ_TOPIC:-}
     volumes:
       - ./scripts/kafka-init.sh:/kafka-init.sh:ro
     entrypoint: ["/bin/sh", "/kafka-init.sh"]
@@ -166,8 +167,10 @@ services:
     command:
       - python
       - /app/register_schema.py
-      - ${KAFKA_INPUT_TOPIC:?Set KAFKA_INPUT_TOPIC}
+      - --schema-file
       - /app/schemas/event_schema.json
+      - ${KAFKA_INPUT_TOPIC:?Set KAFKA_INPUT_TOPIC}
+      - ${DOCPIPE_EVENT_DLQ_TOPIC:-${KAFKA_INPUT_TOPIC}.dlq}
     depends_on:
       kafka-init:
         condition: service_completed_successfully

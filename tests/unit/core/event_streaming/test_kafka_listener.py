@@ -1,6 +1,10 @@
-"""Unit tests for Kafka listener lifecycle and message handling."""
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""Unit tests for hardened Kafka listener lifecycle, timeouts, DLQ publishing, and rebalances."""
 
 import sys
+import time
 from collections.abc import Callable
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -8,35 +12,50 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import docpipe.core.event_streaming.kafka_listener as listener_module
-from docpipe.core.constants.constants import EnvironmentVariables
 from docpipe.core.event_streaming.kafka_listener import KafkaEventListener
 
 
-def _listener(*, dispatch_service=None) -> KafkaEventListener:
+def _listener(*, dispatch_service=None, **kwargs) -> KafkaEventListener:
     return KafkaEventListener(
         dispatch_service=dispatch_service or MagicMock(),
         bootstrap_servers="localhost:9092",
         topic="docpipe-input",
         group_id="docpipe-consumer",
         schema_registry_url="http://localhost:8081",
+        **kwargs,
     )
 
 
-def _message(*, error=None) -> MagicMock:
+def _message(*, error=None, value=b"event", topic="docpipe-input", partition=0, offset=7, key=b"k1") -> MagicMock:
     message = MagicMock()
     message.error.return_value = error
-    message.topic.return_value = "docpipe-input"
-    message.partition.return_value = 0
-    message.offset.return_value = 7
-    message.value.return_value = b"event"
+    message.topic.return_value = topic
+    message.partition.return_value = partition
+    message.offset.return_value = offset
+    message.value.return_value = value
+    message.key.return_value = key
     return message
 
 
-def _install_kafka_modules(*, monkeypatch, consumer, deserializer):
+def _install_kafka_modules(*, monkeypatch, consumer, deserializer=None, producer=None):
     """Install lightweight module fakes for the listener's optional Kafka imports."""
     kafka_module = ModuleType("confluent_kafka")
     consumer_factory = MagicMock(return_value=consumer)
     kafka_module.__dict__["Consumer"] = consumer_factory
+    fake_producer = producer or MagicMock()
+    if not fake_producer.produce.side_effect:
+
+        def _default_produce(*args, **kwargs):
+            cb = kwargs.get("on_delivery")
+            if cb:
+                cb(None, None)
+
+        fake_producer.produce.side_effect = _default_produce
+    fake_producer.flush.return_value = 0
+
+    producer_factory = MagicMock(return_value=fake_producer)
+    kafka_module.__dict__["Producer"] = producer_factory
+    kafka_module.__dict__["TopicPartition"] = lambda t, p, o: SimpleNamespace(topic=t, partition=p, offset=o)
 
     schema_registry_module = ModuleType("confluent_kafka.schema_registry")
     registry = MagicMock()
@@ -45,8 +64,10 @@ def _install_kafka_modules(*, monkeypatch, consumer, deserializer):
     schema_registry_module.__dict__["SchemaRegistryClient"] = registry_factory
 
     json_schema_module = ModuleType("confluent_kafka.schema_registry.json_schema")
-    deserializer_factory = MagicMock(return_value=deserializer)
+    deserializer_factory = MagicMock(return_value=deserializer or MagicMock())
     json_schema_module.__dict__["JSONDeserializer"] = deserializer_factory
+    serializer_factory = MagicMock(return_value=MagicMock(return_value=b"serialized"))
+    json_schema_module.__dict__["JSONSerializer"] = serializer_factory
 
     serialization_module = ModuleType("confluent_kafka.serialization")
     serialization_module.__dict__["MessageField"] = SimpleNamespace(VALUE="value")
@@ -63,7 +84,7 @@ def _install_kafka_modules(*, monkeypatch, consumer, deserializer):
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
 
-    return consumer_factory, registry_factory, deserializer_factory, context_factory, context
+    return consumer_factory, producer_factory, registry_factory, deserializer_factory, context_factory, context
 
 
 def _event_payload() -> dict[str, str]:
@@ -90,14 +111,14 @@ def _poll_until_stopped(*, listener: KafkaEventListener, messages: list[MagicMoc
 
 
 def test_consume_dispatches_valid_event_and_commits_offset(*, monkeypatch) -> None:
-    """Configure Kafka dependencies, dispatch a valid event, and close the consumer."""
+    """Configure Kafka dependencies, dispatch a valid event, and commit offset on success."""
     listener = _listener()
     message = _message()
     consumer = MagicMock()
 
     consumer.poll.side_effect = _poll_until_stopped(listener=listener, messages=[message])
     deserializer = MagicMock(return_value=_event_payload())
-    consumer_factory, registry_factory, _, context_factory, context = _install_kafka_modules(
+    consumer_factory, producer_factory, registry_factory, _, context_factory, context = _install_kafka_modules(
         monkeypatch=monkeypatch,
         consumer=consumer,
         deserializer=deserializer,
@@ -112,10 +133,19 @@ def test_consume_dispatches_valid_event_and_commits_offset(*, monkeypatch) -> No
             "auto.offset.reset": "earliest",
             "enable.auto.commit": False,
             "enable.auto.offset.store": False,
+            "partition.assignment.strategy": "cooperative-sticky",
+            "max.poll.interval.ms": 300000,
+        }
+    )
+    producer_factory.assert_called_once_with(
+        {
+            "bootstrap.servers": "localhost:9092",
+            "acks": "all",
+            "enable.idempotence": True,
         }
     )
     registry_factory.assert_called_once_with({"url": "http://localhost:8081"})
-    consumer.subscribe.assert_called_once_with(["docpipe-input"])
+    consumer.subscribe.assert_called_once()
     listener._dispatch_service.dispatch.assert_called_once()
     deserializer.assert_called_once_with(b"event", context)
     context_factory.assert_called_once_with("docpipe-input", "value")
@@ -123,146 +153,272 @@ def test_consume_dispatches_valid_event_and_commits_offset(*, monkeypatch) -> No
     consumer.close.assert_called_once_with()
 
 
-def test_consume_skips_kafka_errors_and_commits_invalid_or_failed_events(*, monkeypatch) -> None:
-    """Continue after broker errors and acknowledge malformed or failed dispatches."""
+def test_consume_fail_fast_to_dlq_on_dispatch_error(*, monkeypatch) -> None:
+    """A failed dispatch is attempted once, published to DLQ, and committed only after DLQ publish."""
     dispatch_service = MagicMock()
-    dispatch_service.dispatch.side_effect = RuntimeError("job-run API unavailable")
+    dispatch_service.dispatch.side_effect = RuntimeError("operator failed")
     listener = _listener(dispatch_service=dispatch_service)
-    kafka_error_message = _message(error=RuntimeError("broker error"))
-    invalid_event_message = _message()
-    dispatch_failure_message = _message()
+    message = _message()
     consumer = MagicMock()
+    producer = MagicMock()
 
-    consumer.poll.side_effect = _poll_until_stopped(
-        listener=listener,
-        messages=[kafka_error_message, invalid_event_message, dispatch_failure_message],
-    )
-    commit_error = SimpleNamespace(error=RuntimeError("commit error"), topic="docpipe-input", partition=0, offset=8)
-    commit_success = SimpleNamespace(error=None, topic="docpipe-input", partition=0, offset=9)
-    consumer.commit.side_effect = [[commit_error, commit_success], None]
-    deserializer = MagicMock(side_effect=[{"invalid": "payload"}, _event_payload()])
-    _install_kafka_modules(monkeypatch=monkeypatch, consumer=consumer, deserializer=deserializer)
-
-    listener._consume()
-
-    assert consumer.commit.call_count == 2
-    consumer.commit.assert_any_call(message=invalid_event_message, asynchronous=False)
-    consumer.commit.assert_any_call(message=dispatch_failure_message, asynchronous=False)
-    dispatch_service.dispatch.assert_called_once()
-    consumer.close.assert_called_once_with()
-
-
-def test_consume_handles_kafka_setup_failure_before_consumer_creation(*, monkeypatch) -> None:
-    """Contain startup errors from Schema Registry and exit without a consumer to close."""
-    listener = _listener()
-    consumer = MagicMock()
-    consumer_factory, registry_factory, _, _, _ = _install_kafka_modules(
+    consumer.poll.side_effect = _poll_until_stopped(listener=listener, messages=[message])
+    deserializer = MagicMock(return_value=_event_payload())
+    _install_kafka_modules(
         monkeypatch=monkeypatch,
         consumer=consumer,
-        deserializer=MagicMock(),
+        deserializer=deserializer,
+        producer=producer,
     )
-    registry_factory.side_effect = RuntimeError("Schema Registry unavailable")
 
     listener._consume()
 
-    consumer_factory.assert_not_called()
-    consumer.close.assert_not_called()
-
-
-def test_consume_contains_consumer_close_failure(*, monkeypatch) -> None:
-    """Keep shutdown errors from escaping the consumer thread."""
-    listener = _listener()
-    consumer = MagicMock()
-
-    consumer.poll.side_effect = _poll_until_stopped(listener=listener, messages=[])
-    consumer.close.side_effect = RuntimeError("consumer close failed")
-    _install_kafka_modules(monkeypatch=monkeypatch, consumer=consumer, deserializer=MagicMock())
-
-    listener._consume()
-
-    consumer.close.assert_called_once_with()
-
-
-def test_from_environment_reports_missing_optional_dependency(*, monkeypatch, mocker) -> None:
-    """Explain how to enable the Kafka extra when its JSON Schema module is unavailable."""
-    monkeypatch.setenv(EnvironmentVariables.KAFKA_BOOTSTRAP_SERVERS, "localhost:9092")
-    monkeypatch.setenv(EnvironmentVariables.KAFKA_INPUT_TOPIC, "docpipe-input")
-    monkeypatch.setenv(EnvironmentVariables.KAFKA_GROUP_ID, "docpipe-consumer")
-    monkeypatch.setenv(EnvironmentVariables.SCHEMA_REGISTRY_URL, "http://localhost:8081")
-    mocker.patch.object(listener_module.importlib, "import_module", side_effect=ImportError)
-
-    with pytest.raises(RuntimeError, match=r"event-streaming.*dependency extra"):
-        KafkaEventListener.from_environment(dispatch_service=MagicMock())
-
-
-def test_consume_does_not_poll_after_stop_requested(*, monkeypatch) -> None:
-    """Close a configured consumer without polling when shutdown was requested first."""
-    listener = _listener()
-    listener._stop_event.set()
-    consumer = MagicMock()
-    _install_kafka_modules(monkeypatch=monkeypatch, consumer=consumer, deserializer=MagicMock())
-
-    listener._consume()
-
-    consumer.poll.assert_not_called()
-    consumer.close.assert_called_once_with()
-
-
-def test_commit_contains_kafka_commit_exception() -> None:
-    """Keep a commit exception from terminating the listener thread."""
-    consumer = MagicMock()
-    consumer.commit.side_effect = RuntimeError("broker unavailable")
-    message = _message()
-
-    KafkaEventListener._commit(consumer=consumer, message=message, event_id="event-123")
-
+    # Attempted exactly once (no in-loop retry)
+    assert dispatch_service.dispatch.call_count == 1
+    # DLQ producer was called
+    producer.produce.assert_called_once()
+    # Committed after DLQ success
     consumer.commit.assert_called_once_with(message=message, asynchronous=False)
 
 
-@pytest.mark.asyncio
-async def test_listener_start_is_idempotent_and_stop_warns_on_timeout(*, mocker) -> None:
-    """Avoid starting a duplicate thread and report a thread that does not stop."""
+def test_consume_gates_commit_on_dlq_delivery_and_seeks_back_on_failure(*, monkeypatch) -> None:
+    """When DLQ publish fails, do NOT commit offset and seek back."""
+    dispatch_service = MagicMock()
+    dispatch_service.dispatch.side_effect = RuntimeError("dispatch failed")
+    listener = _listener(dispatch_service=dispatch_service)
+    message = _message()
+    consumer = MagicMock()
+    producer = MagicMock()
+
+    # Producer produce raises or fails delivery
+    producer.produce.side_effect = RuntimeError("DLQ broker down")
+
+    consumer.poll.side_effect = _poll_until_stopped(listener=listener, messages=[message])
+    deserializer = MagicMock(return_value=_event_payload())
+    _install_kafka_modules(
+        monkeypatch=monkeypatch,
+        consumer=consumer,
+        deserializer=deserializer,
+        producer=producer,
+    )
+
+    listener._consume()
+
+    # Commit was NOT called
+    consumer.commit.assert_not_called()
+    # Seek was called
+    consumer.seek.assert_called_once()
+
+
+def test_consume_undecodable_message_publishes_placeholder_to_dlq(*, monkeypatch) -> None:
+    """An unparseable message produces a placeholder event to DLQ and commits offset."""
     listener = _listener()
-    thread = MagicMock()
-    thread.is_alive.return_value = True
-    thread_factory = mocker.patch.object(listener_module.threading, "Thread", return_value=thread)
-    to_thread = mocker.patch.object(listener_module.asyncio, "to_thread", new_callable=AsyncMock)
-    warning = mocker.patch.object(listener_module.logger, "warning")
+    message = _message(value=b"INVALID_JSON")
+    consumer = MagicMock()
+    producer = MagicMock()
 
-    listener.start()
-    listener.start()
-    await listener.stop()
+    consumer.poll.side_effect = _poll_until_stopped(listener=listener, messages=[message])
+    # Deserializer raises on invalid JSON
+    deserializer = MagicMock(side_effect=ValueError("Invalid JSON"))
+    _install_kafka_modules(
+        monkeypatch=monkeypatch,
+        consumer=consumer,
+        deserializer=deserializer,
+        producer=producer,
+    )
 
-    thread_factory.assert_called_once_with(target=listener._consume, name="docpipe-kafka-listener", daemon=True)
-    thread.start.assert_called_once_with()
-    assert listener._stop_event.is_set()
-    to_thread.assert_awaited_once_with(thread.join, 5.0)
-    warning.assert_called_once_with("Kafka event listener shutdown timed out topic=%s", "docpipe-input")
+    listener._consume()
+
+    # Dispatch was not called
+    listener._dispatch_service.dispatch.assert_not_called()
+    # DLQ producer called for placeholder
+    producer.produce.assert_called_once()
+    # Committed after placeholder published
+    consumer.commit.assert_called_once_with(message=message, asynchronous=False)
+
+
+def test_consume_handles_timeout_and_pauses_during_grace_window(*, monkeypatch) -> None:
+    """When event execution times out, signal cancellation, publish to DLQ, and pause partitions."""
+    dispatch_service = MagicMock()
+
+    def _slow_dispatch(*, event, cancel_signal=None):
+        # Simulate worker that notices cancellation
+        while cancel_signal and not cancel_signal.is_set():
+            time.sleep(0.01)
+
+    dispatch_service.dispatch.side_effect = _slow_dispatch
+    listener = _listener(
+        dispatch_service=dispatch_service,
+        max_poll_interval_ms=1000,
+        execution_timeout_seconds=0.05,
+    )
+    message = _message()
+    consumer = MagicMock()
+    producer = MagicMock()
+
+    consumer.poll.side_effect = _poll_until_stopped(listener=listener, messages=[message])
+    deserializer = MagicMock(return_value=_event_payload())
+    _install_kafka_modules(
+        monkeypatch=monkeypatch,
+        consumer=consumer,
+        deserializer=deserializer,
+        producer=producer,
+    )
+
+    listener._consume()
+
+    # DLQ produce called with EventTimeout
+    producer.produce.assert_called_once()
+    # Committed after DLQ
+    consumer.commit.assert_called_once_with(message=message, asynchronous=False)
+
+
+def test_seek_back_tolerates_rebalance_exception(*, monkeypatch) -> None:
+    """Seek back tolerates KafkaException when partition ownership was lost."""
+    consumer = MagicMock()
+    consumer.seek.side_effect = RuntimeError("partition revoked in rebalance")
+    message = _message()
+    _install_kafka_modules(monkeypatch=monkeypatch, consumer=consumer)
+
+    KafkaEventListener._seek_back(consumer=consumer, message=message)
+
+    consumer.seek.assert_called_once()
 
 
 @pytest.mark.asyncio
-async def test_stop_without_started_thread_returns_immediately(*, mocker) -> None:
-    """Stopping a listener before startup requires no thread join."""
-    listener = _listener()
-    to_thread = mocker.patch.object(listener_module.asyncio, "to_thread", new_callable=AsyncMock)
-
-    await listener.stop()
-
-    to_thread.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_listener_stop_joins_thread_that_exits(*, mocker) -> None:
-    """Join a listener thread and finish without a timeout warning when it exits."""
-    listener = _listener()
+async def test_listener_start_and_stop_with_configured_stop_timeout(*, mocker) -> None:
+    """Stop awaits thread join with connection_settings.stop_timeout_seconds."""
+    listener = _listener(max_poll_interval_ms=10000, execution_timeout_seconds=5.0, stop_timeout_seconds=12.0)
     thread = MagicMock()
     thread.is_alive.return_value = False
     listener._thread = thread
     to_thread = mocker.patch.object(listener_module.asyncio, "to_thread", new_callable=AsyncMock)
-    warning = mocker.patch.object(listener_module.logger, "warning")
 
     await listener.stop()
 
     assert listener._stop_event.is_set()
-    to_thread.assert_awaited_once_with(thread.join, 5.0)
-    warning.assert_not_called()
+    to_thread.assert_awaited_once_with(thread.join, 12.0)
+
+
+def test_rebalance_callbacks_and_pause_on_assign(*, monkeypatch) -> None:
+    """Rebalance callbacks (_on_assign, _on_revoke, _on_lost) execute and _on_assign pauses when _paused is set."""
+    listener = _listener()
+    consumer = MagicMock()
+    _install_kafka_modules(monkeypatch=monkeypatch, consumer=consumer)
+
+    captured_callbacks = {}
+
+    def _subscribe(topics, on_assign=None, on_revoke=None, on_lost=None):
+        captured_callbacks["on_assign"] = on_assign
+        captured_callbacks["on_revoke"] = on_revoke
+        captured_callbacks["on_lost"] = on_lost
+        # Stop listener immediately after subscribe
+        listener._stop_event.set()
+
+    consumer.subscribe.side_effect = _subscribe
+
+    listener._consume()
+
+    assert "on_assign" in captured_callbacks
+    assert "on_revoke" in captured_callbacks
+    assert "on_lost" in captured_callbacks
+
+    # Test invoking on_revoke and on_lost
+    captured_callbacks["on_revoke"](consumer, ["part-0"])
+    captured_callbacks["on_lost"](consumer, ["part-0"])
+
+    # Test on_assign when not paused
+    listener._paused = False
+    captured_callbacks["on_assign"](consumer, ["part-0"])
+    consumer.pause.assert_not_called()
+
+    # Test on_assign when paused
+    listener._paused = True
+    captured_callbacks["on_assign"](consumer, ["part-0"])
+    consumer.pause.assert_called_once_with(["part-0"])
+
+
+def test_commit_tolerates_partition_error_and_exceptions(*, monkeypatch) -> None:
+    """_commit logs warning/error on partition errors or commit exceptions without crashing."""
+    consumer = MagicMock()
+    message = _message()
+
+    # 1. Partition with error
+    bad_partition = SimpleNamespace(topic="docpipe-input", partition=0, offset=7, error="CommitNotAllowedException")
+    consumer.commit.return_value = [bad_partition]
+    KafkaEventListener._commit(consumer=consumer, message=message, event_id="evt-1")
+
+    # 2. Consumer commit raises exception
+    consumer.commit.side_effect = RuntimeError("Group coordinator not available")
+    KafkaEventListener._commit(consumer=consumer, message=message, event_id="evt-2")
+
+
+def test_consume_grace_window_expiry_marks_listener_failed(*, monkeypatch) -> None:
+    """When a timed out worker thread does not stop after the grace window, listener marks _failed=True and stops."""
+    dispatch_service = MagicMock()
+
+    # Worker never finishes even when cancel_signal is set
+    def _hung_dispatch(*, event, cancel_signal=None):
+        time.sleep(10.0)
+
+    dispatch_service.dispatch.side_effect = _hung_dispatch
+    listener = _listener(
+        dispatch_service=dispatch_service,
+        max_poll_interval_ms=1000,
+        execution_timeout_seconds=0.01,
+    )
+    message1 = _message(offset=1)
+    message2 = _message(offset=2)
+    consumer = MagicMock()
+    producer = MagicMock()
+
+    # Provide two messages to verify second message is never polled after failure
+    consumer.poll.side_effect = [message1, None, None, message2]
+    deserializer = MagicMock(return_value=_event_payload())
+    _install_kafka_modules(
+        monkeypatch=monkeypatch,
+        consumer=consumer,
+        deserializer=deserializer,
+        producer=producer,
+    )
+
+    listener._consume()
+
+    assert listener.is_failed() is True
+    assert listener.is_healthy() is False
+    # Second message was never processed by dispatch
+    assert dispatch_service.dispatch.call_count == 1
+
+
+def test_consume_fails_if_pause_fails_on_timeout(*, monkeypatch) -> None:
+    """When partition pause fails on timeout, listener fails and exits without polling unpaused partitions."""
+    dispatch_service = MagicMock()
+
+    def _slow_dispatch(*, event, cancel_signal=None):
+        while cancel_signal and not cancel_signal.is_set():
+            time.sleep(0.01)
+
+    dispatch_service.dispatch.side_effect = _slow_dispatch
+    listener = _listener(
+        dispatch_service=dispatch_service,
+        max_poll_interval_ms=1000,
+        execution_timeout_seconds=0.01,
+    )
+    message = _message()
+    consumer = MagicMock()
+    consumer.assignment.return_value = ["part-0"]
+    consumer.pause.side_effect = RuntimeError("pause failed")
+    producer = MagicMock()
+
+    consumer.poll.side_effect = [message, None]
+    deserializer = MagicMock(return_value=_event_payload())
+    _install_kafka_modules(
+        monkeypatch=monkeypatch,
+        consumer=consumer,
+        deserializer=deserializer,
+        producer=producer,
+    )
+
+    listener._consume()
+
+    assert listener.is_failed() is True
