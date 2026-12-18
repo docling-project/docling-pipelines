@@ -301,8 +301,7 @@ class DataCardService:
                 replacement = replace(run.run, executed_at=existing.executed_at or run.run.executed_at)
                 job.runs[index] = replacement
                 documents = job.documents or DataCardDocuments()
-                job.documents = replace(
-                    documents,
+                job.documents = DataCardDocuments(
                     input_count=(documents.input_count or 0) + run.documents_received,
                     processed_count=(documents.processed_count or 0) + run.documents_stored,
                 )
