@@ -171,6 +171,20 @@ class TestDocumentCounts:
         assert (documents.input_size, documents.processed_size) == (None, None)
         assert len(_runs(card=card)) == 1
 
+    def test_sizes_of_an_imported_card_do_not_survive_a_recording(self, service: DataCardService, repository) -> None:
+        service.record_run(document_set_id=SET_ID, run=_record(received=2, stored=2))
+        stored = repository.find_by_id(asset_id=SET_ID)
+        documents = stored.data_card.flows[0].details.jobs[0].documents
+        documents.input_size, documents.processed_size = 1000, 900
+        repository.update(asset=stored)
+
+        card = service.record_run(document_set_id=SET_ID, run=_record(received=3, stored=3))
+
+        documents = card.flows[0].details.jobs[0].documents
+        assert documents is not None
+        assert (documents.input_count, documents.processed_count) == (5, 5)
+        assert (documents.input_size, documents.processed_size) == (None, None)
+
     def test_new_run_replaces_the_counts(self, service: DataCardService) -> None:
         service.record_run(document_set_id=SET_ID, run=_record(received=10, stored=10))
         card = service.record_run(document_set_id=SET_ID, run=_record(run_id="run-2", received=3, stored=3))
