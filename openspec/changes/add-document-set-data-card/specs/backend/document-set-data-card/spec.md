@@ -220,7 +220,7 @@ For an upstream `embeddings` node, the entry SHALL carry one `embeddings` item w
 - **THEN** its entry shows `dimension_size` 384 and `feature` `embeddings`
 
 ### Requirement: Vector database derivative store
-For a listed `vectordb` node (upstream or downstream of the document set), the entry SHALL carry a `derivative_store` whose `name` is the provider, whose `path` is the index or collection name, and whose `connection` is the node's optional `connection` label when it matches `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` and otherwise null. The entry SHALL NOT record hosts, URIs, ports, or any connection parameter.
+For a listed `vectordb` node (upstream or downstream of the document set), the entry SHALL carry a `derivative_store` whose `name` is the provider, whose `path` is the index or collection name, and whose `connection` is the node's optional `connection` label when it is set, and null when it is not. A node whose provider is omitted SHALL be recorded with the default provider `opensearch`, as the operator does. The entry SHALL NOT record hosts, URIs, ports, or any connection parameter.
 
 #### Scenario: OpenSearch index
 - **WHEN** a vectordb node uses provider `opensearch` with index `docs_v1`
@@ -231,15 +231,19 @@ For a listed `vectordb` node (upstream or downstream of the document set), the e
 - **THEN** its derivative store shows `connection` `opensearch-prod`
 
 #### Scenario: Unusable connection label omitted
-- **WHEN** a vectordb node's `connection` is empty, not a string, or does not match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` (for example a URL, a `${VAR}` placeholder, or a `vault://` reference)
-- **THEN** its derivative store shows `connection` null
+- **WHEN** a vectordb node sets an explicit `connection` that is empty, not a string, or does not match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` (for example a URL, a `${VAR}` placeholder, or a `vault://` reference)
+- **THEN** the derivative store of that node is omitted from the entry, because retrieval reads a missing connection as `default` and recording null for a mistyped label would route the store to the wrong cluster
+
+#### Scenario: Default provider
+- **WHEN** a vectordb node sets no `provider`
+- **THEN** its derivative store shows name `opensearch`
 
 #### Scenario: Connection parameters excluded
 - **WHEN** the vectordb node sets `host`, `port`, and `uri`
 - **THEN** none of those values appears in the card
 
 ### Requirement: Vector database sparse mode
-The `derivative_store` of a listed `vectordb` node SHALL carry `add_sparse_vector` true when the node runs in sparse mode and false otherwise. Sparse mode is determined by explicit `provider_config.vector_mode` when present (`true` for `sparse`, `false` otherwise), otherwise by boolean `add_sparse_vector` on the node, or by boolean `provider_config.add_sparse_vector`.
+The `derivative_store` of a listed `vectordb` node SHALL carry `add_sparse_vector` true when the node runs in sparse mode and false otherwise. Sparse mode is determined, for the `milvus` provider only, by explicit `provider_config.vector_mode` when present (`true` for `sparse`, `false` otherwise). Otherwise, and for every other provider, it is determined by boolean `add_sparse_vector` on the node, then by boolean `provider_config.add_sparse_vector`, mirroring the operator.
 
 #### Scenario: Sparse vector mode
 - **WHEN** a Milvus vectordb node sets `provider_config.vector_mode` to `sparse`
@@ -248,6 +252,10 @@ The `derivative_store` of a listed `vectordb` node SHALL carry `add_sparse_vecto
 #### Scenario: Sparse vector mode overrides false node flag
 - **WHEN** a Milvus vectordb node sets `add_sparse_vector` to false and `provider_config.vector_mode` to `sparse`
 - **THEN** its derivative store shows `add_sparse_vector` true
+
+#### Scenario: Vector mode ignored outside Milvus
+- **WHEN** an OpenSearch vectordb node sets `provider_config.vector_mode` to `sparse` and no `add_sparse_vector`
+- **THEN** its derivative store shows `add_sparse_vector` false
 
 #### Scenario: Sparse vectors enabled on node
 - **WHEN** a vectordb node sets `add_sparse_vector` to true and no `vector_mode` is set
@@ -296,7 +304,7 @@ When the flow has an upstream `lang_detect` node and the stored table has a `lan
 - **THEN** the card language stays `de`
 
 ### Requirement: ACL propagation flag
-Recording SHALL derive `propagate_source_acls` from the whole flow definition: true when any node is an `acl_operator`, otherwise false. The stored value SHALL be merged so that true replaces null and false, false replaces null, and true is never replaced by false. `propagate_source_acls` SHALL be null only while no run has been recorded.
+Recording SHALL derive `propagate_source_acls` from the whole flow definition: true when any node is an `acl_operator`, otherwise false. When the definition has no usable nodes the derived value SHALL be unknown, so a run recorded from it leaves the stored flag unchanged. The stored value SHALL be merged so that true replaces null and false, false replaces null, and true is never replaced by false. `propagate_source_acls` SHALL be null only while no run has been recorded.
 
 #### Scenario: ACL propagation derived
 - **WHEN** the flow contains an upstream ACL operator and `propagate_source_acls` is null
@@ -317,6 +325,10 @@ Recording SHALL derive `propagate_source_acls` from the whole flow definition: t
 #### Scenario: False is raised
 - **WHEN** `propagate_source_acls` is false and a later run of a flow with an ACL operator is recorded
 - **THEN** `propagate_source_acls` becomes true
+
+#### Scenario: Definition without nodes stays unknown
+- **WHEN** a run is recorded from a flow definition that has no usable nodes and `propagate_source_acls` is null
+- **THEN** `propagate_source_acls` remains null, not false
 
 #### Scenario: Unrecorded card stays unknown
 - **WHEN** recording the first run fails
@@ -379,11 +391,15 @@ A failure while building or saving the card after the rows are written SHALL be 
 - **THEN** `data_card_status` is `recorded` and `data_card_error` is absent
 
 ### Requirement: Concurrent recording keeps every run
-Within one process, every update of a document set (recording a run, storing rows and refreshing statistics, updating the description or metadata, and updating the card through the API) SHALL be serialized per document set, so that concurrent micro-batches, flows, or requests do not discard each other's card entries.
+Within one process, every read-modify-write of a document set's metadata (recording a run, refreshing statistics after storing rows, updating the description or metadata, and updating the card through the API) SHALL be serialized per document set, so that concurrent micro-batches, flows, or requests do not discard each other's card entries.
 
 #### Scenario: Parallel runs of different flows
 - **WHEN** two flows record runs into the same document set at the same time
 - **THEN** the card holds the entries of both flows
+
+#### Scenario: Counts belong to the job
+- **WHEN** a job records batches of one run and then a new run
+- **THEN** the batches of one run add to the job's counts and the new run replaces them, because the counts belong to the job and not to a run
 
 #### Scenario: Store racing with recording
 - **WHEN** one micro-batch stores rows and refreshes statistics while another records its run

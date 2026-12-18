@@ -95,8 +95,9 @@ results without an error. The decision, agreed in the review of the original dat
 - The label is a naming value, not a credential, so `backend/secret-management` rejects a `vault://` reference in it
   at validation, and `vectordb` validation requires the label to match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, so a URL, a
   `${VAR}` placeholder or a typo with credentials in it is refused at flow validation instead of reaching the card. The
-  builder re-checks the same pattern for flows that were stored or run with validation disabled, and records null for a
-  value that does not match. The pattern is the one `add-retrieval-service` requires of connection names in its config,
+  builder re-checks the same pattern for flows that were stored or run with validation disabled, and omits the
+  derivative store of a node whose explicit `connection` does not match. It does not record null there, because retrieval
+  reads a missing connection as `default`, so a null recorded for a typo would route the store to the wrong cluster. The pattern is the one `add-retrieval-service` requires of connection names in its config,
   so every recordable label can be configured.
 - The mapping from `(provider, connection)` to a real cluster, and its credentials, belong to the consumer's own
   configuration (see `add-retrieval-service`). The card never carries them.
@@ -182,13 +183,13 @@ If `flow_definition` is missing, not a dict, has no `dag`, or the node is not fo
 `operators` list. This is the "missing flow definition" requirement, and it is also what a direct operator unit test
 sees.
 
-**Flow identity.** `flow_id` and `job_id` come from the operator config or session as today. The flow name is read from
+**Flow identity.** `job_id` and `job_run_id` come from the operator config, overlaid by the session. `flow_id` comes from the operator config only, which the entry points fill: the REST job service passes the stored flow's ID, and the CLI and `DocpipeFlowManager` pass only a `flow_id` the flow file declares. The compiled flow definition is not a source, because the authoring compiler mints a random `flow_id` for a flow that has none, and a random ID would file every run under a new flow. The flow name is read from
 the `name` of the flow definition in the operator config (falling back to `flow_name`, the authoring-format key, as the
 Prefect adapters do), which every orchestrator path (Python, Prefect batch,
-Prefect thread pool) already places there. When `flow_id` is empty (an ad-hoc CLI run with an inline flow), the builder
+Prefect thread pool) already places there. When `flow_id` is empty (an ad-hoc CLI run or a library run with an inline flow), the builder
 uses the flow name as the flow key and records `id` equal to that name, so the card still has a stable key. A flow
 without a name uses the literal `"unknown-flow"`. OSS has no job entity with a name, so a recorded job's `name` is
-always null and its `id` is the job ID. No change to `SessionInfo` or the orchestrators is needed.
+always null and its `id` is the job ID. No change to `SessionInfo` or the orchestrators is needed; the entry points only add `flow_id` to the operator parameters they already pass.
 
 **Per-operator details (allowlist).** A dispatch table keyed by operator short name; unknown operators yield only
 `type`, `node_id`, `name`.
@@ -213,10 +214,10 @@ is configured.
 **Effective sparse mode.** `add_sparse_vector` is not a single key. The vectordb operator copies the node-level
 `add_sparse_vector` over the same key in `provider_config` when the node sets it (so the node wins), the Milvus and
 Weaviate adapters read it from `provider_config`, and Milvus also enters sparse mode from `provider_config.vector_mode`
-equal to `sparse`. Following the Milvus adapter resolution order (`_resolve_vector_mode`), explicit `vector_mode` in
-`provider_config` takes precedence over boolean flags (`vector_mode == "sparse"` returns true, any other mode returns false).
-When `vector_mode` is absent, the builder checks boolean `add_sparse_vector` on the node, then in `provider_config`, defaulting
-to false. The value is a boolean derived from three non-secret settings, so it adds no secret exposure.
+equal to `sparse`. Following the Milvus adapter resolution order (`_resolve_vector_mode`), for the `milvus` provider only, explicit
+`vector_mode` in `provider_config` takes precedence over boolean flags (`vector_mode == "sparse"` returns true, any other mode returns
+false). For every other provider `vector_mode` is ignored, as the operator ignores it. Otherwise the builder checks boolean
+`add_sparse_vector` on the node, then in `provider_config`, defaulting to false. The value is a boolean derived from three non-secret settings, so it adds no secret exposure.
 
 Everything is read with `.get()` and type-checked, so malformed node configs degrade to null fields.
 
@@ -300,7 +301,7 @@ work, so a future change to reference resolution cannot silently break it.
 ### D8. Concurrency: per-document-set lock
 
 A module-level registry (`document_set_locks.py` in the document sets application layer) maps `document_set_id` to a
-`threading.RLock`, guarded by a small registry lock. `record_run` and `update_descriptive_fields` hold the document set's
+`threading.RLock`, guarded by a small registry lock. `record_run`, `raise_acl_flag` and `update_descriptive_fields` hold the document set's
 lock across read-modify-write. This covers the Python orchestrator's thread pool and a concurrent REST PATCH against a
 running flow in the same process.
 
@@ -311,9 +312,9 @@ then store the stale copy without that entry. Both methods therefore take the sa
 read-modify-write. Their behaviour and signatures are otherwise unchanged. The lock is re-entrant, and `store_data` never
 holds it across the data write itself, only across the metadata read-modify-write.
 
-**The lock registry is not evicted.** It holds one `RLock` per document set id seen by the process, which is a few
-hundred bytes each. A deployment with a bounded number of sets never notices. Eviction is left out because removing a
-lock that another thread is waiting on would break mutual exclusion.
+**The lock registry does not grow without bound.** It is a `WeakValueDictionary`, so an entry disappears once no thread
+holds or waits on that document set's lock. A thread keeps its lock alive for as long as it uses it, so mutual exclusion
+is never broken by an eviction.
 
 **Cross-process writers (Prefect process workers, multiple API replicas) are not serialized.** For Postgres-backed
 deployments two processes can interleave a read-modify-write and lose one change. What is lost depends on the writer:
@@ -388,24 +389,27 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
 - **Roles** (`backend/authorization`): `GET` needs no guard, because a viewer may call every `GET` under `/api/v1/`.
   `PATCH` carries `require_role(Role.EDITOR)` like the other document set write routes. `PATCH` is how a curator
   declares that a set written before this change is unprotected (`propagate_source_acls` false), so this guard is the
-  access control for that decision, and it can only declare a set unprotected while its flag is null or false. Every `PATCH` is audited by the service decorator (D4), as
-  `backend/authorization` requires for writes under `/api/v1/`. The route takes the caller through
+  access control for that decision, and it can only declare a set unprotected while its flag is null or false. Every `PATCH` that reaches the service call is audited by the service decorator (D4), as
+  `backend/authorization` requires for writes under `/api/v1/`. A request that FastAPI rejects first (an unknown field, a null
+  `propagate_source_acls`, an over-long value) or that `require_role` refuses (403) never reaches the decorator, so it is
+  rejected by the API without a `document_set.data_card.update` entry. The audit log therefore records the updates that were
+  attempted against a document set, which is what a reviewer needs, and not every malformed request. The route takes the caller through
   `Depends(get_actor_context)` and passes it as `actor`, as the project routes do.
 - **Readers see storage paths.** The card's `sources` and `derivative_store` hold provider names, bucket or index names,
   URL hosts and filesystem paths (never credentials, D6). Any authenticated viewer can read them through `GET`. This is an
   accepted trade-off: a viewer already reads the flow definitions through `GET /api/v1/flows`, which carry the same
   values, so the card exposes nothing new. A deployment that wants to hide them needs flow-level read control, which the
   platform does not have.
-- **404 for an unknown set:** `GET` first calls the document set service's `get_document_set`, so the error type,
-  message, and format are identical to existing routes. `PATCH` does not pre-check, because that would raise the 404
-  before the audited service call and leave it out of the audit log. `DataCardService` raises the same 404
-  `DocpipeException` as `DocumentSetService` (D4), so the response is identical.
+- **404 for an unknown set:** neither route pre-checks. `GET` calls `DataCardService.get_card`, and `PATCH` calls the audited
+  `update_descriptive_fields`, which would otherwise be skipped and leave the 404 out of the audit log. `DataCardService`
+  raises the same 404 `DocpipeException` as `DocumentSetService` (D4), so the response is identical to existing routes.
 - **Flow name refresh.** For `GET` and `PATCH`, the route collects the distinct flow IDs in the card and calls the flow service
   `get_flow(flow_id)` once per ID, catching any exception to fall back to the recorded name. Lookups hit the local flow
   repository, and the number of distinct flows writing to one document set is small. The refreshed names go to the
   mapper only, never back to storage.
 - **Field handling on PATCH.** Omitting a field leaves it unchanged. An explicit `null` clears a descriptive field, so a
-  wrong summary can be removed. `propagate_source_acls` is `bool` in the DTO, with no null accepted, so null is a 400.
+  wrong summary can be removed. `propagate_source_acls` is a strict boolean in the DTO, with no null accepted, so null, `1`, `0` and `"true"` are a 400. Its
+  request schema carries no `default`, because an omitted key never reaches the service.
   Lowering true to false is a 409 (D4).
 
 ### D11. Why the card is not in `DocumentSetResponse`
@@ -435,7 +439,7 @@ list response and keeps the existing contract byte-for-byte. A consumer that wan
 | A failed card write leaves `propagate_source_acls` false while protected rows are visible | The raise of the flag happens before the rows are written and is required: if it fails, the node fails and nothing is written (D9). |
 | Stale write by `store_data` or `update_document_set` erasing a concurrently recorded run (same process) | Both take the same per-set lock as `record_run` (D8), with a test that races them. |
 | Card growth | 50-run retention per flow. Only allowlisted fields are stored. |
-| Lock registry grows with the number of sets | Accepted: one small lock per set (D8). |
+| Lock registry grows with the number of sets | The registry holds weak references, so an unused lock is dropped (D8). |
 | `language` is fixed by the first detecting batch | Intended. A curator changes it by `PATCH`. |
 | A viewer reads source and store locations from the card | Accepted. The same values are in the flow definitions a viewer can already read (D10). |
 | Enterprise schema drift | A hand-written enterprise-shaped fixture pins the documented fields, and the round-trip test fails if either side renames a field. |
