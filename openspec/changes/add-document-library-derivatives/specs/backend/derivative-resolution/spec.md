@@ -69,7 +69,7 @@ For each `vectordb` entry the resolver SHALL select an `embeddings` entry of the
 - **WHEN** the vectordb entry has no mappings and one embeddings entry precedes it
 - **THEN** that entry supplies the embedding type, provider, `model_id`, and `dimension_size`
 
-#### Scenario: Embedding after the document set
+#### Scenario: Document set between embeddings and vectordb
 - **WHEN** the flow is embeddings, document set, then vectordb
 - **THEN** the store is paired with the embeddings entry
 
@@ -100,11 +100,11 @@ A store SHALL be `correlatable` unless explicit feature mappings exist and none 
 - **THEN** the store is not correlatable
 
 ### Requirement: Sparse mode and provider from the card
-A resolved vector store SHALL carry `add_sparse_vector` from the card's derivative store, and its embedding SHALL carry `provider`, `model_id`, and `dimension_size` from the paired embeddings entry. A value the card holds as null SHALL stay null in the derivative and SHALL NOT be replaced by a default.
+A resolved vector store SHALL carry `add_sparse_vector` from the card's derivative store, and its embedding SHALL carry `embedding_type`, `provider`, `model_id`, and `dimension_size` from the paired embeddings entry. A value the card holds as null SHALL stay null in the derivative and SHALL NOT be replaced by a default.
 
 #### Scenario: Provider recorded
-- **WHEN** the paired embeddings entry has provider `watsonx`, model `m1`, and dimension 768
-- **THEN** the store's embedding shows those three values
+- **WHEN** the paired embeddings entry has type `dense`, provider `watsonx`, model `m1`, and dimension 768
+- **THEN** the store's embedding shows type `dense`, provider `watsonx`, model `m1`, and dimension 768
 
 #### Scenario: Enterprise-shaped card
 - **WHEN** a card has embeddings without `provider` and a derivative store without `add_sparse_vector`

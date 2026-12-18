@@ -57,7 +57,7 @@ The engine SHALL skip a store, record one generic note code, and mark the respon
 - **THEN** the newest value is used and the note `embedding_conflict` is recorded
 
 ### Requirement: Index fields come from the column mapping
-The engine SHALL use the store's `column_mapping` for the id, text, vector, and sparse field names. A null entry SHALL use the `vectordb` operator default (`document_id`, `text`, `vector_embeddings`, `sparse_embeddings`), except `allowed_users`, which has no default. It SHALL NOT use the embedding's source `feature` as an index field. A sparse field SHALL be used only when the store's `add_sparse_vector` is true.
+The engine SHALL use the store's `column_mapping` for the id, text, vector, and sparse field names. A null entry SHALL use the `vectordb` operator default (`document_id`, `text`, `vector_embeddings`, and `sparse_vector` for Milvus or `sparse_embeddings` for OpenSearch and Weaviate), except `allowed_users`, which has no default. It SHALL NOT use the embedding's source `feature` as an index field. A sparse field SHALL be used only when the store's `add_sparse_vector` is true.
 
 #### Scenario: Mapped vector column
 - **WHEN** `column_mapping.vector` is `vec_v2` while the card records the feature `embeddings`
@@ -230,8 +230,8 @@ When caching is enabled and `disable_cache` is not true, the engine SHALL return
 - **THEN** stores are searched and the cache is neither read nor written
 
 ### Requirement: Telemetry carries no sensitive data
-Each search SHALL produce a trace span and, when metrics are enabled, a request count and latency through the existing telemetry service. Span and metric attributes SHALL contain only counts, status, and generic codes, and SHALL NOT contain the query text, user names, store names, or connection details. No new endpoint SHALL be added.
+Each search SHALL produce an active trace span via `start_as_current_span` and, when metrics are enabled, count and latency metrics. Span and metric attributes SHALL hold only counts, status, and generic codes, and SHALL NOT contain query text, user names, store names, or connection details. Exceptions recorded on spans SHALL be sanitized. No new endpoint SHALL be added.
 
 #### Scenario: Span attributes
 - **WHEN** a search runs with telemetry enabled
-- **THEN** the span has counts and a status and does not have the query text or a store name
+- **THEN** the span has counts and a status, does not have the query text or a store name, and any error message is scrubbed
