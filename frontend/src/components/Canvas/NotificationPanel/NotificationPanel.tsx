@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useEffect, useRef, useState } from 'react';
 import BottomNotificationPanel, { type NotificationItem } from './BottomNotificationPanel';
 import TopNotificationBar from './TopNotificationBar';
 import { VALIDATION_STATUS, HIGHLIGHT_MESSAGE_CODES } from '@/constants/notificationPanel';
