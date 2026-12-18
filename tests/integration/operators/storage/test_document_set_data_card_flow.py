@@ -34,15 +34,20 @@ class TestDocumentSetDataCardFlow:
         monkeypatch.chdir(tmp_path)
 
     @staticmethod
-    def _flow(*, database_path: str, flow_id: str) -> dict:
-        return {
-            "flow_name": "data-card-e2e",
-            "flow_id": flow_id,
-            "global_config": {
-                "doc_column": "doc_content",
-                "data_storage_type": "local",
-                "enable_micro_batching": False,
-            },
+    def _flow(
+        *, database_path: str, flow_id: str | None, micro_batching: bool = False, micro_batch_size: int | None = None
+    ) -> dict:
+        global_config: dict = {
+            "doc_column": "doc_content",
+            "data_storage_type": "local",
+            "enable_micro_batching": micro_batching,
+        }
+        if micro_batch_size is not None:
+            global_config["micro_batch_size"] = micro_batch_size
+        flow: dict = {"flow_name": "data-card-e2e", "global_config": global_config}
+        if flow_id is not None:
+            flow["flow_id"] = flow_id
+        return flow | {
             "flow": [
                 {
                     "type": "ingest_source",
@@ -112,3 +117,35 @@ class TestDocumentSetDataCardFlow:
         assert run.operators[2].chunk_details is not None
         assert flow.details.jobs[0].documents is not None
         assert flow.details.jobs[0].documents.processed_count
+
+    def test_flow_without_flow_id_groups_runs_under_one_flow(self, tmp_path):
+        # A flow file without a flow_id is compiled with a random one, which must not key the card.
+        database_path = str(tmp_path / "sets.duckdb")
+        job_id = str(uuid.uuid4())
+
+        for _ in range(2):
+            self._run(flow_def=self._flow(database_path=database_path, flow_id=None), job_id=job_id)
+
+        card = self._card(database_path=database_path)
+        assert len(card.flows) == 1
+        flow = card.flows[0]
+        assert (flow.details.id, flow.details.name) == ("data-card-e2e", "data-card-e2e")
+        assert [job.id for job in flow.details.jobs] == [job_id]
+        assert len(flow.details.jobs[0].runs) == 2
+
+    def test_micro_batches_aggregate_their_counts(self, tmp_path):
+        baseline_path = str(tmp_path / "baseline.duckdb")
+        batched_path = str(tmp_path / "batched.duckdb")
+        self._run(flow_def=self._flow(database_path=baseline_path, flow_id=str(uuid.uuid4())), job_id=str(uuid.uuid4()))
+        batched_flow = self._flow(
+            database_path=batched_path, flow_id=str(uuid.uuid4()), micro_batching=True, micro_batch_size=1
+        )
+
+        self._run(flow_def=batched_flow, job_id=str(uuid.uuid4()))
+
+        (baseline_job,) = self._card(database_path=baseline_path).flows[0].details.jobs
+        (batched_job,) = self._card(database_path=batched_path).flows[0].details.jobs
+        assert baseline_job.documents is not None
+        assert batched_job.documents is not None
+        assert batched_job.documents.processed_count == baseline_job.documents.processed_count
+        assert [run.id for run in batched_job.runs] != []

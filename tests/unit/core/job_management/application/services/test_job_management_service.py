@@ -345,6 +345,55 @@ class TestJobManagementService:
     @patch("docpipe.core.job_management.application.services.job_management_service.set_session_info")
     @patch("docpipe.core.orchestration.orchestrator_factory.OrchestratorFactory.create_orchestrator")
     @patch("docpipe.core.orchestration.flow_executor.FlowExecutor")
+    def test_execute_flow_async_passes_stored_flow_id_in_params(
+        self,
+        mock_flow_executor_class,
+        mock_create_orchestrator,
+        mock_set_session_info,
+    ):
+        """The stored flow ID reaches the operators, not the random ID the compiler minted."""
+        mock_create_orchestrator.return_value = Mock()
+        mock_flow_executor = Mock()
+        mock_flow_executor_class.return_value = mock_flow_executor
+
+        self.service._execute_flow_async(
+            session_info=Mock(flow_id="stored-flow-id"),
+            job_id="job-1",
+            job_run_id="run-1",
+            flow_definition={"dag": [], DocpipeConstants.FLOW_ID: "random-compiler-uuid"},
+            flow_config={},
+        )
+
+        params = mock_flow_executor.execute.call_args.kwargs["params"]
+        assert params[DocpipeConstants.FLOW_ID] == "stored-flow-id"
+
+    @patch("docpipe.core.job_management.application.services.job_management_service.set_session_info")
+    @patch("docpipe.core.orchestration.orchestrator_factory.OrchestratorFactory.create_orchestrator")
+    @patch("docpipe.core.orchestration.flow_executor.FlowExecutor")
+    def test_execute_flow_async_omits_flow_id_param_when_unknown(
+        self,
+        mock_flow_executor_class,
+        mock_create_orchestrator,
+        mock_set_session_info,
+    ):
+        """No flow ID in the session leaves the params without one."""
+        mock_create_orchestrator.return_value = Mock()
+        mock_flow_executor = Mock()
+        mock_flow_executor_class.return_value = mock_flow_executor
+
+        self.service._execute_flow_async(
+            session_info=Mock(flow_id=None),
+            job_id="job-1",
+            job_run_id="run-1",
+            flow_definition={"dag": []},
+            flow_config={},
+        )
+
+        assert DocpipeConstants.FLOW_ID not in mock_flow_executor.execute.call_args.kwargs["params"]
+
+    @patch("docpipe.core.job_management.application.services.job_management_service.set_session_info")
+    @patch("docpipe.core.orchestration.orchestrator_factory.OrchestratorFactory.create_orchestrator")
+    @patch("docpipe.core.orchestration.flow_executor.FlowExecutor")
     def test_execute_flow_async_partial_failure_keeps_computed_status(
         self,
         mock_flow_executor_class,

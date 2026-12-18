@@ -102,3 +102,55 @@ def test_upstream_reference_and_resolved_value_stay_out_of_the_card(tmp_path):
     assert ingest.type == "ingest_source"
     assert ingest.sources[0].name is None
     assert ingest.sources[0].paths == ["incoming/"]
+
+
+def test_resolving_an_upstream_node_does_not_leak_into_the_persisted_card(tmp_path):
+    """Run the upstream node first, then ``document_set`` over the same flow definition, and read the stored card.
+
+    A resolver that wrote the resolved value back into the shared ``flow_definition`` dict would only show up here.
+    """
+    from docpipe.core.assets.common.factories.asset_repository_factory import AssetRepositoryFactory
+    from docpipe.core.assets.document_sets.application.services.data_card_service import DataCardService
+    from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
+    from docpipe.core.constants.operator_constants import OperatorConstants
+
+    provider = _CanaryProvider()
+    register_provider(name="fake", provider=provider)
+    DocpipeConfigLoader._config = {
+        **DocpipeConfigLoader.get_config(),
+        "secrets": {"vault": {"allowed_paths": ["*:**"], "allowed_destinations": ["*"]}},
+    }
+    database_path = str(tmp_path / "sets.duckdb")
+    definition = _flow_definition()
+    shared = {
+        "database_path": database_path,
+        "job_id": "job-1",
+        "job_run_id": "run-1",
+        DocpipeConstants.FLOW_DEFINITION: definition,
+    }
+
+    ingest = PythonOperatorExecutor(
+        name="Ingest",
+        operator="ingest_source",
+        params={**shared, "id": "node_ingest", **definition["dag"][0]["config"]},
+    ).get_operator()
+    assert provider.calls, "the upstream node must resolve its own reference"
+    assert ingest.config["provider_config"]["bucket"].reveal() == CANARY, "the canary must reach the upstream node"
+
+    store = PythonOperatorExecutor(
+        name="Store",
+        operator="document_set",
+        params={**shared, "document_set_name": "Secret Set", "id": NODE_ID},
+    ).get_operator()
+    assert isinstance(store, DocumentSetOperator)
+    _, metadata = store.transform(pa.table({"id": ["a", "b"], "size": [1, 2], "pages_processed": [1, 1]}))
+
+    repository = AssetRepositoryFactory.create_repository(
+        asset_type=DocumentSet, config_override={OperatorConstants.DocumentSet.DATABASE_PATH: database_path}
+    )
+    card = DataCardService(repository=repository).get_card(document_set_id=metadata["document_set_id"])
+    stored = json.dumps(card.to_dict())
+    assert CANARY not in stored
+    assert REFERENCE not in stored
+    assert "vault://" not in stored
+    assert CANARY not in json.dumps(definition), "the shared flow definition must stay unresolved"

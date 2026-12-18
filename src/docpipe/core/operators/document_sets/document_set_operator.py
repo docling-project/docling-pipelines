@@ -354,8 +354,20 @@ class DocumentSetOperator(AbstractOperator):
             metadata_repository: Document set repository already built by ``transform()``
         """
         try:
+            # job_id and job_run_id fall back to the session when the config lacks them (see AbstractOperator).
+            build_config = {
+                **self.config,
+                **{
+                    key: value
+                    for key, value in (
+                        (DocpipeConstants.JOB_ID, self.job_id),
+                        (DocpipeConstants.JOB_RUN_ID, self.job_run_id),
+                    )
+                    if value
+                },
+            }
             record = DataCardRunBuilder.build(
-                config=self.config,
+                config=build_config,
                 table=table,
                 start_time=self._read_job_start_time(),
             )

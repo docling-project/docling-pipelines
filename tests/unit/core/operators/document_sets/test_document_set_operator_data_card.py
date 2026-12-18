@@ -77,7 +77,6 @@ def table() -> pa.Table:
 def _flow_definition() -> dict[str, Any]:
     return {
         "name": "card-flow",
-        "flow_id": "flow-1",
         "dag": [
             {
                 "id": "node_ingest",
@@ -111,6 +110,7 @@ def _config(database_path: str, **overrides: Any) -> dict[str, Any]:
         "id": NODE_ID,
         "job_id": "job-1",
         "job_run_id": "run-1",
+        "flow_id": "flow-1",
         "flow_definition": _flow_definition(),
     }
     config.update(overrides)
@@ -214,6 +214,22 @@ class TestRecording:
         _, metadata = DocumentSetOperator(config).transform(table)
 
         assert metadata[STATUS_KEY] == "recorded"
+
+
+class TestSessionFallback:
+    def test_ids_come_from_the_session_when_the_config_has_none(self, database_path, table):
+        from docpipe.core.models.session_info import create_session_info
+
+        create_session_info(job_id="session-job", job_run_id="session-run")
+        config = _config(database_path)
+        del config["job_id"], config["job_run_id"]
+
+        _, metadata = DocumentSetOperator(config).transform(table)
+
+        card = _card(database_path, metadata["document_set_id"])
+        (job,) = card.flows[0].details.jobs
+        assert job.id == "session-job"
+        assert [run.id for run in job.runs] == ["session-run"]
 
 
 class TestNotRecorded:
