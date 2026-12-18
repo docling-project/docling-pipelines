@@ -181,12 +181,15 @@ class TestDataCardSerialization:
     def test_empty_card_has_null_fields_and_no_flows(self):
         card = DataCard()
 
-        result = card.to_dict()
-
-        assert result["purpose"] is None
-        assert result["curator"] is None
-        assert result["propagate_source_acls"] is None
-        assert result["flows"] == []
+        assert card.to_dict() == {
+            "purpose": None,
+            "summary": None,
+            "curator": None,
+            "language": None,
+            "collection_criteria": None,
+            "propagate_source_acls": None,
+            "flows": [],
+        }
 
     def test_nested_access_to_run_operators(self):
         card = DataCard(
@@ -450,6 +453,12 @@ class TestDocumentSetAccessors:
 
         assert data["data_card"] is None
         assert DocumentSet.from_dict(data=data).data_card is None
+
+    def test_empty_data_card_dictionary_loads_as_an_empty_card(self):
+        data = DocumentSet(name="Empty Card Set").to_dict()
+        data["data_card"] = {}
+
+        assert DocumentSet.from_dict(data=data).data_card == DataCard()
 
     def test_legacy_flat_data_card_loads_as_empty_card(self):
         data = DocumentSet(name="Legacy Set").to_dict()

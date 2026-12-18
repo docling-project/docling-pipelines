@@ -119,8 +119,10 @@ class DataCardSource:
     paths: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, *, data: dict[str, Any]) -> "DataCardSource":
+    def from_dict(cls, *, data: Any) -> "DataCardSource":
         """Create a source from a dictionary."""
+        if not isinstance(data, dict):
+            return cls()
         raw_paths = data.get("paths")
         paths = [item for item in raw_paths if isinstance(item, str)] if isinstance(raw_paths, list) else []
         return cls(input=_str_or_none(data.get("input")), name=_str_or_none(data.get("name")), paths=paths)
@@ -149,8 +151,10 @@ class DataCardEmbedding:
     dimension_size: int | None = None
 
     @classmethod
-    def from_dict(cls, *, data: dict[str, Any]) -> "DataCardEmbedding":
+    def from_dict(cls, *, data: Any) -> "DataCardEmbedding":
         """Create an embedding entry from a dictionary."""
+        if not isinstance(data, dict):
+            return cls()
         return cls(
             type=_str_or_none(data.get("type")),
             provider=_str_or_none(data.get("provider")),
@@ -207,8 +211,10 @@ class DataCardFeatureMapping:
     mapped_column_name: str | None = None
 
     @classmethod
-    def from_dict(cls, *, data: dict[str, Any]) -> "DataCardFeatureMapping":
+    def from_dict(cls, *, data: Any) -> "DataCardFeatureMapping":
         """Create a feature mapping from a dictionary."""
+        if not isinstance(data, dict):
+            return cls()
         return cls(
             feature_name=_str_or_none(data.get("feature_name")),
             mapped_column_name=_str_or_none(data.get("mapped_column_name")),
@@ -296,8 +302,10 @@ class DataCardOperator:
     derivative_store: DataCardDerivativeStore | None = None
 
     @classmethod
-    def from_dict(cls, *, data: dict[str, Any]) -> "DataCardOperator":
+    def from_dict(cls, *, data: Any) -> "DataCardOperator":
         """Create an operator entry from a dictionary."""
+        if not isinstance(data, dict):
+            return cls()
         return cls(
             type=_str_or_none(data.get("type")),
             node_id=_str_or_none(data.get("node_id")),
@@ -316,8 +324,8 @@ class DataCardOperator:
             "name": self.name,
             "sources": [source.to_dict() for source in self.sources],
             "embeddings": [embedding.to_dict() for embedding in self.embeddings],
-            "chunk_details": self.chunk_details.to_dict() if self.chunk_details else None,
-            "derivative_store": self.derivative_store.to_dict() if self.derivative_store else None,
+            "chunk_details": self.chunk_details.to_dict() if self.chunk_details is not None else None,
+            "derivative_store": self.derivative_store.to_dict() if self.derivative_store is not None else None,
         }
 
 
@@ -338,8 +346,10 @@ class DataCardRun:
     operators: list[DataCardOperator] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, *, data: dict[str, Any]) -> "DataCardRun":
+    def from_dict(cls, *, data: Any) -> "DataCardRun":
         """Create a run from a dictionary."""
+        if not isinstance(data, dict):
+            return cls()
         return cls(
             id=_str_or_none(data.get("id")),
             executed_at=_str_or_none(data.get("executed_at")),
@@ -374,8 +384,10 @@ class DataCardJob:
     runs: list[DataCardRun] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, *, data: dict[str, Any]) -> "DataCardJob":
+    def from_dict(cls, *, data: Any) -> "DataCardJob":
         """Create a job from a dictionary."""
+        if not isinstance(data, dict):
+            return cls()
         return cls(
             id=_str_or_none(data.get("id")),
             name=_str_or_none(data.get("name")),
@@ -388,7 +400,7 @@ class DataCardJob:
         return {
             "id": self.id,
             "name": self.name,
-            "documents": self.documents.to_dict() if self.documents else None,
+            "documents": self.documents.to_dict() if self.documents is not None else None,
             "runs": [run.to_dict() for run in self.runs],
         }
 
@@ -437,8 +449,10 @@ class DataCardFlow:
     details: DataCardFlowDetails = field(default_factory=DataCardFlowDetails)
 
     @classmethod
-    def from_dict(cls, *, data: dict[str, Any]) -> "DataCardFlow":
+    def from_dict(cls, *, data: Any) -> "DataCardFlow":
         """Create a flow from a dictionary."""
+        if not isinstance(data, dict):
+            return cls()
         return cls(
             type=_str_or_none(data.get("type")),
             details=DataCardFlowDetails.from_dict(data=data.get("details")),
@@ -473,12 +487,12 @@ class DataCard:
     flows: list[DataCardFlow] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, *, data: dict[str, Any]) -> "DataCard":
+    def from_dict(cls, *, data: Any) -> "DataCard":
         """Create a data card from a dictionary.
 
-        Unknown keys are ignored and missing keys load as null. A card in the former flat shape
-        (``flow_id``, ``flow_name``, ``job_id``, ``job_run_id`` and a flat list of operator names)
-        loads as a card with no flows.
+        A value that is not a dictionary loads as an empty card. Unknown keys are ignored and missing keys
+        load as null. A card in the former flat shape (``flow_id``, ``flow_name``, ``job_id``, ``job_run_id``
+        and a flat list of operator names) loads as a card with no flows.
 
         Args:
             data: Dictionary representation of a data card
@@ -486,6 +500,8 @@ class DataCard:
         Returns:
             DataCard instance
         """
+        if not isinstance(data, dict):
+            return cls()
         return cls(
             purpose=_str_or_none(data.get("purpose")),
             summary=_str_or_none(data.get("summary")),
@@ -505,7 +521,7 @@ class DataCard:
         return {
             "purpose": self.purpose,
             "summary": self.summary,
-            "curator": self.curator.to_dict() if self.curator else None,
+            "curator": self.curator.to_dict() if self.curator is not None else None,
             "language": self.language,
             "collection_criteria": self.collection_criteria,
             "propagate_source_acls": self.propagate_source_acls,
