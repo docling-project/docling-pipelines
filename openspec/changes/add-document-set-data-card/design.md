@@ -104,7 +104,7 @@ results without an error. The decision, agreed in the review of the original dat
 **Alternatives rejected.** Resolving the connection from the flow snapshot through flow, run and node ID: the snapshot
 save is best effort, can be missing, and ties a consumer to job storage. Recording a hash of host and port: node
 configs hold unresolved `${VAR}` and `vault://` hosts, and `localhost` differs from `127.0.0.1`, so the hash would not
-match the consumer's configuration. Recording the host: breaks the no-host guarantee (D5).
+match the consumer's configuration. Recording the host: breaks the no-host guarantee (D6).
 
 ### D4. Application service owns the read-modify-write
 
@@ -117,7 +117,7 @@ class DataCardService:
     def get_card(self, *, document_set_id: str) -> DataCard
     def record_run(self, *, document_set_id: str, run: DataCardRunRecord) -> DataCard
     def update_descriptive_fields(
-        self, *, document_set_id: str, updates: dict[str, Any], actor: ActorContext | None
+        self, *, document_set_id: str, updates: dict[str, Any], actor: ActorContext
     ) -> DataCard
 ```
 
@@ -195,9 +195,9 @@ always null and its `id` is the job ID. No change to `SessionInfo` or the orches
 
 | Operator | Recorded | Source of values |
 |---|---|---|
-| `ingest_source` | `sources[0]` = `{input: provider, name, paths}` | provider-specific location keys only (see D6) |
+| `ingest_source` | `sources[0]` = `{input: provider, name, paths}` | provider-specific location keys only under `provider_config` (see D6) |
 | `chunker` | `chunk_details = {type, size}` | `chunk_type`, `chunk_size` in node config |
-| `embeddings` | `embeddings[0] = {type: "dense", provider, model_id, feature, dimension_size}` | node `provider` (lower-cased as the operator does, default `litellm`); `provider_config.model_id`; `embeddings_column` (default `embeddings`); dimension from the stored table |
+| `embeddings` | `embeddings[0] = {type: "dense" \| "binary", provider, model_id, feature, dimension_size}` | node `provider` (lower-cased as the operator does, default `litellm`); `provider_config.model_id`; `embeddings_column` (default `embeddings`); dimension from the stored table |
 | `vectordb` | `derivative_store = {name: provider, path: index_name or collection_name, connection, add_sparse_vector, feature_mappings}` | `provider`, `provider_config.index_name` / `collection_name`, the node's `connection` label, effective sparse mode (see below), the node's `feature_mappings` parameter when it is a non-empty list, otherwise null |
 | `lang_detect`, `acl_operator` | `type`, `node_id`, `name` only | used for derived fields |
 
@@ -205,14 +205,18 @@ always null and its `id` is the job ID. No change to `SessionInfo` or the orches
 `vector_embeddings`, and so on) depend on the features that reach the node at run time, which the builder cannot see.
 When the node sets no mappings, `feature_mappings` is null and a consumer applies the `vectordb` operator defaults. A
 mapping entry is kept only when both `feature_name` and `mapped_column_name` are strings; the values are column names
-and are not secrets. The `allowed_users` column is "known" only when an explicit mapping names it.
+and are not secrets. The `allowed_users` column is "known" only when an explicit mapping names it. Note that when an upstream
+`acl_operator` is used and `feature_mappings` is omitted on `vectordb`, the store is recorded with `feature_mappings: null`,
+and retrieval fails closed by skipping the store (`acl_protected_store_skipped`) unless an explicit mapping for `allowed_users`
+is configured.
 
 **Effective sparse mode.** `add_sparse_vector` is not a single key. The vectordb operator copies the node-level
 `add_sparse_vector` over the same key in `provider_config` when the node sets it (so the node wins), the Milvus and
 Weaviate adapters read it from `provider_config`, and Milvus also enters sparse mode from `provider_config.vector_mode`
-equal to `sparse`. The builder mirrors that order: node key if present, else `provider_config.add_sparse_vector`, else
-`vector_mode == "sparse"`, else false. Reading only the node key would record `false` for flows that follow the Milvus
-documentation. The value is a boolean derived from three non-secret settings, so it adds no secret exposure.
+equal to `sparse`. Following the Milvus adapter resolution order (`_resolve_vector_mode`), explicit `vector_mode` in
+`provider_config` takes precedence over boolean flags (`vector_mode == "sparse"` returns true, any other mode returns false).
+When `vector_mode` is absent, the builder checks boolean `add_sparse_vector` on the node, then in `provider_config`, defaulting
+to false. The value is a boolean derived from three non-secret settings, so it adds no secret exposure.
 
 Everything is read with `.get()` and type-checked, so malformed node configs degrade to null fields.
 
@@ -312,15 +316,37 @@ hundred bytes each. A deployment with a bounded number of sets never notices. Ev
 lock that another thread is waiting on would break mutual exclusion.
 
 **Cross-process writers (Prefect process workers, multiple API replicas) are not serialized.** For Postgres-backed
-deployments two processes can interleave a read-modify-write and lose one entry. Mitigations: runs are re-recorded on
-every micro-batch, so a lost entry is restored by the next recording of the same run; and the loss window is the
-milliseconds between read and write. A real fix needs a row-level lock or optimistic version on the asset repository
-port, which is a separate change. This is documented in the guide.
+deployments two processes can interleave a read-modify-write and lose one change. What is lost depends on the writer:
+
+- **A run entry heals.** A run is re-recorded on every micro-batch, so a lost entry is written again by the next batch of
+  the same run. A job with a single batch has no later batch, so even this is not guaranteed there.
+- **A `PATCH` edit does not heal.** A worker in another process can write a stale card over a `PATCH`, and nothing
+  writes the edit again. This includes a `PATCH` that set `propagate_source_acls` to true.
+- **A raise of `propagate_source_acls` does not heal.** The raise (D9) happens once, before the rows are written. A stale
+  write from another process can put the flag back to its old value, and nothing writes it again.
+
+The loss window is the milliseconds between a read and a write. The raise in D9 is also under the per-set lock, so it
+cannot lose to a writer in the same process. A real fix needs a row-level lock or an optimistic version column on the
+asset repository port, which is a separate change. It is tracked as a follow-up and as a gap for the ACL flag in
+particular: until it lands, a multi-replica or process-worker deployment can lose a raised flag. The guide states
+which cases are affected.
 
 ### D9. Operator integration and failure isolation
 
-In `DocumentSetOperator.transform()`, after `service.store_data(...)` succeeds on both the create and the update-by-ID
-paths, call a private helper `_record_data_card(*, table, document_set_id, metadata)`:
+`DocumentSetOperator.transform()` touches the card in two steps with different failure rules.
+
+**Step 1: raise the ACL flag before the rows are written (required).** Once the set has been created or found, and
+when the flow definition contains an `acl_operator` (`DataCardRunBuilder.flow_has_acl_operator(*, config)`), call
+`DataCardService.raise_acl_flag(*, document_set_id)` before `service.store_data(...)`. It takes the per-set lock and sets `propagate_source_acls` to true, creating the card if the
+set has none. It is not wrapped in the best-effort handler. Any exception propagates, the node fails, and the rows are
+not written. This keeps the flag from being `false` while protected rows are visible: retrieval and SQL read the flag and
+serve a set with no filter when it is `false`. The raise is not limited to the update-by-ID path, because
+`create_document_set` can return an existing set found by name. A flow without an `acl_operator`, or without a
+definition, does not raise. A set whose first recording fails and whose flow has no `acl_operator` keeps a null flag,
+which counts as protected.
+
+**Step 2: record the run after the rows are written (best effort).** After `service.store_data(...)` succeeds on both the
+create and the update-by-ID paths, call a private helper `_record_data_card(*, table, document_set_id, metadata)`:
 
 ```python
 try:
@@ -335,6 +361,8 @@ except Exception as exc:  # noqa: BLE001 - card is best effort, must never fail 
 
 - The helper is not reached for empty tables, a missing `id` column, or a failed store, because those paths return or
   raise earlier.
+- Step 2 can still derive and merge the flag. The raise in step 1 is why a failure of step 2 cannot leave the flag lower
+  than the flow requires.
 - Only the exception class name goes to metadata and the log, so no message text, which could contain paths or values,
   is propagated.
 - The operator passes the metadata repository it already built for `DocumentSetService`, so no second connection is
@@ -403,7 +431,8 @@ list response and keeps the existing contract byte-for-byte. A consumer that wan
 
 | Risk | Mitigation |
 |---|---|
-| Lost update when two processes write the same card (Postgres, multi-replica, process workers) | Documented limitation. Idempotent per-run replacement heals lost entries on the next micro-batch. A repository-level lock or version is a separate change. |
+| Lost update when two processes write the same card (Postgres, multi-replica, process workers) | Documented limitation. Per-run replacement heals a lost run entry on the next micro-batch of the same run, but not in a single-batch job. It does not heal a lost `PATCH` edit or a lost raise of `propagate_source_acls`. A repository-level lock or version column is a separate change, tracked as a gap for the ACL flag (D8). |
+| A failed card write leaves `propagate_source_acls` false while protected rows are visible | The raise of the flag happens before the rows are written and is required: if it fails, the node fails and nothing is written (D9). |
 | Stale write by `store_data` or `update_document_set` erasing a concurrently recorded run (same process) | Both take the same per-set lock as `record_run` (D8), with a test that races them. |
 | Card growth | 50-run retention per flow. Only allowlisted fields are stored. |
 | Lock registry grows with the number of sets | Accepted: one small lock per set (D8). |
@@ -437,4 +466,5 @@ that as unknown and protected. A curator opens such a set with `PATCH .../data-c
 ## Open Questions
 
 None blocking. Deferred on purpose and recorded as non-goals: an opt-out parameter, the derivatives view, entity store
-recording, and cross-process locking.
+recording, and cross-process locking. The version column that would close the cross-process gap is a follow-up, and the
+ACL flag is the case that matters most for it (D8).

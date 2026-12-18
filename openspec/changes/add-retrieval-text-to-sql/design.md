@@ -102,7 +102,7 @@ the rows above. A test fails if a rejection category in this table has no corpus
    - Hardens the connection: `SET enable_external_access = false`, `SET autoinstall_known_extensions = false`,
      `SET autoload_known_extensions = false`, `SET max_memory = '<retrieval.sql.max_memory>'`,
      `SET threads = <retrieval.sql.threads>`, then `SET lock_configuration = true`, in that order so nothing can be
-     undone afterwards.
+     undone afterwards (`max_memory` and `threads` are strictly validated against integer/memory string patterns at startup before interpolation).
    - Runs the validated statement and reads rows in chunks of at most 100 with `fetchmany`, stopping after `max_rows + 1` rows. Cell-level truncation is applied to each chunk before the next is read.
    - Releases the connection and lock upon completion or error.
 
@@ -114,13 +114,17 @@ defence in depth: even a statement that reached DuckDB could not change a locked
 The manager lock is held for the life of the query, so retrieval and writers to the same file serialize.
 `get_connection` gains a keyword-only `lock_timeout_seconds: float | None = None`. `None` keeps the current blocking
 acquire. A number uses `lock.acquire(timeout=...)` and raises `DuckDBLockTimeoutError` (a `DocpipeException` subclass),
-and the connection logic is otherwise unchanged. If the lock is not obtained in time, or DuckDB raises an `IOException`
+and the connection logic is otherwise unchanged. It also gains a keyword-only `quiet: bool = False`. With `quiet=True` the
+manager logs no record that carries the database path or exception text (it skips the `Error with DuckDB connection`,
+`Error closing connection`, and the path-bearing debug lines) and re-raises the exception unchanged. The default keeps
+the existing logging for the other callers. Without it every failing generated statement would log the path and the raw
+DuckDB message through `logger.exception`, and a conversion error can quote cell values. If the lock is not obtained in time, or DuckDB raises an `IOException`
 because another process holds the file, SQL is `unavailable` for that request, the repair loop is not entered, and the
 response is `partial` (or `error` if nothing else succeeded).
 
 Because the default `document_sets.duckdb` also serves the asset API, data-card recording, and `document_set` writes, a
 running retrieval query delays them for up to `timeout_seconds`. This is why SQL is opt-in and supported for a single
-API process. At startup, when SQL is enabled and the data file path equals the path of the asset repositories, the
+API process. At startup, when SQL is enabled and the data file path equals the path of either the `documentset_repository` or `documentlibrary_repository` DuckDB store, the
 service logs one warning that names the trade-off. Snapshot mode is on the roadmap if this proves painful.
 
 ### D7. Deadline and cancel
@@ -136,7 +140,7 @@ the grace bound plus `max_memory` and `threads` keep it small.
 ### D8. Rows and values
 
 `max_rows` (default 1000) is a hard cap through `fetchmany(max_rows + 1)`. Extra rows are dropped, the note
-`sql_rows_truncated` is recorded, and the response is `partial`. Values are made JSON-safe (decimals as strings,
+`sql_rows_truncated` is recorded, and the response is `partial`. When 0 rows match, the SQL result item is returned with an empty `data: []` list and its metadata preserved, keeping `status="success"` when no other errors occur. Values are made JSON-safe (decimals as strings,
 dates in ISO format, blobs replaced by a length marker). To prevent memory spikes when querying large text or vector columns,
 individual cell values are bounded: strings exceeding 10,000 characters are truncated with a trailing marker, and array/list
 elements are capped at 50 items. Truncation happens in Python after DuckDB hands a value over, so it bounds the response and
@@ -160,7 +164,8 @@ contains only the set's table name, which a viewer can already list.
 Only repairable errors reach the LLM correction call, as the category plus the path-scrubbed engine message. The loop
 runs at most `max_retries` correction attempts, that is `max_retries + 1` attempts in total (default 3) and makes no correction call after the last. A rejection never
 triggers a correction, so a model cannot probe the validator by trial. Raw exception text is never returned in
-responses, and tracebacks stay in server logs.
+responses, and tracebacks are not logged either: the SQL path opens connections in quiet mode (D6) and logs one record per
+failure with the category and the exception class name only.
 
 ### D10. ACL
 

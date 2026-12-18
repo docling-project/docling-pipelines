@@ -7,7 +7,7 @@ The HTTP contract of the retrieval service: synchronous and asynchronous search 
 ## ADDED Requirements
 
 ### Requirement: Synchronous search
-The service SHALL accept `POST /v1/retrieval/search` and `POST /v1/retrieval/advanced/search` with a JSON body holding a non-blank `query` and exactly one target: `document_library_id`, `document_set_id`, or `asset_id` with `asset_type` of `document_library` or `document_set`. It SHALL return `200` with a `QueryResponse`. Optional fields are `search_config` (alias `searchConfig`) with `limit`, and `disable_cache`.
+The service SHALL accept `POST /v1/retrieval/search` and `POST /v1/retrieval/advanced/search` with a JSON body holding a non-blank `query` (length bounded between 1 and 2,048 characters) and exactly one target: `document_library_id`, `document_set_id`, or `asset_id` with `asset_type` of `document_library` or `document_set`. It SHALL return `200` with a `QueryResponse`. Optional fields are `search_config` (alias `searchConfig`) with `limit`, and `disable_cache`.
 
 #### Scenario: Successful search
 - **WHEN** an authenticated viewer posts a valid query for an existing document library
@@ -109,6 +109,14 @@ Responses SHALL NOT contain connection settings, store names, index or collectio
 #### Scenario: All stores failed
 - **WHEN** every attempted store failed
 - **THEN** `status` is `error`, `results` is empty, and the HTTP status is still `200` on the synchronous route
+
+#### Scenario: Zero stores attempted and stores skipped
+- **WHEN** zero stores are attempted and all candidate stores are skipped
+- **THEN** `status` is `partial`, `results` is empty, `additional_info` carries `no_stores_attempted`, and the response is not cached
+
+#### Scenario: Empty library
+- **WHEN** a document library contains no document sets or no derivative stores
+- **THEN** `status` is `success`, `results` is empty, and `additional_info` carries `no_stores_found`
 
 ### Requirement: Authentication and role
 Every search and polling route SHALL require authentication and at least the `viewer` role, declared on the route itself, because the routes are outside `/api/v1`. Only the two probes SHALL be open. The service SHALL pass the caller's identity to the engine for ACL filtering. It SHALL NOT provide per-library or per-document-set authorization: any viewer may query any library or document set.
