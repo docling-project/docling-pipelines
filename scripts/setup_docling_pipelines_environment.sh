@@ -660,8 +660,13 @@ start_opensearch() {
         return 0
     fi
 
+    if [ -z "${OPENSEARCH_PASSWORD:-}" ] && [ -f ".env" ]; then
+        OPENSEARCH_PASSWORD=$(get_env_value ".env" "OPENSEARCH_PASSWORD")
+    fi
+    export OPENSEARCH_PASSWORD
+
     # Check if OpenSearch is already running
-    if curl -s -u admin:MyStrongPass123! http://localhost:9200/_cluster/health >/dev/null 2>&1; then
+    if [ -n "${OPENSEARCH_PASSWORD:-}" ] && curl -sf -u "admin:${OPENSEARCH_PASSWORD}" http://localhost:9200/_cluster/health >/dev/null 2>&1; then
         log "OpenSearch is already running"
         save_config "OPENSEARCH_RUNNING" "true"
         return 0
@@ -674,14 +679,10 @@ start_opensearch() {
     fi
 
     local runtime=$(load_config "CONTAINER_RUNTIME")
-    if [ -z "${OPENSEARCH_PASSWORD:-}" ] && [ -f ".env" ]; then
-        OPENSEARCH_PASSWORD=$(get_env_value ".env" "OPENSEARCH_PASSWORD")
-    fi
     if [ -z "${OPENSEARCH_PASSWORD:-}" ]; then
         log_error "OPENSEARCH_PASSWORD is not set. Export OPENSEARCH_PASSWORD or set it in .env before starting OpenSearch."
         return 1
     fi
-    export OPENSEARCH_PASSWORD
 
     log "Starting OpenSearch using $runtime..."
 
@@ -695,7 +696,7 @@ start_opensearch() {
     log "Waiting for OpenSearch to be ready..."
     local count=0
     while [ $count -lt 60 ]; do
-        if curl -s -u "admin:${OPENSEARCH_PASSWORD}" http://localhost:9200/_cluster/health >/dev/null 2>&1; then
+        if curl -sf -u "admin:${OPENSEARCH_PASSWORD}" http://localhost:9200/_cluster/health >/dev/null 2>&1; then
             log "OpenSearch started successfully"
             save_config "OPENSEARCH_RUNNING" "true"
 
@@ -1023,9 +1024,9 @@ verify_services() {
     # Check OpenSearch
     if [ "$SKIP_OPENSEARCH" = false ]; then
         log_info "Checking OpenSearch..."
-        if curl -s -u admin:MyStrongPass123! http://localhost:9200/_cluster/health >/dev/null 2>&1; then
+        if [ -n "${OPENSEARCH_PASSWORD:-}" ] && curl -sf -u "admin:${OPENSEARCH_PASSWORD}" http://localhost:9200/_cluster/health >/dev/null 2>&1; then
             log "OpenSearch: OK (http://localhost:9200)"
-            log "OpenSearch Dashboards: http://localhost:5601 (admin/MyStrongPass123!)"
+            log "OpenSearch Dashboards: http://localhost:5601 (username: admin)"
         else
             log_error "OpenSearch: NOT RUNNING"
             all_ok=false
