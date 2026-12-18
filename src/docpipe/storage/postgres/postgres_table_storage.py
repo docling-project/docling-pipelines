@@ -530,8 +530,6 @@ class PostgresTableStorage(TableStoragePort):
 
             return self._result_to_arrow(description=description, rows=rows)
 
-        except StorageException:
-            raise
         except Exception as exc:
             raise StorageException(message=f"Failed to read data from {table_name}: {exc}") from exc
 
