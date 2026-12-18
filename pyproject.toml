@@ -118,6 +118,10 @@ lineage = [
 presidio = [
     "presidio-analyzer==2.2.366",
 ]
+# Optional Pinecone vector database provider for the vectordb operator (provider: "pinecone").
+pinecone = [
+    "pinecone==11.0.0",
+]
 # Optional local Hugging Face provider (HAP detection in pii_and_hap_extract_redact, local embeddings in embeddings).
 # Empty on purpose: torch, transformers and sentence-transformers are core dependencies of this
 # distribution. It exists so `<distribution>[huggingface]` works for both this package and the slim one.
