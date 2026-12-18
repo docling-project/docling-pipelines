@@ -1,0 +1,50 @@
+services:
+  docpipe:
+    build:
+      context: ../../..
+      dockerfile: deployments/docker/Dockerfile
+      args:
+        BUILD_PROFILE: cpu
+    command: ["python", "-m", "docpipe.mcp"]
+    ports:
+      - "127.0.0.1:8001:8001"
+    environment:
+      DOCPIPE_MCP_HOST: 0.0.0.0
+      DOCPIPE_MCP_PORT: "8001"
+      DOCPIPE_MCP_OAUTH_ENABLED: ${DOCPIPE_MCP_OAUTH_ENABLED:-true}
+      DOCPIPE_MCP_OAUTH_ISSUER_URL: ${DOCPIPE_MCP_OAUTH_ISSUER_URL:-}
+      DOCPIPE_MCP_OAUTH_JWKS_URI: ${DOCPIPE_MCP_OAUTH_JWKS_URI:-}
+      DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL: ${DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL:-}
+      DOCPIPE_MCP_OAUTH_AUDIENCE: ${DOCPIPE_MCP_OAUTH_AUDIENCE:-}
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import socket; socket.create_connection(('127.0.0.1', 8001), 3).close()"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev"]
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /realms/master HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '200 OK' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
