@@ -29,6 +29,7 @@ dependencies = [
     "dropbox==12.2.5",
     "duckdb==2.0.1",
     "fastapi==0.150.0",
+    "fastmcp>=4.2.10,<5.0",
     "fasttext-numpy2==0.10.4",
     "ftfy==6.3.1",
     "google-api-python-client==2.202.0",
@@ -197,6 +198,7 @@ Source = "https://github.com/docling-project/docling-pipelines"
 docling-pipelines-api = "docpipe.api.main:run"
 docling-pipelines = "docpipe.cli.docpipe_cli:main"
 docling-pipelines-docs-mcp = "docs_mcp.__main__:main"
+docling-pipelines-mcp = "docpipe.mcp.__main__:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/docpipe", "docs_mcp"]
@@ -370,6 +372,8 @@ module = [
     "opentelemetry.*",
     "mcp",
     "mcp.*",
+    "fastmcp",
+    "fastmcp.*",
     "openlineage",
     "openlineage.*"
 ]

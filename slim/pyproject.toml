@@ -27,6 +27,7 @@ dependencies = [
     "dropbox==12.2.5",
     "duckdb==2.0.1",
     "fastapi==0.150.0",
+    "fastmcp>=4.2.10,<5.0",
     "fasttext-numpy2==0.10.4",
     "ftfy==6.3.1",
     "google-api-python-client==2.202.0",
@@ -98,6 +99,7 @@ dependencies = [
     "uvicorn[standard]==0.54.0",
     # weaviate-client caps grpcio<1.80.0; grpcio is held below 1.80 to resolve with the client
     "weaviate-client==4.25.1",
+    "mcp>=2.0,<3.0",
 ]
 
 [project.optional-dependencies]
@@ -362,6 +364,8 @@ module = [
     "opentelemetry.*",
     "mcp",
     "mcp.*",
+    "fastmcp",
+    "fastmcp.*",
     "openlineage",
     "openlineage.*"
 ]
