@@ -8,7 +8,7 @@
 # For external access add an Ingress resource or change type to LoadBalancer.
 #
 # Usage:
-#   kubectl apply -f docker/k8s/service.yaml
+#   kubectl apply -f deployments/kubernetes/standalone/service.yaml
 apiVersion: v1
 kind: Service
 metadata:

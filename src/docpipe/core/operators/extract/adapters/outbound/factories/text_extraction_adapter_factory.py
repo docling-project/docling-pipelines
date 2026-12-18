@@ -414,7 +414,7 @@ class TextExtractionAdapterFactory:
             logger.info(
                 "Creating DoclingServeAdapter with URL: %s",
                 adapter_config.get(OperatorConstants.Config.DOCLING_SERVE_CONFIG, {}).get(
-                    OperatorConstants.Config.BASE_URL, "http://0.0.0.0:5001"
+                    OperatorConstants.Config.BASE_URL, "http://localhost:5001"
                 ),
             )
             return DoclingServeAdapter(config=full_config)

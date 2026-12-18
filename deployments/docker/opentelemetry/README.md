@@ -9,8 +9,8 @@ Run all commands from repository root.
 ## 1. Setup & Start Stack
 
 ```bash
-cp -n docker/opentelemetry/.env.example docker/opentelemetry/.env
-docker compose --env-file docker/opentelemetry/.env -f docker/opentelemetry/docker-compose.yml up --build -d
+cp -n deployments/docker/opentelemetry/.env.example deployments/docker/opentelemetry/.env
+docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml up --build -d
 ```
 
 Verify backend health:
@@ -24,7 +24,7 @@ curl -fs http://localhost:8080/health
 
 Pull required embeddings model in Ollama container:
 ```bash
-docker compose --env-file docker/opentelemetry/.env -f docker/opentelemetry/docker-compose.yml \
+docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml \
   exec ollama ollama pull nomic-embed-text
 ```
 
@@ -61,7 +61,7 @@ curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" | 
 
 ### Verify OpenSearch Documents
 ```bash
-source docker/opentelemetry/.env
+source deployments/docker/opentelemetry/.env
 curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-full-flow/_count
 ```
 
@@ -112,10 +112,10 @@ curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/
 ## 7. Stop Stack
 
 ```bash
-docker compose --env-file docker/opentelemetry/.env -f docker/opentelemetry/docker-compose.yml down
+docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml down
 ```
 
 Add `-v` to delete persistent data volumes:
 ```bash
-docker compose --env-file docker/opentelemetry/.env -f docker/opentelemetry/docker-compose.yml down -v
+docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml down -v
 ```

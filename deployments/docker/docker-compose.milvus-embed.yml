@@ -3,8 +3,8 @@
 # For the full etcd + MinIO stack use docker-compose.milvus.yml instead.
 #
 # Usage (from the repo root):
-#   docker compose -f docker/docker-compose.milvus-embed.yml up -d
-#   podman-compose -f docker/docker-compose.milvus-embed.yml up -d
+#   docker compose -f deployments/docker/docker-compose.milvus-embed.yml up -d
+#   podman-compose -f deployments/docker/docker-compose.milvus-embed.yml up -d
 #   MILVUS_BIND=0.0.0.0                 # optional; expose 19530 to other hosts (default 127.0.0.1)
 #   ATTU_BIND=0.0.0.0                   # optional; expose the Attu UI (default 127.0.0.1)
 #   ATTU_PORT=8000                      # optional; Attu UI port on the host
