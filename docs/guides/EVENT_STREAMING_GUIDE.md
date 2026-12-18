@@ -272,16 +272,19 @@ Microsoft Graph drive item id in the document library already configured on the 
 `file_reference` is a Microsoft Graph drive item id in the drive already configured on the flow, or a OneDrive or
 SharePoint file URL with an `id` or `sourcedoc` query parameter, in the same formats as for `sharepoint`. For both,
 a URL without one of those parameters is rejected, as is any other URI. The reference is stored as `file_path`, so
-ingest fetches that item and does not scan the library or drive. For `slack`, `file_reference` is a thread URI
-(`slack://<channel_id>/thread/<thread_ts>`), which binds to `thread_ref` so ingest fetches only that thread and its
-shared files. In every case the flow's own `provider_config` supplies the credentials and connection details, which are
-never read from the event.
+ingest fetches that item and does not scan the library or drive. For `slack`, `file_reference` can be a single message
+URI (`slack://<channel_id>/message/<message_ts>?thread_ts=<thread_ts>`), a file URI (`slack://<channel_id>/file/<file_id>`),
+or a thread URI (`slack://<channel_id>/thread/<thread_ts>`), which bind to `message_ref`, `file_ref`, or `thread_ref` respectively, so ingest fetches only the
+referenced message, file, or thread and its attachments. In every case the flow's own `provider_config` supplies the
+credentials and connection details, which are never read from the event.
 
 ### Delete events
 
-An event with `operation: "delete"` and a matching `routing_key` dispatches to the mapped saved flow just like `create`
-and `update` events. The listener and dispatch service are operation-agnostic; handling the deletion (e.g., purging
-embeddings or vector database entries) is governed by the operators within the flow.
+An event with `operation: "delete"` and a matching `routing_key` (such as `slack.delete`) dispatches to the mapped saved
+flow just like `create` and `update` events. The listener and dispatch service are operation-agnostic; handling the
+deletion is governed by the operators within the flow. For Slack deletion, a dedicated 1-node flow containing a
+`VectorDBOperator` root with `operation: "delete"` and `reference_scheme: "slack"` receives the delete `input_event` on
+an empty input table and purges matching rows by selector predicates (`channel_id` + `message_ts` or `source_id`).
 
 ### Processing failures and dead-letter queue
 

@@ -1,0 +1,28 @@
+{
+  "flow_name": "slack-delete-milvus",
+  "description": "One-node delete flow for Slack messages: purges matching rows from Milvus based on Slack event reference.",
+  "global_config": {
+    "doc_column": "content",
+    "data_storage_type": "local",
+    "execute_type": "local",
+    "enable_micro_batching": false,
+    "force_ingest": false,
+    "disable_validation": false
+  },
+  "flow": [
+    {
+      "type": "vectordb",
+      "name": "purge_from_milvus",
+      "config": {
+        "provider": "milvus",
+        "operation": "delete",
+        "reference_scheme": "slack",
+        "provider_config": {
+          "collection_name": "slack_messages",
+          "auth_type": "lite",
+          "uri": "./data/milvus/slack_rag.db"
+        }
+      }
+    }
+  ]
+}

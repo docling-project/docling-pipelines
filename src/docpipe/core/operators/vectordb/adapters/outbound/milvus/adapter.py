@@ -6,6 +6,7 @@
 This adapter implements the VectorStorePort interface for Milvus.
 """
 
+import re
 from typing import Any
 
 import pyarrow as pa
@@ -163,6 +164,7 @@ class MilvusAdapter(VectorStorePort):
 
         # Get the Milvus client
         client = self.client_manager.get_client()
+        self.client = client
 
         # Initialize index manager
         self.index_manager = MilvusIndexManager(
@@ -282,6 +284,116 @@ class MilvusAdapter(VectorStorePort):
             Tuple of (success_count, failed_count)
         """
         return self.batch_processor.delete_documents_by_ids(doc_ids=doc_ids)
+
+    def purge_by_predicates(self, *, predicates: list[dict[str, Any]]) -> int:
+        """Purge rows matching the given list of predicates.
+
+        Args:
+            predicates: List of predicate dictionaries where each key-value pair must match.
+
+        Returns:
+            Number of rows removed (or 0).
+        """
+        if not predicates:
+            return 0
+
+        # Step 1: Validate predicate identifiers first before network/collection checks
+        for predicate in predicates:
+            for field_name, value in predicate.items():
+                str_val = str(value)
+                if field_name == "channel_id":
+                    if not re.match(r"^[CG][A-Z0-9]+$", str_val):
+                        raise ValueError(f"Invalid channel_id in purge predicate: '{str_val}'")
+                elif field_name == "message_ts":
+                    if not re.match(r"^\d+\.\d+$", str_val):
+                        raise ValueError(f"Invalid message_ts in purge predicate: '{str_val}'")
+
+        # Step 2: Check existence using client.has_collection directly so connection errors propagate
+        try:
+            exists = self.client.has_collection(collection_name=self.collection_name)
+        except Exception as e:
+            raise DocpipeException(
+                message=f"MilvusDB Error: Connection failure while checking collection '{self.collection_name}': {e}",
+                status_code=500,
+                error_code=ErrorCode.OPERATOR_EXECUTION_FAILED,
+            ) from e
+
+        if not exists:
+            logger.info("Collection '%s' does not exist; purge returned 0 rows", self.collection_name)
+            return 0
+
+        # Step 3: Schema validation of predicate fields
+        try:
+            desc: dict[str, Any] = self.client.describe_collection(collection_name=self.collection_name)  # type: ignore[assignment]
+            stored_fields = {f.get("name") for f in desc.get("fields", []) if f.get("name")}
+        except Exception as e:
+            raise DocpipeException(
+                message=f"MilvusDB Error: Failed to describe collection '{self.collection_name}': {e}",
+                status_code=500,
+                error_code=ErrorCode.OPERATOR_EXECUTION_FAILED,
+            ) from e
+
+        for predicate in predicates:
+            for field_name in predicate:
+                mapped_field = self.index_manager._mapping_dict.get(field_name, field_name)
+                if mapped_field not in stored_fields:
+                    raise DocpipeException(
+                        message=(
+                            f"MilvusDB Error: Purge predicate field '{field_name}' (mapped to '{mapped_field}') "
+                            f"does not exist in collection '{self.collection_name}'"
+                        ),
+                        status_code=400,
+                        error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
+                    )
+
+        # Step 4: Load collection
+        try:
+            self.client.load_collection(collection_name=self.collection_name)
+        except Exception as e:
+            raise DocpipeException(
+                message=f"MilvusDB Error: Failed to load collection '{self.collection_name}': {e}",
+                status_code=500,
+                error_code=ErrorCode.OPERATOR_EXECUTION_FAILED,
+            ) from e
+
+        # Step 5: Build filter expressions with escaping
+        predicate_exprs: list[str] = []
+        for predicate in predicates:
+            field_exprs: list[str] = []
+            for field_name, value in predicate.items():
+                mapped_field = self.index_manager._mapping_dict.get(field_name, field_name)
+                str_val = str(value)
+                if field_name in {"channel_id", "message_ts"}:
+                    escaped_val = str_val
+                else:
+                    escaped_val = str_val.replace("\\", "\\\\").replace('"', '\\"')
+                field_exprs.append(f'{mapped_field} == "{escaped_val}"')
+            if field_exprs:
+                predicate_exprs.append(f"({' and '.join(field_exprs)})")
+
+        if not predicate_exprs:
+            return 0
+
+        combined_filter = " or ".join(predicate_exprs)
+
+        # Step 6: Execute delete
+        try:
+            res = self.client.delete(collection_name=self.collection_name, filter=combined_filter)
+            if isinstance(res, dict):
+                return int(res.get("delete_count", 0))
+            if isinstance(res, list):
+                return len(res)
+            if isinstance(res, int):
+                return res
+            if hasattr(res, "delete_count"):
+                return int(res.delete_count)
+            return 0
+        except Exception as e:
+            raise DocpipeException(
+                message=f"MilvusDB Error: Failed to purge by predicates from collection '{self.collection_name}': {e}",
+                status_code=500,
+                error_code=ErrorCode.OPERATOR_EXECUTION_FAILED,
+            ) from e
 
     def get_document_count(self) -> int:
         """Get total document count in the collection.

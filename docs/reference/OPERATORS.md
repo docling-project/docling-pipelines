@@ -2157,6 +2157,8 @@ See [`docs/operators/functional/keyword_count_readme.md`](../operators/functiona
 | Parameter            | Type   | Required | Default       | Description                                                                 |
 | -------------------- | ------ | -------: | ------------- | --------------------------------------------------------------------------- |
 | `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, or `weaviate`)                    |
+| `operation`          | string |       No | `write`       | VectorDB execution mode: `"write"` (default) or `"delete"` (purges matching rows by selector predicates). |
+| `reference_scheme`   | string |       No | `null`        | Target reference scheme for delete mode (`"slack"` supported). Required when `operation` is `"delete"`. |
 | `doc_id_column`      | string |       No | `doc_id_hash` | Primary document id column                                                  |
 | `provider_config`    | object |      Yes | -             | Connection parameters and resource name for the backend (see examples below)|
 | `available_features` | object |       No | -             | Feature definitions for vector DB schema                                    |

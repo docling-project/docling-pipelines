@@ -114,13 +114,30 @@ class StreamFlowValidator:
 
     @staticmethod
     def _validate_root(*, flow_graph: FlowGraph) -> None:
-        """Require exactly one root and require that root to ingest documents."""
+        """Require exactly one root and require that root to ingest documents, or be a 1-node delete flow."""
         root_nodes = [node for node in flow_graph.nodes.values() if not flow_graph.get_input_edges(node.id)]
         if len(root_nodes) != 1:
             raise ValueError(f"A flow must have exactly one root node, found {len(root_nodes)}.")
         root = root_nodes[0]
+
+        # Allow 1-node delete flow with vectordb root
+        if len(flow_graph.nodes) == 1 and root.operator_name == OperatorConstants.Operators.VECTORDB:
+            op = str(root.operator_config.get("operation") or "").strip().lower()
+            if op == "delete":
+                return
+            raise ValueError(f"Root node '{root.name}' must be an ingest operator, found '{root.operator_name}'.")
+
         if root.operator_name != OperatorConstants.Operators.INGEST_SOURCE:
             raise ValueError(f"Root node '{root.name}' must be an ingest operator, found '{root.operator_name}'.")
+
+        # In multi-node flows, reject delete-mode vectordb nodes
+        for node in flow_graph.nodes.values():
+            if node.operator_name == OperatorConstants.Operators.VECTORDB:
+                op = str(node.operator_config.get("operation") or "").strip().lower()
+                if op == "delete":
+                    raise ValueError(
+                        f"Delete-mode vector database node '{node.name}' is only permitted as the sole node of a one-node flow."
+                    )
 
     @staticmethod
     def _validate_connection_counts(*, flow_graph: FlowGraph) -> None:

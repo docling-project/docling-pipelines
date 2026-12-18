@@ -82,6 +82,22 @@ class SlackSourceConfig(BaseModel):
         ),
     )
 
+    message_ref: str | None = Field(
+        default=None,
+        description=(
+            "Ingest only this message, as 'slack://<channel_id>/message/<ts>[?thread_ts=<parent_ts>]'. "
+            "Set from file_reference by streaming events; channel listing and grouping are skipped."
+        ),
+    )
+
+    file_ref: str | None = Field(
+        default=None,
+        description=(
+            "Ingest only this file, as 'slack://<channel_id>/file/<file_id>'. "
+            "Set from file_reference by streaming events; channel listing and grouping are skipped."
+        ),
+    )
+
     include_files: bool = Field(
         default=True,
         description=(
@@ -121,6 +137,18 @@ class SlackSourceConfig(BaseModel):
         ge=1,
         le=300,
         description="HTTP request timeout in seconds for Slack Web API calls.",
+    )
+
+    metadata_cache_ttl_seconds: float = Field(
+        default=600.0,
+        gt=0,
+        description="Time to live in seconds for user, channel, and team metadata caches.",
+    )
+
+    message_cache_ttl_seconds: float = Field(
+        default=60.0,
+        gt=0,
+        description="Time to live in seconds for single message cache between fetch_documents and fetch_binary_content.",
     )
 
     @field_validator("api_token")
