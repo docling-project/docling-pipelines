@@ -245,6 +245,18 @@ class TestGetDataCard:
         flow_service = client.app.dependency_overrides[get_flow_service]()
         assert flow_service.get_flow.call_count == 1
 
+    def test_failing_flow_lookup_is_attempted_once_per_distinct_id(self, client, repository, flow_names):
+        flow_names[_FLOW_ID] = RuntimeError("repository offline")
+        card = {**_CARD_DICT, "flows": [_CARD_DICT["flows"][0], _CARD_DICT["flows"][0]]}
+        document_set_id = _create_set(repository=repository, card=card)
+
+        response = client.get(_url(document_set_id))
+
+        assert response.status_code == 200
+        assert [flow["details"]["name"] for flow in response.json()["flows"]] == ["old-name", "old-name"]
+        flow_service = client.app.dependency_overrides[get_flow_service]()
+        assert flow_service.get_flow.call_count == 1
+
     def test_document_set_response_has_no_data_card_key(self, client, repository):
         document_set_id = _create_set(repository=repository, card=_CARD_DICT)
 
@@ -399,6 +411,34 @@ class TestAclFlag:
 
         assert client.patch(_url(document_set_id), json={"propagate_source_acls": "maybe"}).status_code == 400
 
+    @pytest.mark.parametrize("value", [1, 0, "true", "false", "1"])
+    def test_truthy_and_falsy_non_booleans_are_400_and_unchanged(self, client, repository, value):
+        document_set_id = _create_set(repository=repository, card=self._flag(value=False))
+
+        response = client.patch(_url(document_set_id), json={"propagate_source_acls": value})
+
+        assert response.status_code == 400
+        assert _stored_card(repository=repository, document_set_id=document_set_id)["propagate_source_acls"] is False
+
+    def test_openapi_schema_is_a_plain_non_required_boolean_without_a_default(self, client):
+        schema = client.app.openapi()["components"]["schemas"]["DataCardUpdateRequest"]
+        flag = schema["properties"]["propagate_source_acls"]
+
+        assert flag["type"] == "boolean"
+        assert "default" not in flag
+        assert "propagate_source_acls" not in schema.get("required", [])
+
+    def test_openapi_bounds_language_and_curator_strings(self, client):
+        schemas = client.app.openapi()["components"]["schemas"]
+        language = schemas["DataCardUpdateRequest"]["properties"]["language"]
+        curator = schemas["DataCardCuratorRequest"]["properties"]
+
+        for string_schema in [
+            next(option for option in language["anyOf"] if option.get("type") == "string"),
+            *(next(o for o in curator[name]["anyOf"] if o.get("type") == "string") for name in ("id", "type")),
+        ]:
+            assert {"minLength", "maxLength", "pattern"} <= set(string_schema)
+
 
 @pytest.mark.usefixtures("auth_enabled")
 class TestAudit:
@@ -425,6 +465,28 @@ class TestAudit:
         assert "status=404" in lines[0]
         assert "confidential note" not in "\n".join(audit_lines)
 
+    def test_acl_conflict_is_audited_as_failed_409_without_values(self, client, repository, audit_lines):
+        document_set_id = _create_set(
+            repository=repository, card={**_CARD_DICT, "purpose": "confidential note", "propagate_source_acls": True}
+        )
+
+        response = client.patch(_url(document_set_id), json={"propagate_source_acls": False})
+
+        assert response.status_code == 409
+        lines = [line for line in audit_lines if "document_set.data_card.update" in line]
+        assert len(lines) == 1
+        assert "outcome=failed" in lines[0]
+        assert "status=409" in lines[0]
+        assert "confidential note" not in "\n".join(audit_lines)
+
+    def test_request_that_fails_dto_validation_is_not_audited(self, client, repository, audit_lines):
+        document_set_id = _create_set(repository=repository)
+
+        response = client.patch(_url(document_set_id), json={"flows": []})
+
+        assert response.status_code == 400
+        assert not [line for line in audit_lines if "document_set.data_card.update" in line]
+
     def test_get_is_not_audited(self, client, repository, audit_lines):
         document_set_id = _create_set(repository=repository)
 
@@ -440,6 +502,13 @@ class TestRoles:
         document_set_id = _create_set(repository=repository, card=_CARD_DICT)
 
         assert client.get(_url(document_set_id)).status_code == 200
+
+    def test_denied_viewer_is_not_audited_by_the_service(self, client, repository, current_user, audit_lines):
+        current_user["user"] = User(username="vera", roles=[Role.VIEWER])
+        document_set_id = _create_set(repository=repository)
+
+        assert client.patch(_url(document_set_id), json={"purpose": "Changed"}).status_code == 403
+        assert not [line for line in audit_lines if "document_set.data_card.update" in line]
 
     def test_viewer_cannot_patch(self, client, repository, current_user):
         current_user["user"] = User(username="vera", roles=[Role.VIEWER])
@@ -466,3 +535,15 @@ class TestRoles:
 
         assert client.get(_url(document_set_id)).status_code == 401
         assert client.patch(_url(document_set_id), json={"purpose": "x"}).status_code == 401
+
+
+class TestAuthDisabled:
+    def test_patch_works_without_a_session_and_is_audited_without_a_user(self, client, repository, audit_lines):
+        document_set_id = _create_set(repository=repository)
+
+        response = client.patch(_url(document_set_id), json={"purpose": "Open deployment"})
+
+        assert response.status_code == 200
+        lines = [line for line in audit_lines if "document_set.data_card.update" in line]
+        assert len(lines) == 1
+        assert "outcome=success" in lines[0]

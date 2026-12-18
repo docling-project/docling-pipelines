@@ -225,18 +225,27 @@ class DataCardResponse(BaseModel):
 # ============================================================================
 
 
+def _drop_default(schema: dict[str, Any]) -> None:
+    """Remove ``default`` from a field schema, so a field that rejects null does not advertise ``default: null``."""
+    schema.pop("default", None)
+
+
 class DataCardCuratorRequest(BaseModel):
     """Curator of the document set, as sent by a client."""
 
     id: str | None = Field(
         default=None,
+        min_length=DESCRIPTION_MIN_LENGTH,
         max_length=DATA_CARD_CURATOR_FIELD_MAX_LENGTH,
+        pattern=DESCRIPTION_PATTERN,
         description="Identifier of the curator",
         examples=["jane.doe"],
     )
     type: str | None = Field(
         default=None,
+        min_length=DESCRIPTION_MIN_LENGTH,
         max_length=DATA_CARD_CURATOR_FIELD_MAX_LENGTH,
+        pattern=DESCRIPTION_PATTERN,
         description="Kind of curator",
         examples=["user"],
     )
@@ -277,7 +286,9 @@ class DataCardUpdateRequest(BaseModel):
     )
     language: str | None = Field(
         default=None,
+        min_length=DESCRIPTION_MIN_LENGTH,
         max_length=DATA_CARD_LANGUAGE_MAX_LENGTH,
+        pattern=DESCRIPTION_PATTERN,
         description="Language of the documents. Omit to leave unchanged, null to clear.",
         examples=["en"],
     )
@@ -289,8 +300,8 @@ class DataCardUpdateRequest(BaseModel):
         description="How documents were selected. Omit to leave unchanged, null to clear.",
         examples=["Published articles only"],
     )
-    # Typed StrictBool so that an explicit null or a non-boolean is a validation error; omitted keys never reach the service because
-    # the route sends model_dump(exclude_unset=True).
+    # StrictBool makes an explicit null or a non-boolean a validation error. An omitted key never reaches the
+    # service, because the route sends model_dump(exclude_unset=True), so the schema must not advertise a default.
     propagate_source_acls: StrictBool = Field(
         default=None,  # type: ignore[assignment]
         description=(
@@ -298,6 +309,7 @@ class DataCardUpdateRequest(BaseModel):
             "Null is rejected."
         ),
         examples=[True],
+        json_schema_extra=_drop_default,
     )
 
     model_config = ConfigDict(

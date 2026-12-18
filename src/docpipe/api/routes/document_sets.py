@@ -114,10 +114,12 @@ def current_flow_names(*, card: DataCard, flow_service: FlowService) -> dict[str
     written back to the card.
     """
     names: dict[str, str] = {}
+    seen: set[str] = set()
     for flow in card.flows:
         flow_id = flow.details.id
-        if not flow_id or flow_id in names:
+        if not flow_id or flow_id in seen:
             continue
+        seen.add(flow_id)
         try:
             name = flow_service.get_flow(flow_id).name
         except Exception as exc:
@@ -448,15 +450,13 @@ async def preview_document_set_data(
     },
 )
 async def get_document_set_data_card(
-    service: DocumentSetServiceDep,
     data_card_service: DataCardServiceDep,
     flow_service: FlowServiceDep,
     document_set_id: DocumentSetIdPath,
 ) -> DataCardResponse:
     """Return the provenance data card of a document set, with current flow names."""
     logger.debug("Retrieving data card of document set: %s", document_set_id)
-    # Resolve the set first so an unknown ID gives the same 404 as every other document set route.
-    service.get_document_set(document_set_id=document_set_id)
+    # get_card raises the same 404 as every other document set route, so no separate existence read is needed.
     card = data_card_service.get_card(document_set_id=document_set_id)
     flow_names = current_flow_names(card=card, flow_service=flow_service)
     return DataCardMapper.to_response(card=card, flow_names=flow_names)

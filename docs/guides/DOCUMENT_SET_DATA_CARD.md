@@ -1,5 +1,18 @@
 # Document Set Data Card
 
+## Table of Contents
+
+1. [Overview](#overview)
+2. [Structure](#structure)
+3. [What is recorded](#what-is-recorded)
+4. [What is never recorded](#what-is-never-recorded)
+5. [How runs accumulate](#how-runs-accumulate)
+6. [Curating the descriptive fields](#curating-the-descriptive-fields)
+7. [The connection label](#the-connection-label)
+8. [Concurrency](#concurrency)
+9. [Relation to the enterprise data card](#relation-to-the-enterprise-data-card)
+10. [Troubleshooting](#troubleshooting)
+
 ## Overview
 
 A data card is a provenance record that every document set carries. Each time a flow writes to the set through the
@@ -153,7 +166,9 @@ the same values a viewer can already read in the flow definitions through `GET /
 - **Several flows.** A second flow that writes to the same set gets its own entry under `flows`.
 - **Retention.** Each flow keeps its 50 most recent runs. Older runs are dropped, and a job left with no runs is
   removed. A run whose `executed_at` cannot be read counts as the oldest.
-- **Inline flows** that have no flow ID are keyed by their name.
+- **Flow identity.** A run is filed under the stored flow ID that the REST API, the CLI or `DocpipeFlowManager` passes
+  in, or under a `flow_id` the flow declares. A flow that has neither is keyed by its name, so running it again adds a
+  run to the same flow entry.
 
 A recording never changes `purpose`, `summary`, `curator` or `collection_criteria`.
 
@@ -191,6 +206,8 @@ fails the node, so a failed card write cannot leave protected rows visible while
 
 Use the REST API. `GET` is open to every authenticated role. `PATCH` needs the `editor` role and is audited as
 `document_set.data_card.update`; the audit record names the user and the document set, and never holds a field value.
+A request that is refused before the update is attempted, such as a body with an unknown field or a caller without the
+`editor` role, is rejected by the API and is not audited by this record. A `404` or `409` from the update is audited.
 
 ```bash
 curl -X PATCH "http://localhost:8000/api/v1/document-sets/$SET_ID/data-card" \
@@ -215,7 +232,7 @@ reading. The card is not part of `GET /api/v1/document-sets/{id}`; call the data
 
 See [Document Sets REST routes](../api/REST_API_SERVER.md#document-sets--apiv1document-sets) for the route table.
 
-## The `connection` label
+## The connection label
 
 Two flows can write to different clusters of the same provider, and the card records no host. The optional
 `connection` parameter of the [`vectordb` operator](../operators/vectordb/vectordb_readme.md) is a label that names

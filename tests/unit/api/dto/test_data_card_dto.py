@@ -65,6 +65,18 @@ class TestDataCardUpdateRequest:
 
         assert request.model_dump(exclude_unset=True) == {"propagate_source_acls": value}
 
+    @pytest.mark.parametrize("value", [1, 0, "true", "false"])
+    def test_acl_flag_refuses_truthy_and_falsy_non_booleans(self, value):
+        with pytest.raises(ValidationError):
+            DataCardUpdateRequest.model_validate({"propagate_source_acls": value})
+
+    def test_acl_flag_schema_is_a_plain_boolean_with_no_default(self):
+        schema = DataCardUpdateRequest.model_json_schema()
+
+        assert schema["properties"]["propagate_source_acls"]["type"] == "boolean"
+        assert "default" not in schema["properties"]["propagate_source_acls"]
+        assert "propagate_source_acls" not in schema.get("required", [])
+
 
 class TestDataCardMapper:
     @staticmethod
