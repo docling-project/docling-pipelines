@@ -222,7 +222,7 @@ text out of the UI, and keeps user-facing text out of the store, so it is transl
 component. The raw error will continue to go to `logUtil.error`, as it currently does.
 
 The `error` field of the `operators` slice is a string, so a code needs no change to its type.
-The action defines the code `GET_OPERATOR_FAILED`, and the panel maps it to its message with
+The action defines the code `OPERATOR_METADATA_FETCH_FAILED`, and the panel maps it to its message with
 `errorMessagesByCode` and `getErrorMessageForCode` in `CommonPropertiesPanel.messages.ts`. The
 action does not read the BFF response body. The BFF returns an HTTP status and
 `{ "error": <fallback message> }` (see `frontend/bff-proxy`), and that text is never shown to the

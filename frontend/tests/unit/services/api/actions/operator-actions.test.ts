@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { server } from '../../../../mocks/server';
 import { http, HttpResponse } from 'msw';
 import { getOperatorMetadata, enrichFlowFeatures, getProviderModels } from '@/services/api/actions/operator-actions';
+import { OPERATOR_ERROR_CODES } from '@/constants/operators';
 import { operatorsFixture } from '../../../../mocks/fixtures/operator.fixture';
 
 describe('operator-actions', () => {
@@ -18,6 +19,18 @@ describe('operator-actions', () => {
       });
     });
 
+    it('dispatches an empty metadata map when the response body is null', async () => {
+      server.use(
+        http.get('/api/fetchOperatorMetadata', () => HttpResponse.json(null))
+      );
+      const dispatch = vi.fn();
+      await getOperatorMetadata(dispatch);
+      expect(dispatch).toHaveBeenLastCalledWith({
+        type: 'operators/setOperatorMetadata',
+        payload: {},
+      });
+    });
+
     it('does not throw on network error (absorbed) and dispatches setError with error code', async () => {
       server.use(
         http.get('/api/fetchOperatorMetadata', () => HttpResponse.error())
@@ -29,7 +42,7 @@ describe('operator-actions', () => {
       expect(dispatch.mock.calls[1]?.[0]).toEqual({ type: 'operators/setLoading', payload: true });
       expect(dispatch.mock.calls[2]?.[0]).toEqual({
         type: 'operators/setError',
-        payload: 'GET_OPERATOR_FAILED',
+        payload: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED,
       });
     });
 
@@ -42,7 +55,7 @@ describe('operator-actions', () => {
       await getOperatorMetadata(dispatch);
       expect(dispatch).toHaveBeenLastCalledWith({
         type: 'operators/setError',
-        payload: 'GET_OPERATOR_FAILED',
+        payload: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED,
       });
 
       // Second fetch (remount) succeeds: verify clearError and setLoading are dispatched first

@@ -154,7 +154,7 @@
   "src.components.PropertiesPanel.CommonPropertiesPanel.defaultLoadError": "Failed to load operator configuration",
   "src.components.PropertiesPanel.CommonPropertiesPanel.displayName": "Display name",
   "src.components.PropertiesPanel.CommonPropertiesPanel.editDisplayName": "Edit display name",
-  "src.components.PropertiesPanel.CommonPropertiesPanel.errorGetOperatorFailed": "Failed to load operator configuration",
+  "src.components.PropertiesPanel.CommonPropertiesPanel.errorOperatorMetadataFetchFailed": "Failed to load operator configuration",
   "src.components.PropertiesPanel.CommonPropertiesPanel.inputTab": "Input",
   "src.components.PropertiesPanel.CommonPropertiesPanel.loadingConfiguration": "Loading configuration parameters...",
   "src.components.PropertiesPanel.CommonPropertiesPanel.outputTab": "Output",

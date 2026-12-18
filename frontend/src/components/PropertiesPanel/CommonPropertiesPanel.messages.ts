@@ -1,4 +1,5 @@
 import { defineMessages, type MessageDescriptor } from 'react-intl';
+import { OPERATOR_ERROR_CODES } from '@/constants/operators';
 
 export const messages = defineMessages({
   displayName: {
@@ -37,14 +38,14 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CommonPropertiesPanel.defaultLoadError',
     defaultMessage: 'Failed to load operator configuration',
   },
-  errorGetOperatorFailed: {
-    id: 'src.components.PropertiesPanel.CommonPropertiesPanel.errorGetOperatorFailed',
+  errorOperatorMetadataFetchFailed: {
+    id: 'src.components.PropertiesPanel.CommonPropertiesPanel.errorOperatorMetadataFetchFailed',
     defaultMessage: 'Failed to load operator configuration',
   },
 });
 
 export const errorMessagesByCode: Record<string, MessageDescriptor> = {
-  GET_OPERATOR_FAILED: messages.errorGetOperatorFailed,
+  [OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED]: messages.errorOperatorMetadataFetchFailed,
 };
 
 export function getErrorMessageForCode(code: string | null): MessageDescriptor {

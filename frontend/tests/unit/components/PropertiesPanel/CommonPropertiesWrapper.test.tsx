@@ -3,6 +3,7 @@ import { act, screen } from '@testing-library/react';
 import { CommonProperties, CanvasController } from '@elyra/canvas';
 import { CommonPropertiesWrapper } from '@/components/PropertiesPanel';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
+import { OPERATOR_ERROR_CODES } from '@/constants/operators';
 import { setOperatorMetadata } from '@/slices/operatorsSlice';
 import type { OperatorMetadata } from '@/types';
 
@@ -307,7 +308,7 @@ describe('CommonPropertiesWrapper', () => {
             nodeFeatures: {},
             loading: false,
             featuresLoading: false,
-            error: 'GET_OPERATOR_FAILED',
+            error: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED,
           },
         },
       }
@@ -339,7 +340,7 @@ describe('CommonPropertiesWrapper', () => {
             nodeFeatures: {},
             loading: true,
             featuresLoading: false,
-            error: 'GET_OPERATOR_FAILED',
+            error: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED,
           },
         },
       }
@@ -410,7 +411,7 @@ describe('CommonPropertiesWrapper', () => {
               nodeFeatures: {},
               loading: false,
               featuresLoading: false,
-              error: 'GET_OPERATOR_FAILED',
+              error: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED,
             },
           },
         }

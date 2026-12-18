@@ -3,6 +3,7 @@ import { act, screen } from '@testing-library/react';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
 import { CommonPropertiesPanel } from '@/components/PropertiesPanel';
 import { ingestOperatorFixture } from '../../../mocks/fixtures/operator.fixture';
+import { OPERATOR_ERROR_CODES } from '@/constants/operators';
 import { setError, setOperatorMetadata } from '@/slices/operatorsSlice';
 import type { OperatorMetadata } from '@/types';
 
@@ -114,7 +115,7 @@ describe('CommonPropertiesPanel', () => {
       renderWithProviders(<CommonPropertiesPanel controller={controller} />, {
         preloadedState: createOperatorsState({
           loading: false,
-          error: 'GET_OPERATOR_FAILED',
+          error: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED,
         }),
       });
 
@@ -200,7 +201,7 @@ describe('CommonPropertiesPanel', () => {
       });
 
       act(() => {
-        store.dispatch(setError('GET_OPERATOR_FAILED'));
+        store.dispatch(setError(OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED));
       });
 
       expect(screen.queryByText('Loading configuration parameters...')).toBeNull();
@@ -211,7 +212,7 @@ describe('CommonPropertiesPanel', () => {
       it.each([
         ['metadata is empty', { loading: false }],
         ['loading is true', { loading: true }],
-        ['the metadata fetch failed', { loading: false, error: 'GET_OPERATOR_FAILED' }],
+        ['the metadata fetch failed', { loading: false, error: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED }],
       ])('renders the ededup form when %s', (_name, state) => {
         const controller = makeController({}, 'ededup');
         renderWithProviders(<CommonPropertiesPanel controller={controller} />, {

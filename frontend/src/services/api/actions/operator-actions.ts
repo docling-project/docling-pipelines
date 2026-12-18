@@ -8,6 +8,7 @@
  * Python backend base: `http://localhost:8080/api/v1`
  */
 
+import { OPERATOR_ERROR_CODES } from '@/constants/operators';
 import { type AppDispatch } from '@/store';
 import { log4js, logUtil } from '@/utils/logger';
 import type { OperatorsResponse, ModelsResponse } from '@/types';
@@ -56,7 +57,7 @@ export const getOperatorMetadata = async (dispatch: AppDispatch): Promise<void> 
       data: { operatorCount: Object.keys(response.data || {}).length },
     });
 
-    dispatch(setOperatorMetadata(response.data));
+    dispatch(setOperatorMetadata(response.data ?? {}));
 
   } catch (error) {
     // Log and absorb — never throw. An unhandled rejection here propagates out of
@@ -68,7 +69,7 @@ export const getOperatorMetadata = async (dispatch: AppDispatch): Promise<void> 
       message: 'Failed to fetch operator metadata',
       data: error,
     });
-    dispatch(setError('GET_OPERATOR_FAILED'));
+    dispatch(setError(OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED));
   }
 };
 
