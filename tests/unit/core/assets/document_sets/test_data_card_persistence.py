@@ -25,11 +25,9 @@ def _card() -> DataCard:
 def duckdb_repo(tmp_path: Path) -> DuckDBAssetRepository[DocumentSet]:
     database_path = str(tmp_path / "test.db")
     key_value_storage = StorageFactory.create_key_value_storage(storage_type="duckdb", database_path=database_path)
-    repo = DuckDBAssetRepository(
+    return DuckDBAssetRepository(
         asset_type=DocumentSet, key_value_storage=key_value_storage, database_path=database_path
     )
-    repo._collection = "document_sets"
-    return repo
 
 
 @pytest.fixture
