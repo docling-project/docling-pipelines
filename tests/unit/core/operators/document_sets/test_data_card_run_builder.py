@@ -115,6 +115,29 @@ class TestDag:
         assert _types(record) == ["ingest_source", "chunker", "embeddings", "vectordb"]
         assert record.run.operators[-1].derivative_store.name == "opensearch"
 
+    def test_two_embedding_branches_are_both_listed(self):
+        dag = [
+            _node("a", "ingest_source"),
+            _node("e1", "embeddings", parents=("a",), config={"embeddings_column": "v1"}),
+            _node("e2", "embeddings", parents=("a",), config={"embeddings_column": "v2"}),
+            _node("m", "merge", parents=("e1", "e2")),
+            _node(DOC_SET, "document_set", parents=("m",)),
+        ]
+        record = _build(_config(dag))
+        assert _types(record) == ["ingest_source", "embeddings", "embeddings", "merge"]
+        assert [op.embeddings[0].feature for op in record.run.operators if op.embeddings] == ["v1", "v2"]
+
+    def test_other_document_set_node_and_its_vectordb_are_not_listed(self):
+        dag = [
+            _node("a", "ingest_source"),
+            _node(DOC_SET, "document_set", parents=("a",)),
+            _node("v1", "vectordb", parents=(DOC_SET,), config={"provider": "opensearch"}),
+            _node("other", "document_set", parents=("a",)),
+            _node("v2", "vectordb", parents=("other",), config={"provider": "milvus"}),
+        ]
+        record = _build(_config(dag))
+        assert [op.node_id for op in record.run.operators] == ["a", "v1"]
+
     def test_downstream_noop_not_listed(self):
         dag = [
             _node("a", "ingest_source"),
@@ -258,9 +281,49 @@ class TestIngestSources:
     def test_web_placeholder_kept_without_query(self):
         assert _source("web", {"urls": ["${BASE_URL}/docs?key=1"]}).paths == ["${BASE_URL}/docs"]
 
+    @pytest.mark.parametrize(
+        ("url", "reduced", "host"),
+        [
+            ("https://${MY_HOST}/docs?k=1", "https://${MY_HOST}/docs", "${MY_HOST}"),
+            ("https://${MY_HOST}:${MY_PORT}/docs#f", "https://${MY_HOST}:${MY_PORT}/docs", "${MY_HOST}"),
+            ("https://${My_Host}:8443/a", "https://${My_Host}:8443/a", "${My_Host}"),
+            ("https://${USER}:${PW}@${MY_HOST}/a", "https://${MY_HOST}/a", "${MY_HOST}"),
+            ("HTTPS://${MY_HOST}", "https://${MY_HOST}", "${MY_HOST}"),
+        ],
+    )
+    def test_web_placeholder_host_and_port_keep_their_case(self, url, reduced, host):
+        source = _source("web", {"urls": [url]})
+        assert (source.name, source.paths) == (host, [reduced])
+
+    def test_web_placeholder_in_path_only_still_lowercases_host(self):
+        assert _source("web", {"urls": ["https://Example.COM/${PATH}"]}).paths == ["https://example.com/${PATH}"]
+
     def test_sharepoint(self):
         source = _source("sharepoint", {"document_library_id": "lib-1", "folder_path": "/Shared", "client_secret": "s"})
         assert (source.name, source.paths) == ("lib-1", ["/Shared"])
+
+    @pytest.mark.parametrize("provider", ["sharepoint", "onedrive", "dropbox"])
+    def test_url_location_is_reduced(self, provider):
+        url = "https://user:pw@contoso.sharepoint.com/sites/a/doc.pdf?sig=SECRET&sourcedoc=%7Bid%7D#frag"  # pragma: allowlist secret
+        source = _source(provider, {"file_path": url, "folder_path": "/plain/folder"})
+        assert sorted(source.paths) == ["/plain/folder", "https://contoso.sharepoint.com/sites/a/doc.pdf"]
+        assert "SECRET" not in json.dumps(source.to_dict())
+        assert "pw" not in json.dumps(source.to_dict())
+
+    def test_url_location_with_query_is_absent_from_the_serialized_card(self):
+        record = _build(
+            _config(
+                [
+                    _ingest("sharepoint", {"drive_id": "d", "file_path": "https://x.example/doc?sig=SECRET#f"}),
+                    _node(DOC_SET, "document_set", parents=("ing",)),
+                ]
+            )
+        )
+        assert "SECRET" not in json.dumps(record.run.to_dict())
+
+    def test_unparsable_url_location_is_skipped(self):
+        source = _source("sharepoint", {"file_path": "https://h:notaport/x?sig=SECRET", "folder_path": "/ok"})
+        assert source.paths == ["/ok"]
 
     def test_onedrive_and_dropbox(self):
         assert _source("onedrive", {"drive_id": "d1", "file_path": "/a.pdf"}).name == "d1"
@@ -356,6 +419,10 @@ class TestEmbeddings:
         table = _table(1, embeddings=pa.array([[b"\x00" * 4]], type=pa.list_(pa.binary())))
         assert self._embedding({}, table).type == "binary"
 
+    def test_empty_first_value_does_not_decide_the_type(self):
+        table = _table(2, embeddings=pa.array([[], [b"\x00" * 4]], type=pa.list_(pa.binary())))
+        assert self._embedding({}, table).type == "binary"
+
     def test_quantization_marks_binary(self):
         assert self._embedding({"quantization": "ubinary"}).type == "binary"
 
@@ -388,10 +455,21 @@ class TestVectorDB:
         assert self._store({"provider": "opensearch", "connection": "opensearch-prod"}).connection == "opensearch-prod"
 
     @pytest.mark.parametrize(
-        "value", ["", None, 5, "vault://a/b", "https://u:p@h/x", "${CONN}", "-bad", "a" * 65, "with space"]
+        "value", ["", 5, "vault://a/b", "https://u:p@h/x", "${CONN}", "-bad", "a" * 65, "with space"]
     )
-    def test_unusable_connection_is_null(self, value):
-        assert self._store({"provider": "opensearch", "connection": value}).connection is None
+    def test_unusable_explicit_connection_omits_the_store(self, value):
+        # Retrieval reads a missing connection as "default", so a typo must not be recorded as null.
+        assert self._store({"provider": "opensearch", "connection": value}) is None
+
+    def test_unset_connection_is_null(self):
+        assert self._store({"provider": "opensearch", "connection": None}).connection is None
+        assert self._store({"provider": "opensearch"}).connection is None
+
+    def test_omitted_provider_defaults_to_opensearch(self):
+        assert self._store({"provider_config": {"index_name": "i"}}).name == "opensearch"
+
+    def test_vault_provider_has_no_name(self):
+        assert self._store({"provider": "vault://a/b"}).name is None
 
     def test_sparse_on_node(self):
         assert self._store({"add_sparse_vector": True}).add_sparse_vector is True
@@ -404,11 +482,24 @@ class TestVectorDB:
         assert store.add_sparse_vector is False
 
     def test_vector_mode_sparse(self):
-        assert self._store({"provider_config": {"vector_mode": "sparse"}}).add_sparse_vector is True
+        store = self._store({"provider": "milvus", "provider_config": {"vector_mode": "sparse"}})
+        assert store.add_sparse_vector is True
 
     def test_vector_mode_sparse_overrides_false_flag(self):
-        store = self._store({"add_sparse_vector": False, "provider_config": {"vector_mode": "sparse"}})
+        store = self._store(
+            {"provider": "milvus", "add_sparse_vector": False, "provider_config": {"vector_mode": "sparse"}}
+        )
         assert store.add_sparse_vector is True
+
+    def test_vector_mode_dense_overrides_true_flag(self):
+        store = self._store(
+            {"provider": "milvus", "add_sparse_vector": True, "provider_config": {"vector_mode": "dense"}}
+        )
+        assert store.add_sparse_vector is False
+
+    def test_vector_mode_is_ignored_outside_milvus(self):
+        store = self._store({"provider": "opensearch", "provider_config": {"vector_mode": "sparse"}})
+        assert store.add_sparse_vector is False
 
     def test_sparse_default(self):
         assert self._store({}).add_sparse_vector is False
@@ -494,6 +585,12 @@ class TestDerivedFields:
     def test_acl_node_on_sibling_branch_counts(self):
         assert self._record(["en"], acl="sibling").propagate_source_acls is True
 
+    @pytest.mark.parametrize("dag_value", [[], ["junk"], "nope", None])
+    def test_unusable_dag_leaves_the_acl_flag_unknown(self, dag_value):
+        config = _config([_node(DOC_SET, "document_set")])
+        config["flow_definition"]["dag"] = dag_value
+        assert _build(config).propagate_source_acls is None
+
     def test_no_acl_node(self):
         assert self._record(["en"]).propagate_source_acls is False
 
@@ -574,7 +671,7 @@ class TestNoSecrets:
         record = _build(_config(self._dag(), **SENTINELS), _table(2, embeddings=[[0.1, 0.2], [0.3, 0.4]]))
         payload = json.dumps(
             {
-                "run": record.run.__dict__ | {"operators": [op.to_dict() for op in record.run.operators]},
+                "run": record.run.to_dict(),
                 "flow_id": record.flow_id,
                 "flow_name": record.flow_name,
                 "job_id": record.job_id,

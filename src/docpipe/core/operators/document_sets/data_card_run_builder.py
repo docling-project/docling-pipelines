@@ -56,6 +56,11 @@ class DataCardRunBuilder:
     _WEB_PROVIDERS = frozenset(("web",))
     _SLACK_PROVIDERS = frozenset(("slack",))
 
+    _URL_AUTHORITY: ClassVar[re.Pattern[str]] = re.compile(
+        r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<authority>[^/]*)(?P<path>/.*)?", re.DOTALL
+    )
+    _PORT_SUFFIX: ClassVar[re.Pattern[str]] = re.compile(r":(?:\d+|\$\{[^}]*\})$")
+
     # provider -> (keys tried in order for the display name, keys whose present values become the paths)
     _LOCATION_RULES: ClassVar[dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "s3": (("bucket",), ("prefix",)),
@@ -299,10 +304,21 @@ class DataCardRunBuilder:
                     break
             source.paths = [
                 value
-                for value in (DataCardRunBuilder._text(value=provider_config.get(key)) for key in path_keys)
+                for value in (DataCardRunBuilder._location_value(value=provider_config.get(key)) for key in path_keys)
                 if value is not None
             ]
         return source
+
+    @staticmethod
+    def _location_value(*, value: Any) -> str | None:
+        """Return a location value as written, or reduced when it is an ``http(s)`` URL.
+
+        A share link can carry a signed query string or user information, and any viewer can read the card.
+        """
+        text = DataCardRunBuilder._text(value=value)
+        if text is not None and re.match(r"https?://", text.strip(), flags=re.IGNORECASE):
+            return DataCardRunBuilder._reduce_url(url=text)[0]
+        return text
 
     @staticmethod
     def _web_location(*, urls: Any) -> tuple[str | None, list[str]]:
@@ -322,13 +338,17 @@ class DataCardRunBuilder:
     def _reduce_url(*, url: str) -> tuple[str | None, str | None]:
         """Reduce a URL to scheme, host, port and path, dropping user information, query and fragment.
 
-        A URL that is a ``${VAR}`` placeholder without a scheme is kept as written (minus query and
-        fragment). Anything else that does not parse to a scheme and host is skipped.
+        A ``${VAR}`` placeholder in the host or port is kept as written, because the standard parser would
+        lower-case it or reject it. A URL that is only a ``${VAR}`` placeholder without a scheme is kept as
+        written (minus query and fragment). Anything else that does not parse to a scheme and host is skipped.
 
         Returns:
             The reduced URL and its host, or ``(None, None)`` when the URL is skipped.
         """
         bare = re.split(r"[?#]", url, maxsplit=1)[0].strip()
+        authority = DataCardRunBuilder._URL_AUTHORITY.match(bare)
+        if authority is not None and "${" in authority["authority"]:
+            return DataCardRunBuilder._reduce_placeholder_url(match=authority)
         try:
             parts = urlsplit(bare)
             host = parts.hostname
@@ -343,6 +363,15 @@ class DataCardRunBuilder:
         if "${" in bare and "@" not in bare:
             return bare, None
         return None, None
+
+    @staticmethod
+    def _reduce_placeholder_url(*, match: re.Match[str]) -> tuple[str | None, str | None]:
+        """Reduce a URL whose host or port holds a ``${VAR}`` placeholder, keeping the placeholder's case."""
+        netloc = match["authority"].rsplit("@", 1)[-1]
+        if not netloc:
+            return None, None
+        host = DataCardRunBuilder._PORT_SUFFIX.sub("", netloc)
+        return f"{match['scheme'].lower()}://{netloc}{match['path'] or ''}", host
 
     @staticmethod
     def _build_chunk_details(*, node_config: dict[str, Any]) -> DataCardChunkDetails:
@@ -383,7 +412,7 @@ class DataCardRunBuilder:
             values = table[column]
             for position in range(min(table.num_rows, DataCardRunBuilder.DIMENSION_SAMPLE_ROWS)):
                 value = values[position].as_py()
-                if value is None:
+                if value is None or (isinstance(value, (list, bytes, bytearray)) and not value):
                     continue
                 if isinstance(value, (bytes, bytearray)) or (
                     isinstance(value, list) and value and isinstance(value[0], (bytes, bytearray))
@@ -393,26 +422,38 @@ class DataCardRunBuilder:
         return DataCardRunBuilder.EMBEDDING_TYPE_DENSE
 
     @staticmethod
-    def _build_derivative_store(*, node_config: dict[str, Any]) -> DataCardDerivativeStore:
-        """Build the derivative store of a ``vectordb`` node. No host, URI, port or credential is read."""
+    def _build_derivative_store(*, node_config: dict[str, Any]) -> DataCardDerivativeStore | None:
+        """Build the derivative store of a ``vectordb`` node. No host, URI, port or credential is read.
+
+        Returns None when the node sets an explicit ``connection`` that is not a usable label. Retrieval reads
+        a missing connection as ``default``, so recording null for a typo would route it to the wrong cluster.
+        """
         provider_config = DataCardRunBuilder._dict(value=node_config.get(OperatorConstants.Config.PROVIDER_CONFIG))
         connection = node_config.get(OperatorConstants.VectorDB.CONNECTION)
+        if connection is not None and not is_valid_connection_label(connection):
+            return None
+        if OperatorConstants.Config.PROVIDER in node_config:
+            provider = DataCardRunBuilder._name(value=node_config[OperatorConstants.Config.PROVIDER])
+        else:
+            provider = OperatorConstants.VectorDB.OPENSEARCH
         return DataCardDerivativeStore(
-            name=DataCardRunBuilder._name(value=node_config.get(OperatorConstants.Config.PROVIDER)),
+            name=provider,
             path=DataCardRunBuilder._text(value=provider_config.get(OperatorConstants.VectorDB.INDEX_NAME))
             or DataCardRunBuilder._text(value=provider_config.get(OperatorConstants.VectorDB.COLLECTION_NAME)),
-            connection=connection if is_valid_connection_label(connection) else None,
-            add_sparse_vector=DataCardRunBuilder._sparse_mode(node_config=node_config, provider_config=provider_config),
+            connection=connection,
+            add_sparse_vector=DataCardRunBuilder._sparse_mode(
+                node_config=node_config, provider_config=provider_config, provider=provider
+            ),
             feature_mappings=DataCardRunBuilder._feature_mappings(
                 value=node_config.get(OperatorConstants.Config.FEATURE_MAPPINGS)
             ),
         )
 
     @staticmethod
-    def _sparse_mode(*, node_config: dict[str, Any], provider_config: dict[str, Any]) -> bool:
+    def _sparse_mode(*, node_config: dict[str, Any], provider_config: dict[str, Any], provider: str | None) -> bool:
         """Mirror the operator: explicit Milvus ``vector_mode`` first, else the node key, else ``provider_config``."""
         vector_mode = provider_config.get(OperatorConstants.VectorDB.VECTOR_MODE)
-        if vector_mode is not None:
+        if vector_mode is not None and provider == OperatorConstants.VectorDB.MILVUS:
             return vector_mode == DataCardRunBuilder.VECTOR_MODE_SPARSE
         key = OperatorConstants.VectorDB.ADD_SPARSE_VECTOR
         if isinstance(node_config.get(key), bool):
@@ -474,9 +515,10 @@ class DataCardRunBuilder:
     def _derive_acl_flag(*, nodes: list[dict[str, Any]], flow_definition: dict[str, Any]) -> bool | None:
         """Return True when any node of the definition is an ``acl_operator``, False otherwise.
 
-        None when the definition has no DAG, so the card stays unknown instead of recording "not protected".
+        None when the definition has no DAG or no usable node, so the card stays unknown instead of recording
+        "not protected".
         """
-        if not isinstance(flow_definition.get(DocpipeConstants.DAG), list):
+        if not isinstance(flow_definition.get(DocpipeConstants.DAG), list) or not nodes:
             return None
         return any(
             node.get(OperatorConstants.Misc.OPERATOR) == OperatorConstants.Operators.ACL_OPERATOR for node in nodes
