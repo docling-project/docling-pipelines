@@ -9,7 +9,7 @@ use; it is not wired into CI. The server comes from, in order:
 1. ``DOCPIPE_TEST_WEAVIATE_HOST`` (with optional ``DOCPIPE_TEST_WEAVIATE_PORT`` and
    ``DOCPIPE_TEST_WEAVIATE_GRPC_PORT``), used as is;
 2. a server already listening on ``localhost:8080`` / ``50051``;
-3. ``deployments/docker/docker-compose.weaviate.yml`` started with ``docker compose`` or
+3. ``deployments/docker/services/docker-compose.weaviate.yml`` started with ``docker compose`` or
    ``docker-compose`` and stopped afterwards.
 
 The ``dynamic`` index needs a server with async indexing. It is taken from
@@ -50,7 +50,9 @@ from docpipe.core.orchestration.flow_validator import FlowValidator
 from docpipe.core.orchestration.orchestrator_factory import OrchestratorFactory
 from docpipe.exceptions.docpipe_exceptions import DocpipeException, FlowValidationException
 
-COMPOSE_FILE = Path(__file__).resolve().parents[3] / "deployments" / "docker" / "docker-compose.weaviate.yml"
+COMPOSE_FILE = (
+    Path(__file__).resolve().parents[3] / "deployments" / "docker" / "services" / "docker-compose.weaviate.yml"
+)
 COMPOSE_PROJECT = "docpipe-weaviate-test"
 READY_TIMEOUT_SECONDS = 90
 
