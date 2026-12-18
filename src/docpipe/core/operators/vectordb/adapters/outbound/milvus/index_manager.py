@@ -742,7 +742,9 @@ class MilvusIndexManager:
         Returns:
             Milvus DataType or None if not supported
         """
-        if feature_type == OperatorConstants.Types.TYPE_VECTOR_BINARY:
+        # Fail-safe: the only caller skips binary vector features today because their
+        # dimension is unknown (#847), so this mapping is kept for when they are supported.
+        if feature_type == OperatorConstants.Types.TYPE_VECTOR_BINARY:  # pragma: no cover
             return DataType.BINARY_VECTOR
 
         return FEATURE_TYPE_TO_MILVUS_DTYPE.get(feature_type)

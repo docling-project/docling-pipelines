@@ -216,8 +216,7 @@ class WeaviateIndexManager:
         available_features: dict[str, Any] | None = None,
         secrets: list[str] | None = None,
     ) -> None:
-        self.client_wrapper = client if isinstance(client, WeaviateClient) else None
-        self._raw_client = client if not isinstance(client, WeaviateClient) else None
+        self._client_source = client
         self.collection_name = collection_name
         self.index_type = index_type
         self.distance_metric = distance_metric
@@ -261,15 +260,10 @@ class WeaviateIndexManager:
 
     @property
     def client(self) -> weaviate.WeaviateClient:
-        if self._raw_client is not None:
-            return self._raw_client
-        if self.client_wrapper is not None:
-            return self.client_wrapper.get_client()
-        raise DocpipeException(
-            message="No Weaviate client available",
-            status_code=500,
-            error_code=ErrorCode.OPERATOR_EXECUTION_FAILED,
-        )
+        """Return the SDK client, resolving it through the wrapper when one was given."""
+        if isinstance(self._client_source, WeaviateClient):
+            return self._client_source.get_client()
+        return self._client_source
 
     def collection_exists(self) -> bool:
         """Check if collection exists in Weaviate. Raises DocpipeException when the check cannot be answered."""
@@ -379,13 +373,12 @@ class WeaviateIndexManager:
                 vec_name = self._vector_name(vec_feature)
                 idx_cfg: Any
                 try:
-                    if self.index_type == "hnsw":
-                        idx_cfg = Configure.VectorIndex.hnsw(distance_metric=dist, **self.index_parameters)
-                    elif self.index_type == "flat":
+                    if self.index_type == "flat":
                         idx_cfg = Configure.VectorIndex.flat(distance_metric=dist, **self.index_parameters)
                     elif self.index_type == "dynamic":
                         idx_cfg = Configure.VectorIndex.dynamic(distance_metric=dist, **self.index_parameters)
                     else:
+                        # "hnsw", and the fallback for any other value
                         idx_cfg = Configure.VectorIndex.hnsw(distance_metric=dist, **self.index_parameters)
                 except (TypeError, ValueError) as exc:
                     raise DocpipeException(
