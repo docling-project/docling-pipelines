@@ -320,6 +320,11 @@ class DocpipeConfigKeys:
     # Flow definition snapshot configuration keys
     FLOW_DEFINITION_SNAPSHOT = "flow_definition_snapshot"
 
+    # Resumption configuration keys
+    RESUMPTION = "resumption"
+    RECORD_REPOSITORY = "record_repository"
+    TABLE_REPOSITORY = "table_repository"
+
     # Global storage configuration keys (shared defaults for all services)
     GLOBAL_STORAGE = "global_storage"
 

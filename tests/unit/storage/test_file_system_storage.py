@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for KeyValueFileSystemStorage (key-value storage)."""
 
 import pytest
@@ -25,6 +28,18 @@ class TestKeyValueFileSystemStorageBasicOperations:
         storage = KeyValueFileSystemStorage(base_dir=str(tmp_path))
         result = storage.get_record(collection="test", key="nonexistent")
         assert result is None
+
+    def test_get_records_batch(self, tmp_path):
+        """Test retrieving a batch of records by keys."""
+        storage = KeyValueFileSystemStorage(base_dir=str(tmp_path))
+        data1 = {"id": "rec-1", "name": "Record 1"}
+        data2 = {"id": "rec-2", "name": "Record 2"}
+        storage.save_record(collection="test", key="rec-1", data=data1)
+        storage.save_record(collection="test", key="rec-2", data=data2)
+
+        results = storage.get_records(collection="test", keys=["rec-1", "rec-2", "rec-nonexistent"])
+        assert results == {"rec-1": data1, "rec-2": data2}
+        assert storage.get_records(collection="test", keys=[]) == {}
 
     def test_list_records(self, tmp_path):
         """Test listing all records in a collection."""

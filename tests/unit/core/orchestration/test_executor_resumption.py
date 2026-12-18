@@ -271,15 +271,14 @@ class TestResumedSuccess:
     def _record_failures(store, *node_ids: str) -> None:
         service = ResumptionService(record_storage=store, max_retry_attempts=3)
         for node_id in node_ids:
-            service.record_failure(
+            service.record_failures(
                 job_id=JOB_ID,
                 job_run_id=RUN_ID,
                 node_id=node_id,
                 node_name=node_id,
                 input_table=_table("d1"),
-                doc_id="d1",
-                doc_name="d1.pdf",
-                reason="original failure",
+                failures=[{"doc_id": "d1", "doc_name": "d1.pdf", "reason": "original failure"}],
+                batch_num=1,
             )
 
     def test_success_at_target_clears_only_this_nodes_failure(self, store, reader):

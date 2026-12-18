@@ -17,7 +17,26 @@ The stale-file check and the `max_retry_attempts` limit need values that must ou
 | `exhausted` flag | `ResumptionRecord` | `FailedNode.exhausted` (`failure_count > max_retry_attempts`) | per document and failed node |
 | Original error | `ResumptionRecord` | `FailedNode.error_message` | per document and failed node |
 
-`ResumptionRecord` is persisted through `KeyValueStoragePort` (adapter `KeyValueFileSystemStorage`) as one JSON file per document: `<data path>/<job_id>/resumption/<sha256(doc_id)>.json`. The collection is keyed by `job_id` only, never by `job_run_id`, so the failure count accumulates across runs while each run still has its own `NodeStats` rows. `ResumptionService.record_failure` reads the existing record, increments the node's `failure_count` and writes it back.
+`ResumptionRecord` is persisted through `KeyValueStoragePort` (default adapter `KeyValueFileSystemStorage`) as one JSON file per document: `<data path>/<job_id>/resumption/<sha256(doc_id)>.json`. The collection is keyed by `job_id` only, never by `job_run_id`, so the failure count accumulates across runs while each run still has its own `NodeStats` rows. `ResumptionService.record_failures` reads the existing records of a batch of failed documents with one `get_records` call, increments each node's `failure_count` and writes the records back under a single lock.
+
+### Repository configuration
+
+The record store and the node-output reader are not hard-wired. `ResumptionFactory` (`resumption_factory.py`) resolves them from the `resumption` section of `docling-pipelines-config.yaml` (read through `DocpipeConfigLoader`; keys in `DocpipeConfigKeys.RESUMPTION`, `RECORD_REPOSITORY`, `TABLE_REPOSITORY`):
+
+```yaml
+resumption:
+  record_repository:
+    type: filesystem        # default
+    config:
+      base_dir: ./data      # optional; defaults to DOCPIPE_DATA_PATH
+  table_repository:
+    type: filesystem        # default
+    config: {}              # base_dir is rejected
+```
+
+- Storage classes self-register through `@register_resumption_record_repository` (`KeyValueStoragePort` implementations) and `@register_resumption_table_repository` (`TableStoragePort` implementations). Each class declares `STORE_BACKEND` (or `STORAGE_BACKEND`); `KeyValueFileSystemStorage` and `TableFileSystemStorage` register as `filesystem`. A class without a backend attribute raises `TypeError`; an unknown `type` raises `DocpipeException` listing the available types.
+- `table_repository.config.base_dir` raises `DocpipeException`: the executors always save node output below `DOCPIPE_DATA_PATH`, so the reader is always rooted there. This replaces the earlier support for an explicitly configured intermediate output folder.
+- `job_id` for the table name comes from `get_session_info()`, falling back to `config[JOB_ID]`.
 
 Why not the existing stores:
 
@@ -47,7 +66,9 @@ The executors save the output of every node and output index to the folder writt
 
 **Batch layout.** Micro-batching is enabled by default and a batch number is only meaningful inside the run that created it: the same document can land in batch 3 in one run and batch 0 in the next. The failed run's `batch_num` is therefore recorded when the failure is recorded (`AbstractOperatorExecutor` reads `BATCH_NUM` from its params) and is used as is when resuming. The current run's batch assignment is irrelevant for reading: the resumed rows are read from `<failed run>/<failed batch>` and appended to whichever current batch the planner assigns to the document (`build_plan` keeps all entries of one document in the same current batch).
 
-**Opt-in.** Resumption is disabled unless `global_config.enable_failed_doc_resumption` is `true`. `is_resumption_enabled` reads the flag with default `False`, and the CLI, `DocpipeFlowManager` and REST job execution (`JobManagementService`) no longer inject `True` when the key is absent (they still default `enable_micro_batching` to `true`). When the flag is not set, `create_resumption_service` returns `None` and behavior is unchanged from before the feature.
+**Opt-in.** Resumption is disabled unless `global_config.enable_failed_doc_resumption` is `true`. `ResumptionFactory.is_resumption_enabled` reads the flag with default `False`, and the CLI, `DocpipeFlowManager` and REST job execution (`JobManagementService`) no longer inject `True` when the key is absent (they still default `enable_micro_batching` to `true`). When the flag is not set, `create_resumption_service` returns `None` and behavior is unchanged from before the feature.
+
+**One service per node.** `AbstractOrchestrator` creates the `ResumptionService` once when it builds a node's executor config and stores it under the `resumption_service` key (listed in `SHARED_CONFIG_KEYS` in `integrations/secrets/node_config.py` so secret resolution leaves the object untouched). `AbstractOperatorExecutor._resumption_service` returns that instance, creating one from its params only when the key is absent; `PythonOperatorExecutor` passes it on to the operator config, and `IngestSourceOperator` reads it from its config instead of calling the factory itself (the operator no longer imports `create_resumption_service`).
 
 **Memory storage.** When `data_storage_type` is `memory`, `DataAccessUtils.add_intermediate_storage_config` configures `DataAccessMemory`: no Parquet files are created, so there is no earlier output to read. Resumption therefore requires `data_storage_type` to be set and not `memory` (`is_resumption_enabled`). When it is `memory` or unset, `create_resumption_service` returns `None`: no failure record is written, no document is deferred, and failed documents are re-ingested from the root as before. Nothing is silently lost: the feature degrades to the existing behavior.
 
@@ -117,7 +138,9 @@ graph TD
 
 ### 2. Application Layer (`src/docpipe/core/orchestration/application/` & `job_management/application/`)
 - `ResumptionService`:
-  - `record_failure` stores the failed node, the `job_run_id`, the `batch_num` of that run, the failure count and the original error message. Failures at other nodes of the same document are kept.
+  - `classify_batch` decides FRESH / DEFER / EXHAUSTED for a list of `{doc_id, modified_time}` items using one `get_records` lookup (`_get_records`); `classify` delegates to it for a single document.
+  - `record_failures` stores, for a list of failed documents of one node, the failed node, the `job_run_id`, the `batch_num` of that run, the failure count and the original error message, with one record lookup and one lock acquisition. It returns the stored records. Failures at other nodes of the same document are kept. `AbstractOperatorExecutor` calls it once per node execution (both for documents reported in `failed_docs` and for a whole-input failure).
+  - `discard_all_for_ids` and `clear_node_success` also use the batched lookup.
   - Compares consecutive failure counts against `max_retry_attempts` (allows `max_retry_attempts + 1` total tries: 1 initial attempt plus `max_retry_attempts` retries). A document is exhausted when any of its failed nodes is.
   - `build_plan` resolves each deferred entry through `target_node_id` (the node is always part of the flow; a lookup by node name is used only as a fallback for authoring-format flows, whose node ids change on every compile) to its predecessor node, the output index (branching-aware) and the pending ancestors. All entries of one document go to the same micro-batch. Entries whose target is the ingest node, missing, or has several inputs are returned as unresolved.
   - `inject_saved_rows` reads the rows with `TableStoragePort.execute_query` (document ids are bound parameters), grouped by job run, source node, output index and batch number. The table name is resolved by `NodeOutputTableName(job_run_id, node_name, output_index, batch_num)`; with a `batch_num` only that batch folder is read, with `None` the node folder and all batch sub-folders below it.
@@ -129,8 +152,9 @@ graph TD
   - Updated to aggregate `deferred_execution_docs` across batches and maintain `total_expected = processed + deferred + failed + skipped`.
 
 ### 3. Orchestrator & Executor Layer (`src/docpipe/core/orchestration/`)
+- `KeyValueStoragePort.get_records(collection, keys)`: returns `{key: record}` for the keys found. The port provides a default implementation that loops over `get_record`; `KeyValueFileSystemStorage` overrides it and `DuckDBKeyValueStorage` runs a single `SELECT ... WHERE key IN (...)`.
 - `IngestSourceOperator`:
-  - Ingests fresh documents.
+  - Ingests fresh documents. `process_document` is split: `_prepare_document` applies the filters that need no record, `_finalize_candidates` classifies a group of candidates with one `classify_batch` call (`_route_previously_failed_documents`, `_apply_resumption_decision`) and builds the rows (`_build_processed_doc`). The batch loop collects only as many candidates as are needed to reach `max_limit`, so documents beyond the limit are never looked up. A lookup failure is recorded as a processing error for every candidate of the group.
   - For previously failed documents, verifies `source_modified_time == saved_modified_time`. If newer (`source_modified_time > saved_modified_time`), marks as fresh and discards the failure record; otherwise, emits one deferred entry per failed node and marks the document as `deferred_execution_docs`.
   - Sets `documents_in_scope = len(fresh) + len(deferred) + skipped + failed`.
 - `AbstractOperatorExecutor`:

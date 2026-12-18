@@ -202,6 +202,37 @@ class DuckDBKeyValueStorage(KeyValueStoragePort):
                 error_code=ErrorCode.STORAGE_ERROR,
             ) from e
 
+    def get_records(self, *, collection: str, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """Retrieve multiple records by keys in a single query."""
+        if not keys or not self.collection_exists(collection=collection):
+            return {}
+
+        for key in keys:
+            self._validate_key(key=key)
+
+        try:
+            placeholders = ", ".join("?" for _ in keys)
+            select_sql = f"SELECT key, data FROM {collection} WHERE key IN ({placeholders})"  # nosec B608 — collection name is validated
+
+            read_only = self.database_path != _IN_MEMORY_DB
+            with self.connection_manager.get_connection(self.database_path, read_only=read_only) as conn:
+                rows = conn.execute(select_sql, list(keys)).fetchall()
+                result = {}
+                for row_key, row_data in rows:
+                    result[row_key] = json.loads(row_data)
+                return result
+
+        except json.JSONDecodeError as e:
+            raise DocpipeException(
+                f"Corrupted data in {collection}: {e}",
+                error_code=ErrorCode.STORAGE_ERROR,
+            ) from e
+        except duckdb.Error as e:
+            raise DocpipeException(
+                f"Failed to get records from {collection}: {e}",
+                error_code=ErrorCode.STORAGE_ERROR,
+            ) from e
+
     def list_records(self, *, collection: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """List all records in a collection."""
         if not self.collection_exists(collection=collection):

@@ -77,6 +77,36 @@ For each failed document the engine SHALL store the source `modification_time` a
 - **WHEN** a resumed document fails again at the node where it already failed
 - **THEN** the failure count is incremented, the error message is replaced by the latest error, and the `job_run_id` and `batch_num` of the first failure at that node are kept because that run and batch hold the stored predecessor output
 
+### Requirement: Configurable resumption repositories
+The engine SHALL resolve the failure-record store and the stored-node-output reader from the `resumption` section of `docling-pipelines-config.yaml` (`record_repository` and `table_repository`, each with `type` and `config`), using backends that register themselves by name.
+
+#### Scenario: Defaults use the filesystem under the data path
+- **WHEN** the `resumption` section is absent
+- **THEN** failure records and stored node output are read and written with the `filesystem` repositories below the data path (`DOCPIPE_DATA_PATH`)
+
+#### Scenario: Record repository base directory is configurable
+- **WHEN** `resumption.record_repository.config.base_dir` is set
+- **THEN** failure records are stored below that directory instead of the data path
+
+#### Scenario: Unknown repository type is rejected
+- **WHEN** `record_repository.type` or `table_repository.type` names a backend that is not registered
+- **THEN** creating the resumption service fails with an error listing the available types
+
+#### Scenario: Table repository base directory is rejected
+- **WHEN** `resumption.table_repository.config.base_dir` is set
+- **THEN** creating the resumption service fails, because node outputs are always saved under the data path
+
+### Requirement: Batched access to failure records
+The engine SHALL read and update failure records for a group of documents with a single lookup instead of one lookup per document, and SHALL create one resumption service per node and reuse it in the executor and the Ingest operator.
+
+#### Scenario: Ingest classifies a group of documents with one lookup
+- **WHEN** Ingest processes a group of documents that passed the per-document filters
+- **THEN** their failure records are loaded with one batched lookup and each document is classified as fresh, deferred or exhausted from its record, and documents beyond the configured maximum number of files are not looked up
+
+#### Scenario: Failures of one node execution are recorded together
+- **WHEN** several documents fail in one execution of a node
+- **THEN** their failure records are read once, updated (failure count incremented, original error stored) and written under a single lock
+
 ### Requirement: Deferred execution accounting across pipeline nodes
 Documents scheduled for resumption at downstream nodes SHALL be included in `documents_in_scope` at the Ingest operator and categorized as `deferred_execution_docs`. Each upstream node prior to the resumption target SHALL carry forward the `deferred_execution_docs` in its execution metadata without processing them. When execution reaches the target failure node, the documents SHALL be transferred from `deferred_execution_docs` into the node's active input table.
 

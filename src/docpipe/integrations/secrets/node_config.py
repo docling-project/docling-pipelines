@@ -40,6 +40,7 @@ SHARED_CONFIG_KEYS: Final[frozenset[str]] = frozenset(
         OperatorConstants.Config.INGEST_SOURCE,
         OperatorConstants.Config.COMMON_LOG_ARGUMENTS,
         INPUT_EVENT_KEY,
+        "resumption_service",
     }
 )
 

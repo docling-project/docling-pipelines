@@ -17,6 +17,9 @@ By automatically detecting previously failed documents during standard increment
 - **Micro-Batching Integration**: Fresh and deferred documents are partitioned into micro-batches after Ingest so that each batch carries its respective deferred document metadata until the resumption node.
 - **Persistence & Metrics Updates**: `NodeStats` and storage stores (DuckDB, PostgreSQL, JSON) persist `deferred_execution_docs`. Successfully resumed documents are finalized in `IncrementalMetadataStore` and their failure entry for that node is removed.
 - **Exhausted Retry Persistence & Reporting**: Documents that exhaust `max_retry_attempts` are permanently persisted to `IncrementalMetadataStore` with non-recoverable failure metadata and explicitly reported as `Failed (Max retries exhausted)`, including the original error message, in the post-execution job run report.
+- **Pluggable Resumption Repositories**: The failure-record store and the node-output reader are resolved by `ResumptionFactory` from a new `resumption` section of `docling-pipelines-config.yaml` (`record_repository` and `table_repository`, each `type` + `config`, default `filesystem`). Storage classes self-register with `@register_resumption_record_repository` / `@register_resumption_table_repository` and a `STORE_BACKEND` attribute. `record_repository.config.base_dir` defaults to `DOCPIPE_DATA_PATH`; `table_repository.config.base_dir` is rejected because node outputs are always saved under `DOCPIPE_DATA_PATH`.
+- **Single Resumption Service per Node Executor**: The orchestrator creates the `ResumptionService` once per node (executor config key `resumption_service`, a shared config key for secret resolution). The executor and the Ingest operator reuse it instead of creating a new service per call.
+- **Batched Record Access (Performance)**: `KeyValueStoragePort` gains `get_records(collection, keys)` (default loop, optimized in DuckDB with a single `IN` query). `ResumptionService` gains `classify_batch` (one lookup per group of ingested documents) and `record_failures` (replaces the per-document `record_failure`; one lookup and one locked update per node failure batch). Ingest accumulates candidates that pass the cheap filters and classifies them with one lookup.
 
 ## Non-goals
 
@@ -43,6 +46,11 @@ By automatically detecting previously failed documents during standard increment
   - `src/docpipe/core/orchestration/abstract_orchestrator.py` & `prefect_engine.py` (Resumption planning)
   - `src/docpipe/core/job_management/application/services/report_generator.py` (Job run report failure details)
   - `src/docpipe/core/orchestration/models/resumption_plan.py` (`batch_num` on `FailedNode` and `DeferredRecord`)
-  - `src/docpipe/core/orchestration/adapters/resumption_factory.py` (batch-aware table name)
+  - `src/docpipe/core/orchestration/adapters/resumption_factory.py` (batch-aware table name; `ResumptionFactory` with repository registries and configuration)
+  - `src/docpipe/core/orchestration/application/services/resumption_service.py` (`classify_batch`, `record_failures`, batched record lookups)
+  - `src/docpipe/storage/interfaces/key_value_storage_port.py`, `src/docpipe/storage/file_system/{key_value,table}_file_system_storage.py`, `src/docpipe/storage/duck_db/duckdb_key_value_storage.py` (`get_records`, repository registration, `STORE_BACKEND`)
+  - `src/docpipe/integrations/secrets/node_config.py` (`resumption_service` shared config key)
+  - `src/docpipe/core/orchestration/python/python_operator_executor.py` (passes the service to the operator config)
+  - `docling-pipelines-config.yaml` and `DocpipeConfigKeys` in `constants.py` (`resumption` section)
   - `src/docpipe/core/orchestration/global_config_metadata.py` (`max_retry_attempts` and `data_storage_type` descriptions)
   - `docs/reference/GLOBAL_CONFIG.md` (`max_retry_attempts` section, `data_storage_type` note)

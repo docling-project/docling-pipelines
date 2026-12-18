@@ -6,12 +6,13 @@ This guide covers advanced configuration topics for production deployments, dist
 
 1. [Job Stats Storage Configuration](#job-stats-storage-configuration)
 2. [Incremental Metadata Configuration](#incremental-metadata-configuration)
-3. [Docling Converter Pool Configuration](#docling-converter-pool-configuration)
-4. [Asset Metadata Storage Configuration](#asset-metadata-storage-configuration)
-5. [Ededup Shared Storage Guidance](#ededup-shared-storage-guidance)
-6. [Execution Models](#execution-models)
-7. [Breaking Changes from the Central Config Loader](#breaking-changes-from-the-central-config-loader)
-8. [Breaking Changes from Storage Normalization](#breaking-changes-from-storage-normalization)
+3. [Failed Document Resumption Configuration](#failed-document-resumption-configuration)
+4. [Docling Converter Pool Configuration](#docling-converter-pool-configuration)
+5. [Asset Metadata Storage Configuration](#asset-metadata-storage-configuration)
+6. [Ededup Shared Storage Guidance](#ededup-shared-storage-guidance)
+7. [Execution Models](#execution-models)
+8. [Breaking Changes from the Central Config Loader](#breaking-changes-from-the-central-config-loader)
+9. [Breaking Changes from Storage Normalization](#breaking-changes-from-storage-normalization)
 
 ---
 
@@ -342,6 +343,32 @@ Guidance:
 - do not commit real credentials into version control
 
 See [`docling-pipelines-config.yaml.example`](../../docling-pipelines-config.yaml.example) for complete backend examples and environment variable patterns.
+
+---
+
+## Failed Document Resumption Configuration
+
+When [`enable_failed_doc_resumption`](../reference/GLOBAL_CONFIG.md#enable_failed_doc_resumption) is `true`, failed documents are resumed at the node where they failed. Two repositories back this feature, and both are configured under the `resumption` section of `docling-pipelines-config.yaml`:
+
+```yaml
+resumption:
+  record_repository:
+    type: filesystem
+    config:
+      base_dir: ./data   # Optional, defaults to DOCPIPE_DATA_PATH (or ./data)
+  table_repository:
+    type: filesystem
+    config: {}           # base_dir is not allowed here
+```
+
+| Repository | Purpose | `base_dir` |
+|---|---|---|
+| `record_repository` | Stores the failure records (failed node, `job_run_id`, micro-batch number, error message) | Optional. Defaults to `DOCPIPE_DATA_PATH` (or `./data`). |
+| `table_repository` | Reads the intermediate node output saved by the failed run | Not supported. Node outputs are always saved under `DOCPIPE_DATA_PATH`, so the repository is rooted there. Setting `base_dir` makes creation of the resumption service fail. |
+
+Both repositories default to `filesystem` when the section is omitted. `filesystem` is the only backend registered today; an unknown `type` fails with an error that lists the available types. Backends register themselves with the `@register_resumption_record_repository` and `@register_resumption_table_repository` decorators and a `STORE_BACKEND` class attribute.
+
+> **Note:** As with the incremental metadata `filesystem` backend, every worker that resumes a job must see the same `DOCPIPE_DATA_PATH`, because resumption reads node output written by a previous run.
 
 ---
 
