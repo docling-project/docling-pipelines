@@ -84,6 +84,13 @@ RUN mkdir -p \
         /opt/app-root/src/data \
         /data && \
     chown -R docpipe:root \
+        /home/docpipe \
+        /opt/app-root/nltk_data \
+        /opt/app-root/data \
+        /opt/app-root/src/data \
+        /data && \
+    chmod -R g=u \
+        /home/docpipe \
         /opt/app-root/nltk_data \
         /opt/app-root/data \
         /opt/app-root/src/data \
@@ -91,6 +98,7 @@ RUN mkdir -p \
 
 WORKDIR /opt/app-root/src
 USER docpipe
+ENV HOME=/home/docpipe
 ENV PYTHONPATH=/opt/app-root/src
 ENV VIRTUAL_ENV=/opt/docpipe-venv
 ENV PATH=/opt/docpipe-venv/bin:$PATH
