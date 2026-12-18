@@ -1,9 +1,9 @@
 /*
- * Licensed Materials - Property of IBM
- * © Copyright IBM Corp. 2024, 2026.
+ * SPDX-FileCopyrightText: The Docling-pipeline Contributors
+ * SPDX-License-Identifier: MIT
  */
 
-import React from 'react';
+import type React from 'react';
 import { ErrorFilled, WarningAlt, Close } from '@carbon/react/icons';
 import { useIntl } from 'react-intl';
 import { messages } from './TopNotificationBar.messages';
