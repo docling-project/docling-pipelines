@@ -27,7 +27,7 @@
     "@carbon/colors": "^11.30.0",
     "@carbon/ibm-products": "^2.53.0",
     "@carbon/icons-react": "^11.52.0",
-    "@carbon/react": "^1.68.2",
+    "@carbon/react": "^1.122.1",
     "@carbon/styles": "^1.109.0",
     "@elyra/canvas": "^13.51.1",
     "@reduxjs/toolkit": "^2.5.0",
