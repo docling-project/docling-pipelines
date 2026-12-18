@@ -63,7 +63,6 @@ def repository(request: pytest.FixtureRequest, tmp_path: Path):
         database_path = str(tmp_path / "test.db")
         storage = StorageFactory.create_key_value_storage(storage_type="duckdb", database_path=database_path)
         repo = DuckDBAssetRepository(asset_type=DocumentSet, key_value_storage=storage, database_path=database_path)
-        repo._collection = "document_sets"
     repo.save(asset=DocumentSet(asset_id=SET_ID, name="Carded"))
     return repo
 
@@ -241,6 +240,43 @@ class TestRetention:
 
         assert [run.id for run in _runs(card=card)] == ["b"]
 
+    def test_retention_orders_runs_across_time_zones(self, service: DataCardService, monkeypatch) -> None:
+        monkeypatch.setattr(module, "MAX_RUNS_PER_FLOW", 2)
+        # 05:00+05:00 is 00:00Z, which is older than 01:00Z even though "05:00" sorts after "01:00".
+        service.record_run(document_set_id=SET_ID, run=_record(run_id="older", executed_at="2026-01-01T05:00:00+05:00"))
+        service.record_run(document_set_id=SET_ID, run=_record(run_id="newer", executed_at="2026-01-01T01:00:00Z"))
+        card = service.record_run(document_set_id=SET_ID, run=_record(run_id="new", executed_at="2026-01-02T00:00:00Z"))
+
+        assert [run.id for run in _runs(card=card)] == ["newer", "new"]
+
+    def test_runs_equal_in_value_are_told_apart_by_identity(self, service: DataCardService, monkeypatch) -> None:
+        monkeypatch.setattr(module, "MAX_RUNS_PER_FLOW", 2)
+        for job_id in ("job-a", "job-b"):
+            service.record_run(document_set_id=SET_ID, run=_record(job_id=job_id, run_id="same"))
+        card = service.record_run(document_set_id=SET_ID, run=_record(job_id="job-c", run_id="same"))
+
+        assert [job.id for job in card.flows[0].details.jobs] == ["job-b", "job-c"]
+
+
+class TestRunReplacement:
+    def test_missing_executed_at_is_filled_from_the_new_recording(self, service: DataCardService) -> None:
+        first = _record()
+        first.run.executed_at = None  # type: ignore[assignment]
+        service.record_run(document_set_id=SET_ID, run=first)
+
+        card = service.record_run(document_set_id=SET_ID, run=_record(executed_at="2026-05-05T00:00:00Z"))
+
+        assert _runs(card=card)[0].executed_at == "2026-05-05T00:00:00Z"
+
+    def test_replacement_does_not_alias_the_stored_documents(self, service: DataCardService) -> None:
+        first = service.record_run(document_set_id=SET_ID, run=_record())
+        first_documents = first.flows[0].details.jobs[0].documents
+
+        service.record_run(document_set_id=SET_ID, run=_record())
+
+        assert first_documents is not None
+        assert first_documents.input_count == 5
+
 
 class TestDerivedFields:
     def test_language_is_set_when_null(self, service: DataCardService) -> None:
@@ -358,6 +394,37 @@ class TestUnknownSet:
 
         assert excinfo.value.status_code == 404
 
+    def test_unknown_ids_leave_no_lock_behind(self, service: DataCardService) -> None:
+        import gc
+
+        from docpipe.core.assets.document_sets.application.services import document_set_locks
+
+        before = len(document_set_locks._locks)
+        for number in range(50):
+            with pytest.raises(DocpipeException):
+                service.record_run(document_set_id=f"missing-{number}", run=_record())
+        gc.collect()
+
+        assert len(document_set_locks._locks) <= before
+
+    @pytest.mark.parametrize("document_set_id", ["", "   "])
+    def test_empty_id_is_refused_before_a_lock_is_taken(
+        self, service: DataCardService, document_set_id: str, monkeypatch
+    ) -> None:
+        def _no_lock(*, document_set_id: str) -> None:
+            raise AssertionError("no lock for an empty id")
+
+        monkeypatch.setattr(module, "document_set_lock", _no_lock)
+
+        for call in (
+            lambda: service.record_run(document_set_id=document_set_id, run=_record()),
+            lambda: service.raise_acl_flag(document_set_id=document_set_id),
+            lambda: service.update_descriptive_fields(document_set_id=document_set_id, updates={}, actor=None),
+        ):
+            with pytest.raises(DocpipeException) as excinfo:
+                call()
+            assert excinfo.value.status_code == 400
+
     def test_empty_id_returns_400(self, service: DataCardService) -> None:
         with pytest.raises(DocpipeException) as excinfo:
             service.get_card(document_set_id=" ")
@@ -424,7 +491,17 @@ class TestUpdateDescriptiveFields:
         assert excinfo.value.status_code == 400
 
     @pytest.mark.parametrize(
-        "updates", [{"purpose": 5}, {"curator": "alice"}, {"curator": {"id": 3}}, {"propagate_source_acls": "yes"}]
+        "updates",
+        [
+            {"purpose": 5},
+            {"curator": "alice"},
+            {"curator": {"id": 3}},
+            {"curator": {"type": 123}},
+            {"curator": {"id": "a", "role": "owner"}},
+            {"propagate_source_acls": "yes"},
+            {"propagate_source_acls": 1},
+            {"propagate_source_acls": 0},
+        ],
     )
     def test_wrong_types_are_refused(self, service: DataCardService, updates: dict[str, Any]) -> None:
         with pytest.raises(DocpipeException) as excinfo:

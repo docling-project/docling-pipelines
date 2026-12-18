@@ -4,6 +4,7 @@
 """Concurrency tests: writers of one document set never lose each other's change."""
 
 import threading
+import time
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -31,12 +32,19 @@ class _FakeStorage:
         return True
 
     def get_metrics(self, *, attachment_ref: object) -> dict[str, int]:
+        time.sleep(0.005)
         return {"total_documents": 1, "total_size_bytes": 1, "total_pages": 1}
+
+    def store(self, *, doc_set_name: str, data: pa.Table) -> object:
+        return object()
 
 
 class _FakeAttachments:
     def get(self, *, asset_id: str) -> object:
         return object()
+
+    def save(self, *, asset_id: str, data: object) -> None:
+        return None
 
 
 @pytest.fixture
@@ -75,8 +83,8 @@ def _run_together(*, targets: list[Callable[[], None]]) -> list[BaseException]:
 
     def wrap(target: Callable[[], None]) -> Callable[[], None]:
         def run() -> None:
-            barrier.wait(_JOIN_SECONDS)
             try:
+                barrier.wait(_JOIN_SECONDS)
                 target()
             except BaseException as exc:
                 failures.append(exc)
@@ -88,6 +96,7 @@ def _run_together(*, targets: list[Callable[[], None]]) -> list[BaseException]:
         thread.start()
     for thread in threads:
         thread.join(_JOIN_SECONDS)
+    assert not any(thread.is_alive() for thread in threads), "a writer did not finish"
     return failures
 
 
@@ -164,9 +173,42 @@ def test_description_update_racing_a_recording_keeps_both(
     assert len(stored.data_card.flows[0].details.jobs[0].runs) == 10
 
 
-def test_store_data_path_uses_the_same_lock(set_service: DocumentSetService) -> None:
+def test_store_data_racing_a_recording_keeps_the_run(
+    card_service: DataCardService, set_service: DocumentSetService
+) -> None:
     table = pa.table({"id": ["a"]})
-    set_service._storage.store = lambda **kwargs: object()  # type: ignore[attr-defined]
-    set_service._attachment_repo.save = lambda **kwargs: None  # type: ignore[attr-defined]
+    targets: list[Callable[[], None]] = []
+    for number in range(10):
+        targets.append(partial(set_service.store_data, document_set_id=SET_ID, data=table))
+        targets.append(partial(card_service.record_run, document_set_id=SET_ID, run=_record(run_id=f"run-{number}")))
 
-    assert set_service.store_data(document_set_id=SET_ID, data=table).asset_id == SET_ID
+    failures = _run_together(targets=targets)
+
+    stored = set_service.get_document_set(document_set_id=SET_ID)
+    assert failures == []
+    assert stored.total_documents == 1
+    assert stored.data_card is not None
+    assert len(stored.data_card.flows[0].details.jobs[0].runs) == 10
+
+
+def test_descriptive_update_racing_a_recording_keeps_both(card_service: DataCardService) -> None:
+    targets: list[Callable[[], None]] = [
+        partial(
+            card_service.update_descriptive_fields,
+            document_set_id=SET_ID,
+            updates={"purpose": "Contracts", "propagate_source_acls": True},
+            actor=None,
+        )
+    ]
+    targets.extend(
+        partial(card_service.record_run, document_set_id=SET_ID, run=_record(run_id=f"run-{number}"))
+        for number in range(10)
+    )
+
+    failures = _run_together(targets=targets)
+
+    card = card_service.get_card(document_set_id=SET_ID)
+    assert failures == []
+    assert card.purpose == "Contracts"
+    assert card.propagate_source_acls is True
+    assert len(card.flows[0].details.jobs[0].runs) == 10
