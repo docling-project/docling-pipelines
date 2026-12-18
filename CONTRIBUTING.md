@@ -435,6 +435,16 @@ When creating built-in docpipe operators (operators that ship with the docpipe p
    docling-pipelines --list-operators
    ```
 
+### Built-in operator metadata requirements
+
+The [built-in operator development skill](.skills/docpipe-operator-development/SKILL.md) covers this in detail. Every built-in operator's `transform()` must:
+
+- initialise job metadata with `self.create_base_metadata(total_docs_count=...)`;
+- call `self.record_failed_document(...)` whenever a document fails;
+- call `self.record_skipped_document(...)` whenever a document is skipped.
+
+Without these calls the job summary and the metadata aggregation under-report failures and skips.
+
 ### Custom Operator Requirements
 
 When creating custom operators, you **must**:
