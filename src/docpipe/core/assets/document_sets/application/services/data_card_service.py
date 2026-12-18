@@ -42,6 +42,7 @@ FLOW_TYPE_DOCPIPE = "docpipe_flow"
 _NULLABLE_TEXT_FIELDS = ("purpose", "summary", "language", "collection_criteria")
 _ACL_FIELD = "propagate_source_acls"
 _CURATOR_FIELD = "curator"
+_CURATOR_KEYS = frozenset(("id", "type"))
 _UPDATABLE_FIELDS = frozenset((*_NULLABLE_TEXT_FIELDS, _CURATOR_FIELD, _ACL_FIELD))
 
 
@@ -105,7 +106,8 @@ class DataCardService:
 
         The flow, job and run are found by ID and created when missing. A run that is already present
         is replaced, keeping its ``executed_at`` and adding this recording's counts to the job's
-        documents. A new run sets them. Retention is applied to the flow, ``language`` is set only
+        documents. A new run sets them. The counts belong to the job, not to a run: a late recording of an
+        earlier run of the same job adds to whatever the job's latest run left there. Retention is applied to the flow, ``language`` is set only
         while null, and ``propagate_source_acls`` is merged so that true is never lowered. The user
         managed fields are not touched.
 
@@ -119,14 +121,15 @@ class DataCardService:
         Raises:
             DocpipeException: 400 for an empty ID, 404 when the document set does not exist.
         """
+        self._require_id(document_set_id=document_set_id)
         with document_set_lock(document_set_id=document_set_id):
             document_set = self._load(document_set_id=document_set_id)
             card = document_set.data_card or DataCard()
 
             flow = self._find_or_create_flow(card=card, run=run)
             job = self._find_or_create_job(flow=flow, job_id=run.job_id)
-            self._merge_run(job=job, run=run)
-            self._apply_retention(flow=flow, keep=run)
+            recorded = self._merge_run(job=job, run=run)
+            self._apply_retention(flow=flow, keep=recorded)
 
             if card.language is None and run.language:
                 card.language = run.language
@@ -154,6 +157,7 @@ class DataCardService:
         Raises:
             DocpipeException: 400 for an empty ID, 404 when the document set does not exist.
         """
+        self._require_id(document_set_id=document_set_id)
         with document_set_lock(document_set_id=document_set_id):
             document_set = self._load(document_set_id=document_set_id)
             card = document_set.data_card or DataCard()
@@ -192,6 +196,7 @@ class DataCardService:
             DataCardAclLoweringException: 409 when the update would lower a true flag to false.
         """
         self._validate_updates(updates=updates)
+        self._require_id(document_set_id=document_set_id)
 
         with document_set_lock(document_set_id=document_set_id):
             document_set = self._load(document_set_id=document_set_id)
@@ -230,8 +235,13 @@ class DataCardService:
                 )
         if _CURATOR_FIELD in updates and updates[_CURATOR_FIELD] is not None:
             curator = updates[_CURATOR_FIELD]
-            if not isinstance(curator, dict) or any(
-                value is not None and not isinstance(value, str) for value in (curator.get("id"), curator.get("type"))
+            if (
+                not isinstance(curator, dict)
+                or set(curator) - _CURATOR_KEYS
+                or any(
+                    value is not None and not isinstance(value, str)
+                    for value in (curator.get("id"), curator.get("type"))
+                )
             ):
                 raise DocpipeException(
                     "curator must be an object with string id and type, or null",
@@ -280,38 +290,47 @@ class DataCardService:
         return job
 
     @staticmethod
-    def _merge_run(*, job: DataCardJob, run: DataCardRunRecord) -> None:
-        """Replace the run with the same ID, or append it, and update the job's document counts."""
+    def _merge_run(*, job: DataCardJob, run: DataCardRunRecord) -> DataCardRun:
+        """Replace the run with the same ID, or append it, and update the job's document counts.
+
+        Returns:
+            The run entry as stored in the job.
+        """
         for index, existing in enumerate(job.runs):
             if existing.id == run.run.id:
-                job.runs[index] = replace(run.run, executed_at=existing.executed_at)
+                replacement = replace(run.run, executed_at=existing.executed_at or run.run.executed_at)
+                job.runs[index] = replacement
                 documents = job.documents or DataCardDocuments()
-                documents.input_count = (documents.input_count or 0) + run.documents_received
-                documents.processed_count = (documents.processed_count or 0) + run.documents_stored
-                job.documents = documents
-                return
+                job.documents = replace(
+                    documents,
+                    input_count=(documents.input_count or 0) + run.documents_received,
+                    processed_count=(documents.processed_count or 0) + run.documents_stored,
+                )
+                return replacement
         job.runs.append(run.run)
         job.documents = DataCardDocuments(input_count=run.documents_received, processed_count=run.documents_stored)
+        return run.run
 
     @staticmethod
-    def _apply_retention(*, flow: DataCardFlow, keep: DataCardRunRecord) -> None:
+    def _apply_retention(*, flow: DataCardFlow, keep: DataCardRun) -> None:
         """Keep at most ``MAX_RUNS_PER_FLOW`` runs in the flow, dropping the oldest and then empty jobs.
 
-        The run just recorded is never a candidate. A run whose ``executed_at`` cannot be parsed counts as
-        the oldest, so bad data cannot pin the list.
+        The run just recorded is never a candidate; it is matched by identity, not by value. A run whose
+        ``executed_at`` cannot be parsed counts as the oldest, so bad data cannot pin the list.
         """
+        total = sum(len(job.runs) for job in flow.details.jobs)
+        excess = total - MAX_RUNS_PER_FLOW
+        if excess <= 0:
+            return
         entries = [
             (DataCardService._start_time(value=run.executed_at), job, run)
             for job in flow.details.jobs
             for run in job.runs
-            if not (job.id == keep.job_id and run.id == keep.run.id)
+            if run is not keep
         ]
-        excess = len(entries) + 1 - MAX_RUNS_PER_FLOW
-        if excess <= 0:
-            return
         entries.sort(key=lambda entry: entry[0])
         for _, job, run in entries[:excess]:
-            job.runs.remove(run)
+            job.runs = [candidate for candidate in job.runs if candidate is not run]
         flow.details.jobs = [job for job in flow.details.jobs if job.runs]
 
     @staticmethod
@@ -326,12 +345,17 @@ class DataCardService:
             return earliest
         return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
-    def _load(self, *, document_set_id: str) -> DocumentSet:
-        """Load the document set, raising 400 for an empty ID and 404 when it does not exist."""
+    @staticmethod
+    def _require_id(*, document_set_id: str) -> None:
+        """Raise 400 for an empty ID, before a lock is taken for it."""
         if not document_set_id or not document_set_id.strip():
             raise DocpipeException(
                 "document_set_id cannot be empty", status_code=400, error_code=ErrorCode.DOCUMENT_SET_INVALID_DATA
             )
+
+    def _load(self, *, document_set_id: str) -> DocumentSet:
+        """Load the document set, raising 400 for an empty ID and 404 when it does not exist."""
+        self._require_id(document_set_id=document_set_id)
         document_set = self._repository.find_by_id(asset_id=document_set_id)
         if document_set is None:
             raise DocpipeException(
