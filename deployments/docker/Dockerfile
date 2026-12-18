@@ -14,7 +14,7 @@ COPY frontend/index.html \
      frontend/vite.config.ts \
      frontend/tsconfig.json \
      ./
-# Copy
+# Replace the default sample pipeline with the Docker sample pipeline.
 RUN mv ./public/samples/docker_samplePipeline.json ./public/samples/samplePipeline.json
 RUN npm run build
 
@@ -29,29 +29,34 @@ RUN pip install --no-cache-dir uv
 # Cache dependencies separately from backend source changes.
 COPY pyproject.toml uv.lock ./
 COPY slim/pyproject.toml slim/uv.lock ./slim/
+ARG EXTRAS=""
 ARG BUILD_PROFILE=cpu
 # Select CPU-only wheels or locked GPU dependencies without changing the lockfile.
 # Slim installs the default dependencies from its own lockfile.
-RUN uv venv --python /usr/bin/python3.12 /opt/docpipe-venv && \
+RUN EXTRA_FLAGS="" && \
+    IFS=,; for extra in $EXTRAS; do \
+        EXTRA_FLAGS="$EXTRA_FLAGS --extra $extra"; \
+    done; unset IFS && \
+    uv venv --python /usr/bin/python3.12 /opt/docpipe-venv && \
     case "$BUILD_PROFILE" in \
         gpu) \
-            uv export --locked --no-dev --no-emit-project \
+            uv export --locked --no-dev $EXTRA_FLAGS --no-emit-project \
                 --format pylock.toml --output-file pylock.toml && \
             uv pip install --python /opt/docpipe-venv/bin/python \
                 --no-cache --require-hashes -r pylock.toml ;; \
         cpu) \
-            uv export --locked --no-dev --no-emit-project \
+            uv export --locked --no-dev $EXTRA_FLAGS --no-emit-project \
                 --prune torch --prune torchvision \
                 --format pylock.toml --output-file pylock.toml && \
             uv pip install --python /opt/docpipe-venv/bin/python \
                 --no-cache --require-hashes -r pylock.toml && \
-            uv export --locked --no-dev --no-emit-project --no-hashes \
+            uv export --locked --no-dev $EXTRA_FLAGS --no-emit-project --no-hashes \
                 --only-emit-package torch --only-emit-package torchvision \
                 --format requirements.txt --output-file requirements-cpu.txt && \
             uv pip install --python /opt/docpipe-venv/bin/python \
                 --no-cache --torch-backend=cpu -r requirements-cpu.txt ;; \
         slim) \
-            uv export --project slim --locked --no-dev --no-emit-project \
+            uv export --project slim --locked --no-dev $EXTRA_FLAGS --no-emit-project \
                 --format pylock.toml --output-file pylock.toml && \
             uv pip install --python /opt/docpipe-venv/bin/python \
                 --no-cache --require-hashes -r pylock.toml ;; \
