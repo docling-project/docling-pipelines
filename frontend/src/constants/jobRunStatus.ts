@@ -37,6 +37,16 @@ export const RUNNING_STATUSES = new Set<string>([
   JOB_RUN_STATUS.CANCELING,
 ]);
 
+/** Run ended in a failure state that can carry a run-level error message. */
+export const RUN_FAILURE_STATUSES = new Set<string>([
+  JOB_RUN_STATUS.FAILED.toLowerCase(),
+  JOB_RUN_STATUS.COMPLETED_WITH_ERRORS.toLowerCase(),
+]);
+
+/** True when the status is Failed or CompletedWithErrors (case-insensitive). */
+export const isRunFailureStatus = (status: string | null | undefined): boolean =>
+  RUN_FAILURE_STATUSES.has((status ?? '').toLowerCase());
+
 /** Stop button is disabled in these states. */
 export const STOP_DISABLED_STATUSES = new Set<string>([
   JOB_RUN_STATUS.PENDING,

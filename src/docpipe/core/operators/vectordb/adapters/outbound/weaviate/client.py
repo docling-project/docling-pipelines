@@ -261,7 +261,6 @@ class WeaviateClient:
         auth_credentials = self._resolve_and_build_auth()
 
         additional_config = AdditionalConfig(
-            # OIDC HTTP sessions are created separately by the SDK and do not honor this flag.
             trust_env=self.trust_env,
             timeout=Timeout(
                 init=self.timeout_init,

@@ -38,8 +38,8 @@ The stack SHALL build the Docpipe API using the slim profile (`--extra telemetry
 - **THEN** Docpipe uses Docling Serve for parsing, Ollama for embeddings, and OpenSearch for vector indexing, emitting spans and `operator_execution_duration_milliseconds_count` metrics.
 
 ### Requirement: Retirement of Legacy Telemetry Compose
-The legacy `docker/docker-compose.telemetry.yml` file SHALL be removed and documentation SHALL point to `docker/opentelemetry/docker-compose.yml`.
+The legacy `deployments/docker/docker-compose.telemetry.yml` file SHALL be removed and documentation SHALL point to `deployments/docker/opentelemetry/docker-compose.yml`.
 
 #### Scenario: Documentation consistency
 - **WHEN** a user follows telemetry setup instructions
-- **THEN** commands and ports reference `docker/opentelemetry/` with standardized health checks and dependencies.
+- **THEN** commands and ports reference `deployments/docker/opentelemetry/` with standardized health checks and dependencies.

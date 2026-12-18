@@ -8,7 +8,7 @@ Provides a standalone Docker Compose deployment for running a Docling Pipelines 
 
 ### Requirement: Slim Backend Deployment and Support Services
 
-The stack SHALL run from `docker/openlineage/` and build the Docpipe API using the slim profile with `--extra lineage`. It SHALL provide Docling Serve, Ollama, and OpenSearch. Each external Compose service image SHALL use an explicit version tag.
+The stack SHALL run from `deployments/docker/openlineage/` and build the Docpipe API using the slim profile with `--extra lineage`. It SHALL provide Docling Serve, Ollama, and OpenSearch. Each external Compose service image SHALL use an explicit version tag.
 
 #### Scenario: End-to-end sample flow execution
 
@@ -22,7 +22,7 @@ The stack SHALL enable OpenLineage and send run events over HTTP to `http://marq
 #### Scenario: Flow events in Marquez
 
 - **WHEN** the `docker_full_flow` sample completes with the default environment settings
-- **THEN** Marquez shows the `docker-e2e-documents` flow job in the `docpipe` namespace with its input and output datasets and recorded schemas.
+- **THEN** Marquez shows the `docker-full-flow` flow job in the `docpipe` namespace with its input and output datasets and recorded schemas.
 
 #### Scenario: Operator events in Marquez
 

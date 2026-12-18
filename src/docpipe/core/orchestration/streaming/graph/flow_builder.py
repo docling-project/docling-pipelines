@@ -10,6 +10,7 @@ from uuid import UUID
 
 from docpipe.core.constants.constants import DocpipeConstants
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.orchestration.abstract_orchestrator import AbstractOrchestrator
 from docpipe.core.orchestration.flow_validator import FlowValidator as FlowFeatureValidator
 from docpipe.core.orchestration.python.python_orchestrator import PythonOrchestrator
 from docpipe.core.orchestration.streaming.graph.flow_model import Edge, FlowGraph, Node
@@ -77,6 +78,21 @@ class FlowBuilder:
         enriched_flow = deepcopy(self.flow)
         flow_dag = enriched_flow[DocpipeConstants.DAG]
         global_config = enriched_flow.get(OperatorConstants.Config.GLOBAL_CONFIG) or {}
+        # Downstream operators (e.g. extract) fetch lazily-loaded cloud documents through these
+        # non-secret facts plus the unresolved flow definition, as in batch orchestration.
+        ingest_operator = next(
+            (op for op in flow_dag if op[OperatorConstants.Misc.OPERATOR] == OperatorConstants.Operators.INGEST_SOURCE),
+            None,
+        )
+        ingest_context: dict[str, Any] = {}
+        if ingest_operator is not None:
+            ingest_context = {
+                OperatorConstants.Config.INGEST_SOURCE: AbstractOrchestrator._ingest_source_facts(
+                    ingest_operator=ingest_operator,
+                    operator_config=ingest_operator.get(OperatorConstants.Config.CONFIG) or {},
+                ),
+                DocpipeConstants.FLOW_DEFINITION: self.flow,
+            }
         for operator in flow_dag:
             operator_override = global_config.get(
                 operator[OperatorConstants.Misc.NAME],
@@ -92,6 +108,7 @@ class FlowBuilder:
             }
             operator[OperatorConstants.Config.CONFIG] = {
                 **resolve_value(stored_config),
+                **ingest_context,
                 **self.params,
                 DocpipeConstants.NODE_ID: operator[OperatorConstants.Misc.ID],
                 DocpipeConstants.NODE_NAME: operator[OperatorConstants.Misc.NAME],
