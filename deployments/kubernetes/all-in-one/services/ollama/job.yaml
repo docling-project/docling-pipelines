@@ -1,0 +1,26 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ollama-init
+  labels:
+    app: ollama
+spec:
+  template:
+    metadata:
+      labels:
+        app: ollama-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: ollama-init
+          image: ollama/ollama:0.40.23
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until ollama list >/dev/null 2>&1; do echo "Waiting for ollama..."; sleep 3; done; ollama pull nomic-embed-text
+          env:
+            - name: OLLAMA_HOST
+              value: "http://ollama:11434"
+          securityContext:
+            allowPrivilegeEscalation: false
