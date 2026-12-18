@@ -1624,7 +1624,7 @@ requires-dist = [
     { name = "pymilvus", specifier = "==3.0.4" },
     { name = "pyopenssl", specifier = "==26.4.0" },
     { name = "pypdf", specifier = "==7.2.0" },
-    { name = "pyphen", specifier = "==0.18.1" },
+    { name = "pyphen", specifier = "==0.19.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = "==9.2.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = "==1.5.0" },
     { name = "pytest-cov", marker = "extra == 'dev'", specifier = "==7.1.0" },
@@ -5705,11 +5705,11 @@ wheels = [
 
 [[package]]
 name = "pyphen"
-version = "0.18.1"
+version = "0.19.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/94/47/8430452269cd28863d73b903d07d329d058cf762527ff211b3864ba61fc7/pyphen-0.18.1.tar.gz", hash = "sha256:dbae6fbbe4f01cb206108b43573d857c67107be9d0e38eb1b08d6fa2210634a7", size = 2116411, upload-time = "2026-08-14T11:30:12.083Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/41/1c/0d844a2bb7f33ac2d180efe6766a5151935e458bd19a175b8301bbf65f75/pyphen-0.19.0.tar.gz", hash = "sha256:6b20a4f6eb676f9ead6b76cca883a158f67dd99b167b0d05afffcc8085b03d55", size = 2118571, upload-time = "2026-11-30T12:41:31.292Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ec/1d/23801cf008f71575f0a4800463f349afa5f04b27fe783178a45cdc4d5edf/pyphen-0.18.1-py3-none-any.whl", hash = "sha256:0aa9051e15928cecadd4c632cea0258ba57215b2a197a39baa46abcdb0f47e84", size = 2116143, upload-time = "2026-08-14T11:30:10.428Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/e0/997d60c820c8eba47e16bbbe3d541122d78a8dc51b9cd734bc894a756165/pyphen-0.19.0-py3-none-any.whl", hash = "sha256:2e0551b3ac0073fdde50524d9a60f7a7489553790ab5e92d848b924ba800babb", size = 2093883, upload-time = "2026-11-30T12:41:29.562Z" },
 ]
 
 [[package]]
