@@ -22,11 +22,15 @@ The Extract panel SHALL render one shared OCR section for both the `docling_libr
 - **THEN** the `engine_options` key is removed from the saved block and the other block keys are retained
 
 ### Requirement: OCR block persisted inside text_extraction.provider_config
-The `ocr` block SHALL be saved as the `ocr` key of `text_extraction.provider_config`, never as a top-level key of `text_extraction`. An edit to an existing block SHALL change only the edited key. When there is no usable block (`null`, absent or `{}`), the new block SHALL preserve the effective OCR settings the section was showing, so saving changes nothing except the edit.
+The `ocr` block SHALL be saved as the `ocr` key of `text_extraction.provider_config`, never as a top-level key of `text_extraction`, through the panel's normal update. An OCR edit SHALL set only the edited key of the block, whether or not the block already exists.
 
-#### Scenario: First edit preserves effective settings
-- **WHEN** the user changes the engine to `easyocr` on a node with no usable OCR block
-- **THEN** `provider_config.ocr` is saved with `engine` `easyocr` and the other effective settings unchanged
+#### Scenario: Edit on a node with no OCR block
+- **WHEN** the user changes the engine to `easyocr` on a node with no usable OCR block (`null`, absent or `{}`)
+- **THEN** `provider_config.ocr` is saved as `{"engine": "easyocr"}`
+
+#### Scenario: Edit of an existing block changes only the edited key
+- **WHEN** the user changes the mode on a node whose `ocr` block is `{"enabled": false, "engine": "tesseract"}`
+- **THEN** the saved block keeps `enabled` `false` and `engine` `tesseract` and adds the new `mode`
 
 #### Scenario: Other provider_config keys preserved
 - **WHEN** the user edits any OCR control while `provider_config` also contains keys such as `additional_formats`, `standard_pipeline` or `base_url`
@@ -43,52 +47,25 @@ The OCR configuration section SHALL be hidden when a VLM pipeline is active for 
 - **WHEN** a node of either provider whose `provider_config` has both `vlm_pipeline` and `ocr` is opened
 - **THEN** the OCR section is not rendered and nothing is written
 
-### Requirement: Legacy docling_serve OCR fields honored and migrated
-For `docling_serve` without a usable OCR block, the OCR section SHALL display the effective values derived from the legacy `do_ocr`, `ocr_engine` and `ocr_languages` fields (`do_ocr` defaulting to on) without writing. The first OCR edit SHALL save the `ocr` block built from those values plus the edit and remove the three legacy keys in the same update. A non-empty `ocr` block SHALL take precedence, and the legacy keys SHALL then be neither read nor modified.
+### Requirement: Metadata defaults shown as fallbacks
+For either provider, the OCR section SHALL resolve its values only from `text_extraction.provider_config.ocr` and the operator metadata: stored values are shown as they are and the metadata default is shown for any key that is not set, including every key when the block is `null`, absent or `{}`.
 
-#### Scenario: Legacy values displayed without a write
-- **WHEN** a serve node has `do_ocr: true`, `ocr_engine: "easyocr"` and `ocr_languages: ["en", "fr"]` and no `ocr` block is opened
-- **THEN** the toggle is on, the engine shows `easyocr`, the engine options editor shows `{"lang": ["en", "fr"]}`, and no update is made
+#### Scenario: No OCR block
+- **WHEN** a node of either provider with no `ocr` block (`null`, absent or `{}`) is opened
+- **THEN** the section shows the metadata defaults and no update is made
 
-#### Scenario: Legacy OCR disabled
-- **WHEN** a serve node with no `ocr` block has `do_ocr: false` and `ocr_engine: "tesseract"` and is opened
-- **THEN** the toggle is off, the engine, mode and engine options controls are hidden, and no update is made
+#### Scenario: Existing values preserved
+- **WHEN** a node whose `ocr` block is `{"enabled": true, "engine": "easyocr", "mode": "full_page", "engine_options": {"lang": ["en"]}}` is opened
+- **THEN** the section shows exactly those values and no update is made
 
-#### Scenario: Full migration on first edit
-- **WHEN** a serve node has `do_ocr: true`, `ocr_engine: "tesseract"` and `ocr_languages: ["eng"]`, and the user changes the mode to `full_page`
-- **THEN** one update saves `ocr` with `enabled` `true`, `engine` `tesseract`, `engine_options` `{"lang": ["eng"]}` and `mode` `full_page`, and `do_ocr`, `ocr_engine` and `ocr_languages` are no longer present
+#### Scenario: Partial block
+- **WHEN** a node whose `ocr` block is `{"mode": "full_page"}` is opened
+- **THEN** the section shows `mode` `full_page` and the metadata defaults for the other keys, and no update is made
 
-#### Scenario: Migration from disabled legacy OCR
-- **WHEN** the user turns the toggle on for the `do_ocr: false`, `ocr_engine: "tesseract"` node
-- **THEN** one update saves `ocr` with `enabled` `true` and `engine` `tesseract`, and the three legacy keys are no longer present
+#### Scenario: Deprecated serve fields not considered
+- **WHEN** a serve node with no usable `ocr` block has `do_ocr: false` and `ocr_engine: "tesseract"` and is opened
+- **THEN** the section shows the metadata defaults and no update is made
 
-#### Scenario: Non-empty ocr block takes precedence
-- **WHEN** a serve node has `ocr: {"mode": "full_page"}` and legacy fields
-- **THEN** `enabled` and `engine` show the metadata defaults, not the legacy values, and the legacy keys are not modified
-
-### Requirement: Unsupported legacy docling_serve engine fallback is communicated
-When a `docling_serve` node has no usable OCR block and a legacy `ocr_engine` outside the engine `valid_values`, the OCR section SHALL leave the engine dropdown unselected and show a warning notification that the metadata default engine will be used if no supported engine is selected. Opening the node or editing other Extract properties SHALL NOT migrate the OCR configuration. An unset legacy engine SHALL NOT trigger the warning.
-
-#### Scenario: Unsupported legacy engine
-- **WHEN** a serve node with no usable OCR block, `do_ocr` on and `ocr_engine` set to an unsupported legacy engine is opened
-- **THEN** the warning is shown, the engine dropdown has no selection, the OCR controls are enabled, and no update is made
-
-#### Scenario: Unsupported legacy engine with OCR disabled
-- **WHEN** such a node has `do_ocr: false`
-- **THEN** the warning is still shown, and turning the toggle on migrates with the metadata default engine
-
-#### Scenario: Unrelated Extract edit does not migrate
-- **WHEN** the user edits an Extract property outside the OCR section on such a node
-- **THEN** `ocr_engine` and the other legacy keys are unchanged and no `ocr` block is saved
-
-#### Scenario: OCR edit without an engine choice uses the default engine
-- **WHEN** the user changes the mode on such a node without selecting an engine
-- **THEN** one update saves the `ocr` block with the metadata default engine and the legacy-derived values plus the new mode, removes the three legacy keys, and the notification remains with a message stating that the default engine has been applied
-
-#### Scenario: Explicit engine choice
-- **WHEN** the user selects a supported engine on such a node, before or after an OCR edit applied the default engine
-- **THEN** the saved `ocr` block has that engine, the three legacy keys are removed, and the notification is no longer shown
-
-#### Scenario: Non-empty ocr block bypasses the warning
-- **WHEN** the node has a non-empty `ocr` block and an unsupported legacy `ocr_engine`
-- **THEN** no warning is shown, because the legacy key is ignored
+#### Scenario: Unrelated Extract edit does not create an OCR block
+- **WHEN** the user edits an Extract property outside the OCR section on a node with no usable OCR block
+- **THEN** no `ocr` block is saved

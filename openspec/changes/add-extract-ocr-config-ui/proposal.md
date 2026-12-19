@@ -16,9 +16,9 @@ Layer affected: **frontend only** (`frontend/src/components/PropertiesPanel/Cust
 - Field descriptions (tooltips), the engine and mode `valid_values`, and the defaults come from operator metadata only, with no hardcoded lists.
 - All writes go through the Extract panel's existing controller-based path: the `textExtractionRef` and `textProviderConfigRef` refs and a single `update(ATTR.TEXT_EXTRACTION, ...)`, so `ocr` is persisted as a property of `provider_config`.
 - For both providers, the section is hidden while `vlm_pipeline` is configured, since VLM replaces OCR. Stored OCR values are kept.
-- `docling_serve` legacy fields (`do_ocr`, `ocr_engine`, `ocr_languages`) stay supported: they are displayed as a fallback while no `ocr` block exists, and migrated into the `ocr` block on the first OCR edit. The `ocr` block always takes precedence. A legacy `ocr_engine` that is not a supported engine is shown with a warning that the default engine will be used if no supported engine is selected.
-- The existing serve-only OCR controls are replaced by the shared section.
-- Unit tests cover both providers, persistence, defaults, backward compatibility and conditional rendering.
+- The section follows the standard metadata-driven behavior: stored values are shown as they are, and the metadata default is displayed as a fallback for any key that is not set, including when the node has no usable OCR block (`null`, absent or `{}`). Opening the panel writes nothing. An OCR edit sets the edited key in `provider_config.ocr` through the normal panel update, with no special handling when the block does not exist yet.
+- The existing serve-only OCR controls for the deprecated fields (`do_ocr`, `ocr_engine`, `ocr_languages`) are replaced by the shared section.
+- Unit tests cover both providers, persistence, defaults and conditional rendering.
 
 ## Non-goals
 
@@ -39,6 +39,5 @@ None.
 ## Impact
 
 - **Affected files** under `frontend/src/components/PropertiesPanel/CustomPanels/Extract/`: `Extract.tsx`, `constants.ts`, `Extract.messages.ts`, a new shared OCR section component and a new pure helper that only computes the next `provider_config` (the panel persists it), plus `frontend/src/i18n/messages_en.json`.
-- **Tests**: `frontend/tests/unit/components/PropertiesPanel/CustomPanels/Extract/`. The existing cases that drive the legacy serve controls (`serve_do_ocr`, `serve_ocr_engine`) are replaced.
-- **Persisted flows**: existing flows keep working. Flows using legacy serve fields render correctly and are only rewritten when the user edits OCR settings.
+- **Tests**: `frontend/tests/unit/components/PropertiesPanel/CustomPanels/Extract/`. The existing cases that drive the deprecated serve controls (`serve_do_ocr`, `serve_ocr_engine`) are replaced.
 - **Related change**: `fix-properties-panel-readonly-mode` lists the Extract panel. The new controls follow whatever read-only convention that change establishes.
