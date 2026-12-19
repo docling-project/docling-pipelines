@@ -98,6 +98,20 @@ repos:
         language: system
         types: [python]
         files: ^(src/docpipe/|scripts/check_secret_reveal\.py$)
+      # The Slack services are a standalone uv project (services/slack/) with its own lockfile and tool config; ruff and
+      # ruff-format above already pick up its pyproject.toml, so only mypy and docstring coverage need local hooks.
+      - id: slack-services-mypy
+        name: mypy (services/slack standalone project)
+        entry: bash -c 'cd services/slack && uv run mypy'
+        language: system
+        files: ^services/slack/.*\.py$
+        pass_filenames: false
+      - id: slack-services-interrogate
+        name: interrogate (services/slack standalone project)
+        entry: bash -c 'cd services/slack && uv run interrogate -c pyproject.toml .'
+        language: system
+        files: ^services/slack/.*\.py$
+        pass_filenames: false
       - id: openspec-validate
         name: OpenSpec validate (strict)
         entry: openspec validate --all --strict --no-interactive

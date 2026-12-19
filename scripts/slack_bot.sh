@@ -4,8 +4,12 @@
 #
 # Keep examples/slack_rag_bot.py running for the Slack RAG demo (auto-restart on exit or crash).
 #
+# Socket mode is DEPRECATED: the Slack Kafka services (services/slack/) replace it. See
+# services/slack/docs/SLACK_KAFKA_SERVICES_GUIDE.md. This script keeps working during the staged rollout, uses its own
+# collection (slack_history), and prints a notice when it starts in socket mode. Polling mode is unchanged.
+#
 # Usage: scripts/slack_bot.sh <command> [socket|polling]
-#   start [socket|polling]    start in the background (mode defaults to SLACK_SOCKET_MODE)
+#   start [socket|polling]    start in the background (mode defaults to SLACK_SOCKET_MODE; socket is deprecated)
 #   restart [socket|polling]  stop, then start
 #   stop                      stop the bot and its supervisor
 #   status                    show whether it runs, in which mode, and the last log lines
@@ -127,6 +131,9 @@ start() {
         echo "Socket mode needs SLACK_APP_TOKEN (set it in $ENV_FILE), or start in polling mode." >&2
         exit 1
     fi
+    if [ "$mode" = socket ]; then
+        echo "Notice: socket mode is deprecated; use the Slack Kafka services (services/slack/docs/SLACK_KAFKA_SERVICES_GUIDE.md)." >&2
+    fi
     nohup "$0" _supervise "$mode" >>"$LOG_FILE" 2>&1 &
     echo $! >"$PID_FILE"
     echo "$mode" >"$MODE_FILE"
@@ -191,5 +198,5 @@ case "${1:-}" in
     logs) touch "$LOG_FILE"; tail -n 50 -f "$LOG_FILE" ;;
     flush) flush "${2:-}" ;;
     _supervise) supervise "$2" ;;
-    *) sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '11,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

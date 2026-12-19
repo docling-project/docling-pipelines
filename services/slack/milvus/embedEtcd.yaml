@@ -1,0 +1,7 @@
+# Embedded etcd settings for the single-node Milvus in docker-compose.slack-services.yml (the values of Milvus's own
+# standalone_embed.sh). A production deployment should use a managed Milvus cluster instead.
+listen-client-urls: http://0.0.0.0:2379
+advertise-client-urls: http://0.0.0.0:2379
+quota-backend-bytes: 4294967296
+auto-compaction-mode: revision
+auto-compaction-retention: '1000'
