@@ -27,7 +27,8 @@ Layer affected: **frontend only** (`frontend/src/components/PropertiesPanel/Cust
 
 - Refactoring unrelated provider configuration controls (VLM, ASR, accelerator, additional formats, serve connection fields).
 - Adding `vlm_pipeline` or `additional_formats` controls for `docling_serve`.
-- Engine-specific `engine_options` form fields (it is a JSON object editor).
+- Engine-specific `engine_options` form fields or property-level schema validation (it is a JSON object editor; backend property-level validation is tracked as a potential follow-up enhancement).
+- Remote `docling_serve` instance engine discovery or pre-execution engine availability validation.
 
 ## Capabilities
 

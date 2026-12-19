@@ -20,7 +20,7 @@ Layer: frontend only. All paths are under `frontend/` unless stated. Behavior is
 
 ## 4. Tests
 
-JSON parsing and invalid-input handling are covered by `JsonTextArea.test.tsx` and are not repeated.
+JSON parsing and invalid-input handling are covered by `JsonTextArea.test.tsx` and are not repeated (the UI validates valid JSON object syntax but does not perform property-level type validation).
 
 - [ ] 4.1 In `tests/unit/components/common/JsonTextArea.test.tsx`, add tests verifying `helperText` is forwarded to Carbon's `TextArea` and `readOnly` prop is passed through
 - [ ] 4.2 In `tests/unit/hooks/useProviderConfigDefaults.test.ts`, add regression tests verifying `do_ocr`, `ocr_engine`, and `ocr_languages` are excluded when seeding `TEXT_EXTRACTION` defaults for `docling_serve`, and verifying other operators and providers remain unaffected
