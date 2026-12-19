@@ -23,6 +23,7 @@
             "_Answered via Milvus Lite \\+ IBM Bob_",
             "Answered via Milvus Lite \\+ IBM Bob",
             "Answered via Milvus Lite \\+ DAM",
+            "_Answered by docpipe from this channel's indexed messages_",
             "^!(ask|sync)\\b"
           ]
         }

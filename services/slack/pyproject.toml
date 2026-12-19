@@ -3,20 +3,38 @@
 [project]
 name = "slack-kafka-services"
 version = "0.1.0"
-description = "Slack Kafka event contracts (shared helpers) for the docpipe Slack ingest and answering services"
+description = "Slack Kafka services (bridge, router, replay consumer, answerer) and their shared event contracts"
 readme = "docs/SLACK_EVENT_CONTRACTS_GUIDE.md"
 license = "MIT"
 requires-python = ">=3.12,<3.13"
-# The contracts package is dependency-free by design (no docpipe, no third-party runtime imports).
-dependencies = []
+# The contracts package stays dependency-free (stdlib only). The bridge, router and replay consumer need only the two
+# client libraries below and never import docpipe. Only the answerer may use docpipe, through the optional extra.
+dependencies = [
+    # The [json] extra installs jsonschema, which confluent_kafka.schema_registry.json_schema imports.
+    "confluent-kafka[schemaregistry,json]==2.16.2",
+    "slack-sdk==3.48.0",
+]
+
+[project.scripts]
+slack-bridge = "slack_bridge.cli:main"
+slack-router = "slack_router.cli:main"
+slack-router-gap-fill = "slack_router.gap_fill_cli:main"
+slack-replay-consumer = "slack_replay.cli:main"
+slack-answerer = "slack_answerer.cli:main"
 
 [project.optional-dependencies]
 # Only needed by scripts/apply_kafka_acls.py, which reads acl/kafka-acls.yaml.
 ops = ["pyyaml==6.0.4"]
+# The answerer (and only the answerer) uses the docpipe library for the inference port, embeddings, flow lookup and
+# secret resolution. The bridge, router and replay consumer install and run without it.
+answerer = ["docling-pipelines"]
+
+[tool.uv.sources]
+docling-pipelines = { path = "../..", editable = true }
 
 [dependency-groups]
 dev = [
-    "jsonschema>=4.26,<5",
+    "interrogate==1.7.0",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
@@ -31,30 +49,81 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["contracts/slack_kafka_contracts"]
+packages = [
+    "contracts/slack_kafka_contracts",
+    "common/slack_common",
+    "bridge/slack_bridge",
+    "router/slack_router",
+    "replay/slack_replay",
+    "answerer/slack_answerer",
+]
 
 [tool.pytest.ini_options]
-testpaths = ["contracts/tests"]
-addopts = "-ra --strict-markers --cov=slack_kafka_contracts --cov-report=term-missing --cov-fail-under=95"
+testpaths = [
+    "contracts/tests",
+    "common/tests",
+    "bridge/tests",
+    "router/tests",
+    "replay/tests",
+    "answerer/tests",
+    "tests",
+    "e2e/tests",
+]
+# The end-to-end harness package is not installed; tests import it from e2e/.
+pythonpath = ["e2e"]
+# The end-to-end cases (minutes each) run only on request: uv run pytest -m e2e --no-cov e2e/tests
+addopts = "-ra --strict-markers --import-mode=importlib -m 'not e2e' --cov --cov-report=term-missing --cov-fail-under=95"
 markers = [
     "container: needs a container engine (docker or podman) and pulls images; skipped when none is available",
+    "e2e: end-to-end case over real Kafka, Schema Registry, Milvus Lite and the docpipe listener (slow; opt in with -m e2e)",
 ]
 
 [tool.coverage.run]
 branch = true
-source = ["slack_kafka_contracts"]
+# The in-memory Kafka fakes and fake clock are test doubles, not service code.
+omit = ["*/testing.py"]
+source = [
+    "slack_kafka_contracts",
+    "slack_common",
+    "slack_bridge",
+    "slack_router",
+    "slack_replay",
+    "slack_answerer",
+]
+
+[tool.coverage.report]
+exclude_also = [
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "^\\s*\\.\\.\\.$",
+]
 
 [tool.ruff]
 line-length = 120
 target-version = "py312"
-src = ["contracts", "scripts"]
+src = ["contracts", "common", "bridge", "router", "replay", "answerer", "scripts", "tests", "e2e"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "RUF", "RET", "PTH", "DTZ", "T10", "ISC", "ICN", "PIE", "PT", "Q", "RSE", "G"]
+select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "RUF", "RET", "PTH", "DTZ", "T10", "ISC", "ICN", "PIE", "PT", "Q", "RSE", "G", "S110", "S112", "S102", "S307", "D100", "D101", "D102", "D103", "D104", "D105", "D106"]
 ignore = ["E501", "UP035"]
 
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["D", "S"]
+"tests/**" = ["D", "S"]
+"e2e/tests/**" = ["D", "S"]
+"scripts/**" = ["D"]
+
 [tool.ruff.lint.isort]
-known-first-party = ["slack_kafka_contracts"]
+known-first-party = [
+    "slack_kafka_contracts",
+    "slack_common",
+    "slack_bridge",
+    "slack_router",
+    "slack_replay",
+    "slack_answerer",
+    "slack_e2e",
+]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -63,6 +132,15 @@ indent-style = "space"
 [tool.mypy]
 python_version = "3.12"
 strict = true
-mypy_path = "contracts"
-files = ["contracts", "scripts"]
+mypy_path = "contracts:common:bridge:router:replay:answerer:e2e"
+files = ["contracts", "common", "bridge", "router", "replay", "answerer", "scripts", "tests", "e2e"]
 explicit_package_bases = true
+
+[tool.interrogate]
+# Mirrors the root pre-commit interrogate hook (init methods and magic/private members need no docstring).
+fail-under = 90
+ignore-init-method = true
+ignore-magic = true
+ignore-private = true
+exclude = ["tests", "scripts", "*/tests", "*/test_*.py", "*/testing.py"]
+ignore-nested-functions = true

@@ -50,3 +50,7 @@ APP_TOKEN_PREFIX = "xapp-"  # pragma: allowlist secret
 
 # Version of the question-event schema shipped in schemas/question_event.v1.json.
 QUESTION_SCHEMA_VERSION = 1
+
+# The one reply footer shared by the answerer (appends it), the router (drops any message carrying it) and the sample
+# flow's exclude patterns, so the three cannot drift.
+CANONICAL_BOT_REPLY_FOOTER = "_Answered by docpipe from this channel's indexed messages_"

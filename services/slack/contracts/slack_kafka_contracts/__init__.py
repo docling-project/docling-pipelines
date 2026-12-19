@@ -13,6 +13,7 @@ from typing import Any
 from slack_kafka_contracts.channel_type import ChannelTypeLookupError, derive_channel_type
 from slack_kafka_contracts.constants import (
     APP_TOKEN_PREFIX,
+    CANONICAL_BOT_REPLY_FOOTER,
     CHANNEL_TYPES,
     DLQ_HEADER_NAMES,
     OPERATIONS,
@@ -48,6 +49,7 @@ def load_question_schema() -> dict[str, Any]:
 
 __all__ = [
     "APP_TOKEN_PREFIX",
+    "CANONICAL_BOT_REPLY_FOOTER",
     "CHANNEL_TYPES",
     "DLQ_HEADER_NAMES",
     "OPERATIONS",
