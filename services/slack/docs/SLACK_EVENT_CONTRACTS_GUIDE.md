@@ -236,7 +236,10 @@ Points the bridge, router, answerer, and replay consumer must honour that this c
   (`x-source-topic`, `x-source-partition`, `x-source-offset`, `x-failed-at`, `x-error-class`, `x-error-message`).
   Use it instead of repeating the literals.
 - **Team identifier:** `resolve_team_id` follows the contract (`envelope.team_id`, then `payload.team.id`, then
-  `unknown`). Slack Socket Mode `events_api` envelopes carry the workspace id in `payload.team_id`, so the bridge must
-  copy it to `envelope.team_id` before it builds the key and headers, or the contract must be amended to read it.
+  `unknown`). Slack Socket Mode `events_api` envelopes carry the workspace id in `payload.team_id`, so the services
+  call `slack_common.envelope.contract_envelope()` first: it copies `payload.team_id` to `envelope.team_id` on a copy
+  of the envelope, and the contract itself is unchanged. The bridge relays the raw text untouched and only derives
+  the `team_id` header and the key from the copy; the router does the same when it builds identifiers.
 - **Consumer groups:** use the group ids `slack-router`, `slack-answerer`, and `slack-replay-consumer`, because the ACL
-  file grants `Read` on exactly those groups.
+  file grants `Read` on exactly those groups. The services take them from the `GROUP_ID_*` constants in
+  `slack_common.settings`, and a test fails if the constants and `acl/kafka-acls.yaml` disagree.

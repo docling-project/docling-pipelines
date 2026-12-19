@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import logging
 import subprocess
 import sys
 from pathlib import Path
@@ -581,6 +582,23 @@ class TestSocketMode:
         monkeypatch.delenv("SLACK_APP_TOKEN", raising=False)
         with pytest.raises(SystemExit, match="SLACK_APP_TOKEN"):
             slack_rag_bot._run_socket_mode(args=slack_rag_bot._parse_args(["--socket-mode"]))
+
+    def test_socket_mode_logs_the_deprecation_and_names_the_replacement(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.delenv("SLACK_APP_TOKEN", raising=False)
+        caplog.set_level(logging.WARNING, logger=slack_rag_bot.logger.name)
+        with pytest.raises(SystemExit):
+            slack_rag_bot._run_socket_mode(args=slack_rag_bot._parse_args(["--socket-mode"]))
+        warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+        assert any("deprecated" in text and "SLACK_KAFKA_SERVICES_GUIDE.md" in text for text in warnings)
+        assert any("slack_messages" in text for text in warnings)
+
+    def test_socket_mode_help_marks_the_flag_deprecated(self, capsys: pytest.CaptureFixture[str]) -> None:
+        with pytest.raises(SystemExit) as exit_info:
+            slack_rag_bot._parse_args(["--help"])
+        assert exit_info.value.code == 0
+        assert "DEPRECATED" in capsys.readouterr().out
 
     @staticmethod
     def _make_socket_bot() -> Any:

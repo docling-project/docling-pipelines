@@ -85,7 +85,8 @@ expression. The read port requires a channel argument and has no unfiltered sear
 row is checked against the question's `channel_id`, and a mismatching row is dropped and counted, so a backend or filter
 bug cannot leak another channel's text. The answerer reads the channel only from the event; there is no default
 channel setting. Only `channel_type` values `channel` and `group` are answered; `im`, `mpim`, empty, or unknown
-values yield a fixed "cannot answer here" reply and no retrieval.
+values yield a fixed "cannot answer here" reply and no retrieval; an event with no usable `channel_id`, or one that does
+not match the pattern, is dead-lettered before a lease, reaction, or embedding.
 Alternative: one collection per channel. Rejected because event-derived collection names need placeholder
 substitution in the flow engine, race-safe creation per channel, and a growing collection count.
 Alternative: also verify the asker belongs to the channel. Dropped by design, since the answer is scoped to
@@ -101,6 +102,11 @@ produces a new digest and so a new client. A flow whose embeddings node yields b
 searched with a dense query vector, so startup rejects it. The streaming flow is a dedicated sample,
 `sample_flows/use_cases/slack_rag_kafka_milvus.json`, created in `add-slack-message-level-ingest` with one static
 collection and the Slack identity fields; this change adds the footer exclusion. The existing batch sample stays as it is.
+The answerer reads that flow through the docpipe REST API (`GET /event_mappings/slack.ingest`, then `GET /flows/{id}`,
+configured by `DOCPIPE_API_URL`), so a re-saved flow is picked up at the next refresh. A failed refresh keeps the cached
+client, but a flow that cannot be read at startup stops the answerer. Startup also stops when the configured LLM
+provider (`SLACK_LLM_PROVIDER`, `SLACK_LLM_MODEL_ID`) cannot be created, or when `SLACK_VECTOR_DB_PROVIDER` names
+anything but `milvus`; there is no placeholder answer or stub flow.
 Alternative: duplicate embedding settings in the answerer's environment. Rejected for drift risk.
 
 ### 6a. Event mappings for both routing keys
@@ -163,8 +169,11 @@ all model slots.
 
 The answerer retries a bounded number of times, then publishes to `slack.questions.dlq` with its own publisher and
 posts one generic apology containing a correlation id that is also logged. Reply text never includes exception text.
-The offset is committed only after the dead-letter delivery, mirroring the ingest worker. Retry lives here, in an
-application that owns the lease and the reply, and not in the docpipe listener.
+The offset is committed only after the dead-letter delivery is confirmed (a flush timeout is a failure), mirroring the
+ingest worker; a failed publication leaves the offset uncommitted so the record is delivered again. Worker threads never
+touch the consumer: they queue the contiguous watermark and the poll thread commits `watermark + 1`, and a partition
+revoke commits what finished and leaves unfinished records uncommitted. Retry lives here, in an application that owns the
+lease and the reply, and not in the docpipe listener.
 
 ### 11. Replay consumer for dead-lettered ingest events
 

@@ -47,3 +47,12 @@ def test_dlq_header_names_match_the_spec_requirement() -> None:
         pytest.skip("the change spec has been archived")
     sentence = next(line for line in CHANGE_SPEC.read_text(encoding="utf-8").splitlines() if "x-source-topic" in line)
     assert tuple(re.findall(r"`(x-[a-z-]+)`", sentence)) == DLQ_HEADER_NAMES
+
+
+def test_canonical_footer_is_exported_and_is_a_nonempty_slack_italic_line() -> None:
+    footer = slack_kafka_contracts.CANONICAL_BOT_REPLY_FOOTER
+    assert "CANONICAL_BOT_REPLY_FOOTER" in slack_kafka_contracts.__all__
+    assert constants.CANONICAL_BOT_REPLY_FOOTER == footer
+    assert footer.startswith("_")
+    assert footer.endswith("_")
+    assert "\n" not in footer

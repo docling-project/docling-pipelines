@@ -20,6 +20,7 @@
           "include_threads": true,
           "include_bot_messages": false,
           "exclude_text_patterns": [
+            "_Answered by docpipe from this channel's indexed messages_",
             "^!(ask|sync)\\b"
           ]
         }
