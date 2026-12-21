@@ -56,6 +56,8 @@ source deployments/docker/openlineage/.env
 curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-full-flow/_count
 ```
 
+OpenSearch Dashboards is available at `http://localhost:5601` (log in with `admin` and `$OPENSEARCH_PASSWORD`).
+
 ---
 
 ## 3. View Lineage in Marquez UI

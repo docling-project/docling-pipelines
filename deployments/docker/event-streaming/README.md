@@ -90,6 +90,8 @@ source deployments/docker/event-streaming/.env
 curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-full-flow/_count
 ```
 
+OpenSearch Dashboards is available at `http://localhost:5601` (log in with `admin` and `$OPENSEARCH_PASSWORD`).
+
 ---
 
 ## 7. Stop Stack

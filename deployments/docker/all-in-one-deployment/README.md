@@ -21,6 +21,7 @@ This README covers the All-in-One deployment and its All-in-One Distributed depl
 | **docling-serve** | not exposed | all-in-one and distributed | Docling Serve document conversion and remote hybrid chunking, used by the extract operator and the chunker. |
 | **ollama** | `127.0.0.1:11434` | all-in-one and distributed | Ollama model service. The exposed port serves the OpenAI-compatible API that flows run from the host. |
 | **opensearch** | `127.0.0.1:9200` | all-in-one and distributed | OpenSearch vector database. The exposed port serves the REST API for queries and index inspection. |
+| **opensearch-dashboards** | `127.0.0.1:5601` | all-in-one and distributed | OpenSearch Dashboards UI for inspecting indexes and documents. |
 | **prefect-server** | `127.0.0.1:4200` | distributed only | Prefect API and UI. The exposed port serves the Prefect UI and the API the work pool polls. |
 | **prefect-worker** | not exposed | distributed only | Two workers polling the `docpipe-pool` work pool and executing the batch subflows. |
 
