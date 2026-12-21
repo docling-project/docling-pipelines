@@ -344,3 +344,9 @@ def test_settings_prefer_the_command_line_over_the_environment() -> None:
 def test_cli_rejects_non_positive_rates_and_page_sizes() -> None:
     rig = CliRig()
     assert rig.run(["--channel", "C1", "--oldest", "1", "--page-size", "-5"]) == 78
+    assert rig.run(["--channel", "C1", "--oldest", "1", "--page-size", "0"]) == 78
+    assert rig.run(["--channel", "C1", "--oldest", "1", "--page-size", "1000"]) == 78
+    assert rig.run(["--channel", "C1", "--oldest", "1", "--requests-per-second", "0"]) == 78
+    assert rig.run(["--channel", "C1", "--oldest", "1", "--events-per-second", "0"]) == 78
+    assert rig.run(["--channel", "C1", "--oldest", "1", "--requests-per-second", "nan"]) == 78
+    assert rig.run(["--channel", "C1", "--oldest", "1", "--events-per-second", "inf"]) == 78

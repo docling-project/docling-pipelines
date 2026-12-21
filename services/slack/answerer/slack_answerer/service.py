@@ -7,6 +7,7 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
@@ -15,7 +16,11 @@ from confluent_kafka import TopicPartition
 from slack_answerer.application.answer_service import AnswerService
 from slack_answerer.application.offset_tracker import PartitionOffsetTracker
 from slack_answerer.application.pruning import LeasePruner
+from slack_answerer.domain.ports import TopicPartitionPort
+from slack_common.clock import ClockPort, SystemClock
+from slack_common.error_sanitizer import ErrorSanitizer
 from slack_common.health import HealthStatus
+from slack_common.kafka import error_code_name
 from slack_common.metrics import MetricsRegistry
 from slack_common.ports import ConsumerPort, MessagePort
 
@@ -36,6 +41,9 @@ class SlackAnswererService:
         topic: str = "slack.questions",
         max_concurrency: int = 4,
         poll_timeout: float = 1.0,
+        prune_interval_seconds: float = 3600.0,
+        unhealthy_after_seconds: float = 60.0,
+        clock: ClockPort | None = None,
     ) -> None:
         """Initialize the answerer consumer service."""
         self._consumer = consumer
@@ -46,11 +54,14 @@ class SlackAnswererService:
         self._topic = topic
         self._max_concurrency = max(1, max_concurrency)
         self._poll_timeout = poll_timeout
+        self._prune_interval_seconds = max(1.0, prune_interval_seconds)
+        self._unhealthy_after_seconds = unhealthy_after_seconds
+        self._clock: ClockPort = clock or SystemClock()
 
         self._running = False
-        self._is_alive = True
+        self._failing_since: float | None = None
         self._is_paused = False
-        self._assigned_partitions: list[Any] = []
+        self._assigned_by_key: dict[tuple[str, int], TopicPartitionPort] = {}
         self._revoked: set[tuple[str, int]] = set()
         self._lock = threading.Lock()
         # Workers only enqueue watermarks; the poll thread commits them (the Kafka consumer is not thread-safe).
@@ -58,18 +69,30 @@ class SlackAnswererService:
 
         self._executor = ThreadPoolExecutor(max_workers=self._max_concurrency)
         self._in_flight: set[Future[Any]] = set()
+        self._prune_stop = threading.Event()
+        self._prune_thread: threading.Thread | None = None
 
     def __call__(self) -> HealthStatus:
         """Return the current liveness health status."""
-        return HealthStatus(healthy=self._is_alive, reason="ok" if self._is_alive else "unhealthy")
+        alive = self.is_alive()
+        return HealthStatus(healthy=alive, reason="ok" if alive else "answerer loop failing")
+
+    @property
+    def _assigned_partitions(self) -> list[TopicPartitionPort]:
+        """Return the currently assigned partitions across incremental cooperative-sticky rebalances."""
+        return list(self._assigned_by_key.values())
 
     def is_alive(self) -> bool:
         """Return whether the consumer loop is healthy."""
-        return self._is_alive
+        failing_since = self._failing_since
+        if failing_since is not None and self._clock.monotonic() - failing_since > self._unhealthy_after_seconds:
+            return False
+        return True
 
     def start(self) -> None:
         """Subscribe and start the main poll loop."""
         self._running = True
+        self._start_pruner_thread()
         self._consumer.subscribe(
             [self._topic],
             on_assign=self._on_assign,
@@ -81,50 +104,73 @@ class SlackAnswererService:
             "slack-answerer consumer loop started on topic %s (max_concurrency=%d)", self._topic, self._max_concurrency
         )
 
-        last_prune = time.monotonic()
-
         while self._running:
             try:
                 self._check_and_update_pause_state()
                 self._drain_commits()
 
-                # Periodic lease pruning (every 1 hour)
-                now = time.monotonic()
-                if self._pruner and (now - last_prune) > 3600.0:
-                    try:
-                        self._pruner.prune_once()
-                    except Exception as exc:
-                        logger.debug("Background lease pruning encountered error: %s", exc)
-                    last_prune = now
-
                 msg = self._consumer.poll(timeout=self._poll_timeout)
                 if msg is None:
+                    self._failing_since = None
                     continue
 
                 if msg.error():
-                    logger.warning("Consumer poll returned error: %s", msg.error())
+                    self._note_failure()
+                    logger.warning("Consumer poll returned error: %s", error_code_name(msg.error()))
                     continue
 
+                self._failing_since = None
                 self._dispatch_message(msg)
 
             except Exception as exc:
-                logger.error("Unexpected error in answerer poll loop: %s", exc)
+                self._note_failure()
+                logger.error("Unexpected error in answerer poll loop: %s", ErrorSanitizer.sanitize_message(exc))
                 time.sleep(0.5)
 
     def request_stop(self) -> None:
         """Ask the poll loop to finish (safe from a signal handler); :meth:`stop` then drains and closes."""
         self._running = False
+        self._prune_stop.set()
 
     def stop(self) -> None:
-        """Signal shutdown, wait for in-flight tasks to finish, and close consumer."""
+        """Signal shutdown, stop background pruning, drain in-flight tasks, and close consumer."""
         self._running = False
+        self._prune_stop.set()
+        if self._prune_thread is not None and self._prune_thread.is_alive():
+            self._prune_thread.join(timeout=5.0)
         logger.info("Stopping slack-answerer consumer; draining in-flight tasks...")
         self._executor.shutdown(wait=True)
         self._drain_commits(asynchronous=False)
         try:
             self._consumer.close()
         except Exception as exc:
-            logger.debug("Error closing consumer: %s", exc)
+            logger.debug("Error closing consumer: %s", type(exc).__name__)
+
+    def _start_pruner_thread(self) -> None:
+        """Start the background lease-pruning thread when a pruner is configured."""
+        if self._pruner is None:
+            return
+        self._prune_stop.clear()
+        self._prune_thread = threading.Thread(
+            target=self._run_pruner_loop,
+            name="slack-answerer-pruner",
+            daemon=True,
+        )
+        self._prune_thread.start()
+
+    def _run_pruner_loop(self) -> None:
+        """Periodically prune expired completed leases off the Kafka poll thread."""
+        assert self._pruner is not None
+        while not self._prune_stop.wait(timeout=self._prune_interval_seconds):
+            try:
+                self._pruner.prune_once()
+            except Exception as exc:
+                logger.debug("Background lease pruning encountered error: %s", ErrorSanitizer.sanitize_message(exc))
+
+    def _note_failure(self) -> None:
+        """Start the failure window if not already failing."""
+        if self._failing_since is None:
+            self._failing_since = self._clock.monotonic()
 
     def _dispatch_message(self, message: MessagePort) -> None:
         """Register message in offset tracker and submit to thread pool."""
@@ -135,6 +181,7 @@ class SlackAnswererService:
         self._offset_tracker.register(topic=topic, partition=partition, offset=offset)
 
         def task() -> None:
+            """Process one question record and enqueue the contiguous offset watermark when committable."""
             try:
                 should_commit = self._answer_service.handle_question_record(message=message)
             except Exception as exc:
@@ -156,7 +203,9 @@ class SlackAnswererService:
         future = self._executor.submit(task)
         with self._lock:
             self._in_flight.add(future)
-            future.add_done_callback(self._on_task_done)
+        # Register callback outside self._lock: if future already completed, add_done_callback runs synchronously
+        # on this thread and _on_task_done acquires self._lock.
+        future.add_done_callback(self._on_task_done)
 
     def _drain_commits(self, *, asynchronous: bool = True) -> None:
         """Commit queued watermarks (``offset + 1``) on the calling poll thread, skipping revoked partitions."""
@@ -172,10 +221,10 @@ class SlackAnswererService:
                 asynchronous=asynchronous,
             )
 
-    def _commit_offsets(self, *, offsets: list[Any], asynchronous: bool) -> None:
+    def _commit_offsets(self, *, offsets: Sequence[Any], asynchronous: bool) -> None:
         """Commit explicit offsets, logging (never raising) on failure so the poll loop keeps running."""
         try:
-            self._consumer.commit(offsets=offsets, asynchronous=asynchronous)
+            self._consumer.commit(offsets=list(offsets), asynchronous=asynchronous)
         except Exception as exc:
             logger.warning("Offset commit failed: %s", type(exc).__name__)
 
@@ -189,33 +238,34 @@ class SlackAnswererService:
         with self._lock:
             active_count = len(self._in_flight)
 
+        assigned = self._assigned_partitions
         if active_count >= self._max_concurrency and not self._is_paused:
             logger.debug("Concurrency cap reached (%d in flight); pausing consumption", active_count)
             self._is_paused = True
-            if hasattr(self._consumer, "pause") and self._assigned_partitions:
+            if hasattr(self._consumer, "pause") and assigned:
                 try:
-                    self._consumer.pause(self._assigned_partitions)
+                    self._consumer.pause(assigned)
                 except Exception as exc:
-                    logger.debug("Error pausing partitions: %s", exc)
+                    logger.debug("Error pausing partitions: %s", type(exc).__name__)
 
         elif active_count < self._max_concurrency and self._is_paused:
             logger.debug("Concurrency slots freed (%d in flight); resuming consumption", active_count)
             self._is_paused = False
-            if hasattr(self._consumer, "resume") and self._assigned_partitions:
+            if hasattr(self._consumer, "resume") and assigned:
                 try:
-                    self._consumer.resume(self._assigned_partitions)
+                    self._consumer.resume(assigned)
                 except Exception as exc:
-                    logger.debug("Error resuming partitions: %s", exc)
+                    logger.debug("Error resuming partitions: %s", type(exc).__name__)
 
-    def _on_assign(self, _consumer: Any, partitions: list[Any]) -> None:
-        """Handle partition assignment, re-pausing if currently saturated."""
+    def _on_assign(self, _consumer: Any, partitions: list[TopicPartitionPort]) -> None:
+        """Merge incrementally assigned partitions and re-pause if currently saturated."""
         logger.info("Partitions assigned: %s", partitions)
-        self._assigned_partitions = list(partitions)
-        reassigned = [
-            (getattr(p, "topic", str(p)), getattr(p, "partition", 0))
-            for p in partitions
-            if (getattr(p, "topic", str(p)), getattr(p, "partition", 0)) in self._revoked
-        ]
+        reassigned: list[tuple[str, int]] = []
+        for partition_obj in partitions:
+            key = self._partition_key(partition_obj)
+            self._assigned_by_key[key] = partition_obj
+            if key in self._revoked:
+                reassigned.append(key)
         if reassigned:
             self._offset_tracker.on_lost(partitions=reassigned)
             self._revoked.difference_update(reassigned)
@@ -224,17 +274,13 @@ class SlackAnswererService:
             try:
                 self._consumer.pause(partitions)
             except Exception as exc:
-                logger.debug("Error pausing newly assigned partitions: %s", exc)
+                logger.debug("Error pausing newly assigned partitions: %s", type(exc).__name__)
 
-    def _on_revoke(self, _consumer: Any, partitions: list[Any]) -> None:
+    def _on_revoke(self, _consumer: Any, partitions: list[TopicPartitionPort]) -> None:
         """Commit contiguous completed offsets synchronously on revoke; unfinished records stay uncommitted."""
         logger.info("Partitions revoked: %s", partitions)
         self._drain_commits(asynchronous=False)
-        formatted: list[tuple[str, int]] = []
-        for p in partitions:
-            t = getattr(p, "topic", str(p))
-            num = getattr(p, "partition", 0)
-            formatted.append((t, num))
+        formatted = [self._partition_key(p) for p in partitions]
 
         committable = self._offset_tracker.on_revoke(partitions=formatted)
         logger.info("Flushed completed offsets on revoke: %s", committable)
@@ -244,12 +290,19 @@ class SlackAnswererService:
                 asynchronous=False,
             )
         self._revoked.update(formatted)
-        self._assigned_partitions = [p for p in self._assigned_partitions if p not in partitions]
+        for key in formatted:
+            self._assigned_by_key.pop(key, None)
 
-    def _on_lost(self, _consumer: Any, partitions: list[Any]) -> None:
+    def _on_lost(self, _consumer: Any, partitions: list[TopicPartitionPort]) -> None:
         """Discard state on lost partitions without committing."""
         logger.warning("Partitions lost: %s", partitions)
-        formatted = [(getattr(p, "topic", str(p)), getattr(p, "partition", 0)) for p in partitions]
+        formatted = [self._partition_key(p) for p in partitions]
         self._offset_tracker.on_lost(partitions=formatted)
         self._revoked.update(formatted)
-        self._assigned_partitions = [p for p in self._assigned_partitions if p not in partitions]
+        for key in formatted:
+            self._assigned_by_key.pop(key, None)
+
+    @staticmethod
+    def _partition_key(partition_obj: TopicPartitionPort) -> tuple[str, int]:
+        """Return the ``(topic, partition)`` tuple key for a TopicPartition-like object."""
+        return (str(partition_obj.topic), int(partition_obj.partition))

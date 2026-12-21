@@ -17,6 +17,7 @@ from slack_answerer.domain.exceptions import (
     FlowLookupError,
 )
 from slack_answerer.domain.ports import QueryEmbedderPort
+from slack_common.error_sanitizer import ErrorSanitizer
 from slack_kafka_contracts.constants import ROUTING_KEY_INGEST
 
 logger = logging.getLogger(__name__)
@@ -115,49 +116,45 @@ class EmbeddingClientCache(QueryEmbedderPort):
         """Fetch flow definition, validate embeddings configuration, and update cache if changed."""
         try:
             flow_def = self._flow_resolver(self._routing_key)
-        except FlowLookupError as exc:
+            if not flow_def:
+                msg = f"Flow mapped to routing key {self._routing_key!r} not found at startup"
+                raise FlowLookupError(msg)
+
+            flow_id = str(flow_def.get("flow_id", flow_def.get("flow_name", self._routing_key)))
+            embeddings_config = self._extract_embeddings_node_config(flow_def=flow_def)
+            digest = _canonical_digest(embeddings_config)
+
+            if not force and flow_id == self._current_flow_id and digest == self._current_digest:
+                self._schedule_next_refresh()
+                return
+
+            provider = str(embeddings_config.get("provider", "")).strip().lower()
+            provider_config = dict(embeddings_config.get("provider_config", {}))
+            model_id = str(provider_config.get("model_id", provider_config.get("model_name", ""))).strip()
+
+            if not provider or not model_id:
+                msg = f"Flow {flow_id!r} embeddings operator missing provider or model_id"
+                raise EmbeddingConfigurationError(msg)
+
+            logger.info(
+                "Building query embedding client for flow %s (provider=%s, model=%s, digest=%s)",
+                flow_id,
+                provider,
+                model_id,
+                digest[:8],
+            )
+
+            adapter = self._adapter_factory(provider, model_id, provider_config)
+        except Exception as exc:
             if force:
                 raise
             logger.warning(
-                "Flow lookup for %s failed during refresh; retaining cached client: %s", self._routing_key, exc
+                "Embedding refresh for %s failed; retaining cached client: %s",
+                self._routing_key,
+                ErrorSanitizer.sanitize_message(exc),
             )
             self._schedule_next_refresh()
             return
-        if not flow_def:
-            if force:
-                msg = f"Flow mapped to routing key {self._routing_key!r} not found at startup"
-                raise FlowLookupError(msg)
-            logger.warning(
-                "Flow lookup for %s returned None during refresh; retaining cached client", self._routing_key
-            )
-            self._schedule_next_refresh()
-            return
-
-        flow_id = str(flow_def.get("flow_id", flow_def.get("flow_name", self._routing_key)))
-        embeddings_config = self._extract_embeddings_node_config(flow_def=flow_def)
-        digest = _canonical_digest(embeddings_config)
-
-        if not force and flow_id == self._current_flow_id and digest == self._current_digest:
-            self._schedule_next_refresh()
-            return
-
-        provider = str(embeddings_config.get("provider", "")).strip().lower()
-        provider_config = dict(embeddings_config.get("provider_config", {}))
-        model_id = str(provider_config.get("model_id", provider_config.get("model_name", ""))).strip()
-
-        if not provider or not model_id:
-            msg = f"Flow {flow_id!r} embeddings operator missing provider or model_id"
-            raise EmbeddingConfigurationError(msg)
-
-        logger.info(
-            "Building query embedding client for flow %s (provider=%s, model=%s, digest=%s)",
-            flow_id,
-            provider,
-            model_id,
-            digest[:8],
-        )
-
-        adapter = self._adapter_factory(provider, model_id, provider_config)
 
         self._current_flow_id = flow_id
         self._current_digest = digest

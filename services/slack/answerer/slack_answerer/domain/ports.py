@@ -3,9 +3,9 @@
 
 """Domain port interfaces for the Slack answerer service."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from slack_answerer.domain.models import (
     LeaseRecord,
@@ -180,3 +180,29 @@ class QuestionDLQPublisherPort(Protocol):
     ) -> None:
         """Publish the raw question record to slack.questions.dlq with mandatory x- headers."""
         ...
+
+
+class LLMGeneratePort(Protocol):
+    """Inference client exposing a keyword ``generate(prompt=...)`` method."""
+
+    def generate(self, *, prompt: str) -> Any:
+        """Generate an answer from a formatted prompt."""
+        ...
+
+
+class LLMChatPort(Protocol):
+    """Inference client exposing a keyword ``chat(messages=...)`` method."""
+
+    def chat(self, *, messages: list[dict[str, str]]) -> Any:
+        """Generate an answer from chat messages."""
+        ...
+
+
+LLMClientPort = LLMGeneratePort | LLMChatPort | Callable[[str], Any]
+
+
+class TopicPartitionPort(Protocol):
+    """Structural type for Kafka TopicPartition objects used in rebalance callbacks."""
+
+    topic: str
+    partition: int

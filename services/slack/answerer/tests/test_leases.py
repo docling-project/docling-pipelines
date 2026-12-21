@@ -127,10 +127,13 @@ def test_postgres_lease_adapter_methods() -> None:
     mock_conn.execute.return_value.rowcount = 5
     assert adapter.prune_completed(cutoff=datetime.now(UTC), batch_size=100) == 5
 
-    # 9. Error handling
-    mock_conn.execute.side_effect = RuntimeError("DB connection lost")
-    with pytest.raises(LeaseAcquisitionError):
+    # 9. Error handling sanitizes credentials/URIs and close() disposes engine
+    mock_conn.execute.side_effect = RuntimeError(
+        "DB connection lost postgresql+psycopg2://slack:supersecret@db.internal:5432/slack"  # pragma: allowlist secret
+    )
+    with pytest.raises(LeaseAcquisitionError) as err_info:
         adapter.acquire(team_id="T1", channel_id="C1", message_ts="1.0", holder="h1", ttl_seconds=30.0)
+    assert "supersecret" not in str(err_info.value)
     with pytest.raises(LeaseAcquisitionError):
         adapter.heartbeat(team_id="T1", channel_id="C1", message_ts="1.0", holder="h1", ttl_seconds=30.0)
     with pytest.raises(LeaseAcquisitionError):
@@ -141,3 +144,6 @@ def test_postgres_lease_adapter_methods() -> None:
         adapter.release(team_id="T1", channel_id="C1", message_ts="1.0")
     with pytest.raises(LeaseAcquisitionError):
         adapter.prune_completed(cutoff=datetime.now(UTC))
+
+    adapter.close()
+    mock_engine.dispose.assert_called_once()

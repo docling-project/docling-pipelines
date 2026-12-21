@@ -41,7 +41,16 @@ class QuestionDLQPublisher(QuestionDLQPublisherPort):
         error_class: str,
         error_message: str,
     ) -> None:
-        """Publish original bytes and key to DLQ topic with the six mandatory x- headers."""
+        """Publish original bytes and key to the DLQ topic with the six mandatory ``x-`` headers.
+
+        Args:
+            message: Original Kafka message consumed from ``slack.questions``.
+            error_class: Exception class name describing the failure.
+            error_message: Raw error detail (sanitized before being placed in ``x-error-message``).
+
+        Raises:
+            DLQPublishError: When synchronous Kafka delivery fails or times out.
+        """
         error_class = error_class or "AnswererError"
         sanitized_msg = self._sanitizer.sanitize_text(text=error_message) or f"{error_class}: error details withheld"
         now_str = datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")

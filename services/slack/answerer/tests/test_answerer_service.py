@@ -6,6 +6,7 @@
 import json
 import threading
 import time
+from concurrent.futures import Future
 from typing import Any
 
 import pytest
@@ -14,9 +15,10 @@ from slack_answerer.adapters.dlq_publisher import QuestionDLQPublisher
 from slack_answerer.adapters.in_memory_lease import InMemoryLeaseAdapter
 from slack_answerer.application.answer_service import AnswerService
 from slack_answerer.application.offset_tracker import PartitionOffsetTracker
+from slack_answerer.application.pruning import LeasePruner
 from slack_answerer.service import SlackAnswererService
 from slack_common.ports import MessagePort
-from slack_common.testing import FakeConsumer, FakeMessage, FakeProducer
+from slack_common.testing import FakeClock, FakeConsumer, FakeMessage, FakeProducer
 
 
 class FakePartition:
@@ -228,18 +230,22 @@ def test_process_question_message_and_heartbeat_loop() -> None:
     assert status.healthy is True
 
 
-def test_answerer_service_poll_error_and_exception() -> None:
+def test_answerer_service_poll_error_and_exception(caplog: pytest.LogCaptureFixture) -> None:
     class ErrorConsumer(PausableFakeConsumer):
         def __init__(self) -> None:
             super().__init__()
             self._call_count = 0
 
         def poll(self, timeout: float = -1) -> MessagePort | None:
+            del timeout
             self._call_count += 1
             if self._call_count == 1:
                 return FakeMessage(topic_name="slack.questions", kafka_error="partition EOF")
             if self._call_count == 2:
-                raise RuntimeError("temporary poll failure")
+                raise RuntimeError(
+                    "temporary poll failure postgresql://slack:secretpw@db:5432/slack"  # pragma: allowlist secret
+                )
+            service.request_stop()
             return None
 
     consumer = ErrorConsumer()
@@ -263,16 +269,13 @@ def test_answerer_service_poll_error_and_exception() -> None:
         poll_timeout=0.001,
     )
 
-    import threading
+    with caplog.at_level("WARNING"):
+        service.start()
+    service.stop()
 
-    def stop_later() -> None:
-        time.sleep(0.05)
-        service.stop()
-
-    t = threading.Thread(target=stop_later)
-    t.start()
-    service.start()
-    t.join()
+    assert consumer._call_count >= 3
+    assert consumer.closed is True
+    assert "secretpw" not in caplog.text
 
 
 def _build_service(
@@ -463,3 +466,117 @@ def test_request_stop_ends_the_poll_loop_without_closing_the_consumer() -> None:
     assert consumer.closed is False
     service.stop()
     assert consumer.closed is True
+
+
+def test_fast_completing_future_before_add_done_callback_does_not_deadlock() -> None:
+    """Regression test: a task finishing before ``add_done_callback`` must not deadlock ``self._lock``."""
+
+    class ImmediateExecutor:
+        def submit(self, fn: Any) -> Future[Any]:
+            fut: Future[Any] = Future()
+            fn()
+            fut.set_result(None)
+            return fut
+
+        def shutdown(self, *, wait: bool = True) -> None:
+            del wait
+
+    consumer = PausableFakeConsumer()
+    service, _ = _build_service(consumer=consumer)
+    service._executor.shutdown(wait=True)
+    service._executor = ImmediateExecutor()  # type: ignore[assignment]
+
+    service._dispatch_message(_question(offset=1))
+
+    with service._lock:
+        assert len(service._in_flight) == 0
+    service._drain_commits()
+    assert consumer.commits == [("slack.questions", 0, 2)]
+
+
+def test_cooperative_sticky_incremental_assign_and_tuple_keyed_revoke() -> None:
+    consumer = PausableFakeConsumer()
+    service, _ = _build_service(consumer=consumer, max_concurrency=1)
+
+    p0 = FakePartition("slack.questions", 0)
+    p1 = FakePartition("slack.questions", 1)
+    service._on_assign(consumer, [p0])
+    service._on_assign(consumer, [p1])
+
+    assert len(service._assigned_partitions) == 2
+
+    # Pause pauses BOTH incrementally assigned partitions
+    dummy_future: Any = Future()
+    with service._lock:
+        service._in_flight.add(dummy_future)
+    service._check_and_update_pause_state()
+    assert {(p.topic, p.partition) for p in consumer.paused_partitions} == {
+        ("slack.questions", 0),
+        ("slack.questions", 1),
+    }
+
+    # Resume resumes BOTH partitions
+    with service._lock:
+        service._in_flight.clear()
+    service._check_and_update_pause_state()
+    assert {(p.topic, p.partition) for p in consumer.resumed_partitions} == {
+        ("slack.questions", 0),
+        ("slack.questions", 1),
+    }
+
+    # Revoking a distinct TopicPartition object matching (topic, partition) removes only p0
+    service._on_revoke(consumer, [FakePartition("slack.questions", 0)])
+    assert [(p.topic, p.partition) for p in service._assigned_partitions] == [("slack.questions", 1)]
+
+
+def test_liveness_becomes_unhealthy_during_prolonged_poll_errors_and_pruner_runs_in_background() -> None:
+    clock = FakeClock()
+    pruned_event = threading.Event()
+
+    class CountingPruner(LeasePruner):
+        def prune_once(self, *, now: Any = None) -> int:
+            del now
+            pruned_event.set()
+            return 0
+
+    consumer = PausableFakeConsumer()
+    calls = 0
+
+    def poll(timeout: float = -1) -> MessagePort | None:
+        nonlocal calls
+        del timeout
+        calls += 1
+        if calls == 1:
+            return FakeMessage(topic_name="slack.questions", kafka_error="broker error")
+        # Wait for the background pruner thread to fire while the poll loop is still active.
+        assert pruned_event.wait(timeout=2.0)
+        clock.advance(70.0)
+        service.request_stop()
+        return FakeMessage(topic_name="slack.questions", kafka_error="broker error")
+
+    consumer.poll = poll  # type: ignore[method-assign]
+    answer_service = AnswerService(
+        vector_reader=DummyVectorReader(),
+        query_embedder=DummyQueryEmbedder(),
+        lease_port=InMemoryLeaseAdapter(),
+        slack_client=DummySlackClient(),
+        dlq_publisher=QuestionDLQPublisher(producer=FakeProducer()),
+        llm=lambda prompt: "Answer",
+    )
+    service = SlackAnswererService(
+        consumer=consumer,
+        answer_service=answer_service,
+        pruner=CountingPruner(lease_port=InMemoryLeaseAdapter()),
+        prune_interval_seconds=1.0,
+        unhealthy_after_seconds=60.0,
+        clock=clock,
+        poll_timeout=0.001,
+    )
+    service._prune_interval_seconds = 0.01
+
+    assert service.is_alive() is True
+    service.start()
+    assert pruned_event.wait(timeout=2.0)
+    assert service.is_alive() is False
+    assert service().healthy is False
+    service.stop()

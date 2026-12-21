@@ -181,6 +181,142 @@ def test_supersession_scanner_time_budget_fails_closed() -> None:
     assert is_super is True
 
 
+def test_supersession_scanner_record_budget_exhaustion_fails_closed() -> None:
+    """Scanner fails closed (returns True) when max_scan_records is reached without reaching partition end."""
+    messages = [
+        FakeMessage(
+            topic_name="docpipe.input", partition_number=0, offset_number=10, key_bytes=b"other_1", value_bytes=b"val"
+        ),
+        FakeMessage(
+            topic_name="docpipe.input", partition_number=0, offset_number=11, key_bytes=b"other_2", value_bytes=b"val"
+        ),
+        FakeMessage(
+            topic_name="docpipe.input", partition_number=0, offset_number=12, key_bytes=b"other_3", value_bytes=b"val"
+        ),
+    ]
+    scan_consumer = FakeScanConsumer(messages=messages)
+    scanner = SupersessionScanner(
+        scan_consumer=scan_consumer,  # type: ignore[arg-type]
+        max_scan_records=2,
+    )
+    assert (
+        scanner.is_superseded(
+            input_topic="docpipe.input",
+            partition=0,
+            from_offset=10,
+            target_key=b"target_key",
+        )
+        is True
+    )
+
+
+def test_supersession_scanner_assign_seek_watermark_and_broker_errors_fail_closed() -> None:
+    """Assign/seek/watermark failures and non-EOF broker errors all fail closed; high watermark bounds polling."""
+    from confluent_kafka import KafkaError
+
+    class WatermarkScanConsumer(FakeScanConsumer):
+        def __init__(
+            self,
+            *,
+            messages: Sequence[MessagePort | None],
+            watermarks: tuple[int, int] = (0, 12),
+            watermark_error: Exception | None = None,
+            assign_error: Exception | None = None,
+        ) -> None:
+            super().__init__(messages=[])
+            self._scripted = list(messages)
+            self._watermarks = watermarks
+            self._watermark_error = watermark_error
+            self._assign_error = assign_error
+
+        def get_watermark_offsets(self, partition: Any, *, timeout: float, cached: bool) -> tuple[int, int]:
+            del partition, timeout, cached
+            if self._watermark_error is not None:
+                raise self._watermark_error
+            return self._watermarks
+
+        def assign(self, partitions: list[Any]) -> None:
+            if self._assign_error is not None:
+                raise self._assign_error
+            super().assign(partitions)
+
+        def poll(self, timeout: float = 0.1) -> MessagePort | None:
+            del timeout
+            if self._index < len(self._scripted):
+                msg = self._scripted[self._index]
+                self._index += 1
+                return msg
+            return None
+
+    # 1. high_watermark <= from_offset returns False immediately without polling
+    c_empty = WatermarkScanConsumer(messages=[], watermarks=(0, 10))
+    assert (
+        SupersessionScanner(scan_consumer=c_empty).is_superseded(  # type: ignore[arg-type]
+            input_topic="docpipe.input", partition=0, from_offset=10, target_key=b"k"
+        )
+        is False
+    )
+
+    # 2. Transient poll() -> None before high watermark continues polling until high_watermark - 1
+    c_delayed = WatermarkScanConsumer(
+        messages=[
+            None,
+            FakeMessage(topic_name="docpipe.input", partition_number=0, offset_number=10, key_bytes=b"other"),
+            None,
+            FakeMessage(topic_name="docpipe.input", partition_number=0, offset_number=11, key_bytes=b"target"),
+        ],
+        watermarks=(0, 12),
+    )
+    assert (
+        SupersessionScanner(scan_consumer=c_delayed).is_superseded(  # type: ignore[arg-type]
+            input_topic="docpipe.input", partition=0, from_offset=10, target_key=b"target"
+        )
+        is True
+    )
+
+    # 3. Watermark lookup error fails closed
+    c_wm_err = WatermarkScanConsumer(messages=[], watermark_error=RuntimeError("broker down"))
+    assert (
+        SupersessionScanner(scan_consumer=c_wm_err).is_superseded(  # type: ignore[arg-type]
+            input_topic="docpipe.input", partition=0, from_offset=10, target_key=b"k"
+        )
+        is True
+    )
+
+    # 4. assign/seek error fails closed
+    c_assign_err = WatermarkScanConsumer(messages=[], watermarks=(0, 12), assign_error=RuntimeError("assign failed"))
+    assert (
+        SupersessionScanner(scan_consumer=c_assign_err).is_superseded(  # type: ignore[arg-type]
+            input_topic="docpipe.input", partition=0, from_offset=10, target_key=b"k"
+        )
+        is True
+    )
+
+    # 5. Non-EOF broker error fails closed, while genuine _PARTITION_EOF returns False
+    c_broker_err = FakeScanConsumer(
+        messages=[FakeMessage(topic_name="docpipe.input", kafka_error="broker transport failure")]
+    )
+    assert (
+        SupersessionScanner(scan_consumer=c_broker_err).is_superseded(  # type: ignore[arg-type]
+            input_topic="docpipe.input", partition=0, from_offset=10, target_key=b"k"
+        )
+        is True
+    )
+
+    class _EofError:
+        @staticmethod
+        def code() -> int:
+            return int(KafkaError._PARTITION_EOF)
+
+    c_eof = FakeScanConsumer(messages=[FakeMessage(topic_name="docpipe.input", kafka_error=_EofError())])
+    assert (
+        SupersessionScanner(scan_consumer=c_eof).is_superseded(  # type: ignore[arg-type]
+            input_topic="docpipe.input", partition=0, from_offset=10, target_key=b"k"
+        )
+        is False
+    )
+
+
 def test_replay_service_skips_placeholder_record() -> None:
     """Replay service skips placeholder records and commits offset."""
     producer = FakeProducer()
@@ -409,9 +545,10 @@ def test_replay_consumer_service_loop() -> None:
 
 
 def test_replay_consumer_service_poll_error_and_exception() -> None:
-    """Test replay consumer loop handling poll error and unexpected exception."""
+    """Test replay consumer loop handling poll error, unexpected exception, and liveness transition."""
     producer = FakeProducer()
     metrics = MetricsRegistry()
+    clock = FakeClock()
     scanner = SupersessionScanner(scan_consumer=None)
 
     replay_service = IngestDLQReplayService(
@@ -426,33 +563,32 @@ def test_replay_consumer_service_poll_error_and_exception() -> None:
             self._call_count = 0
 
         def poll(self, timeout: float = -1) -> MessagePort | None:
+            del timeout
             self._call_count += 1
             if self._call_count == 1:
-                return FakeMessage(topic_name="docpipe.input.dlq", kafka_error="partition EOF")
+                return FakeMessage(topic_name="docpipe.input.dlq", kafka_error="broker error")
             if self._call_count == 2:
+                clock.advance(70.0)
                 raise RuntimeError("temporary poll failure")
-            return None
+            service.request_stop()
+            return FakeMessage(topic_name="docpipe.input.dlq", kafka_error="broker error")
 
     consumer = ErrorConsumer()
     service = SlackReplayConsumerService(
         consumer=consumer,
         replay_service=replay_service,
         poll_timeout=0.001,
+        unhealthy_after_seconds=60.0,
+        clock=clock,
     )
 
-    # Run for 2 iterations in start()
-    import threading
-
-    def stop_later() -> None:
-        import time
-
-        time.sleep(0.05)
-        service.stop()
-
-    t = threading.Thread(target=stop_later)
-    t.start()
     service.start()
-    t.join()
+    assert service.is_alive() is False
+    assert service().healthy is False
+    service.stop()
+
+    assert consumer._call_count >= 3
+    assert consumer.closed is True
 
 
 def test_replay_service_production_error_does_not_commit() -> None:

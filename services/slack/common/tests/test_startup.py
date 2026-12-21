@@ -11,8 +11,10 @@ from slack_common.startup import EXIT_APP_TOKEN_CONFIGURED, guard_against_app_to
 from slack_common.testing import FAKE_APP_TOKEN
 
 
-def test_clean_configuration_passes() -> None:
-    guard_against_app_token(service="slack-router", config={"SLACK_BOT_TOKEN": "xoxb-ok"})
+def test_clean_configuration_passes(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.WARNING):
+        guard_against_app_token(service="slack-router", config={"SLACK_BOT_TOKEN": "xoxb-ok"})
+    assert caplog.records == []
 
 
 def test_app_token_in_configuration_exits_without_echoing_it(caplog: pytest.LogCaptureFixture) -> None:

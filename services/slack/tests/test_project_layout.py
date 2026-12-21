@@ -91,7 +91,7 @@ def test_the_project_has_its_own_lockfile_and_the_root_is_untouched() -> None:
 
 
 def test_coverage_covers_every_package_and_has_a_threshold() -> None:
-    assert set(PYPROJECT["tool"]["coverage"]["run"]["source"]) == set(PACKAGE_DIRS)
+    assert set(PYPROJECT["tool"]["coverage"]["run"]["source"]) == set(PACKAGE_DIRS) | {"scripts"}
     assert "--cov-fail-under=95" in PYPROJECT["tool"]["pytest"]["ini_options"]["addopts"]
     assert "tests" in PYPROJECT["tool"]["pytest"]["ini_options"]["testpaths"]
 

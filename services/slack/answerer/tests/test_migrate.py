@@ -42,3 +42,13 @@ def test_the_database_url_is_never_logged(monkeypatch: pytest.MonkeyPatch, capsy
 
     captured = capsys.readouterr()
     assert "hunter2" not in captured.out + captured.err
+
+
+def test_migrate_refuses_app_token_without_echoing_it(capsys: pytest.CaptureFixture[str]) -> None:
+    from slack_common.startup import EXIT_APP_TOKEN_CONFIGURED
+    from slack_common.testing import FAKE_APP_TOKEN
+
+    with pytest.raises(SystemExit) as exit_info:
+        migrate.main(env={"SLACK_APP_TOKEN": FAKE_APP_TOKEN, "DATABASE_URL": "postgresql://u:p@h/db"})
+    assert exit_info.value.code == EXIT_APP_TOKEN_CONFIGURED
+    assert FAKE_APP_TOKEN not in capsys.readouterr().err

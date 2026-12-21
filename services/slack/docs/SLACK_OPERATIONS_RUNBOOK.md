@@ -199,7 +199,7 @@ The benchmarks decide partition counts, replica sizes and the gap-fill rate. **N
 workspace, so the repository holds no measured numbers and the defaults (one partition, replication factor 1 on the
 local broker) are unmeasured.**
 
-- **Local code-path check.** `cd services/slack && uv run python -m slack_e2e.benchmark --messages 20` pushes messages
+- **Local code-path check.** `cd services/slack && PYTHONPATH=e2e uv run python -m slack_e2e.benchmark --messages 20` pushes messages
   through the real bridge, router and ingest flow against the fake Slack and prints Slack calls per message by method,
   rows per message and the collection count. Its output is labelled as a local fake-Slack measurement: it shows how many
   calls the code makes, not what a real workspace allows, and it must not be copied into `design.md` as a benchmark

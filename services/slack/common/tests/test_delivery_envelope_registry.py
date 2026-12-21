@@ -49,6 +49,8 @@ def test_deliver_sync_ignores_a_late_error_object_that_is_none() -> None:
     producer.error = None
     producer.mode = "error"
     _deliver(producer)
+    assert len(producer.records) == 1
+    assert producer.flushes == [1.0]
 
 
 def test_contract_envelope_keeps_an_existing_team_id() -> None:

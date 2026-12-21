@@ -31,8 +31,18 @@ DOCKERFILE = SLACK_DIR / "Dockerfile"
 CORE_DIR = CORE_COMPOSE.parent
 ENV = compose_env(CORE_ENV_EXAMPLE, SLACK_ENV_EXAMPLE)
 SLACK_SERVICES = ("slack-bridge", "slack-router", "slack-answerer", "slack-replay-consumer")
-# Variables a Slack service reads from docpipe (the answerer reuses docpipe embeddings and storage paths).
-DOCPIPE_VARIABLES = {"DOCPIPE_DATA_PATH", "HF_HOME", "OLLAMA_HOST"}
+# Variables a Slack service reads from docpipe (the answerer reuses docpipe embeddings, LLM providers and storage paths).
+DOCPIPE_VARIABLES = {
+    "DOCPIPE_DATA_PATH",
+    "HF_HOME",
+    "OLLAMA_HOST",
+    "WATSONX_API_KEY",
+    "WATSONX_CONTAINER_ID",
+    "WATSONX_API_BASE_URL",
+    "WATSONX_CONTAINER_KIND",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+}
 SETTINGS_FILES = {
     "slack-bridge": ["bridge/slack_bridge/settings.py"],
     "slack-router": ["router/slack_router/settings.py"],
@@ -54,7 +64,10 @@ def layer() -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def merged(layer: dict[str, Any]) -> dict[str, Any]:
-    merged_stack: dict[str, Any] = merge_compose(merge_compose(_load(CORE_COMPOSE), _load(SLACK_COMPOSE)), layer)
+    merged_stack: dict[str, Any] = merge_compose(
+        base=merge_compose(base=_load(CORE_COMPOSE), overlay=_load(SLACK_COMPOSE)),
+        overlay=layer,
+    )
     return merged_stack
 
 
@@ -112,6 +125,29 @@ def test_no_service_uses_an_env_file_or_inherits_the_host_environment(merged: di
 
 def test_the_bot_token_never_reaches_the_bridge(merged: dict[str, Any]) -> None:
     assert "SLACK_BOT_TOKEN" not in merged["services"]["slack-bridge"]["environment"]
+
+
+def test_answerer_and_register_mappings_wire_api_token_llm_credentials_and_non_root_user(
+    layer: dict[str, Any],
+) -> None:
+    answerer_env = layer["services"]["slack-answerer"]["environment"]
+    for name in (
+        "DOCPIPE_API_TOKEN",
+        "WATSONX_API_KEY",
+        "WATSONX_CONTAINER_ID",
+        "WATSONX_API_BASE_URL",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+    ):
+        assert name in answerer_env, name
+
+    reg_service = layer["services"]["slack-register-mappings"]
+    assert "DOCPIPE_API_TOKEN" in reg_service["environment"]
+    assert reg_service.get("user") not in (None, "", "0", "root", "0:0")
+
+    dockerfile_text = DOCKERFILE.read_text(encoding="utf-8")
+    answerer_section = dockerfile_text.split("FROM ${DOCPIPE_BASE_IMAGE} AS answerer", 1)[1]
+    assert "SLACK_HEALTH_PORT" in answerer_section.split("HEALTHCHECK", 1)[1]
 
 
 def test_ingest_worker_gets_the_bot_token_under_the_name_the_flow_uses(merged: dict[str, Any]) -> None:
@@ -175,7 +211,7 @@ def test_registration_waits_for_the_api_and_runs_the_script(merged: dict[str, An
     service = merged["services"]["slack-register-mappings"]
     assert service["depends_on"]["docpipe"]["condition"] == "service_started"
     assert service["command"] == ["python", "/app/register_mappings.py"]
-    environment = {key: interpolate(str(value), ENV) for key, value in service["environment"].items()}
+    environment = {key: interpolate(text=str(value), env=ENV) for key, value in service["environment"].items()}
     assert environment["DOCPIPE_API_URL"] == "http://docpipe:8080"
     assert environment["SLACK_MILVUS_URI"] == "http://milvus:19530"
     assert int(environment["SLACK_REGISTER_WAIT_SECONDS"]) >= 60

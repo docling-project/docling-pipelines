@@ -7,7 +7,7 @@ import logging
 import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from confluent_kafka import KafkaException, TopicPartition
 
@@ -48,10 +48,30 @@ class LagTarget:
     topic: str
 
 
+class MetadataConsumerPort(Protocol):
+    """Minimal Kafka consumer subset used by :class:`KafkaOffsetsReader` for metadata and offset queries."""
+
+    def list_topics(self, *, topic: str, timeout: float) -> Any:
+        """Return cluster metadata for ``topic``."""
+        ...
+
+    def get_watermark_offsets(self, partition: Any, *, timeout: float, cached: bool) -> tuple[int, int]:
+        """Return ``(low, high)`` offsets for ``partition``."""
+        ...
+
+    def committed(self, partitions: list[Any], *, timeout: float) -> list[Any]:
+        """Return committed offsets for ``partitions``."""
+        ...
+
+    def close(self) -> None:
+        """Close the metadata consumer and release resources."""
+        ...
+
+
 class KafkaOffsetsReader:
     """:class:`OffsetsPort` over a confluent-kafka consumer built for the group (it never subscribes or joins)."""
 
-    def __init__(self, *, consumer: Any, timeout_seconds: float = 10.0) -> None:
+    def __init__(self, *, consumer: MetadataConsumerPort, timeout_seconds: float = 10.0) -> None:
         self._consumer = consumer
         self._timeout = timeout_seconds
 
@@ -75,6 +95,13 @@ class KafkaOffsetsReader:
         result = self._consumer.committed([TopicPartition(topic, partition)], timeout=self._timeout)
         offset = int(result[0].offset)
         return None if offset < 0 else offset
+
+    def close(self) -> None:
+        """Close the underlying metadata consumer."""
+        try:
+            self._consumer.close()
+        except Exception as error:
+            logger.debug("Error closing lag metadata consumer: %s", type(error).__name__)
 
 
 class LagMonitor:
@@ -108,6 +135,20 @@ class LagMonitor:
         for topic in self._dead_letter_topics:
             succeeded &= self._sample_depth(topic=topic)
         return succeeded
+
+    def close(self) -> None:
+        """Close every distinct underlying reader that exposes a ``close`` method."""
+        seen: set[int] = set()
+        candidates: list[OffsetsPort] = list(self._readers.values())
+        if self._depth_reader is not None:
+            candidates.append(self._depth_reader)
+        for reader in candidates:
+            if id(reader) in seen:
+                continue
+            seen.add(id(reader))
+            close_fn = getattr(reader, "close", None)
+            if callable(close_fn):
+                close_fn()
 
     def _sample_lag(self, *, target: LagTarget) -> bool:
         """Set the lag gauge of one group and topic (the sum over its partitions)."""
@@ -161,10 +202,13 @@ class LagSampler:
         self._thread.start()
 
     def stop(self) -> None:
-        """Stop sampling and wait for the thread."""
+        """Stop sampling, wait for the thread, and close underlying metadata consumers."""
         self._stop.set()
         if self._thread.is_alive():
             self._thread.join(timeout=5)
+        close_fn = getattr(self._monitor, "close", None)
+        if callable(close_fn):
+            close_fn()
 
     def _run(self) -> None:
         """Sample until stopped."""
@@ -191,8 +235,11 @@ def build_lag_sampler(
         return None
     readers: dict[str, OffsetsPort] = {
         target.group: KafkaOffsetsReader(
-            consumer=build_consumer(
-                config=consumer_config(settings=kafka, group_id=target.group, client_id=f"{client_id}-lag")
+            consumer=cast(
+                MetadataConsumerPort,
+                build_consumer(
+                    config=consumer_config(settings=kafka, group_id=target.group, client_id=f"{client_id}-lag")
+                ),
             )
         )
         for target in targets

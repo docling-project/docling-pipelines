@@ -8,7 +8,9 @@ import time
 
 from confluent_kafka import TopicPartition
 
+from slack_common.clock import ClockPort, SystemClock
 from slack_common.health import HealthStatus
+from slack_common.kafka import error_code_name
 from slack_common.ports import ConsumerPort, MessagePort
 from slack_replay.application.replay_service import IngestDLQReplayService
 
@@ -26,6 +28,8 @@ class SlackReplayConsumerService:
         dlq_topic: str = "docpipe-input.dlq",
         poll_timeout: float = 1.0,
         retry_backoff_seconds: float = 1.0,
+        unhealthy_after_seconds: float = 60.0,
+        clock: ClockPort | None = None,
     ) -> None:
         """Initialize the replay consumer service."""
         self._consumer = consumer
@@ -33,16 +37,22 @@ class SlackReplayConsumerService:
         self._dlq_topic = dlq_topic
         self._poll_timeout = poll_timeout
         self._retry_backoff_seconds = retry_backoff_seconds
+        self._unhealthy_after_seconds = unhealthy_after_seconds
+        self._clock: ClockPort = clock or SystemClock()
         self._running = False
-        self._is_alive = True
+        self._failing_since: float | None = None
 
     def __call__(self) -> HealthStatus:
         """Return the current liveness health status."""
-        return HealthStatus(healthy=self._is_alive, reason="ok" if self._is_alive else "unhealthy")
+        alive = self.is_alive()
+        return HealthStatus(healthy=alive, reason="ok" if alive else "replay loop failing")
 
     def is_alive(self) -> bool:
         """Return whether the replay loop is healthy."""
-        return self._is_alive
+        failing_since = self._failing_since
+        if failing_since is not None and self._clock.monotonic() - failing_since > self._unhealthy_after_seconds:
+            return False
+        return True
 
     def start(self) -> None:
         """Subscribe to the DLQ topic and start polling."""
@@ -55,19 +65,24 @@ class SlackReplayConsumerService:
             try:
                 msg = self._consumer.poll(timeout=self._poll_timeout)
                 if msg is None:
+                    self._failing_since = None
                     continue
 
                 if msg.error():
-                    logger.warning("Replay consumer poll returned error: %s", msg.error())
+                    self._note_failure()
+                    logger.warning("Replay consumer poll returned error: %s", error_code_name(msg.error()))
                     continue
 
                 should_commit = self._replay_service.handle_dlq_record(message=msg)
                 if should_commit:
                     self._consumer.commit(message=msg, asynchronous=False)
+                    self._failing_since = None
                 else:
+                    self._note_failure()
                     self._rewind(message=msg)
 
             except Exception as exc:
+                self._note_failure()
                 logger.error("Unexpected error in replay consumer loop: %s", type(exc).__name__)
                 if msg is not None and not msg.error():
                     # The record was read but not committed: read it again instead of skipping it.
@@ -85,7 +100,12 @@ class SlackReplayConsumerService:
         try:
             self._consumer.close()
         except Exception as exc:
-            logger.debug("Error closing replay consumer: %s", exc)
+            logger.debug("Error closing replay consumer: %s", type(exc).__name__)
+
+    def _note_failure(self) -> None:
+        """Start the failure window if not already failing."""
+        if self._failing_since is None:
+            self._failing_since = self._clock.monotonic()
 
     def _rewind(self, *, message: MessagePort) -> None:
         """Seek back to an uncommitted record so it is read again, then back off before the retry."""

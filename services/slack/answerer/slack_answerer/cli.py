@@ -20,9 +20,10 @@ from slack_answerer.adapters.postgres_lease import PostgresQuestionLeaseAdapter
 from slack_answerer.adapters.slack_client import SlackThreadClient
 from slack_answerer.application.answer_service import AnswerService
 from slack_answerer.application.embedding_cache import EmbeddingClientCache, FlowResolver
+from slack_answerer.application.prompt_builder import PromptBudgetBuilder
 from slack_answerer.application.pruning import LeasePruner
 from slack_answerer.domain.exceptions import AnswererError, FlowLookupError
-from slack_answerer.domain.ports import QuestionLeasePort, VectorReadPort
+from slack_answerer.domain.ports import LLMClientPort, QuestionLeasePort, VectorReadPort
 from slack_answerer.service import SlackAnswererService
 from slack_answerer.settings import VECTOR_DB_PROVIDER_MILVUS, AnswererSettings
 from slack_common.health import HealthServer
@@ -31,7 +32,7 @@ from slack_common.lag import LagSampler, LagTarget, build_lag_sampler
 from slack_common.logging_setup import configure_logging
 from slack_common.metrics import MetricsRegistry
 from slack_common.ports import ConsumerPort, ProducerPort
-from slack_common.settings import SettingsError
+from slack_common.settings import EnvReader, SettingsError
 from slack_common.startup import guard_against_app_token
 
 logger = logging.getLogger(__name__)
@@ -53,12 +54,27 @@ def build_kafka_producer(settings: AnswererSettings) -> ProducerPort:
     return build_producer(config=config)
 
 
-def build_lease_adapter(settings: AnswererSettings) -> QuestionLeasePort:
-    """Create the Postgres lease adapter or in-memory double."""
-    if settings.database_url:
-        engine = create_engine(settings.database_url)
+def build_lease_adapter_from_url(*, database_url: str) -> QuestionLeasePort:
+    """Create the Postgres lease adapter when ``database_url`` is set, or the in-memory double."""
+    if database_url:
+        engine = create_engine(database_url)
         return PostgresQuestionLeaseAdapter(engine=engine)
     return InMemoryLeaseAdapter()
+
+
+def build_lease_adapter(settings: AnswererSettings) -> QuestionLeasePort:
+    """Create the Postgres lease adapter or in-memory double."""
+    return build_lease_adapter_from_url(database_url=settings.database_url)
+
+
+def _close_lease_adapter(leases: QuestionLeasePort) -> None:
+    """Dispose the underlying database engine if ``leases`` exposes a ``close`` method."""
+    close_fn = getattr(leases, "close", None)
+    if callable(close_fn):
+        try:
+            close_fn()
+        except Exception as exc:
+            logger.debug("Error closing lease adapter: %s", type(exc).__name__)
 
 
 def build_milvus_client(*, settings: AnswererSettings) -> Any:
@@ -121,7 +137,7 @@ def run_service(
     producer: ProducerPort | None = None,
     lease_port: QuestionLeasePort | None = None,
     milvus_client: Any | None = None,
-    llm: Any | None = None,
+    llm: LLMClientPort | None = None,
     flow_resolver: FlowResolver | None = None,
     metrics: MetricsRegistry | None = None,
     lag_sampler: LagSampler | None = None,
@@ -129,19 +145,24 @@ def run_service(
     """Run the answerer service until SIGTERM or SIGINT.
 
     Raises:
-        SettingsError: the vector database provider, flow lookup, Milvus or LLM configuration is unusable.
+        SettingsError: the bot token, vector database provider, flow lookup, Milvus or LLM configuration is unusable.
         AnswererError: the flow mapped to ``slack.ingest`` is missing or its embeddings node is unsupported.
     """
+    if not settings.bot_token:
+        msg = "SLACK_BOT_TOKEN is required to run slack-answerer"
+        raise SettingsError(msg)
+
     metrics_registry = metrics or MetricsRegistry()
 
     # Everything that can fail on configuration is built first, so startup fails before any Kafka client exists.
     vector_reader = build_vector_reader(settings=settings, milvus_client=milvus_client, metrics=metrics_registry)
     resolver = flow_resolver or build_flow_resolver(settings=settings)
     query_embedder = EmbeddingClientCache(flow_resolver=resolver)
-    active_llm = llm if llm is not None else build_llm(settings=settings)
+    active_llm: LLMClientPort = llm if llm is not None else build_llm(settings=settings)
 
     active_consumer = consumer or build_kafka_consumer(settings)
     active_producer = producer or build_kafka_producer(settings)
+    owned_leases = lease_port is None
     active_leases = lease_port or build_lease_adapter(settings)
 
     slack_client = SlackThreadClient(token=settings.bot_token, metrics=metrics_registry)
@@ -163,6 +184,7 @@ def run_service(
         min_score=settings.min_score,
         top_k=settings.top_k,
         max_retries=settings.max_retries,
+        prompt_builder=PromptBudgetBuilder(max_prompt_tokens=settings.token_budget),
         metrics=metrics_registry,
     )
 
@@ -199,6 +221,12 @@ def run_service(
         service.start()
     finally:
         service.stop()
+        try:
+            active_producer.flush(5.0)
+        except Exception as exc:
+            logger.debug("Error flushing answerer DLQ producer: %s", type(exc).__name__)
+        if owned_leases:
+            _close_lease_adapter(active_leases)
         if lag_sampler is not None:
             lag_sampler.stop()
         health.stop()
@@ -220,15 +248,26 @@ def build_lag(*, settings: AnswererSettings, metrics: MetricsRegistry) -> LagSam
 
 def release_lease(
     *,
-    settings: AnswererSettings,
+    settings: AnswererSettings | None = None,
     team_id: str,
     channel_id: str,
     message_ts: str,
     lease_port: QuestionLeasePort | None = None,
+    database_url: str = "",
 ) -> int:
     """Release a lease for manual DLQ replay."""
-    leases = lease_port or build_lease_adapter(settings)
-    released = leases.release(team_id=team_id, channel_id=channel_id, message_ts=message_ts)
+    owned = lease_port is None
+    if lease_port is not None:
+        leases = lease_port
+    elif settings is not None:
+        leases = build_lease_adapter(settings)
+    else:
+        leases = build_lease_adapter_from_url(database_url=database_url)
+    try:
+        released = leases.release(team_id=team_id, channel_id=channel_id, message_ts=message_ts)
+    finally:
+        if owned:
+            _close_lease_adapter(leases)
     if released:
         sys.stdout.write(f"Released lease for {team_id}:{channel_id}:{message_ts}\n")
     else:
@@ -238,8 +277,8 @@ def release_lease(
 
 def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = None) -> int:
     """Parse CLI arguments and run the answerer service or release a lease."""
-    guard_against_app_token(service=SERVICE_NAME, config=env)
     configure_logging(service=SERVICE_NAME)
+    guard_against_app_token(service=SERVICE_NAME, config=env)
 
     parser = argparse.ArgumentParser(prog=SERVICE_NAME, description="Slack Kafka RAG question answerer service")
     subparsers = parser.add_subparsers(dest="command")
@@ -255,19 +294,25 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
 
     args = parser.parse_args(list(argv) if argv is not None else sys.argv[1:])
 
+    if args.command == "release-lease":
+        try:
+            reader = EnvReader(env)
+            database_url = reader.secret("DATABASE_URL") or reader.secret("POSTGRES_URL")
+        except SettingsError as err:
+            logger.error("Configuration error: %s", err)
+            return EXIT_CONFIG
+        return release_lease(
+            database_url=database_url,
+            team_id=args.team,
+            channel_id=args.channel,
+            message_ts=args.message_ts,
+        )
+
     try:
         settings = AnswererSettings.from_environment(env=env)
     except SettingsError as err:
         logger.error("Configuration error: %s", err)
         return EXIT_CONFIG
-
-    if args.command == "release-lease":
-        return release_lease(
-            settings=settings,
-            team_id=args.team,
-            channel_id=args.channel,
-            message_ts=args.message_ts,
-        )
 
     metrics = MetricsRegistry()
     try:

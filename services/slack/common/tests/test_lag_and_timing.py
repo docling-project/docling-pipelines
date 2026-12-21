@@ -174,6 +174,9 @@ def test_kafka_offsets_reader_maps_the_client_calls() -> None:
     committed: list[Any] = [SimpleNamespace(offset=-1001)]
 
     class Client:
+        def __init__(self) -> None:
+            self.closed = False
+
         def list_topics(self, *, topic: str, timeout: float) -> Any:
             return SimpleNamespace(topics={"t": topic_metadata})
 
@@ -185,7 +188,11 @@ def test_kafka_offsets_reader_maps_the_client_calls() -> None:
         def committed(self, partitions: list[Any], *, timeout: float) -> list[Any]:
             return committed
 
-    reader = KafkaOffsetsReader(consumer=Client())
+        def close(self) -> None:
+            self.closed = True
+
+    client = Client()
+    reader = KafkaOffsetsReader(consumer=client)
     assert reader.partitions(topic="t") == [0, 1]
     assert reader.partitions(topic="missing") == []
     assert reader.watermarks(topic="t", partition=0) == (2, 9)
@@ -194,6 +201,8 @@ def test_kafka_offsets_reader_maps_the_client_calls() -> None:
     assert reader.committed(topic="t", partition=0) == 6
     topic_metadata.error = object()
     assert reader.partitions(topic="t") == []
+    reader.close()
+    assert client.closed is True
 
 
 def test_build_lag_sampler_is_off_at_zero_and_builds_metadata_consumers_otherwise() -> None:
@@ -208,7 +217,9 @@ def test_build_lag_sampler_is_off_at_zero_and_builds_metadata_consumers_otherwis
     }
     assert build_lag_sampler(interval_seconds=0, **kwargs) is None
     assert build_lag_sampler(interval_seconds=15, **{**kwargs, "targets": []}) is None
-    assert isinstance(build_lag_sampler(interval_seconds=15, **kwargs), LagSampler)  # nothing connects until started
+    sampler = build_lag_sampler(interval_seconds=15, **kwargs)
+    assert isinstance(sampler, LagSampler)  # nothing connects until started
+    sampler.stop()
 
 
 def test_rate_limit_detection_and_counting() -> None:

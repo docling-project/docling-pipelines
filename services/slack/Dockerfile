@@ -11,7 +11,7 @@
 # answerer image starts from the docpipe event-streaming image (built from deployments/docker/event-streaming), which
 # already carries docpipe, Milvus, SQLAlchemy, Alembic and the Kafka client, and adds the Slack packages and slack-sdk.
 
-ARG PYTHON_IMAGE=python:3.12-slim
+ARG PYTHON_IMAGE=python:3.12.10-slim
 ARG DOCPIPE_BASE_IMAGE=docpipe-event-streaming:local
 ARG UV_VERSION=0.12.17
 
@@ -72,6 +72,6 @@ USER 1000
 ENV PYTHONPATH=/opt/app-root/src:/opt/slack-site SLACK_HEALTH_PORT=8083 PYTHONUNBUFFERED=1
 EXPOSE 8083
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
-    CMD ["python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8083/healthz', timeout=3)"]
+    CMD ["python", "-c", "import os,urllib.request;urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('SLACK_HEALTH_PORT', '8083'), timeout=3)"]
 ENTRYPOINT ["python", "-m", "slack_answerer.cli"]
 CMD ["run"]

@@ -3,6 +3,7 @@
 
 """The Socket Mode connection behind a small port, plus the adapter over ``slack_sdk``'s ``SocketModeClient``."""
 
+import json
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -56,7 +57,8 @@ class SlackSdkSocket:
 
         def _listener(client: Any, message: dict[str, Any], raw_message: str | None) -> None:
             del client
-            handler(raw_message or "", message)
+            raw_text = raw_message if raw_message is not None else json.dumps(message)
+            handler(raw_text, message)
 
         self._client.message_listeners.append(_listener)
 

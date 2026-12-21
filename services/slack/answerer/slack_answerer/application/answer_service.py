@@ -7,7 +7,6 @@ import json
 import logging
 import uuid
 from contextlib import AbstractContextManager
-from typing import Any
 
 from slack_answerer.application.prompt_builder import PromptBudgetBuilder
 from slack_answerer.domain.exceptions import (
@@ -22,12 +21,14 @@ from slack_answerer.domain.models import (
     ReplyKind,
 )
 from slack_answerer.domain.ports import (
+    LLMClientPort,
     QueryEmbedderPort,
     QuestionDLQPublisherPort,
     QuestionLeasePort,
     SlackClientPort,
     VectorReadPort,
 )
+from slack_common.error_sanitizer import ErrorSanitizer
 from slack_common.metrics import MetricsRegistry
 from slack_common.ports import MessagePort
 from slack_common.registry import strip_wire_format
@@ -50,7 +51,7 @@ class AnswerService:
         lease_port: QuestionLeasePort,
         slack_client: SlackClientPort,
         dlq_publisher: QuestionDLQPublisherPort,
-        llm: Any,
+        llm: LLMClientPort,
         collection: str = "slack_messages",
         holder_id: str = "slack-answerer-1",
         lease_ttl_seconds: float = 120.0,
@@ -92,7 +93,7 @@ class AnswerService:
             data = json.loads(text_val)
             event = QuestionEvent.from_dict(data)
         except Exception as exc:
-            logger.error("Failed parsing QuestionEvent from record: %s", exc)
+            logger.error("Failed parsing QuestionEvent from record: %s", ErrorSanitizer.sanitize_message(exc))
             self._dlq_publisher.publish_dlq(
                 message=message,
                 error_class=type(exc).__name__,
@@ -101,9 +102,10 @@ class AnswerService:
             return True
 
         correlation_id = str(uuid.uuid4())[:8]
+        is_ineligible = event.channel_type not in ANSWERABLE_CHANNEL_TYPES
 
-        # 1. Fail-closed channel type check: only channel and group are answered; anything else is refused
-        if event.channel_type not in ANSWERABLE_CHANNEL_TYPES:
+        # 1. Fail-closed channel checks before taking a lease, adding a reaction, or embedding
+        if is_ineligible:
             if not REPLYABLE_CONVERSATION_ID_PATTERN.match(event.channel_id):
                 logger.error("Question event has an ineligible channel_type and no usable channel_id; dead-lettering")
                 self._dlq_publisher.publish_dlq(
@@ -112,18 +114,7 @@ class AnswerService:
                     error_message="Question event has an ineligible channel_type and no usable channel_id",
                 )
                 return True
-            logger.info("Question from an ineligible channel_type received; posting refusal reply")
-            self._slack_client.post_reply(
-                channel_id=event.channel_id,
-                thread_ts=event.thread_ts or event.message_ts,
-                text=INELIGIBLE_CHANNEL_REPLY,
-                question_ts=event.message_ts,
-                reply_kind=ReplyKind.REFUSAL,
-            )
-            return True
-
-        # 2. Channel ID validation (^[CG][A-Z0-9]+$) before anything is leased, embedded, or searched
-        if not CHANNEL_ID_PATTERN.match(event.channel_id):
+        elif not CHANNEL_ID_PATTERN.match(event.channel_id):
             logger.error("Malformed channel_id on question event; dead-lettering")
             self._dlq_publisher.publish_dlq(
                 message=message,
@@ -132,83 +123,101 @@ class AnswerService:
             )
             return True
 
-        # 3. Durable Lease acquisition
-        with self._stage("lease"):
-            acquired = self._lease_port.acquire(
-                team_id=event.team_id,
-                channel_id=event.channel_id,
-                message_ts=event.message_ts,
-                holder=self._holder_id,
-                ttl_seconds=self._lease_ttl,
-            )
+        # 2. Acquire lease, verify correlation, and post refusal or answer inside bounded retries.
+        # Lease completion runs strictly AFTER reply posting breaks out of the retry loop so a DB error
+        # during complete() can never trigger a second Slack reply.
+        lease_acquired = False
+        reply_posted = False
+        reacted = False
+        last_error: Exception | None = None
 
-        if not acquired:
-            logger.info(
-                "Lease for question %s:%s:%s already held or completed; checking correlated reply",
-                event.team_id,
-                event.channel_id,
-                event.message_ts,
-            )
-            return True
-
-        # On reclaim of an expired lease, verify if reply was already posted before crash
-        if self._slack_client.has_correlated_reply(
-            channel_id=event.channel_id,
-            thread_ts=event.thread_ts or event.message_ts,
-            question_ts=event.message_ts,
-        ):
-            logger.info("Correlated reply already exists for %s; completing lease", event.message_ts)
-            self._lease_port.complete(
-                team_id=event.team_id,
-                channel_id=event.channel_id,
-                message_ts=event.message_ts,
-                holder=self._holder_id,
-            )
-            return True
-
-        # 4. Immediate acknowledgement reaction
-        self._slack_client.add_reaction(
-            channel_id=event.channel_id,
-            timestamp=event.message_ts,
-            name="eyes",
-        )
-
-        # 5. Process with bounded retries
         for attempt in range(1, self._max_retries + 1):
             try:
-                self._answer_question(event=event)
-                self._lease_port.complete(
-                    team_id=event.team_id,
+                if not lease_acquired:
+                    with self._stage("lease"):
+                        acquired = self._lease_port.acquire(
+                            team_id=event.team_id,
+                            channel_id=event.channel_id,
+                            message_ts=event.message_ts,
+                            holder=self._holder_id,
+                            ttl_seconds=self._lease_ttl,
+                        )
+                    if not acquired:
+                        logger.info(
+                            "Lease for question %s:%s:%s already held or completed; skipping",
+                            event.team_id,
+                            event.channel_id,
+                            event.message_ts,
+                        )
+                        return True
+                    lease_acquired = True
+                else:
+                    self._heartbeat_best_effort(event=event)
+
+                # On reclaim of an expired lease (or retry), verify if a correlated reply already exists
+                if self._slack_client.has_correlated_reply(
                     channel_id=event.channel_id,
-                    message_ts=event.message_ts,
-                    holder=self._holder_id,
-                )
-                return True
+                    thread_ts=event.thread_ts or event.message_ts,
+                    question_ts=event.message_ts,
+                ):
+                    logger.info("Correlated reply already exists for %s; completing lease", event.message_ts)
+                    reply_posted = True
+                    break
+
+                if is_ineligible:
+                    logger.info("Question from an ineligible channel_type received; posting refusal reply")
+                    with self._stage("post"):
+                        self._slack_client.post_reply(
+                            channel_id=event.channel_id,
+                            thread_ts=event.thread_ts or event.message_ts,
+                            text=INELIGIBLE_CHANNEL_REPLY,
+                            question_ts=event.message_ts,
+                            reply_kind=ReplyKind.REFUSAL,
+                        )
+                    reply_posted = True
+                    break
+
+                if not reacted:
+                    self._slack_client.add_reaction(
+                        channel_id=event.channel_id,
+                        timestamp=event.message_ts,
+                        name="eyes",
+                    )
+                    reacted = True
+
+                self._answer_question(event=event)
+                reply_posted = True
+                break
             except (IneligibleChannelTypeError, MalformedChannelIdError):
                 raise
             except Exception as exc:
+                last_error = exc
                 logger.warning(
                     "Attempt %d/%d answering question %s failed: %s",
                     attempt,
                     self._max_retries,
                     event.message_ts,
-                    exc,
+                    ErrorSanitizer.sanitize_message(exc),
                 )
-                if attempt == self._max_retries:
-                    logger.error(
-                        "Exhausted %d retries for question %s; publishing to DLQ (correlation_id=%s)",
-                        self._max_retries,
-                        event.message_ts,
-                        correlation_id,
-                    )
-                    self._handle_failure(
-                        message=message,
-                        event=event,
-                        error=exc,
-                        correlation_id=correlation_id,
-                    )
-                    return True
 
+        if reply_posted:
+            self._complete_lease_best_effort(event=event)
+            return True
+
+        assert last_error is not None
+        logger.error(
+            "Exhausted %d retries for question %s; publishing to DLQ (correlation_id=%s)",
+            self._max_retries,
+            event.message_ts,
+            correlation_id,
+        )
+        self._handle_failure(
+            message=message,
+            event=event,
+            error=last_error,
+            correlation_id=correlation_id,
+            lease_acquired=lease_acquired,
+        )
         return True
 
     def _answer_question(self, *, event: QuestionEvent) -> None:
@@ -249,6 +258,9 @@ class AnswerService:
             thread_context=thread_ctx,
         )
 
+        # Renew lease before potentially slow LLM synthesis
+        self._heartbeat_best_effort(event=event)
+
         # Call inference port
         with self._stage("synthesize"):
             if hasattr(self._llm, "generate"):
@@ -270,6 +282,39 @@ class AnswerService:
                 reply_kind=ReplyKind.ANSWER,
             )
 
+    def _heartbeat_best_effort(self, *, event: QuestionEvent) -> None:
+        """Extend the active lease TTL; errors are logged without aborting in-progress work."""
+        try:
+            self._lease_port.heartbeat(
+                team_id=event.team_id,
+                channel_id=event.channel_id,
+                message_ts=event.message_ts,
+                holder=self._holder_id,
+                ttl_seconds=self._lease_ttl,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Lease heartbeat failed for %s: %s",
+                event.message_ts,
+                ErrorSanitizer.sanitize_message(exc),
+            )
+
+    def _complete_lease_best_effort(self, *, event: QuestionEvent) -> None:
+        """Mark the lease completed after a reply was already posted; never raises to avoid duplicate replies."""
+        try:
+            self._lease_port.complete(
+                team_id=event.team_id,
+                channel_id=event.channel_id,
+                message_ts=event.message_ts,
+                holder=self._holder_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Lease completion failed after reply was posted for %s (correlated metadata guards dedup): %s",
+                event.message_ts,
+                ErrorSanitizer.sanitize_message(exc),
+            )
+
     def _stage(self, stage: str) -> AbstractContextManager[None]:
         """Time one stage of answering into ``slack_stage_duration_seconds``."""
         return stage_timer(metrics=self._metrics, service="answerer", stage=stage)
@@ -281,13 +326,18 @@ class AnswerService:
         event: QuestionEvent,
         error: Exception,
         correlation_id: str,
+        lease_acquired: bool,
     ) -> None:
-        """Publish failure to DLQ, post generic apology, and mark lease complete."""
+        """Publish failure to DLQ, post generic apology (only when lease is held), and complete lease."""
         self._dlq_publisher.publish_dlq(
             message=message,
             error_class=type(error).__name__,
             error_message=str(error),
         )
+
+        if not lease_acquired:
+            # Never post an apology without holding the durable lease; DLQ preserves the question for replay.
+            return
 
         apology_text = (
             f"I encountered an unexpected error while answering your question (correlation ID: {correlation_id}). "
@@ -303,11 +353,6 @@ class AnswerService:
                 reply_kind=ReplyKind.APOLOGY,
             )
         except Exception as exc:
-            logger.debug("Failed posting apology message: %s", exc)
+            logger.debug("Failed posting apology message: %s", type(exc).__name__)
 
-        self._lease_port.complete(
-            team_id=event.team_id,
-            channel_id=event.channel_id,
-            message_ts=event.message_ts,
-            holder=self._holder_id,
-        )
+        self._complete_lease_best_effort(event=event)

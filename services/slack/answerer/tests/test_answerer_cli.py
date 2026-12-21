@@ -303,3 +303,65 @@ def test_signals_only_flag_a_stop_and_the_shutdown_happens_after_the_loop(monkey
     assert exit_code == EXIT_OK
     assert state["stopped_in_poll"] is False
     assert consumer.closed is True
+
+
+def test_bot_token_is_required_for_run_but_not_for_release_lease(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SettingsError, match="SLACK_BOT_TOKEN"):
+        AnswererSettings.from_environment(env={"KAFKA_BOOTSTRAP_SERVERS": "localhost:9092"})
+
+    # release-lease operates with only DATABASE_URL (or even empty for in-memory) and without SLACK_BOT_TOKEN/Kafka
+    code = main(
+        argv=["release-lease", "--team", "T1", "--channel", "C1", "--message-ts", "100.0"],
+        env={},
+    )
+    assert code == EXIT_OK
+    assert "No active or completed lease found" in capsys.readouterr().out
+
+
+def test_default_holder_id_includes_hostname_and_pid() -> None:
+    import socket
+
+    settings = AnswererSettings.from_environment(env=ENV)
+    assert settings.holder_id == f"{socket.gethostname()}-{os.getpid()}"
+
+
+def test_token_budget_is_wired_into_answer_service_and_resources_are_cleaned_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_budget: list[int] = []
+    original_init = SlackAnswererService.__init__
+
+    def spy_init(self: SlackAnswererService, **kwargs: Any) -> None:
+        captured_budget.append(kwargs["answer_service"]._prompt_builder._max_tokens)
+        original_init(self, **kwargs)
+
+    monkeypatch.setattr(SlackAnswererService, "__init__", spy_init)
+
+    consumer = FakeConsumer()
+    producer = FakeProducer()
+
+    def poll(timeout: float = -1) -> Any:
+        del timeout
+        os.kill(os.getpid(), signal.SIGTERM)
+        return None
+
+    consumer.poll = poll  # type: ignore[method-assign]
+    settings = AnswererSettings.from_environment(env={**ENV, "SLACK_ANSWERER_TOKEN_BUDGET": "1234"})
+    previous = signal.getsignal(signal.SIGTERM)
+    try:
+        code = run_service(
+            settings=settings,
+            consumer=consumer,
+            producer=producer,
+            lease_port=InMemoryLeaseAdapter(),
+            milvus_client=object(),
+            flow_resolver=_flow_resolver,
+            llm=lambda prompt: "ok",
+        )
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+    assert code == EXIT_OK
+    assert captured_budget == [1234]
+    assert producer.flushes == [5.0]

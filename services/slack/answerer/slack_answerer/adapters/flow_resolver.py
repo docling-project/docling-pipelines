@@ -22,10 +22,11 @@ _HTTP_NOT_FOUND = 404
 
 
 class DocpipeApiFlowResolver:
-    """Look up the saved flow behind a routing key with ``GET /event_mappings/{key}`` then ``GET /flows/{id}``.
+    """Look up the saved flow behind a routing key with ``GET /event_mappings`` then ``GET /flows/{id}``.
 
-    The call is the ``FlowResolver`` the embedding cache uses, so a changed mapping or a re-saved flow is picked up
-    on the cache's next refresh. A missing mapping or flow gives ``None``; any other failure raises
+    The REST API's path parameter on ``GET /event_mappings/{key}`` rejects dotted keys such as ``slack.ingest``,
+    so the resolver lists ``GET /api/v1/event_mappings`` and matches ``key`` case-insensitively (matching
+    ``scripts/register_mappings.py``). A missing mapping or flow gives ``None``; any other failure raises
     :class:`FlowLookupError` carrying only the status or the error class (never the token or the response body).
     """
 
@@ -40,11 +41,23 @@ class DocpipeApiFlowResolver:
 
     def __call__(self, routing_key: str) -> dict[str, Any] | None:
         """Return the flow definition (with ``flow_id``) mapped to ``routing_key``, or None when unmapped."""
-        quoted_key = urllib.parse.quote(routing_key, safe="")
-        mapping = self._get_json(path=f"{_API_PREFIX}/event_mappings/{quoted_key}")
-        if mapping is None:
+        mappings = self._get_json(path=f"{_API_PREFIX}/event_mappings")
+        if mappings is None:
             return None
-        flow_id = str(mapping.get("flow_id", "")).strip()
+        if not isinstance(mappings, list):
+            msg = f"GET {_API_PREFIX}/event_mappings returned an unexpected JSON shape"
+            raise FlowLookupError(msg)
+
+        target_key = routing_key.lower()
+        matched: dict[str, Any] | None = None
+        for entry in mappings:
+            if isinstance(entry, dict) and str(entry.get("key", "")).lower() == target_key:
+                matched = entry
+                break
+        if matched is None:
+            return None
+
+        flow_id = str(matched.get("flow_id", "")).strip()
         if not flow_id:
             msg = f"event mapping for {routing_key} has no flow_id"
             raise FlowLookupError(msg)
@@ -52,14 +65,20 @@ class DocpipeApiFlowResolver:
         flow = self._get_json(path=f"{_API_PREFIX}/flows/{urllib.parse.quote(flow_id, safe='')}")
         if flow is None:
             return None
-        definition = flow.get("definition")
-        if not isinstance(definition, dict):
-            msg = f"flow {flow_id} has no definition"
+        if not isinstance(flow, dict):
+            msg = f"GET {_API_PREFIX}/flows/{flow_id} returned an unexpected JSON shape"
             raise FlowLookupError(msg)
-        return {**definition, "flow_id": flow_id}
+        # Wrapped Elyra/legacy DTOs carry ``definition``; authoring DTOs return the flat DAG with ``flow`` at top level.
+        definition = flow.get("definition")
+        if isinstance(definition, dict):
+            return {**definition, "flow_id": flow_id}
+        if isinstance(flow.get("flow"), list):
+            return {**flow, "flow_id": flow_id}
+        msg = f"flow {flow_id} has no definition"
+        raise FlowLookupError(msg)
 
-    def _get_json(self, *, path: str) -> dict[str, Any] | None:
-        """GET one JSON object; a 404 gives None and every other failure raises :class:`FlowLookupError`."""
+    def _get_json(self, *, path: str) -> Any:
+        """GET one JSON document; a 404 gives None and every other failure raises :class:`FlowLookupError`."""
         request = urllib.request.Request(self._base_url + path, method="GET")
         request.add_header("Accept", "application/json")
         if self._token:
@@ -80,11 +99,7 @@ class DocpipeApiFlowResolver:
             msg = f"GET {path} failed with HTTP {status}"
             raise FlowLookupError(msg)
         try:
-            payload = json.loads(raw)
+            return json.loads(raw)
         except ValueError as error:
             msg = f"GET {path} returned a body that is not JSON"
             raise FlowLookupError(msg) from error
-        if not isinstance(payload, dict):
-            msg = f"GET {path} returned an unexpected JSON shape"
-            raise FlowLookupError(msg)
-        return payload

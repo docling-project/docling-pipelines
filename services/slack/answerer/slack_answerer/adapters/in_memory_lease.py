@@ -5,28 +5,20 @@
 
 import threading
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from slack_answerer.domain.models import LeaseRecord, LeaseState
 from slack_answerer.domain.ports import QuestionLeasePort
+from slack_common.clock import ClockPort
 
 
 class InMemoryLeaseAdapter(QuestionLeasePort):
     """Thread-safe in-memory double for answer lease storage."""
 
-    def __init__(self, *, clock: Any = None) -> None:
+    def __init__(self, *, clock: ClockPort | None = None) -> None:
         """Initialize the in-memory lease store with an optional clock."""
         self._lock = threading.Lock()
         self._leases: dict[tuple[str, str, str], LeaseRecord] = {}
         self._clock = clock
-
-    def _now(self) -> datetime:
-        """Return the current time from clock or system UTC."""
-        if self._clock is not None and hasattr(self._clock, "now"):
-            val = self._clock.now()
-            if isinstance(val, datetime):
-                return val
-        return datetime.now(tz=UTC)
 
     def acquire(
         self,
@@ -179,3 +171,9 @@ class InMemoryLeaseAdapter(QuestionLeasePort):
                 pruned += 1
 
         return pruned
+
+    def _now(self) -> datetime:
+        """Return the current time from the configured clock or system UTC."""
+        if self._clock is not None:
+            return self._clock.now()
+        return datetime.now(tz=UTC)

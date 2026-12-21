@@ -240,7 +240,8 @@ def test_a_slack_429_is_counted_by_component() -> None:
 
     client = SlackThreadClient(client=Web(), metrics=metrics)
     client.add_reaction(channel_id="C1", timestamp="1.0")
-    assert client.has_correlated_reply(channel_id="C1", thread_ts="1.0", question_ts="2.0") is False
+    with pytest.raises(SlackApiError):
+        client.has_correlated_reply(channel_id="C1", thread_ts="1.0", question_ts="2.0")
     client.get_thread_context(channel_id="C1", thread_ts="1.0", question_ts="2.0")
     with pytest.raises(SlackApiError):
         client.post_reply(channel_id="C1", thread_ts="1.0", text="x", question_ts="2.0", reply_kind=ReplyKind.ANSWER)

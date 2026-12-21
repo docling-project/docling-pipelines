@@ -198,6 +198,42 @@ def test_refresh_failure_falls_back_to_existing_client() -> None:
     assert len(vec2) == 4
 
 
+def test_non_startup_refresh_retains_cached_client_on_broken_config_and_factory_error() -> None:
+    clock = FakeClock()
+    current_flow: dict[str, Any] = _valid_flow("model-v1")
+    fail_factory = [False]
+
+    def resolver(_routing_key: str) -> dict[str, Any] | None:
+        return current_flow
+
+    def adapter_factory(provider: str, model_id: str, _provider_config: dict[str, Any]) -> Any:
+        if fail_factory[0]:
+            raise RuntimeError("huggingface download failed")
+        return FakeEmbeddingAdapter(provider=provider, model_id=model_id)
+
+    cache = EmbeddingClientCache(
+        flow_resolver=resolver,
+        adapter_factory=adapter_factory,
+        refresh_interval_seconds=60.0,
+        time_fn=clock.monotonic,
+    )
+    assert len(cache.embed(text="initial")) == 4
+
+    # 1. Refreshed flow temporarily has unsupported binary embeddings -> retain cached client
+    current_flow = {
+        "flow_name": "broken",
+        "flow": [{"type": "embeddings", "config": {"provider": "huggingface", "embedding_type": "binary"}}],
+    }
+    clock.advance(100.0)
+    assert len(cache.embed(text="still works on bad config")) == 4
+
+    # 2. Refreshed flow has valid new config, but adapter_factory raises -> retain cached client
+    current_flow = _valid_flow("model-v2")
+    fail_factory[0] = True
+    clock.advance(100.0)
+    assert len(cache.embed(text="still works on factory error")) == 4
+
+
 def test_default_adapter_factory_fallback() -> None:
     flow = _valid_flow("model-default")
 

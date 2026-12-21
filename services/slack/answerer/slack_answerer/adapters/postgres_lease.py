@@ -12,6 +12,7 @@ from sqlalchemy.engine import Engine
 from slack_answerer.domain.exceptions import LeaseAcquisitionError
 from slack_answerer.domain.models import LeaseRecord, LeaseState
 from slack_answerer.domain.ports import QuestionLeasePort
+from slack_common.error_sanitizer import ErrorSanitizer
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,21 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
         holder: str,
         ttl_seconds: float,
     ) -> bool:
-        """Attempt to acquire a new in_progress lease or reclaim an expired in_progress lease."""
+        """Attempt to acquire a new ``in_progress`` lease or reclaim an expired ``in_progress`` lease.
+
+        Args:
+            team_id: Slack workspace ID.
+            channel_id: Slack channel ID.
+            message_ts: Question message timestamp.
+            holder: Unique identifier of this answerer replica.
+            ttl_seconds: Lease expiration duration in seconds.
+
+        Returns:
+            ``True`` if this holder now owns the lease; ``False`` if held or already completed.
+
+        Raises:
+            LeaseAcquisitionError: When the database query fails.
+        """
         try:
             with self._engine.begin() as conn:
                 # 1. Try to insert new lease
@@ -91,8 +106,9 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
                 return bool(reclaim_res)
 
         except Exception as exc:
-            logger.error("Database error acquiring lease for %s:%s:%s: %s", team_id, channel_id, message_ts, exc)
-            raise LeaseAcquisitionError(str(exc)) from exc
+            sanitized = ErrorSanitizer.sanitize_message(exc)
+            logger.error("Database error acquiring lease for %s:%s:%s: %s", team_id, channel_id, message_ts, sanitized)
+            raise LeaseAcquisitionError(sanitized) from exc
 
     def heartbeat(
         self,
@@ -103,7 +119,21 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
         holder: str,
         ttl_seconds: float,
     ) -> bool:
-        """Extend the expiry time of an active in_progress lease held by holder."""
+        """Extend the expiry time of an active ``in_progress`` lease held by ``holder``.
+
+        Args:
+            team_id: Slack workspace ID.
+            channel_id: Slack channel ID.
+            message_ts: Question message timestamp.
+            holder: Current lease holder ID (must match the stored holder).
+            ttl_seconds: New expiration duration in seconds from now.
+
+        Returns:
+            ``True`` if the lease was extended, ``False`` otherwise.
+
+        Raises:
+            LeaseAcquisitionError: When the database query fails.
+        """
         try:
             with self._engine.begin() as conn:
                 stmt = text(
@@ -130,8 +160,9 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
                 ).fetchall()
                 return bool(res)
         except Exception as exc:
-            logger.error("Database error extending lease for %s:%s:%s: %s", team_id, channel_id, message_ts, exc)
-            raise LeaseAcquisitionError(str(exc)) from exc
+            sanitized = ErrorSanitizer.sanitize_message(exc)
+            logger.error("Database error extending lease for %s:%s:%s: %s", team_id, channel_id, message_ts, sanitized)
+            raise LeaseAcquisitionError(sanitized) from exc
 
     def complete(
         self,
@@ -141,7 +172,20 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
         message_ts: str,
         holder: str,
     ) -> bool:
-        """Mark an in_progress lease as permanently completed."""
+        """Mark an ``in_progress`` lease as permanently completed.
+
+        Args:
+            team_id: Slack workspace ID.
+            channel_id: Slack channel ID.
+            message_ts: Question message timestamp.
+            holder: Current lease holder ID (must match the stored holder).
+
+        Returns:
+            ``True`` if the lease transitioned to ``completed``, ``False`` otherwise.
+
+        Raises:
+            LeaseAcquisitionError: When the database query fails.
+        """
         try:
             with self._engine.begin() as conn:
                 stmt = text(
@@ -168,8 +212,9 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
                 ).fetchall()
                 return bool(res)
         except Exception as exc:
-            logger.error("Database error completing lease for %s:%s:%s: %s", team_id, channel_id, message_ts, exc)
-            raise LeaseAcquisitionError(str(exc)) from exc
+            sanitized = ErrorSanitizer.sanitize_message(exc)
+            logger.error("Database error completing lease for %s:%s:%s: %s", team_id, channel_id, message_ts, sanitized)
+            raise LeaseAcquisitionError(sanitized) from exc
 
     def get(
         self,
@@ -178,7 +223,19 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
         channel_id: str,
         message_ts: str,
     ) -> LeaseRecord | None:
-        """Retrieve the current lease record if one exists."""
+        """Retrieve the current lease record if one exists.
+
+        Args:
+            team_id: Slack workspace ID.
+            channel_id: Slack channel ID.
+            message_ts: Question message timestamp.
+
+        Returns:
+            The stored :class:`LeaseRecord`, or ``None`` if absent.
+
+        Raises:
+            LeaseAcquisitionError: When the database query fails.
+        """
         try:
             with self._engine.connect() as conn:
                 stmt = text(
@@ -211,8 +268,9 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
                     created_at=row["created_at"],
                 )
         except Exception as exc:
-            logger.error("Database error reading lease for %s:%s:%s: %s", team_id, channel_id, message_ts, exc)
-            raise LeaseAcquisitionError(str(exc)) from exc
+            sanitized = ErrorSanitizer.sanitize_message(exc)
+            logger.error("Database error reading lease for %s:%s:%s: %s", team_id, channel_id, message_ts, sanitized)
+            raise LeaseAcquisitionError(sanitized) from exc
 
     def release(
         self,
@@ -221,7 +279,19 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
         channel_id: str,
         message_ts: str,
     ) -> bool:
-        """Release or delete a lease record."""
+        """Release or delete a lease record.
+
+        Args:
+            team_id: Slack workspace ID.
+            channel_id: Slack channel ID.
+            message_ts: Question message timestamp.
+
+        Returns:
+            ``True`` if a lease row was deleted, ``False`` otherwise.
+
+        Raises:
+            LeaseAcquisitionError: When the database query fails.
+        """
         try:
             with self._engine.begin() as conn:
                 stmt = text(
@@ -237,8 +307,9 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
                 ).fetchall()
                 return bool(res)
         except Exception as exc:
-            logger.error("Database error releasing lease for %s:%s:%s: %s", team_id, channel_id, message_ts, exc)
-            raise LeaseAcquisitionError(str(exc)) from exc
+            sanitized = ErrorSanitizer.sanitize_message(exc)
+            logger.error("Database error releasing lease for %s:%s:%s: %s", team_id, channel_id, message_ts, sanitized)
+            raise LeaseAcquisitionError(sanitized) from exc
 
     def prune_completed(
         self,
@@ -246,7 +317,18 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
         cutoff: datetime,
         batch_size: int = 1000,
     ) -> int:
-        """Delete completed leases with completed_at < cutoff in bounded batches."""
+        """Delete completed leases with ``completed_at < cutoff`` in bounded batches.
+
+        Args:
+            cutoff: Exclusive upper timestamp bound for ``completed_at``.
+            batch_size: Maximum rows to delete in this batch.
+
+        Returns:
+            Number of rows deleted.
+
+        Raises:
+            LeaseAcquisitionError: When the database query fails.
+        """
         try:
             with self._engine.begin() as conn:
                 stmt = text(
@@ -264,5 +346,10 @@ class PostgresQuestionLeaseAdapter(QuestionLeasePort):
                 res = conn.execute(stmt, {"cutoff": cutoff, "batch_size": batch_size})
                 return int(res.rowcount or 0)
         except Exception as exc:
-            logger.error("Database error pruning completed leases: %s", exc)
-            raise LeaseAcquisitionError(str(exc)) from exc
+            sanitized = ErrorSanitizer.sanitize_message(exc)
+            logger.error("Database error pruning completed leases: %s", sanitized)
+            raise LeaseAcquisitionError(sanitized) from exc
+
+    def close(self) -> None:
+        """Dispose the underlying SQLAlchemy engine and release pooled connections."""
+        self._engine.dispose()

@@ -68,12 +68,6 @@ class BridgeState:
             elif self._failing_since is None:
                 self._failing_since = now
 
-    def note_produce_failure(self, *, now: float) -> None:
-        """Record a failure to even queue a record (no callback will follow)."""
-        with self._lock:
-            if self._failing_since is None:
-                self._failing_since = now
-
     def status(self, *, now: float) -> HealthStatus:
         """Return unhealthy when the connection or delivery has been failing longer than its configured period."""
         with self._lock:

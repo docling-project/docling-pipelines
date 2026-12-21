@@ -120,12 +120,12 @@ def main(
     install_signals: bool = True,
 ) -> int:
     """Run the router until SIGTERM or SIGINT; return the process exit status."""
+    configure_logging(service=SERVICE_NAME)
     guard_against_app_token(service=SERVICE_NAME, config=env)
     arguments = parse_arguments(argv)
     try:
         settings = RouterSettings.from_environment(env=env, ingest_only=arguments.ingest_only)
     except SettingsError as error:
-        configure_logging(service=SERVICE_NAME)
         logger.error("invalid configuration: %s", error)
         return EXIT_CONFIG
     configure_logging(service=SERVICE_NAME, level=settings.log_level)

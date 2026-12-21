@@ -28,6 +28,7 @@ from pymilvus import MilvusClient  # type: ignore[import-untyped]
 from slack_sdk.web import WebClient
 
 from slack_answerer.adapters.dlq_publisher import QuestionDLQPublisher
+from slack_answerer.adapters.flow_resolver import DocpipeApiFlowResolver
 from slack_answerer.adapters.in_memory_lease import InMemoryLeaseAdapter
 from slack_answerer.adapters.milvus_reader import MilvusVectorReadAdapter
 from slack_answerer.adapters.slack_client import SlackThreadClient
@@ -459,10 +460,9 @@ class Pipeline:
                 "SLACK_ANSWERER_LEASE_TTL_SECONDS": "60",
             }
         )
-        flow = json.loads(INGEST_FLOW_PATH.read_text(encoding="utf-8"))
         answer_service = AnswerService(
             vector_reader=MilvusVectorReadAdapter(client=self.milvus, metrics=self.answerer_metrics),
-            query_embedder=EmbeddingClientCache(flow_resolver=lambda _key: flow),
+            query_embedder=EmbeddingClientCache(flow_resolver=DocpipeApiFlowResolver(base_url=self.docpipe.url)),
             lease_port=self.leases,
             slack_client=SlackThreadClient(
                 client=WebClient(token=FAKE_BOT_TOKEN, base_url=self.slack_base_url + "/"),

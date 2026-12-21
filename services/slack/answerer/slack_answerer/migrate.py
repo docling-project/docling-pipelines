@@ -18,6 +18,7 @@ from alembic.config import Config
 
 from slack_common.logging_setup import configure_logging
 from slack_common.settings import EnvReader
+from slack_common.startup import guard_against_app_token
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
     """Run the migration against ``DATABASE_URL`` and return the process exit status."""
     del argv
     configure_logging(service=SERVICE_NAME)
+    guard_against_app_token(service=SERVICE_NAME, config=env)
     reader = EnvReader(env)
     database_url = reader.secret("DATABASE_URL") or reader.secret("POSTGRES_URL")
     if not database_url:

@@ -94,6 +94,9 @@ def test_builders_and_run_service() -> None:
         signal.signal(signal.SIGINT, signal.default_int_handler)
 
     assert exit_code == EXIT_OK
+    assert fake_consumer.closed is True
+    assert fake_scan_consumer.closed is True
+    assert fake_producer.flushes == [5.0]
 
 
 def test_the_scan_consumer_uses_the_group_that_the_acl_file_grants(monkeypatch: pytest.MonkeyPatch) -> None:

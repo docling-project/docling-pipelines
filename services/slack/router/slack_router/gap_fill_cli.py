@@ -5,6 +5,7 @@
 
 import argparse
 import logging
+import math
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -77,11 +78,26 @@ def build_gap_fill_settings(
     if not channels:
         msg = "at least one --channel (or SLACK_GAP_FILL_CHANNELS) is required"
         raise SettingsError(msg)
-    requests = arguments.requests_per_second or reader.number("SLACK_GAP_FILL_REQUESTS_PER_SECOND", default=0.5)
-    events = arguments.events_per_second or reader.number("SLACK_GAP_FILL_EVENTS_PER_SECOND", default=50.0)
-    page = arguments.page_size or reader.integer("SLACK_GAP_FILL_PAGE_SIZE", default=200, maximum=999)
-    if requests <= 0 or events <= 0 or page <= 0:
-        msg = "rates and the page size must be positive"
+    requests = (
+        arguments.requests_per_second
+        if arguments.requests_per_second is not None
+        else reader.number("SLACK_GAP_FILL_REQUESTS_PER_SECOND", default=0.5)
+    )
+    events = (
+        arguments.events_per_second
+        if arguments.events_per_second is not None
+        else reader.number("SLACK_GAP_FILL_EVENTS_PER_SECOND", default=50.0)
+    )
+    page = (
+        arguments.page_size
+        if arguments.page_size is not None
+        else reader.integer("SLACK_GAP_FILL_PAGE_SIZE", default=200, maximum=999)
+    )
+    if not math.isfinite(requests) or not math.isfinite(events) or requests <= 0 or events <= 0 or page <= 0:
+        msg = "rates and the page size must be finite and positive"
+        raise SettingsError(msg)
+    if page > 999:
+        msg = "page size must be at most 999"
         raise SettingsError(msg)
     return GapFillSettings(
         channels=tuple(channels),
@@ -105,6 +121,7 @@ def main(
     clock: ClockPort | None = None,
 ) -> int:
     """Run one gap fill and return the process exit status (0 on success)."""
+    configure_logging(service=SERVICE_NAME)
     guard_against_app_token(service=SERVICE_NAME, config=env)
     arguments = parse_arguments(argv)
     clock = clock or SystemClock()
@@ -112,7 +129,6 @@ def main(
         router = RouterSettings.from_environment(env=env)
         settings = build_gap_fill_settings(arguments=arguments, router=router, env=env, now=clock.now())
     except SettingsError as error:
-        configure_logging(service=SERVICE_NAME)
         logger.error("invalid configuration: %s", error)
         return EXIT_CONFIG
     configure_logging(service=SERVICE_NAME, level=router.log_level)

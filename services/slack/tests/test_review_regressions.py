@@ -66,6 +66,8 @@ def test_functions_with_two_or_more_parameters_are_keyword_only(path: str, name:
     ("path", "name"),
     [
         ("router/slack_router/service.py", "RouterService._team_id"),
+        ("router/slack_router/service.py", "RouterService._on_assign"),
+        ("router/slack_router/service.py", "RouterService._on_lost"),
         ("answerer/slack_answerer/application/prompt_builder.py", "PromptBudgetBuilder._render"),
     ],
 )

@@ -5,7 +5,7 @@
 
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Protocol
 
 from slack_answerer.domain.exceptions import MalformedChannelIdError
 from slack_answerer.domain.models import CHANNEL_ID_PATTERN, RetrievedChunk
@@ -20,6 +20,22 @@ NOT_READY_ERROR_CODES = frozenset({100, 101, 700})
 METRIC_CHANNEL_MISMATCH_DROPPED = "slack_answerer_channel_mismatch_dropped_total"
 
 
+class MilvusClientProtocol(Protocol):
+    """Minimal Milvus client subset used by :class:`MilvusVectorReadAdapter`."""
+
+    def search(
+        self,
+        *,
+        collection_name: str,
+        data: list[list[float]],
+        filter: str,
+        limit: int,
+        output_fields: list[str],
+    ) -> Any:
+        """Search ``collection_name`` with a required ``filter`` expression."""
+        ...
+
+
 class MilvusVectorReadAdapter(VectorReadPort):
     """Channel-scoped vector retrieval over a shared Milvus collection.
 
@@ -28,7 +44,7 @@ class MilvusVectorReadAdapter(VectorReadPort):
     against the requested ``channel_id`` and any mismatch is dropped and counted.
     """
 
-    def __init__(self, *, client: Any, metrics: MetricsRegistry | None = None) -> None:
+    def __init__(self, *, client: MilvusClientProtocol, metrics: MetricsRegistry | None = None) -> None:
         """Initialize the Milvus vector reader with a MilvusClient instance and optional metrics registry."""
         self._client = client
         self._metrics = metrics or MetricsRegistry()
@@ -46,7 +62,23 @@ class MilvusVectorReadAdapter(VectorReadPort):
         top_k: int = 5,
         min_score: float = 0.0,
     ) -> list[RetrievedChunk]:
-        """Search the collection for chunks matching vector, filtered strictly to channel_id."""
+        """Search the collection for chunks matching ``vector``, filtered strictly to ``channel_id``.
+
+        Args:
+            collection: Shared Milvus collection name.
+            channel_id: Slack channel ID matching ``^[CG][A-Z0-9]+$``.
+            vector: Dense query embedding vector.
+            top_k: Maximum number of hits to request.
+            min_score: Minimum similarity score required for a hit to be returned.
+
+        Returns:
+            Verified :class:`RetrievedChunk` list belonging solely to ``channel_id`` (empty if the
+            collection is absent or not yet loaded/indexed).
+
+        Raises:
+            MalformedChannelIdError: If ``channel_id`` does not match ``^[CG][A-Z0-9]+$``.
+            Exception: Propagates non-not-ready Milvus outages for upstream retry/DLQ.
+        """
         self._validate_channel_id(channel_id=channel_id)
 
         if not self._is_collection_ready(collection=collection):

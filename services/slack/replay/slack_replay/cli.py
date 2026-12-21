@@ -110,6 +110,11 @@ def run_service(
         service.start()
     finally:
         service.stop()
+        scanner.close()
+        try:
+            active_producer.flush(5.0)
+        except Exception as exc:
+            logger.debug("Error flushing replay producer: %s", type(exc).__name__)
         if lag_sampler is not None:
             lag_sampler.stop()
         health.stop()
@@ -137,8 +142,8 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = None) -> int:
     """Parse CLI arguments and run the replay consumer service."""
-    guard_against_app_token(service=SERVICE_NAME, config=env)
     configure_logging(service=SERVICE_NAME)
+    guard_against_app_token(service=SERVICE_NAME, config=env)
 
     parse_arguments(argv)
 

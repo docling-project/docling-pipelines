@@ -76,6 +76,13 @@ class ErrorSanitizer:
         return text
 
     @staticmethod
+    def redact_secrets(*, text: str) -> str:
+        """Replace tokens, URI userinfo, authorization headers, Bearer tokens, and secret pairs across all lines."""
+        for pattern, replacement in _SECRET_REDACTIONS:
+            text = pattern.sub(replacement, text)
+        return text
+
+    @staticmethod
     def _first_line(*, text: str) -> str:
         """Return the first non-empty line that is not part of a stack trace."""
         for line in re.split(r"\r?\n", text):
@@ -113,4 +120,11 @@ def _build_redactions() -> tuple[tuple["re.Pattern[str]", str], ...]:
     return tuple(rules)
 
 
+_SECRET_REDACTIONS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (_USERINFO_RE, "<credential>"),
+    (_AUTH_HEADER_RE, r"\1=<redacted>"),
+    (_BEARER_RE, r"\1 <redacted>"),
+    *((pattern, "<token>") for pattern in _TOKEN_SHAPE_RES),
+    (_SECRET_PAIR_RE, r"\1=<redacted>"),
+)
 _REDACTIONS = _build_redactions()

@@ -345,7 +345,8 @@ class RouterService:
         """Count one dropped event by reason (never logs message text)."""
         self._metrics.inc("slack_router_dropped_total", labels={"reason": reason})
 
-    def _on_assign(self, consumer: Any, partitions: list[Any]) -> None:
+    @staticmethod
+    def _on_assign(consumer: Any, partitions: list[Any]) -> None:
         """Log assigned partitions."""
         del consumer
         logger.info("partitions assigned count=%s", len(partitions))
@@ -356,7 +357,8 @@ class RouterService:
         remaining = self._producer.flush(self._settings.delivery_timeout_seconds)
         logger.info("partitions revoked count=%s unflushed=%s", len(partitions), remaining)
 
-    def _on_lost(self, consumer: Any, partitions: list[Any]) -> None:
+    @staticmethod
+    def _on_lost(consumer: Any, partitions: list[Any]) -> None:
         """Log lost partitions (nothing is held in memory, so there is nothing to discard)."""
         del consumer
         logger.warning("partitions lost count=%s", len(partitions))

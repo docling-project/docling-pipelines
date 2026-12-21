@@ -488,17 +488,18 @@ def test_real_api_fresh_run_second_run_and_dispatch(
     assert "ingest_source" in _node_types(ingest_flow)
 
 
-def test_real_api_rejects_a_dotted_key_in_the_path_so_mappings_are_listed_not_fetched(
+def test_real_api_accepts_a_dotted_key_in_the_path_and_listing_finds_it(
     real_api: tuple[str, Any],
 ) -> None:
     url, _ = real_api
     api = rm.DocpipeApi(base_url=url, timeout=30.0)
     rm.register(api=api, flows_dir=SAMPLE_FLOWS)
 
-    status, _ = api.request(method="GET", path="/api/v1/event_mappings/slack.ingest")
+    status, payload = api.request(method="GET", path="/api/v1/event_mappings/slack.ingest")
 
-    assert status >= 400
-    assert rm.find_mapping_flow_id(api=api, key="slack.ingest") is not None
+    assert status == 200
+    assert payload["key"] == "slack.ingest"
+    assert rm.find_mapping_flow_id(api=api, key="slack.ingest") == payload["flow_id"]
 
 
 def _node_types(flow: dict[str, Any]) -> list[str]:

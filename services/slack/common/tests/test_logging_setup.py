@@ -56,6 +56,41 @@ def test_tokens_are_redacted_in_message_args_extras_and_exceptions(stream: io.St
     assert "RuntimeError: <token>" in str(second["exception"])
 
 
+def test_uris_passwords_bearer_headers_and_nested_extras_are_redacted(stream: io.StringIO) -> None:
+    logger = logging.getLogger("slack.test")
+
+    class _SecretHolder:
+        def __str__(self) -> str:
+            return "Bearer supersecrettoken1234"
+
+    logger.error(
+        "db failed postgresql+psycopg2://slack:hunter2@db:5432/slack "  # pragma: allowlist secret
+        "password=mysecret Authorization: Bearer abcdef123456",  # pragma: allowlist secret
+        extra={
+            "nested": {
+                "creds": "postgresql://u:pw123@host:5432/db",  # pragma: allowlist secret
+                "items": [FAKE_BOT_TOKEN, "password=nestedpw"],
+            },
+            "obj": _SecretHolder(),
+            "count": 7,
+        },
+    )
+    output = stream.getvalue()
+    for secret in (
+        "hunter2",
+        "mysecret",
+        "abcdef123456",  # pragma: allowlist secret
+        "pw123",
+        "nestedpw",
+        "supersecrettoken1234",
+        FAKE_BOT_TOKEN,
+    ):
+        assert secret not in output
+    (line,) = _lines(stream)
+    assert line["count"] == 7
+    assert isinstance(line["nested"], dict)
+
+
 def test_reconfiguring_replaces_the_handler(stream: io.StringIO) -> None:
     other = io.StringIO()
     configure_logging(service="again", stream=other)

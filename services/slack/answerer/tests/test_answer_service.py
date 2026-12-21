@@ -186,6 +186,10 @@ def test_ineligible_channel_type_im_refused_without_retrieval_or_lease() -> None
     assert len(vector_reader.searches) == 0
     assert len(llm.prompts) == 0
 
+    # Redelivery does not post a duplicate refusal because the refusal is leased and completed
+    assert service.handle_question_record(message=msg) is True
+    assert len(slack_client.posted_replies) == 1
+
 
 def test_a_schema_registry_framed_question_record_is_parsed_like_the_router_produces_it() -> None:
     """The router produces slack.questions in the Confluent wire format (magic byte 0 and a 4-byte schema id)."""
@@ -568,8 +572,12 @@ def test_a_channel_type_that_is_not_channel_or_group_is_refused_without_retrieva
     assert slack_client.posted_replies[0]["reply_kind"] == ReplyKind.REFUSAL
     assert slack_client.reactions == []
     assert producer.records == []
-    assert lease_port.acquire(
-        team_id="T1", channel_id="C0123ABC", message_ts="1700000000.000100", holder="h", ttl_seconds=5
+    # Refusal completes its lease so redeliveries cannot duplicate the refusal message
+    assert (
+        lease_port.acquire(
+            team_id="T1", channel_id="C0123ABC", message_ts="1700000000.000100", holder="h", ttl_seconds=5
+        )
+        is False
     )
 
 
@@ -641,3 +649,171 @@ def test_a_failed_dead_letter_publication_logs_no_raw_exception_text(caplog: pyt
 
     assert "secret-host.internal" not in caplog.text
     assert "RuntimeError" in caplog.text
+
+
+def test_complete_failure_after_post_reply_does_not_duplicate_reply_or_apology() -> None:
+    from slack_answerer.domain.exceptions import LeaseAcquisitionError
+
+    class FailingCompleteLease(InMemoryLeaseAdapter):
+        def complete(self, *, team_id: str, channel_id: str, message_ts: str, holder: str) -> bool:
+            del team_id, channel_id, message_ts, holder
+            raise LeaseAcquisitionError("postgres connection dropped")
+
+    chunk = RetrievedChunk(
+        pk="pk1",
+        channel_id="C0123ABC",
+        message_ts="1700000000.000050",
+        thread_ts="1700000000.000050",
+        content="Docpipe info",
+        permalink="https://slack.com/archives/C0123ABC/p1700000000000050",
+        score=0.9,
+    )
+    slack_client = FakeSlackClient()
+    producer = FakeProducer()
+    service = AnswerService(
+        vector_reader=FakeVectorReader(chunks=[chunk]),
+        query_embedder=FakeQueryEmbedder(),
+        lease_port=FailingCompleteLease(),
+        slack_client=slack_client,
+        dlq_publisher=QuestionDLQPublisher(producer=producer),
+        llm=FakeLLM(response="Single answer"),
+        max_retries=3,
+    )
+
+    assert service.handle_question_record(message=_make_msg(_event())) is True
+    assert len(slack_client.posted_replies) == 1
+    assert slack_client.posted_replies[0]["reply_kind"] == ReplyKind.ANSWER
+    assert producer.records == []
+
+
+def test_lease_acquire_outage_retries_then_dead_letters_without_unleased_apology() -> None:
+    from slack_answerer.domain.exceptions import LeaseAcquisitionError
+
+    class FailingAcquireLease(InMemoryLeaseAdapter):
+        def __init__(self) -> None:
+            super().__init__()
+            self.attempts = 0
+
+        def acquire(
+            self,
+            *,
+            team_id: str,
+            channel_id: str,
+            message_ts: str,
+            holder: str,
+            ttl_seconds: float,
+        ) -> bool:
+            del team_id, channel_id, message_ts, holder, ttl_seconds
+            self.attempts += 1
+            raise LeaseAcquisitionError("postgres unreachable")
+
+    leases = FailingAcquireLease()
+    slack_client = FakeSlackClient()
+    producer = FakeProducer()
+    service = AnswerService(
+        vector_reader=FakeVectorReader(),
+        query_embedder=FakeQueryEmbedder(),
+        lease_port=leases,
+        slack_client=slack_client,
+        dlq_publisher=QuestionDLQPublisher(producer=producer),
+        llm=FakeLLM(),
+        max_retries=3,
+    )
+
+    assert service.handle_question_record(message=_make_msg(_event())) is True
+    assert leases.attempts == 3
+    assert len(producer.records) == 1
+    assert producer.records[0].header_map()["x-error-class"] == "LeaseAcquisitionError"
+    assert slack_client.posted_replies == []
+
+
+def test_heartbeat_is_called_before_llm_synthesis_and_on_retries() -> None:
+    class TrackingLease(InMemoryLeaseAdapter):
+        def __init__(self) -> None:
+            super().__init__()
+            self.heartbeats = 0
+
+        def heartbeat(
+            self,
+            *,
+            team_id: str,
+            channel_id: str,
+            message_ts: str,
+            holder: str,
+            ttl_seconds: float,
+        ) -> bool:
+            self.heartbeats += 1
+            return super().heartbeat(
+                team_id=team_id,
+                channel_id=channel_id,
+                message_ts=message_ts,
+                holder=holder,
+                ttl_seconds=ttl_seconds,
+            )
+
+    class FlakyLLM:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def generate(self, *, prompt: str) -> str:
+            del prompt
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("transient error")
+            return "Recovered answer"
+
+    chunk = RetrievedChunk(
+        pk="pk1",
+        channel_id="C0123ABC",
+        message_ts="1700000000.000050",
+        thread_ts="1700000000.000050",
+        content="Docpipe info",
+        permalink="https://slack.com/archives/C0123ABC/p1700000000000050",
+        score=0.9,
+    )
+    leases = TrackingLease()
+    slack_client = FakeSlackClient()
+    service = AnswerService(
+        vector_reader=FakeVectorReader(chunks=[chunk]),
+        query_embedder=FakeQueryEmbedder(),
+        lease_port=leases,
+        slack_client=slack_client,
+        dlq_publisher=QuestionDLQPublisher(producer=FakeProducer()),
+        llm=FlakyLLM(),
+        max_retries=2,
+    )
+
+    assert service.handle_question_record(message=_make_msg(_event())) is True
+    assert len(slack_client.posted_replies) == 1
+    # 1 before first LLM call + 1 on retry start + 1 before second LLM call
+    assert leases.heartbeats == 3
+
+
+def test_ineligible_channel_refusal_retries_on_transient_slack_error() -> None:
+    slack_client = FakeSlackClient()
+    attempts = 0
+    original_post = slack_client.post_reply
+
+    def flaky_post(**kwargs: Any) -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("transient slack timeout")
+        return original_post(**kwargs)
+
+    slack_client.post_reply = flaky_post  # type: ignore[method-assign]
+    producer = FakeProducer()
+    service = AnswerService(
+        vector_reader=FakeVectorReader(),
+        query_embedder=FakeQueryEmbedder(),
+        lease_port=InMemoryLeaseAdapter(),
+        slack_client=slack_client,
+        dlq_publisher=QuestionDLQPublisher(producer=producer),
+        llm=FakeLLM(),
+        max_retries=2,
+    )
+
+    assert service.handle_question_record(message=_make_msg(_event(channel_id="D0123", channel_type="im"))) is True
+    assert attempts == 2
+    assert len(slack_client.posted_replies) == 1
+    assert producer.records == []

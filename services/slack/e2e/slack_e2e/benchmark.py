@@ -15,7 +15,7 @@ nothing here writes into the design document.
 
 Usage (needs a container engine, the ``[answerer]`` extra and the embedding model; see the services guide)::
 
-    cd services/slack && uv run python -m slack_e2e.benchmark --messages 20
+    cd services/slack && PYTHONPATH=e2e uv run python -m slack_e2e.benchmark --messages 20
 """
 
 import argparse

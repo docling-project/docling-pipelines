@@ -29,9 +29,11 @@ services:
   # Imports slack_rag_kafka_milvus.json and slack_delete_milvus.json as saved flows and registers the event mappings
   # slack.ingest and slack.delete through the REST API. Safe to run again. The router waits for it to finish.
   slack-register-mappings:
-    image: python:3.12-slim
+    image: python:3.12.10-slim
+    user: "65534:65534"
     environment:
       DOCPIPE_API_URL: http://docpipe:8080
+      DOCPIPE_API_TOKEN: ${DOCPIPE_API_TOKEN:-}
       SLACK_MILVUS_URI: ${SLACK_MILVUS_URI:-http://milvus:19530}
       SLACK_FLOWS_DIR: /app/flows
       SLACK_REGISTER_WAIT_SECONDS: ${SLACK_REGISTER_WAIT_SECONDS:-300}
@@ -60,6 +62,8 @@ services:
       - ../../../services/slack/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
     ports:
       - "127.0.0.1:19530:19530"
+    # Local development only: Milvus standalone requires unconfined seccomp in some Docker/Podman setups.
+    # Do not carry seccomp:unconfined into production deployments.
     security_opt:
       - seccomp:unconfined
     healthcheck:
@@ -71,7 +75,7 @@ services:
 
   # The answerer's lease table lives here (the `slack_answer_lease` migration owns its own version table).
   slack-postgres:
-    image: postgres:17
+    image: postgres:17.5
     environment:
       POSTGRES_DB: slack
       POSTGRES_USER: slack
@@ -159,9 +163,17 @@ services:
       SLACK_ANSWERER_MAX_CONCURRENCY: ${SLACK_ANSWERER_MAX_CONCURRENCY:-4}
       # The flow mapped to slack.ingest is read from the docpipe API, so query vectors match the ingested ones.
       DOCPIPE_API_URL: http://docpipe:8080
+      DOCPIPE_API_TOKEN: ${DOCPIPE_API_TOKEN:-}
       SLACK_VECTOR_DB_PROVIDER: ${SLACK_VECTOR_DB_PROVIDER:-milvus}
       SLACK_LLM_PROVIDER: ${SLACK_LLM_PROVIDER:-watsonx}
       SLACK_LLM_MODEL_ID: ${SLACK_LLM_MODEL_ID:-ibm/granite-3-8b-instruct}
+      # LLM provider credentials exported in the operator shell (empty defaults allow selecting any provider).
+      WATSONX_API_KEY: ${WATSONX_API_KEY:-}
+      WATSONX_CONTAINER_ID: ${WATSONX_CONTAINER_ID:-}
+      WATSONX_API_BASE_URL: ${WATSONX_API_BASE_URL:-}
+      WATSONX_CONTAINER_KIND: ${WATSONX_CONTAINER_KIND:-project}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       DOCPIPE_DATA_PATH: /data
       HF_HOME: /data/models/huggingface
       OLLAMA_HOST: http://ollama:11434
