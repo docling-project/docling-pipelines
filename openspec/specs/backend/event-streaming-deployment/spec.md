@@ -1,7 +1,7 @@
 # backend/event-streaming-deployment Specification
 
 ## Purpose
-Provides a self-contained, one-click Docker Compose deployment for event-driven document processing in Docling Pipelines. The deployment pairs a slim Docpipe API backend with Apache Kafka (KRaft mode), Confluent Schema Registry, Docling Serve, Ollama, and OpenSearch, with pre-configured health checks and explicit dependency ordering.
+Provides a self-contained, one-click Docker Compose deployment for event-driven document processing in Docling Pipelines. The deployment pairs a Docpipe API backend with Apache Kafka (KRaft mode), Confluent Schema Registry, Ollama, OpenSearch, and OpenSearch Dashboards, with pre-configured health checks and explicit dependency ordering.
 
 ## Requirements
 

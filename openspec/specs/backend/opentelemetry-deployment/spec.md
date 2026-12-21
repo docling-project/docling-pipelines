@@ -1,7 +1,7 @@
 # backend/opentelemetry-deployment Specification
 
 ## Purpose
-Provides a self-contained, one-click Docker Compose deployment for OpenTelemetry observability in Docling Pipelines. The deployment pairs a slim Docpipe API backend with an integrated telemetry tri-stack (Jaeger, Prometheus, Grafana), pre-configures signal routing, and replaces legacy unmaintained telemetry compose definitions.
+Provides a self-contained, one-click Docker Compose deployment for OpenTelemetry observability in Docling Pipelines. The deployment pairs a Docpipe API backend with an integrated telemetry tri-stack (Jaeger, Prometheus, Grafana), pre-configures signal routing, and replaces legacy unmaintained telemetry compose definitions.
 
 ## Requirements
 
