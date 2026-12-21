@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for DoclingEntityAdapter — covering init, config validation,
 get_config_schema, _build_vlm_extraction_options, extract_entities_single, and
 the DoclingEntityExtractionService helper class."""
@@ -506,8 +509,9 @@ def test_extract_entities_single_success(adapter):
         )
 
     assert result["success"] is True
-    assert len(result["entities"]) == 1
-    assert result["entities"][0]["extracted_data"] == {"field": "value"}
+    assert result["entities"] == {"field": "value"}
+    assert result["failed_chunks"] == 0
+    assert result["grounding"]["fields"]["field"]["page"] == 1
 
 
 @pytest.mark.unit
@@ -539,7 +543,7 @@ def test_extract_entities_single_parses_raw_text_json_when_extracted_data_is_non
         )
 
     assert result["success"] is True
-    assert result["entities"][0]["extracted_data"] == {"parsed": True}
+    assert result["entities"] == {"parsed": True}
 
 
 @pytest.mark.unit
@@ -803,22 +807,20 @@ def test_extract_entities_single_tolerates_trailing_characters_in_raw_text(adapt
     """Valid JSON followed by a stray closing brace (strict json.loads fails) is still parsed."""
     result = _extract_with_raw_text(adapter, raw_text='{"a": 1, "items": {"x": 2}}}')
 
-    page = result["entities"][0]
     assert result["success"] is True
-    assert page["extracted_data"] == {"a": 1, "items": {"x": 2}}
-    assert page["errors"] == []
+    assert result["entities"] == {"a": 1, "items": {"x": 2}}
+    assert result["failed_chunks"] == 0
 
 
 @pytest.mark.unit
 def test_extract_entities_single_reports_unparseable_raw_text(adapter, caplog):
-    """Non-JSON output keeps extracted_data=None but records an error and logs a warning."""
+    """A document without any usable page fails, and the reason names the page errors."""
     with caplog.at_level("WARNING"):
         result = _extract_with_raw_text(adapter, raw_text="Sorry, I cannot read this document.", errors=["prior"])
 
-    page = result["entities"][0]
-    assert result["success"] is True
-    assert page["extracted_data"] is None
-    assert page["errors"] == ["prior", DoclingEntityAdapter.INVALID_JSON_ERROR]
+    assert result["success"] is False
+    assert "page 1: prior" in result["error"]
+    assert f"page 1: {DoclingEntityAdapter.INVALID_JSON_ERROR}" in result["error"]
     assert "not valid JSON" in caplog.text
 
 
@@ -827,9 +829,61 @@ def test_extract_entities_single_empty_raw_text_adds_no_error(adapter):
     """No raw_text means nothing to parse, so no JSON error is added."""
     result = _extract_with_raw_text(adapter, raw_text="")
 
-    page = result["entities"][0]
-    assert page["extracted_data"] is None
-    assert page["errors"] == []
+    assert result["success"] is True
+    assert result["entities"] == {}
+    assert result["failed_chunks"] == 0
+
+
+def _extract_pages(adapter, *pages):
+    """Run extract_entities_single on (extracted_data, errors) pairs, one per page."""
+    mock_pages = [
+        MagicMock(page_no=number, extracted_data=data, raw_text=None, errors=errors)
+        for number, (data, errors) in enumerate(pages, start=1)
+    ]
+    extractor = MagicMock(extraction_format_to_options={})
+    extractor.extract.return_value = MagicMock(pages=mock_pages)
+    mocks = {
+        "docling.document_extractor": MagicMock(DocumentExtractor=MagicMock(return_value=extractor)),
+        "docling.datamodel.base_models": MagicMock(InputFormat=MagicMock()),
+        "docling_core.types.io": MagicMock(DocumentStream=MagicMock()),
+    }
+    with patch.dict(sys.modules, mocks):
+        return adapter.extract_entities_single(doc_id="doc1", doc_name="test.pdf", content=b"bytes")
+
+
+@pytest.mark.unit
+def test_pages_are_merged_and_values_keep_their_page(adapter):
+    """The first value of a field wins, rows are collected, and each value has the page it came from."""
+    result = _extract_pages(
+        adapter,
+        ({"number": "INV-1", "total": None, "items": [{"d": "a"}]}, []),
+        ({"number": "other", "total": 5, "items": [{"d": None}, {"d": "b"}]}, []),
+    )
+
+    assert result["entities"] == {"number": "INV-1", "total": 5, "items": [{"d": "a"}, {"d": "b"}]}
+    fields = result["grounding"]["fields"]
+    assert {path: field["page"] for path, field in fields.items()} == {
+        "number": 1,
+        "items[0].d": 1,
+        "total": 2,
+        "items[1].d": 2,
+    }
+    assert all(field["bbox"] is None and field["status"] == "not_found" for field in fields.values())
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("second_page", "failed_pages"),
+    [((None, ["model error"]), 1), (([1], []), 1), (({}, []), 0), ((None, []), 0)],
+    ids=["error", "not-an-object", "blank", "no-data"],
+)
+def test_only_pages_with_errors_make_a_document_partial(adapter, second_page, failed_pages):
+    """A blank page is not a failure."""
+    result = _extract_pages(adapter, ({"a": "1"}, []), second_page)
+
+    assert result["success"] is True
+    assert result["entities"] == {"a": "1"}
+    assert result["failed_chunks"] == failed_pages
 
 
 @pytest.mark.unit

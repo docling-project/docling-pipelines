@@ -51,7 +51,7 @@ Documents whose type has no registered schema pass through with an empty `{}` in
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `entities_column` | string | No | `"entities"` | Column containing extracted entities (dict or JSON string) |
+| `entities_column` | string | No | `"entities"` | Column with the JSON list of key-value records that the Extract operator writes. Any other format fails the document |
 | `document_type_column` | string | No | `"document_type"` | Column containing the document type identifier for schema lookup |
 
 ---
@@ -82,15 +82,18 @@ The operator appends one column to the input table; all original columns are pre
 }
 ```
 
-Input `entities` value:
+Input `entities` value, shortened to the parts that this operator reads:
 ```json
-{
-  "invoice_number": "INV-001",
-  "invoice_date": "March 15, 2024",
-  "total_amount": "$1,234.56",
-  "vendor_name": "Acme Corp"
-}
+[
+  { "key": { "semantic_label": "invoice_number" }, "value": { "raw_text": "INV-001" } },
+  { "key": { "semantic_label": "invoice_date" }, "value": { "raw_text": "March 15, 2024" } },
+  { "key": { "semantic_label": "total_amount" }, "value": { "raw_text": "$1,234.56" } },
+  { "key": { "semantic_label": "vendor_name" }, "value": { "raw_text": "Acme Corp" } }
+]
 ```
+
+Values in the records are text. A column that copies a field without a transformation therefore holds text too, for
+example `"5"` or `"true"`.
 
 Output `transformed_entities` value:
 ```json
@@ -140,6 +143,7 @@ No error is raised; a warning is logged.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ValidationError: Required column 'entities' not found` | Input table is missing the entities column | Set `entities_column` to the correct column name, or ensure the Extract operator runs first |
+| `Entities must be a JSON list of key-value records` | The column holds an object, for example from a table written before v2.3 | Extract the documents again, or convert the column as described in the [migration guide](../../guides/MIGRATION_GUIDE_v2_3.md) |
 | `transformed_entities` is always `"{}"` | `document_type` does not match any bundled schema | Check the value in `document_type_column` against the list of supported document classes below |
 | `Error: Failed to apply transformation … to field …` | Input value is in an unexpected format (e.g. currency string in a date field) | Review the schema mapping; the error is non-fatal and the original value is preserved |
 | Dates not normalised to `YYYY-MM-DD` | Date string is in an unusual locale or format that `datefinder` cannot parse | Pre-process dates with a dedicated normalisation step before this operator |

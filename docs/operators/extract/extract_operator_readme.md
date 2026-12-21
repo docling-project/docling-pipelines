@@ -940,10 +940,53 @@ All input columns are preserved. The operator appends:
 | `doc_content` | `string` | Extracted markdown text |
 | `doc_id_hash` | `string` | Hash ID generated from document content |
 | `pages_processed` | `int32` | Estimated page count (3000 chars = 1 page) |
-| `entities` | `string` | JSON string of extracted entities (when entity extraction is enabled) |
+| `entities` | `string` | JSON list of key-value records (when entity extraction is enabled). See [Entity Records](#entity-records) |
 | `extracted_data` | `string` | Structured data from template extraction (when applicable) |
 
 When `expand_extracted_data: true`, entity fields are expanded into individual columns.
+
+### Entity Records
+
+Every entity provider writes the `entities` column in the same format: a JSON list with one record for each extracted
+value. This is a cell of a table:
+
+```json
+{
+  "id": "KVP_000002",
+  "type": "only_value",
+  "key": { "id": "KEY_000002", "raw_text": null, "normalized_text": null, "bbox": null, "semantic_label": "line_items.amount" },
+  "value": { "id": "VALUE_000002", "raw_text": "175", "normalized_text": "175", "bbox": null },
+  "page_number": null,
+  "confidence": 0.0,
+  "status": "not_found",
+  "group_id": "KVP_GROUP_line_items_000000",
+  "table_id": "KVP_TABLE_line_items",
+  "table_name": "line_items",
+  "table_row_index": 0,
+  "table_col_index": 0
+}
+```
+
+- **`key.semantic_label`** is the field name. Nested fields use dots (`vendor.city`), and items of a plain list have an
+  index (`tags[0]`).
+- **`value.raw_text`** is always text. Numbers and booleans have their JSON spelling, for example `"5"` or `"true"`.
+- **The last five fields** exist only for cells of a list of objects.
+- **Empty values** have a record only when they are table cells. A document without values has `[]`.
+- **`page_number`, `bbox`, `confidence` and `status`** describe where the value is in the document. At present only the
+  `docling` provider sets `page_number`, and `bbox` is always null.
+
+To get an object back in Python:
+
+```python
+import json
+
+from docpipe.core.operators.extract.services.kvp_entity_builder import kvp_entities_to_dict
+
+entities = kvp_entities_to_dict(kvps=json.loads(row["entities"]))
+```
+
+Values stay text, and empty fields are missing. A field name that contains a dot or an index in brackets comes back as
+a nested field.
 
 ---
 

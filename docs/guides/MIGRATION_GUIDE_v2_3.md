@@ -4,18 +4,98 @@
 
 This guide describes how to upgrade from `docling-pipelines` **v2.2** to **v2.3**.
 
-**Upgrade complexity**: Low
+**Upgrade complexity**: Medium if you read the `entities` column, otherwise low
 
 ---
 
-## Changes Summary
+## Breaking Changes and Deprecations
 
 | # | Area | What changed | What to do |
 |---|------|--------------|------------|
-| 1 | `extract_operator`, LLM entity extraction | Long documents are processed in several LLM calls instead of being cut off | Check the number of LLM calls |
-| 2 | `extract_operator`, flow JSON | `entity_extraction.max_doc_chars` is deprecated | Use `entity_extraction.max_input_tokens` |
+| 1 | `extract_operator`, `entities` column | **Breaking:** JSON list of key-value records instead of an object (LLM providers) or a list of pages (`docling`) | Change code that reads the column |
+| 2 | `entity_curation` | **Breaking:** accepts only key-value records | Extract older tables again, or convert them |
+| 3 | `extract_operator`, LLM entity extraction | Long documents are processed in several LLM calls instead of being cut off | Check the number of LLM calls |
+| 4 | `extract_operator`, flow JSON | `entity_extraction.max_doc_chars` is deprecated | Use `entity_extraction.max_input_tokens` |
 
 ---
+
+## The `entities` column is a list of key-value records
+
+**What changed:** all entity providers now write the same format, with one record for each value. There is no setting
+for the old format.
+
+**Before (v2.2), LLM providers:**
+
+```json
+{ "invoice_number": "INV-102", "line_items": [ { "description": "Cement", "amount": "175" } ] }
+```
+
+**After (v2.3)**, with some fields left out:
+
+```json
+[
+  { "key": { "semantic_label": "invoice_number" }, "value": { "raw_text": "INV-102", "bbox": null }, "page_number": null },
+  { "key": { "semantic_label": "line_items.description" }, "value": { "raw_text": "Cement", "bbox": null }, "page_number": null, "table_name": "line_items", "table_row_index": 0, "table_col_index": 0 },
+  { "key": { "semantic_label": "line_items.amount" }, "value": { "raw_text": "175", "bbox": null }, "page_number": null, "table_name": "line_items", "table_row_index": 0, "table_col_index": 1 }
+]
+```
+
+The full record is described under
+[Entity Records](../operators/extract/extract_operator_readme.md#entity-records).
+
+**What else is different:**
+
+- All values are text, including booleans and the numbers of the `docling` provider.
+- Empty fields and empty lists outside tables have no record. An empty result is `[]`, not `{}`.
+- The `docling` provider wrote `[{"page_no": 1, "extracted_data": {...}, "errors": []}]`. It now writes records that
+  have the page in `page_number`. Page errors are in the log. A document fails when no page gives values and at least
+  one page has an error. Before, it succeeded.
+- The columns of `expand_extracted_data` are unchanged for LLM providers. The `docling` provider now creates them too.
+
+### Read the records
+
+**Python:**
+
+```python
+import json
+
+from docpipe.core.operators.extract.services.kvp_entity_builder import kvp_entities_to_dict
+
+entities = kvp_entities_to_dict(kvps=json.loads(row["entities"]))
+invoice_number = entities.get("invoice_number")
+```
+
+**SQL:** a query such as `json_extract_string(entities, '$.invoice_number')` now returns null **without an error**. Use
+`expand_extracted_data: true` to get one column for each field, or search the records. In DuckDB:
+
+```sql
+SELECT id, record ->> '$.value.raw_text' AS invoice_number
+FROM (SELECT id, unnest(from_json(entities, '["JSON"]')) AS record FROM documents)
+WHERE (record ->> '$.key.semantic_label') = 'invoice_number';
+```
+
+### Convert older tables
+
+`entity_curation` fails a document whose `entities` value is an object. Extract the documents again, or convert the
+values of the LLM providers:
+
+```python
+import json
+
+from docpipe.core.operators.extract.services.kvp_entity_builder import build_kvp_entities
+
+new_value = json.dumps(build_kvp_entities(extracted=json.loads(old_value)))
+```
+
+### Effects on curated entities
+
+- A boolean that a document class copies without a transformation is now the text `"true"` or `"false"` in
+  `transformed_entities`. The text `"false"` counts as true in Python and JavaScript, so compare it with the text.
+- `entity_store` derives column types from the values, so new tables get a text column for such a field.
+- `entity_store` accepts only curated entities. If its `entities_column` points to the output of `extract_operator`, put
+  `entity_curation` before it.
+- An empty list in the extracted data counts as a missing field. A target table that is filled from that list is then
+  one object with null values, where it was an empty list before.
 
 ## Long documents are no longer cut off
 

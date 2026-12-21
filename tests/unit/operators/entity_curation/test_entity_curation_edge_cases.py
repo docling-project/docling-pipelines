@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Entity curation edge cases: schema loading, array and single tables, transforms and the operator.
 
 Schemas are real document class JSON files in a temporary DOCUMENT_CLASSES_PATH; the transforms
@@ -13,6 +16,7 @@ import pyarrow as pa
 import pytest
 
 from docpipe.core.constants.constants import DocpipeConstants, ExecutionStatus, Metrics
+from docpipe.core.operators.extract.services.kvp_entity_builder import build_kvp_entities
 from docpipe.core.operators.functional.entity_curation.entity_curation_operator import EntityCurationOperator
 from docpipe.core.operators.functional.entity_curation.schema_processor import SchemaProcessor
 from docpipe.core.operators.functional.entity_curation.transforms import (
@@ -24,6 +28,10 @@ from docpipe.core.operators.functional.entity_curation.transforms import (
 
 def _field(*path: str) -> dict[str, Any]:
     return {"field": list(path)}
+
+
+def _records(extracted: dict[str, Any]) -> str:
+    return json.dumps(build_kvp_entities(extracted=extracted))
 
 
 def _transform(name: str, **arguments: Any) -> dict[str, Any]:
@@ -243,7 +251,7 @@ class TestEntityCurationOperator:
             {
                 "id": ["a", "b", "c", "d"],
                 "name": ["A", "B", "C", "D"],
-                "entities": [json.dumps({"number": "1"}), "", "{broken", json.dumps({"number": "4"})],
+                "entities": [_records({"number": "1"}), "", "{broken", _records({"number": "4"})],
                 "document_type": ["invoice", "invoice", "invoice", None],
             }
         )
@@ -262,13 +270,78 @@ class TestEntityCurationOperator:
         assert metadata[Metrics.External.NODE_STATUS] == ExecutionStatus.COMPLETED_WITH_ERRORS
 
     @pytest.mark.parametrize(
+        ("value", "reason"),
+        [
+            (json.dumps({"number": "1"}), "MIGRATION_GUIDE"),
+            (json.dumps([{"page_no": 1, "extracted_data": {}, "errors": []}]), "semantic_label"),
+            (json.dumps([{"key": {"semantic_label": "number"}}]), "'value'"),
+        ],
+        ids=["object", "docling-pages", "no-value"],
+    )
+    def test_other_formats_fail_only_their_document(self, classes_dir, value, reason):
+        self._invoice_class(classes_dir)
+        table = pa.table(
+            {"id": ["a", "b"], "entities": [value, _records({"number": "2"})], "document_type": ["invoice", "invoice"]}
+        )
+
+        tables, metadata = EntityCurationOperator({}).transform(table)
+
+        failed = metadata[Metrics.External.FAILED_DOCS]
+        assert [doc["id"] for doc in failed] == ["a"]
+        assert reason in failed[0]["reason"]
+        assert json.loads(tables[0].column("transformed_entities")[1].as_py()) == {"invoice": {"number": "2"}}
+
+    def test_scalars_transformations_rows_and_booleans(self, classes_dir):
+        schema = _schema(
+            (
+                "header",
+                [
+                    {"name": "city", "source": _field("vendor", "city")},
+                    {"name": "total", "source": _transform("to_number", number_str=_field("total"))},
+                    {"name": "quantity", "source": _field("quantity")},
+                    {"name": "paid", "source": _field("paid")},
+                    {"name": "missing", "source": _field("tags")},
+                ],
+            ),
+            ("items", [{"name": "sku", "source": _field("items", "sku")}]),
+        )
+        _write_class(classes_dir, "invoice", {"document_class_schema": schema})
+        extracted = {
+            "vendor": {"city": "Pune"},
+            "total": "4310.0",
+            "quantity": 5,
+            "paid": False,
+            "tags": [],
+            "items": [{"sku": "A"}, {"sku": None}, {"sku": "C"}],
+        }
+        records = json.loads(_records(extracted))
+        table = pa.table({"id": ["a"], "entities": [json.dumps(records[::-1])], "document_type": ["invoice"]})
+
+        tables, metadata = EntityCurationOperator({}).transform(table)
+
+        assert metadata[Metrics.External.FAILED_DOCS] == []
+        assert json.loads(tables[0].column("transformed_entities")[0].as_py()) == {
+            "header": {"city": "Pune", "total": 4310.0, "quantity": "5", "paid": "false", "missing": None},
+            "items": [{"sku": "A"}, {"sku": None}, {"sku": "C"}],
+        }
+
+    def test_empty_list_does_not_fail(self, classes_dir):
+        self._invoice_class(classes_dir)
+        table = pa.table({"id": ["a"], "entities": ["[]"], "document_type": ["invoice"]})
+
+        tables, metadata = EntityCurationOperator({}).transform(table)
+
+        assert metadata[Metrics.External.FAILED_DOCS] == []
+        assert json.loads(tables[0].column("transformed_entities")[0].as_py()) == {"invoice": {"number": None}}
+
+    @pytest.mark.parametrize(
         "document_type",
         [None, pa.array([None], pa.string())],
         ids=["no-column", "all-empty"],
     )
     def test_without_document_types_no_schemas_are_loaded(self, classes_dir, document_type):
         self._invoice_class(classes_dir)
-        columns: dict[str, Any] = {"id": ["a"], "entities": [{"number": "1"}]}
+        columns: dict[str, Any] = {"id": ["a"], "entities": [_records({"number": "1"})]}
         if document_type is not None:
             columns["document_type"] = document_type
         operator = EntityCurationOperator({})

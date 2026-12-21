@@ -987,7 +987,8 @@ def main() -> int:
         entities = result_table["entities"][0].as_py()
         print("\nExtracted Entities:")
         print("-" * 80)
-        print(entities)
+        for record in json.loads(entities):
+            print(f"{record['key']['semantic_label']}: {record['value']['raw_text']}")
         print("-" * 80)
 
     if OperatorConstants.Columns.EXTRACTED_DATA in result_table.column_names:

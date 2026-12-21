@@ -161,9 +161,9 @@ class LayoutAwareEntityExtractor:
         """Extract from a document that fits one call. An invalid reply gives no entities."""
         reply = self._call(content=content, schema=schema)
         try:
-            entities = self._parse_response(reply)
+            entities = self._parse_object(reply)
         except Exception as exc:
-            logger.warning("The reply of the model is not valid JSON; no entities extracted: %s", type(exc).__name__)
+            logger.warning("The reply of the model is not a JSON object; no entities extracted: %s", type(exc).__name__)
             entities = {}
         return ExtractionOutcome(entities=entities, llm_calls=1)
 
@@ -180,9 +180,7 @@ class LayoutAwareEntityExtractor:
             tail = _tail_of(chunk.content)
             outcome.llm_calls += 1
             try:
-                entities = self._parse_response(self._call(content=context + chunk.content, schema=schema))
-                if not isinstance(entities, dict):
-                    raise TypeError(f"expected a JSON object, got {type(entities).__name__}")
+                entities = self._parse_object(self._call(content=context + chunk.content, schema=schema))
                 merge_entities(target=outcome.entities, source=entities)
             except Exception as exc:
                 if self._is_fatal_error is not None and self._is_fatal_error(exc):
@@ -201,6 +199,15 @@ class LayoutAwareEntityExtractor:
                 f"Entity extraction failed for all {len(chunks)} parts of the document. Last error: {last_error}"
             )
         return outcome
+
+    def _parse_object(self, reply: str) -> dict[str, Any]:
+        """Parse a reply that must be an object. Accepts a list with one object, which models return at times."""
+        entities = self._parse_response(reply)
+        if isinstance(entities, list) and len(entities) == 1:
+            entities = entities[0]
+        if not isinstance(entities, dict):
+            raise TypeError(f"expected a JSON object, got {type(entities).__name__}")
+        return entities
 
     def _call(self, *, content: str, schema: dict[str, Any] | None) -> str:
         """Build the prompts for a piece of text and call the model."""

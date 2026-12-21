@@ -454,13 +454,15 @@ def test_finalize_table_adds_entities_column():
 
     assert OperatorConstants.Misc.ENTITIES in result.column_names
     parsed = [json.loads(v) for v in result[OperatorConstants.Misc.ENTITIES].to_pylist()]
-    assert parsed[0] == {"title": "Doc A"}
-    assert parsed[1] == {"title": "Doc B"}
+    assert [[(r["key"]["semantic_label"], r["value"]["raw_text"]) for r in records] for records in parsed] == [
+        [("title", "Doc A")],
+        [("title", "Doc B")],
+    ]
 
 
 @pytest.mark.unit
-def test_finalize_table_empty_entity_becomes_empty_json():
-    """Rows with no entities get '{}' as their entity JSON."""
+def test_finalize_table_empty_entity_becomes_empty_list():
+    """Rows with no entities get '[]' as their entity JSON."""
     service = _make_service()
     table = _make_table(n=2)
     metadata = _make_metadata(n=2)
@@ -470,7 +472,41 @@ def test_finalize_table_empty_entity_becomes_empty_json():
     result = service._finalize_table(table=table, entities_list=entities_list, metadata=metadata)
 
     raw = result[OperatorConstants.Misc.ENTITIES].to_pylist()
-    assert json.loads(raw[1]) == {}
+    assert raw[1] == "[]"
+
+
+@pytest.mark.unit
+def test_finalize_table_writes_the_location_of_each_value():
+    """The locations reported by the adapter end up in the records of the right row."""
+    service = _make_service()
+    metadata = _make_metadata(n=2)
+    metadata[Metrics.External.PROCESSED_DOCS] = 2
+    grounding = {"fields": {"title": {"page": 3, "bbox": [1, 2, 4, 6], "confidence": 1.0, "status": "found"}}}
+
+    result = service._finalize_table(
+        table=_make_table(n=2),
+        entities_list=[{"title": "A"}, {"title": "B"}],
+        metadata=metadata,
+        grounding_list=[{}, grounding],
+    )
+
+    first, second = (json.loads(v)[0] for v in result[OperatorConstants.Misc.ENTITIES].to_pylist())
+    assert (first["page_number"], first["status"]) == (None, "not_found")
+    assert (second["page_number"], second["status"]) == (3, "found")
+
+
+@pytest.mark.unit
+def test_adapter_that_returns_a_list_fails_only_its_document():
+    """An adapter that does not return an object is reported on the document."""
+    service = _make_service()
+    metadata = _make_metadata(n=1)
+    future: Future = Future()
+    future.set_result({OperatorConstants.Extraction.SUCCESS: True, OperatorConstants.Misc.ENTITIES: [{"a": 1}]})
+
+    service._handle_extraction_result(future, {"idx": 0, "doc_id": "d1", "doc_name": "d1.txt"}, [{}], metadata)
+
+    assert metadata[Metrics.External.PROCESSED_DOCS] == 0
+    assert "as an object" in metadata[Metrics.External.FAILED_DOCS][0][OperatorConstants.Misc.REASON]
 
 
 @pytest.mark.unit
