@@ -7,6 +7,7 @@ The extractor knows nothing about providers, prompts or document types. The call
 LLM call and the prompt builder, so it can be used without an ``ExtractOperator``.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
@@ -23,15 +24,9 @@ logger = get_logger()
 
 DEFAULT_MAX_INPUT_TOKENS: Final[int] = 4096
 MIN_CONTENT_TOKENS: Final[int] = 256
-TAIL_LINES: Final[int] = 4
-TAIL_MAX_CHARS: Final[int] = 600
+TABLE_HEADER_MAX_CHARS: Final[int] = 600
 
-_CONTEXT_TEMPLATE: Final[str] = (
-    "[CONTEXT: end of the previous part. It was already processed. Use it only to understand "
-    "the text that follows, and do not extract values from it.]\n"
-    "{tail}\n"
-    "[END OF CONTEXT]\n\n"
-)
+_TABLE_SEPARATOR_CHARS: Final[frozenset[str]] = frozenset("|:- \t")
 
 
 class LLMCall(Protocol):
@@ -125,7 +120,7 @@ class LayoutAwareEntityExtractor:
         if self._estimate_tokens(content) <= budget:
             return self._extract_single(content=content, schema=schema)
 
-        overhead += self._estimate_tokens(_CONTEXT_TEMPLATE.format(tail="x" * TAIL_MAX_CHARS))
+        overhead += self._estimate_tokens("x" * TABLE_HEADER_MAX_CHARS)
         chunks = build_markdown_chunks(
             content=content,
             budget_tokens=self._content_budget(overhead=overhead),
@@ -170,17 +165,21 @@ class LayoutAwareEntityExtractor:
     def _extract_chunks(
         self, *, chunks: list[PageChunk], schema: dict[str, Any] | None, template: dict[str, Any] | None
     ) -> ExtractionOutcome:
-        """Extract part by part and merge the results."""
+        """Extract part by part and merge the results.
+
+        Data rows or text of the previous part are not repeated as context: models extract them again,
+        even when told not to.
+        """
         outcome = ExtractionOutcome()
         last_error = ""
-        tail = ""
+        open_rows: list[str] = []
 
         for number, chunk in enumerate(chunks, start=1):
-            context = _CONTEXT_TEMPLATE.format(tail=tail) if tail else ""
-            tail = _tail_of(chunk.content)
+            header = _table_header(open_rows=open_rows, content=chunk.content)
+            open_rows = _open_table_rows(text=chunk.content, earlier=open_rows)
             outcome.llm_calls += 1
             try:
-                entities = self._parse_response(self._call(content=context + chunk.content, schema=schema))
+                entities = self._parse_response(self._call(content=header + chunk.content, schema=schema))
                 if not isinstance(entities, dict):
                     raise TypeError(f"expected a JSON object, got {type(entities).__name__}")
                 merge_entities(target=outcome.entities, source=entities)
@@ -188,7 +187,6 @@ class LayoutAwareEntityExtractor:
                 if self._is_fatal_error is not None and self._is_fatal_error(exc):
                     raise
                 outcome.failed_chunks += 1
-                tail = ""  # The next prompt must not say that this part was processed.
                 last_error = str(exc)
                 logger.warning("Entity extraction failed for part %d of %d: %s", number, len(chunks), exc)
 
@@ -278,7 +276,36 @@ def _has_list(value: Any) -> bool:
     return isinstance(value, list)
 
 
-def _tail_of(text: str) -> str:
-    """Return the last non-empty lines of a text, limited in length."""
-    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
-    return "\n".join(lines[-TAIL_LINES:])[-TAIL_MAX_CHARS:]
+def _open_table_rows(*, text: str, earlier: list[str]) -> list[str]:
+    """Return the first two rows of the table that is still open at the end of a text.
+
+    Args:
+        text: Text of one part.
+        earlier: Result of this function for the part before it.
+    """
+    rows: list[str] = []
+    for line in reversed(text.splitlines()):
+        if not _is_table_row(line):
+            break
+        rows.append(line)
+    else:
+        rows.extend(reversed(earlier))  # The whole part is inside a table that began earlier.
+    return rows[::-1][:2]
+
+
+def _table_header(*, open_rows: list[str], content: str) -> str:
+    """Return the header to repeat before a part that continues a table, or an empty string."""
+    first_line = content.split("\n", 1)[0]
+    if not open_rows or not _is_table_row(first_line):
+        return ""
+    second_row = [*open_rows, first_line][1].strip()
+    if "-" not in second_row or not _TABLE_SEPARATOR_CHARS.issuperset(second_row):
+        return ""  # Rows without a header, which is not a markdown table.
+    # Tables are padded to the width of their longest cell. The padding has no meaning.
+    header = "".join(f"{re.sub(r'-{3,}', '---', ' '.join(row.split()))}\n" for row in open_rows)
+    return header if len(header) <= TABLE_HEADER_MAX_CHARS else ""
+
+
+def _is_table_row(line: str) -> bool:
+    """Tell whether a line is a row of a markdown table."""
+    return line.lstrip().startswith("|")

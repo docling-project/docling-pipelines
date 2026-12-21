@@ -870,7 +870,7 @@ boundaries and processed in order, one call per part:
   remember that the reply (`max_tokens`) also needs space in it.
 - **Minimum:** each call gets at least 256 tokens of document text, even if the schema alone exceeds the limit. A
   warning in the log says so.
-- **Context:** from the second part on, the prompt also has the last lines of the previous part.
+- **Tables:** when a table is split, its header is repeated in the next part. No other text is sent twice.
 - **Merging:** for a single value, the first part that has one wins. Rows of a list are collected from all parts.
   Nested objects are merged field by field.
 - **Fewer calls:** processing stops early when every field of the schema has a value and none of them is a list.

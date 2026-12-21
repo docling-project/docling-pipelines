@@ -226,7 +226,7 @@ class TestLLMEntityAdapterContentHandling:
         assert result[OperatorConstants.Extraction.FAILED_CHUNKS] == 0
         prompts = [call.kwargs["messages"][1]["content"] for call in mock_llm_adapter.chat.call_args_list]
         assert len(prompts) == 2
-        parts = [prompt.split("[END OF CONTEXT]")[-1].count("AAAA") * 4 for prompt in prompts]
+        parts = [prompt.count("AAAA") * 4 for prompt in prompts]
         assert sum(parts) == 10000
 
     def test_failed_part_is_reported(self, mock_llm_adapter, litellm_config):
