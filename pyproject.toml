@@ -197,6 +197,7 @@ Source = "https://github.com/docling-project/docling-pipelines"
 docling-pipelines-api = "docpipe.api.main:run"
 docling-pipelines = "docpipe.cli.docpipe_cli:main"
 docling-pipelines-docs-mcp = "docs_mcp.__main__:main"
+docling-pipelines-ingest-worker = "docpipe.cli.ingest_worker:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/docpipe", "docs_mcp"]

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Request and response DTOs for event-to-flow mapping management."""
 
 from uuid import UUID
@@ -14,7 +17,7 @@ class EventMappingDTO(BaseModel):
 
     key: str = Field(
         pattern=ROUTING_KEY_PATTERN,
-        description="Case-insensitive routing key containing only ASCII letters, digits, hyphens, and underscores.",
+        description="Case-insensitive routing key containing only ASCII letters, digits, hyphens, underscores, and dot-separated segments.",
         examples=["document-invoices"],
     )
     flow_id: UUID = Field(
