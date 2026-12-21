@@ -135,8 +135,8 @@ class DoclingServeConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     base_url: str = Field(
-        default="http://0.0.0.0:5001",
-        description="Base URL of the Docling Serve API (e.g., http://0.0.0.0:5001).",
+        default="http://localhost:5001",
+        description="Base URL of the Docling Serve API (e.g., http://localhost:5001).",
     )
     api_key: str | None = Field(
         default=None,
@@ -189,4 +189,13 @@ class DoclingServeConfig(BaseModel):
     vlm_pipeline: DoclingServeVlmPipelineConfig | None = Field(
         default=None,
         description="Optional VLM pipeline configuration (server preset and/or remote OpenAI-compatible VLM API).",
+    )
+    additional_formats: list[Literal["markdown", "html", "json", "text", "doctags", "doclang"]] = Field(
+        default_factory=list,
+        description=(
+            "Additional output formats to generate beyond the primary format. "
+            "When doc_format=markdown (default), markdown is already the primary format so including "
+            "it here is a no-op. When doc_format=doclang, add 'markdown' here to also produce a "
+            "markdown column alongside the primary DocLang content column."
+        ),
     )
