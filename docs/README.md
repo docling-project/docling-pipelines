@@ -39,6 +39,7 @@ Task-oriented guides to help you accomplish specific goals:
 - **[Security Best Practices](guides/SECURITY_BEST_PRACTICES.md)** - Credential management, authentication, ACL, and production hardening
 - **[Unified LLM Architecture](guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.md)** - LLM integration patterns
 - **[Document Libraries](guides/USER_GUIDE_DOCUMENT_LIBRARIES.md)** - Managing document collections
+- **[Document Set Data Card](guides/DOCUMENT_SET_DATA_CARD.md)** - Provenance record of a document set: recorded runs, descriptive fields, and the ACL flag
 - **[Document Class Utils](guides/DOCUMENT_CLASS_UTILS.md)** - Document schema utilities
 - **[Secrets Guide](guides/SECRETS_GUIDE.md)** - Reference grammar, path policy, audit records, and custom operator rules
 - **[Vault Integration](guides/VAULT_INTEGRATION_GUIDE.md)** - HashiCorp Vault secret resolution via `vault://` URIs
