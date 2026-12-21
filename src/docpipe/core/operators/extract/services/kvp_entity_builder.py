@@ -65,9 +65,14 @@ def kvp_entities_to_dict(*, kvps: list[dict[str, Any]]) -> dict[str, Any]:
 
     # Lists are built as dictionaries with integer keys, so that a wrong index cannot allocate a huge list.
     root: dict[Any, Any] = {}
+    values = []
     for position, record in enumerate(kvps):
         label, value = _read_record(record=record, position=position)
-        _set_value(root=root, path=_record_path(record=record, label=label), value=value, label=label)
+        values.append((label, _record_path(record=record, label=label), value))
+    # Null cells come last: they fill gaps, and must not get in the way of a value with another structure.
+    # They are sorted by label, so that the result does not depend on the order of the records.
+    for label, path, value in sorted(values, key=lambda item: (item[2] is None, item[0] if item[2] is None else "")):
+        _set_value(root=root, path=path, value=value, label=label)
     return {key: _to_lists(node) for key, node in root.items()}
 
 
@@ -106,7 +111,7 @@ def _walk_table(*, rows: list[Any], table: str, path: str) -> Iterator[tuple[str
 
     for row_index, row in enumerate(cells):
         for column_index, column in enumerate(columns):
-            if column not in row and column.endswith("]"):
+            if column not in row and _is_in_missing_item(column=column, row=row):
                 continue  # A shorter list in a cell has no more items; that is not a missing value.
             value = row.get(column)
             yield (
@@ -115,6 +120,12 @@ def _walk_table(*, rows: list[Any], table: str, path: str) -> Iterator[tuple[str
                 None if _is_empty(value) else value,
                 (table, row_index, column_index),
             )
+
+
+def _is_in_missing_item(*, column: str, row: dict[str, Any]) -> bool:
+    """Tell whether a column belongs to a list item that a row does not have."""
+    items = [column[: match.end()] for match in re.finditer(r"\[\d+\]", column)]
+    return any(not any(name == item or name.startswith((f"{item}.", f"{item}[")) for name in row) for item in items)
 
 
 def _leaves(*, value: Any, path: str) -> Iterator[tuple[str, Any]]:
@@ -248,22 +259,22 @@ def _parse_label(label: str) -> list[str | int]:
 
 
 def _set_value(*, root: dict[Any, Any], path: list[str | int], value: str | None, label: str) -> None:
-    """Store a value under a path. A null value never replaces another value."""
-    node = root
-    for key in path[:-1]:
-        child = node.get(key)
-        if child is None:
-            child = node[key] = {}
-        elif not isinstance(child, dict):
-            if value is None:
-                return
-            raise ValueError(f"Key-value record '{label}' contradicts another record")
-        node = child
-
-    current = node.get(path[-1])
-    if current is None:
-        node[path[-1]] = value
-    elif value is not None and isinstance(current, dict):
+    """Store a value under a path. A null value is left out where it does not fit the other values."""
+    node: Any = root
+    for position, key in enumerate(path):
+        # A node is an object with text keys or a list with integer keys, never a mix or a scalar.
+        if not isinstance(node, dict) or (node and type(next(iter(node))) is not type(key)):
+            break
+        if position < len(path) - 1:
+            if node.get(key) is None:
+                node[key] = {}
+            node = node[key]
+        elif node.get(key) is None:
+            node[key] = value
+            return
+        elif not isinstance(node[key], dict):
+            return  # The first of two values with the same label wins.
+    if value is not None:
         raise ValueError(f"Key-value record '{label}' contradicts another record")
 
 

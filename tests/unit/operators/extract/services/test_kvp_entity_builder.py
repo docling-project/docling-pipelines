@@ -111,6 +111,11 @@ def test_nested_values_in_cells():
         {"t": [{"a": "1", "codes": ["A", "B"]}, {"a": "2", "codes": ["C"]}]},
         {"tags": ["a", "b"], "mixed": ["x", {"rows": [{"k": "1"}]}]},
         {"t": [{"n": {"m": [{"x": "1"}, {"x": "2"}]}}]},
+        {"t": [{"x": {"y": "2"}}, {"x": "1"}]},
+        {"t": [{"x": "1"}, {"x": {"y": "2"}}]},
+        {"t": [{"x": {"y": "1"}}, {"x": ["a"]}]},
+        {"t": [{"s": [{"x": "1"}, {"x": "2"}]}, {"s": [{"x": "3"}]}]},
+        {"t": [{"s": [{"x": "1"}, {"x": "2", "y": None}]}, {"s": [{"x": "3"}]}]},
         {},
     ],
 )
@@ -119,6 +124,12 @@ def test_round_trip(extracted):
 
     assert kvp_entities_to_dict(kvps=records) == extracted
     assert kvp_entities_to_dict(kvps=records[::-1]) == extracted
+
+
+def test_row_without_a_list_gets_no_items():
+    records = build_kvp_entities(extracted={"t": [{"a": "1"}, {"a": "2", "s": [{"k": "v"}]}]})
+
+    assert kvp_entities_to_dict(kvps=records) == {"t": [{"a": "1"}, {"a": "2", "s": [{"k": "v"}]}]}
 
 
 def test_leaf_paths_match_the_locations_of_the_records():

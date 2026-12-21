@@ -611,7 +611,9 @@ class EntityExtractionService:
         Raises:
             TypeError: If the entities are not an object
         """
-        entities = result.get(OperatorConstants.Misc.ENTITIES) or {}
+        entities = result.get(OperatorConstants.Misc.ENTITIES)
+        if entities is None:
+            entities = {}
         if not isinstance(entities, dict):
             raise TypeError(f"Entity adapter must return the entities as an object, got {type(entities).__name__}")
         return entities, result.get(OperatorConstants.Extraction.GROUNDING) or {}

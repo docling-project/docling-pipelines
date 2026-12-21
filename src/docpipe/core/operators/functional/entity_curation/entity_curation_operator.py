@@ -157,7 +157,7 @@ class EntityCurationOperator(AbstractOperator):
                 # Parse entities JSON
                 entities_json = row.get(self.entities_column)
 
-                if not entities_json:
+                if entities_json is None or entities_json == "":
                     self.record_skipped_document(
                         metadata=metadata,
                         doc_id=doc_id,

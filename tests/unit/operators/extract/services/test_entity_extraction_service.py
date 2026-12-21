@@ -496,6 +496,13 @@ def test_finalize_table_writes_the_location_of_each_value():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("entities", [[1], [], "", 0, False])
+def test_entities_must_be_an_object(entities):
+    with pytest.raises(TypeError, match="as an object"):
+        EntityExtractionService.read_result(result={OperatorConstants.Misc.ENTITIES: entities})
+
+
+@pytest.mark.unit
 def test_adapter_that_returns_a_list_fails_only_its_document():
     """An adapter that does not return an object is reported on the document."""
     service = _make_service()

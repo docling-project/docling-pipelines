@@ -325,13 +325,14 @@ class TestEntityCurationOperator:
             "items": [{"sku": "A"}, {"sku": None}, {"sku": "C"}],
         }
 
-    def test_empty_list_does_not_fail(self, classes_dir):
+    @pytest.mark.parametrize("entities", [["[]"], pa.array([[]], pa.list_(pa.string()))], ids=["json", "native"])
+    def test_empty_list_does_not_fail(self, classes_dir, entities):
         self._invoice_class(classes_dir)
-        table = pa.table({"id": ["a"], "entities": ["[]"], "document_type": ["invoice"]})
+        table = pa.table({"id": ["a"], "entities": entities, "document_type": ["invoice"]})
 
         tables, metadata = EntityCurationOperator({}).transform(table)
 
-        assert metadata[Metrics.External.FAILED_DOCS] == []
+        assert metadata[Metrics.External.PROCESSED_DOCS] == 1
         assert json.loads(tables[0].column("transformed_entities")[0].as_py()) == {"invoice": {"number": None}}
 
     @pytest.mark.parametrize(

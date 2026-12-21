@@ -834,6 +834,15 @@ def test_extract_entities_single_empty_raw_text_adds_no_error(adapter):
     assert result["failed_chunks"] == 0
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("raw_text", ["[1, 2]", "[]"])
+def test_raw_text_that_is_not_an_object_fails_the_page(adapter, raw_text):
+    result = _extract_with_raw_text(adapter, raw_text=raw_text)
+
+    assert result["success"] is False
+    assert DoclingEntityAdapter.NOT_AN_OBJECT_ERROR in result["error"]
+
+
 def _extract_pages(adapter, *pages):
     """Run extract_entities_single on (extracted_data, errors) pairs, one per page."""
     mock_pages = [

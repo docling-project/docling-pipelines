@@ -98,6 +98,7 @@ Examples:
 """
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -772,8 +773,6 @@ def main() -> int:
     if args.entity_mode == "litellm":
         custom_schema = None
         if args.schema:
-            import json
-
             try:
                 custom_schema = json.loads(args.schema)
             except json.JSONDecodeError as e:
@@ -805,8 +804,6 @@ def main() -> int:
     elif args.entity_mode == "watsonx":
         custom_schema = None
         if args.schema:
-            import json
-
             try:
                 custom_schema = json.loads(args.schema)
             except json.JSONDecodeError as e:
@@ -864,8 +861,6 @@ def main() -> int:
             print("\nExample:")
             print('  --schema \'{"type": "object", "properties": {"invoice_number": {"type": "string"}}}\'')
             return 1
-
-        import json
 
         try:
             custom_schema = json.loads(args.schema)

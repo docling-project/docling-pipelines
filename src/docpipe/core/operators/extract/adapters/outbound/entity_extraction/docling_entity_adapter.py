@@ -464,7 +464,7 @@ class DoclingEntityAdapter(EntityExtractionPort):
                             page.page_no,
                         )
                         page_errors.append(self.INVALID_JSON_ERROR)
-                elif extracted_data is not None and not isinstance(extracted_data, dict):
+                if extracted_data is not None and not isinstance(extracted_data, dict):
                     page_errors.append(self.NOT_AN_OBJECT_ERROR)
 
                 if isinstance(extracted_data, dict) and has_value(extracted_data):

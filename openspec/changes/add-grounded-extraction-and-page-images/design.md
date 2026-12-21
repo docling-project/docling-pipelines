@@ -161,7 +161,7 @@ The last five fields appear only on table cells. A plain field has the same stru
 | Entity-only node, upstream node wrote only markdown | No |
 | Formats without page positions, for example Markdown and plain text | No |
 
-**Table columns** are all fields that occur in any row, in the order in which they first occur. `table_col_index` is the position in that order. The inverse function rebuilds the object from the labels and indexes. Field names that contain a dot or a bracket cannot be told apart from nesting, so they come back as nested objects.
+**Table columns** are all fields that occur in any row, in the order in which they first occur. `table_col_index` is the position in that order. A row whose list in a cell is shorter than in other rows has no record for the missing items. The inverse function rebuilds the object from the labels and indexes. Field names that contain a dot or a bracket cannot be told apart from nesting, so they come back as nested objects.
 
 Ids are numbered in document order, from 1, and are unique within a document.
 
