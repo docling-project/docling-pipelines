@@ -16,10 +16,13 @@ Supports:
       python examples/slack_rag_bot.py --ask "What was decided?" --post-to-slack
   - Polling Slack channel for @mentions, `!ask <question>`, `?` questions, and `!sync`:
       python examples/slack_rag_bot.py --channel read-history
-  - Socket Mode: live-ingest every message in channels the bot is invited to through the
-    streaming orchestrator, and answer @mentions and DMs (needs SLACK_APP_TOKEN and the
-    `slack` extra: uv pip install -e ".[dev,slack]"):
+  - Socket Mode (DEPRECATED; use the Slack Kafka services instead, see
+    services/slack/docs/SLACK_KAFKA_SERVICES_GUIDE.md): live-ingest every message in channels the bot
+    is invited to through the streaming orchestrator, and answer @mentions and DMs (needs
+    SLACK_APP_TOKEN and the `slack` extra: uv pip install -e ".[dev,slack]"):
       python examples/slack_rag_bot.py --socket-mode
+    The bot and the Kafka services use separate collections (this bot defaults to `slack_history`, the
+    services to `slack_messages`) and must not share a Milvus Lite file while both run.
 """
 
 from __future__ import annotations
@@ -3148,8 +3151,20 @@ class _SlackSocketBot:
         _post_slack_message(token=self._bot_token, channel_id=channel, text=text, thread_ts=thread_ts)
 
 
+_SOCKET_MODE_DEPRECATION = (
+    "--socket-mode is deprecated and will be removed: the Slack Kafka services (slack-bridge, slack-router, "
+    "slack-answerer) replace it with a durable, replayable pipeline. See "
+    "services/slack/docs/SLACK_KAFKA_SERVICES_GUIDE.md and services/slack/docs/SLACK_OPERATIONS_RUNBOOK.md. "
+    "The services use their own collection (slack_messages), separate from this bot's."
+)
+
+
 def _run_socket_mode(*, args: argparse.Namespace) -> None:
-    """Run the Socket Mode bot: live-ingest channel messages and answer @mentions and DMs."""
+    """Run the deprecated Socket Mode bot: live-ingest channel messages and answer @mentions and DMs.
+
+    Superseded by the Slack Kafka services; kept running during the staged rollout so the two can be compared.
+    """
+    logger.warning(_SOCKET_MODE_DEPRECATION)
     app_token = os.environ.get("SLACK_APP_TOKEN", "").strip()
     if not app_token.startswith("xapp-"):
         raise SystemExit(
@@ -3282,6 +3297,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--socket-mode",
         action="store_true",
         help=(
+            "DEPRECATED (replaced by the Slack Kafka services, see services/slack/docs/SLACK_KAFKA_SERVICES_GUIDE.md). "
             "Use Slack Socket Mode instead of polling: live-ingest every message in channels the bot is "
             "invited to (via --flow-file and the streaming orchestrator) and answer @mentions and DMs. "
             "Needs SLACK_APP_TOKEN and the slack extra; --channel, --poll-interval and --once are ignored."

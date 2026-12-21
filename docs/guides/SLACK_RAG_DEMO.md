@@ -8,9 +8,11 @@
   - **IBM Bob CLI** (`bob`) on your `PATH` with `BOB_API_KEY`
 - Permission to install apps in your Slack workspace
 
+> **Socket Mode in this bot is deprecated.** The Slack Kafka services (`services/slack/`: bridge, router, answerer, replay) replace it with a durable, replayable pipeline; start with [`SLACK_KAFKA_SERVICES_GUIDE.md`](../../services/slack/docs/SLACK_KAFKA_SERVICES_GUIDE.md) and the [rollout runbook](../../services/slack/docs/SLACK_OPERATIONS_RUNBOOK.md). This bot and the Kafka services use **separate collections**: the bot writes `slack_history` (`--collection`), the services write `slack_messages`. The services use the networked Milvus of their Compose stack by default; if you point them at a Milvus Lite file instead, use a different file from this bot's `MILVUS_URI` (only one process can open a Lite file). Polling (`--channel`) and one-shot `--ask` are not deprecated and are unchanged.
+
 ## Choose a mode
 
-| | Socket Mode (recommended) | Polling |
+| | Socket Mode (deprecated, see above) | Polling |
 |---|---|---|
 | How it works | The bot keeps a WebSocket open to Slack; Slack pushes events to it. No public URL needed. | The bot checks one channel every 3 seconds. |
 | Ingests | Every new message in channels the bot is in, live; automatically backfills channel history when invited (`member_joined_channel`), and catches up missed offline invites on startup with `--per-channel-collections` | Only when someone posts `@bot !sync` |

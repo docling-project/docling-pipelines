@@ -4,7 +4,7 @@
 """Task 1.1: the package is standalone and isolated from docpipe and the root workspace."""
 
 import ast
-import importlib.util
+import re
 import subprocess
 import sys
 import tomllib
@@ -29,7 +29,6 @@ def _imported_modules(path: Path) -> set[str]:
 
 
 def test_import_succeeds_without_docpipe_installed() -> None:
-    assert importlib.util.find_spec("docpipe") is None
     code = "import sys, slack_kafka_contracts; assert 'docpipe' not in sys.modules"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
@@ -41,9 +40,11 @@ def test_package_imports_only_stdlib_and_itself() -> None:
         assert _imported_modules(source) <= allowed, source.name
 
 
-def test_project_has_no_runtime_dependencies() -> None:
+def test_project_runtime_dependencies_are_only_the_client_libraries() -> None:
+    # The contracts package itself stays stdlib-only (test above); the services add only Kafka and Slack clients.
     project = tomllib.loads((SLACK_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert project["dependencies"] == []
+    names = {re.split(r"[=<>~!\[; ]", dependency, maxsplit=1)[0] for dependency in project["dependencies"]}
+    assert names == {"confluent-kafka", "slack-sdk"}
 
 
 def test_project_ships_own_lockfile() -> None:

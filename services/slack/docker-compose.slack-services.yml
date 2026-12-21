@@ -1,0 +1,217 @@
+# Slack services profile. Layer it over the core event-streaming file AND the Slack overlay (topics, schema, guard):
+#
+#   docker compose \
+#     --env-file deployments/docker/event-streaming/.env --env-file services/slack/.env.slack \
+#     -f deployments/docker/event-streaming/docker-compose.yml \
+#     -f services/slack/docker-compose.slack.yml \
+#     -f services/slack/docker-compose.slack-services.yml up -d --build
+#
+# Compose resolves relative paths in every layered file against the directory of the FIRST file
+# (deployments/docker/event-streaming/), so the paths below start from there.
+#
+# Build order: the answerer image starts from the core docpipe image, which this file tags docpipe-event-streaming:local.
+# Run `docker compose ... build docpipe` before the first `up --build`, or let compose build both in one run.
+#
+# Only the bridge receives SLACK_APP_TOKEN. Every service has an explicit environment list and no env_file, so a
+# variable that is not named here never reaches a container.
+
+services:
+  # The ingest worker (core service) also needs the bot token for the Slack source adapter (flow variable
+  # ${SLACK_TOKEN}) and the Milvus endpoint the registered flows point at.
+  docpipe:
+    image: docpipe-event-streaming:local
+    environment:
+      SLACK_TOKEN: ${SLACK_BOT_TOKEN:?Set SLACK_BOT_TOKEN (bot token, xoxb-...)}
+    depends_on:
+      milvus:
+        condition: service_healthy
+
+  # Imports slack_rag_kafka_milvus.json and slack_delete_milvus.json as saved flows and registers the event mappings
+  # slack.ingest and slack.delete through the REST API. Safe to run again. The router waits for it to finish.
+  slack-register-mappings:
+    image: python:3.12.10-slim
+    user: "65534:65534"
+    environment:
+      DOCPIPE_API_URL: http://docpipe:8080
+      DOCPIPE_API_TOKEN: ${DOCPIPE_API_TOKEN:-}
+      SLACK_MILVUS_URI: ${SLACK_MILVUS_URI:-http://milvus:19530}
+      SLACK_FLOWS_DIR: /app/flows
+      SLACK_REGISTER_WAIT_SECONDS: ${SLACK_REGISTER_WAIT_SECONDS:-300}
+    volumes:
+      - ../../../services/slack/scripts/register_mappings.py:/app/register_mappings.py:ro
+      - ../../../sample_flows/use_cases:/app/flows:ro
+    command: ["python", "/app/register_mappings.py"]
+    depends_on:
+      docpipe:
+        condition: service_started
+      slack-register-schema:
+        condition: service_completed_successfully
+
+  # A single-node Milvus with embedded etcd and local storage. The registered flows and the answerer share it.
+  milvus:
+    image: milvusdb/milvus:v2.6.28
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+      DEPLOY_MODE: STANDALONE
+    volumes:
+      - milvus-data:/var/lib/milvus
+      - ../../../services/slack/milvus/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+    ports:
+      - "127.0.0.1:19530:19530"
+    # Local development only: Milvus standalone requires unconfined seccomp in some Docker/Podman setups.
+    # Do not carry seccomp:unconfined into production deployments.
+    security_opt:
+      - seccomp:unconfined
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 90s
+
+  # The answerer's lease table lives here (the `slack_answer_lease` migration owns its own version table).
+  slack-postgres:
+    image: postgres:17.5
+    environment:
+      POSTGRES_DB: slack
+      POSTGRES_USER: slack
+      POSTGRES_PASSWORD: ${SLACK_POSTGRES_PASSWORD:?Set SLACK_POSTGRES_PASSWORD}
+    volumes:
+      - slack-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U slack -d slack"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  slack-bridge:
+    build:
+      context: ../../../services/slack
+      dockerfile: Dockerfile
+      target: bridge
+    image: slack-bridge:local
+    environment:
+      SLACK_APP_TOKEN: ${SLACK_APP_TOKEN:?Set SLACK_APP_TOKEN (app-level token, xapp-..., bridge only)}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SLACK_LOG_LEVEL: ${SLACK_LOG_LEVEL:-INFO}
+    ports:
+      # Host port 8085 avoids colliding with schema-registry on 127.0.0.1:8081.
+      - "127.0.0.1:8085:8081"
+    depends_on:
+      slack-kafka-init:
+        condition: service_completed_successfully
+
+  slack-router:
+    build:
+      context: ../../../services/slack
+      dockerfile: Dockerfile
+      target: router
+    image: slack-router:local
+    environment:
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:?Set SLACK_BOT_TOKEN (bot token, xoxb-...)}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      KAFKA_INPUT_TOPIC: ${KAFKA_INPUT_TOPIC:?Set KAFKA_INPUT_TOPIC}
+      SLACK_ROUTER_INGEST_ONLY: ${SLACK_ROUTER_INGEST_ONLY:-false}
+      SLACK_LOG_LEVEL: ${SLACK_LOG_LEVEL:-INFO}
+      SLACK_LAG_SAMPLE_SECONDS: ${SLACK_LAG_SAMPLE_SECONDS:-15}
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      slack-kafka-init:
+        condition: service_completed_successfully
+      slack-register-schema:
+        condition: service_completed_successfully
+      slack-register-mappings:
+        condition: service_completed_successfully
+
+  # Creates or upgrades the answerer lease table before the answerer starts.
+  slack-answerer-migrate:
+    build:
+      context: ../../../services/slack
+      dockerfile: Dockerfile
+      target: answerer
+      args:
+        DOCPIPE_BASE_IMAGE: docpipe-event-streaming:local
+    image: slack-answerer:local
+    entrypoint: ["python", "-m", "slack_answerer.migrate"]
+    command: []
+    environment:
+      DATABASE_URL: postgresql+psycopg2://slack:${SLACK_POSTGRES_PASSWORD:?Set SLACK_POSTGRES_PASSWORD}@slack-postgres:5432/slack
+    depends_on:
+      slack-postgres:
+        condition: service_healthy
+
+  slack-answerer:
+    build:
+      context: ../../../services/slack
+      dockerfile: Dockerfile
+      target: answerer
+      args:
+        DOCPIPE_BASE_IMAGE: docpipe-event-streaming:local
+    image: slack-answerer:local
+    environment:
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:?Set SLACK_BOT_TOKEN (bot token, xoxb-...)}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      DATABASE_URL: postgresql+psycopg2://slack:${SLACK_POSTGRES_PASSWORD:?Set SLACK_POSTGRES_PASSWORD}@slack-postgres:5432/slack
+      MILVUS_URI: ${SLACK_MILVUS_URI:-http://milvus:19530}
+      SLACK_COLLECTION_NAME: ${SLACK_COLLECTION_NAME:-slack_messages}
+      SLACK_ANSWERER_MAX_CONCURRENCY: ${SLACK_ANSWERER_MAX_CONCURRENCY:-4}
+      # The flow mapped to slack.ingest is read from the docpipe API, so query vectors match the ingested ones.
+      DOCPIPE_API_URL: http://docpipe:8080
+      DOCPIPE_API_TOKEN: ${DOCPIPE_API_TOKEN:-}
+      SLACK_VECTOR_DB_PROVIDER: ${SLACK_VECTOR_DB_PROVIDER:-milvus}
+      SLACK_LLM_PROVIDER: ${SLACK_LLM_PROVIDER:-watsonx}
+      SLACK_LLM_MODEL_ID: ${SLACK_LLM_MODEL_ID:-ibm/granite-3-8b-instruct}
+      # LLM provider credentials exported in the operator shell (empty defaults allow selecting any provider).
+      WATSONX_API_KEY: ${WATSONX_API_KEY:-}
+      WATSONX_CONTAINER_ID: ${WATSONX_CONTAINER_ID:-}
+      WATSONX_API_BASE_URL: ${WATSONX_API_BASE_URL:-}
+      WATSONX_CONTAINER_KIND: ${WATSONX_CONTAINER_KIND:-project}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DOCPIPE_DATA_PATH: /data
+      HF_HOME: /data/models/huggingface
+      OLLAMA_HOST: http://ollama:11434
+      SLACK_LAG_SAMPLE_SECONDS: ${SLACK_LAG_SAMPLE_SECONDS:-15}
+    volumes:
+      - docpipe-data:/data
+    ports:
+      - "127.0.0.1:8083:8083"
+    depends_on:
+      slack-kafka-init:
+        condition: service_completed_successfully
+      slack-answerer-migrate:
+        condition: service_completed_successfully
+      slack-register-mappings:
+        condition: service_completed_successfully
+      milvus:
+        condition: service_healthy
+
+  # Dead-letter replay is a deliberate operator action, so it only starts with `--profile replay`.
+  slack-replay-consumer:
+    build:
+      context: ../../../services/slack
+      dockerfile: Dockerfile
+      target: replay
+    image: slack-replay:local
+    profiles: ["replay"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_INPUT_TOPIC: ${KAFKA_INPUT_TOPIC:?Set KAFKA_INPUT_TOPIC}
+      DOCPIPE_EVENT_DLQ_TOPIC: ${DOCPIPE_EVENT_DLQ_TOPIC:-}
+      SLACK_REPLAY_RATE_PER_SECOND: ${SLACK_REPLAY_RATE_PER_SECOND:-10}
+      SLACK_LAG_SAMPLE_SECONDS: ${SLACK_LAG_SAMPLE_SECONDS:-15}
+    ports:
+      - "127.0.0.1:8084:8084"
+    depends_on:
+      slack-kafka-init:
+        condition: service_completed_successfully
+
+volumes:
+  milvus-data:
+  slack-postgres-data:
