@@ -10,7 +10,10 @@ with EntityExtractionAdapterFactory. This class is the shared base and is not
 registered directly.
 """
 
+import functools
 import json
+import math
+import warnings
 from typing import Any
 
 import pyarrow as pa
@@ -20,12 +23,34 @@ from docpipe.core.adapters.llm_adapter_factory import LLMAdapterFactory
 from docpipe.core.constants import OperatorConstants
 from docpipe.core.operators.extract.ports.outbound.entity_extraction import EntityExtractionPort
 from docpipe.core.operators.extract.services.entity_extraction_service import EntityExtractionService
+from docpipe.core.operators.extract.services.layout_aware_entity_extractor import (
+    DEFAULT_MAX_INPUT_TOKENS,
+    LayoutAwareEntityExtractor,
+)
 from docpipe.core.ports.llm_inference_port import LLMInferencePort
 from docpipe.utils.document_class_utils import DocumentClassUtils
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.llm import parse_llm_json_response
 
 logger = get_logger(__name__)
+
+
+def _warn_max_doc_chars_deprecated(*, ignored: bool) -> None:
+    """Emit the deprecation warning for ``max_doc_chars``."""
+    message = (
+        "Entity extraction parameter 'max_doc_chars' is deprecated and will be removed in a future major release. "
+        "Use 'max_input_tokens' instead."
+    )
+    if ignored:
+        message += " 'max_doc_chars' is ignored because 'max_input_tokens' is set."
+    warnings.warn(message, DeprecationWarning, stacklevel=2)
+    logger.warning(message)
+
+
+@functools.lru_cache(maxsize=1024)
+def _warn_max_doc_chars_deprecated_once(*, job_run_id: str, node_id: str | None, ignored: bool) -> None:
+    """Emit the deprecation warning once per node of a job run, because each batch creates a new adapter."""
+    _warn_max_doc_chars_deprecated(ignored=ignored)
 
 
 class LLMEntityAdapter(EntityExtractionPort):
@@ -45,7 +70,8 @@ class LLMEntityAdapter(EntityExtractionPort):
         model_name: LLM model identifier
         temperature: LLM sampling temperature (0.0 = deterministic)
         max_tokens: Maximum tokens for LLM response
-        max_doc_chars: Maximum document characters to send to LLM
+        max_input_tokens: Maximum input tokens of one LLM call
+        max_doc_chars: Deprecated limit for the document text of one LLM call, or None
         llm_adapter: LLMInferencePort instance for LLM communication
     """
 
@@ -104,6 +130,12 @@ class LLMEntityAdapter(EntityExtractionPort):
             if value is not None and not isinstance(value, (int, float)):
                 raise ValueError(f"LLMEntityAdapter '{param}' must be a number")
 
+        max_input_tokens = config.get(OperatorConstants.LLM.MAX_INPUT_TOKENS)
+        if max_input_tokens is not None and (type(max_input_tokens) is not int or max_input_tokens < 1):
+            raise ValueError(
+                f"Entity extraction '{OperatorConstants.LLM.MAX_INPUT_TOKENS}' must be an integer of at least 1"
+            )
+
         super().validate(config=config)
 
     def _init_adapter_config(self, *, config: dict[str, Any]) -> None:
@@ -115,7 +147,8 @@ class LLMEntityAdapter(EntityExtractionPort):
                 - model_name: LLM model identifier
                 - temperature: Sampling temperature (default: 0.0)
                 - max_tokens: Maximum response tokens (default: 2000)
-                - max_doc_chars: Maximum document characters (default: 8000)
+                - max_input_tokens: Maximum input tokens of one LLM call (default: 4096)
+                - max_doc_chars: Deprecated, use max_input_tokens
                 - entity_provider_config: Provider-specific configuration
         """
         self.provider: str = str(config.get(OperatorConstants.Config.PROVIDER)).lower()
@@ -128,8 +161,7 @@ class LLMEntityAdapter(EntityExtractionPort):
         max_tokens = config.get(OperatorConstants.LLM.MAX_TOKENS, 4096)
         self.max_tokens = int(max_tokens) if max_tokens is not None else 4096
 
-        max_doc_chars = config.get(OperatorConstants.LLM.MAX_DOC_CHARS, 8000)
-        self.max_doc_chars = int(max_doc_chars) if max_doc_chars is not None else 8000
+        self._init_input_limits(config=config)
 
         # Get provider-specific configuration
         provider_config = config.get("entity_provider_config", {})
@@ -181,7 +213,10 @@ class LLMEntityAdapter(EntityExtractionPort):
                 OperatorConstants.Config.MODEL_NAME: provider_config.get(OperatorConstants.Config.MODEL_ID),
                 OperatorConstants.LLM.TEMPERATURE: provider_config.get(OperatorConstants.LLM.TEMPERATURE, 0.0),
                 OperatorConstants.LLM.MAX_TOKENS: provider_config.get(OperatorConstants.LLM.MAX_TOKENS, 4096),
-                OperatorConstants.LLM.MAX_DOC_CHARS: entity_extraction_config.get("max_doc_chars", 8000),
+                OperatorConstants.LLM.MAX_INPUT_TOKENS: entity_extraction_config.get(
+                    OperatorConstants.LLM.MAX_INPUT_TOKENS
+                ),
+                OperatorConstants.LLM.MAX_DOC_CHARS: entity_extraction_config.get(OperatorConstants.LLM.MAX_DOC_CHARS),
                 "entity_provider_config": provider_config,
             }
         )
@@ -193,6 +228,30 @@ class LLMEntityAdapter(EntityExtractionPort):
         from docpipe.core.operators.extract.adapters.outbound.entity_extraction.llm_entity_config import LLMEntityConfig
 
         return LLMEntityConfig
+
+    def _init_input_limits(self, *, config: dict[str, Any]) -> None:
+        """Read the input limit and map the deprecated ``max_doc_chars`` to a limit for the document text.
+
+        Args:
+            config: Adapter configuration dictionary
+        """
+        max_input_tokens = config.get(OperatorConstants.LLM.MAX_INPUT_TOKENS)
+        max_doc_chars = config.get(OperatorConstants.LLM.MAX_DOC_CHARS)
+
+        self.max_input_tokens: int = max_input_tokens if max_input_tokens is not None else DEFAULT_MAX_INPUT_TOKENS
+        self.max_doc_chars: int | None = None
+        if max_doc_chars is None:
+            return
+
+        ignored = max_input_tokens is not None
+        if not ignored:
+            self.max_doc_chars = int(max_doc_chars)
+        if self.job_run_id:
+            _warn_max_doc_chars_deprecated_once(
+                job_run_id=str(self.job_run_id), node_id=str(self.node_id), ignored=ignored
+            )
+        else:
+            _warn_max_doc_chars_deprecated(ignored=ignored)
 
     def _validate_adapter(self) -> None:
         """Validate LLM adapter configuration on initialization.
@@ -416,55 +475,28 @@ class LLMEntityAdapter(EntityExtractionPort):
             {
                 "success": bool,              # Extraction success indicator
                 "entities": dict,             # Extracted entities as dictionary
-                "error": str | None           # Error message if failed
+                "error": str | None,          # Error message if failed
+                "failed_chunks": int          # Parts of the document that gave no result
             }
         """
         # Convert bytes to string if needed
         if isinstance(content, bytes):
             content = content.decode("utf-8", errors="ignore")
 
-        # Truncate content if too long
-        if len(content) > self.max_doc_chars:
-            logger.warning(
-                "Document %s content truncated from %d to %d characters",
-                doc_id,
-                len(content),
-                self.max_doc_chars,
-            )
-            content = content[: self.max_doc_chars]
+        extractor = LayoutAwareEntityExtractor(
+            llm_call=self._call_llm,
+            build_prompt=self._build_prompts,
+            max_input_tokens=self.max_input_tokens,
+            max_content_tokens=math.ceil(self.max_doc_chars / 4) if self.max_doc_chars is not None else None,
+            parse_response=self._parse_json_response,
+        )
 
-        # non-empty schema (covers fields, columns, and flat custom_schema formats).
-        if schema:
-            system_prompt = OperatorConstants.ExtractionModes.ENTITY_EXTRACTION_SYSTEM_PROMPT
-            user_prompt = self._build_schema_prompt(content=content, schema=schema)
-        else:
-            # Schema-free extraction
-            system_prompt = OperatorConstants.ExtractionModes.ENTITY_EXTRACTION_SCHEMA_FREE_SYSTEM_PROMPT
-            user_prompt = self._build_schema_free_prompt(content=content)
-
-        # Call LLM using chat interface for better provider compatibility
         try:
-            messages = [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt},
-            ]
-
-            response = self.llm_adapter.chat(
-                messages=messages,
-                temperature=self.temperature,
-                max_tokens=self.max_tokens,
+            outcome = extractor.extract(
+                content=content,
+                schema=schema,
+                template=self._build_json_template(schema=schema) if schema else None,
             )
-
-            # Parse JSON response
-            entities = self._parse_json_response(response)
-            logger.debug("Extracted %d entities from document %s", len(entities), doc_id)
-
-            return {
-                OperatorConstants.Extraction.SUCCESS: True,
-                OperatorConstants.Misc.ENTITIES: entities,
-                OperatorConstants.Extraction.ERROR: None,
-            }
-
         except Exception as e:
             error_msg = f"Error extracting entities from document {doc_id}: {e}"
             logger.error(error_msg)
@@ -474,27 +506,77 @@ class LLMEntityAdapter(EntityExtractionPort):
                 OperatorConstants.Extraction.ERROR: error_msg,
             }
 
+        logger.debug(
+            "Extracted %d entities from document %s in %d calls", len(outcome.entities), doc_id, outcome.llm_calls
+        )
+        if outcome.failed_chunks:
+            logger.warning(
+                "Entities of document %s are incomplete: %d of %d parts failed",
+                doc_id,
+                outcome.failed_chunks,
+                outcome.llm_calls,
+            )
+        return {
+            OperatorConstants.Extraction.SUCCESS: True,
+            OperatorConstants.Misc.ENTITIES: outcome.entities,
+            OperatorConstants.Extraction.ERROR: None,
+            OperatorConstants.Extraction.FAILED_CHUNKS: outcome.failed_chunks,
+        }
+
+    def _build_prompts(self, *, content: str, schema: dict[str, Any] | None) -> tuple[str, str]:
+        """Build the system and user prompt for a piece of document text.
+
+        Args:
+            content: Document text
+            schema: Schema dictionary, or None for schema-free extraction
+
+        Returns:
+            Tuple of (system prompt, user prompt)
+        """
+        # non-empty schema (covers fields, columns, and flat custom_schema formats).
+        if schema:
+            return (
+                OperatorConstants.ExtractionModes.ENTITY_EXTRACTION_SYSTEM_PROMPT,
+                self._build_schema_prompt(content=content, schema=schema),
+            )
+        return (
+            OperatorConstants.ExtractionModes.ENTITY_EXTRACTION_SCHEMA_FREE_SYSTEM_PROMPT,
+            self._build_schema_free_prompt(content=content),
+        )
+
+    def _call_llm(self, *, system_prompt: str, user_prompt: str) -> str:
+        """Call the model through the chat interface, for better provider compatibility.
+
+        Args:
+            system_prompt: System prompt
+            user_prompt: User prompt
+
+        Returns:
+            Reply of the model
+        """
+        return self.llm_adapter.chat(
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+        )
+
     def _parse_json_response(self, response: str) -> dict[str, Any]:
-        """Parse JSON response from LLM, handling markdown fences and errors.
+        """Parse JSON response from LLM, handling markdown fences.
 
         Args:
             response: Raw LLM response string
 
         Returns:
-            Parsed JSON dictionary, or empty dict if parsing fails
-        """
-        from docpipe.exceptions.docpipe_exceptions import DocpipeException
+            Parsed and normalised JSON dictionary
 
-        try:
-            parsed = parse_llm_json_response(
-                response,
-                log_on_error=True,
-                log_level="warning",
-            )
-            return self._normalise_response(parsed)
-        except DocpipeException:
-            # Return empty dict on parsing failure (maintains backward compatibility)
-            return {}
+        Raises:
+            DocpipeException: If the response is not valid JSON
+        """
+        parsed = parse_llm_json_response(response, log_on_error=True, log_level="warning")
+        return self._normalise_response(parsed)
 
     def _normalise_response(self, obj: Any) -> Any:
         """Recursively normalise a parsed LLM response.

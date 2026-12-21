@@ -854,6 +854,42 @@ Example (all recognised fields shown; only `repo_id` is required):
 
 > **Note:** Any key not listed in the table above is unrecognised and will be dropped. A `WARNING` log entry is emitted listing the ignored key names.
 
+### Long Documents
+
+These parameters are set directly under `entity_extraction` and apply to the LLM providers (`litellm`, `watsonx`).
+
+| Parameter          | Type    | Default | Description |
+| ------------------ | ------- | ------- | ----------- |
+| `max_input_tokens` | integer | `4096`  | Maximum input tokens of one LLM call. Covers the whole input: instructions, schema and document text. Must be at least 1 |
+| `max_doc_chars`    | integer | none    | **Deprecated**, use `max_input_tokens`. Maximum characters of document text per LLM call. Ignored when `max_input_tokens` is set |
+
+Document text is never cut off. A document that fits the limit is sent in one call. A longer one is split on line
+boundaries and processed in order, one call per part:
+
+- **Size estimate:** one token per four characters. Leave some room below the context window of the model, and
+  remember that the reply (`max_tokens`) also needs space in it.
+- **Minimum:** each call gets at least 256 tokens of document text, even if the schema alone exceeds the limit. A
+  warning in the log says so.
+- **Context:** from the second part on, the prompt also has the last lines of the previous part.
+- **Merging:** for a single value, the first part that has one wins. Rows of a list are collected from all parts.
+  Nested objects are merged field by field.
+- **Fewer calls:** processing stops early when every field of the schema has a value and none of them is a list.
+- **Failures:** a part that fails is logged and skipped. The document fails only when all parts fail. The node
+  metadata field `entities_partial_docs_count` counts documents with missing parts.
+
+```json
+{
+  "entity_extraction": {
+    "provider": "litellm",
+    "max_input_tokens": 16000,
+    "provider_config": {
+      "model_id": "openai/granite4:latest",
+      "api_base": "http://localhost:11434/v1"
+    }
+  }
+}
+```
+
 ### LiteLLM Entity Extraction Parameters
 
 All parameters are nested under `entity_extraction.provider_config`:
@@ -1271,8 +1307,8 @@ curl http://localhost:5001/health
    - VLM extraction: Use 1 worker due to high memory requirements
 
 2. **Document Size:**
-   - For large documents with entity extraction, adjust `max_doc_chars` to control LLM input size
-   - Consider chunking very large documents before extraction
+   - Set `max_input_tokens` to what your model and its context window can handle. Documents that do not fit are
+     processed in several LLM calls, so a higher limit means fewer calls. See [Long Documents](#long-documents)
 
 3. **Parallel Processing:**
    - Set top-level `use_processes: true` for CPU-intensive tasks
@@ -1346,7 +1382,7 @@ Complete sample flows are available in [`sample_flows/`](../../../sample_flows/)
 
 **Issue: "Entity extraction returns empty results"**
 - Verify document content is not empty after text extraction
-- Check `max_doc_chars` is not too restrictive
+- Check the logs for replies that are not valid JSON. A `max_tokens` value that is too low cuts the reply off
 - For schema-based extraction, ensure the schema matches the document structure
 - Review LLM model capabilities for the extraction task
 

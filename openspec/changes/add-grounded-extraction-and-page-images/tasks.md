@@ -9,14 +9,14 @@ Each numbered stage is one stacked PR. Do not start a stage before its prerequis
 
 ## 1. Long documents without truncation
 
-- [ ] 1.1 [backend] Add `max_input_tokens` constants, validation (integer >= 1, no booleans), factory plumbing and operator metadata.
-- [ ] 1.2 [backend] Add markdown chunking in `services/page_chunker.py`: line boundaries, measured overhead, 256-token floor, no invented page numbers.
-- [ ] 1.3 [backend] Add `services/layout_aware_entity_extractor.py`: injected callables, merge rules, early stop for all three schema formats, tail context, chunk failure rules.
-- [ ] 1.4 [backend] Replace truncation in `LLMEntityAdapter.extract_entities_single`. Test that the messages for a document that fits equal the current ones.
+- [x] 1.1 [backend] Add `max_input_tokens` constants, validation (integer >= 1, no booleans), factory plumbing and operator metadata.
+- [x] 1.2 [backend] Add markdown chunking in `services/page_chunker.py`: line boundaries, measured overhead, 256-token floor, no invented page numbers.
+- [x] 1.3 [backend] Add `services/layout_aware_entity_extractor.py`: injected callables, merge rules, early stop for all three schema formats, tail context, chunk failure rules.
+- [x] 1.4 [backend] Replace truncation in `LLMEntityAdapter.extract_entities_single`. Test that the messages for a document that fits equal the current ones.
 - [ ] 1.5 [backend] Map `max_doc_chars` to the content budget with one `DeprecationWarning` and log line per run. Mark it as deprecated in metadata. Open the tracking issue labelled `deprecation`.
-- [ ] 1.6 [backend] Add `entities_partial_docs_count` to node metadata with a `SUM` aggregation strategy and tests, on the streaming path, in `EntityExtractionService` and in `_consolidate_metadata`.
-- [ ] 1.7 [backend] Update the Stage 1 documents, sample flows, example and notebook. Start the migration guide. Put the Stage 1 text of `design.md` 6.5 in the PR.
-- [ ] 1.8 [backend] Verify: extract and entity curation unit tests, `ruff`, `mypy`, `--validate` on changed sample flows.
+- [x] 1.6 [backend] Add `entities_partial_docs_count` to node metadata with a `SUM` aggregation strategy and tests, on the streaming path, in `EntityExtractionService` and in `_consolidate_metadata`.
+- [x] 1.7 [backend] Update the Stage 1 documents, sample flows, example and notebook. Start the migration guide. Put the Stage 1 text of `design.md` 6.5 in the PR.
+- [x] 1.8 [backend] Verify: extract and entity curation unit tests, `ruff`, `mypy`, `--validate` on changed sample flows.
 
 ## 2. Key-value entity output
 

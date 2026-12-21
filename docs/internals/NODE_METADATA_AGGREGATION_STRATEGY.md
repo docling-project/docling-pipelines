@@ -103,6 +103,7 @@ DEFAULT_STRATEGIES = {
     "total_docs": AggregationStrategy.SUM,
     "failed_docs_count": AggregationStrategy.SUM,
     "skipped_docs_count": AggregationStrategy.SUM,
+    "entities_partial_docs_count": AggregationStrategy.SUM,  # Extract operator
 
     # Document ID lists - union to avoid duplicates
     "docs_completed": AggregationStrategy.UNION,

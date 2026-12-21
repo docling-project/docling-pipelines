@@ -1,0 +1,208 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""Tests for entity extraction across several LLM calls. No operator or provider is involved."""
+
+import copy
+import json
+from unittest.mock import patch
+
+import pytest
+
+from docpipe.core.operators.extract.services import layout_aware_entity_extractor as module
+from docpipe.core.operators.extract.services.layout_aware_entity_extractor import (
+    MIN_CONTENT_TOKENS,
+    EntityExtractionChunksError,
+    LayoutAwareEntityExtractor,
+    is_complete,
+    merge_entities,
+)
+
+pytestmark = pytest.mark.unit
+
+THREE_PARTS = "".join(f"line {number:04d}\n" for number in range(250))
+
+
+class FakeModel:
+    """Returns prepared replies in order and records the prompts."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.prompts: list[str] = []
+
+    def __call__(self, *, system_prompt, user_prompt):
+        self.prompts.append(user_prompt)
+        reply = self.replies.pop(0) if self.replies else {}
+        if isinstance(reply, Exception):
+            raise reply
+        return reply if isinstance(reply, str) else json.dumps(reply)
+
+
+def _extractor(model, **kwargs):
+    kwargs.setdefault("max_content_tokens", 450)
+    return LayoutAwareEntityExtractor(
+        llm_call=model, build_prompt=lambda *, content, schema: ("system", content), **kwargs
+    )
+
+
+def test_document_that_fits_is_sent_unchanged_in_one_call():
+    model = FakeModel({"a": 1})
+
+    outcome = _extractor(model).extract(content="  short text\n")
+
+    assert model.prompts == ["  short text\n"]
+    assert (outcome.entities, outcome.llm_calls, outcome.failed_chunks) == ({"a": 1}, 1, 0)
+
+
+def test_every_line_of_a_long_document_is_sent():
+    model = FakeModel()
+
+    outcome = _extractor(model).extract(content=THREE_PARTS)
+
+    assert outcome.llm_calls == len(model.prompts) == 3
+    sent = "".join(prompt.split("[END OF CONTEXT]\n\n")[-1] for prompt in model.prompts)
+    assert sent == THREE_PARTS
+
+
+def test_later_parts_have_the_last_lines_of_the_previous_part_as_context():
+    model = FakeModel()
+
+    _extractor(model).extract(content=THREE_PARTS)
+
+    assert "CONTEXT" not in model.prompts[0]
+    context = model.prompts[1].split("[END OF CONTEXT]")[0]
+    assert "do not extract" in context
+    assert context.splitlines()[1:] == model.prompts[0].splitlines()[-4:]
+
+
+def test_prompt_with_context_stays_within_the_limit():
+    model = FakeModel()
+
+    _extractor(model, max_content_tokens=None, max_input_tokens=600).extract(content="word " * 3000)
+
+    assert len(model.prompts) > 1
+    assert all(module.default_estimate_tokens("system" + prompt) <= 600 for prompt in model.prompts)
+
+
+def test_results_of_all_parts_are_merged_in_order():
+    model = FakeModel(
+        {"vendor": "ACME Corporation", "items": [{"id": 1}, {"id": 2}]},
+        {"vendor": None, "items": [{"id": None}]},
+        {"vendor": "ACME", "total": 0, "items": [{"id": 3}]},
+    )
+
+    outcome = _extractor(model).extract(content=THREE_PARTS)
+
+    assert outcome.entities == {"vendor": "ACME Corporation", "items": [{"id": 1}, {"id": 2}, {"id": 3}], "total": 0}
+
+
+def test_stops_when_all_scalars_are_filled():
+    model = FakeModel({"a": "1", "b": {"c": None}}, {"b": {"c": False}})
+
+    outcome = _extractor(model).extract(content=THREE_PARTS, template={"a": None, "b": {"c": None}})
+
+    assert outcome.llm_calls == 2
+    assert outcome.entities == {"a": "1", "b": {"c": False}}
+
+
+@pytest.mark.parametrize("bad_reply", ["not json", "[1, 2]", RuntimeError("timeout")])
+def test_failed_part_is_skipped_and_counted(bad_reply):
+    outcome = _extractor(FakeModel({"a": "1"}, bad_reply, {"b": "2"})).extract(content=THREE_PARTS)
+
+    assert outcome.entities == {"a": "1", "b": "2"}
+    assert (outcome.failed_chunks, outcome.llm_calls) == (1, 3)
+
+
+def test_document_fails_when_all_parts_fail():
+    model = FakeModel("bad", "bad", RuntimeError("model timeout"))
+
+    with pytest.raises(EntityExtractionChunksError, match=r"all 3 parts.*model timeout"):
+        _extractor(model).extract(content=THREE_PARTS)
+
+
+def test_fatal_error_stops_at_once():
+    model = FakeModel({"a": "1"}, PermissionError("invalid key"))
+
+    with pytest.raises(PermissionError):
+        _extractor(model, is_fatal_error=lambda exc: isinstance(exc, PermissionError)).extract(content=THREE_PARTS)
+    assert len(model.prompts) == 2
+
+
+def test_single_call_keeps_its_error_behaviour():
+    assert _extractor(FakeModel("not json")).extract(content="short").entities == {}
+    with pytest.raises(RuntimeError, match="timeout"):
+        _extractor(FakeModel(RuntimeError("timeout"))).extract(content="short")
+
+
+def test_large_schema_leaves_the_minimum_and_warns():
+    model = FakeModel()
+    extractor = LayoutAwareEntityExtractor(
+        llm_call=model, build_prompt=lambda *, content, schema: ("s" * 20000, content), max_input_tokens=4096
+    )
+
+    with patch.object(module, "logger") as logger:
+        extractor.extract(content="x" * (MIN_CONTENT_TOKENS * 4))
+
+    assert len(model.prompts) == 1
+    assert "max_input_tokens" in logger.warning.call_args.args[0]
+
+
+def test_custom_token_estimator_is_used():
+    model = FakeModel()
+
+    _extractor(model, estimate_tokens=len).extract(content="x" * 460)
+
+    assert len(model.prompts) > 1
+
+
+@pytest.mark.parametrize(
+    ("target", "source", "expected"),
+    [
+        ({"a": ""}, {"a": "x"}, {"a": "x"}),
+        ({"a": 0}, {"a": 5}, {"a": 0}),
+        ({"a": False}, {"a": True}, {"a": False}),
+        ({"a": {"b": None, "c": 1}}, {"a": {"b": 2, "c": 3}}, {"a": {"b": 2, "c": 1}}),
+        ({"a": None}, {"a": [1]}, {"a": [1]}),
+        ({"a": "x"}, {"a": [1]}, {"a": "x"}),
+        ({"a": {"b": None}}, {"a": "text"}, {"a": "text"}),
+        ({"a": [1]}, {"a": None}, {"a": [1]}),
+        ({}, {"a": None}, {"a": None}),
+        ({}, {"a": [{"b": None}]}, {"a": []}),
+    ],
+)
+def test_merge_rules(target, source, expected):
+    before = copy.deepcopy(source)
+
+    merge_entities(target=target, source=source)
+
+    assert target == expected
+    assert source == before
+
+
+def test_merge_does_not_share_objects_with_the_source():
+    target: dict = {}
+    source = {"a": {"b": [1]}}
+
+    merge_entities(target=target, source=source)
+    merge_entities(target=target, source={"a": {"b": [2]}})
+
+    assert source == {"a": {"b": [1]}}
+
+
+@pytest.mark.parametrize(
+    ("template", "entities", "expected"),
+    [
+        (None, {"a": 1}, False),
+        ({}, {"a": 1}, False),
+        ({"a": None}, {"a": "1"}, True),
+        ({"a": None}, {"a": ""}, False),
+        ({"a": None}, {}, False),
+        ({"a": "<one of: x, y>"}, {"a": "x"}, True),
+        ({"a": [{"b": None}]}, {"a": [{"b": 1}]}, False),
+        ({"a": None}, {"a": [1]}, False),
+        ({"a": {"b": None}}, {"a": {"b": 1}}, True),
+        ({"a": {"b": None}}, {"a": "text"}, False),
+    ],
+)
+def test_is_complete(template, entities, expected):
+    assert is_complete(template=template, entities=entities) is expected

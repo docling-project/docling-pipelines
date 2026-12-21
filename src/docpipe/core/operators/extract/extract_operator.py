@@ -57,7 +57,7 @@ Example Usage:
                     "max_tokens": 4096
                 },
                 "output_column": "entities",
-                "max_doc_chars": 8000
+                "max_input_tokens": 4096
             },
             "max_workers": 4
         }
@@ -137,6 +137,7 @@ from docpipe.core.operators.extract.domain.models import (
 from docpipe.core.operators.extract.ports.outbound.entity_extraction import EntityExtractionPort
 from docpipe.core.operators.extract.ports.outbound.text_extraction import TextExtractionPort
 from docpipe.core.operators.extract.services.entity_extraction_service import EntityExtractionService
+from docpipe.core.operators.extract.services.layout_aware_entity_extractor import DEFAULT_MAX_INPUT_TOKENS
 from docpipe.core.operators.functional.doc_id_hash import DocIdHashOperator
 from docpipe.core.operators.operator_utils import OperatorUtils, format_failed_docs_summary
 from docpipe.exceptions.docpipe_exceptions import FlowExecutionFailedException
@@ -225,7 +226,8 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                     - provider: Entity provider ("litellm", "watsonx", "docling")
                     - provider_config: Provider-specific configuration (model_id, api_base, etc.)
                     - output_column: Column name for extracted entities
-                    - max_doc_chars: Maximum document characters
+                    - max_input_tokens: Maximum input tokens of one LLM call (default: 4096)
+                    - max_doc_chars: Deprecated, use max_input_tokens
                     - custom_schema: Schema dictionary for structured extraction
                     - expand_extracted_data: Expand entity data flag
                 - max_workers: Number of parallel workers (default: auto-detect)
@@ -533,7 +535,7 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
         )
 
         # Return consolidated metadata
-        return {
+        consolidated = {
             Metrics.External.TOTAL_DOCS: total_docs,
             Metrics.External.PROCESSED_DOCS: processed_count,
             Metrics.External.FAILED_DOCS_COUNT: len(merged_failed_map),
@@ -542,6 +544,10 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
             Metrics.External.SKIPPED_DOCS: list(merged_skipped_map.values()),
             Metrics.External.NODE_STATUS: final_status,
         }
+        partial_docs = entity_metadata.get(OperatorConstants.Metadata.ENTITIES_PARTIAL_DOCS_COUNT)
+        if partial_docs:
+            consolidated[OperatorConstants.Metadata.ENTITIES_PARTIAL_DOCS_COUNT] = partial_docs
+        return consolidated
 
     @staticmethod
     def _add_page_statistics(*, metadata: dict[str, Any], table: pa.Table) -> dict[str, Any]:
@@ -1154,6 +1160,7 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                         # Entity futures are drained in the main thread via as_completed —
                         # no concurrent writes to entities_list, no lock needed.
                         entities_list[idx] = result.get(OperatorConstants.Misc.ENTITIES, {})
+                        service.count_partial_document(result=result, metadata=metadata)
                         entity_completed += 1
                     else:
                         error = result.get(OperatorConstants.Extraction.ERROR, "Unknown error")
@@ -1824,11 +1831,24 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                             OperatorConstants.Config.DEFAULT: OperatorConstants.Misc.ENTITIES,
                             OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                         },
-                        OperatorConstants.LLM.MAX_DOC_CHARS: {
-                            OperatorConstants.Misc.NAME: "Max Document Characters",
-                            OperatorConstants.Config.DESCRIPTION: "Maximum characters to pass for entity extraction",
+                        OperatorConstants.LLM.MAX_INPUT_TOKENS: {
+                            OperatorConstants.Misc.NAME: "Max Input Tokens",
+                            OperatorConstants.Config.DESCRIPTION: (
+                                "Maximum input tokens of one LLM call, including the prompt and schema. Longer documents "
+                                "are processed in several calls and the results are merged. LLM providers only."
+                            ),
                             OperatorConstants.Config.REQUIRED: False,
-                            OperatorConstants.Config.DEFAULT: 8000,
+                            OperatorConstants.Config.DEFAULT: DEFAULT_MAX_INPUT_TOKENS,
+                            OperatorConstants.Misc.TYPE: AttributeDataTypes.INTEGER,
+                        },
+                        OperatorConstants.LLM.MAX_DOC_CHARS: {
+                            OperatorConstants.Misc.NAME: "Max Document Characters (deprecated)",
+                            OperatorConstants.Config.DESCRIPTION: (
+                                "Deprecated: use max_input_tokens. Maximum characters of document text per LLM call. "
+                                "Ignored when max_input_tokens is set."
+                            ),
+                            OperatorConstants.Config.REQUIRED: False,
+                            OperatorConstants.Config.DEFAULT: None,
                             OperatorConstants.Misc.TYPE: AttributeDataTypes.INTEGER,
                         },
                         OperatorConstants.Config.CUSTOM_SCHEMA: {

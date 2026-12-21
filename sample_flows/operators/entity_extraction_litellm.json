@@ -60,7 +60,7 @@
             "api_base": "http://localhost:11434/v1",
             "api_key": "<ollama_key>"
           },
-          "max_doc_chars": 8000,
+          "max_input_tokens": 4096,
           "expand_extracted_data": false
         },
         "max_workers": 2

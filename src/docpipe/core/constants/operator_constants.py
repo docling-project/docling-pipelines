@@ -815,6 +815,7 @@ class OperatorConstants:
         SEMANTIC_LABEL: Final[str] = "semantic_label"
         STATUS: Final[str] = "status"
         SUCCESS: Final[str] = "success"
+        FAILED_CHUNKS: Final[str] = "failed_chunks"
 
         # Extraction Configuration
         KEY: Final[str] = "key"
@@ -948,7 +949,8 @@ Example format: {"customer": {"name": "John Doe", "email": "john@example.com"}, 
 
         TEMPERATURE: Final[str] = "temperature"
         MAX_TOKENS: Final[str] = "max_tokens"
-        MAX_DOC_CHARS: Final[str] = "max_doc_chars"
+        MAX_INPUT_TOKENS: Final[str] = "max_input_tokens"
+        MAX_DOC_CHARS: Final[str] = "max_doc_chars"  # Deprecated: use MAX_INPUT_TOKENS
         API_BASE: Final[str] = "api_base"
 
     class PIIHAP:
@@ -1126,6 +1128,9 @@ Example format: {"customer": {"name": "John Doe", "email": "john@example.com"}, 
 
         # Page statistics
         PAGE_TYPE_STATS: Final[str] = "page_type_stats"
+
+        # Documents whose entities are incomplete because some parts could not be processed
+        ENTITIES_PARTIAL_DOCS_COUNT: Final[str] = "entities_partial_docs_count"
 
         # Extraction stage progress fields (transient - removed after aggregation)
         EXTRACTION_STAGE_PROGRESS: Final[str] = "extraction_stage_progress"

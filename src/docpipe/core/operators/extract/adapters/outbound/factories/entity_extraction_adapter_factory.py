@@ -48,7 +48,7 @@ class EntityExtractionAdapterFactory:
             OperatorConstants.Config.MODEL_NAME: "openai/granite4:latest",
             OperatorConstants.LLM.TEMPERATURE: 0.0,
             OperatorConstants.LLM.MAX_TOKENS: 4096,
-            OperatorConstants.LLM.MAX_DOC_CHARS: 8000,
+            OperatorConstants.LLM.MAX_INPUT_TOKENS: 4096,
             "entity_provider_config": {
                 "api_base": "http://localhost:11434/v1",
                 "api_key": "<ollama_key>"

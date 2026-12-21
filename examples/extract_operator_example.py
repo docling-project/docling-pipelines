@@ -341,7 +341,7 @@ def get_litellm_ollama_entity_config(
     model: str,
     temperature: float = 0.0,
     max_tokens: int = 4096,
-    max_doc_chars: int = 8000,
+    max_input_tokens: int = 4096,
     custom_schema: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """
@@ -359,7 +359,7 @@ def get_litellm_ollama_entity_config(
         model: Model identifier with openai/ prefix for Ollama (e.g., "openai/llama3.2"). Required.
         temperature: Sampling temperature (0.0 = deterministic)
         max_tokens: Maximum response tokens
-        max_doc_chars: Maximum document characters to send to LLM
+        max_input_tokens: Maximum input tokens of one LLM call
         custom_schema: Optional schema dictionary for structured extraction
     """
     config = {
@@ -375,7 +375,7 @@ def get_litellm_ollama_entity_config(
                 OperatorConstants.LLM.MAX_TOKENS: max_tokens,
                 OperatorConstants.LLM.API_BASE: "http://localhost:11434/v1",
             },
-            OperatorConstants.LLM.MAX_DOC_CHARS: max_doc_chars,
+            OperatorConstants.LLM.MAX_INPUT_TOKENS: max_input_tokens,
         },
         OperatorConstants.Config.MAX_WORKERS: 2,  # Reduce for LLM processing
     }
@@ -761,7 +761,7 @@ def main() -> int:
                     print("Note: Ensure LM Studio is running with a vision model loaded")
 
         except ValueError as e:
-            logger.error(f"VLM configuration error: {e}")
+            logger.error("VLM configuration error: %s", e)
             return 1
     else:
         config = get_basic_config()
@@ -777,7 +777,7 @@ def main() -> int:
             try:
                 custom_schema = json.loads(args.schema)
             except json.JSONDecodeError as e:
-                logger.error(f"Invalid JSON schema: {e}")
+                logger.error("Invalid JSON schema: %s", e)
                 return 1
 
         # Update config with entity extraction (using litellm with Ollama backend)
@@ -790,7 +790,7 @@ def main() -> int:
             OperatorConstants.LLM.MAX_TOKENS: 4096,
             OperatorConstants.LLM.API_BASE: "http://localhost:11434/v1",
         }
-        config[OperatorConstants.Config.ENTITY_EXTRACTION][OperatorConstants.LLM.MAX_DOC_CHARS] = 8000
+        config[OperatorConstants.Config.ENTITY_EXTRACTION][OperatorConstants.LLM.MAX_INPUT_TOKENS] = 4096
         config[OperatorConstants.Config.MAX_WORKERS] = 2  # Reduce for LLM
 
         if custom_schema:
@@ -810,7 +810,7 @@ def main() -> int:
             try:
                 custom_schema = json.loads(args.schema)
             except json.JSONDecodeError as e:
-                logger.error(f"Invalid JSON schema: {e}")
+                logger.error("Invalid JSON schema: %s", e)
                 return 1
 
         # Load from environment variables
@@ -870,7 +870,7 @@ def main() -> int:
         try:
             custom_schema = json.loads(args.schema)
         except json.JSONDecodeError as e:
-            logger.error(f"Invalid JSON schema: {e}")
+            logger.error("Invalid JSON schema: %s", e)
             return 1
 
         # If user provided simple schema, wrap it in JSON Schema format for Docling
@@ -919,7 +919,7 @@ def main() -> int:
         # Entity extraction already set to "none" in base configs
         print("\nEntity Extraction: None (text extraction only)")
     else:
-        logger.error(f"Unknown entity provider: {args.entity_mode}")
+        logger.error("Unknown entity provider: %s", args.entity_mode)
         return 1
 
     # Initialize operator
@@ -928,10 +928,10 @@ def main() -> int:
     # Read input file
     input_path = Path(args.pdf)
     if not input_path.exists():
-        logger.error(f"File not found: {input_path}")
+        logger.error("File not found: %s", input_path)
         return 1
 
-    logger.info(f"Processing file: {input_path}")
+    logger.info("Processing file: %s", input_path)
 
     # Read file
     with Path(input_path).open("rb") as f:

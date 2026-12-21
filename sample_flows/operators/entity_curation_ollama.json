@@ -62,7 +62,7 @@
             "api_key": "<ollama_key>"
           },
           "output_column": "entities",
-          "max_doc_chars": 8000,
+          "max_input_tokens": 4096,
           "expand_extracted_data": true
         },
         "max_workers": 4

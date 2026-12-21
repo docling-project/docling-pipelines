@@ -249,7 +249,7 @@ To run skipped tests, ensure prerequisites are met and remove the `@pytest.mark.
     },
     "entity_extraction": {
         "provider": "litellm",
-        "max_doc_chars": 50000,
+        "max_input_tokens": 16000,
         "provider_config": {
             "model_id": "openai/llama3.2",
             "api_base": "http://localhost:11434/v1",

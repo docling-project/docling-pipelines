@@ -1868,6 +1868,17 @@ def test_consolidate_metadata_uses_default_reasons_and_doc_id_column():
 
 
 @pytest.mark.unit
+def test_consolidate_metadata_keeps_partial_entities_count():
+    """The number of documents with incomplete entities survives the consolidation."""
+    operator = _make_operator_with_mocks()
+    key = OperatorConstants.Metadata.ENTITIES_PARTIAL_DOCS_COUNT
+    text_metadata = {Metrics.External.TOTAL_DOCS: 2}
+
+    assert operator._consolidate_metadata(text_metadata=text_metadata, entity_metadata={key: 2})[key] == 2
+    assert key not in operator._consolidate_metadata(text_metadata=text_metadata, entity_metadata={})
+
+
+@pytest.mark.unit
 def test_consolidate_metadata_returns_text_metadata_when_entity_metadata_missing():
     """Test metadata consolidation returns text metadata unchanged when entity metadata is absent."""
     from docpipe.core.operators.extract.extract_operator import ExtractOperator
@@ -2099,6 +2110,28 @@ def test_consolidate_metadata_merges_document_in_both_skipped_lists():
         # Verify doc-2 appears with only text reason
         assert "doc-2" in skipped_docs
         assert skipped_docs["doc-2"][OperatorConstants.Misc.REASON] == "text empty content"
+
+
+@pytest.mark.unit
+def test_streaming_pipeline_counts_partial_entities():
+    """The streaming path counts documents whose entities are incomplete."""
+    operator = _make_operator_with_mocks()
+    table = _make_table(n=3)
+    metadata = operator.create_base_metadata(total_docs_count=table.num_rows)
+    operator.text_adapter.extract_single_document = MagicMock(
+        side_effect=lambda *, file_path, binary_content, **kw: _fake_text_result(content="text")
+    )
+    operator.entity_adapter.extract_entities_single = MagicMock(
+        side_effect=[
+            _fake_entity_result() | {OperatorConstants.Extraction.FAILED_CHUNKS: 2},
+            _fake_entity_result() | {OperatorConstants.Extraction.FAILED_CHUNKS: 0},
+            _fake_entity_result(),
+        ]
+    )
+
+    _, result_meta = operator._run_streaming_pipeline(table=table, metadata=metadata)
+
+    assert result_meta[OperatorConstants.Metadata.ENTITIES_PARTIAL_DOCS_COUNT] == 1
 
 
 @pytest.mark.unit
@@ -2812,7 +2845,9 @@ def test_extract_operator_metadata_uses_max_doc_chars_key():
     from docpipe.core.operators.extract.extract_operator import ExtractOperator
 
     entity_props = ExtractOperator.get_metadata()["attributes"]["entity_extraction"]["properties"]
-    assert "max_doc_chars" in entity_props
+    assert entity_props["max_input_tokens"]["default"] == 4096
+    assert entity_props["max_doc_chars"]["default"] is None
+    assert "Deprecated" in entity_props["max_doc_chars"]["description"]
     assert "entity_max_doc_chars" not in entity_props
 
 
