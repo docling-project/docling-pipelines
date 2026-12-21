@@ -112,4 +112,81 @@ describe('ListInput', () => {
     expect(screen.getByText('a6')).toBeDefined();
     expect(screen.queryByText('a1')).toBeNull();
   });
+
+  it('rejects candidate when validateItem returns an error and clears error on edit', async () => {
+    const onChange = vi.fn();
+    const validateItem = vi.fn((val: string) =>
+      val !== val.trim() ? 'No leading or trailing spaces.' : null
+    );
+    renderListInput({ onChange, trimOnCommit: false, validateItem });
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    await userEvent.type(input, ' padded{Enter}');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input.value).toBe(' padded');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('No leading or trailing spaces.')).toBeDefined();
+    await userEvent.type(input, 'x');
+    expect(input.getAttribute('aria-invalid')).not.toBe('true');
+  });
+
+  it('treats comma as literal text when commitOnComma is false', async () => {
+    const onChange = vi.fn();
+    renderListInput({ onChange, commitOnComma: false, trimOnCommit: false });
+    const input = screen.getByRole('textbox') as HTMLInputElement;
+    await userEvent.type(input, 'Smith, Jr.{Enter}');
+    expect(onChange).toHaveBeenCalledWith(['Smith, Jr.']);
+  });
+
+  it('disables input and Add button at maxItems while keeping Remove buttons enabled', async () => {
+    const onChange = vi.fn();
+    renderListInput({
+      items: ['one', 'two'],
+      onChange,
+      maxItems: 2,
+      maxItemsHelperText: 'Capacity reached',
+    });
+    expect(screen.getByRole('textbox')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: /add/i })).toHaveProperty('disabled', true);
+    expect(screen.getByText('Capacity reached')).toBeDefined();
+
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove' });
+    expect(removeButtons[0]).toHaveProperty('disabled', false);
+    await userEvent.click(removeButtons[0] as HTMLElement);
+    expect(onChange).toHaveBeenCalledWith(['two']);
+  });
+
+  it('disables input, Add button, and Remove buttons when disabled is true', () => {
+    renderListInput({ items: ['one'], disabled: true });
+    expect(screen.getByRole('textbox')).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: /add/i })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Remove' })).toHaveProperty('disabled', true);
+  });
+
+  it('moves focus to the first Remove button when committing the final allowed item', async () => {
+    const Harness = (): React.JSX.Element => {
+      const [list, setList] = React.useState(['one']);
+      return (
+        <ListInput
+          id="cap-focus"
+          labelText="Items"
+          tableTitle="Added items"
+          items={list}
+          onChange={setList}
+          maxItems={2}
+          maxItemsHelperText="Max reached"
+        />
+      );
+    };
+    renderWithProviders(<Harness />);
+    const input = screen.getByRole('textbox');
+    await userEvent.type(input, 'two{Enter}');
+
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove' });
+    expect(document.activeElement).toBe(removeButtons[0]);
+  });
+
+  it('renders malformed non-string entries safely without throwing', () => {
+    renderListInput({ items: [{ bad: 1 } as unknown as string] });
+    expect(screen.getByText('{"bad":1}')).toBeDefined();
+  });
 });

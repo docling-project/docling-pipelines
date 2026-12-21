@@ -39,10 +39,21 @@ describe('CommonPropertiesWrapper', () => {
         propertiesInfo={mockPropertiesInfo}
         canvasController={mockCanvasController}
         selectedOperator="chunker"
-        operatorMetadata={mockOperatorMetadata}
         setIsDirty={mockSetIsDirty}
         onClose={mockOnClose}
-      />
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: mockOperatorMetadata,
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: false,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      }
     );
   };
 

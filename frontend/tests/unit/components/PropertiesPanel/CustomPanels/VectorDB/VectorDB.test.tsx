@@ -5,7 +5,6 @@ import { VectorDBPanelBody } from '@/components/PropertiesPanel/CustomPanels/Vec
 
 const makeController = (overrides: Record<string, unknown> = {}) => ({
   getAppData: vi.fn(() => ({
-    operatorMetadata: {},
     nodeId: 'node-1',
     pipelineFlow: { pipelines: [{ nodes: [] }] },
     nodeFeatureMap: {},
@@ -859,7 +858,6 @@ describe('VectorDBPanelBody', () => {
       <VectorDBPanelBody
         controller={makeController({
           getAppData: vi.fn(() => ({
-            operatorMetadata: {},
             nodeId: 'node-1',
             pipelineFlow: { pipelines: [{ nodes: [] }] },
             nodeFeatureMap: {},
@@ -1251,7 +1249,6 @@ describe('VectorDBPanelBody', () => {
       <VectorDBPanelBody
         controller={makeController({
           getAppData: vi.fn(() => ({
-            operatorMetadata: {},
             nodeId: 'node-1',
             pipelineFlow: {},
             nodeFeatureMap: {},
@@ -1481,7 +1478,6 @@ describe('VectorDBPanelBody', () => {
   it('renders warning InlineNotification when Milvus Lite is configured with upstream vector_binary features', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {
@@ -1517,7 +1513,6 @@ describe('VectorDBPanelBody', () => {
   it('does not render Milvus Lite warning when auth_type is not lite', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {
@@ -1552,7 +1547,6 @@ describe('VectorDBPanelBody', () => {
   it('does not render Milvus Lite warning when upstream features are only dense vectors', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {
@@ -1603,7 +1597,6 @@ describe('VectorDBPanelBody', () => {
   it('renders OpenSearch binary vector warning when provider is opensearch and input features include vector_binary', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {
@@ -1638,7 +1631,6 @@ describe('VectorDBPanelBody', () => {
   it('does not render OpenSearch binary vector warning when input features are dense only', () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-vdb',
         pipelineFlow: { pipelines: [{ nodes: [] }] },
         nodeFeatureMap: {

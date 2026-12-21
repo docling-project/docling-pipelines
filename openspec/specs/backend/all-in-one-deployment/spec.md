@@ -8,7 +8,7 @@ Provides a single Docker Compose deployment that runs the Docpipe backend, BFF, 
 
 ### Requirement: Single-Stack Deployment
 
-The stack SHALL run from `docker/all-in-one-deployment/` and provide the Docpipe backend, the BFF, PostgreSQL, Docling Serve, Ollama, and OpenSearch in one Docker Compose file. Each external Compose service image SHALL use an explicit version tag.
+The stack SHALL run from `deployments/docker/all-in-one-deployment/` and provide the Docpipe backend, the BFF, PostgreSQL, Docling Serve, Ollama, and OpenSearch in one Docker Compose file. Each external Compose service image SHALL use an explicit version tag.
 
 #### Scenario: End-to-end sample flow execution
 

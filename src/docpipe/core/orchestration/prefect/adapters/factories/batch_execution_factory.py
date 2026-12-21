@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 BatchExecutionFactory - Factory for creating batch execution strategies.
 
@@ -104,7 +107,7 @@ class BatchExecutionFactory:
         # Get strategy type (default to thread-pool for backward compatibility)
         strategy_type = batch_exec_config.get("strategy", ExecutionStrategyType.THREAD_POOL.value)
 
-        logger.info(f"Creating batch execution strategy: {strategy_type}", extra={"strategy_type": strategy_type})
+        logger.info("Creating batch execution strategy: %s", strategy_type, extra={"strategy_type": strategy_type})
 
         # Create strategy based on type
         if strategy_type == ExecutionStrategyType.THREAD_POOL.value:
@@ -191,10 +194,10 @@ class BatchExecutionFactory:
         }
 
         logger.info(
-            f"Creating WorkPoolAdapter: "
-            f"type={work_pool_type}, "
-            f"work_pool={work_pool_name}, "
-            f"deployment={work_pool_config.get('deployment_name', 'default')}",
+            "Creating WorkPoolAdapter: type=%s, work_pool=%s, deployment=%s",
+            work_pool_type,
+            work_pool_name,
+            work_pool_config.get("deployment_name", "default"),
         )
 
         try:
@@ -204,11 +207,12 @@ class BatchExecutionFactory:
         except (ValueError, Exception) as e:
             # Auto-fallback to ThreadPoolAdapter
             logger.warning(
-                f"Could not create WorkPoolAdapter: {e}. "
-                f"Falling back to ThreadPoolAdapter (local execution). "
-                f"To enable distributed execution, ensure Prefect Server is "
-                f"running and accessible. Run: "
-                f"docker-compose -f docker/docker-compose.distributed.yml up -d",
+                "Could not create WorkPoolAdapter: %s. "
+                "Falling back to ThreadPoolAdapter (local execution). "
+                "To enable distributed execution, ensure Prefect Server is "
+                "running and accessible. Run: "
+                "docker-compose -f deployments/docker/docker-compose.distributed.yml up -d",
+                e,
                 exc_info=True,
             )
 

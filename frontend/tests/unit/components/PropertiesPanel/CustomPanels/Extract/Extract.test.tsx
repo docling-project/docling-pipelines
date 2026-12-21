@@ -7,9 +7,9 @@ import { ExtractPanelBody } from '@/components/PropertiesPanel/CustomPanels/Extr
 // Helpers
 // ---------------------------------------------------------------------------
 
-function makeController(propValues: Record<string, unknown> = {}, metaOverride = {}) {
+function makeController(propValues: Record<string, unknown> = {}) {
   return {
-    getAppData: vi.fn(() => ({ operatorMetadata: metaOverride })),
+    getAppData: vi.fn(() => ({})),
     getPropertyValue: vi.fn(({ name }: { name: string }) => propValues[name]),
     updatePropertyValue: vi.fn(),
     setSaveButtonDisable: vi.fn(),
@@ -280,12 +280,28 @@ describe('ExtractPanelBody', () => {
         controller={makeController({
           entity_extraction: {
             provider: 'litellm',
-            entity_max_doc_chars: 50000,
+            max_doc_chars: 50000,
           },
         })}
       />
     );
     expect(document.body).toBeInTheDocument();
+  });
+
+  it('renders legacy entity_max_doc_chars as fallback for existing saved flows', () => {
+    renderWithProviders(
+      <ExtractPanelBody
+        controller={makeController({
+          entity_extraction: {
+            provider: 'litellm',
+            entity_max_doc_chars: 50000,
+          },
+        })}
+      />
+    );
+    const entityMaxInput = document.getElementById('entity_max_doc_chars') as HTMLInputElement | null;
+    expect(entityMaxInput).not.toBeNull();
+    expect(entityMaxInput?.value).toBe('50000');
   });
 
   it('renders entity expand_extracted_data toggle when entity provider is active', () => {
@@ -345,35 +361,61 @@ describe('ExtractPanelBody', () => {
 
   // ── Operator metadata defaults ────────────────────────────────────────────
 
-  it('renders with full operator metadata without crashing', () => {
-    const controller = makeController(
-      {},
-      {
-        extract_operator: {
-          attributes: {
-            text_extraction: {
-              description: 'Text extraction config',
-              default: { provider: 'docling_library' },
-              properties: {
-                provider: { description: 'Provider', default: 'docling_library' },
-                doc_column: { description: 'Doc column', default: 'content' },
-              },
+  it('falls back to metadata defaults for providers, columns and use_processes', () => {
+    // Seed non-trivial (but supported) defaults so they can be told apart from the
+    // empty / false values the panel uses when metadata is absent.
+    const metadata = {
+      extract_operator: {
+        label: 'Extract',
+        category: 'Extract',
+        description: null,
+        features: {},
+        required_features: [],
+        attributes: {
+          text_extraction: {
+            type: 'json',
+            description: 'Text extraction config',
+            properties: {
+              provider: { type: 'string', default: 'docling_serve' },
+              doc_column: { type: 'string', default: 'content' },
             },
-            entity_extraction: {
-              description: 'Entity extraction',
-              default: { provider: 'none' },
-              properties: {
-                provider: { description: 'Provider', default: 'none' },
-              },
-            },
-            max_workers: { description: 'Workers', default: 1 },
-            use_processes: { description: 'Use processes', default: false },
           },
+          entity_extraction: {
+            type: 'json',
+            description: 'Entity extraction',
+            properties: {
+              provider: { type: 'string', default: 'litellm' },
+              output_column: { type: 'string', default: 'entities' },
+            },
+          },
+          use_processes: { type: 'boolean', description: 'Use processes', default: true },
         },
-      }
-    );
-    renderWithProviders(<ExtractPanelBody controller={controller} />);
-    expect(document.body).toBeInTheDocument();
+      },
+    };
+    renderWithProviders(<ExtractPanelBody controller={makeController()} />, {
+      preloadedState: {
+        operators: {
+          metadata,
+          featureOptions: {},
+          nodeFeatures: {},
+          loading: false,
+          featuresLoading: false,
+          error: null,
+        },
+      },
+    });
+    expect(document.getElementById('text_provider')).toHaveTextContent('Docling Serve');
+    expect(document.getElementById('text_doc_column')).toHaveValue('content');
+    expect(document.getElementById('entity_provider')).toHaveTextContent('LiteLLM');
+    expect(document.getElementById('entity_output_column')).toHaveValue('entities');
+    expect(document.getElementById('use_processes')).toBeChecked();
+  });
+
+  it('uses empty panel fallbacks when metadata provides no defaults', () => {
+    renderWithProviders(<ExtractPanelBody controller={makeController()} />);
+    expect(document.getElementById('text_doc_column')).toHaveValue('');
+    expect(document.getElementById('entity_output_column')).toHaveValue('');
+    expect(document.getElementById('use_processes')).not.toBeChecked();
   });
 
   // ── Interaction tests: onChange handlers call updatePropertyValue ─────────
@@ -713,7 +755,7 @@ describe('ExtractPanelBody', () => {
 
   it('increments entity_max_doc_chars NumberInput via up button (covers line 1392)', () => {
     const controller = makeController({
-      entity_extraction: { provider: 'litellm', entity_max_doc_chars: 10000 },
+      entity_extraction: { provider: 'litellm', max_doc_chars: 10000 },
     });
     renderWithProviders(<ExtractPanelBody controller={controller} />);
     // Try the increment button first (Carbon NumberInput pattern)
@@ -727,7 +769,10 @@ describe('ExtractPanelBody', () => {
         const upBtn = wrapper?.querySelector('button.cds--number__control-btn.up-icon') as HTMLElement | null;
         if (upBtn) {
           fireEvent.click(upBtn);
-          expect(controller.updatePropertyValue).toHaveBeenCalled();
+          expect(controller.updatePropertyValue).toHaveBeenCalledWith(
+            { name: 'entity_extraction' },
+            expect.objectContaining({ max_doc_chars: 11000 })
+          );
         } else {
           fireEvent.change(entityMaxInput, { target: { value: '50000' } });
           expect(document.body).toBeInTheDocument();
@@ -746,7 +791,7 @@ describe('ExtractPanelBody', () => {
 
   it('decrements entity_max_doc_chars NumberInput via down button (covers line 1392 branch)', () => {
     const controller = makeController({
-      entity_extraction: { provider: 'litellm', entity_max_doc_chars: 10000 },
+      entity_extraction: { provider: 'litellm', max_doc_chars: 10000 },
     });
     renderWithProviders(<ExtractPanelBody controller={controller} />);
     const entityMaxInput = document.getElementById('entity_max_doc_chars') as HTMLInputElement | null;
