@@ -100,6 +100,10 @@ Equivalent built-in configurations SHALL have the same parameter acceptance and 
 - **WHEN** equivalent Python, CLI, and REST flows configure the Weaviate vector-store provider with valid settings or the same invalid fields
 - **THEN** all three surfaces accept the valid settings and flag the same invalid fields without connecting to a Weaviate server
 
+#### Scenario: Slack ingest source accepted
+- **WHEN** a flow configures `ingest_source` with `provider="slack"` and valid `SlackSourceConfig` settings
+- **THEN** strict `Ingest` validation accepts it, and invalid Slack settings are reported by node and field without contacting Slack
+
 ### Requirement: Preserve global inheritance and overrides
 Validation SHALL use the effective configuration formed by recognized global settings and node overrides. Explicit node values SHALL take precedence. Schema defaults SHALL NOT accidentally mask inherited values. Unknown operator keys SHALL NOT be hidden by moving them into global configuration.
 
