@@ -375,7 +375,9 @@ module = [
     "mcp",
     "mcp.*",
     "openlineage",
-    "openlineage.*"
+    "openlineage.*",
+    "pinecone",
+    "pinecone.*"
 ]
 ignore_missing_imports = true
 follow_imports = "silent"

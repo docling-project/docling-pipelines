@@ -234,8 +234,8 @@ class PineconeIndexManager:
 
         if self.spec_type == SPEC_POD:
             return PodSpec(
-                environment=self.environment,
-                pod_type=self.pod_type,
+                environment=self.environment or "",
+                pod_type=self.pod_type or "",
                 pods=self.pods,
                 replicas=self.replicas,
             )
