@@ -9,9 +9,9 @@ import asyncio
 import importlib
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from docpipe.core.event_streaming.connection import EventStreamingConnectionSettings
 from docpipe.core.event_streaming.dead_letter import (
@@ -30,9 +30,9 @@ class _KafkaMessage(Protocol):
     """Minimal Kafka message interface consumed by ``KafkaEventListener``."""
 
     def error(self) -> object | None: ...
-    def topic(self) -> str: ...
-    def partition(self) -> int: ...
-    def offset(self) -> int: ...
+    def topic(self) -> str | None: ...
+    def partition(self) -> int | None: ...
+    def offset(self) -> int | None: ...
     def value(self) -> bytes | None: ...
     def key(self) -> bytes | str | None: ...
 
@@ -43,7 +43,7 @@ class _CommittedPartition(Protocol):
     topic: str
     partition: int
     offset: int
-    error: object | None
+    error: Any
 
 
 class _KafkaConsumer(Protocol):
@@ -52,18 +52,17 @@ class _KafkaConsumer(Protocol):
     def subscribe(
         self,
         topics: list[str],
-        *,
-        on_assign: Callable[[_KafkaConsumer, list[Any]], None] | None = None,
-        on_revoke: Callable[[_KafkaConsumer, list[Any]], None] | None = None,
-        on_lost: Callable[[_KafkaConsumer, list[Any]], None] | None = None,
+        on_assign: Callable[[Any, list[Any]], None] | None = None,
+        on_revoke: Callable[[Any, list[Any]], None] | None = None,
+        on_lost: Callable[[Any, list[Any]], None] | None = None,
     ) -> None: ...
 
-    def poll(self, *, timeout: float) -> _KafkaMessage | None: ...
+    def poll(self, timeout: float = ...) -> _KafkaMessage | None: ...
     def assignment(self) -> list[Any]: ...
     def pause(self, partitions: list[Any]) -> None: ...
     def resume(self, partitions: list[Any]) -> None: ...
     def seek(self, partition: Any) -> None: ...
-    def commit(self, *, message: _KafkaMessage, asynchronous: bool) -> list[_CommittedPartition] | None: ...
+    def commit(self, *, message: Any, asynchronous: Literal[False]) -> Sequence[_CommittedPartition] | None: ...
     def close(self) -> None: ...
 
 
@@ -191,15 +190,15 @@ class KafkaEventListener:
 
             consumer = Consumer(self._connection_settings.get_consumer_config())
 
-            def _on_assign(c: _KafkaConsumer, partitions: list[Any]) -> None:
+            def _on_assign(c: Any, partitions: list[Any]) -> None:
                 logger.info("Kafka partitions assigned topic=%s: %s", self._connection_settings.topic, partitions)
                 if self._paused and partitions:
                     c.pause(partitions)
 
-            def _on_revoke(c: _KafkaConsumer, partitions: list[Any]) -> None:
+            def _on_revoke(c: Any, partitions: list[Any]) -> None:
                 logger.info("Kafka partitions revoked topic=%s: %s", self._connection_settings.topic, partitions)
 
-            def _on_lost(c: _KafkaConsumer, partitions: list[Any]) -> None:
+            def _on_lost(c: Any, partitions: list[Any]) -> None:
                 logger.warning("Kafka partitions lost topic=%s: %s", self._connection_settings.topic, partitions)
 
             consumer.subscribe(
@@ -300,11 +299,14 @@ class KafkaEventListener:
             ErrorSanitizer.sanitize_class(error),
             ErrorSanitizer.sanitize_message(error),
         )
+        source_topic = message.topic() or self._connection_settings.topic
+        source_partition = message.partition() if message.partition() is not None else -1
+        source_offset = message.offset() if message.offset() is not None else -1
         placeholder_event, headers = build_placeholder_event(
             raw_bytes=message.value(),
-            source_topic=message.topic(),
-            source_partition=message.partition(),
-            source_offset=message.offset(),
+            source_topic=source_topic,
+            source_partition=source_partition,
+            source_offset=source_offset,
             error=error,
         )
         try:
@@ -424,7 +426,7 @@ class KafkaEventListener:
     ) -> None:
         """Publish a failed event to the dead-letter topic and commit only if confirmed."""
         headers = {
-            "x-source-topic": message.topic(),
+            "x-source-topic": message.topic() or self._connection_settings.topic,
             "x-source-partition": str(message.partition()),
             "x-source-offset": str(message.offset()),
             "x-failed-at": datetime.now(UTC).isoformat(),
@@ -523,7 +525,12 @@ class KafkaEventListener:
         try:
             from confluent_kafka import TopicPartition
 
-            tp = TopicPartition(message.topic(), message.partition(), message.offset())
+            topic = message.topic()
+            partition = message.partition()
+            offset = message.offset()
+            if topic is None or partition is None or offset is None:
+                return
+            tp = TopicPartition(topic, partition, offset)
             consumer.seek(tp)
             logger.info(
                 "Seeked back to offset %s on topic %s partition %s",
