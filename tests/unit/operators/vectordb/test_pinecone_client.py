@@ -87,3 +87,156 @@ class TestPineconeClient:
         assert dp_exc.status_code == 503
         assert "pcsk_secret_abc" not in str(dp_exc)
         assert "***" in str(dp_exc)
+
+    @staticmethod
+    def _install_fake_pinecone(*, monkeypatch: pytest.MonkeyPatch, pinecone_cls: MagicMock) -> None:
+        monkeypatch.setitem(sys.modules, "pinecone", types.SimpleNamespace(Pinecone=pinecone_cls))
+
+    def test_connect_returns_cached_client_without_reinitializing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        mock_pc_cls = MagicMock(return_value=MagicMock())
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=mock_pc_cls)
+
+        client = PineconeClient(api_key="pcsk_direct")  # pragma: allowlist secret
+        first = client.connect()
+        second = client.connect()
+
+        assert first is second
+        mock_pc_cls.assert_called_once()
+
+    @pytest.mark.parametrize("api_key", ["", "   "])
+    def test_connect_rejects_blank_api_key(self, monkeypatch: pytest.MonkeyPatch, api_key: str) -> None:
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=MagicMock())
+
+        client = PineconeClient(api_key=api_key)
+        with pytest.raises(DocpipeException, match="api_key is required") as exc_info:
+            client.connect()
+        assert exc_info.value.status_code == 400
+
+    def test_connect_unset_env_var_raises_configuration_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("TEST_PC_MISSING_KEY", raising=False)
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=MagicMock())
+
+        client = PineconeClient(api_key="$TEST_PC_MISSING_KEY")
+        with pytest.raises(DocpipeException, match="TEST_PC_MISSING_KEY") as exc_info:
+            client.connect()
+        assert exc_info.value.status_code == 400
+
+    def test_connect_wraps_sdk_init_failure_and_redacts_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        mock_pc_cls = MagicMock(side_effect=RuntimeError("bad key pcsk_leaky_key"))
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=mock_pc_cls)
+
+        client = PineconeClient(api_key="pcsk_leaky_key")  # pragma: allowlist secret
+        with pytest.raises(DocpipeException) as exc_info:
+            client.connect()
+
+        assert "pcsk_leaky_key" not in str(exc_info.value)
+        assert exc_info.value.status_code == 500
+        assert exc_info.value.__cause__ is None
+
+    def test_connect_reraises_docpipe_exception_from_sdk(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        original = DocpipeException(message="boom", status_code=418)
+        mock_pc_cls = MagicMock(side_effect=original)
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=mock_pc_cls)
+
+        client = PineconeClient(api_key="pcsk_direct")  # pragma: allowlist secret
+        with pytest.raises(DocpipeException) as exc_info:
+            client.connect()
+        assert exc_info.value is original
+
+    def test_get_index_wraps_sdk_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        mock_pc_instance = MagicMock()
+        mock_pc_instance.Index.side_effect = RuntimeError("no such index, key pcsk_idx_key")
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=MagicMock(return_value=mock_pc_instance))
+
+        client = PineconeClient(api_key="pcsk_idx_key")  # pragma: allowlist secret
+        with pytest.raises(DocpipeException, match="my-idx") as exc_info:
+            client.get_index(index_name="my-idx")
+        assert "pcsk_idx_key" not in str(exc_info.value)
+
+    def test_get_index_reraises_docpipe_exception(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        original = DocpipeException(message="boom", status_code=418)
+        mock_pc_instance = MagicMock()
+        mock_pc_instance.Index.side_effect = original
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=MagicMock(return_value=mock_pc_instance))
+
+        client = PineconeClient(api_key="pcsk_direct")  # pragma: allowlist secret
+        with pytest.raises(DocpipeException) as exc_info:
+            client.get_index(index_name="my-idx")
+        assert exc_info.value is original
+
+    def test_close_calls_sdk_close_and_is_idempotent(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        mock_pc_instance = MagicMock()
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=MagicMock(return_value=mock_pc_instance))
+
+        client = PineconeClient(api_key="pcsk_direct")  # pragma: allowlist secret
+        client.connect()
+        client.close()
+        client.close()
+
+        mock_pc_instance.close.assert_called_once()
+        assert client._client is None
+
+    def test_close_suppresses_sdk_close_errors(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        mock_pc_instance = MagicMock()
+        mock_pc_instance.close.side_effect = RuntimeError("close failed")
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=MagicMock(return_value=mock_pc_instance))
+
+        client = PineconeClient(api_key="pcsk_direct")  # pragma: allowlist secret
+        client.connect()
+        client.close()
+
+        assert client._client is None
+
+    def test_redact_uses_resolved_secrets(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._install_fake_pinecone(monkeypatch=monkeypatch, pinecone_cls=MagicMock())
+
+        client = PineconeClient(api_key="pcsk_redact_me")  # pragma: allowlist secret
+        client.connect()
+        assert "pcsk_redact_me" not in client._redact(text="error pcsk_redact_me happened")
+
+
+class TestRedactSecretsEdgeCases:
+    """Edge cases for redact_secrets."""
+
+    def test_empty_text_returned_unchanged(self) -> None:
+        assert redact_secrets(text="", secrets=["pcsk_x"]) == ""
+
+    def test_empty_secret_is_ignored(self) -> None:
+        assert redact_secrets(text="hello world", secrets=[""]) == "hello world"
+
+
+class TestToDocpipeException:
+    """Tests for exception conversion."""
+
+    def test_docpipe_exception_returned_as_is(self) -> None:
+        original = DocpipeException(message="boom", status_code=418)
+        assert to_docpipe_exception(exc=original, operation="Op", secrets=[]) is original
+
+    def test_status_attribute_included_in_message(self) -> None:
+        class ApiError(Exception):
+            status = 401
+
+        dp_exc = to_docpipe_exception(exc=ApiError("unauthorized"), operation="Query", secrets=[])
+        assert "status 401" in str(dp_exc)
+        assert dp_exc.status_code == 500
+
+    def test_unreachable_detected_from_class_name(self) -> None:
+        class PineconeConnectionFailure(Exception):
+            pass
+
+        dp_exc = to_docpipe_exception(exc=PineconeConnectionFailure("x"), operation="Op", secrets=[])
+        assert dp_exc.status_code == 503
+
+    def test_unreachable_detected_from_cause_chain(self) -> None:
+        try:
+            try:
+                raise ConnectionError("down")
+            except ConnectionError as inner:
+                raise RuntimeError("wrapper") from inner
+        except RuntimeError as outer:
+            dp_exc = to_docpipe_exception(exc=outer, operation="Op", secrets=[])
+        assert dp_exc.status_code == 503
+
+    def test_non_network_error_maps_to_500(self) -> None:
+        dp_exc = to_docpipe_exception(exc=ValueError("bad value"), operation="Op", secrets=[])
+        assert dp_exc.status_code == 500
