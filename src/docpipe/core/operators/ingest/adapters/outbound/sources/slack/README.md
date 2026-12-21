@@ -44,7 +44,11 @@ The adapter registers with `SourceAdapterFactory` under the provider name `slack
 | `max_file_size_mb` | integer | `100` | Skip shared files larger than this |
 | `max_messages_per_channel` | integer | `None` | Cap on top-level messages fetched per channel |
 | `timeout` | integer | `30` | HTTP timeout in seconds (1-300) |
+| `metadata_cache_ttl_seconds` | float | `600.0` | TTL in seconds for shared user, channel, and workspace metadata caches |
+| `message_cache_ttl_seconds` | float | `60.0` | TTL in seconds for the short-lived fetched-message cache |
 | `thread_ref` | string | `None` | Ingest only `slack://<channel_id>/thread/<thread_ts>`; set by event streaming |
+| `message_ref` | string | `None` | Ingest only `slack://<channel_id>/message/<ts>[?thread_ts=<parent_ts>]`; set by event streaming |
+| `file_ref` | string | `None` | Ingest only `slack://<channel_id>/file/<file_id>`; set by event streaming |
 
 When both `channel_ids` and `channel_names` are empty, the adapter ingests every non-archived channel the token's user is a member of. Shared-file extensions come from the operator-level `include_filter`, and the document limit from the operator-level `max_files`.
 
@@ -54,9 +58,26 @@ When both `channel_ids` and `channel_names` are empty, the adapter ingests every
 |------|------------------|-------------|
 | `thread` | Thread; standalone messages are grouped per channel per UTC day | `slack://<channel_id>/thread/<thread_ts>` or `slack://<channel_id>/day/<YYYY-MM-DD>` |
 | `channel_day` | Channel per UTC day | `slack://<channel_id>/day/<YYYY-MM-DD>` |
-| `message` | Top-level message (with its replies) | `slack://<channel_id>/message/<ts>` |
+| `message` | Message (top-level messages and replies emitted individually) | `slack://<channel_id>/message/<ts>` |
 
 Shared files always use `slack://<channel_id>/file/<file_id>`.
+
+### Reference Forms and Event Streaming
+
+The Slack adapter and event streaming system use normalized URI references:
+
+- **Message reference**: `slack://<channel_id>/message/<message_ts>` (with optional `?thread_ts=<thread_ts>` hint). In streaming ingestion, binds to a single message, fetching only that message and any files attached to it.
+- **File reference**: `slack://<channel_id>/file/<file_id>`. In streaming ingestion, binds to and extracts the single shared file.
+- **Thread reference**: `slack://<channel_id>/thread/<thread_ts>`. Ingests the entire thread conversation history and its shared files.
+
+#### Event Routing and Lifecycle
+
+- `slack.ingest`: Dispatched on message/file creation or update. Runs the streaming ingest flow ([`slack_rag_kafka_milvus.json`](../../../../../../../../sample_flows/use_cases/slack_rag_kafka_milvus.json)).
+- `slack.delete`: Dispatched on message/file deletion. Runs the dedicated 1-node delete flow ([`slack_delete_milvus.json`](../../../../../../../../sample_flows/use_cases/slack_delete_milvus.json)). Without `feature_mappings`, delete mode expects the collection to store the default identity field names (`channel_id`, `message_ts`, `source_id`).
+- **Multi-process Milvus note**: The sample streaming flows use Milvus Lite (`./data/milvus/slack_rag.db`) for single-process local testing. Milvus Lite acquires an exclusive file lock, so multi-process Kafka workers running ingest and delete concurrently must point both flows at a standalone Milvus server.
+- **Edits (Delete-then-Update)**: When an existing message is edited, an ingestion system publishes a `slack.delete` event to purge stale chunks followed by a `slack.ingest` event to index the updated message content.
+- **Catch-up Mode**: Batch runs with `grouping_mode: "message"` scan channels to backfill message-level history using cursor pagination, while streaming execution processes targeted single-message events.
+- **Re-ingest Note (Breaking Change)**: Document IDs are derived from hashing `source_id` instead of permalinks to prevent ID collisions across messages, files, and threads. Pre-existing Slack collections created before this change must be re-ingested. Do not mix thread-level and message-level rows in the same Milvus collection.
 
 ## Authentication Setup
 
@@ -125,11 +146,25 @@ Reference it from the flow as `${SLACK_TOKEN}`; never inline a token in a flow f
 
 Complete flows: [`slack_rag_milvus_lite.json`](../../../../../../../../sample_flows/use_cases/slack_rag_milvus_lite.json) and [`slack_rag_milvus_standalone.json`](../../../../../../../../sample_flows/use_cases/slack_rag_milvus_standalone.json).
 
-## Document Metadata
+## Document Metadata and Identity Columns
+
+The Slack ingest operator outputs seven top-level identity columns available for downstream feature mappings and vector database storage:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `source_id` | string | Normalized reference URI (`slack://<channel_id>/message/<ts>`, etc.) |
+| `message_ts` | string | Slack message timestamp (e.g. `1700000000.000100`) |
+| `thread_ts` | string | Thread timestamp (equal to `message_ts` for top-level messages) |
+| `author_id` | string | Slack user ID of message author |
+| `permalink` | string | Canonical Slack permalink to the message or file |
+| `channel_id` | string | Slack channel ID (e.g. `C0123456789`) |
+| `team_id` | string | Slack workspace/team ID |
+
+Document metadata dictionary:
 
 | Field | Description |
 |-------|-------------|
-| `id` | `source_id` (see grouping modes) |
+| `id` | MD5 hash of `source_id` |
 | `name` | Conversation title, or the shared file name |
 | `source_url` | Slack permalink of the first message (or of the message that shared the file) |
 | `created_time` / `modified_time` | First / latest message timestamp; file creation time for files |

@@ -1,0 +1,146 @@
+{
+  "flow_name": "slack-rag-kafka-milvus",
+  "description": "Streaming Slack RAG ingest pipeline using Milvus: Ingest Slack message events -> Extract -> Hybrid Chunk -> Sentence-Transformers Embeddings -> Milvus with 7 identity fields. Uses Milvus Lite for single-process local testing; switch to standalone Milvus when running separate ingest and delete Kafka worker processes.",
+  "global_config": {
+    "doc_column": "content",
+    "data_storage_type": "local",
+    "execute_type": "local",
+    "enable_micro_batching": false,
+    "force_ingest": false,
+    "disable_validation": false
+  },
+  "flow": [
+    {
+      "type": "ingest_source",
+      "name": "ingest_slack_message",
+      "config": {
+        "provider": "slack",
+        "provider_config": {
+          "api_token": "${SLACK_TOKEN}",
+          "include_threads": true,
+          "include_bot_messages": false,
+          "exclude_text_patterns": [
+            "^!(ask|sync)\\b"
+          ]
+        }
+      }
+    },
+    {
+      "type": "extract_operator",
+      "name": "extract_content",
+      "config": {
+        "text_extraction": {
+          "provider": "docling_library",
+          "doc_column": "content"
+        },
+        "entity_extraction": {
+          "provider": "none"
+        }
+      },
+      "depends_on": [
+        "ingest_slack_message"
+      ]
+    },
+    {
+      "type": "chunker",
+      "name": "chunk_documents",
+      "config": {
+        "chunk_type": "hybrid",
+        "doc_column": "content",
+        "chunk_size": 512,
+        "chunk_overlap": 50,
+        "docling_tokenizer": "BAAI/bge-base-en-v1.5",
+        "retain_original_content": false
+      },
+      "depends_on": [
+        "extract_content"
+      ]
+    },
+    {
+      "type": "embeddings",
+      "name": "generate_embeddings",
+      "config": {
+        "provider": "huggingface",
+        "embeddings_column": "embeddings",
+        "provider_config": {
+          "model_id": "BAAI/bge-base-en-v1.5",
+          "use_local": true
+        }
+      },
+      "depends_on": [
+        "chunk_documents"
+      ]
+    },
+    {
+      "type": "vectordb",
+      "name": "store_in_milvus",
+      "config": {
+        "provider": "milvus",
+        "doc_id_column": "doc_id_hash",
+        "embeddings_column": "embeddings",
+        "add_sparse_vector": false,
+        "provider_config": {
+          "collection_name": "slack_messages",
+          "auth_type": "lite",
+          "uri": "./data/milvus/slack_rag.db",
+          "index_type": "FLAT",
+          "metric_type": "COSINE",
+          "batch_size": 100
+        },
+        "feature_mappings": [
+          {
+            "feature_name": "doc_id_hash",
+            "mapped_column_name": "pk"
+          },
+          {
+            "feature_name": "embeddings",
+            "mapped_column_name": "vector_embeddings"
+          },
+          {
+            "feature_name": "content",
+            "mapped_column_name": "text"
+          },
+          {
+            "feature_name": "name",
+            "mapped_column_name": "doc_name"
+          },
+          {
+            "feature_name": "id",
+            "mapped_column_name": "doc_id"
+          },
+          {
+            "feature_name": "source_id",
+            "mapped_column_name": "source_id"
+          },
+          {
+            "feature_name": "message_ts",
+            "mapped_column_name": "message_ts"
+          },
+          {
+            "feature_name": "thread_ts",
+            "mapped_column_name": "thread_ts"
+          },
+          {
+            "feature_name": "author_id",
+            "mapped_column_name": "author_id"
+          },
+          {
+            "feature_name": "permalink",
+            "mapped_column_name": "permalink"
+          },
+          {
+            "feature_name": "channel_id",
+            "mapped_column_name": "channel_id"
+          },
+          {
+            "feature_name": "team_id",
+            "mapped_column_name": "team_id"
+          }
+        ]
+      },
+      "depends_on": [
+        "generate_embeddings"
+      ]
+    }
+  ]
+}

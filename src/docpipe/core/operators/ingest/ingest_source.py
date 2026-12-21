@@ -11,7 +11,7 @@ import json
 import os
 import pathlib
 import re
-from typing import TYPE_CHECKING, Any, Iterator, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Iterator, cast
 
 import pyarrow as pa
 from langchain_core.documents import Document
@@ -24,13 +24,14 @@ from docpipe.core.constants.constants import (
     is_auth_enabled,
 )
 from docpipe.core.constants.operator_constants import OperatorConstants
-from docpipe.core.event_streaming.models import InputEvent
+from docpipe.core.event_streaming.models import InputEvent, InputEventOperation
 from docpipe.core.incremental_metadata import get_incremental_update_service
 from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
 from docpipe.core.operators.ingest.ingest_utils import (
     get_filter_extensions,
     is_doc_previously_processed,
 )
+from docpipe.core.operators.ingest.ports.outbound.document_source import DocumentSourcePort
 from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.core.orchestration.adapters.resumption_factory import create_resumption_service
 from docpipe.core.orchestration.application.services.resumption_service import (
@@ -317,6 +318,16 @@ class IngestSourceOperator(AbstractOperator):
     category: OperatorCategory = OperatorCategory.Ingest
     owner = DocpipeConstants.OWNER_DOCPIPE
 
+    _BASE_OUTPUT_SCHEMA_FIELDS: ClassVar[tuple[tuple[str, pa.DataType], ...]] = (
+        ("id", pa.string()),
+        ("name", pa.string()),
+        ("document_format", pa.string()),
+        ("metadata", pa.string()),
+        ("source_id", pa.string()),
+        ("path", pa.string()),
+        ("modified_time", pa.int64()),
+    )
+
     def validate(self, *, errors: list[Any], warnings: list[str], available_features: list[str]) -> None:
         """
         Validate operator configuration including adapter-specific requirements.
@@ -462,6 +473,13 @@ class IngestSourceOperator(AbstractOperator):
         if not self.provider:
             raise ValueError(ValidationCodeMessages.INGEST_PROVIDER_MISSING.value)
 
+        # Skip ingestion and return empty table for delete event in streaming
+        if self.input_event is not None and self.input_event.operation == InputEventOperation.DELETE:
+            logger.info("IngestSourceOperator skipping ingestion for delete event", extra=self.common_log_arguments)
+            del_metadata = self.create_base_metadata(total_docs_count=0)
+            empty_table = self._create_empty_table()
+            return [empty_table], del_metadata
+
         if self.provider == "filesystem" and is_auth_enabled():
             self._build_adapter_config(self.provider)
 
@@ -488,31 +506,12 @@ class IngestSourceOperator(AbstractOperator):
         # Create output table
         output_table: pa.Table
         if doc_data:
-            output_table = pa.Table.from_pylist(doc_data)
+            if self._get_extra_output_columns():
+                output_table = pa.Table.from_pylist(doc_data, schema=self._get_output_schema())
+            else:
+                output_table = pa.Table.from_pylist(doc_data)
         else:
-            # Create empty table with expected schema
-            output_table = pa.Table.from_pydict(
-                {
-                    "id": [],
-                    "name": [],
-                    "document_format": [],
-                    "metadata": [],
-                    "source_id": [],
-                    "path": [],
-                    "modified_time": [],
-                },
-                schema=pa.schema(
-                    [
-                        ("id", pa.string()),
-                        ("name", pa.string()),
-                        ("document_format", pa.string()),
-                        ("metadata", pa.string()),
-                        ("source_id", pa.string()),
-                        ("path", pa.string()),
-                        ("modified_time", pa.int64()),
-                    ]
-                ),
-            )
+            output_table = self._create_empty_table()
 
         # Update metadata: documents_in_scope = fresh + deferred + failed + skipped
         # A document deferred to several nodes is one document in scope
@@ -538,6 +537,35 @@ class IngestSourceOperator(AbstractOperator):
         )
 
         return [output_table], metadata
+
+    def _get_adapter_class(self) -> type[DocumentSourcePort[Any]] | None:
+        """Resolve the registered DocumentSourcePort class for adapter-managed providers."""
+        if self.provider not in ADAPTER_MANAGED_PROVIDERS:
+            return None
+        try:
+            return SourceAdapterFactory.get_adapter_class(self.provider)
+        except (AttributeError, KeyError, TypeError) as exc:
+            logger.debug("Could not resolve source adapter class for provider %s: %s", self.provider, exc)
+            return None
+
+    def _get_extra_output_columns(self) -> tuple[str, ...]:
+        """Return provider-declared extra string output columns, if any."""
+        adapter_cls = self._get_adapter_class()
+        if adapter_cls is None:
+            return ()
+        return tuple(getattr(adapter_cls, "EXTRA_OUTPUT_STRING_COLUMNS", ()))
+
+    def _get_output_schema(self) -> pa.Schema:
+        """Build the PyArrow output schema for the configured provider."""
+        fields: list[tuple[str, pa.DataType]] = list(self._BASE_OUTPUT_SCHEMA_FIELDS)
+        for col_name in self._get_extra_output_columns():
+            fields.append((col_name, pa.string()))
+        return pa.schema(fields)
+
+    def _create_empty_table(self) -> pa.Table:
+        """Create an empty PyArrow table with the expected schema for the configured provider."""
+        schema = self._get_output_schema()
+        return pa.Table.from_pydict({field.name: [] for field in schema}, schema=schema)
 
     def _process_doc_batch(
         self,
@@ -876,7 +904,13 @@ class IngestSourceOperator(AbstractOperator):
             if self._should_skip_extension(file_extension=file_extension, source=source, metadata=metadata):
                 return None
 
-            doc_id: str = hashlib.md5(source.encode(), usedforsecurity=False).hexdigest()
+            adapter_cls = self._get_adapter_class()
+            use_source_id = bool(adapter_cls and getattr(adapter_cls, "USE_SOURCE_ID_FOR_IDENTITY", False))
+
+            source_id = doc.metadata.get("source_id", source)
+            id_source = str(source_id) if use_source_id and source_id else source
+            doc_id: str = hashlib.md5(id_source.encode(), usedforsecurity=False).hexdigest()
+
             if Metrics.Internal.ALL_DOC_IDS in metadata:
                 metadata[Metrics.Internal.ALL_DOC_IDS].append(doc_id)
             modified_time = self._parse_modified_time(doc.metadata.get("last_modified", 0))
@@ -900,7 +934,6 @@ class IngestSourceOperator(AbstractOperator):
                 return None
 
             document_format: str = file_extension if file_extension else doc.metadata.get("extension", "")
-            source_id = doc.metadata.get("source_id", source)
 
             processed_doc: dict[str, Any] = {
                 "id": doc_id,
@@ -911,6 +944,15 @@ class IngestSourceOperator(AbstractOperator):
                 "path": source,
                 "modified_time": modified_time if isinstance(modified_time, int) else 0,
             }
+
+            if adapter_cls is not None and adapter_cls.EXTRA_OUTPUT_STRING_COLUMNS:
+                processed_doc.update(
+                    adapter_cls.extract_extra_row_fields(
+                        doc_metadata=doc.metadata,
+                        source=source,
+                        source_id=source_id,
+                    )
+                )
 
             logger.info(
                 "Successfully processed document: %s (format: %s)",
@@ -1126,7 +1168,56 @@ class IngestSourceOperator(AbstractOperator):
                 OperatorConstants.Columns.NAME: "Source ID",
                 OperatorConstants.Config.DESCRIPTION: "The source identifier (file path, URL, etc.)",
                 OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
-                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: False,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "message_ts": {
+                OperatorConstants.Columns.NAME: "Message Timestamp",
+                OperatorConstants.Config.DESCRIPTION: "Slack message timestamp (unique within channel)",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "thread_ts": {
+                OperatorConstants.Columns.NAME: "Thread Timestamp",
+                OperatorConstants.Config.DESCRIPTION: "Slack thread parent timestamp (equal to message_ts for top-level messages)",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "author_id": {
+                OperatorConstants.Columns.NAME: "Author ID",
+                OperatorConstants.Config.DESCRIPTION: "Slack author user or bot ID",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "permalink": {
+                OperatorConstants.Columns.NAME: "Permalink",
+                OperatorConstants.Config.DESCRIPTION: "Permanent URL link to the Slack message",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "channel_id": {
+                OperatorConstants.Columns.NAME: "Channel ID",
+                OperatorConstants.Config.DESCRIPTION: "Slack channel identifier (C... or G...)",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
+            },
+            "team_id": {
+                OperatorConstants.Columns.NAME: "Team ID",
+                OperatorConstants.Config.DESCRIPTION: "Slack workspace team identifier",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
+                OperatorConstants.Config.MANDATORY_FOR_VECTOR_DB: False,
                 OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,
             },
             OperatorConstants.Metadata.MODIFIED_TIME: {

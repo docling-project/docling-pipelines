@@ -7,6 +7,7 @@ Milvus Index Manager
 Handles collection creation, validation, and schema management for Milvus.
 """
 
+import time
 from typing import Any
 
 from pymilvus import CollectionSchema, DataType, FieldSchema, Function, FunctionType, MilvusClient
@@ -747,6 +748,10 @@ class MilvusIndexManager:
 
         return FEATURE_TYPE_TO_MILVUS_DTYPE.get(feature_type)
 
+    def resolve_field_name(self, *, feature_name: str) -> str:
+        """Return the Milvus collection field name mapped to ``feature_name``, or ``feature_name`` itself."""
+        return self._mapping_dict.get(feature_name, feature_name)
+
     def collection_exists(self) -> bool:
         """
         Check if collection exists.
@@ -902,11 +907,9 @@ class MilvusIndexManager:
             DocpipeException: If collection creation fails
         """
         if self.collection_exists():
-            raise DocpipeException(
-                message=f"Collection '{self.collection_name}' already exists. Please use a different collection name or delete the existing collection.",
-                status_code=409,
-                error_code=ErrorCode.OPERATOR_EXECUTION_FAILED,
-            )
+            self._wait_and_validate_existing_collection(dimension_mapping=dimension_mapping)
+            logger.info("Collection '%s' already exists and is ready for use", self.collection_name)
+            return
 
         collection_created = False
         try:
@@ -1006,14 +1009,43 @@ class MilvusIndexManager:
                 self.metric_type,
             )
 
+            # Load the newly created collection immediately so it is ready for queries/inserts
+            self.client.load_collection(collection_name=self.collection_name)
+            logger.info("[MILVUS COLLECTION] Collection '%s' loaded after creation", self.collection_name)
+
         except Exception as e:
             if collection_created:
                 self._drop_partial_collection()
+            # If collection was not created by this worker, check if created concurrently by another
+            if not collection_created and self.collection_exists():
+                logger.info("Collection '%s' was created concurrently by another worker", self.collection_name)
+                self._wait_and_validate_existing_collection(dimension_mapping=dimension_mapping)
+                return
             raise DocpipeException(
                 message=f"MilvusDB Error: Failed to create collection '{self.collection_name}': {e}",
                 status_code=500,
                 error_code=ErrorCode.OPERATOR_EXECUTION_FAILED,
             ) from e
+
+    def _wait_and_validate_existing_collection(
+        self, *, dimension_mapping: dict[str, int], max_wait_seconds: float = 5.0
+    ) -> None:
+        """Wait for an existing collection to become ready and validate its schema.
+
+        Fails fast immediately on permanent schema mismatches (status_code == 400).
+        Retries up to max_wait_seconds for transient readiness/load errors.
+        """
+        start_wait = time.monotonic()
+        while True:
+            try:
+                self.validate_existing_collection(dimension_mapping=dimension_mapping)
+                return
+            except DocpipeException as exc:
+                if exc.status_code == 400:
+                    raise
+                if time.monotonic() - start_wait >= max_wait_seconds:
+                    raise
+                time.sleep(0.2)
 
     def _drop_partial_collection(self) -> None:
         """Best-effort drop of a collection left without its index after a failed create_collection."""

@@ -732,18 +732,131 @@ class TestCreateCollectionEdgeCases:
             vector_mode=vector_mode,
         )
 
-    def test_create_collection_raises_if_already_exists(self, mock_client):
-        """create_collection raises DocpipeException (409) when collection already exists."""
+    def test_create_collection_conflict_tolerant_when_already_exists(self, mock_client):
+        """create_collection validates existing schema and continues without error when schema matches."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
         mock_client.has_collection.return_value = True
-        manager = MilvusIndexManager(
-            client=mock_client,
-            collection_name="test_col",
-        )
+        mock_client.describe_collection.return_value = {
+            "fields": [
+                {"name": "vector_embeddings", "params": {"dim": 384}},
+            ]
+        }
+        # Should not raise; validates schema and loads collection
+        manager.create_collection(dimension_mapping={"embeddings": 384})
+        mock_client.load_collection.assert_called_with(collection_name="test_col")
+
+    def test_create_collection_raises_when_already_exists_with_mismatched_schema(self, mock_client):
+        """create_collection raises DocpipeException (400) when existing collection schema mismatches."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
+        mock_client.has_collection.return_value = True
+        mock_client.describe_collection.return_value = {
+            "fields": [
+                {"name": "vector_embeddings", "params": {"dim": 768}},
+            ]
+        }
         from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
         with pytest.raises(DocpipeException) as exc_info:
             manager.create_collection(dimension_mapping={"embeddings": 384})
-        assert exc_info.value.status_code == 409
+        assert exc_info.value.status_code == 400
+
+    def test_create_collection_lost_creation_race_succeeds_and_does_not_drop(self, mock_client):
+        """Task 3.5: Losing worker in concurrent creation race validates winner's collection and never drops it."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
+        # Initially collection does not exist
+        mock_client.has_collection.side_effect = [False, True, True]
+        mock_client.create_collection.side_effect = Exception("Collection test_col already exists")
+        mock_client.describe_collection.return_value = {
+            "fields": [
+                {"name": "vector_embeddings", "params": {"dim": 384}},
+            ]
+        }
+
+        manager.create_collection(dimension_mapping={"embeddings": 384})
+        mock_client.load_collection.assert_called_with(collection_name="test_col")
+        mock_client.drop_collection.assert_not_called()
+
+    def test_create_collection_lost_race_waits_for_loading_and_succeeds(self, mock_client) -> None:
+        """Task 3.5: Losing worker retries until winning worker finishes loading."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
+        mock_client.has_collection.side_effect = [False, True, True, True]
+        mock_client.create_collection.side_effect = Exception("Collection already exists")
+        mock_client.describe_collection.return_value = {
+            "fields": [
+                {"name": "vector_embeddings", "params": {"dim": 384}},
+            ]
+        }
+        # First 2 load calls fail with transient readiness error, 3rd succeeds
+        mock_client.load_collection.side_effect = [Exception("Loading in progress"), Exception("Not ready"), None]
+
+        with patch("time.sleep") as mock_sleep:
+            manager.create_collection(dimension_mapping={"embeddings": 384})
+
+        assert mock_sleep.call_count == 2
+        mock_client.drop_collection.assert_not_called()
+
+    def test_create_collection_lost_race_times_out_when_collection_never_loads(self, mock_client) -> None:
+        """Task 3.5: Losing worker fails after bounded wait when collection never becomes loaded."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
+        mock_client.has_collection.side_effect = [False, True]
+        mock_client.create_collection.side_effect = Exception("Collection already exists")
+        mock_client.describe_collection.return_value = {
+            "fields": [
+                {"name": "vector_embeddings", "params": {"dim": 384}},
+            ]
+        }
+        mock_client.load_collection.side_effect = RuntimeError("Collection still not loaded")
+
+        clock_ticks = iter([0.0, 1.0, 2.5, 5.1])
+        with (
+            patch(
+                "docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager.time.monotonic",
+                side_effect=lambda: next(clock_ticks),
+            ),
+            patch("docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager.time.sleep") as mock_sleep,
+            pytest.raises(DocpipeException, match="Collection still not loaded"),
+        ):
+            manager.create_collection(dimension_mapping={"embeddings": 384})
+
+        assert mock_sleep.call_count == 2
+        mock_client.drop_collection.assert_not_called()
+
+    def test_resolve_field_name_returns_mapped_or_default(self, mock_client) -> None:
+        """resolve_field_name returns mapped column name when configured, else the feature name itself."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
+        assert manager.resolve_field_name(feature_name="doc_id_hash") == "pk"
+        assert manager.resolve_field_name(feature_name="channel_id") == "channel_id"
+
+    def test_create_collection_lost_race_schema_mismatch_fails_fast(self, mock_client):
+        """Task 3.5 & B5: Schema mismatch in creation conflict fails fast with 400 and does not sleep."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
+        mock_client.has_collection.side_effect = [False, True, True]
+        mock_client.create_collection.side_effect = Exception("Collection already exists")
+        mock_client.describe_collection.return_value = {
+            "fields": [
+                {"name": "vector_embeddings", "params": {"dim": 768}},
+            ]
+        }
+        from docpipe.exceptions.docpipe_exceptions import DocpipeException
+
+        with patch("time.sleep") as mock_sleep, pytest.raises(DocpipeException) as exc_info:
+            manager.create_collection(dimension_mapping={"embeddings": 384})
+
+        assert exc_info.value.status_code == 400
+        mock_sleep.assert_not_called()
+        mock_client.drop_collection.assert_not_called()
+
+    def test_create_collection_unrelated_failure_drops_only_when_created_by_worker(self, mock_client):
+        """Task 3.5: Failed index creation drops collection only if created in current attempt."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
+        mock_client.has_collection.return_value = False
+        mock_client.create_index.side_effect = Exception("Index build failure")
+        from docpipe.exceptions.docpipe_exceptions import DocpipeException
+
+        with pytest.raises(DocpipeException):
+            manager.create_collection(dimension_mapping={"embeddings": 384})
+
+        mock_client.drop_collection.assert_called_once_with(collection_name="test_col")
 
     def test_create_collection_dense_mode_calls_create_collection(self, mock_client):
         """Dense mode calls client.create_collection and client.create_index."""
