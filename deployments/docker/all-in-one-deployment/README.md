@@ -93,7 +93,7 @@ Both deployments read the same environment file, `deployments/docker/all-in-one-
 | `POSTGRES_PASSWORD` | all-in-one and distributed |
 | `OPENSEARCH_PASSWORD` | all-in-one and distributed |
 
-`.env.example` ships with `POSTGRES_DB='docpipe'` and `POSTGRES_USER='docpipe'` pre-filled and the remaining values empty. Fill in each empty value before starting the stack. Existing `.env` files created before this change must add `POSTGRES_DB` and `POSTGRES_USER`.
+`.env.example` ships with `POSTGRES_DB='docpipe'` and `POSTGRES_USER='docpipe'` pre-filled and the remaining values empty. Fill in each empty value before starting the stack.
 
 Wrap every value in single quotes. Docker Compose and bash (`source .env`) both read single-quoted values literally, so the same file works for either. Values must not contain single quotes.
 
@@ -130,7 +130,7 @@ Set `POSTGRES_PASSWORD` in `deployments/docker/all-in-one-deployment/.env`.
 - Must not contain `%`. It breaks the migration configuration, which runs at startup.
 
 > **Note:** </br>`deployments/docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_DB}`, `${POSTGRES_USER}`, or `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
-> > **Workaround:** set `job_management.storage.config.database`, `job_management.storage.config.user`, and `job_management.storage.config.password` in the config file to match `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` from `deployments/docker/all-in-one-deployment/.env` (for example `"docpipe"` for `database` and `user`), wrapped in double quotes.
+> > **Workaround:** set `job_management.storage.config.database`, `job_management.storage.config.user`, and `job_management.storage.config.password` in the config file to match `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` from `deployments/docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
 ## 5. Set the OpenSearch Password
 
