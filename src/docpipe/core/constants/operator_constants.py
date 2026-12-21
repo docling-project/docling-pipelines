@@ -1372,6 +1372,10 @@ Example format: {"customer": {"name": "John Doe", "email": "john@example.com"}, 
         META_TOTAL_PAGES: Final[str] = "total_pages"
         META_ERROR: Final[str] = "error"
         META_DATA_CARD: Final[str] = "data_card"
+        META_DATA_CARD_STATUS: Final[str] = "data_card_status"
+        META_DATA_CARD_ERROR: Final[str] = "data_card_error"
+        DATA_CARD_STATUS_RECORDED: Final[str] = "recorded"
+        DATA_CARD_STATUS_FAILED: Final[str] = "failed"
 
         # Query Strings
         QUERY_TABLE_EXISTS: Final[str] = (
