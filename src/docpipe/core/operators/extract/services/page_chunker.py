@@ -61,6 +61,10 @@ def build_markdown_chunks(
         for part in _split_text(text=line, budget_tokens=budget_tokens, estimate_tokens=estimate_tokens):
             part_tokens = estimate_tokens(part)
             if current and current_tokens + part_tokens > budget_tokens:
+                # Each line is rounded up on its own, so the sum can be far above the real size.
+                current = ["".join(current)]
+                current_tokens = estimate_tokens(current[0])
+            if current and current_tokens + part_tokens > budget_tokens:
                 chunks.append(PageChunk(content="".join(current), token_count=current_tokens))
                 current, current_tokens = [], 0
             current.append(part)

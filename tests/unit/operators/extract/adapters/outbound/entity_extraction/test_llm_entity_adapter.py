@@ -657,6 +657,30 @@ class TestLLMEntityAdapterInputLimits:
         with pytest.raises(ValueError, match="max_input_tokens"):
             LiteLLMEntityAdapter(config=self._config(litellm_config, max_input_tokens=value))
 
+    @pytest.mark.parametrize("value", [0, -1, True, float("nan"), float("inf")])
+    def test_invalid_max_doc_chars(self, litellm_config, value):
+        with pytest.raises(ValueError, match="max_doc_chars"):
+            LiteLLMEntityAdapter(config=self._config(litellm_config, max_doc_chars=value))
+
+    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
+    @pytest.mark.parametrize(
+        ("limits", "chars", "one_call"),
+        [
+            ({}, 10000, True),
+            ({}, 20000, False),
+            ({"max_doc_chars": 8000}, 8000, True),
+            ({"max_doc_chars": 8000}, 8001, False),
+            ({"max_doc_chars": 40000, "max_input_tokens": 1000}, 10000, False),
+        ],
+    )
+    def test_limits_decide_the_number_of_calls(self, mock_llm_adapter, litellm_config, limits, chars, one_call):
+        adapter = LiteLLMEntityAdapter(config=self._config(litellm_config, **limits))
+        mock_llm_adapter.chat.return_value = "{}"
+
+        adapter.extract_entities_single(doc_id="d", doc_name="d", content="A" * chars, schema=None)
+
+        assert (mock_llm_adapter.chat.call_count == 1) is one_call
+
     def test_max_doc_chars_warns_and_is_used(self, litellm_config):
         with pytest.warns(DeprecationWarning, match="max_input_tokens"):
             adapter = LiteLLMEntityAdapter(config=self._config(litellm_config, max_doc_chars=8000))

@@ -113,6 +113,23 @@ def test_failed_part_is_skipped_and_counted(bad_reply):
     assert (outcome.failed_chunks, outcome.llm_calls) == (1, 3)
 
 
+def test_failed_part_is_not_given_as_processed_context():
+    model = FakeModel({}, "not json", {})
+
+    _extractor(model).extract(content=THREE_PARTS)
+
+    assert ["CONTEXT" in prompt for prompt in model.prompts] == [False, True, False]
+
+
+def test_warns_when_only_the_context_exceeds_the_limit():
+    model = FakeModel()
+
+    with patch.object(module, "logger") as logger:
+        _extractor(model, max_content_tokens=None, max_input_tokens=300).extract(content=THREE_PARTS)
+
+    assert "max_input_tokens" in logger.warning.call_args.args[0]
+
+
 def test_document_fails_when_all_parts_fail():
     model = FakeModel("bad", "bad", RuntimeError("model timeout"))
 
@@ -168,6 +185,9 @@ def test_custom_token_estimator_is_used():
         ({"a": [1]}, {"a": None}, {"a": [1]}),
         ({}, {"a": None}, {"a": None}),
         ({}, {"a": [{"b": None}]}, {"a": []}),
+        ({}, {"a": {"b": [{"c": None}, {"c": 1}]}}, {"a": {"b": [{"c": 1}]}}),
+        ({"a": None}, {"a": {"b": [{"c": None}, {"c": 1}]}}, {"a": {"b": [{"c": 1}]}}),
+        ({"a": [{"d": 1}]}, {"a": [{"d": 2, "e": [{"f": None}]}]}, {"a": [{"d": 1}, {"d": 2, "e": []}]}),
     ],
 )
 def test_merge_rules(target, source, expected):
@@ -202,6 +222,8 @@ def test_merge_does_not_share_objects_with_the_source():
         ({"a": None}, {"a": [1]}, False),
         ({"a": {"b": None}}, {"a": {"b": 1}}, True),
         ({"a": {"b": None}}, {"a": "text"}, False),
+        ({"a": None}, {"a": "1", "extra": [1]}, False),
+        ({"a": {"b": None}}, {"a": {"b": 1, "extra": [1]}}, False),
     ],
 )
 def test_is_complete(template, entities, expected):

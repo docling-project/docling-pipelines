@@ -43,6 +43,13 @@ def test_chunks_break_on_lines_and_claim_no_pages():
     assert all(chunk.page_numbers == [] for chunk in chunks)
 
 
+def test_short_lines_fill_the_budget():
+    chunks = build_markdown_chunks(content="a\n" * 1000, budget_tokens=256)
+
+    assert len(chunks) == 2
+    assert all(default_estimate_tokens(chunk.content) <= 256 for chunk in chunks)
+
+
 def test_long_line_breaks_after_a_space():
     chunks = build_markdown_chunks(content="word " * 200, budget_tokens=13)
 

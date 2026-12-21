@@ -130,6 +130,10 @@ class LLMEntityAdapter(EntityExtractionPort):
             if value is not None and not isinstance(value, (int, float)):
                 raise ValueError(f"LLMEntityAdapter '{param}' must be a number")
 
+        max_doc_chars = config.get(OperatorConstants.LLM.MAX_DOC_CHARS)
+        if max_doc_chars is not None and (isinstance(max_doc_chars, bool) or not 1 <= max_doc_chars < math.inf):
+            raise ValueError(f"Entity extraction '{OperatorConstants.LLM.MAX_DOC_CHARS}' must be at least 1")
+
         max_input_tokens = config.get(OperatorConstants.LLM.MAX_INPUT_TOKENS)
         if max_input_tokens is not None and (type(max_input_tokens) is not int or max_input_tokens < 1):
             raise ValueError(

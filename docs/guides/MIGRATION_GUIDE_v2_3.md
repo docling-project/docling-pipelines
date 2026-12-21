@@ -63,7 +63,7 @@ To convert a value, divide it by four and add the size of your prompt and schema
 thousand tokens are enough for these.
 
 `max_doc_chars` still works for at least two more minor releases, now as the limit for the document text of each
-call. It logs one deprecation warning per run. When both are set, `max_input_tokens` is used.
+call. It logs one deprecation warning per Extract node and run. When both are set, `max_input_tokens` is used.
 
 ---
 

@@ -7,7 +7,6 @@ The extractor knows nothing about providers, prompts or document types. The call
 LLM call and the prompt builder, so it can be used without an ``ExtractOperator``.
 """
 
-import copy
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
@@ -121,25 +120,31 @@ class LayoutAwareEntityExtractor:
             EntityExtractionChunksError: If every part of a split document failed.
             Exception: Any error of the LLM call when the document fits one call, or a fatal one.
         """
-        budget = self._content_budget(schema=schema)
+        overhead = self._prompt_overhead(schema=schema)
+        budget = self._content_budget(overhead=overhead)
         if self._estimate_tokens(content) <= budget:
             return self._extract_single(content=content, schema=schema)
 
-        tail_reserve = self._estimate_tokens(_CONTEXT_TEMPLATE.format(tail="x" * TAIL_MAX_CHARS))
+        overhead += self._estimate_tokens(_CONTEXT_TEMPLATE.format(tail="x" * TAIL_MAX_CHARS))
         chunks = build_markdown_chunks(
             content=content,
-            budget_tokens=max(MIN_CONTENT_TOKENS, budget - tail_reserve),
+            budget_tokens=self._content_budget(overhead=overhead),
             estimate_tokens=self._estimate_tokens,
         )
         return self._extract_chunks(chunks=chunks, schema=schema, template=template)
 
-    def _content_budget(self, *, schema: dict[str, Any] | None) -> int:
+    def _prompt_overhead(self, *, schema: dict[str, Any] | None) -> int:
+        """Return the tokens of the prompt without document text. Zero when only the document text is limited."""
+        if self._max_content_tokens is not None:
+            return 0
+        system_prompt, user_prompt = self._build_prompt(content="", schema=schema)
+        return self._estimate_tokens(system_prompt) + self._estimate_tokens(user_prompt)
+
+    def _content_budget(self, *, overhead: int) -> int:
         """Return how many tokens of document text fit one call."""
         if self._max_content_tokens is not None:
-            return max(MIN_CONTENT_TOKENS, self._max_content_tokens)
+            return max(MIN_CONTENT_TOKENS, self._max_content_tokens - overhead)
 
-        system_prompt, user_prompt = self._build_prompt(content="", schema=schema)
-        overhead = self._estimate_tokens(system_prompt) + self._estimate_tokens(user_prompt)
         budget = self._max_input_tokens - overhead
         if budget < MIN_CONTENT_TOKENS:
             logger.warning(
@@ -172,6 +177,7 @@ class LayoutAwareEntityExtractor:
 
         for number, chunk in enumerate(chunks, start=1):
             context = _CONTEXT_TEMPLATE.format(tail=tail) if tail else ""
+            tail = _tail_of(chunk.content)
             outcome.llm_calls += 1
             try:
                 entities = self._parse_response(self._call(content=context + chunk.content, schema=schema))
@@ -182,13 +188,13 @@ class LayoutAwareEntityExtractor:
                 if self._is_fatal_error is not None and self._is_fatal_error(exc):
                     raise
                 outcome.failed_chunks += 1
+                tail = ""  # The next prompt must not say that this part was processed.
                 last_error = str(exc)
                 logger.warning("Entity extraction failed for part %d of %d: %s", number, len(chunks), exc)
 
             if number < len(chunks) and is_complete(template=template, entities=outcome.entities):
                 logger.debug("All fields are filled after part %d of %d", number, len(chunks))
                 break
-            tail = _tail_of(chunk.content)
 
         if outcome.failed_chunks == outcome.llm_calls:
             raise EntityExtractionChunksError(
@@ -224,14 +230,12 @@ def merge_entities(*, target: dict[str, Any], source: dict[str, Any]) -> None:
     """
     for key, value in source.items():
         current = target.get(key)
-        if isinstance(value, list):
-            value = [item for item in value if has_value(item)]
         if isinstance(current, dict) and isinstance(value, dict):
             merge_entities(target=current, source=value)
         elif isinstance(current, list) and isinstance(value, list):
-            current.extend(copy.deepcopy(value))
+            current.extend(_copy_without_empty_rows(value))
         elif key not in target or (has_value(value) and not has_value(current)):
-            target[key] = copy.deepcopy(value)
+            target[key] = _copy_without_empty_rows(value)
 
 
 def is_complete(*, template: dict[str, Any] | None, entities: dict[str, Any]) -> bool:
@@ -244,11 +248,11 @@ def is_complete(*, template: dict[str, Any] | None, entities: dict[str, Any]) ->
         template: Expected shape of the result.
         entities: Entities found so far.
     """
-    if not template:
+    if not template or any(_has_list(value) for value in entities.values()):
         return False
     for key, expected in template.items():
         value = entities.get(key)
-        if isinstance(expected, list) or isinstance(value, list):
+        if isinstance(expected, list):
             return False
         if isinstance(expected, dict) and expected:
             if not isinstance(value, dict) or not is_complete(template=expected, entities=value):
@@ -256,6 +260,22 @@ def is_complete(*, template: dict[str, Any] | None, entities: dict[str, Any]) ->
         elif not has_value(value):
             return False
     return True
+
+
+def _copy_without_empty_rows(value: Any) -> Any:
+    """Return a deep copy of a value in which no list has an item without any value."""
+    if isinstance(value, dict):
+        return {key: _copy_without_empty_rows(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copy_without_empty_rows(item) for item in value if has_value(item)]
+    return value
+
+
+def _has_list(value: Any) -> bool:
+    """Tell whether a value is a list or an object that contains one."""
+    if isinstance(value, dict):
+        return any(_has_list(item) for item in value.values())
+    return isinstance(value, list)
 
 
 def _tail_of(text: str) -> str:
