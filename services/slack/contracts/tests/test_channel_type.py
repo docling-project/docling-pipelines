@@ -3,11 +3,11 @@
 
 """Task 1.8: channel-type derivation."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator, MutableMapping
 
 import pytest
 
-from slack_kafka_contracts import ChannelTypeLookupError, derive_channel_type
+from slack_kafka_contracts import ChannelType, ChannelTypeLookupError, derive_channel_type
 
 
 class FakeLookup:
@@ -101,3 +101,57 @@ def test_empty_channel_id_is_rejected() -> None:
     lookup: Callable[[str], str] = _must_not_be_called
     with pytest.raises(ValueError, match="channel_id"):
         derive_channel_type(channel_id="", lookup=lookup)
+
+
+def test_empty_channel_id_is_rejected_even_with_valid_envelope_channel_type() -> None:
+    with pytest.raises(ValueError, match="channel_id"):
+        derive_channel_type(channel_id="", envelope_channel_type="channel", lookup=_must_not_be_called)
+
+
+def test_ttl_cache_expiry_between_contains_and_read_falls_through_to_lookup() -> None:
+    class ExpiringMapping(MutableMapping[str, str]):
+        """Simulates a TTL cache whose key expires between __contains__ and __getitem__."""
+
+        def __init__(self) -> None:
+            self._data: dict[str, str] = {}
+
+        def __contains__(self, key: object) -> bool:
+            return True
+
+        def __getitem__(self, key: str) -> str:
+            return self._data[key]
+
+        def __setitem__(self, key: str, value: str) -> None:
+            self._data[key] = value
+
+        def __delitem__(self, key: str) -> None:
+            del self._data[key]
+
+        def __iter__(self) -> Iterator[str]:
+            return iter(self._data)
+
+        def __len__(self) -> int:
+            return len(self._data)
+
+    cache = ExpiringMapping()
+    lookup = FakeLookup("group")
+    assert derive_channel_type(channel_id="G1", lookup=lookup, cache=cache) == "group"
+    assert lookup.calls == ["G1"]
+    assert derive_channel_type(channel_id="G1", lookup=lookup, cache=cache) == "group"
+    assert lookup.calls == ["G1"]
+
+
+def test_corrupted_cache_entry_is_ignored_and_refreshed() -> None:
+    cache: dict[str, str] = {"G1": "corrupted"}
+    lookup = FakeLookup("mpim")
+    assert derive_channel_type(channel_id="G1", lookup=lookup, cache=cache) == "mpim"
+    assert lookup.calls == ["G1"]
+    assert cache["G1"] == "mpim"
+
+
+def test_typed_channel_type_cache_is_supported() -> None:
+    cache: dict[str, ChannelType] = {}
+    lookup = FakeLookup("group")
+    result: ChannelType = derive_channel_type(channel_id="G1", lookup=lookup, cache=cache)
+    assert result == "group"
+    assert cache == {"G1": "group"}

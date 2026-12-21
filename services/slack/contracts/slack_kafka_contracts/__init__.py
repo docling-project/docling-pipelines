@@ -23,6 +23,9 @@ from slack_kafka_contracts.constants import (
     TOPIC_SLACK_QUESTIONS,
     TOPIC_SLACK_QUESTIONS_DLQ,
     TOPIC_SLACK_RAW,
+    ChannelType,
+    Operation,
+    RoutingKey,
 )
 from slack_kafka_contracts.headers import build_raw_headers, format_received_at
 from slack_kafka_contracts.identity import (
@@ -40,7 +43,11 @@ QUESTION_SCHEMA_RESOURCE = "schemas/question_event.v1.json"
 
 
 def load_question_schema() -> dict[str, Any]:
-    """Return the packaged question-event JSON schema (version 1) as a dictionary."""
+    """Return the packaged question-event JSON schema (version 1) as a dictionary.
+
+    Returns:
+        Parsed JSON Schema dictionary loaded from :data:`QUESTION_SCHEMA_RESOURCE`.
+    """
     text = resources.files("slack_kafka_contracts").joinpath(QUESTION_SCHEMA_RESOURCE).read_text(encoding="utf-8")
     schema: dict[str, Any] = json.loads(text)
     return schema
@@ -63,7 +70,10 @@ __all__ = [
     "TOPIC_SLACK_QUESTIONS_DLQ",
     "TOPIC_SLACK_RAW",
     "AppTokenConfiguredError",
+    "ChannelType",
     "ChannelTypeLookupError",
+    "Operation",
+    "RoutingKey",
     "assert_no_app_token",
     "build_raw_headers",
     "derive_channel_type",

@@ -24,7 +24,7 @@
     },
     "channel_id": {
       "type": "string",
-      "pattern": "^[CDG][A-Z0-9]+$"
+      "pattern": "^[A-Z][A-Z0-9]+$"
     },
     "channel_type": {
       "type": "string",

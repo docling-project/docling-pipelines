@@ -3,7 +3,7 @@
 
 """Task 1.4: raw-header defaults."""
 
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from typing import Any
 
 import pytest
@@ -72,3 +72,18 @@ def test_received_at_is_converted_to_utc() -> None:
 def test_received_at_requires_timezone() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
         format_received_at(datetime(2026, 1, 2, 3, 4, 5))  # noqa: DTZ001
+
+
+def test_received_at_rejects_tzinfo_with_none_utcoffset() -> None:
+    class UnspecifiedOffsetTz(tzinfo):
+        def utcoffset(self, dt: datetime | None) -> timedelta | None:
+            return None
+
+        def dst(self, dt: datetime | None) -> timedelta | None:
+            return None
+
+        def tzname(self, dt: datetime | None) -> str | None:
+            return None
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        format_received_at(datetime(2026, 1, 2, 3, 4, 5, tzinfo=UnspecifiedOffsetTz()))

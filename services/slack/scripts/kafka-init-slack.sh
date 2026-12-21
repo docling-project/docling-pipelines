@@ -4,7 +4,7 @@
 set -eu
 
 : "${KAFKA_INPUT_TOPIC:?KAFKA_INPUT_TOPIC environment variable is required}"
-BOOTSTRAP="${KAFKA_BOOTSTRAP_SERVER:-kafka:29092}"
+BOOTSTRAP="${KAFKA_BOOTSTRAP_SERVERS:-${KAFKA_BOOTSTRAP_SERVER:-kafka:29092}}"
 INGEST_DLQ_TOPIC="${DOCPIPE_EVENT_DLQ_TOPIC:-${KAFKA_INPUT_TOPIC}.dlq}"
 WORKING_RETENTION_MS="${SLACK_WORKING_RETENTION_MS:-604800000}"
 DLQ_RETENTION_MS="${SLACK_DLQ_RETENTION_MS:-1209600000}"
@@ -16,6 +16,15 @@ for value in "$WORKING_RETENTION_MS" "$DLQ_RETENTION_MS" "$PARTITIONS"; do
     '' | *[!0-9]*) printf 'Retention and partition settings must be positive integers, got: %s\n' "$value" >&2; exit 1 ;;
     *[!0]*) ;; # digits only with at least one non-zero digit: positive
     *) printf 'Retention and partition settings must be positive integers, got: %s\n' "$value" >&2; exit 1 ;;
+  esac
+done
+
+for topic in "$KAFKA_INPUT_TOPIC" "$INGEST_DLQ_TOPIC"; do
+  case "$topic" in
+    '' | -* | .* | *[!A-Za-z0-9._-]*)
+      printf 'Topic name must be a valid Kafka identifier, got: %s\n' "$topic" >&2
+      exit 1
+      ;;
   esac
 done
 

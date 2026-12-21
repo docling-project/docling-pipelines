@@ -70,3 +70,17 @@ def test_id_is_a_lowercase_uuid_version_5() -> None:
 def test_unknown_operation_is_rejected(operation: str) -> None:
     with pytest.raises(ValueError, match="operation"):
         derive_event_id(**KWARGS, operation=operation)
+
+
+@pytest.mark.parametrize("field", ["team_id", "channel_id", "message_ts"])
+def test_empty_identity_part_is_rejected(field: str) -> None:
+    invalid = {**KWARGS, field: ""}
+    with pytest.raises(ValueError, match=field):
+        derive_event_id(**invalid, operation="create")
+
+
+@pytest.mark.parametrize("field", ["team_id", "channel_id", "message_ts", "edit_ts"])
+def test_delimiter_in_identity_part_is_rejected(field: str) -> None:
+    invalid = {**KWARGS, field: "a|b"}
+    with pytest.raises(ValueError, match=field):
+        derive_event_id(**invalid, operation="create")

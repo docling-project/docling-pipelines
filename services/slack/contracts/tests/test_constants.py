@@ -37,6 +37,7 @@ def test_dlq_header_names_are_the_six_contract_names() -> None:
 
 def test_dlq_header_names_are_exported_from_the_package() -> None:
     assert "DLQ_HEADER_NAMES" in slack_kafka_contracts.__all__
+    assert {"ChannelType", "Operation", "RoutingKey"} <= set(slack_kafka_contracts.__all__)
     assert constants.DLQ_HEADER_NAMES is DLQ_HEADER_NAMES
     assert not set(DLQ_HEADER_NAMES) & set(RAW_HEADER_NAMES)
 

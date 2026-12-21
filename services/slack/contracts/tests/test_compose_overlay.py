@@ -46,13 +46,13 @@ def overlay() -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def merged(core: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
-    result: dict[str, Any] = merge_compose(core, overlay)
+    result: dict[str, Any] = merge_compose(base=core, overlay=overlay)
     return result
 
 
-def _resolved_registration(compose: dict[str, Any], env: dict[str, str], service: str) -> tuple[str, list[str]]:
+def _resolved_registration(*, compose: dict[str, Any], env: dict[str, str], service: str) -> tuple[str, list[str]]:
     """Return the schema file and topics a registration service would pass to register_schema.py."""
-    command = [interpolate(str(part), env) for part in compose["services"][service]["command"]]
+    command = [interpolate(text=str(part), env=env) for part in compose["services"][service]["command"]]
     schema_file = command[command.index("--schema-file") + 1]
     topics = [part for part in command[command.index("--schema-file") + 2 :] if part]
     return schema_file, topics
@@ -76,20 +76,21 @@ def test_core_env_example_keeps_its_default_topic() -> None:
 
 
 def test_layered_stack_registers_the_dotted_subject(core: dict[str, Any]) -> None:
-    _, topics = _resolved_registration(core, SLACK_ENV, "register-schema")
+    _, topics = _resolved_registration(compose=core, env=SLACK_ENV, service="register-schema")
     assert [f"{topic}-value" for topic in topics] == ["docpipe.input-value", "docpipe.input.dlq-value"]
 
 
 def test_core_stack_alone_still_uses_the_default_subject(core: dict[str, Any]) -> None:
-    _, topics = _resolved_registration(core, CORE_ENV, "register-schema")
+    _, topics = _resolved_registration(compose=core, env=CORE_ENV, service="register-schema")
     assert [f"{topic}-value" for topic in topics] == ["docpipe-input-value", "docpipe-input.dlq-value"]
 
 
 def test_layered_ingest_worker_listens_on_the_slack_input_topic(merged: dict[str, Any]) -> None:
     worker_env = merged["services"]["docpipe"]["environment"]
-    assert interpolate(worker_env["KAFKA_INPUT_TOPIC"], SLACK_ENV) == "docpipe.input"
+    assert interpolate(text=worker_env["KAFKA_INPUT_TOPIC"], env=SLACK_ENV) == "docpipe.input"
     assert (
-        interpolate(merged["services"]["kafka-init"]["environment"]["KAFKA_INPUT_TOPIC"], SLACK_ENV) == "docpipe.input"
+        interpolate(text=merged["services"]["kafka-init"]["environment"]["KAFKA_INPUT_TOPIC"], env=SLACK_ENV)
+        == "docpipe.input"
     )
 
 
@@ -127,8 +128,8 @@ def test_topic_init_mounts_the_script_that_exists(overlay: dict[str, Any]) -> No
 
 def test_topic_init_default_retention_values(overlay: dict[str, Any]) -> None:
     env = overlay["services"]["slack-kafka-init"]["environment"]
-    assert interpolate(env["SLACK_WORKING_RETENTION_MS"], {}) == str(7 * 24 * 3600 * 1000)
-    assert interpolate(env["SLACK_DLQ_RETENTION_MS"], {}) == str(14 * 24 * 3600 * 1000)
+    assert interpolate(text=env["SLACK_WORKING_RETENTION_MS"], env={}) == str(7 * 24 * 3600 * 1000)
+    assert interpolate(text=env["SLACK_DLQ_RETENTION_MS"], env={}) == str(14 * 24 * 3600 * 1000)
     assert SLACK_ENV["SLACK_WORKING_RETENTION_MS"] == "604800000"
     assert SLACK_ENV["SLACK_DLQ_RETENTION_MS"] == "1209600000"
 
@@ -137,9 +138,16 @@ def test_topic_init_default_retention_values(overlay: dict[str, Any]) -> None:
 
 
 def test_overlay_registers_the_question_schema_for_the_questions_subject(overlay: dict[str, Any]) -> None:
-    schema_file, topics = _resolved_registration(overlay, SLACK_ENV, "slack-register-schema")
+    schema_file, topics = _resolved_registration(compose=overlay, env=SLACK_ENV, service="slack-register-schema")
     assert topics == ["slack.questions"]  # subject slack.questions-value
     assert schema_file == "/app/schemas/question_event.v1.json"
+
+
+def test_registration_service_runs_as_non_root(overlay: dict[str, Any]) -> None:
+    user = str(overlay["services"]["slack-register-schema"].get("user", ""))
+    assert user
+    assert not user.startswith("0")
+    assert user != "root"
 
 
 def test_registration_mounts_resolve_to_real_files(overlay: dict[str, Any]) -> None:
@@ -176,8 +184,8 @@ def test_core_compose_defines_no_slack_service_or_topic(core: dict[str, Any]) ->
 
 def test_core_alone_resolves_to_only_the_input_topic_and_its_dead_letter_topic(core: dict[str, Any]) -> None:
     init_env = core["services"]["kafka-init"]["environment"]
-    topic = interpolate(init_env["KAFKA_INPUT_TOPIC"], CORE_ENV)
-    dlq = interpolate(init_env["DOCPIPE_EVENT_DLQ_TOPIC"], CORE_ENV)
+    topic = interpolate(text=init_env["KAFKA_INPUT_TOPIC"], env=CORE_ENV)
+    dlq = interpolate(text=init_env["DOCPIPE_EVENT_DLQ_TOPIC"], env=CORE_ENV)
     assert (topic, dlq) == ("docpipe-input", "docpipe-input.dlq")
     assert "slack-kafka-init" not in core["services"]
 
@@ -198,6 +206,14 @@ def test_guard_mount_resolves_to_the_script(overlay: dict[str, Any]) -> None:
     (volume,) = overlay["services"]["docpipe"]["volumes"]
     assert (CORE_DIR / _host_path(volume)).resolve() == SLACK_DIR / "scripts" / "guard_no_xapp.py"
     assert volume.split(":")[1] == "/opt/slack/guard_no_xapp.py"
+
+
+def test_worker_volumes_merge_without_target_collisions(core: dict[str, Any], merged: dict[str, Any]) -> None:
+    core_targets = [volume.split(":")[1] for volume in core["services"]["docpipe"]["volumes"]]
+    merged_targets = [volume.split(":")[1] for volume in merged["services"]["docpipe"]["volumes"]]
+    assert len(merged_targets) == len(set(merged_targets))
+    assert set(core_targets) < set(merged_targets)
+    assert "/opt/slack/guard_no_xapp.py" in merged_targets
 
 
 def test_worker_has_an_explicit_environment_without_the_app_token(merged: dict[str, Any]) -> None:
@@ -240,7 +256,7 @@ def _compose_probe(command: list[str]) -> bool:
 
 
 def _first_working_compose(
-    candidates: Iterable[str | None], *, probe: Callable[[list[str]], bool] = _compose_probe
+    *, candidates: Iterable[str | None], probe: Callable[[list[str]], bool] = _compose_probe
 ) -> list[str] | None:
     """Return ``[<engine>, "compose"]`` for the first installed engine whose compose plugin answers, else None."""
     for candidate in candidates:
@@ -252,13 +268,21 @@ def _first_working_compose(
 
 def _compose_command() -> list[str] | None:
     """Find a Compose CLI: ``CONTAINER_ENGINE`` first, then docker, then podman (same order as test_container)."""
-    return _first_working_compose([os.environ.get("CONTAINER_ENGINE"), "docker", "podman"])
+    return _first_working_compose(candidates=[os.environ.get("CONTAINER_ENGINE"), "docker", "podman"])
+
+
+@pytest.fixture(scope="module")
+def compose_command() -> list[str]:
+    command = _compose_command()
+    if command is None:
+        pytest.skip("neither docker compose nor podman compose is available")
+    return command
 
 
 def test_compose_lookup_falls_back_to_podman_when_docker_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
     installed = {"podman": "/usr/bin/podman"}
     monkeypatch.setattr(shutil, "which", installed.get)
-    assert _first_working_compose([None, "docker", "podman"], probe=lambda _command: True) == [
+    assert _first_working_compose(candidates=[None, "docker", "podman"], probe=lambda _command: True) == [
         "/usr/bin/podman",
         "compose",
     ]
@@ -267,25 +291,25 @@ def test_compose_lookup_falls_back_to_podman_when_docker_is_missing(monkeypatch:
 def test_compose_lookup_skips_an_engine_whose_compose_plugin_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     installed = {"docker": "/usr/bin/docker", "podman": "/usr/bin/podman"}
     monkeypatch.setattr(shutil, "which", installed.get)
-    found = _first_working_compose(["docker", "podman"], probe=lambda command: command[0].endswith("podman"))
+    found = _first_working_compose(candidates=["docker", "podman"], probe=lambda command: command[0].endswith("podman"))
     assert found == ["/usr/bin/podman", "compose"]
 
 
 def test_compose_lookup_prefers_the_first_working_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     installed = {"docker": "/usr/bin/docker", "podman": "/usr/bin/podman"}
     monkeypatch.setattr(shutil, "which", installed.get)
-    assert _first_working_compose(["podman", "docker"], probe=lambda _command: True) == ["/usr/bin/podman", "compose"]
+    assert _first_working_compose(candidates=["podman", "docker"], probe=lambda _command: True) == [
+        "/usr/bin/podman",
+        "compose",
+    ]
 
 
 def test_compose_lookup_returns_none_without_an_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shutil, "which", lambda _name: None)
-    assert _first_working_compose([None, "docker", "podman"], probe=lambda _command: True) is None
+    assert _first_working_compose(candidates=[None, "docker", "podman"], probe=lambda _command: True) is None
 
 
-@pytest.mark.skipif(_compose_command() is None, reason="neither docker compose nor podman compose is available")
-def test_layered_stack_renders_with_compose(tmp_path: Path) -> None:
-    compose = _compose_command()
-    assert compose is not None
+def test_layered_stack_renders_with_compose(compose_command: list[str], tmp_path: Path) -> None:
     # One merged env file (core first, Slack last wins): podman-compose honours only a single --env-file.
     layered_env = tmp_path / "layered.env"
     layered_env.write_text(
@@ -294,7 +318,7 @@ def test_layered_stack_renders_with_compose(tmp_path: Path) -> None:
     )
     result = subprocess.run(
         [
-            *compose,
+            *compose_command,
             "--env-file",
             str(layered_env),
             "-f",

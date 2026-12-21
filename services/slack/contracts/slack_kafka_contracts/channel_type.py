@@ -11,12 +11,13 @@ is answered because of an outage.
 """
 
 from collections.abc import Callable, MutableMapping
-from typing import Any
+from typing import TypeGuard
 
 from slack_kafka_contracts.constants import (
     CHANNEL_TYPE_CHANNEL,
     CHANNEL_TYPE_IM,
     CHANNEL_TYPES,
+    ChannelType,
 )
 
 
@@ -27,10 +28,10 @@ class ChannelTypeLookupError(RuntimeError):
 def derive_channel_type(
     *,
     channel_id: str,
-    envelope_channel_type: Any = None,
+    envelope_channel_type: object = None,
     lookup: Callable[[str], str],
-    cache: MutableMapping[str, str] | None = None,
-) -> str:
+    cache: MutableMapping[str, str] | MutableMapping[str, ChannelType] | None = None,
+) -> ChannelType:
     """Return one of ``channel``, ``group``, ``im`` or ``mpim`` for a question record.
 
     Args:
@@ -39,32 +40,43 @@ def derive_channel_type(
         lookup: Callback that resolves ``channel_id`` through Slack (``conversations.info``) and returns one of the
             four values. It is only called for ``G`` and unknown prefixes that are not in ``cache``.
         cache: Optional mapping owned and bounded by the caller. Successful lookups are stored in it and read from
-            it first, so a second record for the same channel makes no new call.
+            it first via an atomic ``get()``, so a second record for the same channel makes no new call and TTL
+            expirations never raise ``KeyError``.
+
+    Returns:
+        Validated :data:`ChannelType` literal (``"channel"``, ``"group"``, ``"im"``, or ``"mpim"``).
 
     Raises:
         ChannelTypeLookupError: The lookup failed or returned an unusable value. No value is guessed.
         ValueError: ``channel_id`` is empty.
     """
-    if envelope_channel_type in CHANNEL_TYPES:
-        return str(envelope_channel_type)
     if not channel_id:
         msg = "channel_id must be a non-empty string"
         raise ValueError(msg)
+    if _is_channel_type(envelope_channel_type):
+        return envelope_channel_type
     prefix = channel_id[0]
     if prefix == "D":
         return CHANNEL_TYPE_IM
     if prefix == "C":
         return CHANNEL_TYPE_CHANNEL
-    if cache is not None and channel_id in cache:
-        return cache[channel_id]
+    if cache is not None:
+        cached = cache.get(channel_id)
+        if _is_channel_type(cached):
+            return cached
     try:
         resolved = lookup(channel_id)
     except Exception as exc:
         msg = f"channel type lookup failed for {channel_id}"
         raise ChannelTypeLookupError(msg) from exc
-    if resolved not in CHANNEL_TYPES:
+    if not _is_channel_type(resolved):
         msg = f"channel type lookup returned an unsupported value for {channel_id}"
         raise ChannelTypeLookupError(msg)
     if cache is not None:
         cache[channel_id] = resolved
     return resolved
+
+
+def _is_channel_type(value: object) -> TypeGuard[ChannelType]:
+    """Return True when ``value`` is one of the four allowed channel-type strings."""
+    return isinstance(value, str) and value in CHANNEL_TYPES

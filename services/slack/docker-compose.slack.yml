@@ -30,6 +30,7 @@ services:
   # Registers the question-event schema for slack.questions-value with the core helper.
   slack-register-schema:
     image: python:3.12-slim
+    user: "65534:65534"
     environment:
       SCHEMA_REGISTRY_URL: http://schema-registry:8081
     volumes:

@@ -30,7 +30,7 @@ def kafka_bin(tmp_path: Path) -> Path:
     return bin_dir
 
 
-def _run(kafka_bin: Path, tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+def _run(*, kafka_bin: Path, tmp_path: Path, **env: str) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     log = tmp_path / "calls.log"
     full_env = {
         "PATH": os.environ["PATH"],
@@ -46,7 +46,7 @@ def _run(kafka_bin: Path, tmp_path: Path, **env: str) -> tuple[subprocess.Comple
 
 
 def test_creates_the_three_slack_topics_with_default_retention(kafka_bin: Path, tmp_path: Path) -> None:
-    result, calls = _run(kafka_bin, tmp_path)
+    result, calls = _run(kafka_bin=kafka_bin, tmp_path=tmp_path)
     assert result.returncode == 0, result.stderr
     creates = [call for call in calls if " --create " in call]
     assert len(creates) == 3
@@ -58,13 +58,13 @@ def test_creates_the_three_slack_topics_with_default_retention(kafka_bin: Path, 
 
 
 def test_raw_topic_never_uses_compaction(kafka_bin: Path, tmp_path: Path) -> None:
-    _, calls = _run(kafka_bin, tmp_path)
+    _, calls = _run(kafka_bin=kafka_bin, tmp_path=tmp_path)
     assert all("compact" not in call for call in calls)
     assert all("cleanup.policy=delete" in call for call in calls if "slack.raw" in call)
 
 
 def test_retention_is_reapplied_to_existing_topics_and_core_topics(kafka_bin: Path, tmp_path: Path) -> None:
-    _, calls = _run(kafka_bin, tmp_path)
+    _, calls = _run(kafka_bin=kafka_bin, tmp_path=tmp_path)
     alters = {call.split("--entity-name ")[1].split()[0]: call for call in calls if "--alter" in call}
     assert set(alters) == {
         "slack.raw",
@@ -79,8 +79,8 @@ def test_retention_is_reapplied_to_existing_topics_and_core_topics(kafka_bin: Pa
 
 def test_retention_and_partitions_are_configurable(kafka_bin: Path, tmp_path: Path) -> None:
     _, calls = _run(
-        kafka_bin,
-        tmp_path,
+        kafka_bin=kafka_bin,
+        tmp_path=tmp_path,
         SLACK_WORKING_RETENTION_MS="3600000",
         SLACK_DLQ_RETENTION_MS="7200000",
         SLACK_TOPIC_PARTITIONS="3",
@@ -100,7 +100,7 @@ SETTINGS = ["SLACK_WORKING_RETENTION_MS", "SLACK_DLQ_RETENTION_MS", "SLACK_TOPIC
 def test_non_positive_or_non_numeric_settings_are_rejected(
     kafka_bin: Path, tmp_path: Path, setting: str, value: str
 ) -> None:
-    result, calls = _run(kafka_bin, tmp_path, **{setting: value})
+    result, calls = _run(kafka_bin=kafka_bin, tmp_path=tmp_path, **{setting: value})
     assert result.returncode == 1
     assert "must be positive integers" in result.stderr
     assert calls == []
@@ -109,14 +109,31 @@ def test_non_positive_or_non_numeric_settings_are_rejected(
 @pytest.mark.parametrize("setting", SETTINGS)
 @pytest.mark.parametrize("value", ["1", "10", "007"])
 def test_positive_integer_settings_are_accepted(kafka_bin: Path, tmp_path: Path, setting: str, value: str) -> None:
-    result, calls = _run(kafka_bin, tmp_path, **{setting: value})
+    result, calls = _run(kafka_bin=kafka_bin, tmp_path=tmp_path, **{setting: value})
     assert result.returncode == 0, result.stderr
     assert calls != []
 
 
 def test_input_topic_is_required(kafka_bin: Path, tmp_path: Path) -> None:
-    result, _ = _run(kafka_bin, tmp_path, KAFKA_INPUT_TOPIC="")
+    result, _ = _run(kafka_bin=kafka_bin, tmp_path=tmp_path, KAFKA_INPUT_TOPIC="")
     assert result.returncode != 0
+
+
+@pytest.mark.parametrize("var", ["KAFKA_INPUT_TOPIC", "DOCPIPE_EVENT_DLQ_TOPIC"])
+@pytest.mark.parametrize("bad_topic", ["--flag", ".leading-dot", "bad topic", "wild*card"])
+def test_invalid_topic_names_are_rejected(kafka_bin: Path, tmp_path: Path, var: str, bad_topic: str) -> None:
+    result, calls = _run(kafka_bin=kafka_bin, tmp_path=tmp_path, **{var: bad_topic})
+    assert result.returncode == 1
+    assert "valid Kafka identifier" in result.stderr
+    assert calls == []
+
+
+@pytest.mark.parametrize("var", ["KAFKA_BOOTSTRAP_SERVERS", "KAFKA_BOOTSTRAP_SERVER"])
+def test_bootstrap_server_env_vars_are_honored(kafka_bin: Path, tmp_path: Path, var: str) -> None:
+    result, calls = _run(kafka_bin=kafka_bin, tmp_path=tmp_path, **{var: "broker.local:9092"})
+    assert result.returncode == 0, result.stderr
+    assert calls
+    assert all("--bootstrap-server broker.local:9092" in call for call in calls)
 
 
 def test_core_init_script_creates_no_slack_topic() -> None:

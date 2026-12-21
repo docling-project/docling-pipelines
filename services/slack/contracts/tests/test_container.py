@@ -37,19 +37,22 @@ def _engine() -> str | None:
     return None
 
 
-ENGINE = _engine()
-pytestmark = [
-    pytest.mark.container,
-    pytest.mark.skipif(ENGINE is None, reason="no usable container engine (docker or podman)"),
-]
+pytestmark = [pytest.mark.container]
 
 
-def _engine_run(*args: str, timeout: int = 300) -> subprocess.CompletedProcess[str]:
-    assert ENGINE is not None
-    return subprocess.run([ENGINE, *args], capture_output=True, text=True, check=False, timeout=timeout)
+@pytest.fixture(scope="module")
+def container_engine() -> str:
+    engine = _engine()
+    if engine is None:
+        pytest.skip("no usable container engine (docker or podman)")
+    return engine
 
 
-def _guard_container(*env: str) -> subprocess.CompletedProcess[str]:
+def _engine_run(*args: str, engine: str, timeout: int = 300) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([engine, *args], capture_output=True, text=True, check=False, timeout=timeout)
+
+
+def _guard_container(*env: str, engine: str) -> subprocess.CompletedProcess[str]:
     env_args = [part for pair in env for part in ("-e", pair)]
     return _engine_run(
         "run",
@@ -64,27 +67,28 @@ def _guard_container(*env: str) -> subprocess.CompletedProcess[str]:
         "--",
         "echo",
         "worker-started",
+        engine=engine,
     )
 
 
-def test_worker_container_refuses_an_environment_with_the_app_token() -> None:
-    result = _guard_container(f"SLACK_APP_TOKEN={FAKE_APP_TOKEN}")
+def test_worker_container_refuses_an_environment_with_the_app_token(container_engine: str) -> None:
+    result = _guard_container(f"SLACK_APP_TOKEN={FAKE_APP_TOKEN}", engine=container_engine)
     assert result.returncode == 78
     assert "worker-started" not in result.stdout
     assert "SLACK_APP_TOKEN" in result.stderr
     assert FAKE_APP_TOKEN not in result.stdout + result.stderr
 
 
-def test_worker_container_starts_without_the_app_token() -> None:
-    result = _guard_container("SLACK_BOT_TOKEN=xoxb-not-an-app-token")
+def test_worker_container_starts_without_the_app_token(container_engine: str) -> None:
+    result = _guard_container("SLACK_BOT_TOKEN=xoxb-not-an-app-token", engine=container_engine)
     assert result.returncode == 0, result.stderr
     assert "worker-started" in result.stdout
 
 
 @pytest.fixture
-def kafka() -> Iterator[str]:
+def kafka(container_engine: str) -> Iterator[str]:
     name = f"slack-contracts-kafka-{uuid.uuid4().hex[:8]}"
-    started = _engine_run("run", "-d", "--rm", "--name", name, KAFKA_IMAGE)
+    started = _engine_run("run", "-d", "--rm", "--name", name, KAFKA_IMAGE, engine=container_engine)
     assert started.returncode == 0, started.stderr
     try:
         for _ in range(30):
@@ -95,6 +99,7 @@ def kafka() -> Iterator[str]:
                     f"{KAFKA_BIN}/kafka-broker-api-versions.sh",
                     "--bootstrap-server",
                     "localhost:9092",
+                    engine=container_engine,
                     timeout=20,
                 )
             except subprocess.TimeoutExpired:
@@ -106,10 +111,10 @@ def kafka() -> Iterator[str]:
             pytest.fail("kafka broker did not become ready")
         yield name
     finally:
-        _engine_run("rm", "-f", name)
+        _engine_run("rm", "-f", name, engine=container_engine)
 
 
-def _describe(container: str, topic: str) -> str:
+def _describe(*, engine: str, container: str, topic: str) -> str:
     result = _engine_run(
         "exec",
         container,
@@ -119,20 +124,27 @@ def _describe(container: str, topic: str) -> str:
         "--describe",
         "--topic",
         topic,
+        engine=engine,
     )
     assert result.returncode == 0, result.stderr
     return result.stdout
 
 
-def _list_topics(container: str) -> set[str]:
+def _list_topics(*, engine: str, container: str) -> set[str]:
     result = _engine_run(
-        "exec", container, f"{KAFKA_BIN}/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"
+        "exec",
+        container,
+        f"{KAFKA_BIN}/kafka-topics.sh",
+        "--bootstrap-server",
+        "localhost:9092",
+        "--list",
+        engine=engine,
     )
     assert result.returncode == 0, result.stderr
     return set(result.stdout.split())
 
 
-def test_kafka_topics_describe_shows_the_default_retention(kafka: str) -> None:
+def test_kafka_topics_describe_shows_the_default_retention(container_engine: str, kafka: str) -> None:
     # Stand in for the core kafka-init: the input topic (no explicit retention) and its 14-day dead-letter topic.
     for topic, extra in (("docpipe.input", []), ("docpipe.input.dlq", ["--config", f"retention.ms={FORTNIGHT_MS}"])):
         created = _engine_run(
@@ -145,11 +157,12 @@ def test_kafka_topics_describe_shows_the_default_retention(kafka: str) -> None:
             "--topic",
             topic,
             *extra,
+            engine=container_engine,
         )
         assert created.returncode == 0, created.stderr
-    assert not {topic for topic in _list_topics(kafka) if topic.startswith("slack.")}  # core alone: no slack.* topic
+    assert not {topic for topic in _list_topics(engine=container_engine, container=kafka) if topic.startswith("slack.")}
 
-    script = _engine_run("cp", str(KAFKA_INIT_SCRIPT), f"{kafka}:/kafka-init-slack.sh")
+    script = _engine_run("cp", str(KAFKA_INIT_SCRIPT), f"{kafka}:/kafka-init-slack.sh", engine=container_engine)
     assert script.returncode == 0, script.stderr
     for _ in range(2):  # the second run proves the script is idempotent
         init = _engine_run(
@@ -161,6 +174,7 @@ def test_kafka_topics_describe_shows_the_default_retention(kafka: str) -> None:
             kafka,
             "/bin/sh",
             "/kafka-init-slack.sh",
+            engine=container_engine,
         )
         assert init.returncode == 0, init.stdout + init.stderr
 
@@ -172,6 +186,6 @@ def test_kafka_topics_describe_shows_the_default_retention(kafka: str) -> None:
         "docpipe.input.dlq": FORTNIGHT_MS,
     }
     for topic, retention in expected.items():
-        description = _describe(kafka, topic)
+        description = _describe(engine=container_engine, container=kafka, topic=topic)
         assert re.search(rf"\bretention\.ms={retention}\b", description), (topic, description)
         assert "compact" not in description, topic

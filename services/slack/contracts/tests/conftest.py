@@ -55,7 +55,7 @@ def compose_env(*env_files: Path) -> dict[str, str]:
 _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([-?])([^${}]*))?\}")
 
 
-def interpolate(text: str, env: dict[str, str]) -> str:
+def interpolate(*, text: str, env: dict[str, str]) -> str:
     """Resolve Compose ``${VAR}``, ``${VAR:-default}`` and ``${VAR:?message}`` references (nesting allowed)."""
 
     def replace(match: re.Match[str]) -> str:
@@ -76,11 +76,42 @@ def interpolate(text: str, env: dict[str, str]) -> str:
     return text
 
 
-def merge_compose(base: Any, overlay: Any) -> Any:
-    """Merge two Compose documents: mappings merge recursively, every other value (lists included) is replaced."""
+def _volume_target(entry: Any) -> str | None:
+    """Return the container mount target of a Compose short- or long-syntax volume entry."""
+    if isinstance(entry, dict):
+        target = entry.get("target")
+        return target if isinstance(target, str) else None
+    if isinstance(entry, str):
+        parts = entry.split(":")
+        return parts[1] if len(parts) >= 2 else entry
+    return None
+
+
+def _merge_volumes(*, base: list[Any], overlay: list[Any]) -> list[Any]:
+    """Merge Compose ``volumes`` lists by mount target, matching Docker Compose overlay semantics."""
+    merged = list(base)
+    index_by_target = {target: idx for idx, item in enumerate(merged) if (target := _volume_target(item)) is not None}
+    for item in overlay:
+        target = _volume_target(item)
+        if target is not None and target in index_by_target:
+            merged[index_by_target[target]] = item
+        else:
+            if target is not None:
+                index_by_target[target] = len(merged)
+            merged.append(item)
+    return merged
+
+
+def merge_compose(*, base: Any, overlay: Any) -> Any:
+    """Merge two Compose documents: mappings merge recursively, ``volumes`` merge by target, other lists replace."""
     if isinstance(base, dict) and isinstance(overlay, dict):
         merged = dict(base)
         for key, value in overlay.items():
-            merged[key] = merge_compose(base[key], value) if key in base else value
+            if key == "volumes" and isinstance(base.get(key), list) and isinstance(value, list):
+                merged[key] = _merge_volumes(base=base[key], overlay=value)
+            elif key in base:
+                merged[key] = merge_compose(base=base[key], overlay=value)
+            else:
+                merged[key] = value
         return merged
     return overlay

@@ -106,5 +106,10 @@ def test_invalid_field_values_are_rejected(validator: Draft202012Validator, fiel
     assert not validator.is_valid(record)
 
 
+@pytest.mark.parametrize("channel_id", ["C1", "D123", "G456", "X123", "Z99"])
+def test_uppercase_channel_id_prefixes_are_accepted(validator: Draft202012Validator, channel_id: str) -> None:
+    assert validator.is_valid({**VALID_RECORD, "channel_id": channel_id})
+
+
 def test_schema_file_is_valid_json_with_pinned_title() -> None:
     assert load_question_schema()["title"] == "SlackQuestionEvent"

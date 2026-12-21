@@ -35,14 +35,19 @@ packages = ["contracts/slack_kafka_contracts"]
 
 [tool.pytest.ini_options]
 testpaths = ["contracts/tests"]
-addopts = "-ra --strict-markers --cov=slack_kafka_contracts --cov-report=term-missing --cov-fail-under=95"
+addopts = "-ra --strict-markers --cov=slack_kafka_contracts --cov=scripts --cov-report=term-missing --cov-fail-under=95"
 markers = [
     "container: needs a container engine (docker or podman) and pulls images; skipped when none is available",
 ]
 
 [tool.coverage.run]
 branch = true
-source = ["slack_kafka_contracts"]
+source = ["slack_kafka_contracts", "scripts"]
+
+[tool.coverage.report]
+exclude_also = [
+    "if __name__ == .__main__.:",
+]
 
 [tool.ruff]
 line-length = 120
@@ -51,7 +56,7 @@ src = ["contracts", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "N", "UP", "B", "C4", "RUF", "RET", "PTH", "DTZ", "T10", "ISC", "ICN", "PIE", "PT", "Q", "RSE", "G"]
-ignore = ["E501", "UP035"]
+ignore = ["E501"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["slack_kafka_contracts"]

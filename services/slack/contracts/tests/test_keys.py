@@ -101,6 +101,35 @@ def test_message_deleted_falls_back_to_deleted_ts() -> None:
     assert raw_record_key(make_envelope(event)) == "T1:C1:1700000000.000100"
 
 
+def test_message_deleted_without_previous_message_uses_deleted_ts() -> None:
+    event = {
+        "type": "message",
+        "subtype": "message_deleted",
+        "channel": "C1",
+        "ts": "1700000600.000100",
+        "deleted_ts": "1700000000.000100",
+    }
+    assert raw_record_key(make_envelope(event)) == "T1:C1:1700000000.000100"
+
+
+def test_message_deleted_without_thread_or_deleted_ts_falls_back_to_system() -> None:
+    event = {"type": "message", "subtype": "message_deleted", "channel": "C1", "ts": "1700000600.000100"}
+    assert raw_record_key(make_envelope(event)) == "T1:system"
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        {"type": "message", "ts": "1700000000.000100"},
+        {"type": "message", "channel": "C1"},
+        {"type": ["message"], "channel": "C1", "ts": "1700000000.000100"},
+        {"type": {"nested": "message"}, "channel": "C1", "ts": "1700000000.000100"},
+    ],
+)
+def test_malformed_or_incomplete_message_events_fall_back_to_system(event: dict[str, Any]) -> None:
+    assert raw_record_key(make_envelope(event)) == "T1:system"
+
+
 @pytest.mark.parametrize(
     "event",
     [
@@ -170,4 +199,11 @@ def test_delete_and_update_keys_of_one_edit_are_equal() -> None:
 def test_derived_key_rejects_empty_parts(missing: str) -> None:
     parts = {"team_id": "T1", "channel_id": "C1", "message_ts": "1700000000.000100", missing: ""}
     with pytest.raises(ValueError, match=missing):
+        derived_record_key(**parts)
+
+
+@pytest.mark.parametrize("field", ["team_id", "channel_id", "message_ts"])
+def test_derived_key_rejects_colon_delimiter(field: str) -> None:
+    parts = {"team_id": "T1", "channel_id": "C1", "message_ts": "1700000000.000100", field: "bad:part"}
+    with pytest.raises(ValueError, match=field):
         derived_record_key(**parts)
