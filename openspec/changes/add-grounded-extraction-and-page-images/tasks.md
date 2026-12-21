@@ -11,7 +11,7 @@ Each numbered stage is one stacked PR. Do not start a stage before its prerequis
 
 - [ ] 1.1 [backend] Add `max_input_tokens` constants, validation (integer >= 1, no booleans), factory plumbing and operator metadata.
 - [ ] 1.2 [backend] Add markdown chunking in `services/page_chunker.py`: line boundaries, measured overhead, 256-token floor, no invented page numbers.
-- [ ] 1.3 [backend] Add `services/layout_aware_entity_extractor.py`: injected callables, merge rules, early stop for all three schema formats, tail context, chunk failure rules.
+- [ ] 1.3 [backend] Add `services/layout_aware_entity_extractor.py`: injected callables, merge rules, early stop for all three schema formats, repeated table header, chunk failure rules.
 - [ ] 1.4 [backend] Replace truncation in `LLMEntityAdapter.extract_entities_single`. Test that the messages for a document that fits equal the current ones.
 - [ ] 1.5 [backend] Map `max_doc_chars` to the content budget with one `DeprecationWarning` and log line per run. Mark it as deprecated in metadata. Open the tracking issue labelled `deprecation`.
 - [ ] 1.6 [backend] Add `entities_partial_docs_count` to node metadata with a `SUM` aggregation strategy and tests, on the streaming path, in `EntityExtractionService` and in `_consolidate_metadata`.
