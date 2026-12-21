@@ -5,6 +5,8 @@ metadata:
   labels:
     app: ollama
 spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 600
   template:
     metadata:
       labels:
@@ -24,3 +26,10 @@ spec:
               value: "http://ollama:11434"
           securityContext:
             allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"

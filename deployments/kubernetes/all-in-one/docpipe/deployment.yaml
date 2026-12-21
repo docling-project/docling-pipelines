@@ -6,6 +6,8 @@ metadata:
     app: docpipe
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: docpipe
@@ -39,6 +41,13 @@ spec:
                   key: POSTGRES_USER
           securityContext:
             allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
       containers:
         - name: docpipe
           image: docling-pipelines:latest
@@ -59,10 +68,11 @@ spec:
                 secretKeyRef:
                   name: docpipe-secrets
                   key: DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH
+            # Set both to "true" when exposing behind a TLS-terminating Ingress/reverse proxy.
             - name: DOCPIPE_AUTH_COOKIE_SECURE
               value: "false"
             - name: DOCPIPE_TRUST_PROXY_HEADERS
-              value: "true"
+              value: "false"
             # ui
             - name: BFF_URL
               value: "http://localhost:3001"

@@ -80,7 +80,10 @@ Set `POSTGRES_PASSWORD` in `deployments/kubernetes/all-in-one/.env`.
 - Must not contain `@`. It splits the connection URL at the wrong place, so the host is misread.
 - Must not contain `%`. It breaks the migration configuration, which runs at startup.
 
-> **Note:** </br>`deployments/kubernetes/all-in-one/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
+> **Note:**
+> `deployments/kubernetes/all-in-one/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.
+> It also hardcodes `database: docpipe` and `user: docpipe`, so keep `POSTGRES_DB` and `POSTGRES_USER` set to `docpipe` unless you update those fields in the config file as well.
+>
 > > **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `deployments/kubernetes/all-in-one/.env`, wrapped in double quotes.
 
 ## 5. Set the OpenSearch Password
@@ -118,6 +121,8 @@ Build the BFF sidecar image:
 ```bash
 docker build -f deployments/docker/bff.Dockerfile -t docling-pipelines-bff:latest .
 ```
+
+> **Note:** `docker build` only makes these images available to clusters sharing the local Docker daemon (such as Docker Desktop or Colima). On `kind`, `minikube`, or remote clusters, load the images into the cluster or push them to a registry before deploying to avoid `ImagePullBackOff`.
 
 ---
 
@@ -176,12 +181,12 @@ kubectl wait --for=condition=complete job/ollama-init --timeout=300s
 ### Copy Sample Documents into PVC
 Copy `sample_documents/` for the UI sample pipeline (persisted on `docpipe-data`):
 ```bash
-tar -cf - -C sample_documents . | kubectl exec -i deploy/docpipe -c docpipe -- python -c "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall('/opt/app-root/src/sample_documents')"
+tar -cf - -C sample_documents . | kubectl exec -i deploy/docpipe -c docpipe -- python -c "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall('/opt/app-root/src/sample_documents', filter='data')"
 ```
 
 Copy sample invoices for the API sample flow (persisted on `docpipe-data`):
 ```bash
-tar -cf - -C tests/fixtures/invoices . | kubectl exec -i deploy/docpipe -c docpipe -- python -c "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall('/documents')"
+tar -cf - -C tests/fixtures/invoices . | kubectl exec -i deploy/docpipe -c docpipe -- python -c "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall('/documents', filter='data')"
 ```
 
 ### Verify Pods
