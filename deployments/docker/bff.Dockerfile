@@ -38,6 +38,6 @@ ENV BFF_HOST=0.0.0.0
 
 # curl is available in UBI minimal; wget is not.
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 \
-    CMD curl -fsS http://127.0.0.1:3001/health -o /dev/null
+    CMD curl -fsS http://127.0.0.1:3001/health -o /dev/null || exit 1
 
 CMD ["node", "server.cjs"]
