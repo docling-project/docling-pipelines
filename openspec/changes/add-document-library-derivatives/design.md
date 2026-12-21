@@ -11,7 +11,7 @@ downstream `vectordb` sinks, each with allowlisted, credential-free details:
 - `vectordb` entries: `derivative_store` with `name` (provider), `path` (index or collection), `connection` (optional
   cluster label), `add_sparse_vector`, and `feature_mappings` (the explicit `{feature_name, mapped_column_name}` items,
   or null).
-- `propagate_source_acls`: true, false, or null (null only while no run has been recorded).
+- `propagate_source_acls`: true, false, or null (null until a run is recorded from a flow definition with usable nodes, or a curator sets it).
 
 Operators within a run are ordered upstream to downstream, so an `embeddings` entry that feeds a `vectordb` entry
 precedes it. The card records no hosts, credentials, or table names.
@@ -92,8 +92,12 @@ the resolver picks the embedding as follows.
 3. If the run has no `embeddings` entry, the store has no embedding and is returned with `embedding: null`. Retrieval
    cannot route a store without an embedding model, so it skips it.
 
-When two embedding branches merge before a single `vectordb`, rule 1 picks the one the node maps, and rule 2 picks the
+When two embedding branches merge before a single `vectordb`, rule 1 picks the first listed embeddings entry whose feature the node maps, and rule 2 picks the
 last listed. The other embedding is not represented. This is a documented limitation of one vector field per store.
+`sample_flows/advanced/branching_dual_embeddings_with_ingest_report.json` is such a flow: two models write
+`embeddings` and `embeddings_alt` into one index, and the store is paired with the model behind `embeddings`. Retrieval
+searches that one vector column only. Pairing by the DAG edge that feeds the store is not done, because the card does not
+record edges between nodes.
 
 ### D4. Column mapping and correlation flag
 

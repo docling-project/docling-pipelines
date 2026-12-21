@@ -32,8 +32,8 @@ ship without it.
   shares a DuckDB file with the asset API and ingestion, which it does by default.
 - **Deadline and cancel.** A per-query timeout interrupts the running statement, waits for the worker to stop, and so
   releases the file lock.
-- **Safe errors.** Engine errors are classified into repairable and not repairable, scrubbed of file paths, and
-  surfaced to clients only as generic note codes.
+- **Safe errors.** Engine errors are classified into repairable and not repairable, and only the category (never the
+  engine message) reaches the correction prompt, the logs, and clients, which see generic note codes.
 - **Fail-closed ACL.** SQL is never run for an ACL-protected document set, because a DuckDB table cannot enforce
   per-row ACLs.
 - **Hybrid correlation.** When a set has both a SQL table and a correlatable vector store, the SQL prompt asks for the
