@@ -13,9 +13,13 @@ LLM entity extraction SHALL NOT truncate document content. The operator SHALL ac
 - **WHEN** a document exceeds the budget and a schema field's value appears only in its last section
 - **THEN** the document is processed in several calls and the output `entities` contains that value
 
-#### Scenario: Context carried between chunks
+#### Scenario: Table split between chunks
+- **WHEN** a chunk starts with a row of a markdown table that began in an earlier chunk
+- **THEN** the prompt repeats the header row and separator row of that table before the chunk
+
+#### Scenario: No text is sent twice
 - **WHEN** a chunk other than the first is sent
-- **THEN** the prompt includes the last four non-empty lines of the previous chunk, marked as context that must not be extracted again
+- **THEN** apart from a repeated table header, the prompt has no text of an earlier chunk, so no value is extracted twice because of the split
 
 #### Scenario: Invalid budget
 - **WHEN** `max_input_tokens` is 0, negative, a boolean, a string or a fraction

@@ -470,7 +470,7 @@ graph LR
 | More LLM calls raise cost and time | `max_pages`, `max_input_tokens`, early stop, counters in node metadata |
 | Repeated values: a value such as `5` may occur many times, and the first match is reported | Page hints narrow the search; documented as a limitation |
 | Word boxes are interpolated inside a paragraph box, so a value in a multi-line paragraph gets the full paragraph height | Documented. Table cells and single-line text are precise |
-| A table row split across chunks may come back as two rows | Tail context and prompt rule. No stitching for specific document types |
+| A table row split across chunks may come back as two rows | Text is split between lines where possible, and the header of a split table is repeated. Data rows are not repeated as context, because models extract them again. No stitching for specific document types |
 | Page images contain content that redaction operators removed from text | Off by default; documented in the security guide |
 | Inline images enlarge the response by about a third, and the whole response is in memory while it is parsed | Size limits in Stage 6. The guide recommends the bundle source of Stage 7 for long documents |
 | Images remain after a run is deleted or a worker is killed | Documented. A retention tool is a follow-up |
@@ -537,13 +537,13 @@ class PageChunk:
 ```
 
 - **Result of the extractor:** `entities`, `grounding`, number of pages sent, number of LLM calls, whether `max_pages` cut the document, and page hints by field path.
-- **Token estimate:** `ceil(characters / 4)`. The content budget is `max_input_tokens` minus the measured prompt overhead and the reserve for the tail context, and at least 256.
+- **Token estimate:** `ceil(characters / 4)`. The content budget is `max_input_tokens` minus the measured prompt overhead and the reserve for a repeated table header, and at least 256.
 - **Early stop:** decided from the JSON template that the prompt shows, plus the values returned so far. The template shows every nested field of the `fields` format as a list, so schemas with nested fields always process the whole document. The `columns` and flat formats have no list in the template, so any returned list also prevents the stop, even under a key that is not in the template.
 - **Merging lists:** rows in which every value is empty are dropped at every level, because a model often returns the empty row of the template for a part without rows.
 - **Retries:** the LLM clients already retry each call with a growing delay. A chunk counts as failed only after that.
 - **Deprecation warning:** operators are created again for each batch, so the warning is limited per node and job run. Without a job run, for example with `--validate`, each instance warns.
 - **Packing:** pages are added to a chunk in order until the next page would exceed the budget. Pages are joined with `--- page break ---`.
-- **Prompt addition:** only paged calls get an extra instruction that explains the `=== PAGE n ===` markers, the tail context, and table rows that continue across pages.
+- **Prompt addition:** only paged calls get an extra instruction that explains the `=== PAGE n ===` markers and table rows that continue across pages.
 - **Layout text:** words are sorted by `y0` and grouped into lines with a tolerance of 6 points, then sorted by `x0`. The gap between two words becomes `max(1, floor(gap / average character width))` spaces, which keeps columns apart.
 
 ### 12.3 Grounding (Stage 3)

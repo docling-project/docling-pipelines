@@ -60,22 +60,43 @@ def test_every_line_of_a_long_document_is_sent():
     outcome = _extractor(model).extract(content=THREE_PARTS)
 
     assert outcome.llm_calls == len(model.prompts) == 3
-    sent = "".join(prompt.split("[END OF CONTEXT]\n\n")[-1] for prompt in model.prompts)
-    assert sent == THREE_PARTS
+    assert "".join(model.prompts) == THREE_PARTS
 
 
-def test_later_parts_have_the_last_lines_of_the_previous_part_as_context():
+def test_header_of_a_split_table_is_repeated_and_no_row_is_sent_twice():
+    header = "| Item   | Price |\n|--------|-------|\n"
+    rows = "".join(f"| item {number:03d} | {number} |\n" for number in range(200))
     model = FakeModel()
 
-    _extractor(model).extract(content=THREE_PARTS)
+    _extractor(model).extract(content=f"Invoice\n\n{header}{rows}\nTotal: 5\n")
 
-    assert "CONTEXT" not in model.prompts[0]
-    context = model.prompts[1].split("[END OF CONTEXT]")[0]
-    assert "do not extract" in context
-    assert context.splitlines()[1:] == model.prompts[0].splitlines()[-4:]
+    assert len(model.prompts) > 3
+    short = "| Item | Price |\n|---|---|\n"
+    assert all(prompt.startswith(f"{short}| item ") for prompt in model.prompts[1:])
+    sent = model.prompts[0] + "".join(prompt.removeprefix(short) for prompt in model.prompts[1:])
+    assert sent == f"Invoice\n\n{header}{rows}\nTotal: 5\n"
 
 
-def test_prompt_with_context_stays_within_the_limit():
+@pytest.mark.parametrize(
+    ("previous", "content", "expected"),
+    [
+        ("| A |\n|---|\n| 1 |\n", "| 2 |\n", "| A |\n|---|\n"),
+        ("| A |\n| :-: |\n", "| 2 |\n", "| A |\n| :-: |\n"),
+        ("text\n| A |\n", "|---|\n| 1 |\n", "| A |\n"),
+        ("| A |\n|---|\n| 1 |\n", "text\n| 2 |\n", ""),
+        ("| A |\n|---|\n| 1 |\n\n", "| B |\n|---|\n", ""),
+        ("| 1 |\n| 2 |\n| 3 |\n", "| 4 |\n", ""),
+        (f"| {'A' * 700} |\n|---|\n| 1 |\n", "| 2 |\n", ""),
+        ("", "| 1 |\n", ""),
+    ],
+)
+def test_table_header_of_the_next_part(previous, content, expected):
+    open_rows = module._open_table_rows(text=previous, earlier=[])
+
+    assert module._table_header(open_rows=open_rows, content=content) == expected
+
+
+def test_prompts_stay_within_the_limit():
     model = FakeModel()
 
     _extractor(model, max_content_tokens=None, max_input_tokens=600).extract(content="word " * 3000)
@@ -113,15 +134,7 @@ def test_failed_part_is_skipped_and_counted(bad_reply):
     assert (outcome.failed_chunks, outcome.llm_calls) == (1, 3)
 
 
-def test_failed_part_is_not_given_as_processed_context():
-    model = FakeModel({}, "not json", {})
-
-    _extractor(model).extract(content=THREE_PARTS)
-
-    assert ["CONTEXT" in prompt for prompt in model.prompts] == [False, True, False]
-
-
-def test_warns_when_only_the_context_exceeds_the_limit():
+def test_warns_when_only_the_table_header_exceeds_the_limit():
     model = FakeModel()
 
     with patch.object(module, "logger") as logger:
