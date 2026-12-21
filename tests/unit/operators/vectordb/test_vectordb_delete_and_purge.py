@@ -210,6 +210,54 @@ class TestMilvusPurge:
         call_kwargs = mock_client.delete.call_args.kwargs
         assert r'source_id == "slack://C0123/file/F\"test\""' in call_kwargs["filter"]
 
+    @pytest.mark.parametrize(
+        ("predicate", "expected_error"),
+        [
+            ({"channel_id": "D0123"}, "Invalid channel_id"),
+            ({"channel_id": "C0123\n"}, "Invalid channel_id"),
+            ({"message_ts": "not-a-ts"}, "Invalid message_ts"),
+            ({"message_ts": "1700000000.000100\n"}, "Invalid message_ts"),
+            ({"source_id": None}, "cannot be None"),
+            ({"source_id": "slack://C0123/file/F1\x00"}, "cannot contain null bytes"),
+        ],
+    )
+    def test_milvus_purge_rejects_invalid_predicates_before_client_call(
+        self, predicate: dict, expected_error: str
+    ) -> None:
+        """Invalid identifiers, trailing newlines, None, and null bytes raise ValueError before touching Milvus."""
+        mock_client = MagicMock()
+        mock_mgr = MagicMock()
+        mock_mgr.get_client.return_value = mock_client
+
+        with patch(
+            "docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter.MilvusClient", return_value=mock_mgr
+        ):
+            adapter = MilvusAdapter(collection_name="slack_msgs", auth_type="lite", uri="./test.db")
+
+        with pytest.raises(ValueError, match=expected_error):
+            adapter.purge_by_predicates(predicates=[predicate])
+
+        mock_client.has_collection.assert_not_called()
+        mock_client.delete.assert_not_called()
+
+    def test_milvus_purge_escapes_control_characters_in_filter(self) -> None:
+        """Newlines, carriage returns, backslashes, and quotes are escaped in Milvus string literals."""
+        mock_client = MagicMock()
+        mock_client.has_collection.return_value = True
+        mock_client.describe_collection.return_value = {"fields": [{"name": "source_id"}]}
+        mock_client.delete.return_value = {"delete_count": 1}
+        mock_mgr = MagicMock()
+        mock_mgr.get_client.return_value = mock_client
+
+        with patch(
+            "docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter.MilvusClient", return_value=mock_mgr
+        ):
+            adapter = MilvusAdapter(collection_name="slack_msgs", auth_type="lite", uri="./test.db")
+
+        adapter.purge_by_predicates(predicates=[{"source_id": 'a\\b"c\nd\re'}])
+        call_kwargs = mock_client.delete.call_args.kwargs
+        assert call_kwargs["filter"] == r'(source_id == "a\\b\"c\nd\re")'
+
 
 class TestMilvusLitePurgeIntegration:
     """Task 3.3: Integration test with real Milvus Lite validating purge_by_predicates against actual storage."""
@@ -233,7 +281,8 @@ class TestMilvusLitePurgeIntegration:
             adapter.create_index(
                 dimension_mapping={"embeddings": 4},
             )
-            # Insert 3 records
+            # Insert 4 records: C0123 and C0999 share the EXACT same message_ts to prove cross-channel isolation,
+            # plus a quoted source_id row to prove real quote escaping against Milvus Lite.
             adapter.index_documents(
                 documents=[
                     (
@@ -251,7 +300,7 @@ class TestMilvusLitePurgeIntegration:
                             "embeddings": [0.2, 0.3, 0.4, 0.5],
                             "channel_id": "C0123",
                             "message_ts": "1700000000.000100",
-                            "source_id": "slack://C0123/message/1700000000.000100",
+                            "source_id": "slack://C0123/file/F001",
                         },
                     ),
                     (
@@ -259,25 +308,41 @@ class TestMilvusLitePurgeIntegration:
                         {
                             "embeddings": [0.5, 0.6, 0.7, 0.8],
                             "channel_id": "C0999",
-                            "message_ts": "1700000000.000200",
-                            "source_id": "slack://C0999/message/1700000000.000200",
+                            "message_ts": "1700000000.000100",
+                            "source_id": "slack://C0999/message/1700000000.000100",
+                        },
+                    ),
+                    (
+                        "pk_4",
+                        {
+                            "embeddings": [0.6, 0.7, 0.8, 0.9],
+                            "channel_id": "C0999",
+                            "message_ts": "1700000000.000300",
+                            "source_id": 'slack://C0999/file/F"quoted"',
                         },
                     ),
                 ]
             )
 
-            assert adapter.get_document_count() == 3
+            assert adapter.get_document_count() == 4
 
-            # Purge the 2 chunks belonging to C0123 / 1700000000.000100
+            # Purge the 2 rows belonging to C0123 / 1700000000.000100; C0999 with the same message_ts MUST survive
             purged = adapter.purge_by_predicates(
                 predicates=[{"channel_id": "C0123", "message_ts": "1700000000.000100"}],
             )
             assert purged == 2
+            assert adapter.get_document_count() == 2
+
+            # Purge quoted source_id row
+            purged_quoted = adapter.purge_by_predicates(
+                predicates=[{"source_id": 'slack://C0999/file/F"quoted"'}],
+            )
+            assert purged_quoted == 1
             assert adapter.get_document_count() == 1
 
-            # Purge remaining by source_id
+            # Purge remaining C0999 row by source_id
             purged_remaining = adapter.purge_by_predicates(
-                predicates=[{"source_id": "slack://C0999/message/1700000000.000200"}],
+                predicates=[{"source_id": "slack://C0999/message/1700000000.000100"}],
             )
             assert purged_remaining == 1
             assert adapter.get_document_count() == 0
@@ -510,6 +575,78 @@ class TestVectorDBDeleteMode:
 
         with pytest.raises(FlowExecutionFailedException, match="requires reference_scheme='slack'"):
             op.transform(table=pa.Table.from_pydict({}))
+
+    def test_delete_mode_closes_adapter_on_early_validation_failures(self) -> None:
+        """Early failures in _transform_delete must still close self.adapter to prevent connection leaks."""
+        mock_client = MagicMock()
+        mock_mgr = MagicMock()
+        mock_mgr.get_client.return_value = mock_client
+
+        for bad_config in [
+            {"operation": "delete", "reference_scheme": "s3"},
+            {"operation": "delete", "reference_scheme": "slack"},
+            {
+                "operation": "delete",
+                "reference_scheme": "slack",
+                "file_reference": "slack://bad-ref",
+            },
+            {
+                "operation": "delete",
+                "reference_scheme": "slack",
+                "file_reference": "slack://C0123/thread/1700000000.000100",
+            },
+        ]:
+            with patch(
+                "docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter.MilvusClient",
+                return_value=mock_mgr,
+            ):
+                op = VectorDBOperator(
+                    config={
+                        "provider": "milvus",
+                        "provider_config": {"collection_name": "slack_msgs", "auth_type": "lite", "uri": "./test.db"},
+                        **bad_config,
+                    }
+                )
+            mock_adapter = MagicMock()
+            op.adapter = mock_adapter
+
+            with pytest.raises(FlowExecutionFailedException):
+                op.transform(table=None)
+
+            mock_adapter.close.assert_called_once()
+
+    def test_metadata_exposes_operation_and_reference_scheme_and_rejects_invalid_operation(self) -> None:
+        """VectorDBOperator metadata exposes operation/reference_scheme, and invalid operations fail validation and transform."""
+        attrs = VectorDBOperator.get_metadata()["attributes"]
+        assert "operation" in attrs
+        assert attrs["operation"]["valid_values"] == ["write", "delete"]
+        assert "reference_scheme" in attrs
+        assert attrs["reference_scheme"]["valid_values"] == ["slack"]
+
+        mock_client = MagicMock()
+        mock_mgr = MagicMock()
+        mock_mgr.get_client.return_value = mock_client
+        with patch(
+            "docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter.MilvusClient",
+            return_value=mock_mgr,
+        ):
+            op = VectorDBOperator(
+                config={
+                    "provider": "milvus",
+                    "operation": "delte",
+                    "provider_config": {"collection_name": "slack_msgs", "auth_type": "lite", "uri": "./test.db"},
+                }
+            )
+        errors: list[str] = []
+        warnings: list[str] = []
+        op.validate(errors=errors, warnings=warnings, available_features=[])
+        assert any("Unsupported VectorDB operation 'delte'" in e for e in errors)
+
+        mock_adapter = MagicMock()
+        op.adapter = mock_adapter
+        with pytest.raises(FlowExecutionFailedException, match="Unsupported VectorDB operation 'delte'"):
+            op.transform(table=None)
+        mock_adapter.close.assert_called_once()
 
 
 class TestVectorDBStreamingReplace:

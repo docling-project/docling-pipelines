@@ -4,15 +4,24 @@
 """Unit tests for Slack source-based identity, metadata features, and delete purity."""
 
 import hashlib
+import json
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pyarrow as pa
+import pytest
 
+from docpipe.core.assets.flows.application.services.authoring_compiler import AuthoringCompiler
+from docpipe.core.assets.flows.application.services.validation_service import ValidationService
+from docpipe.core.assets.flows.domain.models.authoring_flow import AuthoringFlow
 from docpipe.core.event_streaming.models import InputEvent
 from docpipe.core.operators.extract.extract_operator import ExtractOperator
 from docpipe.core.operators.functional.chunker import ChunkerOperator
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager import MilvusIndexManager
+from docpipe.core.orchestration.streaming.graph.flow_builder import FlowBuilder
+
+REPO_ROOT = Path(__file__).resolve().parents[5]
 
 
 def test_ingest_operator_metadata_exposes_slack_identity_features() -> None:
@@ -34,11 +43,9 @@ def test_ingest_operator_metadata_exposes_slack_identity_features() -> None:
         feat_meta = features[feat]
         assert feat_meta.get("type") in ("string", "text", "str")
         assert feat_meta.get("available_for_vector_db") is True, f"Feature {feat} not available for VectorDB"
-
-    # Mandatory fields
-    assert features["source_id"].get("mandatory_for_vector_db") is True
-    assert features["message_ts"].get("mandatory_for_vector_db") is True
-    assert features["channel_id"].get("mandatory_for_vector_db") is True
+        assert not feat_meta.get("mandatory_for_vector_db", False), (
+            f"Feature {feat} must not be mandatory_for_vector_db across non-Slack providers"
+        )
 
 
 def test_milvus_collection_stores_all_seven_slack_identity_fields() -> None:
@@ -451,13 +458,109 @@ def test_slack_malformed_source_id_is_tolerated_and_logged() -> None:
 
     doc = MockDoc({"source_id": "not-a-slack-reference", "source": "https://example.slack.com/x", "name": "m.md"})
     meta = op.create_base_metadata(total_docs_count=0)
-    with patch("docpipe.core.operators.ingest.ingest_source.logger") as mock_logger:
+    with patch("docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.logger") as mock_logger:
         res = op.process_document(doc=doc, idx=0, metadata=meta)
 
     assert res is not None
     assert res["message_ts"] == ""
     assert res["channel_id"] == ""
     assert mock_logger.debug.called
+
+
+def test_non_slack_and_slack_sample_flows_validate_without_mandatory_slack_feature_errors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Regression test: non-Slack flows and existing/new Slack sample flows validate cleanly."""
+    monkeypatch.setenv("SLACK_TOKEN", "xoxb-test-token")  # pragma: allowlist secret
+    sample_dir = tmp_path / "docs"
+    sample_dir.mkdir()
+
+    # 1. Non-Slack filesystem flow with explicit feature_mappings omitting Slack-only columns
+    non_slack_flow = {
+        "flow_name": "non-slack-regression",
+        "global_config": {"doc_column": "content"},
+        "flow": [
+            {
+                "type": "ingest_source",
+                "name": "ingest_fs",
+                "config": {"provider": "filesystem", "provider_config": {"paths": [str(sample_dir)]}},
+            },
+            {
+                "type": "extract_operator",
+                "name": "extract_docs",
+                "config": {"text_extraction": {"provider": "docling_library"}},
+                "depends_on": ["ingest_fs"],
+            },
+            {
+                "type": "chunker",
+                "name": "chunk_docs",
+                "config": {"chunk_type": "fixed_size"},
+                "depends_on": ["extract_docs"],
+            },
+            {
+                "type": "embeddings",
+                "name": "embed_docs",
+                "config": {
+                    "provider": "huggingface",
+                    "embeddings_column": "embeddings",
+                    "provider_config": {"model_id": "BAAI/bge-base-en-v1.5", "use_local": True},
+                },
+                "depends_on": ["chunk_docs"],
+            },
+            {
+                "type": "vectordb",
+                "name": "store_milvus",
+                "config": {
+                    "provider": "milvus",
+                    "doc_id_column": "doc_id_hash",
+                    "embeddings_column": "embeddings",
+                    "provider_config": {
+                        "collection_name": "non_slack_col",
+                        "auth_type": "lite",
+                        "uri": str(tmp_path / "non_slack.db"),
+                        "index_type": "FLAT",
+                    },
+                    "feature_mappings": [
+                        {"feature_name": "doc_id_hash", "mapped_column_name": "pk"},
+                        {"feature_name": "embeddings", "mapped_column_name": "vector_embeddings"},
+                        {"feature_name": "content", "mapped_column_name": "text"},
+                    ],
+                },
+                "depends_on": ["embed_docs"],
+            },
+        ],
+    }
+
+    batch_slack_flow = json.loads((REPO_ROOT / "sample_flows" / "use_cases" / "slack_rag_milvus_lite.json").read_text())
+    streaming_slack_flow = json.loads(
+        (REPO_ROOT / "sample_flows" / "use_cases" / "slack_rag_kafka_milvus.json").read_text()
+    )
+    delete_slack_flow = json.loads((REPO_ROOT / "sample_flows" / "use_cases" / "slack_delete_milvus.json").read_text())
+
+    with (
+        patch("docpipe.core.operators.vectordb.adapters.outbound.milvus.client.PyMilvusClient"),
+        patch(
+            "docpipe.core.operators.functional.embeddings.embeddings_operator.EmbeddingsOperator.validate",
+            return_value=None,
+        ),
+        patch(
+            "docpipe.core.operators.functional.embeddings.embeddings_operator.EmbeddingsOperator.__init__",
+            return_value=None,
+        ),
+    ):
+        for label, flow_def in [
+            ("non-slack", non_slack_flow),
+            ("slack_rag_milvus_lite", batch_slack_flow),
+            ("slack_rag_kafka_milvus", streaming_slack_flow),
+        ]:
+            result = ValidationService().validate_flow(flow_definition=flow_def, is_elyra=False)
+            assert result["status"] == "SUCCEEDED", f"{label} failed validation: {result.get('errors')}"
+
+    # Verify both streaming sample flows pass FlowBuilder + StreamFlowValidator
+    for streaming_def in (streaming_slack_flow, delete_slack_flow):
+        compiled = AuthoringCompiler().compile(authoring_flow=AuthoringFlow.from_dict(data=streaming_def))
+        graph = FlowBuilder(flow=compiled, params={}).build_graph()
+        assert len(graph.nodes) >= 1
 
 
 def test_adapter_identity_lookup_failure_is_tolerated_and_logged() -> None:

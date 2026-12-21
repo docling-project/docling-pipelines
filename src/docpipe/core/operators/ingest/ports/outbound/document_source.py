@@ -1,8 +1,11 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Document source port - Interface for fetching documents from external sources."""
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator
-from typing import Any, Generic, TypeVar
+from typing import Any, ClassVar, Generic, TypeVar
 
 from pydantic import BaseModel
 
@@ -29,11 +32,18 @@ class DocumentSourcePort(ABC, Generic[SourceConfig]):  # noqa: UP046
     SOURCE_DISPLAY_NAME: str | None = None  # Human-readable name (e.g., "Local Filesystem")
     SOURCE_DESCRIPTION: str | None = None  # Brief description
     SOURCE_VERSION: str = "1.0.0"  # Semantic version
+    USE_SOURCE_ID_FOR_IDENTITY: ClassVar[bool] = False
+    EXTRA_OUTPUT_STRING_COLUMNS: ClassVar[tuple[str, ...]] = ()
 
     @classmethod
     def bind_file_reference(cls, *, provider_config: dict[str, Any], file_reference: str) -> None:
         """Update provider settings for a file event, or reject unsupported providers."""
         raise NotImplementedError(f"Source adapter '{cls.SOURCE_NAME or cls.__name__}' does not support file events")
+
+    @classmethod
+    def extract_extra_row_fields(cls, *, doc_metadata: dict[str, Any], source: str, source_id: Any) -> dict[str, Any]:
+        """Extract provider-specific extra output columns for a processed document row."""
+        return {}
 
     @abstractmethod
     async def fetch_documents(self, config: Any) -> AsyncGenerator[Document, None]:

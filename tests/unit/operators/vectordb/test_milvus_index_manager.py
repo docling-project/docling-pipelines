@@ -776,7 +776,7 @@ class TestCreateCollectionEdgeCases:
         mock_client.load_collection.assert_called_with(collection_name="test_col")
         mock_client.drop_collection.assert_not_called()
 
-    def test_create_collection_lost_race_waits_for_loading_and_succeeds(self, mock_client):
+    def test_create_collection_lost_race_waits_for_loading_and_succeeds(self, mock_client) -> None:
         """Task 3.5: Losing worker retries until winning worker finishes loading."""
         manager = self._make_manager(mock_client, vector_mode="dense")
         mock_client.has_collection.side_effect = [False, True, True, True]
@@ -794,6 +794,38 @@ class TestCreateCollectionEdgeCases:
 
         assert mock_sleep.call_count == 2
         mock_client.drop_collection.assert_not_called()
+
+    def test_create_collection_lost_race_times_out_when_collection_never_loads(self, mock_client) -> None:
+        """Task 3.5: Losing worker fails after bounded wait when collection never becomes loaded."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
+        mock_client.has_collection.side_effect = [False, True]
+        mock_client.create_collection.side_effect = Exception("Collection already exists")
+        mock_client.describe_collection.return_value = {
+            "fields": [
+                {"name": "vector_embeddings", "params": {"dim": 384}},
+            ]
+        }
+        mock_client.load_collection.side_effect = RuntimeError("Collection still not loaded")
+
+        clock_ticks = iter([0.0, 1.0, 2.5, 5.1])
+        with (
+            patch(
+                "docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager.time.monotonic",
+                side_effect=lambda: next(clock_ticks),
+            ),
+            patch("docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager.time.sleep") as mock_sleep,
+            pytest.raises(DocpipeException, match="Collection still not loaded"),
+        ):
+            manager.create_collection(dimension_mapping={"embeddings": 384})
+
+        assert mock_sleep.call_count == 2
+        mock_client.drop_collection.assert_not_called()
+
+    def test_resolve_field_name_returns_mapped_or_default(self, mock_client) -> None:
+        """resolve_field_name returns mapped column name when configured, else the feature name itself."""
+        manager = self._make_manager(mock_client, vector_mode="dense")
+        assert manager.resolve_field_name(feature_name="doc_id_hash") == "pk"
+        assert manager.resolve_field_name(feature_name="channel_id") == "channel_id"
 
     def test_create_collection_lost_race_schema_mismatch_fails_fast(self, mock_client):
         """Task 3.5 & B5: Schema mismatch in creation conflict fails fast with 400 and does not sleep."""

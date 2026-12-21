@@ -1,6 +1,6 @@
 {
   "flow_name": "slack-rag-kafka-milvus",
-  "description": "Streaming Slack RAG ingest pipeline using Milvus: Ingest Slack message events -> Extract -> Hybrid Chunk -> Sentence-Transformers Embeddings -> Milvus with 7 identity fields.",
+  "description": "Streaming Slack RAG ingest pipeline using Milvus: Ingest Slack message events -> Extract -> Hybrid Chunk -> Sentence-Transformers Embeddings -> Milvus with 7 identity fields. Uses Milvus Lite for single-process local testing; switch to standalone Milvus when running separate ingest and delete Kafka worker processes.",
   "global_config": {
     "doc_column": "content",
     "data_storage_type": "local",
@@ -20,9 +20,6 @@
           "include_threads": true,
           "include_bot_messages": false,
           "exclude_text_patterns": [
-            "_Answered via Milvus Lite \\+ IBM Bob_",
-            "Answered via Milvus Lite \\+ IBM Bob",
-            "Answered via Milvus Lite \\+ DAM",
             "^!(ask|sync)\\b"
           ]
         }

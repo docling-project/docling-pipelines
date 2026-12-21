@@ -44,7 +44,11 @@ The adapter registers with `SourceAdapterFactory` under the provider name `slack
 | `max_file_size_mb` | integer | `100` | Skip shared files larger than this |
 | `max_messages_per_channel` | integer | `None` | Cap on top-level messages fetched per channel |
 | `timeout` | integer | `30` | HTTP timeout in seconds (1-300) |
+| `metadata_cache_ttl_seconds` | float | `600.0` | TTL in seconds for shared user, channel, and workspace metadata caches |
+| `message_cache_ttl_seconds` | float | `60.0` | TTL in seconds for the short-lived fetched-message cache |
 | `thread_ref` | string | `None` | Ingest only `slack://<channel_id>/thread/<thread_ts>`; set by event streaming |
+| `message_ref` | string | `None` | Ingest only `slack://<channel_id>/message/<ts>[?thread_ts=<parent_ts>]`; set by event streaming |
+| `file_ref` | string | `None` | Ingest only `slack://<channel_id>/file/<file_id>`; set by event streaming |
 
 When both `channel_ids` and `channel_names` are empty, the adapter ingests every non-archived channel the token's user is a member of. Shared-file extensions come from the operator-level `include_filter`, and the document limit from the operator-level `max_files`.
 
@@ -68,8 +72,9 @@ The Slack adapter and event streaming system use normalized URI references:
 
 #### Event Routing and Lifecycle
 
-- `slack.ingest`: Dispatched on message/file creation or update. Runs the streaming ingest flow (`sample_flows/use_cases/slack_rag_kafka_milvus.json`).
-- `slack.delete`: Dispatched on message/file deletion. Runs the dedicated 1-node delete flow (`sample_flows/use_cases/slack_delete_milvus.json`).
+- `slack.ingest`: Dispatched on message/file creation or update. Runs the streaming ingest flow ([`slack_rag_kafka_milvus.json`](../../../../../../../../sample_flows/use_cases/slack_rag_kafka_milvus.json)).
+- `slack.delete`: Dispatched on message/file deletion. Runs the dedicated 1-node delete flow ([`slack_delete_milvus.json`](../../../../../../../../sample_flows/use_cases/slack_delete_milvus.json)). Without `feature_mappings`, delete mode expects the collection to store the default identity field names (`channel_id`, `message_ts`, `source_id`).
+- **Multi-process Milvus note**: The sample streaming flows use Milvus Lite (`./data/milvus/slack_rag.db`) for single-process local testing. Milvus Lite acquires an exclusive file lock, so multi-process Kafka workers running ingest and delete concurrently must point both flows at a standalone Milvus server.
 - **Edits (Delete-then-Update)**: When an existing message is edited, an ingestion system publishes a `slack.delete` event to purge stale chunks followed by a `slack.ingest` event to index the updated message content.
 - **Catch-up Mode**: Batch runs with `grouping_mode: "message"` scan channels to backfill message-level history using cursor pagination, while streaming execution processes targeted single-message events.
 - **Re-ingest Note (Breaking Change)**: Document IDs are derived from hashing `source_id` instead of permalinks to prevent ID collisions across messages, files, and threads. Pre-existing Slack collections created before this change must be re-ingested. Do not mix thread-level and message-level rows in the same Milvus collection.

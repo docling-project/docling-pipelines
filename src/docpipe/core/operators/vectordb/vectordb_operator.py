@@ -5,13 +5,14 @@
 Generic Vector Database Operator
 """
 
-from typing import Any
+from typing import Any, ClassVar
 
 import pyarrow as pa
 from pydantic import ValidationError
 
 from docpipe.core.constants.constants import AttributeDataTypes, DocpipeConstants, ExecutionStatus, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.event_streaming.models import InputEvent
 from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
 from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.core.operators.vectordb.adapters.outbound.factories.vector_store_factory import VectorStoreFactory
@@ -26,6 +27,7 @@ from docpipe.utils.core.memmap_file_utils import (
 from docpipe.utils.infrastructure.exception_sanitizer import format_pydantic_errors, sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.config_validation import validate_config_from_metadata
+from docpipe.utils.operators.slack_reference import SlackReferenceParser
 from docpipe.utils.operators.vectordb_utils import is_dense_or_binary_vector_feature
 
 logger = get_logger()
@@ -87,6 +89,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
     category: OperatorCategory = OperatorCategory.VectorDB
     owner = DocpipeConstants.OWNER_DOCPIPE
     produces_output_features = False  # terminal operator: exposes no features downstream
+    _VALID_OPERATIONS: ClassVar[frozenset[str]] = frozenset({"write", "delete"})
 
     def __init__(self, config: dict[str, Any]) -> None:
         """
@@ -103,7 +106,10 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
         self.provider: str = config.get(OperatorConstants.Config.PROVIDER, PROVIDER_DEFAULT)
         self.operation: str = str(config.get("operation", "write") or "write").strip().lower()
         self.reference_scheme: str | None = config.get("reference_scheme")
-        self.input_event: Any = config.get("input_event")
+        self.input_event: InputEvent | None = None
+        raw_input_event = config.get("input_event")
+        if raw_input_event is not None:
+            self.input_event = InputEvent.model_validate(raw_input_event)
 
         # Extract common configuration
         self.doc_id_column: str = config.get(
@@ -267,6 +273,13 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             except DocpipeException as exc:
                 errors.append(sanitize_exception(exc=exc, config_key=f"{self.short_name}.provider_config"))
 
+        # Reject unknown operation values instead of silently falling back to write mode.
+        if self.operation not in self._VALID_OPERATIONS:
+            errors.append(
+                f"Unsupported VectorDB operation '{self.operation}'. Must be one of {sorted(self._VALID_OPERATIONS)}."
+            )
+            return
+
         # In delete mode, feature mappings and mandatory features are not required.
         if self.operation == "delete":
             if self.reference_scheme != "slack":
@@ -296,84 +309,132 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                 errors.append("Mappings are missing for mandatory features: " + ", ".join(sorted(mandatory_missing)))
 
     def purge_by_predicates(self, *, predicates: list[dict[str, Any]]) -> int:
-        """Purge rows matching predicates from the underlying vector store."""
+        """Purge rows matching selector predicates from the underlying vector store.
+
+        Args:
+            predicates: List of predicate dictionaries where every key-value pair in a
+                dictionary is AND-ed together and multiple dictionaries are OR-ed.
+
+        Returns:
+            Number of rows removed (0 when the collection is absent or no rows match).
+
+        Raises:
+            NotImplementedError: If the configured vector database provider does not support purging.
+            ValueError: If a predicate value fails validation.
+            DocpipeException: If schema validation or the backend delete fails.
+        """
         return self.adapter.purge_by_predicates(predicates=predicates)
+
+    def _close_adapter_safely(self) -> None:
+        """Close the adapter while sanitizing and logging any cleanup errors."""
+        if not hasattr(self, "adapter"):
+            return
+        try:
+            self.adapter.close()
+        except Exception as e:
+            logger.warning(
+                "Failed to close adapter: %s",
+                sanitize_exception(exc=e, config_key=f"{self.short_name}.provider_config"),
+                extra=self.common_log_arguments,
+            )
 
     def _transform_delete(self, *, table: pa.Table | None) -> tuple[list[pa.Table], dict[str, Any]]:
         """Execute delete mode: derive purge predicates from event reference and purge matching rows."""
         metadata: dict[str, Any] = self.create_base_metadata(total_docs_count=1)
-        if self.reference_scheme != "slack":
-            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
-            raise FlowExecutionFailedException(
-                f"VectorDB delete mode requires reference_scheme='slack', got '{self.reference_scheme}'"
-            )
-
-        file_reference: str | None = None
-        if self.input_event is not None:
-            file_reference = getattr(self.input_event, "file_reference", None) or (
-                self.input_event.get("file_reference") if isinstance(self.input_event, dict) else None
-            )
-        if not file_reference:
-            file_reference = self.config.get("file_reference")
-
-        if not file_reference:
-            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
-            raise FlowExecutionFailedException("VectorDB delete mode missing file_reference in input_event")
-
         try:
-            from docpipe.core.operators.ingest.adapters.outbound.sources.slack.reference_parser import (
-                SlackReferenceParser,
-            )
-
-            parsed = SlackReferenceParser.parse(reference=file_reference)
-        except Exception as exc:
-            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
-            raise FlowExecutionFailedException(f"Failed to parse Slack reference for delete: {exc}") from exc
-
-        if parsed.kind == "message":
-            predicates = [{"channel_id": parsed.channel_id, "message_ts": parsed.key}]
-        elif parsed.kind == "file":
-            predicates = [{"source_id": parsed.source_id}]
-        else:
-            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
-            raise FlowExecutionFailedException(
-                f"Delete mode does not support Slack reference kind '{parsed.kind}': '{parsed.source_id}'"
-            )
-
-        try:
-            purged_count = self.purge_by_predicates(predicates=predicates)
-            logger.info(
-                "Purged %s rows matching predicates %s",
-                purged_count,
-                predicates,
-                extra=self.common_log_arguments,
-            )
-            metadata[Metrics.External.PROCESSED_DOCS] = 1
-            metadata["purged_rows_count"] = purged_count
-            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.COMPLETED.value
-            out_table = table if table is not None else pa.table({})
-            return [out_table], metadata
-        except Exception as exc:
-            metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
-            raise FlowExecutionFailedException(
-                f"Purge failed: {sanitize_exception(exc=exc, config_key=f'{self.short_name}.provider_config')}"
-            ) from exc
-        finally:
-            try:
-                self.adapter.close()
-            except Exception as e:
-                logger.warning(
-                    "Failed to close adapter: %s",
-                    sanitize_exception(exc=e, config_key=f"{self.short_name}.provider_config"),
-                    extra=self.common_log_arguments,
+            if self.reference_scheme != "slack":
+                metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+                raise FlowExecutionFailedException(
+                    f"VectorDB delete mode requires reference_scheme='slack', got '{self.reference_scheme}'"
                 )
 
+            file_reference: str | None = (
+                self.input_event.file_reference if self.input_event is not None else self.config.get("file_reference")
+            )
+            if not file_reference:
+                metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+                raise FlowExecutionFailedException("VectorDB delete mode missing file_reference in input_event")
+
+            try:
+                parsed = SlackReferenceParser.parse(reference=file_reference)
+            except ValueError as exc:
+                metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+                raise FlowExecutionFailedException(f"Failed to parse Slack reference for delete: {exc}") from exc
+
+            if parsed.kind == "message":
+                predicates = [{"channel_id": parsed.channel_id, "message_ts": parsed.key}]
+            elif parsed.kind == "file":
+                predicates = [{"source_id": parsed.source_id}]
+            else:
+                metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+                raise FlowExecutionFailedException(
+                    f"Delete mode does not support Slack reference kind '{parsed.kind}': '{parsed.source_id}'"
+                )
+
+            try:
+                purged_count = self.purge_by_predicates(predicates=predicates)
+                logger.info(
+                    "Purged %s rows matching predicates %s",
+                    purged_count,
+                    predicates,
+                    extra=self.common_log_arguments,
+                )
+                metadata[Metrics.External.PROCESSED_DOCS] = 1
+                metadata["purged_rows_count"] = purged_count
+                metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.COMPLETED.value
+                out_table = table if table is not None else pa.table({})
+                return [out_table], metadata
+            except Exception as exc:
+                metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
+                raise FlowExecutionFailedException(
+                    f"Purge failed: {sanitize_exception(exc=exc, config_key=f'{self.short_name}.provider_config')}"
+                ) from exc
+        finally:
+            self._close_adapter_safely()
+
     def transform(self, table: pa.Table | None, file_name: str | None = None) -> tuple[list[pa.Table], dict[str, Any]]:
-        """
-        Transform the input table by indexing documents in the vector database or executing delete mode.
+        """Transform the input table by indexing documents or executing delete mode.
+
+        In write mode (default), indexes document chunks and embeddings into the configured
+        vector database with batch processing, auto-detected vector dimensions, and stale
+        chunk cleanup (strict replacement in streaming execution).
+
+        In delete mode (``operation="delete"``), derives purge selector predicates from the
+        runtime ``input_event`` reference and purges matching rows without writing.
+
+        Args:
+            table: Input PyArrow table containing document rows and embeddings, or ``None``
+                in delete mode where no upstream table is required.
+            file_name: Optional source file name passed by the table transform framework.
+
+        Returns:
+            Tuple of ``([output_table], metadata)``.
+
+        Raises:
+            FlowExecutionFailedException: If the operation mode is unsupported, delete-mode
+                reference parsing or purging fails, or streaming stale-chunk cleanup fails.
+
+        Metrics:
+            Document-level metrics:
+            - processed_docs: Count of documents successfully processed (all chunks indexed)
+            - failed_docs_count: Count of documents that failed (preparation or any chunk failure)
+
+            Chunk-level metrics:
+            - chunks_indexed_successfully: Count of chunks successfully indexed
+            - chunks_failed_to_index: Count of chunks that failed to index
+            - total_chunks_to_index: Total count of chunks prepared for indexing
+
+            Important: If ANY chunk of a document fails to index, the entire document is marked as failed.
         """
         if self.operation == "delete":
             return self._transform_delete(table=table)
+        if self.operation not in self._VALID_OPERATIONS:
+            try:
+                raise FlowExecutionFailedException(
+                    f"Unsupported VectorDB operation '{self.operation}'. Must be one of {sorted(self._VALID_OPERATIONS)}."
+                )
+            finally:
+                self._close_adapter_safely()
 
         if table is None:
             table = pa.table({})
@@ -404,14 +465,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
             raise
         finally:
-            try:
-                self.adapter.close()
-            except Exception as e:
-                logger.warning(
-                    "Failed to close adapter: %s",
-                    sanitize_exception(exc=e, config_key=f"{self.short_name}.provider_config"),
-                    extra=self.common_log_arguments,
-                )
+            self._close_adapter_safely()
 
     def _transform_internal(
         self,
@@ -942,7 +996,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             return
         is_streaming = (
             self.config.get("execute_type") == "streaming"
-            or self.config.get("input_event") is not None
+            or self.input_event is not None
             or getattr(self, "execution_type", None) == "streaming"
         )
         try:
@@ -1307,6 +1361,28 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                     OperatorConstants.Config.REQUIRED: False,
                     OperatorConstants.Config.DEFAULT: PROVIDER_DEFAULT,
                     OperatorConstants.Config.VALID_VALUES: VectorStoreFactory.list_adapters(),
+                    OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
+                },
+                "operation": {
+                    OperatorConstants.Misc.NAME: "Operation",
+                    OperatorConstants.Config.DESCRIPTION: (
+                        "VectorDB execution mode: 'write' (default) indexes documents, "
+                        "'delete' purges matching rows by selector predicates."
+                    ),
+                    OperatorConstants.Config.REQUIRED: False,
+                    OperatorConstants.Config.DEFAULT: "write",
+                    OperatorConstants.Config.VALID_VALUES: ["write", "delete"],
+                    OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
+                },
+                "reference_scheme": {
+                    OperatorConstants.Misc.NAME: "Reference Scheme",
+                    OperatorConstants.Config.DESCRIPTION: (
+                        "Target reference scheme for delete mode ('slack' supported). "
+                        "Required when operation is 'delete'."
+                    ),
+                    OperatorConstants.Config.REQUIRED: False,
+                    OperatorConstants.Config.DEFAULT: None,
+                    OperatorConstants.Config.VALID_VALUES: ["slack"],
                     OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                 },
                 OperatorConstants.Columns.DOC_ID_COLUMN: {

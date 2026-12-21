@@ -6,26 +6,23 @@
 import re
 import threading
 import time
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from collections.abc import AsyncGenerator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Generic, TypeVar
 
 import requests
 
 from docpipe.core.operators.ingest.adapters.outbound.sources.factories.source_factory import register_source_adapter
 from docpipe.core.operators.ingest.adapters.outbound.sources.slack.config import SlackSourceConfig
-from docpipe.core.operators.ingest.adapters.outbound.sources.slack.reference_parser import (
-    ParsedSlackReference,
-    SlackReferenceParser,
-)
 from docpipe.core.operators.ingest.domain.models import Document
 from docpipe.core.operators.ingest.ports.outbound.document_source import DocumentSourcePort
 from docpipe.core.operators.operator_utils import resolve_env_var
 from docpipe.integrations.secrets.registry import cache_key_digest
 from docpipe.integrations.secrets.secret_value import reveal_value
 from docpipe.utils.infrastructure.logging import get_logger
+from docpipe.utils.operators.slack_reference import ParsedSlackReference, SlackReferenceParser
 
 logger = get_logger()
 
@@ -48,6 +45,79 @@ _SKIPPED_SUBTYPES = frozenset(
 )
 
 
+_CacheKeyT = TypeVar("_CacheKeyT")
+_CacheValT = TypeVar("_CacheValT")
+
+
+class _TTLCache(Generic[_CacheKeyT, _CacheValT]):  # noqa: UP046
+    """Thread-safe bounded LRU cache with monotonic TTL expiration."""
+
+    def __init__(self, *, max_size: int, clock_getter: Callable[[], Callable[[], float]]) -> None:
+        self._max_size = max_size
+        self._clock_getter = clock_getter
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[_CacheKeyT, tuple[float, _CacheValT]] = OrderedDict()
+
+    def get(self, *, key: _CacheKeyT) -> _CacheValT | None:
+        """Return the cached value if present and unexpired, evicting it if expired."""
+        now = self._clock_getter()()
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            expiry, value = entry
+            if now >= expiry:
+                del self._entries[key]
+                return None
+            self._entries.move_to_end(key)
+            return value
+
+    def put(self, *, key: _CacheKeyT, value: _CacheValT, ttl: float) -> None:
+        """Insert or update a key with a fresh TTL, pruning expired entries and bounding size."""
+        now = self._clock_getter()()
+        with self._lock:
+            self._prune_expired_locked(now=now)
+            self._entries[key] = (now + ttl, value)
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._max_size:
+                self._entries.popitem(last=False)
+
+    def clear(self) -> None:
+        """Remove all entries from the cache."""
+        with self._lock:
+            self._entries.clear()
+
+    def snapshot_valid(self) -> list[tuple[_CacheKeyT, _CacheValT]]:
+        """Return all unexpired (key, value) pairs and evict expired entries."""
+        now = self._clock_getter()()
+        with self._lock:
+            self._prune_expired_locked(now=now)
+            return [(k, v) for k, (_, v) in self._entries.items()]
+
+    def merge_dict_entry(self, *, key: _CacheKeyT, item_key: str, item_value: Any, ttl: float) -> None:
+        """Insert or merge a single key into a cached dict value, refreshing the entry's TTL."""
+        now = self._clock_getter()()
+        with self._lock:
+            self._prune_expired_locked(now=now)
+            existing = self._entries.get(key)
+            if existing is not None:
+                _, current_dict = existing
+                updated = dict(current_dict) if isinstance(current_dict, dict) else {}
+            else:
+                updated = {}
+            updated[item_key] = item_value
+            self._entries[key] = (now + ttl, updated)  # type: ignore[assignment]
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._max_size:
+                self._entries.popitem(last=False)
+
+    def _prune_expired_locked(self, *, now: float) -> None:
+        """Evict all expired entries while holding self._lock."""
+        expired_keys = [k for k, (expiry, _) in self._entries.items() if now >= expiry]
+        for k in expired_keys:
+            del self._entries[k]
+
+
 class SlackRateLimitError(RuntimeError):
     """Raised when Slack API 429 rate limit retries are exhausted."""
 
@@ -62,16 +132,25 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
     SOURCE_VERSION = "1.0.0"
     CONFIG_CLASS = SlackSourceConfig
     USE_SOURCE_ID_FOR_IDENTITY: ClassVar[bool] = True
+    EXTRA_OUTPUT_STRING_COLUMNS: ClassVar[tuple[str, ...]] = (
+        "message_ts",
+        "thread_ts",
+        "author_id",
+        "permalink",
+        "channel_id",
+        "team_id",
+    )
 
     _METADATA_CACHE_TTL_SECONDS: ClassVar[float] = 600.0  # 10 minutes
     _MESSAGE_CACHE_TTL_SECONDS: ClassVar[float] = 60.0  # 1 minute
+    _METADATA_CACHE_MAX_SIZE: ClassVar[int] = 256
+    _MESSAGE_CACHE_MAX_SIZE: ClassVar[int] = 1024
 
-    _cache_lock: ClassVar[threading.Lock] = threading.Lock()
     _clock: ClassVar[Callable[[], float]] = time.monotonic
-    _user_cache: ClassVar[dict[str, tuple[float, dict[str, str]]]] = {}
-    _channel_cache: ClassVar[dict[str, tuple[float, dict[str, dict[str, Any]]]]] = {}
-    _team_cache: ClassVar[dict[str, tuple[float, dict[str, str]]]] = {}
-    _message_cache: ClassVar[dict[tuple[str, str], tuple[float, dict[str, Any]]]] = {}
+    _user_cache: ClassVar[_TTLCache[str, dict[str, str]]]
+    _channel_cache: ClassVar[_TTLCache[str, dict[str, dict[str, Any]]]]
+    _team_cache: ClassVar[_TTLCache[str, dict[str, str]]]
+    _message_cache: ClassVar[_TTLCache[tuple[str, str], dict[str, Any]]]
 
     def __init__(self) -> None:
         pass
@@ -80,12 +159,17 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
     def bind_file_reference(cls, *, provider_config: dict[str, Any], file_reference: str) -> None:
         """Bind a streaming event reference to provider_config.
 
+        Clears any mutually exclusive ref keys before setting the active one.
+
         Supports:
         - slack://<channel_id>/message/<ts>[?thread_ts=<parent_ts>] (message-level streaming)
         - slack://<channel_id>/file/<file_id> (file-level streaming)
         - slack://<channel_id>/thread/<thread_ts> (thread-level streaming / in-process bot)
         """
         parsed: ParsedSlackReference = SlackReferenceParser.parse(reference=file_reference)
+        for ref_key in ("thread_ref", "message_ref", "file_ref"):
+            provider_config.pop(ref_key, None)
+
         if parsed.kind == "thread":
             provider_config["thread_ref"] = parsed.source_id
         elif parsed.kind == "message":
@@ -98,143 +182,34 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         provider_config["channel_ids"] = [parsed.channel_id]
         provider_config["channel_names"] = []
 
-    # ------------------------------------------------------------------
-    # Cache management helpers
-    # ------------------------------------------------------------------
-
     @classmethod
-    def _set_clock(cls, clock: Callable[[], float]) -> None:
-        """Override monotonic clock for testing TTL expiration."""
-        cls._clock = clock
+    def extract_extra_row_fields(cls, *, doc_metadata: dict[str, Any], source: str, source_id: Any) -> dict[str, Any]:
+        """Extract Slack identity columns for IngestSourceOperator output rows."""
+        raw_msg_ts = doc_metadata.get("message_ts")
+        raw_channel_id = doc_metadata.get("channel_id")
+        if not raw_msg_ts or not raw_channel_id:
+            try:
+                parsed_ref = SlackReferenceParser.parse(reference=str(source_id))
+                raw_channel_id = raw_channel_id or parsed_ref.channel_id
+                if parsed_ref.kind in {"message", "thread"}:
+                    raw_msg_ts = raw_msg_ts or parsed_ref.key
+            except ValueError as exc:
+                logger.debug("Could not derive Slack message identity from reference %s: %s", source_id, exc)
 
-    @classmethod
-    def _clear_all_caches(cls) -> None:
-        """Clear all class-level caches."""
-        with cls._cache_lock:
-            cls._user_cache.clear()
-            cls._channel_cache.clear()
-            cls._team_cache.clear()
-            cls._message_cache.clear()
+        raw_thread_ts = doc_metadata.get("thread_ts") if "thread_ts" in doc_metadata else raw_msg_ts
+        if raw_thread_ts is None and "thread_ts" not in doc_metadata:
+            raw_thread_ts = raw_msg_ts
 
-    @staticmethod
-    def _parse_retry_after(*, header_value: str | None, default: float = 1.0) -> float:
-        """Parse Retry-After header safely handling integers and floats with fallback."""
-        if not header_value:
-            return default
-        try:
-            val = float(header_value.strip())
-            return val if val > 0 else default
-        except (ValueError, TypeError):
-            return default
-
-    @staticmethod
-    def _token_cache_key(*, token: str) -> str:
-        """Build a non-reversible cache key for a Slack API token."""
-        return cache_key_digest(namespace="slack_client", parts=[token])
-
-    @classmethod
-    def _get_cached_team_info(cls, *, token_key: str) -> dict[str, str] | None:
-        with cls._cache_lock:
-            if token_key in cls._team_cache:
-                expiry, val = cls._team_cache[token_key]
-                if cls._clock() < expiry:
-                    return val
-        return None
-
-    @classmethod
-    def _put_cached_team_info(cls, *, token_key: str, team_info: dict[str, str], ttl: float | None = None) -> None:
-        effective_ttl = ttl if ttl is not None else cls._METADATA_CACHE_TTL_SECONDS
-        with cls._cache_lock:
-            cls._team_cache[token_key] = (cls._clock() + effective_ttl, team_info)
-
-    @classmethod
-    def _get_cached_user_map(cls, *, token_key: str) -> dict[str, str] | None:
-        with cls._cache_lock:
-            if token_key in cls._user_cache:
-                expiry, val = cls._user_cache[token_key]
-                if cls._clock() < expiry:
-                    return val
-        return None
-
-    @classmethod
-    def _put_cached_user_map(cls, *, token_key: str, user_map: dict[str, str], ttl: float | None = None) -> None:
-        effective_ttl = ttl if ttl is not None else cls._METADATA_CACHE_TTL_SECONDS
-        with cls._cache_lock:
-            cls._user_cache[token_key] = (cls._clock() + effective_ttl, user_map)
-
-    @classmethod
-    def _get_cached_channels(cls, *, cache_scope: str) -> dict[str, dict[str, Any]] | None:
-        with cls._cache_lock:
-            if cache_scope in cls._channel_cache:
-                expiry, val = cls._channel_cache[cache_scope]
-                if cls._clock() < expiry:
-                    return val
-        return None
-
-    @classmethod
-    def _put_cached_channels(
-        cls, *, cache_scope: str, channels: dict[str, dict[str, Any]], ttl: float | None = None
-    ) -> None:
-        effective_ttl = ttl if ttl is not None else cls._METADATA_CACHE_TTL_SECONDS
-        with cls._cache_lock:
-            cls._channel_cache[cache_scope] = (cls._clock() + effective_ttl, channels)
-
-    @classmethod
-    def _get_cached_channel_name(cls, *, config: SlackSourceConfig, channel_id: str) -> str:
-        token_key = cls._token_cache_key(token=config.api_token)
-        now = cls._clock()
-        with cls._cache_lock:
-            for scope, (expiry, channels) in cls._channel_cache.items():
-                if scope.startswith(token_key) and now < expiry and channel_id in channels:
-                    ch = channels[channel_id]
-                    return str(ch.get("name") or channel_id)
-
-        # Fallback to conversations.info if not found in cache
-        try:
-            payload = cls._slack_request(
-                token=config.api_token,
-                method="GET",
-                endpoint="conversations.info",
-                params={"channel": channel_id},
-                timeout=config.timeout,
-            )
-            ch = payload.get("channel") or {}
-            cname = str(ch.get("name") or channel_id)
-            if ch.get("id"):
-                fallback_scope = f"{token_key}:fallback"
-                with cls._cache_lock:
-                    if fallback_scope in cls._channel_cache:
-                        cls._channel_cache[fallback_scope][1][ch["id"]] = ch
-                    else:
-                        cls._channel_cache[fallback_scope] = (
-                            cls._clock() + config.metadata_cache_ttl_seconds,
-                            {ch["id"]: ch},
-                        )
-            return cname
-        except SlackRateLimitError:
-            raise
-        except Exception as exc:
-            logger.warning("Could not fetch info for Slack channel %s: %s", channel_id, exc)
-            return channel_id
-
-    @classmethod
-    def _get_cached_message(cls, *, token_key: str, source_id: str) -> dict[str, Any] | None:
-        with cls._cache_lock:
-            cache_key = (token_key, source_id)
-            if cache_key in cls._message_cache:
-                expiry, msg = cls._message_cache[cache_key]
-                if cls._clock() < expiry:
-                    return msg
-        return None
-
-    @classmethod
-    def _put_cached_message(
-        cls, *, token_key: str, source_id: str, message: dict[str, Any], ttl: float | None = None
-    ) -> None:
-        effective_ttl = ttl if ttl is not None else cls._MESSAGE_CACHE_TTL_SECONDS
-        with cls._cache_lock:
-            cache_key = (token_key, source_id)
-            cls._message_cache[cache_key] = (cls._clock() + effective_ttl, message)
+        return {
+            "message_ts": str(raw_msg_ts or ""),
+            "thread_ts": str(raw_thread_ts) if raw_thread_ts is not None else None,
+            "author_id": str(doc_metadata.get("author_id")) if doc_metadata.get("author_id") is not None else None,
+            "permalink": (
+                str(doc_metadata.get("permalink") or source) if (doc_metadata.get("permalink") or source) else None
+            ),
+            "channel_id": str(raw_channel_id or ""),
+            "team_id": str(doc_metadata.get("team_id")) if doc_metadata.get("team_id") is not None else None,
+        }
 
     # ------------------------------------------------------------------
     # Slack Web API helpers
@@ -722,6 +697,8 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             team_url = team_info["team_url"]
             is_single_ref = bool(config.thread_ref or config.message_ref or config.file_ref)
             channels = [] if is_single_ref else self._resolve_channels(config=config)
+        except SlackRateLimitError:
+            raise
         except Exception as exc:
             logger.error("Failed to initialize Slack ingestion: %s", exc)
             raise ValueError(f"Failed to fetch documents from Slack: {exc!s}") from exc
@@ -916,7 +893,7 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
 
         target_msg: dict[str, Any] | None = None
         if thread_ts_hint:
-            # Reply message — fetch via conversations.replies targeted to reply timestamp
+            # Reply message - fetch via conversations.replies targeted to reply timestamp
             payload = self._slack_request(
                 token=config.api_token,
                 method="GET",
@@ -936,7 +913,7 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                     target_msg = m
                     break
         else:
-            # Top-level message — fetch via conversations.history
+            # Top-level message - fetch via conversations.history
             payload = self._slack_request(
                 token=config.api_token,
                 method="GET",
@@ -998,6 +975,37 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         )
         return [message_doc, *file_docs]
 
+    @staticmethod
+    def _extract_file_share_timestamps(*, shared_file: dict[str, Any], channel_id: str) -> tuple[str, str | None]:
+        """Extract the sharing message's (message_ts, thread_ts) from a Slack files.info payload.
+
+        Prefers the actual sharing message entry in ``shares.public`` or ``shares.private``
+        for ``channel_id`` so ``message_ts`` is a valid Slack timestamp (e.g. ``1700000000.000100``).
+        Falls back to a microsecond-formatted timestamp derived from ``file.created`` with
+        ``thread_ts=None`` when share details are unavailable.
+        """
+        shares = shared_file.get("shares") or {}
+        if isinstance(shares, dict):
+            for visibility in ("public", "private"):
+                channel_shares = (shares.get(visibility) or {}).get(channel_id)
+                if isinstance(channel_shares, list):
+                    for entry in channel_shares:
+                        if isinstance(entry, dict) and entry.get("ts"):
+                            share_ts = str(entry["ts"])
+                            share_thread_ts = str(entry["thread_ts"]) if entry.get("thread_ts") else share_ts
+                            return share_ts, share_thread_ts
+
+        created = shared_file.get("created")
+        if created is not None:
+            try:
+                created_str = str(created).strip()
+                if "." in created_str and SlackReferenceParser.SLACK_TS_RE.match(created_str):
+                    return created_str, None
+                return f"{int(float(created_str))}.000000", None
+            except (ValueError, TypeError):
+                pass
+        return "0.000000", None
+
     def _fetch_single_file_documents(self, *, config: SlackSourceConfig, team_id: str, team_url: str) -> list[Document]:
         """Fetch a single file document by file_ref."""
         parsed = SlackReferenceParser.parse(reference=str(config.file_ref))
@@ -1017,9 +1025,10 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             return []
 
         channel_name = self._get_cached_channel_name(config=config, channel_id=channel_id)
-        message_stub = {
-            "ts": str(shared_file.get("created") or "0"),
-            "thread_ts": str(shared_file.get("created") or "0"),
+        share_ts, share_thread_ts = self._extract_file_share_timestamps(shared_file=shared_file, channel_id=channel_id)
+        message_stub: dict[str, Any] = {
+            "ts": share_ts,
+            "thread_ts": share_thread_ts,
             "user": shared_file.get("user"),
         }
         file_doc = self._file_document(
@@ -1152,7 +1161,11 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
             return None
 
         message_ts = str(message.get("ts") or "0")
-        thread_ts = str(message.get("thread_ts") or message_ts)
+        thread_ts: str | None = (
+            (str(message["thread_ts"]) if message["thread_ts"] is not None else None)
+            if "thread_ts" in message
+            else message_ts
+        )
         author_id = (
             shared_file.get("user")
             or message.get("user")
@@ -1383,20 +1396,61 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
                     ]
                 title = f"Daily Messages ({key})"
             elif kind == "message":
-                cached_msg = self._get_cached_message(token_key=token_key, source_id=source_id)
+                canonical_source_id = f"slack://{channel_id}/message/{key}"
+                cached_msg = self._get_cached_message(token_key=token_key, source_id=canonical_source_id)
                 if cached_msg is not None:
                     messages = [cached_msg]
                 else:
-                    # Fetch single message on cache miss
-                    raw = self._fetch_channel_messages(
-                        config=config,
+                    # Resolve optional thread_ts hint from source_id or bound message_ref
+                    thread_ts_hint = self._resolve_thread_ts_hint(
+                        source_id=source_id,
+                        message_ref=config.message_ref,
                         channel_id=channel_id,
-                        oldest=key,
-                        latest=key,
-                        inclusive=True,
-                        apply_channel_limit=False,
+                        message_ts=key,
                     )
-                    messages = [msg for msg in raw if str(msg.get("ts")) == key]
+                    if thread_ts_hint:
+                        payload = self._slack_request(
+                            token=config.api_token,
+                            method="GET",
+                            endpoint="conversations.replies",
+                            params={
+                                "channel": channel_id,
+                                "ts": thread_ts_hint,
+                                "oldest": key,
+                                "latest": key,
+                                "inclusive": "true",
+                                "limit": 10,
+                            },
+                            timeout=config.timeout,
+                        )
+                        exclude_patterns = self._compile_exclude_patterns(patterns=config.exclude_text_patterns)
+                        messages = [
+                            msg
+                            for msg in payload.get("messages", [])
+                            if str(msg.get("ts")) == key
+                            and self._is_ingestible_message(
+                                message=msg,
+                                include_bot_messages=config.include_bot_messages,
+                                exclude_patterns=exclude_patterns,
+                            )
+                        ]
+                    else:
+                        # Fetch single top-level message on cache miss
+                        raw = self._fetch_channel_messages(
+                            config=config,
+                            channel_id=channel_id,
+                            oldest=key,
+                            latest=key,
+                            inclusive=True,
+                            apply_channel_limit=False,
+                        )
+                        messages = [msg for msg in raw if str(msg.get("ts")) == key]
+                        if not messages:
+                            logger.warning(
+                                "Slack message cache miss for %s and no thread_ts hint available; "
+                                "non-broadcast thread replies cannot be retrieved via conversations.history",
+                                canonical_source_id,
+                            )
                 title = f"Message {key}"
             else:
                 raise ValueError(f"Unsupported Slack source_id kind '{kind}' in '{source_id}'")
@@ -1419,3 +1473,153 @@ class SlackSourceAdapter(DocumentSourcePort[SlackSourceConfig]):
         except Exception as exc:
             logger.error("Failed to fetch Slack content for %s: %s", source_id, exc)
             return None
+
+    # ------------------------------------------------------------------
+    # Protected cache & parsing helpers
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def _set_clock(cls, clock: Callable[[], float]) -> None:
+        """Override monotonic clock for testing TTL expiration."""
+        cls._clock = clock
+
+    @classmethod
+    def _clear_all_caches(cls) -> None:
+        """Clear all class-level caches."""
+        cls._user_cache.clear()
+        cls._channel_cache.clear()
+        cls._team_cache.clear()
+        cls._message_cache.clear()
+
+    @staticmethod
+    def _parse_retry_after(*, header_value: str | None, default: float = 1.0) -> float:
+        """Parse Retry-After header safely handling integers and floats with fallback."""
+        if not header_value:
+            return default
+        try:
+            val = float(header_value.strip())
+            return val if val > 0 else default
+        except (ValueError, TypeError):
+            return default
+
+    @staticmethod
+    def _token_cache_key(*, token: str) -> str:
+        """Build a non-reversible cache key for a Slack API token."""
+        return cache_key_digest(namespace="slack_client", parts=[token])
+
+    @staticmethod
+    def _resolve_thread_ts_hint(
+        *, source_id: str, message_ref: str | None, channel_id: str, message_ts: str
+    ) -> str | None:
+        """Return a thread_ts hint from source_id or matching message_ref when available."""
+        try:
+            parsed_src = SlackReferenceParser.parse(reference=source_id)
+            if parsed_src.thread_ts:
+                return parsed_src.thread_ts
+        except ValueError:
+            pass
+        if message_ref:
+            try:
+                parsed_ref = SlackReferenceParser.parse(reference=message_ref)
+                if (
+                    parsed_ref.kind == "message"
+                    and parsed_ref.channel_id == channel_id
+                    and parsed_ref.key == message_ts
+                    and parsed_ref.thread_ts
+                ):
+                    return parsed_ref.thread_ts
+            except ValueError:
+                pass
+        return None
+
+    @classmethod
+    def _get_cached_team_info(cls, *, token_key: str) -> dict[str, str] | None:
+        return cls._team_cache.get(key=token_key)
+
+    @classmethod
+    def _put_cached_team_info(cls, *, token_key: str, team_info: dict[str, str], ttl: float | None = None) -> None:
+        effective_ttl = ttl if ttl is not None else cls._METADATA_CACHE_TTL_SECONDS
+        cls._team_cache.put(key=token_key, value=team_info, ttl=effective_ttl)
+
+    @classmethod
+    def _get_cached_user_map(cls, *, token_key: str) -> dict[str, str] | None:
+        return cls._user_cache.get(key=token_key)
+
+    @classmethod
+    def _put_cached_user_map(cls, *, token_key: str, user_map: dict[str, str], ttl: float | None = None) -> None:
+        effective_ttl = ttl if ttl is not None else cls._METADATA_CACHE_TTL_SECONDS
+        cls._user_cache.put(key=token_key, value=user_map, ttl=effective_ttl)
+
+    @classmethod
+    def _get_cached_channels(cls, *, cache_scope: str) -> dict[str, dict[str, Any]] | None:
+        return cls._channel_cache.get(key=cache_scope)
+
+    @classmethod
+    def _put_cached_channels(
+        cls, *, cache_scope: str, channels: dict[str, dict[str, Any]], ttl: float | None = None
+    ) -> None:
+        effective_ttl = ttl if ttl is not None else cls._METADATA_CACHE_TTL_SECONDS
+        cls._channel_cache.put(key=cache_scope, value=channels, ttl=effective_ttl)
+
+    @classmethod
+    def _get_cached_channel_name(cls, *, config: SlackSourceConfig, channel_id: str) -> str:
+        token_key = cls._token_cache_key(token=config.api_token)
+        for scope, channels in cls._channel_cache.snapshot_valid():
+            if scope.startswith(token_key) and channel_id in channels:
+                ch = channels[channel_id]
+                return str(ch.get("name") or channel_id)
+
+        # Fallback to conversations.info if not found in cache
+        try:
+            payload = cls._slack_request(
+                token=config.api_token,
+                method="GET",
+                endpoint="conversations.info",
+                params={"channel": channel_id},
+                timeout=config.timeout,
+            )
+            ch = payload.get("channel") or {}
+            cname = str(ch.get("name") or channel_id)
+            if ch.get("id"):
+                fallback_scope = f"{token_key}:fallback"
+                cls._channel_cache.merge_dict_entry(
+                    key=fallback_scope,
+                    item_key=str(ch["id"]),
+                    item_value=ch,
+                    ttl=config.metadata_cache_ttl_seconds,
+                )
+            return cname
+        except SlackRateLimitError:
+            raise
+        except Exception as exc:
+            logger.warning("Could not fetch info for Slack channel %s: %s", channel_id, exc)
+            return channel_id
+
+    @classmethod
+    def _get_cached_message(cls, *, token_key: str, source_id: str) -> dict[str, Any] | None:
+        return cls._message_cache.get(key=(token_key, source_id))
+
+    @classmethod
+    def _put_cached_message(
+        cls, *, token_key: str, source_id: str, message: dict[str, Any], ttl: float | None = None
+    ) -> None:
+        effective_ttl = ttl if ttl is not None else cls._MESSAGE_CACHE_TTL_SECONDS
+        cls._message_cache.put(key=(token_key, source_id), value=message, ttl=effective_ttl)
+
+
+SlackSourceAdapter._user_cache = _TTLCache(
+    max_size=SlackSourceAdapter._METADATA_CACHE_MAX_SIZE,
+    clock_getter=lambda: SlackSourceAdapter._clock,
+)
+SlackSourceAdapter._channel_cache = _TTLCache(
+    max_size=SlackSourceAdapter._METADATA_CACHE_MAX_SIZE,
+    clock_getter=lambda: SlackSourceAdapter._clock,
+)
+SlackSourceAdapter._team_cache = _TTLCache(
+    max_size=SlackSourceAdapter._METADATA_CACHE_MAX_SIZE,
+    clock_getter=lambda: SlackSourceAdapter._clock,
+)
+SlackSourceAdapter._message_cache = _TTLCache(
+    max_size=SlackSourceAdapter._MESSAGE_CACHE_MAX_SIZE,
+    clock_getter=lambda: SlackSourceAdapter._clock,
+)

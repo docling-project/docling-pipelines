@@ -748,6 +748,10 @@ class MilvusIndexManager:
 
         return FEATURE_TYPE_TO_MILVUS_DTYPE.get(feature_type)
 
+    def resolve_field_name(self, *, feature_name: str) -> str:
+        """Return the Milvus collection field name mapped to ``feature_name``, or ``feature_name`` itself."""
+        return self._mapping_dict.get(feature_name, feature_name)
+
     def collection_exists(self) -> bool:
         """
         Check if collection exists.
@@ -1039,10 +1043,6 @@ class MilvusIndexManager:
             except DocpipeException as exc:
                 if exc.status_code == 400:
                     raise
-                if time.monotonic() - start_wait >= max_wait_seconds:
-                    raise
-                time.sleep(0.2)
-            except Exception:
                 if time.monotonic() - start_wait >= max_wait_seconds:
                     raise
                 time.sleep(0.2)

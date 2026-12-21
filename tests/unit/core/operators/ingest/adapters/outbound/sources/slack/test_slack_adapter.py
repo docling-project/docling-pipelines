@@ -5,6 +5,7 @@
 
 from contextlib import ExitStack
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -396,11 +397,28 @@ class TestSlackThreadEvents:
             SlackSourceAdapter.bind_file_reference(provider_config={}, file_reference=file_reference)
 
     def test_bind_file_reference_binds_message_reference(self) -> None:
-        provider_config: dict = {}
+        provider_config: dict[str, Any] = {"thread_ref": "slack://C001/thread/1.1", "file_ref": "slack://C001/file/F1"}
         msg_ref = "slack://C002/message/1796119600.000100?thread_ts=1796119500.000100"
         SlackSourceAdapter.bind_file_reference(provider_config=provider_config, file_reference=f" {msg_ref} ")
 
         assert provider_config["message_ref"] == msg_ref
+        assert "thread_ref" not in provider_config
+        assert "file_ref" not in provider_config
+        assert provider_config["channel_ids"] == ["C002"]
+        assert provider_config["channel_names"] == []
+
+    def test_bind_file_reference_binds_file_reference_and_clears_previous_refs(self) -> None:
+        provider_config: dict[str, Any] = {
+            "message_ref": "slack://C001/message/1796119600.000100",
+            "thread_ref": "slack://C001/thread/1796119600.000100",
+        }
+        SlackSourceAdapter.bind_file_reference(
+            provider_config=provider_config, file_reference="slack://C002/file/F0456"
+        )
+
+        assert provider_config["file_ref"] == "slack://C002/file/F0456"
+        assert "message_ref" not in provider_config
+        assert "thread_ref" not in provider_config
         assert provider_config["channel_ids"] == ["C002"]
         assert provider_config["channel_names"] == []
 
@@ -1038,12 +1056,12 @@ class TestSlackSingleMessageEvents:
         )
         calls: list[str] = []
 
-        def fake_post(url: str, headers: dict, data: dict, timeout: int):
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
             return _make_response(
                 payload={"ok": True, "team_id": "T01", "team": "testing", "url": "https://testing.slack.com/"}
             )
 
-        def fake_get(url: str, headers: dict, params: dict, timeout: int):
+        def fake_get(url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int) -> Any:
             endpoint = url.rsplit("/", 1)[-1]
             calls.append(endpoint)
             if endpoint == "conversations.history":
@@ -1110,12 +1128,12 @@ class TestSlackSingleMessageEvents:
         )
         replies_calls = 0
 
-        def fake_post(url: str, headers: dict, data: dict, timeout: int):
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
             return _make_response(
                 payload={"ok": True, "team_id": "T01", "team": "testing", "url": "https://testing.slack.com/"}
             )
 
-        def fake_get(url: str, headers: dict, params: dict, timeout: int):
+        def fake_get(url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int) -> Any:
             nonlocal replies_calls
             endpoint = url.rsplit("/", 1)[-1]
             if endpoint == "conversations.replies":
@@ -1194,12 +1212,12 @@ class TestSlackSingleMessageEvents:
             message_ref="slack://C002/message/1796119600.000100",
         )
 
-        def fake_post(url: str, headers: dict, data: dict, timeout: int):
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
             return _make_response(
                 payload={"ok": True, "team_id": "T01", "team": "testing", "url": "https://testing.slack.com/"}
             )
 
-        def fake_get(url: str, headers: dict, params: dict, timeout: int):
+        def fake_get(url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int) -> Any:
             endpoint = url.rsplit("/", 1)[-1]
             if endpoint == "conversations.history":
                 return _make_response(payload={"ok": True, "messages": []})
@@ -1233,12 +1251,12 @@ class TestSlackSingleMessageEvents:
             include_bot_messages=False,
         )
 
-        def fake_post(url: str, headers: dict, data: dict, timeout: int):
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
             return _make_response(
                 payload={"ok": True, "team_id": "T01", "team": "testing", "url": "https://testing.slack.com/"}
             )
 
-        def fake_get(url: str, headers: dict, params: dict, timeout: int):
+        def fake_get(url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int) -> Any:
             endpoint = url.rsplit("/", 1)[-1]
             if endpoint == "conversations.history":
                 return _make_response(
@@ -1277,12 +1295,12 @@ class TestSlackSingleMessageEvents:
             exclude_text_patterns=["^!ask\\b"],
         )
 
-        def fake_post(url: str, headers: dict, data: dict, timeout: int):
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
             return _make_response(
                 payload={"ok": True, "team_id": "T01", "team": "testing", "url": "https://testing.slack.com/"}
             )
 
-        def fake_get(url: str, headers: dict, params: dict, timeout: int):
+        def fake_get(url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int) -> Any:
             endpoint = url.rsplit("/", 1)[-1]
             if endpoint == "conversations.history":
                 return _make_response(
@@ -1366,7 +1384,7 @@ class TestSlackMetadataCacheAndRateLimit:
         adapter = SlackSourceAdapter()
         config = SlackSourceConfig(api_token="xoxb-test-token")  # pragma: allowlist secret
 
-        def fake_post(url: str, headers: dict, data: dict, timeout: int):
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
             return _make_response(
                 payload={"ok": False, "error": "ratelimited"},
                 status_code=429,
@@ -1391,7 +1409,7 @@ class TestSlackMetadataCacheAndRateLimit:
         config = SlackSourceConfig(api_token="xoxb-test-token")  # pragma: allowlist secret
         calls = 0
 
-        def fake_post(url: str, headers: dict, data: dict, timeout: int):
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
             nonlocal calls
             calls += 1
             if calls == 1:
@@ -1423,12 +1441,14 @@ class TestSlackMetadataCacheAndRateLimit:
 
         adapter = SlackSourceAdapter()
 
-        def fake_post(url: str, headers: dict, data: dict, timeout: int):
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
             return _make_response(
                 payload={"ok": True, "team_id": "T1", "team": "team1", "url": "https://team1.slack.com"}
             )
 
-        def fake_get(url: str, headers: dict, params: dict, timeout: int, stream: bool = False):
+        def fake_get(
+            url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int, stream: bool = False
+        ) -> Any:
             return _make_response(
                 payload={"ok": False, "error": "ratelimited"},
                 status_code=429,
@@ -1491,3 +1511,363 @@ class TestSlackMetadataCacheAndRateLimit:
 
         assert all(r.startswith("T_") for r in results)
         SlackSourceAdapter._clear_all_caches()
+
+    @pytest.mark.asyncio
+    async def test_fetch_single_file_document_uses_share_message_ts_and_permalink(self) -> None:
+        """Single-file streaming extracts sharing message ts/thread_ts from files.info shares."""
+        SlackSourceAdapter._clear_all_caches()
+        adapter = SlackSourceAdapter()
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            channel_ids=["C002"],
+            file_ref="slack://C002/file/F123",
+        )
+
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
+            return _make_response(
+                payload={"ok": True, "team_id": "T01", "team": "testing", "url": "https://testing.slack.com/"}
+            )
+
+        def fake_get(url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int) -> Any:
+            endpoint = url.rsplit("/", 1)[-1]
+            if endpoint == "files.info":
+                return _make_response(
+                    payload={
+                        "ok": True,
+                        "file": {
+                            "id": "F123",
+                            "name": "spec.pdf",
+                            "created": 1700000000,
+                            "user": "U1",
+                            "size": 2048,
+                            "mimetype": "application/pdf",
+                            "url_private_download": "https://files.slack.com/spec.pdf",
+                            "shares": {
+                                "public": {
+                                    "C002": [
+                                        {
+                                            "ts": "1700000000.000200",
+                                            "thread_ts": "1700000000.000100",
+                                        }
+                                    ]
+                                }
+                            },
+                        },
+                    }
+                )
+            if endpoint == "conversations.info":
+                return _make_response(payload={"ok": True, "channel": {"id": "C002", "name": "eng"}})
+            raise AssertionError(f"Unexpected endpoint: {endpoint}")
+
+        with (
+            patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.post",
+                side_effect=fake_post,
+            ),
+            patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.get",
+                side_effect=fake_get,
+            ),
+        ):
+            docs = [doc async for doc in adapter.fetch_documents(config)]
+
+        assert len(docs) == 1
+        doc = docs[0]
+        assert doc.id == "slack://C002/file/F123"
+        assert doc.metadata["message_ts"] == "1700000000.000200"
+        assert doc.metadata["thread_ts"] == "1700000000.000100"
+        assert doc.metadata["channel_id"] == "C002"
+        assert doc.metadata["permalink"] == "https://testing.slack.com/archives/C002/p1700000000000200"
+
+    @pytest.mark.asyncio
+    async def test_fetch_single_file_document_without_shares_formats_valid_ts(self) -> None:
+        """When files.info lacks shares for the channel, message_ts uses microsecond format and thread_ts is None."""
+        SlackSourceAdapter._clear_all_caches()
+        adapter = SlackSourceAdapter()
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            channel_ids=["C002"],
+            file_ref="slack://C002/file/F456",
+        )
+
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
+            return _make_response(
+                payload={"ok": True, "team_id": "T01", "team": "testing", "url": "https://testing.slack.com/"}
+            )
+
+        def fake_get(url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int) -> Any:
+            endpoint = url.rsplit("/", 1)[-1]
+            if endpoint == "files.info":
+                return _make_response(
+                    payload={
+                        "ok": True,
+                        "file": {
+                            "id": "F456",
+                            "name": "notes.pdf",
+                            "created": 1700000000,
+                            "user": "U2",
+                            "size": 1024,
+                            "url_private_download": "https://files.slack.com/notes.pdf",
+                        },
+                    }
+                )
+            if endpoint == "conversations.info":
+                return _make_response(payload={"ok": True, "channel": {"id": "C002", "name": "eng"}})
+            raise AssertionError(f"Unexpected endpoint: {endpoint}")
+
+        with (
+            patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.post",
+                side_effect=fake_post,
+            ),
+            patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.get",
+                side_effect=fake_get,
+            ),
+        ):
+            docs = [doc async for doc in adapter.fetch_documents(config)]
+
+        assert len(docs) == 1
+        doc = docs[0]
+        assert doc.metadata["message_ts"] == "1700000000.000000"
+        assert doc.metadata["thread_ts"] is None
+        assert doc.metadata["permalink"] == "https://testing.slack.com/archives/C002/p1700000000000000"
+
+    def test_fallback_channel_cache_refreshes_expiry_after_ttl(self) -> None:
+        """Fallback channel cache entry refreshes its TTL after expiry instead of staying permanently expired."""
+        fake_time = 1000.0
+        SlackSourceAdapter._set_clock(lambda: fake_time)
+        SlackSourceAdapter._clear_all_caches()
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            metadata_cache_ttl_seconds=60.0,
+        )
+        info_calls = 0
+
+        def fake_get(url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int) -> Any:
+            nonlocal info_calls
+            info_calls += 1
+            return _make_response(payload={"ok": True, "channel": {"id": "C002", "name": f"chan-v{info_calls}"}})
+
+        try:
+            with patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.get",
+                side_effect=fake_get,
+            ):
+                # 1st call populates fallback cache
+                assert SlackSourceAdapter._get_cached_channel_name(config=config, channel_id="C002") == "chan-v1"
+                assert info_calls == 1
+                # Within TTL -> cache hit
+                assert SlackSourceAdapter._get_cached_channel_name(config=config, channel_id="C002") == "chan-v1"
+                assert info_calls == 1
+
+                # Expire TTL -> re-fetches and MUST refresh TTL
+                fake_time += 61.0
+                assert SlackSourceAdapter._get_cached_channel_name(config=config, channel_id="C002") == "chan-v2"
+                assert info_calls == 2
+
+                # Subsequent call within the refreshed TTL -> cache hit, no extra conversations.info
+                fake_time += 10.0
+                assert SlackSourceAdapter._get_cached_channel_name(config=config, channel_id="C002") == "chan-v2"
+                assert info_calls == 2
+        finally:
+            import time
+
+            SlackSourceAdapter._set_clock(time.monotonic)
+            SlackSourceAdapter._clear_all_caches()
+
+    def test_message_cache_evicts_expired_and_bounds_size(self) -> None:
+        """_TTLCache evicts expired items and enforces max_size so _message_cache cannot grow unboundedly."""
+        from docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter import _TTLCache
+
+        fake_time = 100.0
+        cache: _TTLCache[str, int] = _TTLCache(max_size=2, clock_getter=lambda: lambda: fake_time)
+
+        cache.put(key="a", value=1, ttl=10.0)
+        cache.put(key="b", value=2, ttl=10.0)
+        # Adding a third entry evicts least recently used ("a")
+        cache.put(key="c", value=3, ttl=10.0)
+        assert cache.get(key="a") is None
+        assert cache.get(key="b") == 2
+        assert cache.get(key="c") == 3
+
+        # Advancing clock causes expiry eviction on write/read
+        fake_time += 11.0
+        assert cache.get(key="b") is None
+        cache.put(key="d", value=4, ttl=10.0)
+        assert cache.snapshot_valid() == [("d", 4)]
+
+    @pytest.mark.asyncio
+    async def test_fetch_documents_propagates_slack_rate_limit_error(self) -> None:
+        """fetch_documents must re-raise SlackRateLimitError instead of wrapping it in ValueError."""
+        from docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter import SlackRateLimitError
+
+        SlackSourceAdapter._clear_all_caches()
+        adapter = SlackSourceAdapter()
+        config = SlackSourceConfig(
+            api_token="xoxb-test-token",  # pragma: allowlist secret
+            channel_ids=["C002"],
+            message_ref="slack://C002/message/1700000000.000100",
+        )
+
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
+            return _make_response(
+                payload={"ok": False, "error": "ratelimited"},
+                status_code=429,
+                headers={"Retry-After": "1"},
+            )
+
+        with (
+            patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.post",
+                side_effect=fake_post,
+            ),
+            patch("docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.time.sleep"),
+            pytest.raises(SlackRateLimitError),
+        ):
+            _ = [doc async for doc in adapter.fetch_documents(config)]
+
+    def test_download_file_retries_429_and_exhausts_with_rate_limit_error(self) -> None:
+        """Task 5.3: _download_file honors Retry-After on 429 and raises SlackRateLimitError when exhausted."""
+        from docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter import SlackRateLimitError
+
+        adapter = SlackSourceAdapter()
+        config = SlackSourceConfig(api_token="xoxb-test-token")  # pragma: allowlist secret
+
+        # Case 1: Single 429 on download URL succeeds on retry
+        download_attempts = 0
+
+        def fake_get_retry(
+            url: str,
+            headers: dict[str, Any],
+            params: dict[str, Any] | None = None,
+            timeout: int = 30,
+            stream: bool = False,
+        ) -> Any:
+            nonlocal download_attempts
+            if "files.info" in url:
+                return _make_response(
+                    payload={
+                        "ok": True,
+                        "file": {
+                            "id": "F1",
+                            "size": 10,
+                            "filetype": "pdf",
+                            "url_private_download": "https://files.slack.com/f1.pdf",
+                        },
+                    }
+                )
+            download_attempts += 1
+            if download_attempts == 1:
+                return _make_response(payload={}, status_code=429, headers={"Retry-After": "3"})
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {"Content-Type": "application/pdf"}
+            resp.raise_for_status.return_value = None
+            resp.iter_content.return_value = [b"%PDF-1.4"]
+            return resp
+
+        with (
+            patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.get",
+                side_effect=fake_get_retry,
+            ),
+            patch("docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.time.sleep") as mock_sleep,
+        ):
+            content = adapter._download_file(config=config, file_id="F1")
+
+        assert content == b"%PDF-1.4"
+        assert download_attempts == 2
+        mock_sleep.assert_called_once_with(3.0)
+
+        # Case 2: Repeated 429 exhausts retries and raises SlackRateLimitError
+        def fake_get_exhaust(
+            url: str,
+            headers: dict[str, Any],
+            params: dict[str, Any] | None = None,
+            timeout: int = 30,
+            stream: bool = False,
+        ) -> Any:
+            if "files.info" in url:
+                return _make_response(
+                    payload={
+                        "ok": True,
+                        "file": {
+                            "id": "F1",
+                            "size": 10,
+                            "filetype": "pdf",
+                            "url_private_download": "https://files.slack.com/f1.pdf",
+                        },
+                    }
+                )
+            return _make_response(payload={}, status_code=429, headers={"Retry-After": "1"})
+
+        with (
+            patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.get",
+                side_effect=fake_get_exhaust,
+            ),
+            patch("docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.time.sleep") as mock_sleep2,
+            pytest.raises(SlackRateLimitError, match="file download for F1"),
+        ):
+            adapter._download_file(config=config, file_id="F1")
+
+        assert mock_sleep2.call_count == 3
+
+    def test_fetch_binary_content_cache_miss_uses_thread_ts_hint_for_reply(self) -> None:
+        """On message cache miss, fetch_binary_content uses message_ref thread_ts hint to fetch reply via conversations.replies."""
+        SlackSourceAdapter._clear_all_caches()
+        adapter = SlackSourceAdapter()
+        endpoints: list[str] = []
+
+        def fake_post(url: str, headers: dict[str, Any], data: dict[str, Any], timeout: int) -> Any:
+            return _make_response(
+                payload={"ok": True, "team_id": "T01", "team": "testing", "url": "https://testing.slack.com/"}
+            )
+
+        def fake_get(url: str, headers: dict[str, Any], params: dict[str, Any], timeout: int) -> Any:
+            endpoint = url.rsplit("/", 1)[-1]
+            endpoints.append(endpoint)
+            if endpoint == "users.list":
+                return _make_response(payload={"ok": True, "members": [], "response_metadata": {"next_cursor": ""}})
+            if endpoint == "conversations.info":
+                return _make_response(payload={"ok": True, "channel": {"id": "C002", "name": "eng"}})
+            if endpoint == "conversations.replies":
+                assert params["ts"] == "1700000000.000100"
+                return _make_response(
+                    payload={
+                        "ok": True,
+                        "messages": [
+                            {
+                                "ts": "1700000000.000200",
+                                "thread_ts": "1700000000.000100",
+                                "user": "U2",
+                                "text": "Recovered reply after cache miss",
+                            }
+                        ],
+                    }
+                )
+            raise AssertionError(f"Unexpected endpoint: {endpoint}")
+
+        with (
+            patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.post",
+                side_effect=fake_post,
+            ),
+            patch(
+                "docpipe.core.operators.ingest.adapters.outbound.sources.slack.adapter.requests.get",
+                side_effect=fake_get,
+            ),
+        ):
+            raw = adapter.fetch_binary_content(
+                source_id="slack://C002/message/1700000000.000200",
+                provider_config={
+                    "api_token": "xoxb-test-token",  # pragma: allowlist secret
+                    "message_ref": "slack://C002/message/1700000000.000200?thread_ts=1700000000.000100",
+                },
+            )
+
+        assert raw is not None
+        assert "Recovered reply after cache miss" in raw.decode("utf-8")
+        assert "conversations.replies" in endpoints
+        assert "conversations.history" not in endpoints
