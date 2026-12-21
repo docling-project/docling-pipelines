@@ -245,7 +245,7 @@ def test_the_answerer_waits_for_its_table_and_milvus(merged: dict[str, Any]) -> 
 def test_the_ingest_worker_waits_for_milvus_and_keeps_its_core_dependencies(merged: dict[str, Any]) -> None:
     depends = merged["services"]["docpipe"]["depends_on"]
     assert depends["milvus"]["condition"] == "service_healthy"
-    assert {"kafka", "schema-registry", "slack-kafka-init", "slack-register-schema"} <= set(depends)
+    assert {"schema-registry-init", "slack-kafka-init", "slack-register-schema"} <= set(depends)
 
 
 def test_replay_is_opt_in(layer: dict[str, Any]) -> None:
@@ -324,7 +324,7 @@ def test_layered_stack_with_the_services_renders_with_compose(tmp_path: Path) ->
         CORE_ENV_EXAMPLE.read_text(encoding="utf-8")
         + "\n"
         + SLACK_ENV_EXAMPLE.read_text(encoding="utf-8")
-        + "\nSLACK_POSTGRES_PASSWORD=render-only\nSLACK_BOT_TOKEN=render-only\nSLACK_APP_TOKEN=render-only\n",
+        + "\nOPENSEARCH_PASSWORD=render-only\nSLACK_POSTGRES_PASSWORD=render-only\nSLACK_BOT_TOKEN=render-only\nSLACK_APP_TOKEN=render-only\n",
         encoding="utf-8",
     )
     result = subprocess.run(
