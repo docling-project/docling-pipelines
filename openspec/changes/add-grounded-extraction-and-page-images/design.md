@@ -335,7 +335,7 @@ The entity format is breaking (B4, B10, B11). These consumers must act:
 | Code, SQL or dashboards that read fields from `entities` | Look up records by `key.semantic_label`, convert with `kvp_entities_to_dict`, or use `expand_extracted_data` | Before upgrading |
 | Custom operators downstream of Extract | Same | Before upgrading |
 | `entity_store` with `entities_column` set to the Extract output | It accepts only an object. Put `entity_curation` before it, which is the default setup | Before upgrading |
-| `entity_store` tables with boolean columns | Add a boolean transformation to the field in the document class. Without it, new tables get a text column | Before upgrading |
+| `entity_store` tables with boolean columns | Curation has no boolean transformation, so these values are now the text `true` or `false`. New tables get a text column. Compare with the text, or cast it in the query | Before upgrading |
 | Readers of `page_no` or `errors` from the `docling` provider | Use `page_number` of each record. Failed pages are in the log, and a document with no usable page is in `failed_docs` | Before upgrading |
 | Models with a small context window | Set `max_input_tokens` so that input plus `max_tokens` fits | Before upgrading |
 | Anyone tracking LLM cost | Expect more calls for long documents. `max_pages` bounds them | After upgrading |
@@ -538,8 +538,8 @@ class PageChunk:
 
 - **Result of the extractor:** `entities`, `grounding`, number of pages sent, number of LLM calls, whether `max_pages` cut the document, and page hints by field path.
 - **Token estimate:** `ceil(characters / 4)`. The content budget is `max_input_tokens` minus the measured prompt overhead and the reserve for the tail context, and at least 256.
-- **Early stop:** decided from the JSON template that the prompt shows, plus the values returned so far. The template shows every nested field of the `fields` format as a list, so schemas with nested fields always process the whole document. The `columns` and flat formats have no list in the template, so a returned list also prevents the stop.
-- **Merging lists:** rows in which every value is empty are dropped, because a model often returns the empty row of the template for a part without rows.
+- **Early stop:** decided from the JSON template that the prompt shows, plus the values returned so far. The template shows every nested field of the `fields` format as a list, so schemas with nested fields always process the whole document. The `columns` and flat formats have no list in the template, so any returned list also prevents the stop, even under a key that is not in the template.
+- **Merging lists:** rows in which every value is empty are dropped at every level, because a model often returns the empty row of the template for a part without rows.
 - **Retries:** the LLM clients already retry each call with a growing delay. A chunk counts as failed only after that.
 - **Deprecation warning:** operators are created again for each batch, so the warning is limited per node and job run. Without a job run, for example with `--validate`, each instance warns.
 - **Packing:** pages are added to a chunk in order until the next page would exceed the budget. Pages are joined with `--- page break ---`.
