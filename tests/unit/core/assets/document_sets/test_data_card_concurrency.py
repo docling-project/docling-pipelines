@@ -39,6 +39,19 @@ class _FakeStorage:
         return object()
 
 
+class _GatedStorage(_FakeStorage):
+    """Holds ``get_metrics`` open until released, so a test can inspect the writer that waits behind it."""
+
+    def __init__(self) -> None:
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def get_metrics(self, *, attachment_ref: object) -> dict[str, int]:
+        self.entered.set()
+        assert self.release.wait(_JOIN_SECONDS), "the gate was never released"
+        return {"total_documents": 1, "total_size_bytes": 1, "total_pages": 1}
+
+
 class _FakeAttachments:
     def get(self, *, asset_id: str) -> object:
         return object()
@@ -212,3 +225,73 @@ def test_descriptive_update_racing_a_recording_keeps_both(card_service: DataCard
     assert card.purpose == "Contracts"
     assert card.propagate_source_acls is True
     assert len(card.flows[0].details.jobs[0].runs) == 10
+
+
+_BLOCKED_SECONDS = 0.5
+
+
+@pytest.mark.parametrize("writer", ["record_run", "update_descriptive_fields"])
+def test_card_writer_waits_for_a_paused_metrics_update_and_keeps_its_change(
+    writer: str, card_service: DataCardService, repository: LocalAssetRepository
+) -> None:
+    """Pause the real ``store_data`` inside its metrics refresh, then start a card writer.
+
+    The writer must not finish while the refresh holds the lock, and once the refresh ends its change must
+    survive. Without the lock the writer finishes at once and the refresh then writes back the record it read
+    earlier, so both the first and the last assertion fail.
+    """
+    gated = _GatedStorage()
+    set_service = DocumentSetService(
+        metadata_repository=repository, data_store=gated, attachment_repository=_FakeAttachments()
+    )
+    writer_done = threading.Event()
+    failures: list[BaseException] = []
+
+    def guarded(target: Callable[[], object], *, done: threading.Event | None = None) -> Callable[[], None]:
+        def run() -> None:
+            try:
+                target()
+            except BaseException as exc:
+                failures.append(exc)
+            finally:
+                if done is not None:
+                    done.set()
+
+        return run
+
+    if writer == "record_run":
+        write: Callable[[], object] = partial(card_service.record_run, document_set_id=SET_ID, run=_record(run_id="r1"))
+    else:
+        write = partial(
+            card_service.update_descriptive_fields,
+            document_set_id=SET_ID,
+            updates={"purpose": "Contracts"},
+            actor=None,
+        )
+    store = partial(set_service.store_data, document_set_id=SET_ID, data=pa.table({"id": ["a"]}))
+
+    store_thread = threading.Thread(target=guarded(store))
+    store_thread.start()
+    writer_thread = threading.Thread(target=guarded(write, done=writer_done))
+    try:
+        assert gated.entered.wait(_JOIN_SECONDS), "store_data never reached the metrics refresh"
+        writer_thread.start()
+        assert not writer_done.wait(_BLOCKED_SECONDS), (
+            "the card writer finished while the metrics refresh held the lock"
+        )
+    finally:
+        gated.release.set()
+        store_thread.join(_JOIN_SECONDS)
+        if writer_thread.ident is not None:
+            writer_thread.join(_JOIN_SECONDS)
+
+    assert not store_thread.is_alive()
+    assert not writer_thread.is_alive()
+    assert failures == []
+    stored = set_service.get_document_set(document_set_id=SET_ID)
+    assert stored.total_documents == 1
+    assert stored.data_card is not None
+    if writer == "record_run":
+        assert [run.id for run in stored.data_card.flows[0].details.jobs[0].runs] == ["r1"]
+    else:
+        assert stored.data_card.purpose == "Contracts"
