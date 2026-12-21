@@ -48,7 +48,10 @@ def compose_env(*env_files: Path) -> dict[str, str]:
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, _, value = line.partition("=")
-            values[key.strip()] = value.split(" #", 1)[0].strip()
+            cleaned = value.split(" #", 1)[0].strip()
+            if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {"'", '"'}:
+                cleaned = cleaned[1:-1]
+            values[key.strip()] = cleaned
     return values
 
 

@@ -76,12 +76,12 @@ def test_core_env_example_keeps_its_default_topic() -> None:
 
 
 def test_layered_stack_registers_the_dotted_subject(core: dict[str, Any]) -> None:
-    _, topics = _resolved_registration(compose=core, env=SLACK_ENV, service="register-schema")
+    _, topics = _resolved_registration(compose=core, env=SLACK_ENV, service="schema-registry-init")
     assert [f"{topic}-value" for topic in topics] == ["docpipe.input-value", "docpipe.input.dlq-value"]
 
 
 def test_core_stack_alone_still_uses_the_default_subject(core: dict[str, Any]) -> None:
-    _, topics = _resolved_registration(compose=core, env=CORE_ENV, service="register-schema")
+    _, topics = _resolved_registration(compose=core, env=CORE_ENV, service="schema-registry-init")
     assert [f"{topic}-value" for topic in topics] == ["docpipe-input-value", "docpipe-input.dlq-value"]
 
 
@@ -169,9 +169,8 @@ def test_slack_setup_completes_before_any_slack_consumer_starts(merged: dict[str
     depends = merged["services"]["docpipe"]["depends_on"]
     assert depends["slack-kafka-init"]["condition"] == "service_completed_successfully"
     assert depends["slack-register-schema"]["condition"] == "service_completed_successfully"
-    # The core dependencies stay in place after the merge.
-    assert depends["register-schema"]["condition"] == "service_completed_successfully"
-    assert depends["kafka"]["condition"] == "service_healthy"
+    # The core dependencies stay in place after the merge (schema-registry-init waits on kafka-init & schema-registry).
+    assert depends["schema-registry-init"]["condition"] == "service_completed_successfully"
 
 
 # --- 3.4 core stack alone -----------------------------------------------------------------------------------------
@@ -196,7 +195,7 @@ def test_core_alone_resolves_to_only_the_input_topic_and_its_dead_letter_topic(c
 def test_worker_entrypoint_is_the_guard_and_keeps_the_image_command(merged: dict[str, Any]) -> None:
     worker = merged["services"]["docpipe"]
     assert worker["entrypoint"] == ["python", "/opt/slack/guard_no_xapp.py", "--"]
-    dockerfile = (CORE_DIR / "Dockerfile").read_text(encoding="utf-8")
+    dockerfile = (CORE_DIR.parent / "Dockerfile").read_text(encoding="utf-8")
     image_cmd = re.search(r"^CMD (\[.*\])$", dockerfile, re.MULTILINE)
     assert image_cmd is not None
     assert worker["command"] == yaml.safe_load(image_cmd.group(1))
@@ -313,7 +312,10 @@ def test_layered_stack_renders_with_compose(compose_command: list[str], tmp_path
     # One merged env file (core first, Slack last wins): podman-compose honours only a single --env-file.
     layered_env = tmp_path / "layered.env"
     layered_env.write_text(
-        CORE_ENV_EXAMPLE.read_text(encoding="utf-8") + "\n" + SLACK_ENV_EXAMPLE.read_text(encoding="utf-8"),
+        CORE_ENV_EXAMPLE.read_text(encoding="utf-8")
+        + "\n"
+        + SLACK_ENV_EXAMPLE.read_text(encoding="utf-8")
+        + "\nOPENSEARCH_PASSWORD=render-only\n",
         encoding="utf-8",
     )
     result = subprocess.run(
