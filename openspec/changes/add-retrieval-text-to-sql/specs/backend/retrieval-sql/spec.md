@@ -151,7 +151,7 @@ The engine SHALL return at most `retrieval.sql.max_rows` rows. Extra rows SHALL 
 - **THEN** only the cap is returned and `sql_rows_truncated` is recorded
 
 ### Requirement: Bounded self-correction
-On a repairable error (syntax, missing column, type mismatch) the engine SHALL ask the LLM for a corrected statement, at most `retrieval.sql.max_retries` times (so `max_retries + 1` attempts in total), passing only the error category and its path-scrubbed message. It SHALL NOT call the LLM after the final attempt. A validator rejection, timeout, cancellation, unavailable store, or any other error SHALL NOT trigger a correction. After the final failure the note `sql_failed` SHALL be recorded.
+On a repairable error (syntax, missing column, type mismatch) the engine SHALL ask the LLM for a corrected statement, at most `retrieval.sql.max_retries` times (`max_retries + 1` attempts in total), never after the final attempt. The correction prompt SHALL hold only the error category, the rejected statement, and the `DESCRIBE` column names and types, and no engine exception text. Other errors SHALL NOT trigger a correction. After the final failure the note `sql_failed` SHALL be recorded.
 
 #### Scenario: Repair succeeds
 - **WHEN** the first statement has a binder error and the corrected one runs
@@ -160,6 +160,10 @@ On a repairable error (syntax, missing column, type mismatch) the engine SHALL a
 #### Scenario: Retries exhausted
 - **WHEN** every attempt fails with a repairable error
 - **THEN** the note `sql_failed` is recorded and the vector results are still returned
+
+#### Scenario: Correction prompt carries no engine text
+- **WHEN** a generated statement fails with a conversion error whose engine message quotes a cell value and an absolute path, and the failure is repairable
+- **THEN** the correction prompt contains the category, the statement, and the `DESCRIBE` column names and types, and contains neither the engine message nor the cell value nor the path
 
 #### Scenario: Rejection is final
 - **WHEN** the validator rejects a statement

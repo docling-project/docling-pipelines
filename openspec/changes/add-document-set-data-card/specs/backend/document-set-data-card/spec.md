@@ -304,7 +304,7 @@ When the flow has an upstream `lang_detect` node and the stored table has a `lan
 - **THEN** the card language stays `de`
 
 ### Requirement: ACL propagation flag
-Recording SHALL derive `propagate_source_acls` from the whole flow definition: true when any node is an `acl_operator`, otherwise false. When the definition has no usable nodes the derived value SHALL be unknown, so a run recorded from it leaves the stored flag unchanged. The stored value SHALL be merged so that true replaces null and false, false replaces null, and true is never replaced by false. `propagate_source_acls` SHALL be null only while no run has been recorded.
+Recording SHALL derive `propagate_source_acls` from the whole flow definition: true when any node is an `acl_operator`, otherwise false, and unknown when the definition is missing or has no usable nodes (the stored flag is then unchanged). The stored value SHALL merge so that true replaces null and false, false replaces null, and true is never replaced by false. The flag SHALL stay null until a run with a usable definition is recorded, or a curator sets it.
 
 #### Scenario: ACL propagation derived
 - **WHEN** the flow contains an upstream ACL operator and `propagate_source_acls` is null
@@ -328,7 +328,15 @@ Recording SHALL derive `propagate_source_acls` from the whole flow definition: t
 
 #### Scenario: Definition without nodes stays unknown
 - **WHEN** a run is recorded from a flow definition that has no usable nodes and `propagate_source_acls` is null
+- **THEN** `propagate_source_acls` remains null, not false, although a run is now recorded
+
+#### Scenario: Missing definition stays unknown
+- **WHEN** a run is recorded without a flow definition and `propagate_source_acls` is null
 - **THEN** `propagate_source_acls` remains null, not false
+
+#### Scenario: Curator sets the flag
+- **WHEN** a curator sets `propagate_source_acls` to false on a card where it is null
+- **THEN** the flag is false and the set is no longer treated as protected
 
 #### Scenario: Unrecorded card stays unknown
 - **WHEN** recording the first run fails

@@ -94,9 +94,24 @@ The engine SHALL find a store's cluster from `retrieval.vector_stores.<provider>
 - **WHEN** a nested provider block has a key such as `eu cluster` or `https://host`
 - **THEN** retrieval stays disabled and `/v2/retrieval/readyz` returns `503`
 
+### Requirement: Placeholders in connection settings
+A connection value that is exactly `${NAME}` (`NAME` matching `[A-Za-z_][A-Za-z0-9_]*`) SHALL be replaced once at startup by that environment variable. Every other form (`$NAME`, `${NAME:-default}`, an upper-case literal such as `MY_PASS`, a placeholder inside a longer string) SHALL stay literal. An unset variable SHALL make only its own connection unusable, as if not configured, and SHALL NOT affect any other connection.
+
+#### Scenario: Placeholder resolved
+- **WHEN** a connection value is `${OS_PASSWORD}` and the variable is set
+- **THEN** the connection uses the variable's value
+
 #### Scenario: Unresolved variable
-- **WHEN** a connection value contains `${VAR}` and the variable is not set
+- **WHEN** a connection value is `${VAR}` and the variable is not set
 - **THEN** that connection is treated as not configured
+
+#### Scenario: Other connections are unaffected
+- **WHEN** connection `a` has an unresolved placeholder and connection `b` has none
+- **THEN** `b` is searched normally and `a` is reported as `connection_not_configured`
+
+#### Scenario: Literal that starts with a dollar sign
+- **WHEN** a password value is `$ecret` or `MY_PASS`, and an environment variable of that name is set
+- **THEN** the value is used as written and nothing is expanded
 
 ### Requirement: Connection settings stay private
 The engine SHALL NOT log, return, cache-key, or put in telemetry any connection setting, credential, host, or driver error text.
@@ -177,7 +192,7 @@ When an inference LLM is configured and at least one hit has text, the engine SH
 - **THEN** the hits are returned, `generated_text` is null, and the response is `partial`
 
 ### Requirement: Fail-closed handling of access-controlled document sets
-A document set SHALL be treated as ACL-protected whenever the resolver reports `acl_protected` true, that is, unless its data card records `propagate_source_acls` false. A set with no recorded run is therefore protected.
+A document set SHALL be treated as ACL-protected whenever the resolver reports `acl_protected` true, that is, unless its data card records `propagate_source_acls` false. A set with no card, or whose card holds a null `propagate_source_acls`, is therefore protected.
 
 #### Scenario: Unprotected set
 - **WHEN** the card records `propagate_source_acls` false
@@ -186,6 +201,10 @@ A document set SHALL be treated as ACL-protected whenever the resolver reports `
 #### Scenario: No recorded run
 - **WHEN** a set has no data card run
 - **THEN** it is treated as protected
+
+#### Scenario: Store shared by two sets
+- **WHEN** two sets name the same store (same provider, connection, and path), one is protected, and the other is not
+- **THEN** a search on the unprotected set carries no ACL filter, because the engine does not track which sets share a store; a protected derivative must belong to one set only, or every set that shares it must have ACL enabled
 
 ### Requirement: Protected sets are searched only through filterable stores
 For a protected set the engine SHALL search a store only when its provider can filter by `allowed_users` and the store's `allowed_users` column is known, and it SHALL apply the filter for the caller. Any other store of a protected set SHALL be skipped with the note `acl_protected_store_skipped`.
