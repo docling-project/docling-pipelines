@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SlackQuestionEvent",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "team_id",
+    "channel_id",
+    "channel_type",
+    "user_id",
+    "message_ts",
+    "thread_ts",
+    "question_text"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "team_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "channel_id": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]+$"
+    },
+    "channel_type": {
+      "type": "string",
+      "enum": [
+        "channel",
+        "group",
+        "im",
+        "mpim"
+      ]
+    },
+    "user_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "message_ts": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+$"
+    },
+    "thread_ts": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+$"
+    },
+    "question_text": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

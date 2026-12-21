@@ -260,9 +260,15 @@ jobs:
 
       - name: Static Type Checking (Mypy)
         run: |
-          MODIFIED=$(git diff --name-only --diff-filter=ACMR $(git merge-base HEAD origin/main)..HEAD | grep '\.py$' | grep -v '^examples/' || true)
+          MODIFIED=$(git diff --name-only --diff-filter=ACMR $(git merge-base HEAD origin/main)..HEAD | grep '\.py$' | grep -v '^examples/' | grep -v '^services/slack/' || true)
           if [ -z "$MODIFIED" ]; then echo "No modified Python files."; exit 0; fi
           python -m mypy --config-file=pyproject.toml $MODIFIED
+
+      - name: Static Type Checking (Slack Services Mypy)
+        run: |
+          SLACK_MODIFIED=$(git diff --name-only --diff-filter=ACMR $(git merge-base HEAD origin/main)..HEAD | grep '^services/slack/.*\.py$' || true)
+          if [ -z "$SLACK_MODIFIED" ]; then echo "No modified services/slack Python files."; exit 0; fi
+          (cd services/slack && uv run mypy)
 
       - name: Validate Notebooks
         run: pre-commit run nbqa-ruff-check --all-files

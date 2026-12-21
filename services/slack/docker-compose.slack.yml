@@ -1,0 +1,65 @@
+# Slack profile for the event-streaming stack. Layer it over the core file; core files stay free of Slack content:
+#
+#   docker compose \
+#     --env-file deployments/docker/event-streaming/.env --env-file services/slack/.env.slack \
+#     -f deployments/docker/event-streaming/docker-compose.yml -f services/slack/docker-compose.slack.yml up -d
+#
+# Compose resolves relative paths in every layered file against the directory of the FIRST file
+# (deployments/docker/event-streaming/), so the paths below start from there.
+
+services:
+  # Creates slack.raw, slack.questions and slack.questions.dlq beside the topics core kafka-init creates, and applies the
+  # default retention (7 days working topics, 14 days dead-letter topics) to them and to the core input topics.
+  slack-kafka-init:
+    image: apache/kafka:4.4.0
+    environment:
+      KAFKA_INPUT_TOPIC: ${KAFKA_INPUT_TOPIC:?Set KAFKA_INPUT_TOPIC}
+      DOCPIPE_EVENT_DLQ_TOPIC: ${DOCPIPE_EVENT_DLQ_TOPIC:-}
+      SLACK_WORKING_RETENTION_MS: ${SLACK_WORKING_RETENTION_MS:-604800000}
+      SLACK_DLQ_RETENTION_MS: ${SLACK_DLQ_RETENTION_MS:-1209600000}
+      SLACK_TOPIC_PARTITIONS: ${SLACK_TOPIC_PARTITIONS:-1}
+    volumes:
+      - ../../../services/slack/scripts/kafka-init-slack.sh:/kafka-init-slack.sh:ro
+    entrypoint: ["/bin/sh", "/kafka-init-slack.sh"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  # Registers the question-event schema for slack.questions-value with the core helper.
+  slack-register-schema:
+    image: python:3.12-slim
+    user: "65534:65534"
+    environment:
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    volumes:
+      - ../../../services/slack/contracts/slack_kafka_contracts/schemas:/app/schemas:ro
+      - ./helpers/register_schema.py:/app/register_schema.py:ro
+    command:
+      - python
+      - /app/register_schema.py
+      - --schema-file
+      - /app/schemas/question_event.v1.json
+      - slack.questions
+    depends_on:
+      schema-registry:
+        condition: service_healthy
+      slack-kafka-init:
+        condition: service_completed_successfully
+
+  # The ingest worker. The core service already declares an explicit environment map (no env_file and no
+  # pass-through of host variables), so it cannot receive SLACK_APP_TOKEN. This layer adds the pre-exec guard, which
+  # exits when any environment value, argument or *_FILE secret starts with xapp- (without printing it), and starts
+  # the worker only after the Slack topics and the question schema exist.
+  docpipe:
+    # Setting entrypoint clears the image CMD, so the command is repeated from the core Dockerfile.
+    entrypoint: ["python", "/opt/slack/guard_no_xapp.py", "--"]
+    command: ["python", "-m", "uvicorn", "docpipe.api.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    volumes:
+      - ../../../services/slack/scripts/guard_no_xapp.py:/opt/slack/guard_no_xapp.py:ro
+    depends_on:
+      slack-kafka-init:
+        condition: service_completed_successfully
+      slack-register-schema:
+        condition: service_completed_successfully
