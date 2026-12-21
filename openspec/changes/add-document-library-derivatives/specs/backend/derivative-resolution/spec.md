@@ -47,6 +47,13 @@ A resolved vector store SHALL carry the card's `derivative_store.connection` as 
 - **WHEN** the card records no connection
 - **THEN** the store's `connection` is null
 
+### Requirement: Entries without a derivative store are skipped
+The resolver SHALL skip a `vectordb` entry that has no `derivative_store`, and SHALL NOT return a store for it, whether the card omitted it (for example because its `connection` label was unusable) or never recorded one.
+
+#### Scenario: Omitted store
+- **WHEN** a run lists a `vectordb` entry with no `derivative_store`
+- **THEN** no vector store is returned for that entry and no error is raised
+
 ### Requirement: Cross-flow conflicts are reported
 When a vector store recorded by several flows has different embedding `model_id` values or different `dimension_size` values, the resolver SHALL return the newest occurrence and SHALL add one conflict per differing property to `conflicts`, naming the provider and the kind (`embedding_model` or `embedding_dimension`) and not the model, index, or path.
 
@@ -68,6 +75,10 @@ For each `vectordb` entry the resolver SHALL select an `embeddings` entry of the
 #### Scenario: Nearest preceding embedding
 - **WHEN** the vectordb entry has no mappings and one embeddings entry precedes it
 - **THEN** that entry supplies the embedding type, provider, `model_id`, and `dimension_size`
+
+#### Scenario: Two embedding models behind one vectordb
+- **WHEN** one `vectordb` maps both `embeddings` (written by model 1) and `embeddings_alt` (written by model 2), as in `sample_flows/advanced/branching_dual_embeddings_with_ingest_report.json`
+- **THEN** the store is paired with the first listed embeddings entry whose feature is mapped, model 2's vectors in the same index are not represented, and retrieval searches only the paired model's vector column
 
 #### Scenario: Document set between embeddings and vectordb
 - **WHEN** the flow is embeddings, document set, then vectordb

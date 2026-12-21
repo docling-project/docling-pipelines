@@ -234,8 +234,8 @@ recorded as `"binary"`; otherwise `"dense"`. The model is never loaded and no pr
 **ACL propagation.** A run's value is true if *any* node of the flow definition is an `acl_operator` (ancestor,
 descendant, or sibling), otherwise false. Looking at the whole definition is deliberately conservative, because a consumer
 uses the flag to decide whether it may serve rows without per-document access control. The merge into the card (D4)
-is: true replaces null and false, false replaces null, and true is never lowered. The value is null only while no run
-has been recorded, so a consumer can treat null as "unknown" instead of "not protected". A failed first recording
+is: true replaces null and false, false replaces null, and true is never lowered. The value stays null until a run is recorded from a flow
+definition with usable nodes, or a curator sets it (a run with no definition, or one with no usable nodes, leaves it null), so a consumer can treat null as "unknown" instead of "not protected". A failed first recording
 (D9) leaves null, not false. A curator can set the value explicitly through `PATCH`; the next recorded run can raise it
 to true but never lowers it.
 
@@ -446,7 +446,7 @@ list response and keeps the existing contract byte-for-byte. A consumer that wan
 | Secret leakage through a new provider key | Allowlist table plus the sentinel-secret test. Unknown providers record nothing but the provider name. |
 | A change to secret resolution starts resolving the flow definition in operator configs | The executor-path secret test (D6) fails first. |
 | An editor lowers `propagate_source_acls` to expose a protected set | `PATCH` refuses true to false (409) and refuses null (400). Declaring a legacy set unprotected stays possible while the flag is null or false (D4, D10). |
-| Consumer reads an unrecorded card as "no ACL" | `propagate_source_acls` is true, false, or null, and null means no run has been recorded (D5). The merge never lowers true. |
+| Consumer reads an unrecorded card as "no ACL" | `propagate_source_acls` is true, false, or null, and null means no run with a usable flow definition has been recorded (D5). The merge never lowers true. |
 | Derivative sink on a sibling branch is not in the card | Accepted gap. Only ancestors and downstream `vectordb` nodes are listed (D5). |
 | Downstream sink listed before it has run | The card records the flow as declared. A consumer must treat an unreachable store as unavailable. |
 | `connection` label typo points a consumer at nothing | The consumer reports the store as unroutable and never falls back to the default connection. |

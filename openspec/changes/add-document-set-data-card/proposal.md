@@ -37,8 +37,8 @@ what this one records. This change stands alone and is useful without them.
   `opensearch-prod`). The card records it and never records a host. A consumer maps the label to a cluster in its own
   configuration. This lets two flows on two clusters of one provider be told apart.
 - **ACL flag that does not fail open.** `propagate_source_acls` becomes a three-state value. It is true when the flow
-  contains any `acl_operator` node, false when a run was recorded for a flow without one, and null only while no run
-  has been recorded. True is sticky across runs. A consumer can therefore treat null as unknown instead of as
+  contains any `acl_operator` node, false when a run was recorded for a flow without one, and null until a run is recorded
+  from a flow definition with usable nodes (or a curator sets it). True is sticky across runs. A consumer can therefore treat null as unknown instead of as
   unprotected. A curator can also set it with `PATCH`. When a flow with an `acl_operator` updates an existing set, the
   flag is raised before the rows are written, and if that fails the node fails.
 - **Safe accumulation.** Recording is idempotent per job run (micro-batches rewrite the same entry), accumulates runs

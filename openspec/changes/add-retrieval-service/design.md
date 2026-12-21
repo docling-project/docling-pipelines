@@ -103,11 +103,14 @@ retrieval:
 - A card with `connection` null uses `default`. A card with `connection: X` uses `X` only. If it is not configured the
   store is unroutable. It never falls back to `default`, because that could send a query, and the caller's identity, to
   a different cluster than the one that holds the data.
-- String values are expanded with `resolve_env_var` (from `docpipe.core.operators.operator_utils`) once at startup,
-  supporting `${VAR}`, `${VAR:-default}`, and `$VAR` conventions. An unresolved environment variable leaves the
-  connection unusable and it is treated as not configured. Credentials belong in environment variables, never in the
-  committed config. Vault resolution is not used here: `backend/secret-management` covers flow definitions, and
-  platform credentials are explicitly out of its scope.
+- A string value that is exactly `${NAME}` is replaced by the environment variable once at startup. Nothing else is
+  expanded: `$NAME`, `${NAME:-default}`, an upper-case literal such as `MY_PASS`, and a placeholder inside a longer
+  string stay literal, so a password that starts with `$` is used as written. The shared `resolve_env_var` is not used,
+  because it also expands `$NAME` and upper-case literals, and raises for an unset variable. A small
+  strict expander in the retrieval config accessor does this per connection. An unset variable leaves only that
+  connection unusable, treated as not configured, and never changes another connection. Credentials belong in
+  environment variables, never in the committed config. Vault resolution is not used here: `backend/secret-management`
+  covers flow definitions, and platform credentials are explicitly out of its scope.
 - Connection settings are never logged, never returned in `additional_info`, and never put in a cache key.
 - The `connection` label is a non-secret identifier. It may appear in debug logs but not in responses.
 
@@ -132,7 +135,7 @@ does not introspect live schemas.
 
 A set is ACL-protected when the resolver reports `acl_protected` true, that is, unless the card says
 `propagate_source_acls` is false. Sets written after the data card work with a flow lacking an `acl_operator` record
-false, so they are retrievable. Only a set with no recorded run resolves to `unknown`, and a curator fixes that with
+false, so they are retrievable. Only a set with no run recorded from a usable flow definition resolves to `unknown`, and a curator fixes that with
 `PATCH /api/v1/document-sets/{id}/data-card` (`editor`).
 
 For a protected set a store is queried only when its adapter has `supports_acl_filter` and the store's
@@ -143,6 +146,12 @@ Today only OpenSearch declares the capability. A new provider opts in by setting
 The reserved local principal (authentication disabled) matches nothing under that filter, so a protected OpenSearch
 store returns no hits when authentication is off. This is stricter than `/api/v1/documents`, which bypasses the filter
 in that mode. It is intentional: retrieval must not widen access. Unprotected sets are unaffected.
+
+The engine does not know which document sets share a store, and a vector store cannot tell which set a chunk came from.
+A protected derivative must therefore belong to one set only, or every set that shares it must have ACL enabled. If two
+sets name the same store and only one is protected, a search on the other set carries no filter and can return chunks
+written by the protected set. This is a rule for the flow author, not something the engine enforces. Tracking sets
+per store is deferred until a deployment needs it.
 
 No opt-out flag is provided. Every skip is a generic note, and `status` is `partial` when something was skipped.
 
