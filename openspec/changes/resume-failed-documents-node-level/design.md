@@ -34,8 +34,10 @@ resumption:
     config: {}              # base_dir is rejected
 ```
 
+`table_repository.type` must match how node outputs are written: the executors always save them as parquet files on disk through `DataAccess`, so `filesystem` is the only type that can read them.
+
 - Storage classes self-register through `@register_resumption_record_repository` (`KeyValueStoragePort` implementations) and `@register_resumption_table_repository` (`TableStoragePort` implementations). Each class declares `STORE_BACKEND` (or `STORAGE_BACKEND`); `KeyValueFileSystemStorage` and `TableFileSystemStorage` register as `filesystem`. A class without a backend attribute raises `TypeError`; an unknown `type` raises `DocpipeException` listing the available types.
-- `table_repository.config.base_dir` raises `DocpipeException`: the executors always save node output below `DOCPIPE_DATA_PATH`, so the reader is always rooted there. This replaces the earlier support for an explicitly configured intermediate output folder.
+- `table_repository.config.base_dir` raises `DocpipeException`: the reader's root is not configured in the resumption section but built with the same `DataAccessUtils` logic the writer uses (`custom_intermediate_output_folder`, `intermediate_output_root`, `node_output_table_name`). It is `DOCPIPE_DATA_PATH` by default and the flow's `data_local_config.output_folder` when one is set, so a custom output folder keeps working.
 - `job_id` for the table name comes from `get_session_info()`, falling back to `config[JOB_ID]`.
 
 Why not the existing stores:
@@ -62,7 +64,9 @@ The executors save the output of every node and output index to the folder writt
 <data path>/<job_id>/<job_run_id>/data/<node name>_<output index>[/<batch_num>]/output.parquet
 ```
 
-`<node name>` is sanitized with `re.sub(r"\W+", "_", ...)` and `/<batch_num>` is present only when the run was micro-batched (`BATCH_NUM` is set by the orchestrator only in micro-batch mode). The resumption factory (`resumption_factory.py`) builds exactly this relative table name from the four values above, so the layout is shared by writer and reader through the same naming rule and no folder is searched for.
+`<node name>` is sanitized with `re.sub(r"\W+", "_", ...)` and `/<batch_num>` is present only when the run was micro-batched (`BATCH_NUM` is set by the orchestrator only in micro-batch mode). The resumption factory (`resumption_factory.py`) builds the table name from the four values above with `DataAccessUtils.node_output_table_name`, which uses the same `DataAccessUtils.node_output_subfolder` rule as `add_node_name_to_output_folder`, so writer and reader share one naming rule and no folder is searched for.
+
+**Custom output folder.** When `data_local_config.output_folder` is set, the executors save to `<output_folder>/<node name>_<output index>[/<batch_num>]` for every job run. The reader is then rooted at that folder and the table name omits `<job_id>/<job_run_id>/data`. A folder equal to the default of the current run is treated as no custom folder.
 
 **Batch layout.** Micro-batching is enabled by default and a batch number is only meaningful inside the run that created it: the same document can land in batch 3 in one run and batch 0 in the next. The failed run's `batch_num` is therefore recorded when the failure is recorded (`AbstractOperatorExecutor` reads `BATCH_NUM` from its params) and is used as is when resuming. The current run's batch assignment is irrelevant for reading: the resumed rows are read from `<failed run>/<failed batch>` and appended to whichever current batch the planner assigns to the document (`build_plan` keeps all entries of one document in the same current batch).
 
@@ -143,7 +147,7 @@ graph TD
   - `discard_all_for_ids` and `clear_node_success` also use the batched lookup.
   - Compares consecutive failure counts against `max_retry_attempts` (allows `max_retry_attempts + 1` total tries: 1 initial attempt plus `max_retry_attempts` retries). A document is exhausted when any of its failed nodes is.
   - `build_plan` resolves each deferred entry through `target_node_id` (the node is always part of the flow; a lookup by node name is used only as a fallback for authoring-format flows, whose node ids change on every compile) to its predecessor node, the output index (branching-aware) and the pending ancestors. All entries of one document go to the same micro-batch. Entries whose target is the ingest node, missing, or has several inputs are returned as unresolved.
-  - `inject_saved_rows` reads the rows with `TableStoragePort.execute_query` (document ids are bound parameters), grouped by job run, source node, output index and batch number. The table name is resolved by `NodeOutputTableName(job_run_id, node_name, output_index, batch_num)`; with a `batch_num` only that batch folder is read, with `None` the node folder and all batch sub-folders below it.
+  - `inject_saved_rows` reads the rows with `TableStoragePort.execute_query` (document ids are bound parameters), grouped by job run, source node, output index and batch number. The table name is resolved by `TableNameResolver(custom_output_folder, job_id, job_run_id, node_name, output_index, batch_num)`; with a `batch_num` only that batch folder is read, with `None` the node folder and all batch sub-folders below it.
   - `clear_node_success` removes the failure entry of a node once a resumed document passes it; the record is deleted when no failed node remains.
   - Flags documents that exceeded `max_retry_attempts` retries for non-recoverable incremental metadata persistence; the failure reason includes the original error of every exhausted node.
 - `JobReportGenerator` / `ReportGenerator`:

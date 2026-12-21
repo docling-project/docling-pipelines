@@ -13,6 +13,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from docpipe.core.constants.constants import DocpipeConstants
+from docpipe.core.models.session_info import create_session_info
 from docpipe.core.orchestration.adapters.resumption_factory import create_resumption_service
 from docpipe.core.orchestration.application.services.resumption_service import (
     RETRIES_EXHAUSTED_PREFIX,
@@ -42,6 +43,11 @@ def _input_table(*doc_ids: str, modified_time: int = 100) -> pa.Table:
 
 
 COLLECTION = f"{JOB_ID}/resumption"
+
+
+@pytest.fixture(autouse=True)
+def setup_session_info():
+    create_session_info(job_id=JOB_ID, job_run_id=RUN_ID)
 
 
 @pytest.fixture
@@ -82,9 +88,8 @@ def _fail(
     reason: str = "boom",
     batch_num: int | None = None,
 ):
+    create_session_info(job_id=JOB_ID, job_run_id=job_run_id)
     return service.record_failures(
-        job_id=JOB_ID,
-        job_run_id=job_run_id,
         node_id=node_id,
         node_name=node_name,
         input_table=_input_table(doc_id, "other", modified_time=modified_time),
@@ -96,15 +101,16 @@ def _fail(
 class TestRecordStorage:
     @pytest.mark.parametrize("job_id", ["../escape", "a/b", "", ".."])
     def test_invalid_job_id_is_rejected(self, service, job_id):
+        create_session_info(job_id=job_id, job_run_id=RUN_ID)
         with pytest.raises(ValueError, match="Invalid job_id"):
-            service.discard_all(job_id=job_id)
+            service.discard_all()
 
     def test_unreadable_record_is_ignored(self, service, tmp_path):
         _fail(service)
         record_file = next((tmp_path / COLLECTION).glob("*.json"))
         record_file.write_text("not json")
 
-        assert service.classify(job_id=JOB_ID, doc_id="d1", modified_time=100)[0] == ResumptionDecision.FRESH
+        assert service.classify(doc_id="d1", modified_time=100)[0] == ResumptionDecision.FRESH
 
     def test_only_records_are_persisted(self, service, tmp_path):
         _fail(service)
@@ -166,7 +172,7 @@ class TestFailureCounting:
             record = _fail(service)
 
         assert record.exhausted is False
-        decision, _ = service.classify(job_id=JOB_ID, doc_id="d1", modified_time=100)
+        decision, _ = service.classify(doc_id="d1", modified_time=100)
         assert decision == ResumptionDecision.DEFER
 
     def test_fourth_failure_exhausts_retries(self, service):
@@ -175,14 +181,12 @@ class TestFailureCounting:
             record = _fail(service)
 
         assert record.exhausted is True
-        decision, stored = service.classify(job_id=JOB_ID, doc_id="d1", modified_time=100)
+        decision, stored = service.classify(doc_id="d1", modified_time=100)
         assert decision == ResumptionDecision.EXHAUSTED
         assert stored.failed_node(node_id=NODE_ID).failure_count == 4
 
     def test_document_missing_from_input_is_not_recorded(self, service):
         records = service.record_failures(
-            job_id=JOB_ID,
-            job_run_id=RUN_ID,
             node_id=NODE_ID,
             node_name="chunker",
             input_table=_input_table("other"),
@@ -240,8 +244,6 @@ class TestFailureCounting:
     def test_record_failures_batch(self, service, store):
         table = pa.Table.from_pydict({"id": ["d1", "d2"], "name": ["doc1.pdf", "doc2.pdf"], "content": ["a", "b"]})
         records = service.record_failures(
-            job_id=JOB_ID,
-            job_run_id=RUN_ID,
             node_id=NODE_ID,
             node_name="node-name",
             input_table=table,
@@ -294,7 +296,7 @@ class TestMultipleFailedNodes:
             _fail(service, node_id="branch-a", node_name="name-a")
         _fail(service, node_id="branch-b", node_name="name-b")
 
-        decision, record = service.classify(job_id=JOB_ID, doc_id="d1", modified_time=100)
+        decision, record = service.classify(doc_id="d1", modified_time=100)
 
         assert decision == ResumptionDecision.EXHAUSTED
         reason = service.format_exhausted_reason(record=record)
@@ -306,7 +308,7 @@ class TestMultipleFailedNodes:
         _fail(service, node_id="branch-a", node_name="name-a")
         _fail(service, node_id="branch-b", node_name="name-b")
 
-        service.clear_node_success(job_id=JOB_ID, node_id="branch-a", node_name="name-a", doc_ids=["d1"])
+        service.clear_node_success(node_id="branch-a", node_name="name-a", doc_ids=["d1"])
 
         record = _existing(store, "d1")
         assert [n.node_id for n in record.failed_nodes] == ["branch-b"]
@@ -314,7 +316,7 @@ class TestMultipleFailedNodes:
     def test_success_at_last_failed_node_deletes_record(self, service, store):
         _fail(service, node_id="branch-a", node_name="name-a")
 
-        service.clear_node_success(job_id=JOB_ID, node_id="branch-a", node_name="name-a", doc_ids=["d1"])
+        service.clear_node_success(node_id="branch-a", node_name="name-a", doc_ids=["d1"])
 
         assert _stored(store, "d1") is None
 
@@ -322,21 +324,21 @@ class TestMultipleFailedNodes:
         for _ in range(4):
             _fail(service)
 
-        service.clear_node_success(job_id=JOB_ID, node_id=NODE_ID, doc_ids=["d1"])
+        service.clear_node_success(node_id=NODE_ID, doc_ids=["d1"])
 
         assert _stored(store, "d1") is not None
 
     def test_success_is_matched_by_name_when_node_id_changed(self, service, store):
         _fail(service, node_id="old-id", node_name="chunker")
 
-        service.clear_node_success(job_id=JOB_ID, node_id="new-id", node_name="chunker", doc_ids=["d1"])
+        service.clear_node_success(node_id="new-id", node_name="chunker", doc_ids=["d1"])
 
         assert _stored(store, "d1") is None
 
     def test_success_at_unrelated_node_changes_nothing(self, service, store):
         _fail(service)
 
-        service.clear_node_success(job_id=JOB_ID, node_id="elsewhere", doc_ids=["d1", "unknown"])
+        service.clear_node_success(node_id="elsewhere", doc_ids=["d1", "unknown"])
 
         assert _stored(store, "d1") is not None
 
@@ -345,7 +347,7 @@ class TestMultipleFailedNodes:
         _fail(service, "d2", node_id="branch-a", node_name="name-a")
         _fail(service, "d3", node_id="branch-b", node_name="name-b")
 
-        service.clear_node_success(job_id=JOB_ID, node_id="branch-a", node_name="name-a", doc_ids=["d1", "d2", "d3"])
+        service.clear_node_success(node_id="branch-a", node_name="name-a", doc_ids=["d1", "d2", "d3"])
 
         assert _stored(store, "d1") is None
         assert _stored(store, "d2") is None
@@ -354,14 +356,14 @@ class TestMultipleFailedNodes:
 
 class TestClassify:
     def test_unknown_document_is_fresh(self, service):
-        decision, record = service.classify(job_id=JOB_ID, doc_id="new", modified_time=1)
+        decision, record = service.classify(doc_id="new", modified_time=1)
 
         assert (decision, record) == (ResumptionDecision.FRESH, None)
 
     def test_unmodified_source_is_deferred(self, service):
         _fail(service, modified_time=100)
 
-        decision, record = service.classify(job_id=JOB_ID, doc_id="d1", modified_time=100)
+        decision, record = service.classify(doc_id="d1", modified_time=100)
 
         assert decision == ResumptionDecision.DEFER
         assert record.failed_nodes[0].node_id == NODE_ID
@@ -369,7 +371,7 @@ class TestClassify:
     def test_newer_source_invalidates_failure_state(self, service, store):
         _fail(service, modified_time=100)
 
-        decision, stored = service.classify(job_id=JOB_ID, doc_id="d1", modified_time=101)
+        decision, stored = service.classify(doc_id="d1", modified_time=101)
 
         assert (decision, stored) == (ResumptionDecision.FRESH, None)
         assert _stored(store, "d1") is None
@@ -377,7 +379,7 @@ class TestClassify:
     def test_older_source_does_not_invalidate(self, service):
         _fail(service, modified_time=100)
 
-        decision, _ = service.classify(job_id=JOB_ID, doc_id="d1", modified_time=99)
+        decision, _ = service.classify(doc_id="d1", modified_time=99)
 
         assert decision == ResumptionDecision.DEFER
 
@@ -385,14 +387,14 @@ class TestClassify:
         for _ in range(4):
             _fail(service, modified_time=100)
 
-        decision, _ = service.classify(job_id=JOB_ID, doc_id="d1", modified_time=200)
+        decision, _ = service.classify(doc_id="d1", modified_time=200)
 
         assert decision == ResumptionDecision.FRESH
 
     def test_record_without_failed_nodes_is_fresh(self, service, store):
-        service._save_record(job_id=JOB_ID, record=ResumptionRecord(doc_id="d1"))
+        service._save_record(record=ResumptionRecord(doc_id="d1"))
 
-        decision, _ = service.classify(job_id=JOB_ID, doc_id="d1", modified_time=None)
+        decision, _ = service.classify(doc_id="d1", modified_time=None)
 
         assert decision == ResumptionDecision.FRESH
         assert _stored(store, "d1") is None
@@ -409,7 +411,7 @@ class TestClassify:
             {"doc_id": "d2", "modified_time": 200},  # modified -> FRESH (invalidated)
             {"doc_id": "d3", "modified_time": 100},  # exhausted -> EXHAUSTED
         ]
-        results = service.classify_batch(job_id=JOB_ID, items=items)
+        results = service.classify_batch(items=items)
 
         decisions = [r[0] for r in results]
         assert decisions == [
@@ -612,8 +614,16 @@ def _write_node_output(base, run_id: str, folder: str, table: pa.Table, *, batch
     pq.write_table(table, target / "output.parquet")
 
 
-def _table_name(*, job_run_id: str, node_name: str, output_index: int, batch_num: int | None) -> str:
-    folder = f"{JOB_ID}/{job_run_id}/data/{node_name}_{output_index}"
+def _table_name(
+    *,
+    custom_output_folder: str | None = None,
+    job_id: str = JOB_ID,
+    job_run_id: str,
+    node_name: str,
+    output_index: int,
+    batch_num: int | None,
+) -> str:
+    folder = f"{job_id}/{job_run_id}/data/{node_name}_{output_index}"
     return folder if batch_num is None else f"{folder}/{batch_num}"
 
 
@@ -636,7 +646,7 @@ class TestInjection:
             record_storage=KeyValueFileSystemStorage(base_dir=str(tmp_path)),
             max_retry_attempts=MAX_RETRIES,
             table_storage=TableFileSystemStorage(base_dir=str(tmp_path)) if with_tables else None,
-            output_table_name=_table_name if with_tables else None,
+            table_name_resolver=_table_name if with_tables else None,
         )
 
     def test_saved_rows_are_appended_to_input(self, tmp_path):
@@ -755,7 +765,7 @@ class TestDiscard:
         for _ in range(4):
             _fail(service)
 
-        service.discard_all(job_id=JOB_ID)
+        service.discard_all()
 
         assert _stored_ids(store) == set()
 
@@ -764,7 +774,7 @@ class TestDiscard:
         _fail(service, "d2")
         _fail(service, "d3")
 
-        service.discard_all_for_ids(job_id=JOB_ID, doc_ids=["d1", "d3", "never-failed"])
+        service.discard_all_for_ids(doc_ids=["d1", "d3", "never-failed"])
 
         assert _stored_ids(store) == {"d2"}
 
@@ -801,6 +811,7 @@ class TestFactory:
     def test_output_table_name_includes_batch_num(self, tmp_path, monkeypatch):
         monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
         job_id, failed_run = "job-1", "run-failed"
+        create_session_info(job_id=job_id, job_run_id="run-current")
         target = tmp_path / job_id / failed_run / "data" / "chunker_0" / "3"
         target.mkdir(parents=True)
         pq.write_table(_input_table("d1"), target / "output.parquet")
@@ -811,8 +822,6 @@ class TestFactory:
             config={
                 DocpipeConstants.DATA_STORAGE_TYPE: "local",
                 DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True,
-                DocpipeConstants.JOB_ID: job_id,
-                DocpipeConstants.JOB_RUN_ID: "run-current",
             }
         )
         entry = {"job_run_id": failed_run, "source_node_name": "chunker", "source_output_index": 0}

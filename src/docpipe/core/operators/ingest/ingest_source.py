@@ -985,7 +985,6 @@ class IngestSourceOperator(AbstractOperator):
         if service is None or self.force_ingest:
             return [False] * len(candidates)
         results = service.classify_batch(
-            job_id=self.context_id or self.job_id or "",
             items=[
                 {
                     "doc_id": candidate["doc_id"],

@@ -25,6 +25,7 @@ import pyarrow.compute as pc
 
 from docpipe.core.constants.constants import DocpipeConstants
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.models.session_info import get_session_info
 from docpipe.core.orchestration.models.resumption_plan import DeferredRecord, FailedNode, ResumptionRecord
 from docpipe.utils.infrastructure.logging import get_logger
 
@@ -44,15 +45,20 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]+$")
 _RECORD_UPDATE_LOCK = threading.Lock()
 
 
-class NodeOutputTableName(Protocol):
+class TableNameResolver(Protocol):
     """Resolves the table holding the saved output of a node in an earlier job run."""
 
-    def __call__(self, *, job_run_id: str, node_name: str, output_index: int, batch_num: int | None) -> str:
-        """Return the name of the table in the table storage.
-
-        ``batch_num`` is the micro-batch of the job run whose output is read; ``None`` selects the output of every
-        batch of the node (or the single output of a run that was not micro-batched).
-        """
+    def __call__(
+        self,
+        *,
+        custom_output_folder: str | None,
+        job_id: str,
+        job_run_id: str,
+        node_name: str,
+        output_index: int,
+        batch_num: int | None,
+    ) -> str:
+        """Return the name of the table in the table storage."""
 
 
 class ResumptionDecision(StrEnum):
@@ -82,11 +88,13 @@ class ResumptionService:
         record_storage: KeyValueStoragePort,
         max_retry_attempts: int,
         table_storage: TableStoragePort | None = None,
-        output_table_name: NodeOutputTableName | None = None,
+        custom_output_folder: str | None = None,
+        table_name_resolver: TableNameResolver | None = None,
     ) -> None:
         self._record_storage = record_storage
         self._table_storage = table_storage
-        self._output_table_name = output_table_name
+        self._custom_output_folder = custom_output_folder
+        self._resolve_table_name = table_name_resolver
         # Total attempts per document = 1 initial execution + max_retry_attempts retries
         self._max_retry_attempts = max(0, max_retry_attempts)
 
@@ -97,9 +105,10 @@ class ResumptionService:
 
     # ------------------------------------------------------------------ record storage
 
-    @staticmethod
-    def _collection(*, job_id: str) -> str:
+    @classmethod
+    def _collection(cls) -> str:
         """Return the collection of the records of a job; the job id must be a plain name."""
+        job_id = get_session_info().job_id or ""
         if not job_id or not _SAFE_ID.match(job_id) or job_id in {".", ".."}:
             msg = "Invalid job_id for resumption records"
             raise ValueError(msg)
@@ -110,11 +119,11 @@ class ResumptionService:
         """Return the record key of a document; a digest, so document ids never influence the path."""
         return hashlib.sha256(doc_id.encode()).hexdigest()
 
-    def _get_records(self, *, job_id: str, doc_ids: list[str]) -> dict[str, ResumptionRecord]:
+    def _get_records(self, *, doc_ids: list[str]) -> dict[str, ResumptionRecord]:
         """Return the records for a batch of documents, mapping doc_id -> ResumptionRecord for found records."""
         if not doc_ids:
             return {}
-        collection = self._collection(job_id=job_id)
+        collection = self._collection()
         key_to_doc_id = {self._key(doc_id=doc_id): doc_id for doc_id in doc_ids}
         try:
             records_data = self._record_storage.get_records(collection=collection, keys=list(key_to_doc_id.keys()))
@@ -131,40 +140,38 @@ class ResumptionService:
             logger.warning("Ignoring unreadable resumption records: %s", type(exc).__name__)
             return {}
 
-    def _get_all_records(self, *, job_id: str) -> list[ResumptionRecord]:
+    def _get_all_records(self) -> list[ResumptionRecord]:
         """Return all readable records of a job."""
         records = []
-        for data in self._record_storage.list_records(collection=self._collection(job_id=job_id)):
+        for data in self._record_storage.list_records(collection=self._collection()):
             try:
                 records.append(ResumptionRecord.model_validate(data))
             except Exception as exc:
                 logger.warning("Ignoring unreadable resumption record: %s", type(exc).__name__)
         return records
 
-    def _save_record(self, *, job_id: str, record: ResumptionRecord) -> None:
+    def _save_record(self, *, record: ResumptionRecord) -> None:
         """Create or replace the record of a document."""
         self._record_storage.save_record(
-            collection=self._collection(job_id=job_id),
+            collection=self._collection(),
             key=self._key(doc_id=record.doc_id),
             data=record.model_dump(mode="json"),
         )
 
-    def _delete_record(self, *, job_id: str, doc_id: str) -> None:
+    def _delete_record(self, *, doc_id: str) -> None:
         """Delete the record of a document; nothing happens when it does not exist."""
-        self._record_storage.delete_record(collection=self._collection(job_id=job_id), key=self._key(doc_id=doc_id))
+        self._record_storage.delete_record(collection=self._collection(), key=self._key(doc_id=doc_id))
 
     # ------------------------------------------------------------------ ingest side
 
     def classify_batch(
         self,
         *,
-        job_id: str,
         items: list[dict[str, Any]],
     ) -> list[tuple[ResumptionDecision, ResumptionRecord | None]]:
         """Decide how a batch of documents seen at ingest must be handled.
 
         Args:
-            job_id: The job ID
             items: List of dictionaries containing ``doc_id`` (str) and ``modified_time`` (int | None)
 
         Returns:
@@ -174,7 +181,7 @@ class ResumptionService:
             return []
 
         doc_ids = [item["doc_id"] for item in items]
-        records_map = self._get_records(job_id=job_id, doc_ids=doc_ids)
+        records_map = self._get_records(doc_ids=doc_ids)
 
         results: list[tuple[ResumptionDecision, ResumptionRecord | None]] = []
         for item in items:
@@ -190,18 +197,18 @@ class ResumptionService:
                 logger.info(
                     "Source of document %s does not have modification time; saved failure state invalidated", doc_id
                 )
-                self.discard(job_id=job_id, record=record)
+                self.discard(record=record)
                 results.append((ResumptionDecision.FRESH, None))
                 continue
 
             if record.modified_time is not None and modified_time is not None and modified_time > record.modified_time:
                 logger.info("Source of document %s changed since its failure; saved failure state invalidated", doc_id)
-                self.discard(job_id=job_id, record=record)
+                self.discard(record=record)
                 results.append((ResumptionDecision.FRESH, None))
                 continue
 
             if not record.failed_nodes:
-                self.discard(job_id=job_id, record=record)
+                self.discard(record=record)
                 results.append((ResumptionDecision.FRESH, None))
                 continue
 
@@ -216,7 +223,6 @@ class ResumptionService:
     def classify(
         self,
         *,
-        job_id: str,
         doc_id: str,
         modified_time: int | None,
     ) -> tuple[ResumptionDecision, ResumptionRecord | None]:
@@ -227,25 +233,25 @@ class ResumptionService:
         * retries exhausted at any failed node        -> EXHAUSTED (not scheduled automatically)
         * otherwise                                   -> DEFER (resume at every failed node)
         """
-        results = self.classify_batch(job_id=job_id, items=[{"doc_id": doc_id, "modified_time": modified_time}])
+        results = self.classify_batch(items=[{"doc_id": doc_id, "modified_time": modified_time}])
         return results[0]
 
-    def discard(self, *, job_id: str, record: ResumptionRecord) -> None:
+    def discard(self, *, record: ResumptionRecord) -> None:
         """Delete a record."""
-        self._delete_record(job_id=job_id, doc_id=record.doc_id)
+        self._delete_record(doc_id=record.doc_id)
 
-    def discard_all(self, *, job_id: str) -> None:
+    def discard_all(self) -> None:
         """Delete every record of a job."""
-        for record in self._get_all_records(job_id=job_id):
-            self.discard(job_id=job_id, record=record)
+        for record in self._get_all_records():
+            self.discard(record=record)
 
-    def discard_all_for_ids(self, *, job_id: str, doc_ids: list[str]) -> None:
+    def discard_all_for_ids(self, *, doc_ids: list[str]) -> None:
         """Delete records for the given documents (used by force ingest and unusable resumption entries)."""
         if not doc_ids:
             return
-        records = self._get_records(job_id=job_id, doc_ids=doc_ids)
+        records = self._get_records(doc_ids=doc_ids)
         for record in records.values():
-            self.discard(job_id=job_id, record=record)
+            self.discard(record=record)
 
     # ------------------------------------------------------------------ planning
 
@@ -399,7 +405,7 @@ class ResumptionService:
             ``(table, injected_ids, unavailable_entries)``. Entries whose saved output cannot be read or merged are
             returned in ``unavailable_entries`` so the caller can report them as failed.
         """
-        if self._table_storage is None or self._output_table_name is None:
+        if self._table_storage is None or self._resolve_table_name is None:
             return table, [], list(entries)
 
         groups: dict[tuple[str, str, int, int | None], list[dict[str, Any]]] = defaultdict(list)
@@ -454,12 +460,17 @@ class ResumptionService:
         doc_ids: list[str],
     ) -> pa.Table | None:
         """Read the rows of ``doc_ids`` from the saved output of a node; None when missing or unreadable."""
-        if self._table_storage is None or self._output_table_name is None:
+        if self._table_storage is None or self._resolve_table_name is None:
             return None
         if not doc_ids or not _SAFE_ID.match(job_run_id) or job_run_id in {".", ".."}:
             return None
-        table_name = self._output_table_name(
-            job_run_id=job_run_id, node_name=node_name, output_index=output_index, batch_num=batch_num
+        table_name = self._resolve_table_name(
+            custom_output_folder=self._custom_output_folder,
+            job_id=get_session_info().job_id or "",
+            job_run_id=job_run_id,
+            node_name=node_name,
+            output_index=output_index,
+            batch_num=batch_num,
         )
         if '"' in table_name:
             return None
@@ -477,8 +488,6 @@ class ResumptionService:
     def record_failures(
         self,
         *,
-        job_id: str,
-        job_run_id: str,
         node_id: str,
         node_name: str,
         input_table: pa.Table,
@@ -497,9 +506,12 @@ class ResumptionService:
         if not doc_ids:
             return []
 
+        session_info = get_session_info()
+        current_job_run_id = session_info.job_run_id or ""
+
         results: list[ResumptionRecord] = []
         with _RECORD_UPDATE_LOCK:
-            existing_records = self._get_records(job_id=job_id, doc_ids=doc_ids)
+            existing_records = self._get_records(doc_ids=doc_ids)
             for failure in failures:
                 doc_id = failure.get("doc_id")
                 if not doc_id:
@@ -520,7 +532,7 @@ class ResumptionService:
                 failed_node = FailedNode(
                     node_id=node_id,
                     node_name=node_name,
-                    job_run_id=previous.job_run_id if previous else job_run_id,
+                    job_run_id=previous.job_run_id if previous else current_job_run_id,
                     batch_num=previous.batch_num if previous else batch_num,
                     failure_count=failure_count,
                     error_message=reason,
@@ -533,7 +545,7 @@ class ResumptionService:
                     modified_time=modified_time,
                     failed_nodes=[*others, failed_node],
                 )
-                self._save_record(job_id=job_id, record=record)
+                self._save_record(record=record)
                 results.append(record)
                 logger.info(
                     "Recorded failure %d for a document at node %s (exhausted=%s)",
@@ -543,7 +555,13 @@ class ResumptionService:
                 )
         return results
 
-    def clear_node_success(self, *, job_id: str, node_id: str, node_name: str = "", doc_ids: list[str]) -> None:
+    def clear_node_success(
+        self,
+        *,
+        node_id: str,
+        doc_ids: list[str],
+        node_name: str = "",
+    ) -> None:
         """Drop the failure entry of a node for documents that passed it; exhausted entries are retained.
 
         A record without any failed node left is deleted.
@@ -551,7 +569,7 @@ class ResumptionService:
         if not doc_ids:
             return
         with _RECORD_UPDATE_LOCK:
-            records = self._get_records(job_id=job_id, doc_ids=doc_ids)
+            records = self._get_records(doc_ids=doc_ids)
             for doc_id in doc_ids:
                 record = records.get(doc_id)
                 if record is None:
@@ -561,9 +579,9 @@ class ResumptionService:
                     continue
                 remaining = [n for n in record.failed_nodes if n is not node]
                 if remaining:
-                    self._save_record(job_id=job_id, record=record.model_copy(update={"failed_nodes": remaining}))
+                    self._save_record(record=record.model_copy(update={"failed_nodes": remaining}))
                 else:
-                    self._delete_record(job_id=job_id, doc_id=doc_id)
+                    self._delete_record(doc_id=doc_id)
 
     @staticmethod
     def to_deferred_records(*, record: ResumptionRecord) -> list[DeferredRecord]:

@@ -284,3 +284,84 @@ class TestResumptionFactoryCreate:
         assert service is not None
         assert isinstance(service._record_storage, KeyValueFileSystemStorage)
         assert isinstance(service._table_storage, TableFileSystemStorage)
+
+
+class TestSaveAndReadBack:
+    """Node outputs saved through the executor are read back through the service the factory creates."""
+
+    @staticmethod
+    def _save_through_executor(*, params: dict, node_name: str, doc_ids: list[str]) -> None:
+        # Imported here: the executor module imports the factory module at load time
+        from unittest.mock import Mock
+
+        import pyarrow as pa
+
+        from docpipe.core.orchestration.abstract_operator_executor import AbstractOperatorExecutor
+
+        class _Executor(AbstractOperatorExecutor):
+            def get_operator(self):
+                return Mock()
+
+        executor = _Executor(name=node_name, operator="chunker", params=params, job_stats_service=None)
+        executor.create_data_accesses([pa.table({"id": doc_ids, "name": [f"{d}.pdf" for d in doc_ids]})])
+
+    @staticmethod
+    def _read_back(*, config: dict, doc_ids: list[str], batch_num: int | None):
+        service = create_resumption_service(config=config)
+        assert service is not None
+        entry = {"job_run_id": "run-failed", "source_node_name": "chunker", "source_output_index": 0}
+        entries = [{**entry, "doc_id": d, "batch_num": batch_num} for d in doc_ids]
+        merged, injected, unavailable = service.inject_saved_rows(table=None, entries=entries)
+        return merged, injected, unavailable
+
+    @pytest.mark.parametrize("batch_num", [None, 2])
+    def test_default_output_folder(self, tmp_path, monkeypatch, batch_num):
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
+        create_session_info(job_id="job-1")
+        params = {
+            DocpipeConstants.JOB_ID: "job-1",
+            DocpipeConstants.JOB_RUN_ID: "run-failed",
+            DocpipeConstants.DATA_STORAGE_TYPE: "local",
+            DocpipeConstants.BATCH_NUM: batch_num,
+        }
+        self._save_through_executor(params=params, node_name="chunker", doc_ids=["d1", "d2"])
+
+        merged, injected, unavailable = self._read_back(
+            config={
+                DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True,
+                DocpipeConstants.DATA_STORAGE_TYPE: "local",
+                DocpipeConstants.JOB_ID: "job-1",
+                DocpipeConstants.JOB_RUN_ID: "run-current",
+            },
+            doc_ids=["d1"],
+            batch_num=batch_num,
+        )
+
+        assert (sorted(merged.column("id").to_pylist()), injected, unavailable) == (["d1"], ["d1"], [])
+
+    def test_custom_output_folder(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path / "data"))
+        create_session_info(job_id="job-1")
+        output_folder = tmp_path / "mnt_out"
+        local_config = {"output_folder": str(output_folder)}
+        params = {
+            DocpipeConstants.JOB_ID: "job-1",
+            DocpipeConstants.JOB_RUN_ID: "run-failed",
+            DocpipeConstants.DATA_STORAGE_TYPE: "local",
+            "data_local_config": dict(local_config),
+        }
+        self._save_through_executor(params=params, node_name="chunker", doc_ids=["d1"])
+
+        merged, injected, unavailable = self._read_back(
+            config={
+                DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True,
+                DocpipeConstants.DATA_STORAGE_TYPE: "local",
+                DocpipeConstants.JOB_ID: "job-1",
+                DocpipeConstants.JOB_RUN_ID: "run-current",
+                "data_local_config": dict(local_config),
+            },
+            doc_ids=["d1"],
+            batch_num=None,
+        )
+
+        assert (merged.column("id").to_pylist(), injected, unavailable) == (["d1"], ["d1"], [])

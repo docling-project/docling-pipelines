@@ -5,11 +5,10 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from docpipe.core.constants.constants import DocpipeConfigKeys, DocpipeConstants
-from docpipe.core.data_access.data_access_utils import DataAccessConstants
+from docpipe.core.data_access.data_access_utils import DataAccessConstants, DataAccessUtils
 from docpipe.core.models.session_info import get_session_info
 from docpipe.core.orchestration.application.services.resumption_service import ResumptionService
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
@@ -40,25 +39,33 @@ class ResumptionFactory:
         """Create a ResumptionService for the given flow/operator config, or None when resumption is inactive.
 
         Failure records live in the configured record_repository. The node outputs are read from the table
-        repository, which is rooted at DOCPIPE_DATA_PATH, below ``<job_id>/<job_run_id>/data``.
+        repository, which must match how the executors write them (parquet files saved through ``DataAccess``). Its
+        root and the table names are built with ``DataAccessUtils``, the logic the writer uses: by default
+        ``<DOCPIPE_DATA_PATH>/<job_id>/<job_run_id>/data/<node name>_<output index>[/<batch_num>]``, or, when
+        ``data_local_config.output_folder`` is set, ``<output_folder>/<node name>_<output index>[/<batch_num>]``.
         """
         cls._ensure_registered()
         if not ResumptionFactory.is_resumption_enabled(config=config):
             return None
         session_info = get_session_info()
         job_id = (session_info.job_id if session_info else None) or str(config.get(DocpipeConstants.JOB_ID, ""))
-
-        def output_table_name(*, job_run_id: str, node_name: str, output_index: int, batch_num: int | None) -> str:
-            folder = ResumptionFactory._node_folder(node_name=node_name, output_index=output_index, batch_num=batch_num)
-            return f"{job_id}/{job_run_id}/data/{folder}"
+        current_run_id = (session_info.job_run_id if session_info else None) or str(
+            config.get(DocpipeConstants.JOB_RUN_ID, "")
+        )
+        custom_output_folder = DataAccessUtils.custom_intermediate_output_folder(
+            config=config, job_id=job_id, job_run_id=current_run_id
+        )
 
         record_storage = cls.create_record_repository()
-        table_storage = cls.create_table_repository()
+        table_storage = cls.create_table_repository(
+            base_dir=DataAccessUtils.intermediate_output_root(custom_output_folder=custom_output_folder)
+        )
 
         return ResumptionService(
             record_storage=record_storage,
             table_storage=table_storage,
-            output_table_name=output_table_name,
+            custom_output_folder=custom_output_folder,
+            table_name_resolver=DataAccessUtils.node_output_table_name,
             max_retry_attempts=int(
                 config.get(DocpipeConstants.MAX_RETRY_ATTEMPTS, DocpipeConstants.DEFAULT_MAX_RETRY_ATTEMPTS)
             ),
@@ -84,11 +91,16 @@ class ResumptionFactory:
         return store_class(base_dir=base_dir)
 
     @classmethod
-    def create_table_repository(cls) -> TableStoragePort:
+    def create_table_repository(cls, *, base_dir: str | None = None) -> TableStoragePort:
         """Create a table repository instance from docling-pipelines-config.yaml.
 
-        The node outputs are always saved under DOCPIPE_DATA_PATH, so the repository is rooted there and
-        ``base_dir`` must not be configured.
+        The repository reads the node outputs, which the executors always write as parquet files on disk through
+        ``DataAccess``. Its ``type`` must therefore match how node outputs are written; ``filesystem`` is the only type
+        that can read them. The root is the output folder defined by ``DataAccessUtils`` (see
+        ``DataAccessUtils.intermediate_output_root``), so ``base_dir`` must not be configured in the config file.
+
+        Args:
+            base_dir: Root folder of the node outputs; defaults to DOCPIPE_DATA_PATH.
 
         Raises:
             DocpipeException: If the repository type is unknown or ``base_dir`` is configured.
@@ -107,12 +119,13 @@ class ResumptionFactory:
 
         if config.get(DocpipeConfigKeys.BASE_DIR):
             raise DocpipeException(
-                "resumption.table_repository.config.base_dir is not supported: node outputs are always saved "
-                "under DOCPIPE_DATA_PATH. Remove base_dir from docling-pipelines-config.yaml."
+                "resumption.table_repository.config.base_dir is not supported: node outputs are saved to the output "
+                "folder defined by DataAccessUtils (DOCPIPE_DATA_PATH or data_local_config.output_folder). "
+                "Remove base_dir from docling-pipelines-config.yaml."
             )
 
         store_class = cls._table_repositories[repository_type]
-        return store_class(base_dir=get_data_path())
+        return store_class(base_dir=base_dir or DataAccessUtils.intermediate_output_root(custom_output_folder=None))
 
     @classmethod
     def register_resumption_record_repository(cls, store_class: type[KeyValueStoragePort]) -> type[KeyValueStoragePort]:
@@ -201,16 +214,6 @@ class ResumptionFactory:
             return False
         storage_type = config.get(DocpipeConstants.DATA_STORAGE_TYPE, "")
         return bool(storage_type) and storage_type != DataAccessConstants.MEMORY
-
-    @staticmethod
-    def _node_folder(*, node_name: str, output_index: int, batch_num: int | None) -> str:
-        """Return the folder of a node output below the intermediate output folder.
-
-        Sanitized and laid out the same way ``DataAccessUtils.add_node_name_to_output_folder`` does when saving:
-        ``<node name>_<output index>`` and, for micro-batched runs, ``/<batch_num>``.
-        """
-        folder = re.sub(r"\W+", "_", f"{node_name}_{output_index}")
-        return folder if batch_num is None else f"{folder}/{int(batch_num)}"
 
 
 def register_resumption_record_repository(

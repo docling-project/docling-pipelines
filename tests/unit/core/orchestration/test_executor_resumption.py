@@ -12,6 +12,7 @@ import pytest
 
 from docpipe.core.constants.constants import DocpipeConstants, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.models.session_info import create_session_info
 from docpipe.core.orchestration.abstract_operator_executor import AbstractOperatorExecutor
 from docpipe.core.orchestration.application.services.resumption_service import ResumptionService
 from docpipe.core.orchestration.models.resumption_plan import ResumptionRecord
@@ -48,8 +49,16 @@ class _SavedOutputs:
         pq.write_table(table, target / "output.parquet")
 
     @staticmethod
-    def table_name(*, job_run_id: str, node_name: str, output_index: int, batch_num: int | None) -> str:
-        folder = f"{JOB_ID}/{job_run_id}/data/{node_name}_{output_index}"
+    def table_name(
+        *,
+        custom_output_folder: str | None = None,
+        job_id: str = JOB_ID,
+        job_run_id: str,
+        node_name: str,
+        output_index: int,
+        batch_num: int | None,
+    ) -> str:
+        folder = f"{job_id}/{job_run_id}/data/{node_name}_{output_index}"
         return folder if batch_num is None else f"{folder}/{batch_num}"
 
 
@@ -61,6 +70,11 @@ def _table(*doc_ids: str) -> pa.Table:
             "modified_time": pa.array([100] * len(doc_ids), type=pa.int64()),
         }
     )
+
+
+@pytest.fixture(autouse=True)
+def setup_session_info():
+    create_session_info(job_id=JOB_ID, job_run_id="run-2")
 
 
 @pytest.fixture
@@ -78,7 +92,7 @@ def store(tmp_path, monkeypatch, reader):
             record_storage=record_storage,
             max_retry_attempts=3,
             table_storage=table_storage,
-            output_table_name=reader.table_name,
+            table_name_resolver=reader.table_name,
         ),
     )
     return record_storage
@@ -269,17 +283,17 @@ class TestResumedSuccess:
 
     @staticmethod
     def _record_failures(store, *node_ids: str) -> None:
+        create_session_info(job_id=JOB_ID, job_run_id=RUN_ID)
         service = ResumptionService(record_storage=store, max_retry_attempts=3)
         for node_id in node_ids:
             service.record_failures(
-                job_id=JOB_ID,
-                job_run_id=RUN_ID,
                 node_id=node_id,
                 node_name=node_id,
                 input_table=_table("d1"),
                 failures=[{"doc_id": "d1", "doc_name": "d1.pdf", "reason": "original failure"}],
                 batch_num=1,
             )
+        create_session_info(job_id=JOB_ID, job_run_id="run-2")
 
     def test_success_at_target_clears_only_this_nodes_failure(self, store, reader):
         self._record_failures(store, NODE_ID, "other-branch")

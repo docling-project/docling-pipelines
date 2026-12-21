@@ -361,10 +361,12 @@ resumption:
     config: {}           # base_dir is not allowed here
 ```
 
+> **Note:** `table_repository.type` must match how node outputs are written. The executors always save node outputs as parquet files on disk (through `DataAccess`), so `filesystem` is the only type that can read them. Another type would read from storage that nothing writes to and find no documents to resume.
+
 | Repository | Purpose | `base_dir` |
 |---|---|---|
 | `record_repository` | Stores the failure records (failed node, `job_run_id`, micro-batch number, error message) | Optional. Defaults to `DOCPIPE_DATA_PATH` (or `./data`). |
-| `table_repository` | Reads the intermediate node output saved by the failed run | Not supported. Node outputs are always saved under `DOCPIPE_DATA_PATH`, so the repository is rooted there. Setting `base_dir` makes creation of the resumption service fail. |
+| `table_repository` | Reads the intermediate node output saved by the failed run | Not supported. The repository is rooted at the output folder that `DataAccessUtils` defines for node outputs: `DOCPIPE_DATA_PATH` by default, or the flow's `data_local_config.output_folder` when set. Setting `base_dir` makes creation of the resumption service fail. |
 
 Both repositories default to `filesystem` when the section is omitted. `filesystem` is the only backend registered today; an unknown `type` fails with an error that lists the available types. Backends register themselves with the `@register_resumption_record_repository` and `@register_resumption_table_repository` decorators and a `STORE_BACKEND` class attribute.
 

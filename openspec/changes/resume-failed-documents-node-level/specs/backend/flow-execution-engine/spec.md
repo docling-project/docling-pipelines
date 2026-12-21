@@ -94,7 +94,15 @@ The engine SHALL resolve the failure-record store and the stored-node-output rea
 
 #### Scenario: Table repository base directory is rejected
 - **WHEN** `resumption.table_repository.config.base_dir` is set
-- **THEN** creating the resumption service fails, because node outputs are always saved under the data path
+- **THEN** creating the resumption service fails, because the reader's root is the output folder defined by `DataAccessUtils`, not a resumption setting
+
+#### Scenario: Table repository type matches how node outputs are written
+- **WHEN** node outputs are saved by the executors
+- **THEN** they are parquet files on disk, so `table_repository.type` must be `filesystem` to find them
+
+#### Scenario: Custom output folder is used for resumption
+- **WHEN** a flow sets `data_local_config.output_folder` and enables resumption
+- **THEN** the stored node output is read from that folder, built with the same `DataAccessUtils` logic the executors use to save it, and failed documents are resumed
 
 ### Requirement: Batched access to failure records
 The engine SHALL read and update failure records for a group of documents with a single lookup instead of one lookup per document, and SHALL create one resumption service per node and reuse it in the executor and the Ingest operator.

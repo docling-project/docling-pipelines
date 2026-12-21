@@ -122,7 +122,9 @@ resumption:
       base_dir: ./data
   table_repository:
     type: filesystem
-    # Node outputs are always read from DOCPIPE_DATA_PATH (default ./data), so base_dir must not be set here;
+    # Node outputs are parquet files written through DataAccess, so only the filesystem type can read them; the type
+    # must match how node outputs are written. The root folder is the output folder defined by DataAccessUtils
+    # (DOCPIPE_DATA_PATH, or data_local_config.output_folder when a flow sets it), so base_dir must not be set here;
     # creating the resumption service fails if it is.
     config: {}
 

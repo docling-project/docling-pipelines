@@ -367,9 +367,7 @@ class AbstractOperatorExecutor:
         self._injected_resumed_ids = injected_ids
         self._unavailable_resumed_entries = unavailable
         if unavailable:
-            service.discard_all_for_ids(
-                job_id=self._resumption_job_id(), doc_ids=[entry["doc_id"] for entry in unavailable]
-            )
+            service.discard_all_for_ids(doc_ids=[entry["doc_id"] for entry in unavailable])
         logger.info(
             "Resumed %s deferred documents at node '%s' (%s without a usable saved input)",
             len(injected_ids),
@@ -424,7 +422,6 @@ class AbstractOperatorExecutor:
         failed_docs = metadata.get(Metrics.External.FAILED_DOCS, []) or []
         failed_ids = {doc.get("id") for doc in failed_docs if isinstance(doc, dict)}
         service.clear_node_success(
-            job_id=self._resumption_job_id(),
             node_id=self._params[OperatorConstants.Columns.ID],
             node_name=self._name,
             doc_ids=[doc_id for doc_id in self._injected_resumed_ids if doc_id not in failed_ids],
@@ -440,8 +437,6 @@ class AbstractOperatorExecutor:
         if isinstance(non_recoverable, pa.Table) and non_recoverable.num_rows > 0:
             non_recoverable_ids = set(non_recoverable[OperatorConstants.Misc.ID].to_pylist())
 
-        job_id = self._resumption_job_id()
-        job_run_id = str(self._params.get(DocpipeConstants.JOB_RUN_ID))
         batch_num = self._params.get(DocpipeConstants.BATCH_NUM)
         node_id = self._params[OperatorConstants.Columns.ID]
         exhausted: list[ResumptionRecord] = []
@@ -461,8 +456,6 @@ class AbstractOperatorExecutor:
             doc_refs.append(doc)
         if failed_entries:
             records = service.record_failures(
-                job_id=job_id,
-                job_run_id=job_run_id,
                 node_id=node_id,
                 node_name=self._name,
                 input_table=self._resumption_input,
@@ -487,8 +480,6 @@ class AbstractOperatorExecutor:
             service = self._resumption_service
             if service is None:
                 return
-            job_id = self._resumption_job_id()
-            job_run_id = str(self._params.get(DocpipeConstants.JOB_RUN_ID))
             batch_num = self._params.get(DocpipeConstants.BATCH_NUM)
             node_id = self._params[OperatorConstants.Columns.ID]
             reason = f"{type(exc).__name__}: {exc}"[:500]
@@ -496,8 +487,6 @@ class AbstractOperatorExecutor:
             if doc_ids:
                 failed_entries = [{"doc_id": doc_id, "doc_name": "", "reason": reason} for doc_id in doc_ids]
                 records = service.record_failures(
-                    job_id=job_id,
-                    job_run_id=job_run_id,
                     node_id=node_id,
                     node_name=self._name,
                     input_table=self._resumption_input,
