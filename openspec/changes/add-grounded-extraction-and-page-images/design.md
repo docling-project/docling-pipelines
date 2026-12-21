@@ -72,7 +72,7 @@ All paths are under `src/docpipe/`.
 | domain | `core/operators/extract/domain/page_models.py` | `PageSize`, `PageData`: page sizes and columnar word boxes. No Docling or framework import |
 | ports | `extract/ports/outbound/text_extraction.py` | Adds `collect_page_data`. Shared `image_path` column handling |
 | ports | `extract/ports/outbound/entity_extraction.py` | Adds `supports_page_data = False` and optional `pages_data` |
-| ports | `storage/interfaces/binary_storage_port.py` | `BinaryStoragePort`: `put(*, key, data)`, `delete_prefix(*, prefix)` |
+| ports | `storage/interfaces/binary_storage_port.py` | `BinaryStoragePort`: `put(*, key, data)`, `delete_prefix(*, prefix)`. Both check the key or prefix in the same way |
 | services | `extract/services/docling_layout_parser.py` | Docling JSON to `PageData` |
 | services | `extract/services/layout_sources.py` | Finds and parses the layout column of a row |
 | services | `extract/services/page_data_store.py` | Take-once in-process hand-off |
@@ -135,6 +135,9 @@ The last five fields appear only on table cells. A plain field has the same stru
 | List of plain values | One record per item, label `<list>[<index>]` |
 | Value not located, or no layout | `bbox` and `page_number` null, `confidence` 0.0, `status` `not_found` |
 | Value from the `docling` provider | Same, but `page_number` is the page the value came from |
+| List of objects in a nested object | A table named by its dotted path: `table_name` `vendor.contacts`, label `vendor.contacts.email` |
+| List inside a table cell | Belongs to the cell's row. Label with an index: `line_items.codes[0]`, or `line_items.taxes[0].rate` for objects |
+| List that mixes objects and plain values | Not a table. One record per value: `<list>[<index>]` or `<list>[<index>].<field>` |
 | Null or missing table cell | Record with null value text, `status` `not_found` |
 | Null or empty field outside a table, or empty list | No record |
 | Number or boolean | Text in JSON spelling: `"5"`, `"true"` |
@@ -157,6 +160,8 @@ The last five fields appear only on table cells. A plain field has the same stru
 | Entity-only node, upstream node listed `json` in `additional_formats` | Yes |
 | Entity-only node, upstream node wrote only markdown | No |
 | Formats without page positions, for example Markdown and plain text | No |
+
+**Table columns** are all fields that occur in any row, in the order in which they first occur. `table_col_index` is the position in that order. The inverse function rebuilds the object from the labels and indexes. Field names that contain a dot or a bracket cannot be told apart from nesting, so they come back as nested objects.
 
 Ids are numbered in document order, from 1, and are unique within a document.
 
@@ -234,7 +239,7 @@ Trying the bundle first would convert a document twice whenever the guess is wro
 
 **D10. One generic binary storage port.** Storing bytes under a key is not specific to images or to extraction, so the port sits with the other storage ports and image rules stay in the persister.
 
-**D11. `global_storage` is used only if it can store bytes.** Deployments often set it to `postgres` or `duckdb`. In that case page images fall back to the filesystem with one log line. An unknown type in `page_image_storage` itself is an error.
+**D11. `global_storage` is used only if it can store bytes.** Deployments often set it to `postgres` or `duckdb`. In that case page images fall back to the filesystem with one warning, because workers on other machines then need shared storage. An unknown type in `page_image_storage` itself is an error.
 
 **D12. Images never enter the table.** With page images on, Docling's JSON export contains every page as base64 (confirmed with docling-core 2.108.0). The operator removes `pages.*.image` before writing `content_json` or parsing layout.
 
@@ -253,12 +258,12 @@ Trying the bundle first would convert a document twice whenever the guess is wro
 | B3 | `max_doc_chars` | Truncation limit | Deprecated. Content size per call | Flows that set it: one warning per run, no more truncation |
 | B4 | `entities` column | Object from LLM providers, list of pages from `docling` | **Breaking:** list of key-value records with page and box | Every consumer of the column, for all entity providers |
 | B5 | Serve request | `json` only if listed | `json` also requested when the same node grounds entities | Larger responses from Docling Serve. `content_json` still appears only if listed |
-| B6 | `pages_processed` | Estimated for Serve results without JSON | Native page count whenever layout was collected (accepted) | Page statistics can change for same-node LLM flows on Docling Serve |
+| B6 | `pages_processed` | Estimated for Serve results without JSON, and always for artifact results | Native page count whenever layout was collected (accepted) | Page statistics can change for same-node LLM flows on Docling Serve |
 | B7 | Entity-only node | Converts the document again | Uses the existing content column | Flows with two Extract nodes: faster, and the first node's text is kept |
 | B8 | All chunks fail | Not applicable | Document recorded as failed | Paged documents |
 | B9 | Some chunks fail | Not applicable | Document succeeds with the rest, is counted in node metadata and logged | Paged documents, and the `docling` provider when pages have errors |
 | B10 | Values in `entities` | Text, except booleans, and numbers from the `docling` provider | **Breaking:** always text | Consumers that read booleans, or numbers from the `docling` provider |
-| B11 | Curation | Object input | **Breaking:** list input only. A boolean copied without a transformation becomes the text `true` or `false` in `transformed_entities`. Results of the `docling` provider can now be curated. | Consumers of booleans in `transformed_entities` |
+| B11 | Curation | Object input | **Breaking:** list input only. A boolean copied without a transformation becomes the text `true` or `false` in `transformed_entities`. Results of the `docling` provider can now be curated. | Consumers of booleans in `transformed_entities`, including `entity_store`, which derives column types from the values |
 | B12 | Page images | None | Files and `image_path` with `page_images: true` | Opt-in only |
 | B13 | `image_export_mode` | Schema rejects `referenced`; README allows `referenced` and `none` | `referenced` accepted; README lists the three real values. Overridden, with a log line, when page images are on | Docling Serve flows |
 | B14 | Download of Docling Serve text results | No size limit | Limit of 512 MB; failure messages give the HTTP status only | Docling Serve flows with artifact storage |
@@ -329,6 +334,8 @@ The entity format is breaking (B4, B10, B11). These consumers must act:
 | Anyone who curates tables written before the upgrade, or by another tool | Extract again, or convert each object with `build_kvp_entities(extracted=..., grounding={})` | Before curating |
 | Code, SQL or dashboards that read fields from `entities` | Look up records by `key.semantic_label`, convert with `kvp_entities_to_dict`, or use `expand_extracted_data` | Before upgrading |
 | Custom operators downstream of Extract | Same | Before upgrading |
+| `entity_store` with `entities_column` set to the Extract output | It accepts only an object. Put `entity_curation` before it, which is the default setup | Before upgrading |
+| `entity_store` tables with boolean columns | Add a boolean transformation to the field in the document class. Without it, new tables get a text column | Before upgrading |
 | Readers of `page_no` or `errors` from the `docling` provider | Use `page_number` of each record. Failed pages are in the log, and a document with no usable page is in `failed_docs` | Before upgrading |
 | Models with a small context window | Set `max_input_tokens` so that input plus `max_tokens` fits | Before upgrading |
 | Anyone tracking LLM cost | Expect more calls for long documents. `max_pages` bounds them | After upgrading |
@@ -340,7 +347,7 @@ The entity format is breaking (B4, B10, B11). These consumers must act:
 **Spec PR**
 
 > - **Planned breaking change (Stage 2):** `entities` becomes a JSON list of key-value records for all entity providers, and `EntityCurationOperator` accepts only that list. There is no compatibility setting.
-> - **Release:** this is planned for a minor release, not a major one. `RELEASE_PROCESS.md` ties breaking changes to a major release but also provides for a "breaking MINOR" with a migration guide, which Stage 2 includes. Please raise any objection on this PR, before Stage 2 is implemented.
+> - **Release:** this is planned for a minor release, not a major one. `RELEASE_PROCESS.md` ties breaking changes to a major release. Its checklist also mentions a "breaking MINOR", which needs a migration guide, and Stage 2 includes one. This is an exception that needs the maintainers' agreement. Please raise any objection on this PR, before Stage 2 is implemented.
 > - `max_doc_chars` is deprecated, not removed. It follows the normal deprecation window.
 
 **Stage 1**: no breaking change. Under "Description":
@@ -398,7 +405,7 @@ Documentation ships in the same PR as the behaviour it describes.
 | `docs/guides/ADVANCED_CONFIGURATION.md` | `page_image_storage`, fallback rules, shared storage for distributed workers | 5 |
 | `docs/guides/SECURITY_BEST_PRACTICES.md` | Page images hold unredacted content and outlive the job run | 5 |
 | | Artifact download rules | 7 |
-| **New:** `docs/guides/MIGRATION_GUIDE_<version>.md` | From the template: sections 6.1, 6.2 and 6.4, with before and after examples for the entity format and the size limit. Curation's format error links to it | Started in 1, extended by each stage |
+| **New:** `docs/guides/MIGRATION_GUIDE_<version>.md` | From the template: sections 6.1, 6.2 and 6.4, with before and after examples for the entity format and the size limit. Curation's format error links to it. For Stage 2 it includes a DuckDB query that reads a field from the records, because a JSON path query on the old object returns null without an error | Started in 1, extended by each stage |
 | **New:** `docs/guides/GROUNDED_EXTRACTION_GUIDE.md` | End-to-end: extract, ground, save pages, draw the box | 3, completed in 5 |
 
 Samples and examples:
@@ -465,7 +472,7 @@ graph LR
 | Word boxes are interpolated inside a paragraph box, so a value in a multi-line paragraph gets the full paragraph height | Documented. Table cells and single-line text are precise |
 | A table row split across chunks may come back as two rows | Tail context and prompt rule. No stitching for specific document types |
 | Page images contain content that redaction operators removed from text | Off by default; documented in the security guide |
-| Inline images enlarge the response by about a third | Size limits in Stage 6, bundle in Stage 7 |
+| Inline images enlarge the response by about a third, and the whole response is in memory while it is parsed | Size limits in Stage 6. The guide recommends the bundle source of Stage 7 for long documents |
 | Images remain after a run is deleted or a worker is killed | Documented. A retention tool is a follow-up |
 | Distributed workers write to local disks | Shared storage required, as for the existing table outputs |
 
@@ -513,6 +520,10 @@ class PageData:
 - **Items parsed:** paragraphs, headings, lists, code, captions, and table cells (`table.data.table_cells`).
 - **Coordinates:** for a `BOTTOMLEFT` origin, `y0 = page_height - t` and `y1 = page_height - b`. The box is then normalised to `(min(l, r), min(y0, y1), max(l, r), max(y0, y1))`.
 - **`PageDataStore`:** thread-safe. `take(doc_id)` returns and removes the entry. It is a context manager that clears itself on exit. Finished text and entity futures are removed from the lookup tables as results arrive.
+- **No layout for text files:** `.txt` files get a generated document without positions. Do not export or parse JSON for them.
+- **DocLang content:** with `doc_format: doclang`, the content column holds XML. It is sent to the LLM as it is today. Grounding uses the layout and does not depend on the content format.
+- **Content reuse in entity-only nodes:** decide before file extensions are checked, because the content no longer has to be converted. Use `EntityExtractionService`, not the streaming path, and pass each row's layout to the adapter there.
+- **Artifact results of Docling Serve:** return the page count from the parsed layout. Today only inline results do.
 - **Layout lookup:** one mapping from format to parser, with `json` as its only entry.
 
 ### 12.2 Chunks and calls (Stages 1 and 4)
@@ -527,6 +538,10 @@ class PageChunk:
 
 - **Result of the extractor:** `entities`, `grounding`, number of pages sent, number of LLM calls, whether `max_pages` cut the document, and page hints by field path.
 - **Token estimate:** `ceil(characters / 4)`. The content budget is `max_input_tokens` minus the measured prompt overhead and the reserve for the tail context, and at least 256.
+- **Early stop:** decided from the JSON template that the prompt shows, plus the values returned so far. The template shows every nested field of the `fields` format as a list, so schemas with nested fields always process the whole document. The `columns` and flat formats have no list in the template, so a returned list also prevents the stop.
+- **Merging lists:** rows in which every value is empty are dropped, because a model often returns the empty row of the template for a part without rows.
+- **Retries:** the LLM clients already retry each call with a growing delay. A chunk counts as failed only after that.
+- **Deprecation warning:** operators are created again for each batch, so the warning is limited per node and job run. Without a job run, for example with `--validate`, each instance warns.
 - **Packing:** pages are added to a chunk in order until the next page would exceed the budget. Pages are joined with `--- page break ---`.
 - **Prompt addition:** only paged calls get an extra instruction that explains the `=== PAGE n ===` markers, the tail context, and table rows that continue across pages.
 - **Layout text:** words are sorted by `y0` and grouped into lines with a tolerance of 6 points, then sorted by `x0`. The gap between two words becomes `max(1, floor(gap / average character width))` spaces, which keeps columns apart.
@@ -550,7 +565,7 @@ The result, which package consumers can read directly, is a plain dictionary:
 }
 ```
 
-It is empty when there is no layout.
+It is empty when there is no layout. The `docling` provider also fills it: `page` is set, `bbox` is null and `status` is `not_found`.
 
 Page hints limit the search to the pages of the chunk that produced the value. Matching uses an index over normalised words, because a linear scan per field is too slow for long documents.
 
@@ -571,7 +586,7 @@ Page hints limit the search to the pages of the chunk that produced the value. M
 - `include_images` defaults to true in this client. Unless the user set it, it becomes false when page images are on. With `true` the markdown changes and the payload grows.
 - `GET /v1/capabilities` returns `targets.default`, `targets.allowed`, `image_export_modes` and `features.artifact_storage`. The endpoint can be disabled or missing. The client method uses a short timeout, returns `None` on any failure and never raises. The adapter reads it once, under a lock.
 - A mode that the server does not allow is rejected with HTTP 422.
-- **Bundle layout:** the exported documents are at the root of the zip, and images are in a subdirectory. Read the first `.json` member by sorted name and resolve `pages.<n>.image.uri` inside the archive. Do not rely on image file names. Documents without images have no bundle, which is normal.
+- **Bundle layout:** the exported documents are at the root of the zip, and images are in a subdirectory. Read the first `.json` member by sorted name and resolve `pages.<n>.image.uri` inside the archive. Treat it as a POSIX path: decode it, normalise it with `posixpath`, reject backslashes, drive letters, absolute paths and parent segments, and look it up in the list of members. Do not rely on image file names. Documents without images have no bundle, which is normal.
 - **Page keys** in the JSON are strings. Reject keys that are not positive integers.
 - `.txt` files never reach the server and have an empty `image_path`.
 
@@ -596,6 +611,7 @@ Page hints limit the search to the pages of the chunk that produced the value. M
 - With `use_processes: true`, the worker builds the storage adapter from picklable configuration. A live client is never pickled.
 - `doc_uuid` is a new UUID for each attempt, so a retry never overwrites earlier output. It is never read from input. `job_run_id` must match `^[A-Za-z0-9._-]+$` and must not be `.` or `..`.
 - A page must start with the PNG signature `\x89PNG\r\n\x1a\n`.
+- `delete_prefix` accepts only a prefix of the form `results/<run>/<doc_uuid>/`. It never deletes the storage root or a run directory.
 - The filesystem adapter writes to a temporary file and then calls `os.replace`. It uses the default permissions and does not widen them. The base directory is `get_data_path()`.
 - The registry follows the existing `ContentStorageFactory` pattern. `ContentStoragePort` is not extended, because it is text-only and has other users.
 - `image_path` is added in two places: `_run_streaming_pipeline` and `TextExtractionPort._apply_extracted_content`. Both must drop failed rows from it in the same way as from the other columns.
@@ -611,6 +627,7 @@ Page hints limit the search to the pages of the chunk that produced the value. M
 
 - Check the declared entry size first, and enforce the limit again while reading, because the declared size can be wrong.
 - Downloads go to a spooled temporary file that is closed in a `finally` block. TLS verification follows `verify_ssl`.
+- HTTP client exceptions contain the URL in their text. Catch them in `artifact_fetcher.py` and raise a new error with the status or error class only, `from None`, so that the URL is not in the traceback either.
 - Log document ids, page counts and error classes only. Do not log URLs, tokens, credentials or file contents.
 - A PDF or image without page images logs a warning. For other formats the message is at debug level.
 

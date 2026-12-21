@@ -14,7 +14,7 @@ Each numbered stage is one stacked PR. Do not start a stage before its prerequis
 - [ ] 1.3 [backend] Add `services/layout_aware_entity_extractor.py`: injected callables, merge rules, early stop for all three schema formats, tail context, chunk failure rules.
 - [ ] 1.4 [backend] Replace truncation in `LLMEntityAdapter.extract_entities_single`. Test that the messages for a document that fits equal the current ones.
 - [ ] 1.5 [backend] Map `max_doc_chars` to the content budget with one `DeprecationWarning` and log line per run. Mark it as deprecated in metadata. Open the tracking issue labelled `deprecation`.
-- [ ] 1.6 [backend] Add `entities_partial_docs_count` to node metadata with a `SUM` aggregation strategy and tests.
+- [ ] 1.6 [backend] Add `entities_partial_docs_count` to node metadata with a `SUM` aggregation strategy and tests, on the streaming path, in `EntityExtractionService` and in `_consolidate_metadata`.
 - [ ] 1.7 [backend] Update the Stage 1 documents, sample flows, example and notebook. Start the migration guide. Put the Stage 1 text of `design.md` 6.5 in the PR.
 - [ ] 1.8 [backend] Verify: extract and entity curation unit tests, `ruff`, `mypy`, `--validate` on changed sample flows.
 
@@ -22,9 +22,9 @@ Each numbered stage is one stacked PR. Do not start a stage before its prerequis
 
 - [ ] 2.1 [backend] Find every reader of the `entities` column in `src`, `examples`, `sample_flows`, notebooks and tests, and list them in the PR.
 - [ ] 2.2 [backend] Add `services/kvp_entity_builder.py` with the record builder and its inverse. Cover each row of the record table in `design.md` 3.2, and the round trip.
-- [ ] 2.3 [backend] Write records on the streaming path of `ExtractOperator` and in `EntityExtractionService`, for every provider. Merge the pages of the `docling` provider in `DoclingEntityAdapter` and report page errors as specified. Write `[]` for rows without values. Keep `expand_extracted_data` on the extracted object.
+- [ ] 2.3 [backend] Write records on the streaming path of `ExtractOperator` and in `EntityExtractionService`, for every provider. Merge the pages of the `docling` provider in `DoclingEntityAdapter` and report page errors and partial documents as specified. Write `[]` for rows without values. Keep `expand_extracted_data` on the extracted object.
 - [ ] 2.4 [backend] Read key-value records in `EntityCurationOperator` and fail a document with any other format. Move the existing curation tests to records. Test a document class with scalars, transformations and an array table.
-- [ ] 2.5 [backend] Update the operator metadata description of `entities`, the affected tests, and the Stage 2 documents and examples. Put the Stage 2 text of `design.md` 6.5 in the PR, with a link to the spec PR.
+- [ ] 2.5 [backend] Update the operator metadata description of `entities`, the affected tests, and the Stage 2 documents and examples. Document the effect on `entity_store`. Put the Stage 2 text of `design.md` 6.5 in the PR, with a link to the spec PR.
 - [ ] 2.6 [backend] Verify: extract and entity curation unit tests, curation integration test, `ruff`, `mypy`.
 
 ## 3. Grounding

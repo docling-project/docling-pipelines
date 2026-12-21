@@ -50,7 +50,7 @@ Backward compatibility for the `entities` format is deliberately not provided. "
 
 **Layer: full-stack.** Mostly backend, plus three fields in the existing Extract panel, delivered as the last stage. The panel is in scope because it writes `max_doc_chars` today.
 
-- **Operators:** `extract_operator`, `entity_curation`.
+- **Operators:** `extract_operator`, `entity_curation`. No code change in `entity_store`, but its input changes: see "Compatibility and migration" in `design.md`.
 - **Storage:** new `BinaryStoragePort` with a filesystem adapter and a registry. New optional `page_image_storage` block in `docling-pipelines-config.yaml`.
 - **REST:** no route or DTO changes. `GET /api/v1/operators/metadata` lists the new attributes and columns and marks `max_doc_chars` as deprecated.
 - **Frontend:** the Extract custom panel (Carbon `NumberInput` and `Toggle`, existing layout). No `/ui` route, BFF proxy or Redux slice changes.

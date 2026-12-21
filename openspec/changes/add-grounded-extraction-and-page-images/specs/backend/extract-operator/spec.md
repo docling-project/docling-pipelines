@@ -121,6 +121,10 @@ When the input table already contains the configured `doc_column` and the entity
 - **WHEN** an upstream node wrote `content` and `content_json`, and an entity-only node follows
 - **THEN** the documents are not converted again and the values are grounded
 
+#### Scenario: File type that this node could not convert
+- **WHEN** the row has content, and its file type is not supported by the text provider of the entity-only node
+- **THEN** the row is not skipped and its entities are extracted
+
 #### Scenario: Upstream node did not keep JSON
 - **WHEN** 50 rows have content but no layout column
 - **THEN** entities are extracted for all rows, all boxes are null, and exactly one warning explains how to enable layout
@@ -200,12 +204,16 @@ The operator SHALL write `<output_column>` (default `entities`) as a JSON string
 - **WHEN** a document succeeds or is skipped with no extracted values
 - **THEN** its `entities` value is `[]`
 
+#### Scenario: No document was processed
+- **WHEN** every document of the node is skipped or fails
+- **THEN** the column is not added, as before this change
+
 #### Scenario: Failed documents are removed
 - **WHEN** the second of three documents fails text extraction
 - **THEN** the remaining two rows each hold their own records
 
 ### Requirement: Page results of the docling entity provider
-The `docling` entity provider returns one result per page. The operator SHALL merge them with the rules for chunks: the first non-empty scalar wins and lists are concatenated. Each record SHALL carry the number of the page its value came from, with a null box and status `not_found`. Page errors SHALL be logged. A document SHALL fail when no page gives data and at least one page has an error, and SHALL count in `entities_partial_docs_count` when only some pages give data.
+The `docling` entity provider returns one result per page. The operator SHALL merge them with the rules for chunks: the first non-empty scalar wins and lists are concatenated. Each record SHALL carry the number of the page its value came from, with a null box and status `not_found`. Page errors SHALL be logged. A document SHALL fail when no page gives data and at least one page has an error, and SHALL count in `entities_partial_docs_count` when some pages give data and others have an error.
 
 #### Scenario: Two pages
 - **WHEN** page 1 gives `invoice_number` and one line item, and page 2 gives one more line item
@@ -214,6 +222,14 @@ The `docling` entity provider returns one result per page. The operator SHALL me
 #### Scenario: All pages have errors
 - **WHEN** every page returns text that is not valid JSON
 - **THEN** the document is recorded in `failed_docs` with the page errors as the reason
+
+#### Scenario: Blank page
+- **WHEN** page 1 gives data and page 2 gives none, without an error
+- **THEN** the document is not counted as partial
+
+#### Scenario: Page result is not an object
+- **WHEN** a page returns a JSON list instead of an object
+- **THEN** that page counts as a page with an error, and the other pages are used
 
 ### Requirement: Expanded entity columns
 The columns created by `expand_extracted_data` SHALL be built from the extracted object. For LLM providers, their names and values SHALL be the same as before this change.
@@ -232,6 +248,18 @@ Each record SHALL carry `key.semantic_label`, the value text, a `bbox` (`x`, `y`
 #### Scenario: Nested value in a cell
 - **WHEN** a line item contains `tax: {"rate": "5"}`
 - **THEN** a record with label `line_items.tax.rate` and value `5` is written
+
+#### Scenario: Table in a nested object
+- **WHEN** the object has `vendor.contacts` with two entries that have an `email`
+- **THEN** two records have label `vendor.contacts.email` and `table_name` `vendor.contacts`, with row indexes 0 and 1
+
+#### Scenario: List in a cell
+- **WHEN** the first line item has `codes: ["A", "B"]`
+- **THEN** two records in row 0 of `line_items` have the labels `line_items.codes[0]` and `line_items.codes[1]`
+
+#### Scenario: Rows with different fields
+- **WHEN** row 0 has the field `a` and row 1 has the fields `b` and `a`
+- **THEN** both rows have records for `a` with column index 0 and for `b` with column index 1
 
 ### Requirement: Values are text in key-value records
 `value.raw_text` and `value.normalized_text` SHALL hold the value as text. Strings SHALL be unchanged. Numbers and booleans SHALL use their JSON spelling.
@@ -306,12 +334,16 @@ Page images SHALL be written through a storage port with a filesystem adapter as
 - **WHEN** a key contains `..` or starts with `/`
 - **THEN** the write is rejected and no file is created
 
+#### Scenario: Unsafe deletion
+- **WHEN** a prefix to delete is empty, `/`, `.`, contains `..`, or names more than the images of one document
+- **THEN** the deletion is rejected and no file is removed
+
 ### Requirement: Page image storage selection
 The backend SHALL be chosen by the `page_image_storage` block of the runtime configuration, then by `global_storage` when its type can store binary data, then the filesystem under the data path.
 
 #### Scenario: Database as global storage
 - **WHEN** `global_storage.type` is `postgres` and `page_image_storage` is absent
-- **THEN** images are written to the filesystem and one log line explains the fallback
+- **THEN** images are written to the filesystem, and one warning says so and that workers on other machines need shared storage
 
 #### Scenario: Unknown backend
 - **WHEN** `page_image_storage` names an unregistered type
