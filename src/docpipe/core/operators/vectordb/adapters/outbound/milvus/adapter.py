@@ -191,6 +191,8 @@ class MilvusAdapter(VectorStorePort):
             add_sparse_vector=self.add_sparse_vector,
         )
 
+        self._cached_pks: dict[str, set[str]] = {}
+
         logger.info(
             "Initialized MilvusAdapter for collection: %s (vector_mode: %s, index: %s, metric: %s, lite: %s)",
             self.collection_name,
@@ -241,7 +243,7 @@ class MilvusAdapter(VectorStorePort):
         return MilvusConfig
 
     def index_documents(self, documents: list[tuple[str, dict[str, Any]]]) -> tuple[int, list[dict[str, Any]]]:
-        """Index documents in Milvus.
+        """Index documents in Milvus with a deduplication check.
 
         Args:
             documents: List of (doc_id, document_dict) tuples to index
@@ -249,16 +251,56 @@ class MilvusAdapter(VectorStorePort):
         Returns:
             Tuple of (success_count, failed_items)
         """
-        # Create batches; rows that cannot be stored are rejected here instead of failing their batch
-        batches, rejected_items = self.batch_processor.create_batches(documents=documents)
+        # Extract unique file IDs from incoming documents to verify cache coverage
+        file_ids = {
+            str(doc_data.get("id") or doc_data.get("doc_id_hash"))
+            for _, doc_data in documents
+            if doc_data.get("id") or doc_data.get("doc_id_hash")
+        }
 
-        # Process batches
-        success_count, insert_failed_items = self.batch_processor.process_batches(batches=batches)
-        failed_items: list[dict[str, Any]] = rejected_items + insert_failed_items
+        # Fetch any file IDs not currently in cache
+        missing_file_ids = [fid for fid in file_ids if fid not in self._cached_pks]
+        if missing_file_ids:
+            self.get_chunk_ids_for_documents(missing_file_ids)
 
-        logger.debug("Indexed %s documents in %s batches, %s failed", success_count, len(batches), len(failed_items))
+        # Flatten cached PKs for O(1) membership check
+        existing_pks = {pk for f_id in file_ids for pk in self._cached_pks.get(f_id, set())}
 
-        return success_count, failed_items
+        # Separate new/changed chunks from already existing chunks
+        filtered_documents = []
+        skipped_count = 0
+        for chunk_pk, doc_data in documents:
+            if chunk_pk in existing_pks:
+                skipped_count += 1
+            else:
+                filtered_documents.append((chunk_pk, doc_data))
+
+        if skipped_count > 0:
+            logger.info(
+                "Deduplication check: skipped %s chunks that already exist in Milvus collection '%s'",
+                skipped_count,
+                self.collection_name,
+            )
+
+        inserted_count, failed_items = 0, []
+        if filtered_documents:
+            # Create batches; rows that cannot be stored are rejected here instead of failing their batch
+            batches, rejected_items = self.batch_processor.create_batches(documents=filtered_documents)
+
+            # Process batches
+            inserted_count, insert_failed_items = self.batch_processor.process_batches(batches=batches)
+            failed_items = rejected_items + insert_failed_items
+
+            logger.debug(
+                "Indexed %s documents in %s batches, %s failed",
+                inserted_count,
+                len(batches),
+                len(failed_items),
+            )
+
+        # Success count includes both inserted and skipped/already-present chunks
+        total_success = inserted_count + skipped_count
+        return total_success, failed_items
 
     def query_by_doc_names(self, doc_names: list[str], fields: list[str] | None = None) -> list[dict[str, Any]]:
         """Query documents by their names.
@@ -366,7 +408,9 @@ class MilvusAdapter(VectorStorePort):
         Returns:
             Mapping of doc_id -> set of chunk PKs.
         """
-        return self.batch_processor.get_chunk_ids_for_documents(doc_ids=doc_ids)
+        results = self.batch_processor.get_chunk_ids_for_documents(doc_ids=doc_ids)
+        self._cached_pks.update(results)
+        return results
 
     def generate_chunk_pk(self, *, file_id: str, chunk_index: int, chunk_content: str) -> str:
         """Generate a content-hash composite primary key for this chunk.

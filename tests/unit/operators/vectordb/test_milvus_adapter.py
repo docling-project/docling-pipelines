@@ -463,3 +463,77 @@ class TestMilvusAdapterIndexDocuments:
         adapter.batch_processor.process_batches.assert_called_once_with(batches=batches)
         assert success_count == 1
         assert failed_items == rejected + insert_failed
+
+
+class TestMilvusAdapterChunkDeduplication:
+    """Tests for Milvus adapter chunk-level deduplication and existence checking."""
+
+    def test_insert_new_chunk_queries_existing_and_inserts(self):
+        """A new chunk that does not exist in the collection should be inserted."""
+        adapter = _make_adapter()
+        # Mock batch processor behavior
+        batches = [[{"pk": "new_chunk_pk"}]]
+        adapter.batch_processor.create_batches.return_value = (batches, [])
+        adapter.batch_processor.process_batches.return_value = (1, [])
+        adapter.batch_processor.get_chunk_ids_for_documents.return_value = {}
+
+        documents = [("new_chunk_pk", {"id": "doc_1"})]
+
+        success_count, failed_items = adapter.index_documents(documents)
+
+        # Verify get_chunk_ids_for_documents was called because doc_1 wasn't in cache
+        adapter.batch_processor.get_chunk_ids_for_documents.assert_called_once_with(doc_ids=["doc_1"])
+        adapter.batch_processor.create_batches.assert_called_once_with(documents=documents)
+        adapter.batch_processor.process_batches.assert_called_once_with(batches=batches)
+        assert success_count == 1
+        assert len(failed_items) == 0
+
+    def test_insert_existing_chunk_skips_insertion(self):
+        """An identical chunk that already exists in the collection should be skipped."""
+        adapter = _make_adapter()
+        # Pre-populate the cache with the existing chunk PK
+        adapter._cached_pks["doc_1"] = {"existing_chunk_pk"}
+
+        documents = [("existing_chunk_pk", {"id": "doc_1"})]
+
+        success_count, failed_items = adapter.index_documents(documents)
+
+        # Verify no batch processing or inserts occurred
+        adapter.batch_processor.get_chunk_ids_for_documents.assert_not_called()
+        adapter.batch_processor.create_batches.assert_not_called()
+        adapter.batch_processor.process_batches.assert_not_called()
+
+        # Success count should still reflect that the chunk exists (successful state)
+        assert success_count == 1
+        assert len(failed_items) == 0
+
+    def test_insert_multiple_chunks_filters_correctly(self):
+        """In a mixed batch of existing and new chunks, only new chunks are inserted."""
+        adapter = _make_adapter()
+        # Pre-populate cache for doc_1 (which has an existing chunk)
+        # doc_2 is not in cache yet and should be queried
+        adapter._cached_pks["doc_1"] = {"existing_chunk_pk"}
+        adapter.batch_processor.get_chunk_ids_for_documents.return_value = {"doc_2": set()}
+
+        # Chunk 1 (exists), Chunk 2 (new)
+        documents = [
+            ("existing_chunk_pk", {"id": "doc_1"}),
+            ("new_chunk_pk", {"id": "doc_2"}),
+        ]
+
+        batches = [[{"pk": "new_chunk_pk"}]]
+        adapter.batch_processor.create_batches.return_value = (batches, [])
+        adapter.batch_processor.process_batches.return_value = (1, [])
+
+        success_count, failed_items = adapter.index_documents(documents)
+
+        # Verify cache lookup was performed for the missing doc_2
+        adapter.batch_processor.get_chunk_ids_for_documents.assert_called_once_with(doc_ids=["doc_2"])
+
+        # Verify ONLY the new chunk was prepared and processed
+        adapter.batch_processor.create_batches.assert_called_once_with(documents=[("new_chunk_pk", {"id": "doc_2"})])
+        adapter.batch_processor.process_batches.assert_called_once_with(batches=batches)
+
+        # Total success count is 2 (1 inserted + 1 skipped)
+        assert success_count == 2
+        assert len(failed_items) == 0
