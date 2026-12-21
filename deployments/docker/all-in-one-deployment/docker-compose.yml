@@ -21,6 +21,10 @@ services:
       BFF_URL: http://bff:3001
       # config
       DOCPIPE_CONFIG_PATH: /opt/app-root/src/config/docling-pipelines-config.yaml
+      # database
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       # storage
       DOCPIPE_DATA_PATH: /data
       HF_HOME: /data/models/huggingface
