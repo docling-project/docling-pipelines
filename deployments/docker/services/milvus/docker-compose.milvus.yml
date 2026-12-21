@@ -3,6 +3,10 @@
 # Usage (from the repo root):
 #   docker compose -f deployments/docker/services/milvus/docker-compose.milvus.yml up -d
 #   podman-compose -f deployments/docker/services/milvus/docker-compose.milvus.yml up -d
+#   MILVUS_BIND=0.0.0.0                 # optional; expose 19530 to other hosts (default 127.0.0.1)
+#   ATTU_BIND=0.0.0.0                   # optional; expose the Attu UI (default 127.0.0.1)
+#   ATTU_PORT=8000                      # optional; Attu UI port on the host (default 8000)
+#   MILVUS_MEM_LIMIT=8g                 # optional; Milvus memory cap (default 2g)
 #
 # Stop (add -v to remove stored data):
 #   docker compose -f deployments/docker/services/milvus/docker-compose.milvus.yml down
@@ -25,6 +29,7 @@
 services:
   milvus:
     image: docker.io/milvusdb/milvus:v2.6.16
+    mem_limit: ${MILVUS_MEM_LIMIT:-2g}
     command:
       - milvus
       - run
@@ -36,12 +41,12 @@ services:
       COMMON_STORAGETYPE: local
       DEPLOY_MODE: STANDALONE
     ports:
-      - "127.0.0.1:19530:19530"
+      - "${MILVUS_BIND:-127.0.0.1}:19530:19530"
       - "127.0.0.1:9091:9091"
     volumes:
       - milvus-data:/var/lib/milvus
-      - ./config/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
-      - ./config/user.yaml:/milvus/configs/user.yaml:ro
+      - ./config/embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro,z
+      - ./config/user.yaml:/milvus/configs/user.yaml:ro,z
     security_opt:
       - seccomp:unconfined
     healthcheck:
@@ -59,7 +64,7 @@ services:
     environment:
       MILVUS_URL: milvus:19530
     ports:
-      - "127.0.0.1:8000:3000"
+      - "${ATTU_BIND:-127.0.0.1}:${ATTU_PORT:-8000}:3000"
     depends_on:
       milvus:
         condition: service_healthy
