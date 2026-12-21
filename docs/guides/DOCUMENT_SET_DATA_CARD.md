@@ -186,7 +186,7 @@ by hand with `PATCH`, or clear it with `null` so that the next run fills it agai
 |---|---|
 | `true` | A run of a flow with an `acl_operator` wrote to the set. The set is access controlled |
 | `false` | Runs were recorded and no flow had an `acl_operator`, or a curator declared the set unprotected |
-| `null` | Unknown: no run has been recorded and nobody has declared it |
+| `null` | Unknown: no run with a usable flow definition has been recorded, and nobody has declared it |
 
 Document sets written before the data card existed read as `null`, because nothing recorded how they were written. A
 consumer must not read `null` as "not protected".
@@ -201,6 +201,11 @@ When a flow with an `acl_operator` writes to a document set, the operator raises
 **before** the rows are written. This step is required: if the flag cannot be saved, the node fails and no row is
 written. Every other part of the card is recorded after the rows are stored and is best effort. A failure there never
 fails the node, so a failed card write cannot leave protected rows visible while the flag still reads `false`.
+
+If you turn on ACL for a flow that has already run, delete the older derivatives and document sets it wrote: they were
+stored without ACL, and the flag only protects what is written after it is raised. A derivative that more than one
+document set shares (the same vector index or collection) is protected only when it belongs to one set, or when every
+set that shares it has ACL enabled.
 
 ## Curating the descriptive fields
 
@@ -240,7 +245,9 @@ the cluster, for example `opensearch-prod`. It does not change which host the op
 as `derivative_store.connection`, and a card without it means the default connection for that provider.
 
 The label must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. A URL, a `${VAR}` placeholder or a `vault://` reference is
-refused at flow validation. A stored flow with a value that does not match is recorded as null.
+refused at flow validation. A stored flow with an explicit value that does not match is not recorded: that `vectordb`
+node gets no `derivative_store` in the card, because a null label reads as the default connection and could route the
+store to the wrong cluster. A node that sets no label is recorded with `connection` null.
 
 ## Concurrency
 
@@ -287,4 +294,4 @@ mapped_column_name}` items, recorded as written on the `vectordb` node and null 
 | The node fails before storing any row, in a flow with an `acl_operator` | The ACL flag could not be saved, so the write was refused | Check the repository and the node log, then run the flow again. No rows were written |
 | `PATCH` returns `409` | `propagate_source_acls` is `true` and the request sets `false` | By design. The flag is never lowered |
 | `PATCH` returns `400` | The body has `flows`, an unknown key, a value over its limit, or `propagate_source_acls: null` | Send only the descriptive fields within their limits |
-| `connection` is null although the node sets it | The label does not match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` | Use a short label without URLs, placeholders or references |
+| The card has no `derivative_store` for a `vectordb` node that sets `connection` | The label does not match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, so the store is left out of the card | Use a short label without URLs, placeholders or references, then run the flow again |
