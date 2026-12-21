@@ -29,7 +29,7 @@ core/retrieval/
     sql_retriever.py                 prompt -> validate -> execute -> bounded repair loop
   adapters/sql/
     duckdb_sql_engine.py             manager access, hardening, deadline, cancel, row cap
-    engine_errors.py                 exception -> SqlErrorCategory, path scrubbing
+    engine_errors.py                 exception -> SqlErrorCategory (category only, no message kept)
     attachment_target_source.py      SqlTargetSourcePort over DocumentSetService.get_attachment_ref
 utils/duckdb/connection_manager.py   optional lock_timeout_seconds
 ```
@@ -151,7 +151,7 @@ contains only the set's table name, which a viewer can already list.
 
 ### D9. Error handling and the repair loop
 
-`engine_errors.py` maps exceptions to categories and scrubs absolute paths from any text it keeps:
+`engine_errors.py` maps exceptions to categories and keeps no text of the exception: the category and the exception class name are all that leave the engine.
 
 | Category | Repairable | Client note |
 |---|---|---|
@@ -161,7 +161,7 @@ contains only the set's table name, which a viewer can already list.
 | `lock_timeout`, `unavailable` (IO, hardening) | no | `sql_unavailable` |
 | anything else | no | `sql_failed` |
 
-Only repairable errors reach the LLM correction call, as the category plus the path-scrubbed engine message. The loop
+Only repairable errors reach the LLM correction call. The correction prompt holds the category, the rejected statement, and the column names and types from the earlier `DESCRIBE`, never any engine text. Path-scrubbing is not enough here: it removes file paths but leaves quoted cell values, and a `ConversionException` message quotes the value that failed to convert, which would break D3 (no row values reach the prompt) and the "Errors disclose nothing" requirement. A corrected statement therefore has the category to act on, such as a missing column or a type mismatch, and the schema to fix it against. The loop
 runs at most `max_retries` correction attempts, that is `max_retries + 1` attempts in total (default 3) and makes no correction call after the last. A rejection never
 triggers a correction, so a model cannot probe the validator by trial. Raw exception text is never returned in
 responses, and tracebacks are not logged either: the SQL path opens connections in quiet mode (D6) and logs one record per
@@ -211,7 +211,7 @@ The accessor from phase 3 validates bounds. An out-of-range value disables retri
 | Reading other sets' tables in the shared file | Unqualified allowlist of one table, no table functions, no catalog names. |
 | Lock contention blocks the asset API and ingestion | Opt-in, lock timeout, query timeout, single-process note, startup warning. Snapshot mode is on the roadmap. |
 | A stuck statement keeps the lock | `interrupt()` plus a bounded grace wait, `max_memory`, `threads`. |
-| Path or schema leakage through errors | Category mapping, path scrubbing, generic codes only in responses. |
+| Path, cell value, or schema leakage through errors | Category mapping that keeps no exception text, the correction prompt limited to category, statement and schema, generic codes only in responses, and quiet logging (D6, D9). |
 | Prompt injection through rows or chunks | Rows and chunks never reach SQL generation. In synthesis they are delimited data. Residual risk is stated. |
 | Forged attachment points at another file | The engine opens only the configured document set data path (D2). |
 | Data exposure of unprotected sets | Documented. There is no per-library authorization on the platform. |
