@@ -3,11 +3,17 @@
 
 """Unit tests for error sanitizer, placeholder event builder, and dead-letter publisher."""
 
+import base64
+import json
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 from uuid import UUID
 
+import pytest
+
 from docpipe.core.event_streaming.dead_letter import (
+    MAX_PLACEHOLDER_FILE_REFERENCE_CHARS,
+    MAX_PLACEHOLDER_ROUTING_KEY_CHARS,
     DeadLetterPublisher,
     ErrorSanitizer,
     build_placeholder_event,
@@ -17,6 +23,7 @@ from docpipe.core.event_streaming.models import (
     InputEvent,
     InputEventOperation,
 )
+from docpipe.integrations.secrets.registry import register_secret
 
 
 def test_error_sanitizer_preserves_uuid_and_redacts_sensitive_info() -> None:
@@ -40,6 +47,48 @@ def test_error_sanitizer_preserves_uuid_and_redacts_sensitive_info() -> None:
     assert "support@example.com" not in sanitized
     assert "192.168.1.100" not in sanitized
     assert len(sanitized.encode("utf-8")) <= 512
+
+
+def test_error_sanitizer_redacts_json_credentials_quoted_spaces_basic_auth_and_registry() -> None:
+    """ErrorSanitizer redacts JSON creds, quoted values with spaces, Basic auth, and registered secrets."""
+    registered_secret = "VaultTopSecretValue987!"  # pragma: allowlist secret
+    register_secret(run_id=None, value=registered_secret)
+    b64_registered = base64.b64encode(registered_secret.encode("utf-8")).decode("ascii")
+
+    raw_error = (
+        'Payload {"password": "json_secret_val", "api_key": "k_999"} failed; '  # pragma: allowlist secret
+        'password="my secret with spaces"; '  # pragma: allowlist secret
+        "Authorization: Basic dXNlcjpwYXNzMTIz; "
+        f"leaked {registered_secret} and {b64_registered}"
+    )
+
+    sanitized = ErrorSanitizer.sanitize_message(raw_error)
+
+    assert "json_secret_val" not in sanitized
+    assert "k_999" not in sanitized
+    assert "my secret with spaces" not in sanitized
+    assert "with spaces" not in sanitized
+    assert "dXNlcjpwYXNzMTIz" not in sanitized
+    assert registered_secret not in sanitized
+    assert b64_registered not in sanitized
+
+
+def test_error_sanitizer_preserves_mime_types_dates_and_redacts_compressed_ipv6() -> None:
+    """ErrorSanitizer does not mangle application/json or dates, and redacts compressed IPv6 addresses."""
+    raw_error = (
+        "Rejected application/json on 2026/12/21 at 12:00:00 from 2001:db8::1, ::1, "
+        "and fe80::1ff:fe23:4567:890a in std::vector"
+    )
+
+    sanitized = ErrorSanitizer.sanitize_message(raw_error)
+
+    assert "application/json" in sanitized
+    assert "2026/12/21" in sanitized
+    assert "12:00:00" in sanitized
+    assert "std::vector" in sanitized
+    assert "2001:db8::1" not in sanitized
+    assert "::1" not in sanitized
+    assert "fe80::1ff:fe23:4567:890a" not in sanitized
 
 
 def test_error_sanitizer_caps_at_512_bytes() -> None:
@@ -99,12 +148,44 @@ def test_build_placeholder_event_recovers_valid_fields_when_schema_fails() -> No
     assert headers["x-dlq-placeholder"] == "true"
 
 
+def test_build_placeholder_event_oversized_payload_is_bounded_without_raw_bytes() -> None:
+    """Oversized malformed JSON with huge file_reference and routing_key yields a compact, valid placeholder."""
+    oversized_payload = json.dumps(
+        {
+            "routing_key": "dept." + ("a" * 1024),
+            "operation": "create",
+            "file_reference": "s3://bucket/" + ("x" * (2 * 1024 * 1024)),
+            "unexpected": "y" * (512 * 1024),
+        }
+    ).encode("utf-8")
+
+    event, headers = build_placeholder_event(
+        raw_bytes=oversized_payload,
+        source_topic="in-topic",
+        source_partition=3,
+        source_offset=999,
+        error="ValidationError: Extra inputs are not permitted",
+    )
+
+    assert event.routing_key == DLQ_UNPARSEABLE_ROUTING_KEY
+    assert len(event.file_reference) <= MAX_PLACEHOLDER_FILE_REFERENCE_CHARS
+    assert len(headers["x-original-routing-key"]) <= MAX_PLACEHOLDER_ROUTING_KEY_CHARS
+    assert headers["x-source-topic"] == "in-topic"
+    assert headers["x-source-partition"] == "3"
+    assert headers["x-source-offset"] == "999"
+    assert headers["x-dlq-placeholder"] == "true"
+    assert "x-raw-value" not in headers
+    assert len(json.dumps(event.model_dump(mode="json")).encode("utf-8")) < 2048
+
+
 def test_dead_letter_publisher_serializes_and_produces_record() -> None:
     """DeadLetterPublisher produces serialized event and headers to the DLQ topic."""
     mock_producer = MagicMock()
     mock_registry = MagicMock()
     schema_str = '{"type": "object"}'
     serializer_mock = MagicMock(return_value=b'{"serialized": "event"}')
+    ctx_sentinel = object()
+    context_factory = MagicMock(return_value=ctx_sentinel)
 
     publisher = DeadLetterPublisher(
         producer=mock_producer,
@@ -112,6 +193,7 @@ def test_dead_letter_publisher_serializes_and_produces_record() -> None:
         dlq_topic="events.dlq",
         schema_str=schema_str,
         serializer=serializer_mock,
+        serialization_context_factory=context_factory,
     )
 
     event = InputEvent(
@@ -124,7 +206,7 @@ def test_dead_letter_publisher_serializes_and_produces_record() -> None:
     headers = {"x-source-topic": "events", "x-error-class": "RuntimeError"}
 
     # Mock produce to trigger on_delivery with success (err=None) and flush returns 0
-    def _fake_produce(topic, key, value, headers, on_delivery):
+    def _fake_produce(*, topic, key, value, headers, on_delivery):
         on_delivery(None, MagicMock())
 
     mock_producer.produce.side_effect = _fake_produce
@@ -132,6 +214,8 @@ def test_dead_letter_publisher_serializes_and_produces_record() -> None:
 
     publisher.publish(event=event, headers=headers, key=b"event-key")
 
+    context_factory.assert_called_once_with("events.dlq")
+    serializer_mock.assert_called_once_with(event.model_dump(mode="json"), ctx_sentinel)
     mock_producer.produce.assert_called_once()
     call_kwargs = mock_producer.produce.call_args.kwargs
     assert call_kwargs["topic"] == "events.dlq"
@@ -144,8 +228,6 @@ def test_dead_letter_publisher_serializes_and_produces_record() -> None:
 
 def test_dead_letter_publisher_raises_on_flush_timeout_remaining() -> None:
     """DeadLetterPublisher raises RuntimeError when flush() times out with messages remaining."""
-    import pytest
-
     mock_producer = MagicMock()
     mock_producer.flush.return_value = 1  # 1 message remaining in queue
     publisher = DeadLetterPublisher(
@@ -169,11 +251,9 @@ def test_dead_letter_publisher_raises_on_flush_timeout_remaining() -> None:
 
 def test_dead_letter_publisher_raises_on_delivery_callback_error() -> None:
     """DeadLetterPublisher raises the delivery error when on_delivery receives an error."""
-    import pytest
-
     mock_producer = MagicMock()
 
-    def _fake_produce(topic, key, value, headers, on_delivery):
+    def _fake_produce(*, topic, key, value, headers, on_delivery):
         on_delivery("Broker connection refused", None)
 
     mock_producer.produce.side_effect = _fake_produce

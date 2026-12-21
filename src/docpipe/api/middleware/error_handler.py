@@ -15,7 +15,6 @@ from collections.abc import Mapping
 from fastapi import Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from docpipe.api.dto.error_dto import (
@@ -142,12 +141,12 @@ def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSO
     )
 
 
-def validation_exception_handler(request: Request, exc: RequestValidationError | ValidationError) -> JSONResponse:
+def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """Handle validation errors and convert to REST API standard format.
 
     Args:
         request: FastAPI request object
-        exc: Request validation error or Pydantic validation error
+        exc: Request validation error
 
     Returns:
         JSONResponse: REST API standard error response with multiple errors

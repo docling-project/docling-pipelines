@@ -46,10 +46,11 @@ class EventStreamingFactory:
 
     @staticmethod
     def create_event_mapping_service() -> EventMappingService:
-        """Build the mapping service with environment, YAML, and filesystem defaults."""
+        """Build the mapping service from ``DocpipeConfigLoader`` storage settings with filesystem defaults."""
         storage_backend, storage_config = DocpipeConfigLoader.get_storage(
             key="event_mappings", default_type=DEFAULT_STORAGE_BACKEND
         )
+        storage_backend = storage_backend.lower()
         if storage_backend == "filesystem":
             storage_config = {"base_dir": storage_config.get(DocpipeConfigKeys.BASE_DIR) or get_data_path()}
         elif storage_backend == "duckdb":

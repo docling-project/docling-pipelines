@@ -29,7 +29,12 @@ class EventDispatchService:
         self._orchestrator = orchestrator
 
     def dispatch(self, *, event: InputEvent, cancel_signal: threading.Event | None = None) -> None:
-        """Resolve the saved flow and wait for streaming execution to complete."""
+        """Resolve the saved flow and wait for streaming execution to complete.
+
+        Args:
+            event: Validated ``InputEvent`` to dispatch to its mapped flow.
+            cancel_signal: Optional cooperative cancellation signal checked between graph nodes.
+        """
         mapping = self._mapping_service.get_mapping(key=event.routing_key)
         flow_definition = self._flow_service.get_flow(flow_id=mapping.flow_id).definition
         if DocpipeConstants.FLOW_NAME in flow_definition:

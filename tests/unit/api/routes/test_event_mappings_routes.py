@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for event mapping API routes."""
 
 from typing import Generator
@@ -213,3 +216,47 @@ def test_list_event_mappings_returns_empty_list(*, client: TestClient, mapping_s
 
     assert response.status_code == 200
     assert response.json() == []
+
+
+def test_dotted_routing_key_supported_across_crud_endpoints(
+    *, client: TestClient, mapping_service: MagicMock, flow_service: MagicMock
+) -> None:
+    """Dot-separated routing keys are accepted by POST, GET, PUT, and DELETE endpoints."""
+    dotted_key = "invoices.eu.tax_2026"
+    mapping_service.create_mapping.return_value = EventMapping(key=dotted_key, flow_id=FLOW_ID)
+    mapping_service.get_mapping.return_value = EventMapping(key=dotted_key, flow_id=FLOW_ID)
+    mapping_service.update_mapping.return_value = EventMapping(key=dotted_key, flow_id=UPDATED_FLOW_ID)
+
+    create_resp = client.post("/event_mappings", json={"key": dotted_key, "flow_id": FLOW_ID})
+    assert create_resp.status_code == 201
+    assert create_resp.json() == {"key": dotted_key, "flow_id": FLOW_ID}
+
+    get_resp = client.get(f"/event_mappings/{dotted_key}")
+    assert get_resp.status_code == 200
+    assert get_resp.json() == {"key": dotted_key, "flow_id": FLOW_ID}
+
+    put_resp = client.put(f"/event_mappings/{dotted_key}", json={"flow_id": UPDATED_FLOW_ID})
+    assert put_resp.status_code == 200
+    assert put_resp.json() == {"key": dotted_key, "flow_id": UPDATED_FLOW_ID}
+
+    delete_resp = client.delete(f"/event_mappings/{dotted_key}")
+    assert delete_resp.status_code == 204
+
+
+def test_reserved_routing_key_returns_clean_400_error_response(
+    *, client: TestClient, mapping_service: MagicMock
+) -> None:
+    """Submitting the reserved __dlq_unparseable__ key returns HTTP 400 with a valid ErrorCode."""
+    mapping_service.create_mapping.side_effect = DocpipeException(
+        "Routing key '__dlq_unparseable__' is reserved for dead-letter placeholders",
+        status_code=400,
+        error_code=ErrorCode.EVENT_MAPPING_INVALID_KEY,
+    )
+
+    response = client.post("/event_mappings", json={"key": "__dlq_unparseable__", "flow_id": FLOW_ID})
+
+    assert response.status_code == 400
+    body = response.json()
+    assert body["status_code"] == 400
+    assert body["errors"][0]["code"] == "event_mapping_invalid_key"
+    assert "reserved" in body["errors"][0]["message"]

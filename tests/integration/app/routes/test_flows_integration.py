@@ -1,6 +1,3 @@
-# SPDX-FileCopyrightText: The Docling-pipeline Contributors
-# SPDX-License-Identifier: MIT
-
 """Integration tests for Flow API routes.
 
 These tests use FastAPI TestClient to test the full request/response cycle
@@ -187,7 +184,7 @@ class TestListFlowsIntegration:
             create_test_flow(flow_data)
 
         # Act
-        response = test_client.get("/api/v1/flows?is_elyra=true")
+        response = test_client.get("/api/v1/flows")
 
         # Assert
         assert response.status_code == 200
@@ -212,7 +209,7 @@ class TestListFlowsIntegration:
             create_test_flow(flow_data)
 
         # Act - Get page 2 with limit 2 (skip first 2 flows)
-        response = test_client.get("/api/v1/flows?skip=2&limit=2&is_elyra=true")
+        response = test_client.get("/api/v1/flows?skip=2&limit=2")
 
         # Assert
         assert response.status_code == 200
@@ -244,7 +241,7 @@ class TestListFlowsIntegration:
         create_test_flow(flow_data_3)
 
         # Act
-        response = test_client.get("/api/v1/flows?name=Invoice&is_elyra=true")
+        response = test_client.get("/api/v1/flows?name=Invoice")
 
         # Assert
         assert response.status_code == 200
@@ -275,7 +272,7 @@ class TestListFlowsIntegration:
         create_test_flow(flow_data_3)
 
         # Act
-        response = test_client.get("/api/v1/flows?tags=production&is_elyra=true")
+        response = test_client.get("/api/v1/flows?tags=production")
 
         # Assert
         assert response.status_code == 200
@@ -301,7 +298,7 @@ class TestListFlowsIntegration:
         create_test_flow(flow_data_2)
 
         # Act
-        response = test_client.get("/api/v1/flows?is_hidden=true&is_elyra=true")
+        response = test_client.get("/api/v1/flows?is_hidden=true")
 
         # Assert
         assert response.status_code == 200
@@ -678,17 +675,17 @@ class TestFlowAPIWorkflows:
         test_client.post("/api/v1/flows?is_elyra=true", json=flow_data_3)
 
         # List all
-        list_response = test_client.get("/api/v1/flows?is_elyra=true")
+        list_response = test_client.get("/api/v1/flows")
         assert list_response.status_code == 200
         assert list_response.json()["total_count"] == 3
 
         # Filter by name
-        name_filter_response = test_client.get("/api/v1/flows?name=Invoice&is_elyra=true")
+        name_filter_response = test_client.get("/api/v1/flows?name=Invoice")
         assert name_filter_response.status_code == 200
         assert name_filter_response.json()["total_count"] == 1
 
         # Filter by tags
-        tags_filter_response = test_client.get("/api/v1/flows?tags=production&is_elyra=true")
+        tags_filter_response = test_client.get("/api/v1/flows?tags=production")
         assert tags_filter_response.status_code == 200
         assert tags_filter_response.json()["total_count"] == 2
 
@@ -702,7 +699,7 @@ class TestFlowAPIWorkflows:
 
         # Partial update - only change description
         patch_data = {"description": "New description only"}
-        patch_response = test_client.patch(f"/api/v1/flows/{flow_id}?is_elyra=true", json=patch_data)
+        patch_response = test_client.patch(f"/api/v1/flows/{flow_id}", json=patch_data)
         assert patch_response.status_code == 200
         updated_flow = patch_response.json()
 

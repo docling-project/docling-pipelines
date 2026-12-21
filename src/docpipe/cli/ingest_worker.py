@@ -5,60 +5,38 @@
 
 from __future__ import annotations
 
-import asyncio
-import logging
-import os
 import signal
 import sys
 import threading
 from types import FrameType
 
+from docpipe.core.bootstrap import (
+    configure_process_logging,
+    initialize_platform_services,
+    register_custom_operators_path,
+)
 from docpipe.core.constants.constants import EnvironmentVariables
 from docpipe.core.event_streaming.factory import EventStreamingFactory
-from docpipe.utils.infrastructure.logging import (
-    configure_third_party_loggers,
-    get_logger,
-    set_dpk_log_level_from_ds_log_level,
-    setup_logging,
-)
+from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
 
 
 def _initialize_worker_services() -> None:
-    """Initialize storage, secret providers, audit logger, and custom operators."""
-    from docpipe.core.job_management.adapters.config.job_management_factory import get_default_factory
-    from docpipe.integrations.secrets.vault_initializer import initialize_secret_providers
-    from docpipe.utils.infrastructure.audit import initialize_audit_logger
-    from docpipe.utils.infrastructure.filesystem import get_data_path
-
-    try:
-        get_default_factory().initialize_storage()
-    except Exception as exc:
-        msg = f"STARTUP ERROR — storage initialization failed: {exc}"
-        print(msg, file=sys.stderr, flush=True)
-        logger.error("Storage initialization failed during startup: %s", exc)
-        raise
-
-    initialize_secret_providers()
-    initialize_audit_logger()
-
-    custom_operators_dir = get_data_path(sub_dir="/custom_operators")
-    existing_custom_ops = os.getenv(EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS, "")
-    custom_op_paths = [p for p in existing_custom_ops.split(",") if p.strip()]
-    if custom_operators_dir not in custom_op_paths:
-        custom_op_paths.append(custom_operators_dir)
-        os.environ[EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS] = ",".join(custom_op_paths)
+    """Initialize storage, secret providers, audit logger, and custom operators via shared helpers."""
+    initialize_platform_services()
+    register_custom_operators_path()
 
 
 def main() -> int:
-    """Run the standalone Kafka event ingest worker."""
-    set_dpk_log_level_from_ds_log_level()
-    setup_logging()
-    log_level_name = os.getenv(EnvironmentVariables.DS_LOG_LEVEL, "INFO").upper()
-    log_level = logging.getLevelName(log_level_name)
-    _handler = logging.StreamHandler(sys.stdout)
-    configure_third_party_loggers(log_level=log_level, handler=_handler)
+    """Run the standalone Kafka event ingest worker until signalled or the listener fails.
+
+    Returns:
+        ``0`` when terminated cleanly by ``SIGTERM`` or ``SIGINT`` after draining any active
+        event, or ``1`` if service initialization fails, event streaming is disabled, or the
+        listener thread stops or enters a failed state unexpectedly.
+    """
+    configure_process_logging()
 
     logger.info("Starting standalone docling-pipelines event ingest worker...")
 
@@ -102,7 +80,7 @@ def main() -> int:
             logger.info("Received %s signal. Initiating graceful shutdown...", signame)
     finally:
         logger.info("Stopping Kafka event listener...")
-        asyncio.run(listener.stop())
+        listener.stop_sync()
         logger.info("Kafka event listener stopped.")
 
     return 0

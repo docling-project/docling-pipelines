@@ -105,7 +105,7 @@ HTTP 200 with the registered mapping:
 
 | HTTP status | Cause |
 | --- | --- |
-| 400 | The `key` in the URL contains unsupported characters, such as `invoices.pdf`. |
+| 400 | The `key` in the URL contains unsupported characters, such as `invoices..pdf` or spaces. |
 | 404 | No mapping exists for the key. |
 | 500 | An internal error occurs while reading the mapping. |
 
@@ -192,7 +192,7 @@ HTTP 204 with no response body. The mapping is removed; the saved flow is retain
 
 | HTTP status | Cause |
 | --- | --- |
-| 400 | The `key` in the URL contains unsupported characters, such as `invoices.pdf`. |
+| 400 | The `key` in the URL contains unsupported characters, such as `invoices..pdf` or spaces. |
 | 404 | No mapping exists for the key, including when it has already been deleted. |
 | 500 | An internal error occurs while reading or deleting the mapping. |
 
@@ -285,7 +285,7 @@ embeddings or vector database entries) is governed by the operators within the f
 
 ### Processing failures and dead-letter queue
 
-The listener processes one event at a time on its consumer thread. When an event fails (due to schema validation errors,
+The listener processes one event at a time on a single dedicated worker thread while the consumer thread waits. When an event fails (due to schema validation errors,
 missing routing mappings, flow compilation failures, or operator exceptions), the listener fails fast with no in-loop
 retries and publishes the record to a configured dead-letter topic (`DOCPIPE_EVENT_DLQ_TOPIC`, defaulting to `<input_topic>.dlq`).
 
@@ -335,10 +335,10 @@ To connect to secured Kafka clusters and Schema Registry instances, configure:
 
 - `KAFKA_SECURITY_PROTOCOL`: `PLAINTEXT` (default), `SSL`, `SASL_PLAINTEXT`, or `SASL_SSL`.
 - `KAFKA_SASL_MECHANISM`: `PLAIN` (default for SASL), `SCRAM-SHA-256`, `SCRAM-SHA-512`, `GSSAPI`, or `OAUTHBEARER`.
-- `KAFKA_SASL_USERNAME`: Username for SASL authentication.
-- `KAFKA_SASL_PASSWORD`: Password for SASL authentication.
+- `KAFKA_SASL_USERNAME`: Username for SASL authentication (required for `PLAIN`, `SCRAM-SHA-256`, and `SCRAM-SHA-512`).
+- `KAFKA_SASL_PASSWORD`: Password for SASL authentication (required for `PLAIN`, `SCRAM-SHA-256`, and `SCRAM-SHA-512`; supports `vault://` secret references).
 - `KAFKA_SSL_CA_LOCATION`: Path to SSL CA certificate bundle.
-- `SCHEMA_REGISTRY_BASIC_AUTH_USER_INFO`: Basic auth credentials (`username:password`) for Schema Registry.
+- `SCHEMA_REGISTRY_BASIC_AUTH_USER_INFO`: Basic auth credentials (`username:password`) for Schema Registry (supports `vault://` secret references).
 
 ### Standalone ingest worker
 
@@ -348,7 +348,13 @@ A dedicated ingest worker can be run independently of the REST API:
 docling-pipelines-ingest-worker
 ```
 
-Or as a Python module:
+Or as a Python module (recommended in slim container images without installed console scripts):
+
+```bash
+python -m docpipe.core.event_streaming
+```
+
+You can also invoke the CLI module directly:
 
 ```bash
 python -m docpipe.cli.ingest_worker

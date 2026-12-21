@@ -16,7 +16,7 @@ from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.core.orchestration.operator_factory import OperatorFactory, OperatorFactoryProvider
 from docpipe.core.orchestration.streaming.graph.flow_model import FlowGraph, Node
 from docpipe.core.orchestration.streaming.graph.output_buffer import OperatorOutput, OutputBuffer
-from docpipe.exceptions.docpipe_exceptions import FlowExecutionFailedException
+from docpipe.exceptions.docpipe_exceptions import FlowCancelledException, FlowExecutionFailedException
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
@@ -47,7 +47,7 @@ class GraphExecutionEngine:
         try:
             for node_id in self.ordered_operator_ids:
                 if self.cancel_signal is not None and self.cancel_signal.is_set():
-                    raise FlowExecutionFailedException("Flow execution was cancelled.")
+                    raise FlowCancelledException("Flow execution was cancelled.")
                 node = self.flow_graph.nodes[node_id]
                 if node.operator_name == OperatorConstants.Operators.BRANCHING:
                     input_edges = self.flow_graph.get_input_edges(node.id)
@@ -73,6 +73,8 @@ class GraphExecutionEngine:
                 node_id for node_id in self.ordered_operator_ids if not self.flow_graph.get_output_edges(node_id)
             ]
             return {node_id: self.output_buffer.get_output(node_id) for node_id in terminal_ids}
+        except FlowCancelledException:
+            raise
         except Exception as exc:
             context = f"node_id={node.id} node={node.name} operator={node.operator_name}" if node else "Graph execution"
             raise FlowExecutionFailedException(f"{context}: {exc}") from exc

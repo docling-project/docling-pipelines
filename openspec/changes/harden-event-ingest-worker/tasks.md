@@ -34,7 +34,7 @@
 
 - [x] 5.1 [backend] Make `/health` return 503 when the listener thread is dead and verify tests for the dead-thread and event-streaming-disabled cases
 - [x] 5.2 [backend] Add the standalone worker entrypoint that initializes logging, secret providers, the audit logger, and custom-operator setup through the helpers the API uses, and verify a test where a flow with a secret reference resolves in the worker
-- [x] 5.3 [backend] Declare the `docling-pipelines-ingest-worker` console script in both `pyproject.toml` and `slim/pyproject.toml`, add a `python -m` module entrypoint, run `uv lock`, and verify the module form starts the worker in the slim image
+- [ ] 5.3 [backend] Declare the `docling-pipelines-ingest-worker` console script in both `pyproject.toml` and `slim/pyproject.toml`, add a `python -m` module entrypoint, run `uv lock`, and verify the module form starts the worker in the slim image
 - [x] 5.4 [backend] Install SIGTERM and SIGINT handlers and a listener-death watcher in the worker and verify SIGTERM drains the active event and exits zero and a dead listener exits nonzero
 
 ## 6. Shared mapping storage

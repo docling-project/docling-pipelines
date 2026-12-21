@@ -9,8 +9,9 @@ import asyncio
 import importlib
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from docpipe.core.event_streaming.connection import EventStreamingConnectionSettings
 from docpipe.core.event_streaming.dead_letter import (
@@ -25,6 +26,47 @@ from docpipe.utils.infrastructure.logging import get_logger
 logger = get_logger()
 
 
+class _KafkaMessage(Protocol):
+    """Minimal Kafka message interface consumed by ``KafkaEventListener``."""
+
+    def error(self) -> object | None: ...
+    def topic(self) -> str: ...
+    def partition(self) -> int: ...
+    def offset(self) -> int: ...
+    def value(self) -> bytes | None: ...
+    def key(self) -> bytes | str | None: ...
+
+
+class _CommittedPartition(Protocol):
+    """Partition commit status returned by ``Consumer.commit``."""
+
+    topic: str
+    partition: int
+    offset: int
+    error: object | None
+
+
+class _KafkaConsumer(Protocol):
+    """Minimal Kafka consumer interface used by ``KafkaEventListener``."""
+
+    def subscribe(
+        self,
+        topics: list[str],
+        *,
+        on_assign: Callable[[_KafkaConsumer, list[Any]], None] | None = None,
+        on_revoke: Callable[[_KafkaConsumer, list[Any]], None] | None = None,
+        on_lost: Callable[[_KafkaConsumer, list[Any]], None] | None = None,
+    ) -> None: ...
+
+    def poll(self, *, timeout: float) -> _KafkaMessage | None: ...
+    def assignment(self) -> list[Any]: ...
+    def pause(self, partitions: list[Any]) -> None: ...
+    def resume(self, partitions: list[Any]) -> None: ...
+    def seek(self, partition: Any) -> None: ...
+    def commit(self, *, message: _KafkaMessage, asynchronous: bool) -> list[_CommittedPartition] | None: ...
+    def close(self) -> None: ...
+
+
 class KafkaEventListener:
     """Consume, validate, dispatch, dead-letter, and acknowledge file events."""
 
@@ -32,47 +74,15 @@ class KafkaEventListener:
         self,
         *,
         dispatch_service: EventDispatchService,
-        connection_settings: EventStreamingConnectionSettings | None = None,
-        bootstrap_servers: str | None = None,
-        topic: str | None = None,
-        group_id: str | None = None,
-        schema_registry_url: str | None = None,
-        **kwargs: Any,
+        connection_settings: EventStreamingConnectionSettings,
     ) -> None:
+        """Initialize the Kafka event listener.
+
+        Args:
+            dispatch_service: Service that resolves mappings and executes flows in process.
+            connection_settings: Validated Kafka, Schema Registry, and timeout configuration.
+        """
         self._dispatch_service = dispatch_service
-        if connection_settings is None:
-            bs = bootstrap_servers or kwargs.get("bootstrap_servers", "localhost:9092")
-            top = topic or kwargs.get("topic", "test-topic")
-            gid = group_id or kwargs.get("group_id", "test-group")
-            sru = schema_registry_url or kwargs.get("schema_registry_url", "http://localhost:8081")
-            dlq = kwargs.get("dlq_topic") or f"{top}.dlq"
-            sec = kwargs.get("security_protocol", "PLAINTEXT")
-            sasl_mech = kwargs.get("sasl_mechanism", "PLAIN")
-            sasl_user = kwargs.get("sasl_username", "")
-            sasl_pass = kwargs.get("sasl_password", "")
-            ssl_ca = kwargs.get("ssl_ca_location", "")
-            sr_auth = kwargs.get("schema_registry_basic_auth_user_info", "")
-            max_poll = int(kwargs.get("max_poll_interval_ms", 300000))
-            exec_to = float(kwargs.get("execution_timeout_seconds", 0.80 * (max_poll / 1000.0)))
-            stop_to = float(kwargs.get("stop_timeout_seconds", exec_to + 30.0))
-
-            connection_settings = EventStreamingConnectionSettings(
-                bootstrap_servers=bs,
-                topic=top,
-                group_id=gid,
-                schema_registry_url=sru,
-                dlq_topic=dlq,
-                security_protocol=sec,
-                sasl_mechanism=sasl_mech,
-                sasl_username=sasl_user,
-                sasl_password=sasl_pass,
-                ssl_ca_location=ssl_ca,
-                schema_registry_basic_auth_user_info=sr_auth,
-                max_poll_interval_ms=max_poll,
-                execution_timeout_seconds=exec_to,
-                stop_timeout_seconds=stop_to,
-            )
-
         self._connection_settings = connection_settings
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -85,7 +95,18 @@ class KafkaEventListener:
         *,
         dispatch_service: EventDispatchService,
     ) -> KafkaEventListener:
-        """Build the listener from environment settings and validate Kafka configuration."""
+        """Build the listener from environment settings and verify optional Kafka dependencies.
+
+        Args:
+            dispatch_service: Service that resolves mappings and executes flows in process.
+
+        Returns:
+            A configured ``KafkaEventListener`` instance ready to start.
+
+        Raises:
+            ValueError: If required Kafka or timeout environment settings are invalid.
+            RuntimeError: If the optional ``event-streaming`` dependency extra is not installed.
+        """
         connection_settings = EventStreamingConnectionSettings.from_environment()
 
         try:
@@ -118,6 +139,19 @@ class KafkaEventListener:
         self._thread = threading.Thread(target=self._consume, name="docpipe-kafka-listener", daemon=True)
         self._thread.start()
 
+    def stop_sync(self) -> None:
+        """Request cooperative shutdown and join synchronously up to ``stop_timeout_seconds``."""
+        if self._thread is None:
+            return
+
+        self._stop_event.set()
+        self._thread.join(self._connection_settings.stop_timeout_seconds)
+        if self._thread.is_alive():
+            logger.warning(
+                "Kafka event listener shutdown timed out topic=%s",
+                self._connection_settings.topic,
+            )
+
     async def stop(self) -> None:
         """Request cooperative shutdown and join without blocking the event loop."""
         if self._thread is None:
@@ -132,7 +166,9 @@ class KafkaEventListener:
             )
 
     def _consume(self) -> None:
-        consumer = None
+        """Run the single-consumer poll loop, dead-lettering failures and closing resources on exit."""
+        consumer: _KafkaConsumer | None = None
+        producer: Any = None
         try:
             from confluent_kafka import Consumer, Producer
             from confluent_kafka.schema_registry import SchemaRegistryClient
@@ -155,15 +191,15 @@ class KafkaEventListener:
 
             consumer = Consumer(self._connection_settings.get_consumer_config())
 
-            def _on_assign(c: Any, partitions: list[Any]) -> None:
+            def _on_assign(c: _KafkaConsumer, partitions: list[Any]) -> None:
                 logger.info("Kafka partitions assigned topic=%s: %s", self._connection_settings.topic, partitions)
                 if self._paused and partitions:
                     c.pause(partitions)
 
-            def _on_revoke(c: Any, partitions: list[Any]) -> None:
+            def _on_revoke(c: _KafkaConsumer, partitions: list[Any]) -> None:
                 logger.info("Kafka partitions revoked topic=%s: %s", self._connection_settings.topic, partitions)
 
-            def _on_lost(c: Any, partitions: list[Any]) -> None:
+            def _on_lost(c: _KafkaConsumer, partitions: list[Any]) -> None:
                 logger.warning("Kafka partitions lost topic=%s: %s", self._connection_settings.topic, partitions)
 
             consumer.subscribe(
@@ -187,202 +223,302 @@ class KafkaEventListener:
                     continue
                 error = message.error()
                 if error is not None:
-                    logger.error("Kafka consumer error topic=%s: %s", self._connection_settings.topic, error)
+                    logger.error(
+                        "Kafka consumer error topic=%s: %s",
+                        self._connection_settings.topic,
+                        ErrorSanitizer.sanitize_message(str(error)),
+                    )
                     continue
 
-                event: InputEvent | None = None
                 try:
                     payload = deserializer(message.value(), serialization_context)
                     event = InputEvent.model_validate(payload)
                 except Exception as exc:
-                    logger.warning(
-                        "Kafka event deserialization/validation failed topic=%s partition=%s offset=%s: %s",
-                        message.topic(),
-                        message.partition(),
-                        message.offset(),
-                        exc,
-                    )
-                    placeholder_event, headers = build_placeholder_event(
-                        raw_bytes=message.value(),
-                        source_topic=message.topic(),
-                        source_partition=message.partition(),
-                        source_offset=message.offset(),
+                    self._handle_invalid_message(
+                        consumer=consumer,
+                        dlq_publisher=dlq_publisher,
+                        message=message,
                         error=exc,
                     )
-                    try:
-                        dlq_publisher.publish(event=placeholder_event, headers=headers, key=message.key())
-                        self._commit(consumer=consumer, message=message, event_id=str(placeholder_event.event_id))
-                    except Exception as pub_exc:
-                        logger.error(
-                            "Dead-letter publication failed for invalid message topic=%s partition=%s offset=%s: %s",
-                            message.topic(),
-                            message.partition(),
-                            message.offset(),
-                            pub_exc,
-                        )
-                        self._seek_back(consumer=consumer, message=message)
-                        self._stop_event.wait(timeout=1.0)
                     continue
 
                 if self._stop_event.is_set():
                     break
 
-                cancel_signal = threading.Event()
-                worker_error: list[Exception] = []
-
-                def _dispatch_worker(
-                    *,
-                    bound_event: InputEvent | None = event,
-                    bound_signal: threading.Event = cancel_signal,
-                    bound_errors: list[Exception] = worker_error,
-                ) -> None:
-                    try:
-                        if bound_event is not None:
-                            self._dispatch_service.dispatch(event=bound_event, cancel_signal=bound_signal)
-                    except Exception as worker_exc:
-                        bound_errors.append(worker_exc)
-
-                worker = threading.Thread(
-                    target=_dispatch_worker,
-                    name=f"event-worker-{event.event_id}",
-                    daemon=True,
+                should_continue = self._dispatch_with_timeout(
+                    consumer=consumer,
+                    dlq_publisher=dlq_publisher,
+                    message=message,
+                    event=event,
                 )
-                worker.start()
-                worker.join(timeout=self._connection_settings.execution_timeout_seconds)
+                if not should_continue:
+                    break
 
-                if not worker.is_alive():
-                    # Worker completed within execution timeout
-                    if worker_error:
-                        dispatch_exc = worker_error[0]
-                        logger.error(
-                            "Kafka event dispatch failed event_id=%s topic=%s partition=%s offset=%s: %s",
-                            event.event_id,
-                            message.topic(),
-                            message.partition(),
-                            message.offset(),
-                            dispatch_exc,
-                        )
-                        headers = {
-                            "x-source-topic": message.topic(),
-                            "x-source-partition": str(message.partition()),
-                            "x-source-offset": str(message.offset()),
-                            "x-failed-at": datetime.now(UTC).isoformat(),
-                            "x-error-class": ErrorSanitizer.sanitize_class(dispatch_exc),
-                            "x-error-message": ErrorSanitizer.sanitize_message(dispatch_exc),
-                        }
-                        try:
-                            dlq_publisher.publish(event=event, headers=headers, key=message.key())
-                            self._commit(consumer=consumer, message=message, event_id=str(event.event_id))
-                        except Exception as pub_exc:
-                            logger.error(
-                                "Dead-letter publication failed for event_id=%s topic=%s partition=%s offset=%s: %s",
-                                event.event_id,
-                                message.topic(),
-                                message.partition(),
-                                message.offset(),
-                                pub_exc,
-                            )
-                            self._seek_back(consumer=consumer, message=message)
-                            self._stop_event.wait(timeout=1.0)
-                    else:
-                        logger.info(
-                            "Kafka event dispatched event_id=%s topic=%s partition=%s offset=%s",
-                            event.event_id,
-                            message.topic(),
-                            message.partition(),
-                            message.offset(),
-                        )
-                        self._commit(consumer=consumer, message=message, event_id=str(event.event_id))
-                else:
-                    # Timed out!
-                    logger.error(
-                        "Kafka event execution timed out event_id=%s timeout=%ss topic=%s partition=%s offset=%s",
-                        event.event_id,
-                        self._connection_settings.execution_timeout_seconds,
-                        message.topic(),
-                        message.partition(),
-                        message.offset(),
-                    )
-                    cancel_signal.set()
-                    timeout_msg = (
-                        f"Event execution timed out after {self._connection_settings.execution_timeout_seconds}s"
-                    )
-                    headers = {
-                        "x-source-topic": message.topic(),
-                        "x-source-partition": str(message.partition()),
-                        "x-source-offset": str(message.offset()),
-                        "x-failed-at": datetime.now(UTC).isoformat(),
-                        "x-error-class": "EventTimeout",
-                        "x-error-message": ErrorSanitizer.sanitize_message(timeout_msg),
-                    }
-                    try:
-                        dlq_publisher.publish(event=event, headers=headers, key=message.key())
-                        self._commit(consumer=consumer, message=message, event_id=str(event.event_id))
-                    except Exception as pub_exc:
-                        logger.error(
-                            "Dead-letter publication failed for timed out event_id=%s: %s",
-                            event.event_id,
-                            pub_exc,
-                        )
-                        self._seek_back(consumer=consumer, message=message)
-
-                    # Pause consumption during grace window while polling to keep consumer group membership
-                    self._paused = True
-                    pause_failed = False
-                    try:
-                        assigned = consumer.assignment()
-                        if assigned:
-                            consumer.pause(assigned)
-                    except Exception as pause_exc:
-                        logger.warning("Failed to pause partitions on timeout: %s", pause_exc)
-                        pause_failed = True
-
-                    if pause_failed:
-                        self._paused = False
-                        self._failed = True
-                        break
-
-                    grace_window = min(
-                        10.0,
-                        max(
-                            1.0,
-                            (self._connection_settings.max_poll_interval_ms / 1000.0)
-                            - self._connection_settings.execution_timeout_seconds,
-                        ),
-                    )
-                    grace_deadline = time.monotonic() + grace_window
-                    while time.monotonic() < grace_deadline and worker.is_alive():
-                        consumer.poll(timeout=0.2)
-
-                    self._paused = False
-                    if worker.is_alive():
-                        logger.error(
-                            "Worker thread still running after grace window for event_id=%s. Stopping listener.",
-                            event.event_id,
-                        )
-                        self._failed = True
-                        break
-
-                    try:
-                        assigned = consumer.assignment()
-                        if assigned:
-                            consumer.resume(assigned)
-                    except Exception as resume_exc:
-                        logger.warning("Failed to resume partitions after grace window: %s", resume_exc)
-
-        except Exception:
-            logger.exception("Kafka event listener failed topic=%s", self._connection_settings.topic)
+        except Exception as exc:
+            logger.error(
+                "Kafka event listener failed topic=%s error_class=%s: %s",
+                self._connection_settings.topic,
+                ErrorSanitizer.sanitize_class(exc),
+                ErrorSanitizer.sanitize_message(exc),
+            )
             self._failed = True
         finally:
+            if producer is not None:
+                try:
+                    producer.flush(timeout=5.0)
+                except Exception as flush_exc:
+                    logger.warning(
+                        "Kafka dead-letter producer flush failed on shutdown topic=%s: %s",
+                        self._connection_settings.topic,
+                        ErrorSanitizer.sanitize_message(flush_exc),
+                    )
             if consumer is not None:
                 try:
                     consumer.close()
-                except Exception:
-                    logger.exception("Kafka consumer close failed topic=%s", self._connection_settings.topic)
+                except Exception as close_exc:
+                    logger.error(
+                        "Kafka consumer close failed topic=%s: %s",
+                        self._connection_settings.topic,
+                        ErrorSanitizer.sanitize_message(close_exc),
+                    )
             logger.info("Kafka event listener exited topic=%s", self._connection_settings.topic)
 
+    def _handle_invalid_message(
+        self,
+        *,
+        consumer: _KafkaConsumer,
+        dlq_publisher: DeadLetterPublisher,
+        message: _KafkaMessage,
+        error: Exception,
+    ) -> None:
+        """Publish a placeholder dead-letter record for an undecodable or schema-invalid message."""
+        logger.warning(
+            "Kafka event deserialization/validation failed topic=%s partition=%s offset=%s error_class=%s: %s",
+            message.topic(),
+            message.partition(),
+            message.offset(),
+            ErrorSanitizer.sanitize_class(error),
+            ErrorSanitizer.sanitize_message(error),
+        )
+        placeholder_event, headers = build_placeholder_event(
+            raw_bytes=message.value(),
+            source_topic=message.topic(),
+            source_partition=message.partition(),
+            source_offset=message.offset(),
+            error=error,
+        )
+        try:
+            dlq_publisher.publish(event=placeholder_event, headers=headers, key=message.key())
+            self._commit(consumer=consumer, message=message, event_id=str(placeholder_event.event_id))
+        except Exception as pub_exc:
+            logger.error(
+                "Dead-letter publication failed for invalid message topic=%s partition=%s offset=%s: %s",
+                message.topic(),
+                message.partition(),
+                message.offset(),
+                ErrorSanitizer.sanitize_message(pub_exc),
+            )
+            self._seek_back(consumer=consumer, message=message)
+            self._stop_event.wait(timeout=1.0)
+
+    def _dispatch_with_timeout(
+        self,
+        *,
+        consumer: _KafkaConsumer,
+        dlq_publisher: DeadLetterPublisher,
+        message: _KafkaMessage,
+        event: InputEvent,
+    ) -> bool:
+        """Run dispatch on a single dedicated worker thread, handling errors and timeouts.
+
+        Returns:
+            ``True`` if the consumer loop should continue, or ``False`` if the listener
+            entered a fatal failed state and must exit.
+        """
+        cancel_signal = threading.Event()
+        worker_error: list[Exception] = []
+
+        def _dispatch_worker(
+            *,
+            bound_event: InputEvent = event,
+            bound_signal: threading.Event = cancel_signal,
+            bound_errors: list[Exception] = worker_error,
+        ) -> None:
+            try:
+                self._dispatch_service.dispatch(event=bound_event, cancel_signal=bound_signal)
+            except Exception as worker_exc:
+                bound_errors.append(worker_exc)
+
+        worker = threading.Thread(
+            target=_dispatch_worker,
+            name=f"event-worker-{event.event_id}",
+            daemon=True,
+        )
+        worker.start()
+        worker.join(timeout=self._connection_settings.execution_timeout_seconds)
+
+        if not worker.is_alive():
+            if worker_error:
+                dispatch_exc = worker_error[0]
+                logger.error(
+                    "Kafka event dispatch failed event_id=%s topic=%s partition=%s offset=%s error_class=%s: %s",
+                    event.event_id,
+                    message.topic(),
+                    message.partition(),
+                    message.offset(),
+                    ErrorSanitizer.sanitize_class(dispatch_exc),
+                    ErrorSanitizer.sanitize_message(dispatch_exc),
+                )
+                self._publish_to_dlq_and_commit(
+                    consumer=consumer,
+                    dlq_publisher=dlq_publisher,
+                    message=message,
+                    event=event,
+                    error_class=ErrorSanitizer.sanitize_class(dispatch_exc),
+                    error_message=ErrorSanitizer.sanitize_message(dispatch_exc),
+                    wait_on_failure=True,
+                )
+            else:
+                logger.info(
+                    "Kafka event dispatched event_id=%s topic=%s partition=%s offset=%s",
+                    event.event_id,
+                    message.topic(),
+                    message.partition(),
+                    message.offset(),
+                )
+                self._commit(consumer=consumer, message=message, event_id=str(event.event_id))
+            return True
+
+        # Execution timed out
+        logger.error(
+            "Kafka event execution timed out event_id=%s timeout=%ss topic=%s partition=%s offset=%s",
+            event.event_id,
+            self._connection_settings.execution_timeout_seconds,
+            message.topic(),
+            message.partition(),
+            message.offset(),
+        )
+        cancel_signal.set()
+        timeout_msg = f"Event execution timed out after {self._connection_settings.execution_timeout_seconds}s"
+        self._publish_to_dlq_and_commit(
+            consumer=consumer,
+            dlq_publisher=dlq_publisher,
+            message=message,
+            event=event,
+            error_class="EventTimeout",
+            error_message=ErrorSanitizer.sanitize_message(timeout_msg),
+            wait_on_failure=False,
+        )
+        return self._wait_grace_window(consumer=consumer, worker=worker, event_id=str(event.event_id))
+
+    def _publish_to_dlq_and_commit(
+        self,
+        *,
+        consumer: _KafkaConsumer,
+        dlq_publisher: DeadLetterPublisher,
+        message: _KafkaMessage,
+        event: InputEvent,
+        error_class: str,
+        error_message: str,
+        wait_on_failure: bool,
+    ) -> None:
+        """Publish a failed event to the dead-letter topic and commit only if confirmed."""
+        headers = {
+            "x-source-topic": message.topic(),
+            "x-source-partition": str(message.partition()),
+            "x-source-offset": str(message.offset()),
+            "x-failed-at": datetime.now(UTC).isoformat(),
+            "x-error-class": error_class,
+            "x-error-message": error_message,
+        }
+        try:
+            dlq_publisher.publish(event=event, headers=headers, key=message.key())
+            self._commit(consumer=consumer, message=message, event_id=str(event.event_id))
+        except Exception as pub_exc:
+            logger.error(
+                "Dead-letter publication failed for event_id=%s topic=%s partition=%s offset=%s: %s",
+                event.event_id,
+                message.topic(),
+                message.partition(),
+                message.offset(),
+                ErrorSanitizer.sanitize_message(pub_exc),
+            )
+            self._seek_back(consumer=consumer, message=message)
+            if wait_on_failure:
+                self._stop_event.wait(timeout=1.0)
+
+    def _wait_grace_window(
+        self,
+        *,
+        consumer: _KafkaConsumer,
+        worker: threading.Thread,
+        event_id: str,
+    ) -> bool:
+        """Pause partitions and poll while waiting for a timed-out worker thread to exit.
+
+        Returns:
+            ``True`` if the worker exited and partitions resumed cleanly, ``False`` otherwise.
+        """
+        self._paused = True
+        try:
+            assigned = consumer.assignment()
+            if assigned:
+                consumer.pause(assigned)
+        except Exception as pause_exc:
+            logger.error(
+                "Failed to pause partitions on timeout event_id=%s: %s",
+                event_id,
+                ErrorSanitizer.sanitize_message(pause_exc),
+            )
+            self._paused = False
+            self._failed = True
+            return False
+
+        remaining_poll_budget = max(
+            0.0,
+            (self._connection_settings.max_poll_interval_ms / 1000.0)
+            - self._connection_settings.execution_timeout_seconds,
+        )
+        grace_window = min(10.0, remaining_poll_budget)
+        grace_deadline = time.monotonic() + grace_window
+        while time.monotonic() < grace_deadline and worker.is_alive():
+            grace_msg = consumer.poll(timeout=0.2)
+            if grace_msg is not None and grace_msg.error() is None:
+                logger.warning(
+                    "Received unexpected message while paused during grace window topic=%s partition=%s offset=%s; "
+                    "seeking back",
+                    grace_msg.topic(),
+                    grace_msg.partition(),
+                    grace_msg.offset(),
+                )
+                self._seek_back(consumer=consumer, message=grace_msg)
+
+        self._paused = False
+        if worker.is_alive():
+            logger.error(
+                "Worker thread still running after grace window for event_id=%s. Stopping listener.",
+                event_id,
+            )
+            self._failed = True
+            return False
+
+        try:
+            assigned = consumer.assignment()
+            if assigned:
+                consumer.resume(assigned)
+        except Exception as resume_exc:
+            logger.error(
+                "Failed to resume partitions after grace window event_id=%s: %s",
+                event_id,
+                ErrorSanitizer.sanitize_message(resume_exc),
+            )
+            self._failed = True
+            return False
+
+        return True
+
     @staticmethod
-    def _seek_back(*, consumer: Any, message: Any) -> None:
+    def _seek_back(*, consumer: _KafkaConsumer, message: _KafkaMessage) -> None:
         """Seek back to the failed message offset, tolerating rebalance errors."""
         try:
             from confluent_kafka import TopicPartition
@@ -401,11 +537,11 @@ class KafkaEventListener:
                 message.topic(),
                 message.partition(),
                 message.offset(),
-                exc,
+                ErrorSanitizer.sanitize_message(exc),
             )
 
     @staticmethod
-    def _commit(*, consumer: Any, message: Any, event_id: str) -> None:
+    def _commit(*, consumer: _KafkaConsumer, message: _KafkaMessage, event_id: str) -> None:
         """Commit this message after dispatch succeeds or dead-letter publication succeeds."""
         try:
             committed_partitions = consumer.commit(message=message, asynchronous=False)
@@ -417,7 +553,7 @@ class KafkaEventListener:
                         partition.topic,
                         partition.partition,
                         partition.offset,
-                        partition.error,
+                        ErrorSanitizer.sanitize_message(str(partition.error)),
                     )
         except Exception as exc:
             logger.warning(
@@ -426,5 +562,5 @@ class KafkaEventListener:
                 message.topic(),
                 message.partition(),
                 message.offset(),
-                exc,
+                ErrorSanitizer.sanitize_message(exc),
             )

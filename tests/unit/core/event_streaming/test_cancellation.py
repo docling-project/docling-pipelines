@@ -12,11 +12,11 @@ import pytest
 from docpipe.core.orchestration.streaming.graph.execution_engine import GraphExecutionEngine
 from docpipe.core.orchestration.streaming.graph.flow_model import FlowGraph, Node
 from docpipe.core.orchestration.streaming.graph.output_buffer import OperatorOutput
-from docpipe.exceptions.docpipe_exceptions import FlowExecutionFailedException
+from docpipe.exceptions.docpipe_exceptions import FlowCancelledException, FlowExecutionFailedException
 
 
 def test_execution_engine_stops_when_cancel_signal_is_set() -> None:
-    """GraphExecutionEngine halts before starting the next node when cancel signal is set."""
+    """GraphExecutionEngine halts before starting the next node with unwrapped FlowCancelledException."""
     node1_id = uuid4()
     node2_id = uuid4()
 
@@ -35,14 +35,16 @@ def test_execution_engine_stops_when_cancel_signal_is_set() -> None:
         cancel_signal=cancel_signal,
     )
 
-    # Set cancel signal before starting
     cancel_signal.set()
 
-    with pytest.raises(FlowExecutionFailedException, match="cancelled"):
+    with pytest.raises(FlowCancelledException) as exc_info:
         engine.execute()
 
+    assert isinstance(exc_info.value, FlowExecutionFailedException)
+    assert str(exc_info.value) == "Flow execution was cancelled."
 
-def test_execution_engine_runs_normally_without_cancel_signal(monkeypatch) -> None:
+
+def test_execution_engine_runs_normally_without_cancel_signal(monkeypatch: pytest.MonkeyPatch) -> None:
     """GraphExecutionEngine completes all nodes when cancel signal is not set."""
     node_id = uuid4()
     node = Node(id=node_id, name="node1", operator_name="noop", operator_config={})
@@ -66,7 +68,7 @@ def test_execution_engine_runs_normally_without_cancel_signal(monkeypatch) -> No
     assert node_id in results
 
 
-def test_execution_engine_halts_before_node_2_when_cancelled_during_node_1(monkeypatch) -> None:
+def test_execution_engine_halts_before_node_2_when_cancelled_during_node_1(monkeypatch: pytest.MonkeyPatch) -> None:
     """When cancel_signal is set while node 1 is running, node 1 completes and node 2 never starts."""
     node1_id = uuid4()
     node2_id = uuid4()
@@ -82,11 +84,10 @@ def test_execution_engine_halts_before_node_2_when_cancelled_during_node_1(monke
     node1_executed = False
     node2_executed = False
 
-    def _execute_node(node, input_table):
+    def _execute_node(node: Node, input_table: pa.Table | None) -> OperatorOutput:
         nonlocal node1_executed, node2_executed
         if node.id == node1_id:
             node1_executed = True
-            # Cancel mid-execution of node 1
             cancel_signal.set()
             return OperatorOutput(tables=[pa.table({"col1": [10]})], metadata={})
         if node.id == node2_id:
@@ -101,7 +102,7 @@ def test_execution_engine_halts_before_node_2_when_cancelled_during_node_1(monke
     )
     monkeypatch.setattr(engine, "_execute_simple_node", _execute_node)
 
-    with pytest.raises(FlowExecutionFailedException, match="cancelled"):
+    with pytest.raises(FlowCancelledException, match=r"^Flow execution was cancelled\.$"):
         engine.execute()
 
     assert node1_executed is True

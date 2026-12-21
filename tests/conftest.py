@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -42,7 +43,7 @@ def setup_python_path():
 # These fixtures use their own MonkeyPatch instances instead of the ``monkeypatch``
 # fixture so they do not change the teardown order of tests that request it.
 @pytest.fixture(autouse=True)
-def _reset_config_loader_by_default():
+def _reset_config_loader_by_default() -> Iterator[None]:
     """Reset the DocpipeConfigLoader cached config before and after every test."""
     from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
 

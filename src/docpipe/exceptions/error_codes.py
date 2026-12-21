@@ -24,6 +24,7 @@ class ErrorCode(StrEnum):
     # Event mapping operations
     EVENT_MAPPING_NOT_FOUND = "event_mapping_not_found"
     EVENT_MAPPING_ALREADY_EXISTS = "event_mapping_already_exists"
+    EVENT_MAPPING_INVALID_KEY = "event_mapping_invalid_key"
 
     # Job run operations
     JOB_RUN_NOT_FOUND = "job_run_not_found"

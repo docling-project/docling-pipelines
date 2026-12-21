@@ -34,7 +34,7 @@ class EventMappingService:
             raise DocpipeException(
                 f"Routing key '{key}' is reserved for dead-letter placeholders",
                 status_code=400,
-                error_code=ErrorCode.STORAGE_VALIDATION_ERROR,
+                error_code=ErrorCode.EVENT_MAPPING_INVALID_KEY,
             )
         mapping = EventMapping(key=key, flow_id=flow_id)
 
@@ -80,7 +80,7 @@ class EventMappingService:
             raise DocpipeException(
                 f"Routing key '{key}' is reserved for dead-letter placeholders",
                 status_code=400,
-                error_code=ErrorCode.STORAGE_VALIDATION_ERROR,
+                error_code=ErrorCode.EVENT_MAPPING_INVALID_KEY,
             )
 
         with self._write_lock:
