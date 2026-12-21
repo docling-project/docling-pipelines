@@ -2158,6 +2158,7 @@ See [`docs/operators/functional/keyword_count_readme.md`](../operators/functiona
 | -------------------- | ------ | -------: | ------------- | --------------------------------------------------------------------------- |
 | `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, or `weaviate`)                    |
 | `doc_id_column`      | string |       No | `doc_id_hash` | Primary document id column                                                  |
+| `connection`         | string |       No | -             | Non-secret cluster label (for example `opensearch-prod`) recorded on the data card; does not select the host written to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
 | `provider_config`    | object |      Yes | -             | Connection parameters and resource name for the backend (see examples below)|
 | `available_features` | object |       No | -             | Feature definitions for vector DB schema                                    |
 | `feature_mappings`   | object |       No | -             | Mapping of PyArrow columns to vector DB fields                              |

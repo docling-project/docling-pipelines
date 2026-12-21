@@ -443,6 +443,11 @@ class OperatorConstants:
         AWS_REGION: Final[str] = "aws_region"
         JWT_TOKEN: Final[str] = "jwt_token"
 
+        # Non-secret label naming the cluster an index lives on. It is recorded on the data card and never used to
+        # select the host a node writes to. The pattern keeps URLs, ${VAR} placeholders and references out of it.
+        CONNECTION: Final[str] = "connection"
+        CONNECTION_LABEL_PATTERN: Final[str] = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+
         # Milvus-specific Configuration
         URI: Final[str] = "uri"
         TOKEN: Final[str] = "token"
