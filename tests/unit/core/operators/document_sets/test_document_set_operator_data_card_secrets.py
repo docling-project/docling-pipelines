@@ -149,6 +149,13 @@ def test_resolving_an_upstream_node_does_not_leak_into_the_persisted_card(tmp_pa
         asset_type=DocumentSet, config_override={OperatorConstants.DocumentSet.DATABASE_PATH: database_path}
     )
     card = DataCardService(repository=repository).get_card(document_set_id=metadata["document_set_id"])
+    assert metadata[OperatorConstants.DocumentSet.META_DATA_CARD_STATUS] == (
+        OperatorConstants.DocumentSet.DATA_CARD_STATUS_RECORDED
+    ), "recording must have succeeded, or the leak checks below prove nothing"
+    recorded_run = card.flows[0].details.jobs[0].runs[0]
+    recorded_ingest = recorded_run.operators[0]
+    assert recorded_ingest.type == "ingest_source"
+    assert recorded_ingest.sources[0].paths == ["incoming/"]
     stored = json.dumps(card.to_dict())
     assert CANARY not in stored
     assert REFERENCE not in stored
