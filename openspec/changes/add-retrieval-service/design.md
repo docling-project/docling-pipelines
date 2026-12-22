@@ -88,13 +88,14 @@ retrieval:
       port: 9200
     weaviate:                   # nested block: named connections
       weaviate-prod:
-        http_host: weaviate.internal
-        http_port: 8080
+        host: weaviate.internal
+        port: 8080
         grpc_port: 50051
       weaviate-eu:
-        http_host: weaviate-eu.internal
+        host: weaviate-eu.internal
 ```
 
+- A connection uses the same keys as the `provider_config` of the `vectordb` operator, so settings can be copied across.
 - A provider block whose values are all mappings is nested (keys are connection names). A block with any scalar value
   is flat and is wrapped as `{default: block}`. A block that mixes mappings and scalars is a configuration error and
   disables retrieval at startup (fail closed, readiness `503`). A connection name must match

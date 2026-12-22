@@ -17,6 +17,12 @@ class TestACLQueryBuilder:
 
         assert filter_dict == {"term": {"allowed_users": "john.doe"}}
 
+    def test_build_acl_filter_on_a_mapped_column(self):
+        """Test that the filter uses the index field the allowed users are stored in."""
+        filter_dict = ACLQueryBuilder.build_acl_filter(username="john.doe", field_name="readers")
+
+        assert filter_dict == {"term": {"readers": "john.doe"}}
+
     def test_build_document_query(self):
         """Test building document query with ACL enforcement."""
         document_id = "doc-123"

@@ -131,6 +131,7 @@ class WeaviateClient:
         timeout_insert: int = 120,
         skip_init_checks: bool = False,
         trust_env: bool = OperatorConstants.VectorDB.TRUST_ENV_DEFAULT,
+        resolve_env_vars: bool = True,
     ) -> None:
         self.connection_type = connection_type
         self.host = host
@@ -150,6 +151,7 @@ class WeaviateClient:
         self.timeout_insert = timeout_insert
         self.skip_init_checks = skip_init_checks
         self.trust_env = trust_env
+        self.resolve_env_vars = resolve_env_vars
 
         self._client: weaviate.WeaviateClient | None = None
         self._resolved_secrets: list[str] = []
@@ -162,6 +164,10 @@ class WeaviateClient:
     def _redact(self, text: str) -> str:
         """Redact known credentials and Authorization headers from text."""
         return redact_secrets(text=text, secrets=self._resolved_secrets)
+
+    def _resolve(self, value: str) -> Any:
+        """Return the credential, read from the environment unless the caller has already done that."""
+        return resolve_env_var(value) if self.resolve_env_vars else value
 
     def _resolve_and_build_auth(self) -> Any:
         """Resolve credentials from environment variables and construct Auth object."""
@@ -177,7 +183,7 @@ class WeaviateClient:
                     error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
                 )
             try:
-                resolved_key = str(resolve_env_var(self.api_key))
+                resolved_key = str(self._resolve(self.api_key))
             except ValueError as exc:
                 raise DocpipeException(
                     message=str(exc),
@@ -195,7 +201,7 @@ class WeaviateClient:
                     error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
                 )
             try:
-                resolved_bearer = str(resolve_env_var(self.bearer_token))
+                resolved_bearer = str(self._resolve(self.bearer_token))
             except ValueError as exc:
                 raise DocpipeException(
                     message=str(exc),
@@ -213,8 +219,8 @@ class WeaviateClient:
                     error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
                 )
             try:
-                resolved_user = str(resolve_env_var(self.username))
-                resolved_pass = str(resolve_env_var(self.password))
+                resolved_user = str(self._resolve(self.username))
+                resolved_pass = str(self._resolve(self.password))
             except ValueError as exc:
                 raise DocpipeException(
                     message=str(exc),

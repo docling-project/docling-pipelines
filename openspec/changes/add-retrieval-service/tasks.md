@@ -25,9 +25,9 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 4. Adapters
 
-- [ ] 4.1 [backend] Implement `OpenSearchVectorQueryAdapter` (k-NN, hybrid with BM25, `ACLQueryBuilder.build_acl_filter` using `store.column_mapping.allowed_users`, `supports_acl_filter = True`, graceful missing `"text"` in `_source`, client closed). Verify: unit tests with a mocked client, including the local principal matching nothing and custom mapped ACL column.
-- [ ] 4.2 [backend] Implement `MilvusVectorQueryAdapter` (dense, hybrid with RRF, dense fallback). Verify: unit tests with a mocked client for hybrid, fallback, and field names.
-- [ ] 4.3 [backend] Implement `WeaviateVectorQueryAdapter` (`near_vector` and `hybrid` on the named vector, client closed in `finally`). Verify: unit tests with a mocked client.
+- [x] 4.1 [backend] Implement `OpenSearchVectorQueryAdapter` (k-NN, hybrid with BM25, `ACLQueryBuilder.build_acl_filter` using `store.column_mapping.allowed_users`, `supports_acl_filter = True`, graceful missing `"text"` in `_source`, client closed). Verify: unit tests with a mocked client, including the local principal matching nothing and custom mapped ACL column.
+- [x] 4.2 [backend] Implement `MilvusVectorQueryAdapter` (dense, hybrid with RRF, dense fallback). Verify: unit tests with a mocked client for hybrid, fallback, and field names.
+- [x] 4.3 [backend] Implement `WeaviateVectorQueryAdapter` (`near_vector` and `hybrid` on the named vector, client closed in `finally`). Verify: unit tests with a mocked client.
 - [ ] 4.4 [backend] Implement `InferenceBridge` and `EmbeddingBridge` over `LLMInferencePort` and `LLMEmbeddingPort` with `asyncio.to_thread`, reading provider configs from `retrieval.llm.provider_config` and `retrieval.embeddings.providers.<provider>`, and embedding cache by `(provider, model_id)`. Verify: unit tests for caching and a null provider falling back to `default_provider`.
 - [ ] 4.5 [backend] Implement `MemoryRetrievalCache` over `cachetools.TTLCache`. Verify: unit tests for TTL, max size, and only `success` stored.
 
