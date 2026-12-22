@@ -9,6 +9,7 @@ storing assets as JSON files in the local filesystem.
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -81,6 +82,24 @@ class LocalAssetRepository(AssetRepository[T]):
         """Root used when no storage path or base_dir is configured."""
         return Path.home() / "Documents" / "pipeline" / "assets"
 
+    def _write_atomically(self, *, asset: T) -> None:
+        """Write the asset file through a temporary file and a rename.
+
+        A reader that opens the file while it is being written sees either the old or the new content,
+        never a truncated file. The temporary name does not match ``*.json``, so listings skip it.
+
+        Args:
+            asset: Asset to write
+        """
+        file_path = self._get_file_path(asset_id=asset.asset_id)
+        temporary_path = file_path.with_name(f".{file_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            with temporary_path.open("w") as f:
+                json.dump(asset.to_dict(), f, indent=2)
+            temporary_path.replace(file_path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
+
     def _get_file_path(self, *, asset_id: str) -> Path:
         """Get file path for an asset.
 
@@ -108,9 +127,7 @@ class LocalAssetRepository(AssetRepository[T]):
             raise AssetAlreadyExistsException(f"Asset with name '{asset.name}' already exists")
 
         # Save to file
-        file_path = self._get_file_path(asset_id=asset.asset_id)
-        with Path(file_path).open("w") as f:
-            json.dump(asset.to_dict(), f, indent=2)
+        self._write_atomically(asset=asset)
 
         logger.info("Saved %s %s", self._asset_type.__name__, asset.asset_id)
         return asset
@@ -206,9 +223,7 @@ class LocalAssetRepository(AssetRepository[T]):
         asset.update_timestamp()
 
         # Save to file
-        file_path = self._get_file_path(asset_id=asset.asset_id)
-        with Path(file_path).open("w") as f:
-            json.dump(asset.to_dict(), f, indent=2)
+        self._write_atomically(asset=asset)
 
         logger.info("Updated %s %s", self._asset_type.__name__, asset.asset_id)
         return asset
