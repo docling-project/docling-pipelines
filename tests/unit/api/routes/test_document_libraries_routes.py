@@ -1,8 +1,10 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Route tests for /document-libraries against a real DocumentLibraryService on DuckDB.
 
 The service and repository are the production classes, backed by a DuckDB file in tmp_path.
-Only the document set service is replaced, because the listing route only reads document
-set metadata from it. The tests follow openspec/specs/backend/document-libraries-api.
+The document set and data card services are replaced by one fake that serves stored sets. The tests follow openspec/specs/backend/document-libraries-api.
 """
 
 from pathlib import Path
@@ -13,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from docpipe.api.dependencies import get_document_library_service, get_document_set_service
+from docpipe.api.dependencies import get_data_card_service, get_document_library_service, get_document_set_service
 from docpipe.api.middleware.error_handler import (
     docpipe_exception_handler,
     generic_exception_handler,
@@ -26,6 +28,15 @@ from docpipe.core.assets.document_libraries.application.services.document_librar
     DocumentLibraryService,
 )
 from docpipe.core.assets.document_libraries.domain.models.document_library import DocumentLibrary
+from docpipe.core.assets.document_sets.domain.models.data_card import (
+    DataCard,
+    DataCardDerivativeStore,
+    DataCardFlow,
+    DataCardFlowDetails,
+    DataCardJob,
+    DataCardOperator,
+    DataCardRun,
+)
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.storage.duck_db.duckdb_key_value_storage import DuckDBKeyValueStorage
@@ -38,13 +49,19 @@ _PROJECT = "33333333-3333-4333-8333-333333333333"
 
 
 class FakeDocumentSetService:
-    """Serves stored DocumentSet objects by ID."""
+    """Serves stored DocumentSet objects and their data cards by ID."""
 
     def __init__(self, document_sets: list[DocumentSet]) -> None:
         self._by_id = {d.asset_id: d for d in document_sets}
 
     def get_document_set(self, *, document_set_id: str) -> DocumentSet:
         return self._by_id[document_set_id]
+
+    def get_card(self, *, document_set_id: str) -> DataCard:
+        return self._by_id[document_set_id].data_card or DataCard()
+
+    def add(self, document_set: DocumentSet) -> None:
+        self._by_id[document_set.asset_id] = document_set
 
 
 @pytest.fixture
@@ -85,6 +102,7 @@ def client(library_service: DocumentLibraryService, document_set_service: FakeDo
     app.add_exception_handler(Exception, generic_exception_handler)
     app.dependency_overrides[get_document_library_service] = lambda: library_service
     app.dependency_overrides[get_document_set_service] = lambda: document_set_service
+    app.dependency_overrides[get_data_card_service] = lambda: document_set_service
     return TestClient(app, raise_server_exceptions=False)
 
 
@@ -237,3 +255,42 @@ def test_delete_removes_library_but_not_document_sets(
     assert response.status_code == 204
     assert client.get(f"{_BASE}/{library_id}").status_code == 404
     assert document_set_service.get_document_set(document_set_id=_SET_1).name == "Contracts"
+
+
+def _indexed_card() -> DataCard:
+    store = DataCardOperator(type="vectordb", derivative_store=DataCardDerivativeStore(name="opensearch", path="docs"))
+    run = DataCardRun(id="run", executed_at="2026-01-01T00:00:00Z", operators=[store])
+    details = DataCardFlowDetails(id="flow", jobs=[DataCardJob(id="job", runs=[run])])
+    return DataCard(flows=[DataCardFlow(type="docpipe_flow", details=details)])
+
+
+class TestListingFlags:
+    """is_derivative_available and propagate_source_acls come from the card, never from metadata."""
+
+    @pytest.mark.parametrize(
+        ("card", "metadata", "expected"),
+        [
+            (_indexed_card(), {"is_derivative_available": False}, (True, None)),
+            (DataCard(), {"is_derivative_available": True}, (False, None)),
+            (DataCard(propagate_source_acls=True), {"propagate_source_acls": False}, (False, True)),
+            (DataCard(propagate_source_acls=False), {"propagate_source_acls": True}, (False, False)),
+            (DataCard(), {"propagate_source_acls": False}, (False, None)),
+            (None, {"is_derivative_available": True, "propagate_source_acls": True}, (False, None)),
+        ],
+        ids=["store", "no-store", "acl-true", "acl-false", "acl-null", "no-card"],
+    )
+    def test_card_decides_and_metadata_is_ignored(
+        self,
+        client: TestClient,
+        document_set_service: FakeDocumentSetService,
+        card: DataCard | None,
+        metadata: dict[str, bool],
+        expected: tuple[bool, bool | None],
+    ) -> None:
+        document_set_service.add(DocumentSet(asset_id=_SET_1, name="Contracts", metadata=metadata, data_card=card))
+        library_id = _create(client)["library_id"]
+        client.put(f"{_BASE}/{library_id}/document-sets", params={"document_sets_ids": _SET_1})
+
+        listed = client.get(f"{_BASE}/{library_id}/document-sets").json()["document_sets"]
+
+        assert [(item["is_derivative_available"], item["propagate_source_acls"]) for item in listed] == [expected]

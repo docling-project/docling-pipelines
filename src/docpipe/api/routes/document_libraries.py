@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from docpipe.api.auth.guards import require_role
 from docpipe.api.auth.roles import Role
 from docpipe.api.dependencies import (
+    get_derivative_resolver,
     get_document_library_service,
     get_document_set_service,
 )
@@ -49,6 +50,7 @@ from docpipe.api.dto.field_definitions import (
     UUID_LENGTH,
     UUID_PATTERN,
 )
+from docpipe.core.assets.derivatives.domain.ports.derivative_resolver import DerivativeResolverPort
 from docpipe.core.assets.document_libraries.application.services.document_library_service import (
     DocumentLibraryService,
 )
@@ -167,6 +169,7 @@ PaginationDep = Annotated[tuple[int, int], Depends(get_pagination_params)]
 FiltersDep = Annotated[dict, Depends(get_filter_params)]
 DocumentLibraryServiceDep = Annotated[DocumentLibraryService, Depends(get_document_library_service)]
 DocumentSetServiceDep = Annotated[DocumentSetService, Depends(get_document_set_service)]
+DerivativeResolverDep = Annotated[DerivativeResolverPort, Depends(get_derivative_resolver)]
 
 
 @document_libraries_router.post(
@@ -766,6 +769,7 @@ def remove_document_sets(
 def list_document_sets(
     library_service: DocumentLibraryServiceDep,
     document_set_service: DocumentSetServiceDep,
+    derivative_resolver: DerivativeResolverDep,
     library_id: Annotated[str, Depends(get_library_id)],
 ) -> DocumentSetsRetrieved:
     """List document sets in a library.
@@ -773,6 +777,7 @@ def list_document_sets(
     Args:
         library_service: Injected document library service
         document_set_service: Injected document set service
+        derivative_resolver: Injected derivative resolver port
         library_id: Library identifier from path
 
     Returns:
@@ -792,6 +797,7 @@ def list_document_sets(
     document_sets_metadata = []
     for doc_set_id in document_set_ids:
         doc_set = document_set_service.get_document_set(document_set_id=doc_set_id)
+        derivative = derivative_resolver.get_for_document_set(document_set_id=doc_set_id)
         # Convert domain model to dict for mapper with all available fields
         doc_set_dict = {
             "id": doc_set.id,
@@ -803,8 +809,9 @@ def list_document_sets(
             if doc_set.total_documents > 0
             else None,
             "tags": doc_set.metadata.get("tags", []) if doc_set.metadata else [],
-            "propagate_source_acls": doc_set.metadata.get("propagate_source_acls") if doc_set.metadata else None,
-            "is_derivative_available": doc_set.metadata.get("is_derivative_available") if doc_set.metadata else None,
+            # Both flags come from the data card, as in retrieval; metadata is user-owned and could disagree.
+            "propagate_source_acls": doc_set.data_card.propagate_source_acls if doc_set.data_card else None,
+            "is_derivative_available": bool(derivative.vector_stores),
             "created_at": doc_set.created_at,
             "updated_at": doc_set.updated_at,
         }
