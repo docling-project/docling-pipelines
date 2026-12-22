@@ -11,6 +11,56 @@ Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 
 ---
 
+## [2.2.0] - 2026-12-21
+
+### Added
+
+- Node-level failure resumption (`enable_failed_doc_resumption`) to resume failed documents from stored intermediate node outputs and report exhausted retries (#540, #541)
+- Slack ingest source provider (`SlackIngestProvider`) in `IngestSourceOperator` and reference Slack RAG bot application (#880, #929)
+- `KeywordCountOperator` (`keyword_count`) functional operator for document keyword frequency counting, with UI palette entry and properties panel (#732, #941, #954)
+- Vision-Language Model (VLM) extraction support for the `docling_serve` provider in `ExtractOperator` (#892)
+- PostgreSQL advisory locks and `portalocker` cross-process file locking for distributed storage coordination (#691)
+- OpenTelemetry Docker Compose stack with Jaeger, Prometheus, and Grafana (#777)
+- OpenLineage Docker Compose stack with Marquez (#785)
+- All-in-one distributed Docker deployment configuration (#889, #904)
+- `after_batch_complete` lifecycle event in flow orchestration (#881)
+- Weaviate provider configuration in the VectorDB UI properties panel (#718)
+- UI run-level error reporting and node empty-state inspection (#901)
+- Exposed index type and algorithm selection in the VectorDB feature mapping tearsheet (#739)
+
+### Changed
+
+- **Breaking:** Renamed PII & HAP operator `short_name` from `pii_and_hap` to `pii_and_hap_extract_redact` (#890)
+- Decentralized feature propagation logic from orchestrator into individual operators (#648, #654)
+- Established Redux as the single source of truth for operator metadata across UI panels (#905, #954)
+- Reorganized repository deployment artifacts into `deployments/docker/` and `deployments/kubernetes/standalone/` (#956)
+- Unified feature stack Dockerfiles using the `EXTRAS` build argument (#970)
+- Replaced IBM copyright headers with standard SPDX license identifiers (#958)
+- Upgraded DuckDB table conversions from deprecated `fetch_arrow_table` to `to_arrow_table` (#827)
+
+### Fixed
+
+- Sanitized and masked credentials in logged/raised REST client URLs and nested parentheses (#749)
+- Prevented LiteLLM API keys and base URLs from leaking into global process state (#878)
+- Enforced session validation on BFF proxy and blocked unauthenticated `/api/v1` fallthrough (#875)
+- Preserved job run `user_id` across execution startup (#856)
+- Rejected empty OIDC subjects and refreshed YAML role mapping cache on reload (#863)
+- Fixed Milvus adapter querying unloaded collections and silently ignoring query failures (#773)
+- Persisted default `auth_type` for Milvus and skipped binary vector features without explicit dimensions (#789, #847)
+- Validated Weaviate custom endpoint settings and documented TLS / hybrid search (#781, #942)
+- Standardized Pydantic validation error rendering and closed configuration error leaks (#627)
+- Corrected OpenLineage branch/merge node inputs and terminal events for skipped nodes (#830)
+- Corrected duplicate flow name validation across Create and Edit dialogs (#748)
+- Handled whitespace-only and empty `base_dir` configurations gracefully in incremental metadata and assets (#872, #874, #886)
+- Preserved `ConnectionError` and `TimeoutError` exceptions in Ollama batch embeddings (#884)
+- Tagged `allowed_users` as a mandatory feature in `ACLOperator` and rejected malformed SharePoint bearer tokens (#812, #814)
+- Hardened Google Drive and SharePoint runtime diagnostic logging (#814)
+- Removed obsolete credentials field from `StorageOutputOperator` (#735)
+- Documented class member ordering standards and exceptions for project codebase (#666, #733)
+- Dependency updates including `google-re2` 1.1.20261208, `pydantic-settings` 2.16.4, `sqlalchemy` 2.1.10, `filelock` 4.3.3, `weaviate-client` 4.25.1, `openai` 3.61.0, `pymilvus` 3.0.4, `lxml` 6.2.1, and frontend packages (#757, #792, #808, #809, #810, #834–#844, #858, #909–#917)
+
+---
+
 ## [2.1.1] - 2026-11-30
 
 ### Added
