@@ -12,7 +12,7 @@ The distributed deployment SHALL run from `deployments/docker/all-in-one-deploym
 
 #### Scenario: Merged configuration renders
 
-- **WHEN** `docker compose -f deployments/docker/all-in-one-deployment/docker-compose.yml -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml config` runs with `JWT_SECRET_KEY`, `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH`, `POSTGRES_PASSWORD`, and `OPENSEARCH_PASSWORD` set
+- **WHEN** `docker compose -f deployments/docker/all-in-one-deployment/docker-compose.yml -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml config` runs with `JWT_SECRET_KEY`, `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `OPENSEARCH_PASSWORD` set
 - **THEN** the command exits successfully and the resolved stack contains the base services plus `prefect-server` and `prefect-worker`
 
 #### Scenario: Base variant stays independent
@@ -49,7 +49,7 @@ The overlay SHALL require only the variables required by the base stack, and Com
 
 #### Scenario: Missing base variables
 
-- **WHEN** `docker compose` processes the overlay without `JWT_SECRET_KEY`, `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH`, `POSTGRES_PASSWORD`, or `OPENSEARCH_PASSWORD`
+- **WHEN** `docker compose` processes the overlay without `JWT_SECRET_KEY`, `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, or `OPENSEARCH_PASSWORD`
 - **THEN** Compose fails and the error names the missing variable
 
 ### Requirement: Sample Flow Configuration
@@ -64,11 +64,11 @@ The distributed sample flow SHALL target the `docpipe-pool` work pool with `work
 #### Scenario: Separate index from the single-stack sample
 
 - **WHEN** the single-stack sample and the distributed sample have both run
-- **THEN** their chunks are held in the `docker-full-flow` and `docker-distributed-full-flow` indexes respectively
+- **THEN** their chunks are held in the `docker-full-flow-with-docling-serve` and `docker-distributed-full-flow` indexes respectively
 
 ### Requirement: Service Health and Startup Ordering
 
-Every distributed service SHALL define a health check, and Compose SHALL order their startup: `prefect-server` waits for `postgres`; `prefect-worker` waits for `prefect-server`, `docling-serve`, and `opensearch` to be healthy and for `ollama-pull` to complete; `docpipe` waits for `prefect-server` in addition to its base dependencies.
+Every distributed service SHALL define a health check, and Compose SHALL order their startup: `prefect-server` waits for `postgres`; `prefect-worker` waits for `prefect-server`, `docling-serve`, and `opensearch` to be healthy and for `ollama-init` to complete; `docpipe` waits for `prefect-server` in addition to its base dependencies.
 
 #### Scenario: Worker waits for its dependencies
 
