@@ -11,6 +11,7 @@ import pytest
 from docpipe.core.assets.common.adapters.repositories.local_asset_repository import LocalAssetRepository
 from docpipe.core.assets.derivatives.adapters.data_card_source_adapter import DataCardSourceAdapter
 from docpipe.core.assets.derivatives.application.services.derivative_query_service import DerivativeQueryService
+from docpipe.core.assets.derivatives.domain.models.derivative import AclState
 from docpipe.core.assets.document_libraries.application.services.document_library_service import DocumentLibraryService
 from docpipe.core.assets.document_libraries.domain.models.document_library import DocumentLibrary
 from docpipe.core.assets.document_sets.application.services.data_card_service import DataCardService
@@ -58,10 +59,20 @@ def test_reads_card_timestamp_and_library_order(
 
     card = adapter.get_card(document_set_id="set-1")
 
-    assert card is not None
     assert card.purpose == "Contracts"
     assert adapter.get_updated_at(document_set_id="set-1") == saved.updated_at
     assert adapter.list_document_set_ids(library_id=library.library_id) == ["set-2", "set-1"]
+
+
+def test_set_without_a_card_is_empty_and_protected(
+    adapter: DataCardSourceAdapter, set_repository: LocalAssetRepository[DocumentSet]
+) -> None:
+    set_repository.save(asset=DocumentSet(asset_id="set-1", name="First", data_card=None))
+
+    result = DerivativeQueryService(source=adapter).get_for_document_set(document_set_id="set-1")
+
+    assert result.vector_stores == []
+    assert (result.acl_state, result.acl_protected) == (AclState.UNKNOWN, True)
 
 
 def test_user_metadata_does_not_reach_the_derivatives(

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""Port interface that decouples derivative resolution from document set storage."""
+"""Port for what derivative resolution reads from document sets and libraries."""
 
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -10,11 +10,11 @@ from docpipe.core.assets.document_sets.domain.models.data_card import DataCard
 
 
 class DataCardSourcePort(ABC):
-    """Minimal read port for the data cards and library memberships needed by resolution."""
+    """Reads data cards, timestamps, and library memberships."""
 
     @abstractmethod
-    def get_card(self, *, document_set_id: str) -> DataCard | None:
-        """Return the document set's data card, or None when none has been written.
+    def get_card(self, *, document_set_id: str) -> DataCard:
+        """Return the document set's data card, or an empty card when none has been written.
 
         Raises:
             DocpipeException: 404 with ``DOCUMENT_SET_NOT_FOUND`` when the ID does not exist.
@@ -22,7 +22,7 @@ class DataCardSourcePort(ABC):
 
     @abstractmethod
     def get_updated_at(self, *, document_set_id: str) -> datetime | None:
-        """Return the document set's last-updated timestamp, or None when unset.
+        """Return when the document set was last updated, or None when unset.
 
         Raises:
             DocpipeException: 404 with ``DOCUMENT_SET_NOT_FOUND`` when the ID does not exist.

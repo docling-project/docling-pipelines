@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""Application service implementing ``DerivativeResolverPort``."""
+"""``DerivativeResolverPort`` implementation that resolves data cards on every read."""
 
 from dataclasses import replace
 
@@ -24,11 +24,12 @@ class DerivativeQueryService(DerivativeResolverPort):
 
     def get_for_document_set(self, *, document_set_id: str) -> DocumentSetDerivative:
         """Resolve one document set and attach its ID and ``updated_at``."""
-        # Read the timestamp first: a card written in between then costs a consumer one cache miss,
-        # while the other order would let it cache the old card under the new timestamp.
+        # Timestamp first: if the card changes in between, a consumer caching by updated_at just misses once.
+        # The other way round it would keep the old card under the new timestamp.
         updated_at = self._source.get_updated_at(document_set_id=document_set_id)
         card = self._source.get_card(document_set_id=document_set_id)
-        return replace(DerivativeResolution.resolve(card=card), document_set_id=document_set_id, updated_at=updated_at)
+        derivative = DerivativeResolution.resolve(card=card)
+        return replace(derivative, document_set_id=document_set_id, updated_at=updated_at)
 
     def list_for_library(self, *, library_id: str) -> list[DocumentSetDerivative]:
         """Resolve every existing document set of a library, in library order."""

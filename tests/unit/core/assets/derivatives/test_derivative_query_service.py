@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 import pytest
 
 from docpipe.core.assets.derivatives.application.services.derivative_query_service import DerivativeQueryService
-from docpipe.core.assets.derivatives.domain.models.derivative import AclState
 from docpipe.core.assets.derivatives.domain.ports.data_card_source import DataCardSourcePort
 from docpipe.core.assets.document_sets.domain.models.data_card import DataCard
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
@@ -17,7 +16,7 @@ from docpipe.exceptions.error_codes import ErrorCode
 _T1 = datetime(2026, 1, 1, tzinfo=UTC)
 _T2 = datetime(2026, 1, 2, tzinfo=UTC)
 
-_Record = tuple[DataCard | None, datetime | None]
+_Record = tuple[DataCard, datetime | None]
 
 
 class FakeDataCardSource(DataCardSourcePort):
@@ -34,7 +33,7 @@ class FakeDataCardSource(DataCardSourcePort):
         self._libraries = libraries or {}
         self._pending = write_after_first_read or {}
 
-    def get_card(self, *, document_set_id: str) -> DataCard | None:
+    def get_card(self, *, document_set_id: str) -> DataCard:
         return self._read(document_set_id)[0]
 
     def get_updated_at(self, *, document_set_id: str) -> datetime | None:
@@ -55,13 +54,13 @@ class FakeDataCardSource(DataCardSourcePort):
 
 
 class BrokenCardSource(FakeDataCardSource):
-    def get_card(self, *, document_set_id: str) -> DataCard | None:
+    def get_card(self, *, document_set_id: str) -> DataCard:
         raise DocpipeException("storage down", status_code=500, error_code=ErrorCode.DOCUMENT_SET_STORAGE_ERROR)
 
 
 def test_library_order_ids_and_timestamps_are_kept() -> None:
     source = FakeDataCardSource(
-        records={"a": (DataCard(purpose="A"), _T1), "b": (DataCard(purpose="B"), _T2), "c": (None, None)},
+        records={"a": (DataCard(purpose="A"), _T1), "b": (DataCard(purpose="B"), _T2), "c": (DataCard(), None)},
         libraries={"lib": ["b", "c", "a"]},
     )
 
@@ -72,15 +71,6 @@ def test_library_order_ids_and_timestamps_are_kept() -> None:
         ("c", None, None),
         ("a", _T1, "A"),
     ]
-
-
-def test_set_without_a_card_is_empty_and_protected() -> None:
-    source = FakeDataCardSource(records={"a": (None, _T1)})
-
-    result = DerivativeQueryService(source=source).get_for_document_set(document_set_id="a")
-
-    assert result.vector_stores == []
-    assert (result.acl_state, result.acl_protected) == (AclState.UNKNOWN, True)
 
 
 def test_timestamp_is_not_newer_than_the_card_when_a_write_lands_between_reads() -> None:
@@ -95,7 +85,9 @@ def test_timestamp_is_not_newer_than_the_card_when_a_write_lands_between_reads()
 
 
 def test_deleted_set_is_left_out_of_its_library() -> None:
-    source = FakeDataCardSource(records={"a": (None, _T1), "c": (None, _T2)}, libraries={"lib": ["a", "deleted", "c"]})
+    source = FakeDataCardSource(
+        records={"a": (DataCard(), _T1), "c": (DataCard(), _T2)}, libraries={"lib": ["a", "deleted", "c"]}
+    )
 
     results = DerivativeQueryService(source=source).list_for_library(library_id="lib")
 
@@ -103,7 +95,7 @@ def test_deleted_set_is_left_out_of_its_library() -> None:
 
 
 def test_other_errors_are_not_swallowed_for_a_library() -> None:
-    source = BrokenCardSource(records={"a": (None, _T1)}, libraries={"lib": ["a"]})
+    source = BrokenCardSource(records={"a": (DataCard(), _T1)}, libraries={"lib": ["a"]})
 
     with pytest.raises(DocpipeException, match="storage down"):
         DerivativeQueryService(source=source).list_for_library(library_id="lib")
