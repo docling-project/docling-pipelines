@@ -3,6 +3,7 @@
 
 """Pure resolution from a document set's data card to its derivatives."""
 
+from collections import defaultdict
 from datetime import UTC, datetime
 
 from docpipe.core.assets.derivatives.domain.models.derivative import (
@@ -15,9 +16,9 @@ from docpipe.core.assets.derivatives.domain.models.derivative import (
 )
 from docpipe.core.assets.document_sets.domain.models.data_card import (
     DataCard,
+    DataCardDerivativeStore,
     DataCardEmbedding,
     DataCardFeatureMapping,
-    DataCardFlow,
     DataCardOperator,
     DataCardRun,
 )
@@ -28,14 +29,11 @@ class DerivativeResolution:
     """Turns a ``DataCard`` into a ``DocumentSetDerivative``."""
 
     @staticmethod
-    def resolve(*, card: DataCard | None) -> DocumentSetDerivative:
-        """Resolve vector stores, conflicts, ACL state, and descriptive hints from a card."""
-        if card is None:
-            return DocumentSetDerivative()
-
-        latest_runs = [run for flow in card.flows if (run := DerivativeResolution._latest_run(flow=flow))]
-        latest_runs.sort(key=DerivativeResolution._executed_at, reverse=True)
-        stores = [store for run in latest_runs for store in DerivativeResolution._run_stores(run=run)]
+    def resolve(*, card: DataCard) -> DocumentSetDerivative:
+        """Resolve a card; an empty card gives no stores and an unknown, protected ACL state."""
+        stores = []
+        for run in DerivativeResolution._latest_runs(card=card):
+            stores.extend(DerivativeResolution._run_stores(run=run))
         vector_stores, conflicts = DerivativeResolution._deduplicate(stores=stores)
         acl_state = DerivativeResolution._acl_state(propagate_source_acls=card.propagate_source_acls)
 
@@ -50,10 +48,14 @@ class DerivativeResolution:
         )
 
     @staticmethod
-    def _latest_run(*, flow: DataCardFlow) -> DataCardRun | None:
-        """Return the newest run across all jobs of a flow."""
-        runs = [run for job in flow.details.jobs for run in job.runs]
-        return max(runs, key=DerivativeResolution._executed_at, default=None)
+    def _latest_runs(*, card: DataCard) -> list[DataCardRun]:
+        """Return the latest run of each flow, newest first."""
+        latest_runs = []
+        for flow in card.flows:
+            runs = [run for job in flow.details.jobs for run in job.runs]
+            if runs:
+                latest_runs.append(max(runs, key=DerivativeResolution._executed_at))
+        return sorted(latest_runs, key=DerivativeResolution._executed_at, reverse=True)
 
     @staticmethod
     def _executed_at(run: DataCardRun) -> datetime:
@@ -69,35 +71,41 @@ class DerivativeResolution:
 
     @staticmethod
     def _run_stores(*, run: DataCardRun) -> list[VectorStoreDerivative]:
-        """Return the vector stores of a run, each with its embedding and index columns."""
+        """Return the vector stores a run wrote to, skipping entries without a provider or path."""
         stores = []
         for index, operator in enumerate(run.operators):
-            store = operator.derivative_store
-            if operator.type != OperatorConstants.Operators.VECTORDB or store is None:
+            if operator.type != OperatorConstants.Operators.VECTORDB or operator.derivative_store is None:
                 continue
-            if not store.name or not store.path:
-                continue
-
-            mappings = store.feature_mappings or []
-            embedding = DerivativeResolution._pair_embedding(
-                operators=run.operators, store_index=index, mappings=mappings
+            store = DerivativeResolution._resolve_store(
+                card_store=operator.derivative_store, operators=run.operators, store_index=index
             )
-            columns = DerivativeResolution._column_mapping(
-                mappings=mappings, vector_feature=embedding.feature if embedding else None
-            )
-            stores.append(
-                VectorStoreDerivative(
-                    provider=store.name,
-                    path=store.path,
-                    connection=store.connection,
-                    add_sparse_vector=store.add_sparse_vector,
-                    embedding=DerivativeResolution._embedding_spec(embedding=embedding),
-                    column_mapping=columns,
-                    # Without mappings the operator writes id to its default document_id column.
-                    correlatable=not mappings or columns.document_id is not None,
-                )
-            )
+            if store is not None:
+                stores.append(store)
         return stores
+
+    @staticmethod
+    def _resolve_store(
+        *, card_store: DataCardDerivativeStore, operators: list[DataCardOperator], store_index: int
+    ) -> VectorStoreDerivative | None:
+        """Resolve one card entry, or None when it does not say which index it wrote to."""
+        if not card_store.name or not card_store.path:
+            return None
+
+        mappings = card_store.feature_mappings or []
+        embedding = DerivativeResolution._pair_embedding(
+            operators=operators, store_index=store_index, mappings=mappings
+        )
+        columns = DerivativeResolution._column_mapping(mappings=mappings, embedding=embedding)
+        return VectorStoreDerivative(
+            provider=card_store.name,
+            path=card_store.path,
+            connection=card_store.connection,
+            add_sparse_vector=card_store.add_sparse_vector,
+            embedding=DerivativeResolution._embedding_spec(embedding=embedding),
+            column_mapping=columns,
+            # Without mappings the vectordb operator still writes id to its default document_id column.
+            correlatable=not mappings or columns.document_id is not None,
+        )
 
     @staticmethod
     def _pair_embedding(
@@ -114,17 +122,16 @@ class DerivativeResolution:
 
     @staticmethod
     def _embeddings(*, operators: list[DataCardOperator]) -> list[DataCardEmbedding]:
-        """Return every embedding recorded by the embeddings operators, in operator order."""
-        return [
-            embedding
-            for operator in operators
-            if operator.type == OperatorConstants.Operators.EMBEDDINGS
-            for embedding in operator.embeddings
-        ]
+        """Return all recorded embeddings, in operator order."""
+        embeddings = []
+        for operator in operators:
+            if operator.type == OperatorConstants.Operators.EMBEDDINGS:
+                embeddings.extend(operator.embeddings)
+        return embeddings
 
     @staticmethod
     def _embedding_spec(*, embedding: DataCardEmbedding | None) -> EmbeddingSpec | None:
-        """Copy the model facts of a card embedding."""
+        """Drop the source column, which is not an index field."""
         if embedding is None:
             return None
         return EmbeddingSpec(
@@ -135,20 +142,23 @@ class DerivativeResolution:
         )
 
     @staticmethod
-    def _column_mapping(*, mappings: list[DataCardFeatureMapping], vector_feature: str | None) -> ColumnMapping:
+    def _column_mapping(
+        *, mappings: list[DataCardFeatureMapping], embedding: DataCardEmbedding | None
+    ) -> ColumnMapping:
         """Read index column names from explicit mappings only; anything unmapped stays null."""
-        columns = OperatorConstants.Columns
-        mapped: dict[str | None, str] = {}
+        column_by_feature: dict[str, str] = {}
         for mapping in mappings:
             if mapping.feature_name and mapping.mapped_column_name:
-                mapped.setdefault(mapping.feature_name, mapping.mapped_column_name)
+                column_by_feature.setdefault(mapping.feature_name, mapping.mapped_column_name)
 
+        columns = OperatorConstants.Columns
+        vector_feature = embedding.feature if embedding else None
         return ColumnMapping(
-            document_id=mapped.get(columns.ID),
-            text=mapped.get(columns.DOC_COLUMN_DEFAULT),
-            vector=mapped.get(vector_feature),
-            sparse=mapped.get(columns.SPARSE_EMBEDDINGS_COLUMN_DEFAULT),
-            allowed_users=mapped.get(columns.ALLOWED_USERS),
+            document_id=column_by_feature.get(columns.ID),
+            text=column_by_feature.get(columns.DOC_COLUMN_DEFAULT),
+            vector=column_by_feature.get(vector_feature) if vector_feature else None,
+            sparse=column_by_feature.get(columns.SPARSE_EMBEDDINGS_COLUMN_DEFAULT),
+            allowed_users=column_by_feature.get(columns.ALLOWED_USERS),
         )
 
     @staticmethod
@@ -156,25 +166,36 @@ class DerivativeResolution:
         *, stores: list[VectorStoreDerivative]
     ) -> tuple[list[VectorStoreDerivative], list[DerivativeConflict]]:
         """Keep the first (newest) entry of each store and report embedding disagreements."""
-        by_key: dict[tuple[str, str | None, str], list[VectorStoreDerivative]] = {}
+        entries_by_store = defaultdict(list)
         for store in stores:
-            by_key.setdefault((store.provider, store.connection, store.path), []).append(store)
+            entries_by_store[(store.provider, store.connection, store.path)].append(store)
 
+        newest_stores = []
         conflicts = []
-        for entries in by_key.values():
-            embeddings = [entry.embedding for entry in entries if entry.embedding]
-            # Null means "not recorded", so it never counts as a different value.
-            models = {embedding.model_id for embedding in embeddings if embedding.model_id is not None}
-            dimensions = {embedding.dimension_size for embedding in embeddings if embedding.dimension_size is not None}
-            if len(models) > 1:
-                conflicts.append(DerivativeConflict(provider=entries[0].provider, kind="embedding_model"))
-            if len(dimensions) > 1:
-                conflicts.append(DerivativeConflict(provider=entries[0].provider, kind="embedding_dimension"))
-        return [entries[0] for entries in by_key.values()], conflicts
+        for entries in entries_by_store.values():
+            newest_stores.append(entries[0])
+            conflicts.extend(DerivativeResolution._find_conflicts(entries=entries))
+        return newest_stores, conflicts
+
+    @staticmethod
+    def _find_conflicts(*, entries: list[VectorStoreDerivative]) -> list[DerivativeConflict]:
+        """Compare the embeddings that different flows recorded for one store."""
+        embeddings = [entry.embedding for entry in entries if entry.embedding]
+        # Null means "not recorded", so it never counts as a different value.
+        model_ids = {embedding.model_id for embedding in embeddings if embedding.model_id is not None}
+        dimensions = {embedding.dimension_size for embedding in embeddings if embedding.dimension_size is not None}
+
+        provider = entries[0].provider
+        conflicts = []
+        if len(model_ids) > 1:
+            conflicts.append(DerivativeConflict(provider=provider, kind="embedding_model"))
+        if len(dimensions) > 1:
+            conflicts.append(DerivativeConflict(provider=provider, kind="embedding_dimension"))
+        return conflicts
 
     @staticmethod
     def _acl_state(*, propagate_source_acls: bool | None) -> AclState:
-        """Map the card's three-state ACL flag."""
+        """Map the card's three-state flag; null means no run recorded it."""
         if propagate_source_acls is None:
             return AclState.UNKNOWN
         return AclState.PROTECTED if propagate_source_acls else AclState.UNPROTECTED
