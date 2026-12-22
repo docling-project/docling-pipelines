@@ -86,7 +86,7 @@ ollama serve
 curl http://localhost:11434/api/tags
 
 # (Optional) Start OpenSearch for vector storage examples
-docker-compose -f deployments/docker/docker-compose.opensearch.yml up -d
+OPENSEARCH_PASSWORD=<your-opensearch-password> docker-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 ```
 
 ## Running Examples

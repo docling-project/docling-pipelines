@@ -1,0 +1,81 @@
+{
+  "purpose": "Customer support knowledge base",
+  "summary": "Support articles and runbooks",
+  "curator": {"id": "curator-1", "type": "user"},
+  "language": "en",
+  "collection_criteria": "Published articles only",
+  "propagate_source_acls": true,
+  "resource_key": "enterprise-only-key",
+  "flows": [
+    {
+      "type": "ibm_udp_flow",
+      "details": {
+        "id": "flow-ent-1",
+        "name": "Enterprise ingest",
+        "container_id": "enterprise-only-container",
+        "jobs": [
+          {
+            "id": "job-ent-1",
+            "name": "Nightly load",
+            "documents": {"input_count": 120, "processed_count": 118, "input_size": 4096, "processed_size": 2048},
+            "runs": [
+              {
+                "id": "run-ent-1",
+                "executed_at": "2026-01-02T03:04:05Z",
+                "duration": 42,
+                "operators": [
+                  {
+                    "type": "ingest_source",
+                    "node_id": "node-a",
+                    "name": "Read files",
+                    "sources": [{"input": "s3", "name": "support-bucket", "paths": ["support-bucket/articles/"], "link_names": ["x"]}]
+                  },
+                  {
+                    "type": "chunker",
+                    "node_id": "node-b",
+                    "name": "Chunk",
+                    "chunk_details": {"type": "hybrid", "size": 512}
+                  },
+                  {
+                    "type": "embeddings",
+                    "node_id": "node-c",
+                    "name": "Embed",
+                    "embeddings": [
+                      {"type": "dense", "model_id": "ibm/slate-125m-english-rtrvr", "feature": "embeddings", "dimension_size": 768},
+                      {"type": "dense", "provider": "watsonx", "model_id": "ibm/slate-30m-english-rtrvr", "feature": "embeddings_small", "dimension_size": 384}
+                    ]
+                  },
+                  {
+                    "type": "vectordb",
+                    "node_id": "node-d",
+                    "name": "Index",
+                    "derivative_store": {
+                      "name": "opensearch",
+                      "path": "support_v1",
+                      "vector_params": {"engine": "enterprise-only"},
+                      "feature_mappings": [
+                        {"feature_name": "embeddings", "mapped_column_name": "vector_embeddings"},
+                        {"feature_name": "id", "mapped_column_name": "document_id"}
+                      ]
+                    }
+                  },
+                  {
+                    "type": "vectordb",
+                    "node_id": "node-e",
+                    "name": "Index with options",
+                    "derivative_store": {
+                      "name": "milvus",
+                      "path": "support_hybrid",
+                      "connection": "milvus-eu",
+                      "add_sparse_vector": true
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
