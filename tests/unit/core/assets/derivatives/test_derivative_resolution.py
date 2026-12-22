@@ -255,8 +255,8 @@ class TestCardFields:
 
         assert (result.acl_state, result.acl_protected) == (state, protected)
 
-    def test_missing_card_is_empty_and_protected(self) -> None:
-        result = DerivativeResolution.resolve(card=None)
+    def test_empty_card_has_no_stores_and_is_protected(self) -> None:
+        result = DerivativeResolution.resolve(card=DataCard())
 
         assert (result.vector_stores, result.conflicts) == ([], [])
         assert (result.acl_state, result.acl_protected) == (AclState.UNKNOWN, True)

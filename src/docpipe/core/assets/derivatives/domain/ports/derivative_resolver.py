@@ -9,11 +9,11 @@ from docpipe.core.assets.derivatives.domain.models.derivative import DocumentSet
 
 
 class DerivativeResolverPort(ABC):
-    """Read-only port for resolved document set derivatives."""
+    """Tells in-process consumers where a document set's searchable data lives."""
 
     @abstractmethod
     def get_for_document_set(self, *, document_set_id: str) -> DocumentSetDerivative:
-        """Return resolved derivatives for one document set.
+        """Return the derivatives of one document set.
 
         Raises:
             DocpipeException: 404 with ``DOCUMENT_SET_NOT_FOUND`` when the ID does not exist.
@@ -21,9 +21,9 @@ class DerivativeResolverPort(ABC):
 
     @abstractmethod
     def list_for_library(self, *, library_id: str) -> list[DocumentSetDerivative]:
-        """Return resolved derivatives for a library's sets, in ``document_set_ids`` order.
+        """Return the derivatives of a library's document sets, in library order.
 
-        Sets that no longer exist are left out.
+        Document sets that were deleted are left out.
 
         Raises:
             DocpipeException: 404 with ``DOCUMENT_LIBRARY_NOT_FOUND`` when the library does not exist.
