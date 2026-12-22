@@ -84,7 +84,7 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 | `verify_certs` | boolean | No | `false` | Verify SSL certificates |
 | `engine` | string | No | `"nmslib"` | KNN engine: `nmslib`, `faiss`, `lucene` |
 | `algorithm` | string | No | `"hnsw"` | Index algorithm. Which algorithms each `engine` supports is listed under `providers.opensearch.applicability` in the operator metadata (`faiss`: `hnsw`, `ivf`; `lucene`, `nmslib`, `jvector`: `hnsw`) |
-| `space_type` | string | No | `"l2"` | Distance metric: `l2`, `cosinesimil`, `innerproduct` |
+| `space_type` | string | No | `"l2"` | Distance metric: `l2`, `cosine`, `inner_product` |
 | `batch_size` | integer | No | `100` | Documents indexed per batch |
 | `engine_parameters.ef_construction` | integer | No | `512` | Accuracy/speed tradeoff during indexing |
 | `engine_parameters.m` | integer | No | `16` | Number of bi-directional links per node |
@@ -92,6 +92,8 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 | `index_settings.number_of_replicas` | integer | No | `0` | OpenSearch replicas |
 | `aws_auth` | boolean | No | `false` | Use AWS SigV4 auth (for AWS OpenSearch Service) |
 | `aws_region` | string | No | — | AWS region (required when `aws_auth: true`) |
+
+`cosine` with the `faiss` engine needs a recent OpenSearch version: 2.14.0 rejects it and 3.10.1 accepts it. The `lucene` engine supports it on both.
 
 ### Milvus `provider_config` fields
 

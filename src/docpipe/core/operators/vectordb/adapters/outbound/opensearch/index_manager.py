@@ -112,6 +112,9 @@ class VectorSimilarityTypes:
     INNER_PRODUCT: str = "inner_product"
     ALL_TYPES: ClassVar[list[str]] = [L2, COSINE, INNER_PRODUCT]
 
+    # OpenSearch rejects our names for these two in a knn_vector mapping.
+    OPENSEARCH_NAMES: ClassVar[dict[str, str]] = {COSINE: "cosinesimil", INNER_PRODUCT: "innerproduct"}
+
 
 class OpenSearchIndexManager:
     """
@@ -159,6 +162,7 @@ class OpenSearchIndexManager:
         self.engine = engine
         self.algorithm = algorithm
         self.space_type = space_type
+        self._opensearch_space_type = VectorSimilarityTypes.OPENSEARCH_NAMES.get(space_type, space_type)
         self.engine_parameters = engine_parameters or {}
         self.index_settings = index_settings
         self.available_features = available_features or {}
@@ -281,7 +285,7 @@ class OpenSearchIndexManager:
         Placeholders:
             __ENGINE__ -> self.engine
             __ALGORITHM__ -> self.algorithm
-            __SPACE_TYPE__ -> self.space_type
+            __SPACE_TYPE__ -> self._opensearch_space_type (self.space_type inside a longer string)
             __ENGINE_PARAMETERS__ -> self._get_engine_parameters()
 
         Args:
@@ -301,7 +305,7 @@ class OpenSearchIndexManager:
             if obj == "__ALGORITHM__":
                 return self.algorithm
             if obj == "__SPACE_TYPE__":
-                return self.space_type
+                return self._opensearch_space_type
             if obj == "__ENGINE_PARAMETERS__":
                 return self._get_engine_parameters()
 
@@ -823,7 +827,7 @@ class OpenSearchIndexManager:
                     "dimension": dimension,
                     "method": {
                         "name": self.algorithm,
-                        "space_type": self.space_type,
+                        "space_type": self._opensearch_space_type,
                         "engine": self.engine,
                         "parameters": self._get_engine_parameters(),
                     },

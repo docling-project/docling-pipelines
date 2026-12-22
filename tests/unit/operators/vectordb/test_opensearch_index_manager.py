@@ -1399,6 +1399,27 @@ class TestDynamicIndexMapping:
     """create_index_mapping maps feature types to OpenSearch field types."""
 
     @pytest.mark.parametrize(
+        ("space_type", "expected_space_type"),
+        [("l2", "l2"), ("cosine", "cosinesimil"), ("inner_product", "innerproduct")],
+    )
+    @pytest.mark.parametrize("hybrid", [False, True])
+    def test_operator_space_type_uses_opensearch_name(
+        self, *, os_client: MagicMock, space_type: str, expected_space_type: str, hybrid: bool
+    ) -> None:
+        """OpenSearch gets its own metric names; the index metadata keeps ours."""
+        features = {"embeddings": {"available_for_vector_db": True, "type": "vector"}}
+        if hybrid:
+            features["sparse"] = {"available_for_vector_db": True, "type": "vector_sparse"}
+        manager = _manager(os_client, space_type=space_type, available_features=features, feature_mappings=[])
+
+        mapping = manager.create_index_mapping(dimension_mapping={"embeddings": 4})["mappings"]
+
+        assert mapping["properties"]["embeddings"]["method"]["space_type"] == expected_space_type
+        assert mapping["_meta"]["space_type"] == space_type
+        if hybrid:
+            assert mapping["properties"]["sparse"] == {"type": "rank_features"}
+
+    @pytest.mark.parametrize(
         ("feature_type", "expected_mapping"),
         [
             pytest.param("vector_sparse", {"type": "rank_features"}, id="sparse"),
