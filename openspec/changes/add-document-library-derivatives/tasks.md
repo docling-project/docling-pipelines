@@ -12,7 +12,7 @@ Prerequisite: `add-document-set-data-card` is implemented, so the card records `
 ## 2. Resolution
 
 - [ ] 2.1 [backend] Implement `DerivativeResolution` as `@staticmethod`, keyword-only functions: latest run per flow, union and de-duplication keyed by provider, connection, and path, newest wins, connection carried unchanged. Verify: unit tests for older run ignored, two flows, same store twice, same index on two connections.
-- [ ] 2.2 [backend] Implement conflict detection (`embedding_model`, `embedding_dimension`) carrying provider and kind only. Verify: unit tests for differing model, differing dimension, and identical.
+- [ ] 2.2 [backend] Implement conflict detection (`embedding_model`, `embedding_dimension`) carrying provider and kind only. Compare only values that are both known. Verify: unit tests for differing model, differing dimension, identical, null against a known dimension, a null newest value with differing older ones, and an embedding on one side only.
 - [ ] 2.3 [backend] Implement embedding pairing (by `feature_mappings`, else nearest preceding `embeddings` entry, else null). Verify: unit tests for each rule, an embedding after the document set, and no embeddings entry.
 - [ ] 2.4 [backend] Implement `column_mapping` from explicit mapping items only (no defaults, no embedding `feature` fallback) and `correlatable`. Verify: unit tests for explicit mappings, null mappings, embedding feature not used as a column, and mappings without `id`.
 - [ ] 2.5 [backend] Implement `acl_state` and fail-closed `acl_protected`, and pass `purpose`, `summary`, `language` through. Verify: unit tests for the three ACL states and a set without a card.
@@ -20,7 +20,7 @@ Prerequisite: `add-document-set-data-card` is implemented, so the card records `
 
 ## 3. Query service and adapter
 
-- [ ] 3.1 [backend] Implement `DerivativeQueryService` (implements `DerivativeResolverPort`; raises `DocpipeException` with status 404 and `ErrorCode.DOCUMENT_SET_NOT_FOUND` / `ErrorCode.DOCUMENT_LIBRARY_NOT_FOUND`; populates `document_set_id` and `updated_at`; keeps library order). Verify: unit tests with a fake `DataCardSourcePort` for order, unknown set, unknown library, and a set without a card.
+- [ ] 3.1 [backend] Implement `DerivativeQueryService` (implements `DerivativeResolverPort`; raises `DocpipeException` with status 404 and `ErrorCode.DOCUMENT_SET_NOT_FOUND` / `ErrorCode.DOCUMENT_LIBRARY_NOT_FOUND`; populates `document_set_id` and `updated_at`, which is never newer than the card; keeps library order; omits deleted sets). Verify: unit tests with a fake `DataCardSourcePort` for order, unknown set, unknown library, a set without a card, a card written between the two reads, and a deleted set in a library.
 - [ ] 3.2 [backend] Implement the `DataCardSourcePort` adapter over `DataCardService`, `DocumentSetService`, and `DocumentLibraryService`. Verify: an adapter test against the local asset repositories.
 - [ ] 3.3 [backend] Wire the resolver provider in `api/dependencies.py`; the application layer imports no adapter. Verify: `grep -rn "adapters" src/docpipe/core/assets/derivatives/application` returns nothing.
 
