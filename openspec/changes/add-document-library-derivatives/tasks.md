@@ -6,17 +6,17 @@ Prerequisite: `add-document-set-data-card` is implemented, so the card records `
 
 ## 1. Domain
 
-- [ ] 1.1 [backend] Add derivative dataclasses in `core/assets/derivatives/domain/models/derivative.py` (`DocumentSetDerivative` including `document_set_id` and `updated_at`, `VectorStoreDerivative` incl. `connection` and `correlatable`, `EmbeddingSpec` (`embedding_type`, `provider`, `model_id`, `dimension_size`), `ColumnMapping`, `DerivativeConflict`, `AclState`) with no framework imports. Verify: `uv run python -c "import docpipe.core.assets.derivatives.domain.models.derivative"` succeeds.
+- [x] 1.1 [backend] Add derivative dataclasses in `core/assets/derivatives/domain/models/derivative.py` (`DocumentSetDerivative` including `document_set_id` and `updated_at`, `VectorStoreDerivative` incl. `connection` and `correlatable`, `EmbeddingSpec` (`embedding_type`, `provider`, `model_id`, `dimension_size`), `ColumnMapping`, `DerivativeConflict`, `AclState`) with no framework imports. Verify: `uv run python -c "import docpipe.core.assets.derivatives.domain.models.derivative"` succeeds.
 - [ ] 1.2 [backend] Add `DerivativeResolverPort` (`list_for_library`, `get_for_document_set`) and `DataCardSourcePort` (`get_card`, `get_updated_at`, `list_document_set_ids`) ABCs in `domain/ports/`. Verify: `uv run mypy src/docpipe/core/assets/derivatives` passes.
 
 ## 2. Resolution
 
-- [ ] 2.1 [backend] Implement `DerivativeResolution` as `@staticmethod`, keyword-only functions: latest run per flow, union and de-duplication keyed by provider, connection, and path, newest wins, connection carried unchanged. Verify: unit tests for older run ignored, two flows, same store twice, same index on two connections.
-- [ ] 2.2 [backend] Implement conflict detection (`embedding_model`, `embedding_dimension`) carrying provider and kind only. Compare only values that are both known. Verify: unit tests for differing model, differing dimension, identical, null against a known dimension, a null newest value with differing older ones, and an embedding on one side only.
-- [ ] 2.3 [backend] Implement embedding pairing (by `feature_mappings`, else nearest preceding `embeddings` entry, else null). Verify: unit tests for each rule, an embedding after the document set, and no embeddings entry.
-- [ ] 2.4 [backend] Implement `column_mapping` from explicit mapping items only (no defaults, no embedding `feature` fallback) and `correlatable`. Verify: unit tests for explicit mappings, null mappings, embedding feature not used as a column, and mappings without `id`.
-- [ ] 2.5 [backend] Implement `acl_state` and fail-closed `acl_protected`, and pass `purpose`, `summary`, `language` through. Verify: unit tests for the three ACL states and a set without a card.
-- [ ] 2.6 [backend] Add an enterprise-shaped card test (null `provider`, null `add_sparse_vector`, null `connection`, missing fields) and a test that `metadata` keys are ignored. Verify: `uv run pytest tests/unit/core/assets/derivatives -q` passes.
+- [x] 2.1 [backend] Implement `DerivativeResolution` as `@staticmethod`, keyword-only functions: latest run per flow, union and de-duplication keyed by provider, connection, and path, newest wins, connection carried unchanged. Verify: unit tests for older run ignored, two flows, same store twice, same index on two connections.
+- [x] 2.2 [backend] Implement conflict detection (`embedding_model`, `embedding_dimension`) carrying provider and kind only. Compare only values that are both known. Verify: unit tests for differing model, differing dimension, identical, null against a known dimension, a null newest value with differing older ones, and an embedding on one side only.
+- [x] 2.3 [backend] Implement embedding pairing (by `feature_mappings`, else nearest preceding `embeddings` entry, else null). Verify: unit tests for each rule, an embedding after the document set, and no embeddings entry.
+- [x] 2.4 [backend] Implement `column_mapping` from explicit mapping items only (no defaults, no embedding `feature` fallback) and `correlatable`. Verify: unit tests for explicit mappings, null mappings, embedding feature not used as a column, and mappings without `id`.
+- [x] 2.5 [backend] Implement `acl_state` and fail-closed `acl_protected`, and pass `purpose`, `summary`, `language` through. Verify: unit tests for the three ACL states and a set without a card.
+- [x] 2.6 [backend] Add an enterprise-shaped card test (null `provider`, null `add_sparse_vector`, null `connection`, missing fields) and a test that `metadata` keys are ignored. Verify: `uv run pytest tests/unit/core/assets/derivatives -q` passes.
 
 ## 3. Query service and adapter
 
