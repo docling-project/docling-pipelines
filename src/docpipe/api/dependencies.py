@@ -285,7 +285,7 @@ def get_derivative_resolver(
     document_set_service: DocumentSetService = Depends(get_document_set_service),  # noqa: B008
     document_library_service: DocumentLibraryService = Depends(get_document_library_service),  # noqa: B008
 ) -> DerivativeResolverPort:
-    """Dependency provider for read-time document set derivative resolution."""
+    """Dependency provider for the derivative resolver."""
     source = DataCardSourceAdapter(
         data_card_service=data_card_service,
         document_set_service=document_set_service,

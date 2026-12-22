@@ -4,7 +4,8 @@
 """Route tests for /document-libraries against a real DocumentLibraryService on DuckDB.
 
 The service and repository are the production classes, backed by a DuckDB file in tmp_path.
-The document set and data card services are replaced by one fake that serves stored sets. The tests follow openspec/specs/backend/document-libraries-api.
+The document set and data card services are replaced by one fake that serves stored sets.
+The tests follow openspec/specs/backend/document-libraries-api.
 """
 
 from pathlib import Path
