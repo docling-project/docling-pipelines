@@ -1,11 +1,9 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""Pure Python domain models for document set derivatives.
+"""Where a document set's searchable data lives and how it was built.
 
-A derivative is the resolved, credential-free summary of where a document set's
-searchable vector stores live and how they were built. It is computed from the
-document set's data card at read time and never persisted.
+Resolved from the data card on every read, never stored, and free of credentials.
 """
 
 from dataclasses import dataclass, field
@@ -17,7 +15,7 @@ ConflictKind = Literal["embedding_model", "embedding_dimension"]
 
 
 class AclState(StrEnum):
-    """Access control state derived from a document set's data card."""
+    """Whether the source access control lists apply; ``UNKNOWN`` must be treated as protected."""
 
     PROTECTED = "protected"
     UNPROTECTED = "unprotected"
@@ -26,7 +24,7 @@ class AclState(StrEnum):
 
 @dataclass(frozen=True)
 class EmbeddingSpec:
-    """Embedding model metadata paired with a vector store."""
+    """The embedding model behind a vector store; null means the card did not record it."""
 
     embedding_type: str | None = None
     provider: str | None = None
@@ -36,10 +34,9 @@ class EmbeddingSpec:
 
 @dataclass(frozen=True)
 class ColumnMapping:
-    """Explicit index column names mapped from a vectordb operator's feature_mappings.
+    """Index column names from the ``vectordb`` operator's explicit mappings.
 
-    Null means no explicit mapping was recorded; consumers apply operator defaults
-    for every field except ``allowed_users``, which has no default.
+    For a null column, consumers use the operator default. ``allowed_users`` has no default.
     """
 
     document_id: str | None = None
@@ -51,7 +48,7 @@ class ColumnMapping:
 
 @dataclass(frozen=True)
 class VectorStoreDerivative:
-    """Resolved summary of one vector store declared in a document set's data card."""
+    """One vector store built from a document set."""
 
     provider: str
     path: str
@@ -64,9 +61,9 @@ class VectorStoreDerivative:
 
 @dataclass(frozen=True)
 class DerivativeConflict:
-    """Conflict reported when multiple flows disagree on one vector store's embedding.
+    """Flows recorded different embeddings for one store.
 
-    Carries only the store provider and conflict kind, never model names, index, or path.
+    Deliberately names no model, index, or path.
     """
 
     provider: str
@@ -75,7 +72,7 @@ class DerivativeConflict:
 
 @dataclass(frozen=True)
 class DocumentSetDerivative:
-    """Resolved derivatives for a single document set."""
+    """Everything resolved from one document set's card."""
 
     document_set_id: str | None = None
     updated_at: datetime | None = None
