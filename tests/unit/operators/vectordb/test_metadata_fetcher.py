@@ -19,6 +19,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.vectordb.adapters.outbound.opensearch.config import OpenSearchConfig
+from docpipe.core.operators.vectordb.adapters.outbound.opensearch.index_manager import OpenSearchIndexManager
 from docpipe.core.operators.vectordb.adapters.outbound.opensearch.resource_metadata import (
     OpenSearchResourceMetadata,
 )
@@ -795,6 +797,45 @@ class TestStoredMetadata:
         result = OpenSearchResourceMetadata._stored_metadata(index_name="idx", mapping=mapping)
         assert result["vector_similarity"] == "l2"
         assert result["dimension_size"] == 512
+
+    @pytest.mark.parametrize(
+        ("opensearch_space_type", "operator_space_type"),
+        [("cosinesimil", "cosine"), ("innerproduct", "inner_product"), ("l2", "l2")],
+    )
+    def test_opensearch_space_type_maps_to_operator_value(self, *, opensearch_space_type, operator_space_type):
+        mapping = {
+            "idx": {
+                "mappings": {
+                    "properties": {
+                        "vec": {
+                            "type": OperatorConstants.VectorDB.SCHEMA_KEY_KNN_VECTOR,
+                            "dimension": 2,
+                            "method": {"space_type": opensearch_space_type},
+                        }
+                    }
+                }
+            }
+        }
+
+        result = OpenSearchResourceMetadata._stored_metadata(index_name="idx", mapping=mapping)
+
+        assert result["vector_similarity"] == operator_space_type
+
+    @pytest.mark.parametrize("space_type", ["l2", "cosine", "inner_product"])
+    def test_index_mapping_round_trips_to_config_value(self, *, space_type):
+        manager = OpenSearchIndexManager(
+            client=MagicMock(),
+            index_name="idx",
+            space_type=space_type,
+            available_features={"embeddings": {"type": "vector", "available_for_vector_db": True}},
+            feature_mappings=[],
+        )
+        mapping = {"idx": {"mappings": manager.create_index_mapping(dimension_mapping={"embeddings": 2})["mappings"]}}
+
+        stored = OpenSearchResourceMetadata._stored_metadata(index_name="idx", mapping=mapping)
+        config = OpenSearchConfig(index_name="idx", space_type=stored["vector_similarity"])
+
+        assert config.space_type == space_type
 
     def test_returns_none_when_neither_source_present(self):
         mapping: dict = {"idx": {"mappings": {"properties": {}}}}

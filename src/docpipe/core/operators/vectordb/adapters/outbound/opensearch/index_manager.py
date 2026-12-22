@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 from opensearchpy import OpenSearch
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.vectordb.adapters.outbound.opensearch.constants import OPERATOR_TO_OPENSEARCH_SPACE_TYPE
 from docpipe.exceptions.docpipe_exceptions import TROUBLESHOOTING_DOCS_URL, DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.utils.infrastructure.logging import get_logger
@@ -112,9 +113,6 @@ class VectorSimilarityTypes:
     INNER_PRODUCT: str = "inner_product"
     ALL_TYPES: ClassVar[list[str]] = [L2, COSINE, INNER_PRODUCT]
 
-    # OpenSearch rejects our names for these two in a knn_vector mapping.
-    OPENSEARCH_NAMES: ClassVar[dict[str, str]] = {COSINE: "cosinesimil", INNER_PRODUCT: "innerproduct"}
-
 
 class OpenSearchIndexManager:
     """
@@ -162,7 +160,7 @@ class OpenSearchIndexManager:
         self.engine = engine
         self.algorithm = algorithm
         self.space_type = space_type
-        self._opensearch_space_type = VectorSimilarityTypes.OPENSEARCH_NAMES.get(space_type, space_type)
+        self._opensearch_space_type = OPERATOR_TO_OPENSEARCH_SPACE_TYPE.get(space_type, space_type)
         self.engine_parameters = engine_parameters or {}
         self.index_settings = index_settings
         self.available_features = available_features or {}

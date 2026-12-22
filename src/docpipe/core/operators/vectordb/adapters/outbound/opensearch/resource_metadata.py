@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.vectordb.adapters.outbound.opensearch.constants import OPENSEARCH_TO_OPERATOR_SPACE_TYPE
 from docpipe.integrations.secrets.secret_value import reveal_value
 from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
@@ -189,8 +190,10 @@ class OpenSearchResourceMetadata:
         ``index_type`` is the stored KNN algorithm.
 
         Resolution priority:
-          1. mappings._meta.vector_similarity / dimension_size / algorithm (written by docpipe)
+          1. mappings._meta.vector_similarity / dimension_size / algorithm, when present
           2. First knn_vector field's method.space_type / dimension / name (fallback)
+
+        The metric is returned under the operator's name, because the UI saves it as ``space_type``.
         """
         idx = mapping.get(index_name, {}).get(OperatorConstants.VectorDB.SCHEMA_KEY_MAPPINGS, {})
         meta = idx.get(OperatorConstants.VectorDB.SCHEMA_KEY_META, {})
@@ -210,7 +213,11 @@ class OpenSearchResourceMetadata:
                         index_type = field_def.get("method", {}).get("name")
                     break
 
-        return {"vector_similarity": vector_similarity, "dimension_size": dimension_size, "index_type": index_type}
+        return {
+            "vector_similarity": OPENSEARCH_TO_OPERATOR_SPACE_TYPE.get(vector_similarity, vector_similarity),
+            "dimension_size": dimension_size,
+            "index_type": index_type,
+        }
 
     @staticmethod
     def _resolve_feature_mappings(
