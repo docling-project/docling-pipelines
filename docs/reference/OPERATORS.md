@@ -305,7 +305,7 @@ For full details on the priority system, override behaviour, and registering cus
 | `entity_extraction.provider_config`                           | object |          No | `{}`                    | `litellm`, `watsonx`, `docling` | Provider-specific configuration including `model_id` (see below)                                   |
 | `entity_extraction.provider_config.model_id`                  | string | Conditional | varies by provider      | `litellm`, `watsonx`            | LLM model identifier (required for litellm/watsonx providers). **Must include provider prefix when using LiteLLM** (e.g., `openai/gpt-4`, `openai/llama3.2` for Ollama, `anthropic/claude-3-opus`) |
 | `entity_extraction.provider_config.temperature`               | float  |          No | `0.0`                   | `litellm`, `watsonx`            | Sampling temperature                                                                               |
-| `entity_extraction.provider_config.max_tokens`                | int    |          No | `2000`                  | `litellm`, `watsonx`            | Maximum response tokens                                                                            |
+| `entity_extraction.provider_config.max_tokens`                | int    |          No | `4096`                  | `litellm`, `watsonx`            | Maximum response tokens                                                                            |
 | `entity_extraction.provider_config.api_key`                   | string | Conditional | -                       | `litellm`, `watsonx`            | Provider API key (required for most providers)                                                     |
 | `entity_extraction.provider_config.api_base`                  | string |          No | -                       | `litellm`, `watsonx`            | API endpoint URL (e.g., `http://localhost:11434/v1` for Ollama)                                    |
 | `entity_extraction.provider_config.container_id`              | string | Conditional | -                       | `watsonx`                       | WatsonX container ID (required for watsonx provider)                                                   |
@@ -2158,6 +2158,7 @@ See [`docs/operators/functional/keyword_count_readme.md`](../operators/functiona
 | -------------------- | ------ | -------: | ------------- | --------------------------------------------------------------------------- |
 | `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, or `weaviate`)                    |
 | `doc_id_column`      | string |       No | `doc_id_hash` | Primary document id column                                                  |
+| `connection`         | string |       No | -             | Non-secret cluster label (for example `opensearch-prod`) recorded on the data card; does not select the host written to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
 | `provider_config`    | object |      Yes | -             | Connection parameters and resource name for the backend (see examples below)|
 | `available_features` | object |       No | -             | Feature definitions for vector DB schema                                    |
 | `feature_mappings`   | object |       No | -             | Mapping of PyArrow columns to vector DB fields                              |
@@ -2631,10 +2632,13 @@ Common upstream fields from the sample flow:
 - `metadata_storage_type`: Metadata adapter used (from `global_config.metadata_storage_type`)
 - `data_storage_type`: Data adapter used (from `data_backend`)
 - `error`: Error message when persistence fails
+- `data_card_status`: `recorded` or `failed`; whether the run was written to the document set's data card
+- `data_card_error`: Exception class name when `data_card_status` is `failed`
 
 **Features**
 
 - Persistent storage of document collections
+- Records each run in the document set data card (see the [Document Set Data Card guide](../guides/DOCUMENT_SET_DATA_CARD.md))
 - Hexagonal architecture for backend extensibility
 - Separate metadata and data persistence layers
 - Automatic schema handling through data-store adapters
@@ -2734,6 +2738,8 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `PATCH /api/v1/document-sets/{id}`
 - `DELETE /api/v1/document-sets/{id}`
 - `GET /api/v1/document-sets/{id}/preview`
+- `GET /api/v1/document-sets/{id}/data-card`
+- `PATCH /api/v1/document-sets/{id}/data-card`
 
 **Error Codes**
 
@@ -2743,6 +2749,7 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `document_set_already_exists`
 - `document_set_data_store_error`
 - `document_set_table_not_found`
+- `document_set_constraint_violation`
 
 **Testing**
 

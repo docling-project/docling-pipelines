@@ -1,0 +1,108 @@
+include:
+  - ../services/docker-compose.ollama.yml
+  - ../services/docker-compose.opensearch.yml
+
+services:
+  docpipe:
+    build:
+      context: ../../..
+      dockerfile: deployments/docker/Dockerfile
+      args:
+        EXTRAS: telemetry
+    environment:
+      # Auth is on by default. This sample disables it for local telemetry testing.
+      DOCPIPE_AUTH_ENABLED: "false"
+      DOCPIPE_DATA_PATH: /data
+      HF_HOME: /data/models/huggingface
+      OLLAMA_HOST: http://ollama:11434
+      OPENSEARCH_HOST: opensearch
+      OPENSEARCH_USERNAME: admin
+      OPENSEARCH_PASSWORD: ${OPENSEARCH_PASSWORD:?Set OPENSEARCH_PASSWORD}
+      TELEMETRY_ENABLED: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - docpipe-data:/data
+      - ../../../tests/fixtures/invoices:/documents:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+      opensearch:
+        condition: service_healthy
+      jaeger:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
+      grafana:
+        condition: service_healthy
+
+  jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.20.0
+    command: ["--config=/jaeger/config.yaml"]
+    ports:
+      - "127.0.0.1:16686:16686"
+    volumes:
+      - ./config/jaeger.yaml:/jaeger/config.yaml:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          wget -q -O /dev/null http://127.0.0.1:13133/status
+      interval: 10s
+      timeout: 1s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      prometheus:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-otlp-receiver
+    ports:
+      - "127.0.0.1:9090:9090"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          wget -q -O /dev/null http://127.0.0.1:9090/-/ready
+      interval: 5s
+      timeout: 4s
+      retries: 3
+      start_period: 30s
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Editor"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./config/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          curl -fsS http://127.0.0.1:3000/api/health -o /dev/null
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+
+volumes:
+  docpipe-data:

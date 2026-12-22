@@ -98,7 +98,7 @@ their existing contracts.
 
 **Layer: backend-only.** Primary changes are under `core/orchestration/streaming/`, `core/event_streaming/`,
 `core/operators/abstract_operator.py`, `core/orchestration/python/python_operator_executor.py`,
-`core/constants/constants.py`, `core/constants/operator_constants.py`, `docker/event-streaming/`,
+`core/constants/constants.py`, `core/constants/operator_constants.py`, `deployments/docker/event-streaming/`,
 `docs/guides/EVENT_STREAMING_GUIDE.md`, and unit tests.
 
 There are no changes to `/ui` routing, BFF routes, Redux slices, Carbon components, or SCSS modules.

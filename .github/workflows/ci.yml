@@ -544,19 +544,37 @@ jobs:
     env:
       JWT_SECRET_KEY: ci-only # pragma: allowlist secret
       DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH: ci-only # pragma: allowlist secret
+      POSTGRES_DB: docpipe
+      POSTGRES_USER: docpipe
       POSTGRES_PASSWORD: ci-only # pragma: allowlist secret
       OPENSEARCH_PASSWORD: ci-only # pragma: allowlist secret
+      DOCPIPE_LINEAGE_MODE: flow
+      DOCPIPE_LINEAGE_NAMESPACE: docpipe
+      MARQUEZ_DB_NAME: marquez
+      MARQUEZ_DB_USER: marquez
+      MARQUEZ_DB_PASSWORD: ci-only # pragma: allowlist secret
+      KAFKA_INPUT_TOPIC: docpipe-input
+      KAFKA_GROUP_ID: docpipe-event-consumer
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Validate All-in-One Compose File
-        run: docker compose -f docker/all-in-one-deployment/docker-compose.yml config --quiet
+        run: docker compose -f deployments/docker/all-in-one-deployment/docker-compose.yml config --quiet
 
       - name: Validate All-in-One Distributed Compose Files
         run: >
           docker compose
-          -f docker/all-in-one-deployment/docker-compose.yml
-          -f docker/all-in-one-deployment/docker-compose.distributed.yml
+          -f deployments/docker/all-in-one-deployment/docker-compose.yml
+          -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml
           config --quiet
+
+      - name: Validate OpenTelemetry Compose File
+        run: docker compose -f deployments/docker/opentelemetry/docker-compose.yml config --quiet
+
+      - name: Validate OpenLineage Compose File
+        run: docker compose -f deployments/docker/openlineage/docker-compose.yml config --quiet
+
+      - name: Validate Event Streaming Compose File
+        run: docker compose -f deployments/docker/event-streaming/docker-compose.yml config --quiet

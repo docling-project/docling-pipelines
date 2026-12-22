@@ -13,7 +13,7 @@
 ## 3. Reference Slack RAG Bot, Sample Flows & Docs
 
 - [x] 3.1 [backend] Implement `examples/slack_rag_bot.py` with Socket Mode (`--socket-mode`), polling (`--channel`), one-shot (`--ask`), per-channel Milvus collection routing (`--per-channel-collections`), DAM/IBM Bob synthesis, `BAAI/bge-base-en-v1.5` defaults, auto-backfill (`member_joined_channel` + startup catch-up), concurrent Q&A (`--ask-workers`), and 2-tier bounded corrective RAG with sibling-chunk expansion; verify `pytest tests/unit/examples/test_slack_rag_bot.py` passes.
-- [x] 3.2 [backend] Add sample flows (`sample_flows/use_cases/slack_rag_milvus_{lite,standalone}.json`), supervisor script (`scripts/slack_bot.sh`), demo seeder (`scripts/seed_slack_demo.py`), Docker Compose helper (`docker/docker-compose.milvus-embed.yml`), and user guide (`docs/guides/SLACK_RAG_DEMO.md`) with `member_joined_channel` manifest and public DAM setup docs; verify flows compile via `DocpipeFlowManager` and docs contain no internal/testing channel names.
+- [x] 3.2 [backend] Add sample flows (`sample_flows/use_cases/slack_rag_milvus_{lite,standalone}.json`), supervisor script (`scripts/slack_bot.sh`), demo seeder (`scripts/seed_slack_demo.py`), Docker Compose helper (`deployments/docker/docker-compose.milvus-embed.yml`), and user guide (`docs/guides/SLACK_RAG_DEMO.md`) with `member_joined_channel` manifest and public DAM setup docs; verify flows compile via `DocpipeFlowManager` and docs contain no internal/testing channel names.
 
 ## 4. End-to-End Verification
 

@@ -1503,13 +1503,14 @@ class TestDoclingServeAdapterConfigSchema:
             "verify_ssl",
             "do_ocr",
             "pdf_backend",
+            "additional_formats",
         ):
             assert name in fields, f"Expected field '{name}' missing from schema"
 
     def test_defaults_are_sensible(self):
         """DoclingServeConfig instantiates with documented defaults."""
         cfg = DoclingServeAdapter.get_config_schema()()
-        assert cfg.base_url == "http://0.0.0.0:5001"
+        assert cfg.base_url == "http://localhost:5001"
         assert cfg.timeout == 300
         assert cfg.poll_interval == 2
         assert cfg.max_retries == 3
@@ -1517,6 +1518,7 @@ class TestDoclingServeAdapterConfigSchema:
         assert cfg.do_ocr is True
         assert cfg.pdf_backend == "dlparse_v2"
         assert cfg.api_key is None
+        assert cfg.additional_formats == []
 
     def test_model_json_schema_is_non_empty_dict(self):
         """model_json_schema() returns a dict with at least one property."""
