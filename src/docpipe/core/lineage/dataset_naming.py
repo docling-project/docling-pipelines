@@ -154,6 +154,19 @@ def _milvus_info(*, config: dict[str, Any]) -> _Info:
     return (f"milvus://{host or 'localhost'}:{config.get('port') or 19530}", name)
 
 
+def _chroma_info(*, config: dict[str, Any]) -> _Info:
+    """Chroma server or Chroma Cloud, with Chroma's own defaults for an unset tenant and database."""
+    if config.get("connection_type") == "cloud":
+        namespace = "chroma://api.trychroma.com:443"
+    else:
+        host = str(config.get("host") or "localhost")
+        host = f"[{host}]" if ":" in host else host  # IPv6
+        namespace = f"chroma://{host}:{config.get('port') or 8000}"
+    tenant = config.get("tenant") or "default_tenant"
+    database = config.get("database") or "default_database"
+    return (namespace, f"{tenant}.{database}.{config.get('collection_name') or _UNKNOWN}")
+
+
 def _generic_info(*, dataset_type: str, config: dict[str, Any], role: str | None) -> _Info:
     """Fallback for a type with no rule.
 
@@ -243,6 +256,8 @@ def get_dataset_info(*, dataset_type: str, config: dict[str, Any], role: str | N
         info = _slack_info(config=resolved)
     elif dataset_type == C.PROVIDER_MILVUS:
         info = _milvus_info(config=resolved)
+    elif dataset_type == C.PROVIDER_CHROMA:
+        info = _chroma_info(config=resolved)
     elif dataset_type in _rules():
         info = _apply_rule(rule=_rules()[dataset_type], config=resolved)
     return info or _generic_info(dataset_type=dataset_type, config=resolved, role=role)

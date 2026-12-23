@@ -12,6 +12,7 @@ All adapter-specific logic lives in the adapter layer:
   - Milvus: adapters/outbound/milvus/resource_metadata.py
   - Weaviate: adapters/outbound/weaviate/resource_metadata.py
   - SingleStore: adapters/outbound/singlestore/resource_metadata.py
+  - Chroma: adapters/outbound/chroma/resource_metadata.py
 """
 
 from __future__ import annotations
@@ -156,6 +157,7 @@ class VectorDBMetadataFetcher:
       - milvus: adapters/outbound/milvus/resource_metadata.MilvusResourceMetadata
       - weaviate: adapters/outbound/weaviate/resource_metadata.WeaviateResourceMetadata
       - singlestore: adapters/outbound/singlestore/resource_metadata.SingleStoreResourceMetadata
+      - chroma: adapters/outbound/chroma/resource_metadata.ChromaResourceMetadata
 
     This class owns only the shared helpers (_normalise_feature_mappings,
     _default_feature_mappings_from_features, _empty_result) and injects them
@@ -186,6 +188,13 @@ class VectorDBMetadataFetcher:
             return SingleStoreResourceMetadata.project_mappable_features(
                 available_features=available_features, operator_config=operator_config
             )
+
+        if adapter_name == OperatorConstants.VectorDB.CHROMA:
+            from docpipe.core.operators.vectordb.adapters.outbound.chroma.resource_metadata import (
+                ChromaResourceMetadata,
+            )
+
+            return ChromaResourceMetadata.project_mappable_features(available_features=available_features)
 
         if adapter_name == OperatorConstants.VectorDB.WEAVIATE:
             from docpipe.core.operators.vectordb.adapters.outbound.weaviate.resource_metadata import (
@@ -305,6 +314,20 @@ class VectorDBMetadataFetcher:
             )
 
             return SingleStoreResourceMetadata().fetch(
+                provider_config=provider_config,
+                operator_config=operator_config,
+                available_features=available_features,
+                normalise_feature_mappings=self._normalise_feature_mappings,
+                default_feature_mappings_from_features=self._default_feature_mappings_from_features,
+                empty_result=self._empty_result,
+            )
+
+        if adapter_name == OperatorConstants.VectorDB.CHROMA:
+            from docpipe.core.operators.vectordb.adapters.outbound.chroma.resource_metadata import (
+                ChromaResourceMetadata,
+            )
+
+            return ChromaResourceMetadata().fetch(
                 provider_config=provider_config,
                 operator_config=operator_config,
                 available_features=available_features,

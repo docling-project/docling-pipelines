@@ -469,7 +469,7 @@ Enrichment SHALL return the available collections, the schema of the selected co
 - **THEN** its metric and dimension are returned in `stored_resource_metadata`
 
 #### Scenario: Metric mismatch
-- **WHEN** the collection's metric differs from `distance_metric`
+- **WHEN** the collection's metric differs from `distance_metric`, or the server does not report it
 - **THEN** `is_docpipe_supported_resource` is false with a reason
 
 #### Scenario: Unreachable server
