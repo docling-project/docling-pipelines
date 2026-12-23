@@ -126,6 +126,16 @@ def test_stops_when_all_scalars_are_filled():
     assert outcome.entities == {"a": "1", "b": {"c": False}}
 
 
+@pytest.mark.parametrize("template", [None, {}])
+def test_without_a_schema_all_parts_are_processed(template):
+    model = FakeModel({"a": "1"}, {"b": "2"}, {"c": "3"})
+
+    outcome = _extractor(model).extract(content=THREE_PARTS, template=template)
+
+    assert outcome.llm_calls == 3
+    assert outcome.entities == {"a": "1", "b": "2", "c": "3"}
+
+
 @pytest.mark.parametrize("bad_reply", ["not json", "[1, 2]", RuntimeError("timeout")])
 def test_failed_part_is_skipped_and_counted(bad_reply):
     outcome = _extractor(FakeModel({"a": "1"}, bad_reply, {"b": "2"})).extract(content=THREE_PARTS)
