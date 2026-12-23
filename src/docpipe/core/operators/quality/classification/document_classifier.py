@@ -630,7 +630,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
                             doc_name=task["doc_name"],
                             reason="Empty content",
                         )
-                        skipped_indices.add(idx)
                         classifications[idx] = None
                         reasonings[idx] = "Empty content"
                     else:

@@ -149,8 +149,7 @@ def test_document_classifier_basic_litellm():
 def test_document_classifier_without_content_column():
     """Test the DocumentClassifierOperator when content column doesn't exist (should fetch from binary).
 
-    With the hybrid approach, fetched content is stored in the temporary content column
-    for potential reuse by the extract operator, not in the final 'content' column.
+    The text is used for the classification only. It is not added to the output table.
     """
 
     # Get test files

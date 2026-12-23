@@ -2104,7 +2104,7 @@ def test_consolidate_metadata_merges_document_in_both_skipped_lists():
 @pytest.mark.unit
 def test_streaming_pipeline_stage_progress_in_metadata():
     """extraction_stage_progress must be written at the top level of the returned metadata
-    by the streaming path (entity enabled, no content reuse)."""
+    by the streaming path (entity enabled)."""
     from unittest.mock import MagicMock
 
     operator = _make_operator_with_mocks()
@@ -2148,7 +2148,6 @@ def test_streaming_pipeline_stage_progress_in_metadata():
     assert entity_stage[OperatorConstants.Extraction.STAGE_PROGRESS_PERCENTAGE] == 100.0
 
 
-@pytest.mark.unit
 # =============================================================================
 # Streaming pipeline tests  (_run_streaming_pipeline)
 # =============================================================================
