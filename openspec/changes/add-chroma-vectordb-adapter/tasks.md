@@ -4,33 +4,33 @@ Groups 1-4 are pull request 2 (storage engine), and groups 5-7 are pull request 
 
 ## 1. Dependencies and constants
 
-- [ ] 1.1 `[backend]` Add the `chroma` extra (`chromadb-client==1.5.9`) to `pyproject.toml` and `slim/pyproject.toml`, and `chromadb` to the mypy ignore lists (D1)
-- [ ] 1.2 `[backend]` Regenerate `uv.lock` and `slim/uv.lock`, and check that no existing package changes version
-- [ ] 1.3 `[backend]` Add `CHROMA` and the Chroma configuration keys to `OperatorConstants.VectorDB`, and `chroma/constants.py`
-- [ ] 1.4 `[backend]` List every new package with its licence in the pull request, and check that the `chroma` extra, which brings OpenTelemetry packages, does not turn telemetry on
+- [x] 1.1 `[backend]` Add the `chroma` extra (`chromadb-client==1.5.9`) to `pyproject.toml` and `slim/pyproject.toml`, and `chromadb` to the mypy ignore lists (D1)
+- [x] 1.2 `[backend]` Regenerate `uv.lock` and `slim/uv.lock`, and check that no existing package changes version
+- [x] 1.3 `[backend]` Add `CHROMA` and the Chroma configuration keys to `OperatorConstants.VectorDB`, and `chroma/constants.py`
+- [x] 1.4 `[backend]` List every new package with its licence in the pull request, and check that the `chroma` extra, which brings OpenTelemetry packages, does not turn telemetry on
 
 ## 2. Configuration, client and pool
 
-- [ ] 2.1 `[backend]` Add `ChromaConfig` with field and cross-field validation, `SECRET_FIELDS` (D13), and the mapping and unsupported-input checks (D12). Test every scenario in "Chroma connection settings", "Tenant and database", "Token authentication", "Chroma collection settings", "Chroma write settings", "Configuration error reporting", "Unsupported inputs" and the validation scenarios of "Credential protection"
-- [ ] 2.2 `[backend]` Add `client.py`: isolated settings (D5), bounded connecting and complete closing (D4). Test "Configuration isolation" and "Bounded connection and requests", with a local server that stalls at each step
-- [ ] 2.3 `[backend]` Add error classification (D8), redaction and `DocpipeException` mapping. Test each class, a 413 raised as a plain `Exception`, and a server error that echoes the key
-- [ ] 2.4 `[backend]` Add client sharing, retirement, idle close, exit and fork handling to `client_pool.py` (D6)
-- [ ] 2.5 `[backend]` Add the request limiter and `DOCPIPE_CHROMA_MAX_CONNECTIONS` to `client_pool.py` (D6)
-- [ ] 2.6 `[backend]` Test every scenario in "Shared connection pool", "Shared client lifetime" and "Limit on concurrent requests", exit, and that a failed connect returns its slot. Use an injected clock and barriers instead of sleeping
+- [x] 2.1 `[backend]` Add `ChromaConfig` with field and cross-field validation, `SECRET_FIELDS` (D13), and the mapping and unsupported-input checks (D12). Test every scenario in "Chroma connection settings", "Tenant and database", "Token authentication", "Chroma collection settings", "Chroma write settings", "Configuration error reporting", "Unsupported inputs" and the validation scenarios of "Credential protection"
+- [x] 2.2 `[backend]` Add `client.py`: isolated settings (D5), bounded connecting and complete closing (D4). Test "Configuration isolation" and "Bounded connection and requests", with a local server that stalls at each step
+- [x] 2.3 `[backend]` Add error classification (D8), redaction and `DocpipeException` mapping. Test each class, a 413 raised as a plain `Exception`, and a server error that echoes the key
+- [x] 2.4 `[backend]` Add client sharing, retirement, idle close, exit and fork handling to `client_pool.py` (D6)
+- [x] 2.5 `[backend]` Add the request limiter and `DOCPIPE_CHROMA_MAX_CONNECTIONS` to `client_pool.py` (D6)
+- [x] 2.6 `[backend]` Test every scenario in "Shared connection pool", "Shared client lifetime" and "Limit on concurrent requests", exit, and that a failed connect returns its slot. Use an injected clock and barriers instead of sleeping
 
 ## 3. Collection lifecycle
 
-- [ ] 3.1 `[backend]` Add the index manager: exists, get-or-create, the embedding-function check (D11), metric and dimension validation from the raw settings
-- [ ] 3.2 `[backend]` Test every scenario in "Collection lifecycle" and "Stored embedding functions are never run"
+- [x] 3.1 `[backend]` Add the index manager: exists, get-or-create, the embedding-function check (D11), metric and dimension validation from the raw settings
+- [x] 3.2 `[backend]` Test every scenario in "Collection lifecycle" and "Stored embedding functions are never run"
 
 ## 4. Batch processing
 
-- [ ] 4.1 `[backend]` Add record mapping: IDs (D2), document text (D10), metadata conversion, vector checks. Test "Record identity", "Chunk text storage", "Metadata mapping", "Metadata value types" and "Record checks before sending"
-- [ ] 4.2 `[backend]` Add removal of duplicate IDs and lazy batches limited by count and bytes (D8). Test "Bounded batches"
-- [ ] 4.3 `[backend]` Add writes with retries, splitting and stop conditions (D8). Test "Isolation of rejected records", "Retry of temporary failures" and "Stop on persistent failures", including request counts
-- [ ] 4.4 `[backend]` Add grouped lookup (D3), deletion (D9), count and query by name. Test "Stale chunk lookup and deletion", "Deletion failures are raised" and "Query by document name"
-- [ ] 4.5 `[backend]` Add opt-in contract tests with the real package and server: a stored embedding function is rejected and never built (D11), private SDK names (D4), settings that ignore the environment (D5), null clears a value, grouped lookup and paging, ten threads on one client, and a stalled request that does not block the others
-- [ ] 4.6 `[backend]` Verify pull request 2: unit tests, coverage of at least 80% for the new package, ruff, mypy, pre-commit, and the tests of 4.5 with their output in the pull request
+- [x] 4.1 `[backend]` Add record mapping: IDs (D2), document text (D10), metadata conversion, vector checks. Test "Record identity", "Chunk text storage", "Metadata mapping", "Metadata value types" and "Record checks before sending"
+- [x] 4.2 `[backend]` Add removal of duplicate IDs and lazy batches limited by count and bytes (D8). Test "Bounded batches"
+- [x] 4.3 `[backend]` Add writes with retries, splitting and stop conditions (D8). Test "Isolation of rejected records", "Retry of temporary failures" and "Stop on persistent failures", including request counts
+- [x] 4.4 `[backend]` Add grouped lookup (D3), deletion (D9), count and query by name. Test "Stale chunk lookup and deletion", "Deletion failures are raised" and "Query by document name"
+- [x] 4.5 `[backend]` Add opt-in contract tests with the real package and server: a stored embedding function is rejected and never built (D11), private SDK names (D4), settings that ignore the environment (D5), null clears a value, grouped lookup and paging, ten threads on one client, and a stalled request that does not block the others
+- [x] 4.6 `[backend]` Verify pull request 2: unit tests, coverage of at least 80% for the new package, ruff, mypy, pre-commit, and the tests of 4.5 with their output in the pull request
 
 ## 5. Adapter, operator, enrichment and lineage
 

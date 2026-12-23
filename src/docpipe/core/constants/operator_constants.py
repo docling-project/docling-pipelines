@@ -498,6 +498,7 @@ class OperatorConstants:
         OPENSEARCH: Final[str] = "opensearch"
         MILVUS: Final[str] = "milvus"
         WEAVIATE: Final[str] = "weaviate"
+        CHROMA: Final[str] = "chroma"
         SINGLESTORE: Final[str] = "singlestore"
         VECTOR_DB_NAME: Final[str] = "vector_db_name"
 
