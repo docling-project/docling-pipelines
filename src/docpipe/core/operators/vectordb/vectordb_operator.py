@@ -26,7 +26,7 @@ from docpipe.utils.core.memmap_file_utils import (
 from docpipe.utils.infrastructure.exception_sanitizer import format_pydantic_errors, sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.config_validation import validate_config_from_metadata
-from docpipe.utils.operators.vectordb_utils import is_dense_or_binary_vector_feature
+from docpipe.utils.operators.vectordb_utils import is_dense_or_binary_vector_feature, is_valid_connection_label
 
 logger = get_logger()
 
@@ -93,6 +93,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
     short_name: str = OperatorConstants.Operators.VECTORDB
     category: OperatorCategory = OperatorCategory.VectorDB
     owner = DocpipeConstants.OWNER_DOCPIPE
+    produces_output_features = False  # terminal operator: exposes no features downstream
 
     def __init__(self, config: dict[str, Any]) -> None:
         """
@@ -245,6 +246,15 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
         metadata = self.get_metadata()
         attributes = metadata.get(OperatorConstants.Config.ATTRIBUTES, {})
         validate_config_from_metadata(config=self.config, attributes=attributes, errors=errors)
+
+        # The connection label is only recorded on the data card. Refuse anything that is not a plain label, so a
+        # URL, a ${VAR} placeholder or a reference cannot be entered, without echoing the value.
+        connection = self.config.get(OperatorConstants.VectorDB.CONNECTION)
+        if connection is not None and not is_valid_connection_label(connection):
+            errors.append(
+                f"{OperatorConstants.VectorDB.CONNECTION} must be a label of 1 to 64 characters: letters, digits, "
+                "'.', '_' or '-', starting with a letter or digit"
+            )
 
         provider_config: dict = self.config.get(OperatorConstants.Config.PROVIDER_CONFIG, {})
 
@@ -1240,6 +1250,18 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                     OperatorConstants.Config.REQUIRED: False,
                     OperatorConstants.Config.DEFAULT: PROVIDER_DEFAULT,
                     OperatorConstants.Config.VALID_VALUES: VectorStoreFactory.list_adapters(),
+                    OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
+                },
+                OperatorConstants.VectorDB.CONNECTION: {
+                    OperatorConstants.Misc.NAME: "Connection Label",
+                    OperatorConstants.Config.DESCRIPTION: (
+                        "Optional non-secret label naming the cluster the index lives on, for example "
+                        "'opensearch-prod'. It is recorded on the document set data card so that retrieval can "
+                        "tell two clusters of one provider apart. It does not select the host the operator "
+                        "writes to. Must start with a letter or digit and contain only letters, digits, '.', "
+                        "'_' or '-' (at most 64 characters)."
+                    ),
+                    OperatorConstants.Config.REQUIRED: False,
                     OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                 },
                 OperatorConstants.Columns.DOC_ID_COLUMN: {

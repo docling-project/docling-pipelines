@@ -1,7 +1,7 @@
 # backend/opentelemetry-deployment Specification
 
 ## Purpose
-Provides a self-contained, one-click Docker Compose deployment for OpenTelemetry observability in Docling Pipelines. The deployment pairs a slim Docpipe API backend with an integrated telemetry tri-stack (Jaeger, Prometheus, Grafana), pre-configures signal routing, and replaces legacy unmaintained telemetry compose definitions.
+Provides a self-contained, one-click Docker Compose deployment for OpenTelemetry observability in Docling Pipelines. The deployment pairs a Docpipe API backend with an integrated telemetry tri-stack (Jaeger, Prometheus, Grafana), pre-configures signal routing, and replaces legacy unmaintained telemetry compose definitions.
 
 ## Requirements
 
@@ -30,12 +30,12 @@ Grafana SHALL start with anonymous access enabled (`GF_AUTH_ANONYMOUS_ENABLED=tr
 - **WHEN** a user visits `http://localhost:3000`
 - **THEN** Grafana opens without authentication prompts and provides immediate access to both Jaeger traces and Prometheus metrics in the Explore view.
 
-### Requirement: Slim Backend Deployment & Support Services
-The stack SHALL build the Docpipe API using the slim profile (`--extra telemetry`) and provide containerized services (`docling-serve`, `ollama`, `opensearch`) sufficient to execute complete pipelines.
+### Requirement: Backend Deployment & Support Services
+The stack SHALL build the Docpipe API using the default `cpu` profile (`--extra telemetry`) and provide containerized services (`ollama`, `opensearch`, `opensearch-dashboards`) sufficient to execute complete pipelines with in-container `docling_library` extraction.
 
 #### Scenario: Full pipeline execution and instrumentation
 - **WHEN** an end-to-end pipeline is executed
-- **THEN** Docpipe uses Docling Serve for parsing, Ollama for embeddings, and OpenSearch for vector indexing, emitting spans and `operator_execution_duration_milliseconds_count` metrics.
+- **THEN** Docpipe uses `docling_library` for in-container parsing, Ollama for embeddings, and OpenSearch for vector indexing, emitting spans and `operator_execution_duration_milliseconds_count` metrics.
 
 ### Requirement: Retirement of Legacy Telemetry Compose
 The legacy `deployments/docker/docker-compose.telemetry.yml` file SHALL be removed and documentation SHALL point to `deployments/docker/opentelemetry/docker-compose.yml`.

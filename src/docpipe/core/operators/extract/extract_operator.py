@@ -107,7 +107,7 @@ import logging
 import time
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -144,6 +144,9 @@ from docpipe.utils.data.transform import TransformUtils
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.config_validation import validate_config_from_metadata
 from docpipe.utils.operators.non_recoverable_utils import is_non_recoverable_error, process_non_recoverable_errors
+
+if TYPE_CHECKING:
+    from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 
 logger: logging.Logger = get_logger()
 
@@ -1606,6 +1609,46 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
             )
         )
         return result
+
+    @classmethod
+    def propagate_features(
+        cls,
+        *,
+        operator_config: dict[str, Any],
+        result: "FeaturePropagationResult",
+        node_id: str,
+        parent_results: "list[FeaturePropagationResult]",
+    ) -> None:
+        """Add or remove the entity features based on ``entity_extraction.provider``."""
+        entity_mode = (operator_config.get(OperatorConstants.Config.ENTITY_EXTRACTION) or {}).get(
+            OperatorConstants.Config.PROVIDER,
+            OperatorConstants.ExtractionModes.ENTITY_MODE_NONE,
+        )
+        if entity_mode == OperatorConstants.ExtractionModes.ENTITY_MODE_NONE:
+            result.feature_metadata.pop("entities", None)
+            result.feature_metadata.pop(OperatorConstants.Columns.DOCUMENT_TYPE, None)
+            return
+
+        if "entities" not in result.feature_metadata:
+            result.add_feature(
+                feature_name="entities",
+                node_id=node_id,
+                description="Extracted entities from document",
+                tags=["entity"],
+                available_for_filter=False,
+                available_for_vector_db=False,
+                type="list",
+            )
+        if OperatorConstants.Columns.DOCUMENT_TYPE not in result.feature_metadata:
+            result.add_feature(
+                feature_name=OperatorConstants.Columns.DOCUMENT_TYPE,
+                node_id=node_id,
+                description="Detected document type",
+                tags=["entity"],
+                available_for_filter=True,
+                available_for_vector_db=False,
+                type=OperatorConstants.Types.TYPE_STRING,
+            )
 
     @staticmethod
     def get_metadata() -> dict[str, Any]:

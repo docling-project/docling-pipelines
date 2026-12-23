@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Application service for document set management operations.
 
 Provides business logic orchestration for document sets, coordinating between
@@ -13,6 +16,7 @@ from docpipe.core.assets.common.application.services.asset_service import AssetS
 from docpipe.core.assets.common.domain.models.attachment_ref import AttachmentRef
 from docpipe.core.assets.common.domain.ports.asset_repository import AssetRepository
 from docpipe.core.assets.common.domain.ports.attachment_repository import AttachmentRepository
+from docpipe.core.assets.document_sets.application.services.document_set_locks import document_set_lock
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.core.assets.document_sets.domain.ports import DocumentSetStorage
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
@@ -141,21 +145,22 @@ class DocumentSetService(AssetService[DocumentSet]):
                 "document_set_id cannot be empty", status_code=400, error_code=ErrorCode.DOCUMENT_SET_INVALID_DATA
             )
 
-        existing = self._repository.find_by_id(asset_id=document_set_id)
-        if existing is None:
-            raise DocpipeException(
-                ValidationCodeMessages.DOCUMENT_SET_NOT_FOUND.format(document_set_id=document_set_id),
-                status_code=404,
-                error_code=ErrorCode.DOCUMENT_SET_NOT_FOUND,
-            )
+        with document_set_lock(document_set_id=document_set_id):
+            existing = self._repository.find_by_id(asset_id=document_set_id)
+            if existing is None:
+                raise DocpipeException(
+                    ValidationCodeMessages.DOCUMENT_SET_NOT_FOUND.format(document_set_id=document_set_id),
+                    status_code=404,
+                    error_code=ErrorCode.DOCUMENT_SET_NOT_FOUND,
+                )
 
-        if description is not None:
-            existing.description = description
-        if metadata is not None:
-            existing.metadata = metadata
+            if description is not None:
+                existing.description = description
+            if metadata is not None:
+                existing.metadata = metadata
 
-        existing.validate()
-        updated = self._repository.update(asset=existing)
+            existing.validate()
+            updated = self._repository.update(asset=existing)
         logger.info("Successfully updated document set %s", document_set_id)
         return updated
 
@@ -397,20 +402,21 @@ class DocumentSetService(AssetService[DocumentSet]):
         Returns:
             Updated DocumentSet with refreshed metrics.
         """
-        document_set = self.get_document_set(document_set_id=document_set_id)
+        with document_set_lock(document_set_id=document_set_id):
+            document_set = self.get_document_set(document_set_id=document_set_id)
 
-        if not attachment_ref or not self._storage.exists(attachment_ref=attachment_ref):
-            logger.warning("Data does not exist for metrics computation: %s", document_set_id)
-            metrics: dict[str, int] = {"total_documents": 0, "total_size_bytes": 0, "total_pages": 0}
-        else:
-            metrics = self._storage.get_metrics(attachment_ref=attachment_ref)
+            if not attachment_ref or not self._storage.exists(attachment_ref=attachment_ref):
+                logger.warning("Data does not exist for metrics computation: %s", document_set_id)
+                metrics: dict[str, int] = {"total_documents": 0, "total_size_bytes": 0, "total_pages": 0}
+            else:
+                metrics = self._storage.get_metrics(attachment_ref=attachment_ref)
 
-        document_set.update_statistics(
-            total_documents=metrics.get("total_documents", 0),
-            total_size_bytes=metrics.get("total_size_bytes", 0),
-            total_pages=metrics.get("total_pages", 0),
-        )
-        updated = self._repository.update(asset=document_set)
+            document_set.update_statistics(
+                total_documents=metrics.get("total_documents", 0),
+                total_size_bytes=metrics.get("total_size_bytes", 0),
+                total_pages=metrics.get("total_pages", 0),
+            )
+            updated = self._repository.update(asset=document_set)
         logger.info("Computed and updated metrics for document set %s: %s", document_set_id, metrics)
         return updated
 

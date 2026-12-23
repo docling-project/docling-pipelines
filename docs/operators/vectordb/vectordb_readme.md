@@ -65,6 +65,7 @@ Supported providers: OpenSearch, Milvus, Weaviate, SingleStore.
 |---|---|---|---|---|
 | `provider` | string | Yes | — | Vector DB provider: `opensearch`, `milvus`, `weaviate`, `singlestore` |
 | `add_sparse_vector` | boolean | No | `false` | Enable sparse (keyword) mode. For Weaviate this is BM25 over the content property; see [Sparse (BM25) mode](#sparse-bm25-mode-weaviate). This top-level flag is authoritative |
+| `connection` | string | No | — | Non-secret label for the cluster the index lives on, for example `opensearch-prod`. Recorded on the document set data card; it does not select the host the node writes to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, so a URL, a `${VAR}` placeholder or a `vault://` reference is rejected by flow validation |
 | `doc_id_column` | string | No | `"doc_id_hash"` | Column used as primary key |
 | `embeddings_column` | string | No | `"embeddings"` | Column containing dense embeddings |
 | `sparse_embeddings_column` | string | No | — | Column containing sparse embeddings for hybrid search |

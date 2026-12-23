@@ -100,7 +100,7 @@ Before proceeding, ensure you have:
 - Installs podman-compose
 - Starts OpenSearch on `http://localhost:9200`
 - Starts OpenSearch Dashboards on `http://localhost:5601`
-- Default credentials: admin / `<YOUR_OPENSEARCH_PASSWORD>` (configured in `deployments/docker/docker-compose.opensearch.yml`)
+- Default credentials: admin / `<YOUR_OPENSEARCH_PASSWORD>` (via `OPENSEARCH_PASSWORD` env var; see `deployments/docker/services/docker-compose.opensearch.yml`)
 
 #### After Setup Completes
 
@@ -152,7 +152,7 @@ The script creates two files:
 **OpenSearch fails to start:**
 
 - Check if ports 9200 or 5601 are in use
-- View logs: `podman-compose -f deployments/docker/docker-compose.opensearch.yml logs`
+- View logs: `OPENSEARCH_PASSWORD=<YOUR_OPENSEARCH_PASSWORD> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml logs`
 - Ensure you're in the project root directory
 
 **Permission denied errors:**
@@ -164,7 +164,7 @@ The script creates two files:
 
 ```bash
 # Stop services
-podman-compose -f deployments/docker/docker-compose.opensearch.yml down
+OPENSEARCH_PASSWORD=<YOUR_OPENSEARCH_PASSWORD> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml down
 pkill -f "ollama serve"
 
 # Remove configuration
@@ -527,7 +527,8 @@ pip install podman-compose
 
 ```bash
 # From project root
-podman-compose -f deployments/docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<YOUR_OPENSEARCH_PASSWORD>
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 ```
 
 This starts:
@@ -543,7 +544,7 @@ curl -u admin:<YOUR_OPENSEARCH_PASSWORD> http://localhost:9200
 # Should return cluster information
 ```
 
-> **Note:** Replace `<YOUR_OPENSEARCH_PASSWORD>` with the password from `deployments/docker/docker-compose.opensearch.yml`.
+> **Note:** Replace `<YOUR_OPENSEARCH_PASSWORD>` with the `OPENSEARCH_PASSWORD` value you exported above.
 
 ### Verifying OpenSearch is Running
 
@@ -557,7 +558,7 @@ curl -u admin:<YOUR_OPENSEARCH_PASSWORD> http://localhost:9200/_cluster/health?p
 **Check container status:**
 
 ```bash
-podman-compose -f deployments/docker/docker-compose.opensearch.yml ps
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml ps
 ```
 
 ### Accessing OpenSearch Dashboards
@@ -568,7 +569,7 @@ Open your browser to: **http://localhost:5601**
 - Username: `admin`
 - Password: `<YOUR_OPENSEARCH_PASSWORD>`
 
-> **Note:** Use the password configured in `deployments/docker/docker-compose.opensearch.yml`.
+> **Note:** Use the `OPENSEARCH_PASSWORD` configured when starting `deployments/docker/services/docker-compose.opensearch.yml`.
 
 Navigate to **Dev Tools** to run queries against your indexed documents.
 
@@ -578,30 +579,32 @@ Navigate to **Dev Tools** to run queries against your indexed documents.
 - Username: `admin`
 - Password: `<YOUR_OPENSEARCH_PASSWORD>`
 
-> **⚠️ Security Warning**: The default password in the docker-compose file is for development only. For production:
-> - Change the `OPENSEARCH_INITIAL_ADMIN_PASSWORD` in docker-compose or use environment variables
+> **Warning**: Avoid weak development passwords like `MyStrongPass123!`. For production:
+> - Set a strong `OPENSEARCH_PASSWORD` environment variable (used by `OPENSEARCH_INITIAL_ADMIN_PASSWORD` in `deployments/docker/services/docker-compose.opensearch.yml`)
 > - Enable SSL/TLS
 > - Configure proper authentication
 > - See [Advanced Configuration Guide](docs/guides/ADVANCED_CONFIGURATION.md) for production setup
 
 ### Stopping and Cleaning Up OpenSearch
 
+Make sure `OPENSEARCH_PASSWORD` is set in your shell (or prefix commands with `OPENSEARCH_PASSWORD=...`).
+
 **Stop OpenSearch:**
 
 ```bash
-podman-compose -f deployments/docker/docker-compose.opensearch.yml down
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml down
 ```
 
 **Remove volumes (deletes all data):**
 
 ```bash
-podman-compose -f deployments/docker/docker-compose.opensearch.yml down -v
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml down -v
 ```
 
 **View logs:**
 
 ```bash
-podman-compose -f deployments/docker/docker-compose.opensearch.yml logs
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml logs
 ```
 
 ### Alternative: Weaviate Server with Docker
@@ -939,13 +942,14 @@ ollama list
 
 ```bash
 # Check OpenSearch status
-podman-compose -f deployments/docker/docker-compose.opensearch.yml ps
+export OPENSEARCH_PASSWORD=<YOUR_OPENSEARCH_PASSWORD>
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml ps
 
 # View logs
-podman-compose -f deployments/docker/docker-compose.opensearch.yml logs
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml logs
 
 # Restart if needed
-podman-compose -f deployments/docker/docker-compose.opensearch.yml restart
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml restart
 ```
 
 **Issue: Flow validation failed**
