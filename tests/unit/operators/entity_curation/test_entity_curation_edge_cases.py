@@ -335,6 +335,16 @@ class TestEntityCurationOperator:
         assert metadata[Metrics.External.PROCESSED_DOCS] == 1
         assert json.loads(tables[0].column("transformed_entities")[0].as_py()) == {"invoice": {"number": None}}
 
+    @pytest.mark.parametrize("entities", [None, ""])
+    def test_missing_entities_are_skipped(self, classes_dir, entities):
+        self._invoice_class(classes_dir)
+        table = pa.table({"id": ["a"], "entities": pa.array([entities], pa.string()), "document_type": ["invoice"]})
+
+        _, metadata = EntityCurationOperator({}).transform(table)
+
+        assert [doc["id"] for doc in metadata[Metrics.External.SKIPPED_DOCS]] == ["a"]
+        assert metadata[Metrics.External.FAILED_DOCS] == []
+
     @pytest.mark.parametrize(
         "document_type",
         [None, pa.array([None], pa.string())],
