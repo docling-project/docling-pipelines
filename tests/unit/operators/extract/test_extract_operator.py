@@ -2149,52 +2149,6 @@ def test_streaming_pipeline_stage_progress_in_metadata():
 
 
 @pytest.mark.unit
-def test_extract_content_reuse_with_temp_pages_and_hash():
-    """Test that ExtractOperator handles content reuse metadata correctly."""
-    import pyarrow as pa
-
-    from docpipe.core.constants import DocpipeConstants
-    from docpipe.core.operators.extract.extract_operator import ExtractOperator
-
-    # Create table with reused content and temp pages column
-    table = pa.table(
-        {
-            "id": ["doc1", "doc2"],
-            "name": ["test1.pdf", "test2.pdf"],
-            DocpipeConstants.TEMP_CONTENT_COLUMN: [
-                {"text": "Content for doc1"},
-                {"text": "Content for doc2"},
-            ],
-            DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN: [1, 2],
-        }
-    )
-
-    config = {
-        "text_extraction": {
-            "provider": "docling_library",
-            "doc_column": "content",
-        },
-        "entity_extraction": {"provider": "none"},
-    }
-
-    operator = ExtractOperator(config=config)
-    result_tables, _ = operator.transform(table)
-    result_table = result_tables[0]
-
-    # Verify temp column was renamed to final column
-    assert OperatorConstants.Columns.PAGES_PROCESSED in result_table.column_names
-    assert DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN not in result_table.column_names
-
-    # Verify page counts are preserved
-    pages_column = result_table[OperatorConstants.Columns.PAGES_PROCESSED].to_pylist()
-    assert pages_column == [1, 2]
-
-    # Verify doc_hash_id column was added
-    assert OperatorConstants.Columns.DOC_ID_HASH_DEFAULT in result_table.column_names
-    hash_column = result_table[OperatorConstants.Columns.DOC_ID_HASH_DEFAULT].to_pylist()
-    assert all(h is not None for h in hash_column)
-
-
 # =============================================================================
 # Streaming pipeline tests  (_run_streaming_pipeline)
 # =============================================================================

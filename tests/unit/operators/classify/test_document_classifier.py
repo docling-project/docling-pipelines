@@ -14,7 +14,7 @@ from unittest.mock import MagicMock, patch
 import pyarrow as pa
 import pytest
 
-from docpipe.core.constants import DocpipeConstants, ExecutionStatus, Metrics
+from docpipe.core.constants import ExecutionStatus, Metrics
 from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.core.operators.quality.classification.document_classifier import DocumentClassifierOperator
 from docpipe.core.operators.quality.classification.domain.models import ClassificationResponse
@@ -219,20 +219,8 @@ def test_document_classifier_without_content_column():
         result_tables, metadata = operator.transform(table)
         result_table = result_tables[0]
 
-        # Assertions - hybrid approach stores content in temporary column
-        assert DocpipeConstants.TEMP_CONTENT_COLUMN in result_table.column_names, (
-            "temporary content column should be added"
-        )
-        assert "content" not in result_table.column_names, "content column should NOT be in output (stored as temp)"
-        assert "document_type" in result_table.column_names, "document_type column should exist"
-        assert "document_type_confidence" in result_table.column_names, "confidence column should exist"
-        assert "document_type_reasoning" not in result_table.column_names, "reasoning column should not exist"
-
-        # Check that content was extracted and stored in temp column
-        for idx in range(result_table.num_rows):
-            content = result_table[DocpipeConstants.TEMP_CONTENT_COLUMN][idx].as_py()
-            assert content is not None, f"Content should not be None for row {idx}"
-            assert len(content) > 0, f"Content should not be empty for row {idx}"
+        # The extracted text is used for classification only
+        assert result_table.column_names == [*table.column_names, "document_type", "document_type_confidence"]
 
         assert metadata["processed_docs"] > 0, "Should have processed at least one document"
 
@@ -949,8 +937,8 @@ def test_transform_sets_correct_status_on_success(basic_litellm_config):
 
 
 @pytest.mark.unit
-def test_temp_pages_processed_column_added():
-    """Test that _temp_pages_processed column is added when content is fetched."""
+def test_extracted_text_is_not_added_to_the_output():
+    """Text that the adapter extracted is used for classification only."""
     from unittest.mock import patch
 
     # Create sample table without content column (simulating content fetch scenario)
@@ -975,14 +963,14 @@ def test_temp_pages_processed_column_added():
 
     operator = DocumentClassifierOperator(config)
 
-    # The adapter returns the text it extracted as a side product; the operator forwards it.
+    # The adapter returns the text it extracted as a side product.
     mock_adapter = MagicMock()
     mock_adapter.classify_document.return_value = ClassificationResponse(
         document_type="invoice",
         confidence=9,
         reasoning="Test",
         success=True,
-        extracted_content="A" * 3000,  # 1 page worth of content
+        extracted_content="A" * 3000,
         extraction_metadata={},
     )
     operator.adapter = mock_adapter
@@ -1001,19 +989,13 @@ def test_temp_pages_processed_column_added():
         assert call.kwargs["binary_content"] == b"fake_binary"
         assert call.kwargs["existing_text"] is None
 
-    # Verify _temp_content_for_extract column was added
-    assert DocpipeConstants.TEMP_CONTENT_COLUMN in result_table.column_names
-    assert result_table[DocpipeConstants.TEMP_CONTENT_COLUMN].to_pylist() == ["A" * 3000] * 2
-
-    # Verify _temp_pages_processed column was added (both should be 1 page)
-    assert DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN in result_table.column_names
-    pages_column = result_table[DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN].to_pylist()
-    assert pages_column == [1, 1]
+    new_columns = set(result_table.column_names) - set(table.column_names)
+    assert new_columns == {"document_type", "document_type_confidence"}
 
 
 @pytest.mark.unit
-def test_no_temp_columns_when_adapter_returns_no_extracted_content():
-    """Adapters that do not extract text (e.g. hybrid) must not cause temp columns to be written."""
+def test_operator_does_not_extract_text_itself():
+    """Only the adapter decides whether text extraction is needed (e.g. the hybrid adapter does not)."""
     table = pa.table({"id": ["doc1"], "name": ["test1.pdf"], "path": ["/path/to/test1.pdf"]})
     config = {
         "provider": "litellm",
@@ -1041,9 +1023,7 @@ def test_no_temp_columns_when_adapter_returns_no_extracted_content():
         result_tables, metadata = operator.transform(table)
 
     mock_extract.assert_not_called()
-    result_table = result_tables[0]
-    assert DocpipeConstants.TEMP_CONTENT_COLUMN not in result_table.column_names
-    assert DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN not in result_table.column_names
+    assert result_tables[0]["document_type"].to_pylist() == ["invoice"]
     assert metadata[Metrics.External.PROCESSED_DOCS] == 1
 
 
