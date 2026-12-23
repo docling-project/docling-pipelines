@@ -121,6 +121,11 @@ ErrorCode = Literal[
     "document_set_constraint_violation",
     # Document class operation error codes
     "document_class_list_failed",
+    # Retrieval error codes
+    "retrieval_disabled",
+    "retrieval_queue_full",
+    "query_timeout",
+    "query_not_found",
 ]
 
 
