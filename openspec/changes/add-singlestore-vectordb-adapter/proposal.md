@@ -50,8 +50,8 @@ A backend adapter alone is insufficient for a complete user experience. The Vect
 ## Rollout
 
 Delivered as stacked pull requests:
-1. **Backend API PR**: Core adapter implementation, factory registration, secret fields wiring, metadata enrichment, unit tests, Docker integration suite, sample flow, and documentation.
-2. **Frontend UI PR**: Properties panel provider components, tearsheet integration, validation helpers, localization messages, and component unit tests.
+1. **Backend API PR** (branch `single_store`): Core adapter implementation, factory registration, secret fields wiring, metadata enrichment, unit tests, Docker integration suite, sample flow, and documentation.
+2. **Frontend UI PR** (branch `single_store_frontend`, stacked on the backend PR; tasks section 5 and 6.3): Properties panel provider components, tearsheet integration, validation helpers, localization messages, and component unit tests.
 
 ## Non-goals
 
