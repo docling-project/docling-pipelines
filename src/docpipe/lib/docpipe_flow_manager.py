@@ -137,6 +137,10 @@ class DocpipeFlowManager:
         # flow_id priority: parameter > flow_def > job_id
         self.flow_id = flow_id or flow_def_flow_id or self.job_id
 
+        # The compiled definition holds a random flow_id when the flow has none, so only a flow_id given by the
+        # caller or stored in the flow file identifies the flow to the operators.
+        self._declared_flow_id: str | None = flow_id or (self.original_flow_def or {}).get(DocpipeConstants.FLOW_ID)
+
         # Custom operator support
         self.custom_operator_packages: list[str] = []
         self.enable_custom_operators = enable_custom_operators
@@ -367,6 +371,8 @@ class DocpipeFlowManager:
             DocpipeConstants.JOB_ID: self.job_id,
             DocpipeConstants.JOB_RUN_ID: self.job_run_id,
         }
+        if self._declared_flow_id:
+            params[DocpipeConstants.FLOW_ID] = self._declared_flow_id
         flow_global_config = self.flow_def.get("global_config", {})
         if DocpipeConstants.ENABLE_MICRO_BATCHING not in flow_global_config:
             params[DocpipeConstants.ENABLE_MICRO_BATCHING] = True

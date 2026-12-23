@@ -7,8 +7,8 @@ job_management:
     config: &postgres
       host: postgres
       port: 5432
-      database: docpipe
-      user: docpipe
+      database: "${POSTGRES_DB}"
+      user: "${POSTGRES_USER}"
       password: "${POSTGRES_PASSWORD}"
       run_migrations: true
 

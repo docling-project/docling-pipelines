@@ -51,6 +51,7 @@ WRITE_ROUTES: list[tuple[str, str, Role]] = [
     ("DELETE", f"/job_runs/{ID}", Role.EDITOR),
     ("POST", "/document-sets", Role.EDITOR),
     ("PATCH", f"/document-sets/{ID}", Role.EDITOR),
+    ("PATCH", f"/document-sets/{ID}/data-card", Role.EDITOR),
     ("DELETE", f"/document-sets/{ID}", Role.EDITOR),
     ("POST", "/document-libraries", Role.EDITOR),
     ("PATCH", f"/document-libraries/{ID}", Role.EDITOR),
@@ -69,6 +70,7 @@ VIEWER_ROUTES: list[tuple[str, str]] = [
     ("GET", "/event_mappings"),
     ("GET", "/job_runs"),
     ("GET", "/document-sets"),
+    ("GET", f"/document-sets/{ID}/data-card"),
     ("GET", "/document-libraries"),
     ("GET", "/document_classes"),
     ("GET", "/custom_operators"),
@@ -111,6 +113,7 @@ def app(current_user):
         "get_job_management_service",
         "get_job_stats_service",
         "get_document_set_service",
+        "get_data_card_service",
         "get_document_library_service",
         "get_custom_operator_service",
     ):

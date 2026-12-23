@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Pure Python domain model for DocumentSet.
 
 This is a domain entity without framework dependencies (no Pydantic).
@@ -210,8 +213,9 @@ class DocumentSet(Asset):
             updated_at = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
 
         data_card = None
-        if data.get("data_card"):
-            data_card = DataCard.from_dict(data["data_card"])
+        raw_data_card = data.get("data_card")
+        if isinstance(raw_data_card, dict):
+            data_card = DataCard.from_dict(data=raw_data_card)
 
         # Support both asset_id and id for backward compatibility
         asset_id = data.get("asset_id") or data.get("id")

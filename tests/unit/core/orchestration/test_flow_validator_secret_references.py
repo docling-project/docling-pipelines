@@ -282,3 +282,27 @@ class TestUntrustedCustomOperatorFinding:
         assert blocking is True
         assert "secrets.vault.custom_operator_allowed_paths" in _text({"errors": results.errors, "warnings": []})
         assert provider.requests == 0
+
+
+class TestVectorDbConnectionLabel:
+    @staticmethod
+    def _config(*, connection: Any) -> dict[str, Any]:
+        return {
+            "provider": "opensearch",
+            "connection": connection,
+            "provider_config": {"index_name": "docs", "host": "localhost"},
+        }
+
+    def test_reference_in_connection_label_is_refused_without_echo(self, provider: _CountingProvider) -> None:
+        result = _validate(node_type="vectordb", config=self._config(connection=_ref("opensearch/prod")))
+
+        assert _codes(result, kind="errors") == ["VAULT_FIELD_NOT_SECRET_CAPABLE"]
+        assert "Config key 'connection'" in _text(result)
+        assert "opensearch/prod" not in _text(result)
+        assert provider.requests == 0
+
+    def test_plain_connection_label_has_no_error(self, provider: _CountingProvider) -> None:
+        result = _validate(node_type="vectordb", config=self._config(connection="opensearch-prod"))
+
+        assert _codes(result, kind="errors") == []
+        assert provider.requests == 0
