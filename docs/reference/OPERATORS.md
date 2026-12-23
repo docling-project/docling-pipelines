@@ -2156,7 +2156,7 @@ See [`docs/operators/functional/keyword_count_readme.md`](../operators/functiona
 
 | Parameter            | Type   | Required | Default       | Description                                                                 |
 | -------------------- | ------ | -------: | ------------- | --------------------------------------------------------------------------- |
-| `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, or `weaviate`)                    |
+| `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, `weaviate`, or `chroma`)          |
 | `doc_id_column`      | string |       No | `doc_id_hash` | Primary document id column                                                  |
 | `connection`         | string |       No | -             | Non-secret cluster label (for example `opensearch-prod`) recorded on the data card; does not select the host written to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
 | `provider_config`    | object |      Yes | -             | Connection parameters and resource name for the backend (see examples below)|
@@ -2182,6 +2182,8 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
   - For multi-model scenarios with Milvus, use separate collections per embedding model
 - **Weaviate**: Full multi-model support
   - Each dense vector column becomes its own named vector, with its dimension auto-detected from the data
+- **Chroma**: Single-model support
+  - A Chroma record holds one vector, so more than one dense vector column is rejected. Use one collection per embedding model
 
 **Supported Vector Databases:**
 
@@ -2221,6 +2223,12 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
    - Authentication: none, API key, bearer token, or client password (credentials require TLS)
    - BM25 keyword search through `add_sparse_vector`; no stored sparse vector
    - The primary feature is mapped to the `pk` property; access control (`allowed_users`) is not supported
+
+4. **Chroma** (`provider: "chroma"`, needs the `chroma` extra)
+   - Chroma server (`connection_type: "server"`) or Chroma Cloud (`connection_type: "cloud"`)
+   - Distance metrics: cosine (default), l2, ip
+   - Authentication: none or token (a token requires TLS, except on localhost); Chroma Cloud uses an API key
+   - Dense vectors only; sparse, binary and multiple vectors are rejected, and access control is not supported
 
 **OpenSearch Configuration Example:**
 
@@ -2383,6 +2391,28 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 }
 ```
 
+**Chroma Configuration Example:**
+
+```json
+{
+  "operator": "vectordb",
+  "config": {
+    "provider": "chroma",
+    "provider_config": {
+      "collection_name": "docpipe-chunks",
+      "host": "localhost",
+      "port": 8000,
+      "distance_metric": "cosine"
+    },
+    "feature_mappings": [
+      { "feature_name": "doc_id_hash", "mapped_column_name": "pk" },
+      { "feature_name": "name", "mapped_column_name": "document_name" },
+      { "feature_name": "embeddings", "mapped_column_name": "vector_embeddings" }
+    ]
+  }
+}
+```
+
 **Provider Config Parameters:**
 
 **OpenSearch:**
@@ -2451,6 +2481,17 @@ When `add_sparse_vector: true` is set:
   `sparse_embeddings` mapping, or BM25 distance metric is needed.
 
 See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
+
+**Chroma:**
+
+- `collection_name`: **Required** - Collection name; 3 to 512 characters from `[a-zA-Z0-9._-]`
+- `connection_type`: `server` (default) or `cloud` (Chroma Cloud; requires `api_key`)
+- `host`, `port`, `secure`: server connection (defaults: `localhost`, 8000, `false`)
+- `tenant`, `database`: optional; Chroma's defaults apply, or the key decides on Chroma Cloud
+- `auth_type`, `auth_header`, `api_key`: token authentication for a server
+- `distance_metric`, `index_parameters`, `batch_size`, `timeout`: index and write settings
+
+See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#chroma-provider_config-fields) for the full field list, stored record layout, and tuning.
 
 **Notes:**
 

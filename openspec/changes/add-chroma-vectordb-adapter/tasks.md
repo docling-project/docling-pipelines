@@ -34,22 +34,22 @@ Groups 1-4 are pull request 2 (storage engine), and groups 5-7 are pull request 
 
 ## 5. Adapter, operator, enrichment and lineage
 
-- [ ] 5.1 `[backend]` Add `ChromaAdapter`, which validates its configuration before connecting. Test through the operator that unsupported inputs fail before the soft-delete cleanup, that they are reported with an unresolved secret reference, and the modified "Input table contract"
-- [ ] 5.2 `[backend]` Register the provider, its schema and its secret fields in `VectorDBOperator`. Test "Chroma provider registration" with and without the package
-- [ ] 5.3 `[backend]` Add resource metadata and route it in `VectorDBMetadataFetcher`. Test "Chroma flow enrichment"
-- [ ] 5.4 `[backend]` Add the lineage naming rule. Test "Chroma lineage naming"
-- [ ] 5.5 `[backend]` Add the secrets conformance case, a test for a host outside `allowed_destinations`, and a stand-in for the missing package
-- [ ] 5.6 `[backend]` Test through the operator that a failed soft-delete cleanup rolls back and fails the node, and that a failed stale cleanup only warns (D9)
+- [x] 5.1 `[backend]` Add `ChromaAdapter`, which validates its configuration before connecting. Test through the operator that unsupported inputs fail before the soft-delete cleanup, that they are reported with an unresolved secret reference, and the modified "Input table contract"
+- [x] 5.2 `[backend]` Register the provider, its schema and its secret fields in `VectorDBOperator`. Test "Chroma provider registration" with and without the package
+- [x] 5.3 `[backend]` Add resource metadata and route it in `VectorDBMetadataFetcher`. Test "Chroma flow enrichment"
+- [x] 5.4 `[backend]` Add the lineage naming rule. Test "Chroma lineage naming"
+- [x] 5.5 `[backend]` Add the secrets conformance case, a test for a host outside `allowed_destinations`, and a stand-in for the missing package
+- [x] 5.6 `[backend]` Test through the operator that a failed soft-delete cleanup rolls back and fails the node, and that a failed stale cleanup only warns (D9)
 
 ## 6. Documentation and sample flow
 
-- [ ] 6.1 `[backend]` Update `docs/reference/OPERATORS.md`, `docs/operators/vectordb/vectordb_readme.md`, the secrets and Vault guides, and the provider lists in `README.md` and `docs/README.md`. Cover the proxy requirement for credentials, collections with embedding functions, proxy variables, `DOCPIPE_CHROMA_MAX_CONNECTIONS`, distributed runs, tuning and known limits
-- [ ] 6.2 `[backend]` Add `sample_flows/vectordb/chroma_integration.json` and a test for it
+- [x] 6.1 `[backend]` Update `docs/reference/OPERATORS.md`, `docs/operators/vectordb/vectordb_readme.md`, the secrets and Vault guides, and the provider lists in `README.md` and `docs/README.md`. Cover the proxy requirement for credentials, collections with embedding functions, proxy variables, `DOCPIPE_CHROMA_MAX_CONNECTIONS`, distributed runs, tuning and known limits
+- [x] 6.2 `[backend]` Add `sample_flows/vectordb/chroma_integration.json` and a test for it
 
 ## 7. Verification
 
-- [ ] 7.1 `[backend]` Run the vectordb, secrets conformance and lineage unit tests, ruff, mypy and pre-commit
-- [ ] 7.2 `[backend]` Run a full pipeline against a real server: create, re-ingest a shorter document, parallel micro-batches
-- [ ] 7.3 `[backend]` Run the benchmark (50,000 chunks of 768 dimensions; batch sizes 100, 200 and 500; 1, 4 and 10 micro-batches), and confirm or change the default batch size
-- [ ] 7.4 `[backend]` Check that every spec scenario has a test, and run `openspec validate add-chroma-vectordb-adapter --strict`
-- [ ] 7.5 `[backend]` Test Chroma Cloud if an account is available. Otherwise state in the docs that it is untested
+- [x] 7.1 `[backend]` Run the vectordb, secrets conformance and lineage unit tests, ruff, mypy and pre-commit
+- [x] 7.2 `[backend]` Run a full pipeline against a real server: create, re-ingest a shorter document, parallel micro-batches
+- [x] 7.3 `[backend]` Run the benchmark (50,000 chunks of 768 dimensions; batch sizes 100, 200 and 500; 1, 4 and 10 micro-batches), and confirm or change the default batch size. Done at 50,000 chunks for 10 writers and for 4 writers with 200 and 500, and at 5,000 chunks for all nine cases: changed from 200 to 500
+- [x] 7.4 `[backend]` Check that every spec scenario has a test, and run `openspec validate add-chroma-vectordb-adapter --strict`
+- [x] 7.5 `[backend]` Test Chroma Cloud if an account is available. Otherwise state in the docs that it is untested
