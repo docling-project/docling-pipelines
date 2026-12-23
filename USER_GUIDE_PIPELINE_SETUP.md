@@ -641,6 +641,46 @@ See the [VectorDB operator README](docs/operators/vectordb/vectordb_readme.md) f
 docker compose -f deployments/docker/docker-compose.weaviate.yml down
 ```
 
+### Alternative: SingleStore Server with Docker
+
+SingleStore is an alternative vector store for the `vectordb` operator (`"provider": "singlestore"`). Skip this section if you use OpenSearch.
+
+> **Note:** `deployments/docker/docker-compose.singlestore.yml` is a **test-only** setup. It binds the port to `127.0.0.1` and pulls the image from the upstream registry. Do not use it to deploy SingleStore. The dev image needs a SingleStore license key.
+
+**Start SingleStore:**
+
+```bash
+# From project root
+export SINGLESTORE_LICENSE=<license key>
+export SINGLESTORE_ROOT_PASSWORD=<test password>
+docker compose -f deployments/docker/docker-compose.singlestore.yml up -d
+```
+
+SingleStore listens on port `3306`. The adapter does not create the database, so create it before the first run:
+
+```bash
+docker compose -f deployments/docker/docker-compose.singlestore.yml exec singlestore \
+  singlestore -u root -p"$SINGLESTORE_ROOT_PASSWORD" -e "CREATE DATABASE IF NOT EXISTS docpipe"
+```
+
+**Point a flow at it:** set `"host": "localhost"`, `"port": 3306`, `"database": "docpipe"`, a `table_name`, `"user": "root"`, and `"password": "${SINGLESTORE_PASSWORD}"`. A password is only accepted with TLS, so `ssl_mode` must not be `disable`; match it to what your server supports. A complete flow is in [`sample_flows/vectordb/singlestore_integration.json`](sample_flows/vectordb/singlestore_integration.json):
+
+```bash
+export SINGLESTORE_PASSWORD="$SINGLESTORE_ROOT_PASSWORD"
+docling-pipelines --flow-file sample_flows/vectordb/singlestore_integration.json --validate
+docling-pipelines --flow-file sample_flows/vectordb/singlestore_integration.json
+```
+
+See the [VectorDB operator README](docs/operators/vectordb/vectordb_readme.md) for every `provider_config` field.
+
+**Stop SingleStore (add `-v` to delete the data):**
+
+```bash
+docker compose -f deployments/docker/docker-compose.singlestore.yml down
+```
+
+
+
 ---
 
 ## 5. Creating Your First Flow
@@ -948,7 +988,7 @@ docling-pipelines --list-operators --verbose
 - **Extract**: ExtractOperator (with multiple extraction providers)
 - **Quality**: DocumentClassifier, LanguageDetect, Redaction, Dedup
 - **Functional**: Chunker, Embeddings, Branching, Merge, NOOP
-- **VectorDB**: VectorDBOperator (OpenSearch, Milvus, Weaviate)
+- **VectorDB**: VectorDBOperator (OpenSearch, Milvus, Weaviate, SingleStore)
 - **Storage**: DocumentSetOperator
 
 See **[Operator Reference](docs/reference/OPERATORS.md)** for complete specifications.

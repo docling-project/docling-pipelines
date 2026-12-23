@@ -26,7 +26,7 @@ A backend adapter alone is insufficient for a complete user experience. The Vect
 - **Flow enrichment.** `VectorDBMetadataFetcher` routes `singlestore` to `SingleStoreResourceMetadata` to populate `available_resources` (tables), `selected_resource_schema`, `feature_mappings`, and `stored_resource_metadata`.
 - **Constants.** Add `OperatorConstants.VectorDB.SINGLESTORE` and SingleStore-specific configuration keys.
 - **Dependencies.** Add `singlestoredb` as a pinned core dependency in `pyproject.toml` and `slim/pyproject.toml`, behind a dependency resolution gate.
-- **Testing & Documentation.** Unit tests for all adapter components, real-server Docker integration test suite (`docker/docker-compose.singlestore.yml`), sample flow at `sample_flows/vectordb/singlestore_integration.json`, and updated reference docs in `README.md`, `ARCHITECTURE.md`, `USER_GUIDE_PIPELINE_SETUP.md`, `docs/operators/vectordb/vectordb_readme.md`, and `docs/reference/OPERATORS.md`.
+- **Testing & Documentation.** Unit tests for all adapter components, real-server Docker integration test suite (`deployments/docker/docker-compose.singlestore.yml`), sample flow at `sample_flows/vectordb/singlestore_integration.json`, and updated reference docs in `README.md`, `ARCHITECTURE.md`, `USER_GUIDE_PIPELINE_SETUP.md`, `docs/operators/vectordb/vectordb_readme.md`, and `docs/reference/OPERATORS.md`.
 
 ### Frontend
 

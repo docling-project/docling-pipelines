@@ -85,6 +85,7 @@ dependencies = [
     "pyyaml==6.0.4",
     "requests==2.34.2",
     "setuptools==84.2.1",
+    "singlestoredb==1.20.4",
     "spacy>=3.7.4",
     "sqlalchemy==2.1.9",
     "sqlglot==30.36.0",

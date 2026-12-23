@@ -133,4 +133,4 @@ In `frontend/src/components/PropertiesPanel/CustomPanels/VectorDB/`:
 - **Testing Layers:**
   - **Unit Tests:** Mocked `singlestoredb` driver tests covering `config.py`, `client.py`, `index_manager.py`, `batch_processor.py`, `adapter.py`, and `resource_metadata.py`.
   - **Operator Tests:** Extended `test_vectordb_operator.py` asserting `singlestore` is listed in valid values, descriptions, secret masking, and failure handling.
-  - **Real-Server Integration Tests:** Manual integration test suite (`tests/integration/singlestore/test_singlestore_with_container.py`) against a containerized SingleStore instance (`docker/docker-compose.singlestore.yml`).
+  - **Real-Server Integration Tests:** Manual integration test suite (`tests/integration/singlestore/test_singlestore_with_container.py`) against a containerized SingleStore instance (`deployments/docker/docker-compose.singlestore.yml`).

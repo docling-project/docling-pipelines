@@ -51,6 +51,12 @@ VectorStoreFactory.register_lazy(
 )
 logger.debug("Weaviate adapter registered (lazy)")
 
+# SingleStore adapter (lazy - requires singlestoredb)
+VectorStoreFactory.register_lazy(
+    "singlestore", "docpipe.core.operators.vectordb.adapters.outbound.singlestore.adapter", "SingleStoreAdapter"
+)
+logger.debug("SingleStore adapter registered (lazy)")
+
 # Constants
 ENGINE_KEY: str = "engine"
 ALGORITHM_KEY: str = "algorithm"
@@ -69,13 +75,14 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
     Generic vector database operator using hexagonal architecture.
 
     This operator works with any vector database through the VectorStorePort interface.
-    It delegates to provider-specific adapters (OpenSearch, Milvus, Weaviate).
+    It delegates to provider-specific adapters (OpenSearch, Milvus, Weaviate, SingleStore).
     without being tightly coupled to any specific implementation.
 
     Supported Vector Databases:
     - opensearch: OpenSearch with multiple KNN engines (faiss, lucene, nmslib)
     - milvus: Milvus / Milvus Lite
     - weaviate: Weaviate with named vectors and BM25 sparse retrieval
+    - singlestore: SingleStore with VECTOR columns, vector indexes, and full-text sparse retrieval
 
     To add a new vector database:
     1. Create an adapter class implementing VectorStorePort
@@ -1117,6 +1124,12 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
         from docpipe.core.operators.vectordb.adapters.outbound.opensearch.config import (
             OpenSearchConfig,
         )
+        from docpipe.core.operators.vectordb.adapters.outbound.singlestore.config import (
+            ADAPTER_NAME as SINGLESTORE_ADAPTER_NAME,
+        )
+        from docpipe.core.operators.vectordb.adapters.outbound.singlestore.config import (
+            SingleStoreConfig,
+        )
         from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import (
             ADAPTER_NAME as WEAVIATE_ADAPTER_NAME,
         )
@@ -1134,6 +1147,9 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                 overrides={"applicability": MilvusConfig.applicability()},
             ),
             WEAVIATE_ADAPTER_NAME: OperatorUtils.model_schema_to_docpipe(schema=WeaviateConfig.model_json_schema()),
+            SINGLESTORE_ADAPTER_NAME: OperatorUtils.model_schema_to_docpipe(
+                schema=SingleStoreConfig.model_json_schema()
+            ),
         }
 
     @staticmethod
@@ -1148,6 +1164,10 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             ADAPTER_NAME as OPENSEARCH_ADAPTER_NAME,
         )
         from docpipe.core.operators.vectordb.adapters.outbound.opensearch.config import OpenSearchConfig
+        from docpipe.core.operators.vectordb.adapters.outbound.singlestore.config import (
+            ADAPTER_NAME as SINGLESTORE_ADAPTER_NAME,
+        )
+        from docpipe.core.operators.vectordb.adapters.outbound.singlestore.config import SingleStoreConfig
         from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import (
             ADAPTER_NAME as WEAVIATE_ADAPTER_NAME,
         )
@@ -1160,6 +1180,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                 OPENSEARCH_ADAPTER_NAME: OpenSearchConfig,
                 MILVUS_ADAPTER_NAME: MilvusConfig,
                 WEAVIATE_ADAPTER_NAME: WeaviateConfig,
+                SINGLESTORE_ADAPTER_NAME: SingleStoreConfig,
             },
         )
 
@@ -1177,7 +1198,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             OperatorConstants.Misc.CATEGORY: VectorDBOperator.category.value,
             OperatorConstants.Misc.IS_OPERATOR_AVAILABLE: VectorDBOperator.is_available(),
             OperatorConstants.Misc.LABEL: "Vector Database",
-            OperatorConstants.Config.DESCRIPTION: "Store documents and embeddings in vector databases for similarity search. Supports OpenSearch, Milvus, and Weaviate through adapters.",
+            OperatorConstants.Config.DESCRIPTION: "Store documents and embeddings in vector databases for similarity search. Supports OpenSearch, Milvus, Weaviate, and SingleStore through adapters.",
             OperatorConstants.Config.FEATURES: {
                 OperatorConstants.Columns.DOC_ID_HASH_DEFAULT: {
                     OperatorConstants.Misc.NAME: "Document ID",
@@ -1215,7 +1236,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             OperatorConstants.Config.ATTRIBUTES: {
                 OperatorConstants.Config.PROVIDER: {
                     OperatorConstants.Misc.NAME: "Vector Database Provider",
-                    OperatorConstants.Config.DESCRIPTION: "Type of vector database provider. Supported values: opensearch, milvus, weaviate.",
+                    OperatorConstants.Config.DESCRIPTION: "Type of vector database provider. Supported values: opensearch, milvus, weaviate, singlestore.",
                     OperatorConstants.Config.REQUIRED: False,
                     OperatorConstants.Config.DEFAULT: PROVIDER_DEFAULT,
                     OperatorConstants.Config.VALID_VALUES: VectorStoreFactory.list_adapters(),
