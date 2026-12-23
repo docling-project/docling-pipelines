@@ -1,5 +1,6 @@
 import { defineMessages } from 'react-intl';
 import type { MessageDescriptor } from 'react-intl';
+import type { SingleStoreFieldError } from './providers/singlestore';
 import type { WeaviateFieldError } from './providers/weaviate';
 
 export const messages = defineMessages({
@@ -271,7 +272,95 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.weaviateErrorTlsRequired',
     defaultMessage: 'TLS must be on when authentication is configured',
   },
+  singlestoreDatabase: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreDatabase',
+    defaultMessage: 'Database',
+  },
+  singlestoreDatabaseHelper: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreDatabaseHelper',
+    defaultMessage: 'An existing database. It is not created for you.',
+  },
+  singlestoreTableName: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreTableName',
+    defaultMessage: 'Table name',
+  },
+  singlestoreTableNameHelper: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreTableNameHelper',
+    defaultMessage: 'The table is created when it does not exist.',
+  },
+  singlestoreSslMode: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreSslMode',
+    defaultMessage: 'SSL mode',
+  },
+  singlestoreSelectSslMode: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreSelectSslMode',
+    defaultMessage: 'Select SSL mode',
+  },
+  singlestoreSslModeDisable: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreSslModeDisable',
+    defaultMessage: 'Disable (no encryption)',
+  },
+  singlestoreSslModeRequire: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreSslModeRequire',
+    defaultMessage: 'Require (encrypt only)',
+  },
+  singlestoreSslModeVerifyCa: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreSslModeVerifyCa',
+    defaultMessage: 'Verify CA',
+  },
+  singlestoreSslModeVerifyIdentity: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreSslModeVerifyIdentity',
+    defaultMessage: 'Verify identity',
+  },
+  singlestoreSslCa: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreSslCa',
+    defaultMessage: 'CA bundle path',
+  },
+  singlestoreSslCaHelper: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreSslCaHelper',
+    defaultMessage: 'Used by Verify CA and Verify identity. Leave empty to use the system trust store.',
+  },
+  singlestoreErrorRequired: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreErrorRequired',
+    defaultMessage: 'This field is required',
+  },
+  singlestoreErrorHostInvalid: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreErrorHostInvalid',
+    defaultMessage: 'Enter a host name or IP address, not a URL, and remove spaces before or after it',
+  },
+  singlestoreErrorPortRange: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreErrorPortRange',
+    defaultMessage: 'Enter a port from 1 to 65535',
+  },
+  singlestoreErrorIdentifierInvalid: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreErrorIdentifierInvalid',
+    defaultMessage:
+      'Use up to 64 letters, numbers, and underscores, starting with a letter or underscore',
+  },
+  singlestoreErrorSslMode: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreErrorSslMode',
+    defaultMessage: 'Select Disable, Require, Verify CA, or Verify identity',
+  },
+  singlestoreErrorVaultIncomplete: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreErrorVaultIncomplete',
+    defaultMessage: 'Enter one Vault reference as vault://provider/path with an optional #key',
+  },
+  singlestoreErrorPasswordRequiresTls: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.singlestoreErrorPasswordRequiresTls',
+    defaultMessage: 'Encryption must be on when a password is set. Select Require or a Verify option, or remove the password.',
+  },
 });
+
+/** Localized message for each SingleStore field validation code. */
+export const singlestoreErrorMessages: Record<SingleStoreFieldError, MessageDescriptor> = {
+  required: messages.singlestoreErrorRequired,
+  host_invalid: messages.singlestoreErrorHostInvalid,
+  port_range: messages.singlestoreErrorPortRange,
+  identifier_invalid: messages.singlestoreErrorIdentifierInvalid,
+  unsupported_ssl_mode: messages.singlestoreErrorSslMode,
+  vault_reference_incomplete: messages.singlestoreErrorVaultIncomplete,
+  password_requires_tls: messages.singlestoreErrorPasswordRequiresTls,
+};
 
 /** Localized message for each Weaviate field validation code. */
 export const weaviateErrorMessages: Record<WeaviateFieldError, MessageDescriptor> = {

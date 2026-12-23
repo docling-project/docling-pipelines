@@ -174,6 +174,24 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricHamming',
     defaultMessage: 'Hamming distance',
   },
+  metricSingleStoreDotProduct: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricSingleStoreDotProduct',
+    defaultMessage: 'DOT_PRODUCT',
+  },
+  metricSingleStoreEuclideanDistance: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricSingleStoreEuclideanDistance',
+    defaultMessage: 'EUCLIDEAN_DISTANCE',
+  },
+  singlestoreTableNameInvalid: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.singlestoreTableNameInvalid',
+    defaultMessage:
+      'Name must have at most 64 characters, start with a letter or underscore, and contain only letters, numbers, and underscores',
+  },
+  fullTextTooltip: {
+    id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.fullTextTooltip',
+    defaultMessage:
+      'Adds a full-text index on the content column and ranks matches with BM25 (sparse search), without generating or storing separate sparse vectors. Combine with dense vector search for hybrid search.',
+  },
   metricDot: {
     id: 'src.components.PropertiesPanel.CustomPanels.VectorDB.VectorDBFeatureMappingTearsheet.metricDot',
     defaultMessage: 'Dot product',

@@ -49,17 +49,17 @@
 
 > Delivered in the stacked frontend PR (branch `single_store_frontend`), not in the backend PR.
 
-- [ ] 5.1 [frontend] In `frontend/src/components/PropertiesPanel/CustomPanels/VectorDB/constants.ts`, add `SINGLESTORE: 'singlestore'` to `VECTORDB_PROVIDERS` and add its `PROVIDER_CONFIG_MAP` entry with table/index defaults and distance metrics.
-- [ ] 5.2 [frontend] Create `frontend/src/components/PropertiesPanel/CustomPanels/VectorDB/providers/singlestore/`:
+- [x] 5.1 [frontend] In `frontend/src/components/PropertiesPanel/CustomPanels/VectorDB/constants.ts`, add `SINGLESTORE: 'singlestore'` to `VECTORDB_PROVIDERS` and add its `PROVIDER_CONFIG_MAP` entry with table/index defaults and distance metrics.
+- [x] 5.2 [frontend] Create `frontend/src/components/PropertiesPanel/CustomPanels/VectorDB/providers/singlestore/`:
   - `SingleStoreConnectionFields.tsx`: Connection controls for Host, Port, Database, Table Name, User, Password (via `VaultInput`), SSL mode dropdown (`disable`, `require`, `verify_ca`, `verify_identity`), and CA bundle path (`ssl_ca`).
   - `vectordb-singlestore.ts`: Validation helpers for required fields and plaintext TLS guards.
   - `index.ts`: Provider exports.
-- [ ] 5.3 [frontend] In `VectorDB.tsx`, render `SingleStoreConnectionFields` when `provider === 'singlestore'`.
-- [ ] 5.4 [frontend] Add localized UI strings in `VectorDB.messages.ts` and run `npm run extract:messages`.
-- [ ] 5.5 [frontend] Add unit tests for SingleStore panel rendering and validation in `frontend/tests/unit/components/PropertiesPanel/CustomPanels/VectorDB/`.
+- [x] 5.3 [frontend] In `VectorDB.tsx`, render `SingleStoreConnectionFields` when `provider === 'singlestore'`.
+- [x] 5.4 [frontend] Add localized UI strings in `VectorDB.messages.ts` and run `npm run extract:messages`.
+- [x] 5.5 [frontend] Add unit tests for SingleStore panel rendering and validation in `frontend/tests/unit/components/PropertiesPanel/CustomPanels/VectorDB/`.
 
 ## 6. Verification & OpenSpec Validation
 
 - [x] 6.1 [both] Run `openspec validate add-singlestore-vectordb-adapter --strict`.
 - [x] 6.2 [backend] Run `pytest tests/unit/operators/vectordb/`.
-- [ ] 6.3 [frontend] Run the frontend vitest suite for `frontend/tests/unit/components/PropertiesPanel/CustomPanels/VectorDB/`.
+- [x] 6.3 [frontend] Run the frontend vitest suite for `frontend/tests/unit/components/PropertiesPanel/CustomPanels/VectorDB/`.

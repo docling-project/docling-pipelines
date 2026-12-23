@@ -53,6 +53,17 @@ import {
 import { messages } from './VectorDB.messages';
 import { clearProviderConfigResource, mergeProviderConfig } from './vectordb-save';
 import {
+  SINGLESTORE_FIELD_IDS,
+  SingleStoreAuthFields,
+  SingleStoreConnectionFields,
+  buildEnrichmentConfig as buildSingleStoreEnrichmentConfig,
+  changedKeys as changedSingleStoreKeys,
+  firstInvalidField as firstInvalidSingleStoreField,
+  isAuthenticationField as isSingleStoreAuthenticationField,
+  validateSingleStoreConfig,
+  visibleErrors as visibleSingleStoreErrors,
+} from './providers/singlestore';
+import {
   WEAVIATE_FIELD_IDS,
   WEAVIATE_TLS_ALERT_ID,
   WeaviateAuthFields,
@@ -120,8 +131,11 @@ export function VectorDBPanelBody({
   // Weaviate field errors are shown once the field is edited or an open attempt is blocked.
   const [weaviateTouched, setWeaviateTouched] = useState<ReadonlySet<string>>(new Set());
   const [weaviateOpenAttempted, setWeaviateOpenAttempted] = useState(false);
+  // SingleStore field errors follow the same rule.
+  const [singlestoreTouched, setSinglestoreTouched] = useState<ReadonlySet<string>>(new Set());
+  const [singlestoreOpenAttempted, setSinglestoreOpenAttempted] = useState(false);
   // A new object per blocked attempt re-triggers focus even when the same field stays first.
-  const [weaviateFocusRequest, setWeaviateFocusRequest] = useState<{ id: string } | null>(null);
+  const [fieldFocusRequest, setFieldFocusRequest] = useState<{ id: string } | null>(null);
   const [connectionOpen, setConnectionOpen] = useState(true);
   const [authenticationOpen, setAuthenticationOpen] = useState(true);
 
@@ -336,6 +350,9 @@ export function VectorDBPanelBody({
     if (provider === VECTORDB_PROVIDERS.WEAVIATE) {
       return buildEnrichmentConfig(parsedSavedConfig);
     }
+    if (provider === VECTORDB_PROVIDERS.SINGLESTORE) {
+      return buildSingleStoreEnrichmentConfig(parsedSavedConfig, cfg.advancedOnlyKeys);
+    }
     return parsedSavedConfig;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, parsedSavedConfig]);
@@ -378,21 +395,36 @@ export function VectorDBPanelBody({
     </div>
   ) : null;
 
+  // ── SingleStore validation ────────────────────────────────────────────────
+  const singlestoreErrors = useMemo(
+    () => (provider === VECTORDB_PROVIDERS.SINGLESTORE ? validateSingleStoreConfig(parsedSavedConfig) : {}),
+    [provider, parsedSavedConfig]
+  );
+  const shownSingleStoreErrors = visibleSingleStoreErrors(
+    singlestoreErrors, singlestoreTouched, singlestoreOpenAttempted
+  );
+
   // Focus moves one frame after render so the error text is attached and a re-opened section is focusable.
   useEffect(() => {
-    if (!weaviateFocusRequest) { return undefined; }
+    if (!fieldFocusRequest) { return undefined; }
     const frame = requestAnimationFrame(() => {
-      const field = document.getElementById(weaviateFocusRequest.id);
+      const field = document.getElementById(fieldFocusRequest.id);
       // Some controls carry the id on a wrapper; focus the control inside it.
       const target = field?.matches(FOCUSABLE_SELECTOR) ? field : field?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
       target?.focus();
     });
     return () => { cancelAnimationFrame(frame); };
-  }, [weaviateFocusRequest]);
+  }, [fieldFocusRequest]);
 
   // Weaviate controls report a complete next provider_config, so type switches are atomic writes.
   const handleWeaviateConfigChange = (next: Record<string, unknown>): void => {
     setWeaviateTouched((previous) => new Set([...previous, ...changedKeys(parsedSavedConfig, next)]));
+    controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, next);
+  };
+
+  // SingleStore controls also report a complete next provider_config.
+  const handleSingleStoreConfigChange = (next: Record<string, unknown>): void => {
+    setSinglestoreTouched((previous) => new Set([...previous, ...changedSingleStoreKeys(parsedSavedConfig, next)]));
     controller?.updatePropertyValue({ name: ATTR.PROVIDER_CONFIG }, next);
   };
 
@@ -452,7 +484,18 @@ export function VectorDBPanelBody({
       } else {
         setConnectionOpen(true);
       }
-      setWeaviateFocusRequest({ id: WEAVIATE_FIELD_IDS[invalidWeaviateField] });
+      setFieldFocusRequest({ id: WEAVIATE_FIELD_IDS[invalidWeaviateField] });
+      return;
+    }
+    const invalidSingleStoreField = firstInvalidSingleStoreField(singlestoreErrors);
+    if (invalidSingleStoreField) {
+      setSinglestoreOpenAttempted(true);
+      if (isSingleStoreAuthenticationField(invalidSingleStoreField)) {
+        setAuthenticationOpen(true);
+      } else {
+        setConnectionOpen(true);
+      }
+      setFieldFocusRequest({ id: SINGLESTORE_FIELD_IDS[invalidSingleStoreField] });
       return;
     }
     if (advancedConfigDraft !== null || (advancedConfig !== '' && !isAdvancedConfigValid)) {
@@ -475,7 +518,9 @@ export function VectorDBPanelBody({
   }): void => {
     const configPatch: Record<string, unknown> = {
       [cfg.resourceNameKey]: data.resourceName,
-      [cfg.similarityKey]: data.similarityMetric,
+      // SingleStore reports the metric of an existing table upper-case; its options and config are lower-case.
+      [cfg.similarityKey]:
+        provider === VECTORDB_PROVIDERS.SINGLESTORE ? data.similarityMetric.toLowerCase() : data.similarityMetric,
     };
     if (provider === VECTORDB_PROVIDERS.MILVUS) {
       // Persist the displayed auth_type (saved value or the 'standalone' default).
@@ -566,6 +611,8 @@ export function VectorDBPanelBody({
               setAdvancedConfigDirty(false);
               setWeaviateTouched(new Set());
               setWeaviateOpenAttempted(false);
+              setSinglestoreTouched(new Set());
+              setSinglestoreOpenAttempted(false);
             }
           }}
           invalid={providerValidation.isInvalid}
@@ -698,6 +745,13 @@ export function VectorDBPanelBody({
                 config={parsedSavedConfig}
                 errors={shownWeaviateErrors}
                 onChange={handleWeaviateConfigChange}
+              />
+            )}
+            {provider === VECTORDB_PROVIDERS.SINGLESTORE && (
+              <SingleStoreConnectionFields
+                config={parsedSavedConfig}
+                errors={shownSingleStoreErrors}
+                onChange={handleSingleStoreConfigChange}
               />
             )}
             {connectionOpen && weaviateTlsAlert}
@@ -906,6 +960,13 @@ export function VectorDBPanelBody({
                 config={parsedSavedConfig}
                 errors={shownWeaviateErrors}
                 onChange={handleWeaviateConfigChange}
+              />
+            )}
+            {provider === VECTORDB_PROVIDERS.SINGLESTORE && (
+              <SingleStoreAuthFields
+                config={parsedSavedConfig}
+                errors={shownSingleStoreErrors}
+                onChange={handleSingleStoreConfigChange}
               />
             )}
             {!connectionOpen && weaviateTlsAlert}

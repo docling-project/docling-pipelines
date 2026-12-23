@@ -26,6 +26,7 @@ export const VECTORDB_PROVIDERS = {
   OPENSEARCH: 'opensearch',
   MILVUS: 'milvus',
   WEAVIATE: 'weaviate',
+  SINGLESTORE: 'singlestore',
 } as const;
 
 // ── OpenSearch constants ──────────────────────────────────────────────────────
@@ -70,6 +71,17 @@ const WEAVIATE_COLLECTION_NAME_PATTERN = /^[A-Z][_0-9A-Za-z]*$/;
 
 /** Example collection name used as the input placeholder. */
 const WEAVIATE_COLLECTION_NAME_EXAMPLE = 'DocumentChunks';
+
+// ── SingleStore constants ─────────────────────────────────────────────────────
+
+/** Fallback distance_metric options when metadata valid_values are unavailable. */
+const DEFAULT_SINGLESTORE_DISTANCE_METRIC_VALUES = ['dot_product', 'euclidean_distance'];
+
+/** SingleStore table names: SQL identifier of at most 64 characters (mirrors the backend rule). */
+const SINGLESTORE_TABLE_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/;
+
+/** Example table name used as the input placeholder. */
+const SINGLESTORE_TABLE_NAME_EXAMPLE = 'docpipe_chunks';
 
 // ── Provider configuration map ───────────────────────────────────────────────
 
@@ -226,6 +238,34 @@ const PROVIDER_CONFIG_MAP: Record<string, ProviderConfig> = {
       error: tearsheetMessages.weaviateCollectionNameInvalid,
     },
     resourceNameExample:     WEAVIATE_COLLECTION_NAME_EXAMPLE,
+    defaultConfig:           null,
+  },
+  [VECTORDB_PROVIDERS.SINGLESTORE]: {
+    resourceNameKey:         'table_name',
+    resourceLabel:           'table',
+    similarityKey:           'distance_metric',
+    similarityLabel:         tearsheetMessages.distanceMetricLabel,
+    defaultSimilarityValues: DEFAULT_SINGLESTORE_DISTANCE_METRIC_VALUES,
+    indexTypeKey:            'index_type',
+    indexTypeLabel:          'Index type',
+    defaultIndexTypeValues:  [],
+    defaultIndexType:        '',
+    hasEngine:               false,
+    resourceSpecificKeys:    ['table_name', 'distance_metric', 'index_type'],
+    connectionKeys: [
+      'host', 'port', 'database', 'user', 'password', 'ssl_mode', 'ssl_ca',
+    ],
+    // index_type has no tearsheet control; it stays editable in Advanced JSON.
+    advancedOnlyKeys:        ['index_type'],
+    supportsSparse:          true,
+    sparseLabel:             'bm25',
+    sparseTooltip:           tearsheetMessages.fullTextTooltip,
+    showsUnsupportedReason:  true,
+    resourceNameValidation: {
+      pattern: SINGLESTORE_TABLE_NAME_PATTERN,
+      error: tearsheetMessages.singlestoreTableNameInvalid,
+    },
+    resourceNameExample:     SINGLESTORE_TABLE_NAME_EXAMPLE,
     defaultConfig:           null,
   },
 };

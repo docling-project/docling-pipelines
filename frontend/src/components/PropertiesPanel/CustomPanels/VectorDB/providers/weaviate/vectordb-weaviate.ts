@@ -166,7 +166,7 @@ const UNSAFE_REFERENCE_CHAR = /[\p{White_Space}\p{Cc}]/u;
  * fragment and must have no empty, `.` or `..` segments. Whitespace and control characters
  * are rejected everywhere (mirrors the backend `parse_reference`).
  */
-function isCompleteVaultReference(value: string): boolean {
+export function isCompleteVaultReference(value: string): boolean {
   if (!value.startsWith(VAULT_PREFIX) || value.includes(VAULT_PREFIX, VAULT_PREFIX.length)) { return false; }
   // Count Unicode code points, as Python's len() does, rather than UTF-16 code units.
   if (Array.from(value).length > MAX_REFERENCE_LENGTH || UNSAFE_REFERENCE_CHAR.test(value)) { return false; }

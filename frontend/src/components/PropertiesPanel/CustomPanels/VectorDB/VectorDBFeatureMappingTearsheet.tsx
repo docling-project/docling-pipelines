@@ -221,6 +221,11 @@ export function VectorDBFeatureMappingTearsheet({
 
   const similarityMetricLabels: Record<string, string> = {
     dot: intl.formatMessage(messages.metricDot),
+    // SingleStore: options are lower-case, the stored metric of an existing table is upper-case.
+    dot_product: intl.formatMessage(messages.metricSingleStoreDotProduct),
+    DOT_PRODUCT: intl.formatMessage(messages.metricSingleStoreDotProduct),
+    euclidean_distance: intl.formatMessage(messages.metricSingleStoreEuclideanDistance),
+    EUCLIDEAN_DISTANCE: intl.formatMessage(messages.metricSingleStoreEuclideanDistance),
     'l2-squared': intl.formatMessage(messages.metricL2Squared),
     manhattan: intl.formatMessage(messages.metricManhattan),
     hamming: intl.formatMessage(messages.metricHamming),
