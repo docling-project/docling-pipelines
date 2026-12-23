@@ -332,7 +332,7 @@ For full details on the priority system, override behaviour, and registering cus
 - `content_doctags` - Docling's native DocTags format (if `additional_formats` includes "doctags")
 - `content_doclang` - DocLang format (if `additional_formats` includes "doclang" and `doc_format=markdown`)
 - `content_markdown` - Markdown format (if `additional_formats` includes "markdown" and `doc_format=doclang`)
-- `entities` (or configured `output_column`) - Extracted entities as JSON string (if entity extraction enabled)
+- `entities` (or configured `output_column`) - Extracted entities as a JSON list of key-value records (if entity extraction enabled)
 - `doc_id_hash` - Document hash identifier
 - `pages_processed` - Number of pages in the document. Obtained from Docling extraction metadata when available; otherwise estimated using 3000 characters = 1 page
 - Individual entity columns (if `expand_extracted_data=true`)
@@ -956,7 +956,7 @@ See the [Classification Operator Guide](../operators/quality/document_classifier
 - `content_text` - Plain text format (if `additional_formats` includes "text")
 - `content_doctags` - Docling's native DocTags format (if `additional_formats` includes "doctags")
 - `content_doclang` - DocLang format (if `additional_formats` includes "doclang")
-- `entities` (or configured `output_column`) - Extracted entities as JSON string (if entity extraction enabled)
+- `entities` (or configured `output_column`) - Extracted entities as a JSON list of key-value records (if entity extraction enabled)
 - `doc_id_hash` - Document hash identifier
 - `pages_processed` - Number of pages in the document. Obtained from Docling extraction metadata when available; otherwise estimated using 3000 characters = 1 page
 - Individual entity columns (if `expand_extracted_data=true`)
@@ -1748,12 +1748,12 @@ Chunking with Watsonx summarization - Nested Structure:
 
 | Parameter              | Type   | Required | Default         | Description                                 |
 | ---------------------- | ------ | -------: | --------------- | ------------------------------------------- |
-| `entities_column`      | string |       No | `entities`      | Column containing extracted entities (dict) |
+| `entities_column`      | string |       No | `entities`      | Column with key-value records              |
 | `document_type_column` | string |       No | `document_type` | Column containing document type identifier  |
 
 **Input Schema**
 
-- `entities` (dict): Extracted entity key-value pairs from ExtractOperator
+- `entities` (string): JSON list of key-value records from ExtractOperator. Any other format fails the document
 - `document_type` (string): Document class identifier (e.g., "invoice", "purchase_order")
 - Other columns are preserved
 

@@ -15,6 +15,7 @@ import pytest
 
 from docpipe.core.constants.constants import ExecutionStatus, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.extract.services.kvp_entity_builder import kvp_entities_to_dict
 
 # Path setup is now automatic via conftest.py
 
@@ -1131,7 +1132,7 @@ def test_extract_operator_docling_library_with_entity_extraction_litellm_schema(
         ExecutionStatus.COMPLETED_WITH_ERRORS.value,
     }
 
-    extracted_entities = json.loads(result_table["entities"][0].as_py())
+    extracted_entities = kvp_entities_to_dict(kvps=json.loads(result_table["entities"][0].as_py()))
     assert extracted_entities == mocked_entities
 
     extracted_content = result_table["doc_content"][0].as_py()
@@ -1204,7 +1205,7 @@ def test_extract_operator_docling_library_with_entity_extraction_litellm_schema_
     assert result_table.num_rows == 1
     assert metadata["processed_docs"] == 1
 
-    extracted_entities = json.loads(result_table["entities"][0].as_py())
+    extracted_entities = kvp_entities_to_dict(kvps=json.loads(result_table["entities"][0].as_py()))
     assert extracted_entities == mocked_entities
     assert extracted_entities["person"] == "Jane Smith"
     assert extracted_entities["organization"] == "Acme Corp"
@@ -1279,7 +1280,7 @@ def test_extract_operator_docling_library_with_entity_extraction_litellm_expande
     assert result_table["entity_invoice_date"][0].as_py() == "2024-03-01"
     assert result_table["entity_total_amount"][0].as_py() == "2750.5"
 
-    extracted_entities = json.loads(result_table["entities"][0].as_py())
+    extracted_entities = kvp_entities_to_dict(kvps=json.loads(result_table["entities"][0].as_py()))
     assert extracted_entities == mocked_entities
 
 
@@ -2354,7 +2355,7 @@ def test_streaming_pipeline_happy_path():
     # Every entity column is valid JSON
     for row_entities in result["entities"].to_pylist():
         parsed = json.loads(row_entities)
-        assert isinstance(parsed, dict)
+        assert isinstance(parsed, list)
 
     # Entity method was called once per document
     assert operator.entity_adapter.extract_entities_single.call_count == 3
@@ -2458,12 +2459,12 @@ def test_streaming_pipeline_entity_failure_does_not_drop_row():
     # Both rows survive (entity failure does not remove the row)
     assert result.num_rows == 2
 
-    # Both rows have an entities column (failed one gets '{}')
+    # Both rows have an entities column (failed one gets '[]')
     entities_col = result["entities"].to_pylist()
     assert all(e is not None for e in entities_col)
     parsed = [json.loads(e) for e in entities_col]
-    assert any(p == {} for p in parsed)  # at least one empty
-    assert any(p != {} for p in parsed)  # at least one success
+    assert any(p == [] for p in parsed)  # at least one empty
+    assert any(p != [] for p in parsed)  # at least one success
 
     # The entity failure is recorded in metadata
     assert result_meta[Metrics.External.FAILED_DOCS_COUNT] >= 1

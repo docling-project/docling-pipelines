@@ -102,7 +102,6 @@ Example Usage:
     }
 """
 
-import json
 import logging
 import time
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
@@ -922,6 +921,7 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
         doc_contents: list[str] = [""] * table.num_rows
         doc_pages_processed: list[int] = [0] * table.num_rows
         entities_list: list[dict[str, Any]] = [{} for _ in range(table.num_rows)]
+        grounding_list: list[dict[str, Any]] = [{} for _ in range(table.num_rows)]
 
         # Initialise format lists for any additional output formats requested
         format_lists: dict[str, list[str | None]] = {}
@@ -1159,7 +1159,7 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                     if result.get(OperatorConstants.Extraction.SUCCESS):
                         # Entity futures are drained in the main thread via as_completed —
                         # no concurrent writes to entities_list, no lock needed.
-                        entities_list[idx] = result.get(OperatorConstants.Misc.ENTITIES, {})
+                        entities_list[idx], grounding_list[idx] = service.read_result(result=result)
                         service.count_partial_document(result=result, metadata=metadata)
                         entity_completed += 1
                     else:
@@ -1228,6 +1228,7 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
             doc_contents = [c for i, c in enumerate(doc_contents) if i not in remove_set]
             doc_pages_processed = [p for i, p in enumerate(doc_pages_processed) if i not in remove_set]
             entities_list = [e for i, e in enumerate(entities_list) if i not in remove_set]
+            grounding_list = [g for i, g in enumerate(grounding_list) if i not in remove_set]
             for fmt in format_lists:
                 format_lists[fmt] = [v for i, v in enumerate(format_lists[fmt]) if i not in remove_set]
 
@@ -1252,8 +1253,11 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
         table = table_list[0]
 
         # Add entities column
-        entities_json_list: list[str] = [json.dumps(e) if e else "{}" for e in entities_list]
-        table = TransformUtils.add_column(table=table, name=self.output_column, content=entities_json_list)
+        table = TransformUtils.add_column(
+            table=table,
+            name=self.output_column,
+            content=service.to_entities_column(entities_list=entities_list, grounding_list=grounding_list),
+        )
 
         # Optionally expand entities into individual columns
         if self.expand_extracted_data:
@@ -1732,7 +1736,10 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
             },
             OperatorConstants.Misc.ENTITIES: {
                 OperatorConstants.Misc.NAME: "Entities",
-                OperatorConstants.Config.DESCRIPTION: "Extracted entities from document content (when entity extraction is enabled)",
+                OperatorConstants.Config.DESCRIPTION: (
+                    "Extracted entities as a JSON list of key-value records with label, value, page and box "
+                    "(when entity extraction is enabled)"
+                ),
                 OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
                 OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: True,
                 OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_STRING,

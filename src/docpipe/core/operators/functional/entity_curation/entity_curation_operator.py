@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Entity Curation Operator for Open Source Docpipe.
 
@@ -19,6 +22,7 @@ from docpipe.core.constants.constants import (
 )
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
+from docpipe.core.operators.extract.services.kvp_entity_builder import kvp_entities_to_dict
 from docpipe.utils.infrastructure.logging import get_logger
 
 from .schema_processor import SchemaProcessor
@@ -41,7 +45,7 @@ class EntityCurationOperator(AbstractOperator):
 
     Input:
         PyArrow table with columns:
-        - entities: JSON string or dict with extracted KVPs from ExtractOperator
+        - entities: JSON list of key-value records from ExtractOperator
         - document_type: Document type name (optional, for schema-based curation)
 
     Output:
@@ -132,7 +136,7 @@ class EntityCurationOperator(AbstractOperator):
             unique_types = list({dt for dt in document_types if dt})
 
             if unique_types:
-                logger.info(f"Loading schemas for document types: {unique_types}", extra=self.common_log_arguments)
+                logger.info("Loading schemas for document types: %s", unique_types, extra=self.common_log_arguments)
                 self.schema_processor.load_schemas(document_types=unique_types)
 
         # Process each document
@@ -153,15 +157,7 @@ class EntityCurationOperator(AbstractOperator):
                 # Parse entities JSON
                 entities_json = row.get(self.entities_column)
 
-                # Log raw entities column value
-                logger.info(
-                    f"Document {doc_name}: entities_column='{self.entities_column}', "
-                    f"entities_json type={type(entities_json).__name__}, "
-                    f"entities_json value={str(entities_json)[:200] if entities_json else 'None'}",
-                    extra=self.common_log_arguments,
-                )
-
-                if not entities_json:
+                if entities_json is None or entities_json == "":
                     self.record_skipped_document(
                         metadata=metadata,
                         doc_id=doc_id,
@@ -171,27 +167,16 @@ class EntityCurationOperator(AbstractOperator):
                     curated_entities.append({})
                     continue
 
-                # Handle both string and dict (Ollama returns dict)
-                if isinstance(entities_json, str):
-                    entities = json.loads(entities_json)
-                else:
-                    entities = entities_json
-
-                # Log parsed entities
-                logger.info(
-                    f"Document {doc_name}: Parsed entities type={type(entities).__name__}, "
-                    f"keys={list(entities.keys()) if isinstance(entities, dict) else 'not_dict'}, "
-                    f"value={str(entities)[:300]}",
-                    extra=self.common_log_arguments,
-                )
+                entities = self._parse_entities(value=entities_json)
 
                 # Get document type
                 document_type = row.get(self.document_type_column) if has_document_type else None
 
-                # Log entities for debugging
-                logger.info(
-                    f"Processing document {doc_name}: document_type={document_type}, "
-                    f"entities_keys={list(entities.keys()) if isinstance(entities, dict) else 'not_dict'}",
+                logger.debug(
+                    "Processing document %s: document_type=%s, %s top-level fields",
+                    doc_name,
+                    document_type,
+                    len(entities),
                     extra=self.common_log_arguments,
                 )
 
@@ -203,7 +188,9 @@ class EntityCurationOperator(AbstractOperator):
                     curated = {}
 
                 logger.info(
-                    f"Curated entities for document {doc_name}: {list(curated.keys()) if curated else 'empty'}",
+                    "Curated entities for document %s: %s",
+                    doc_name,
+                    list(curated.keys()) if curated else "empty",
                     extra=self.common_log_arguments,
                 )
 
@@ -211,9 +198,7 @@ class EntityCurationOperator(AbstractOperator):
                 metadata[Metrics.External.PROCESSED_DOCS] += 1
 
             except Exception as exc:
-                logger.error(
-                    f"Error processing document {doc_name}: {exc}", exc_info=True, extra=self.common_log_arguments
-                )
+                logger.exception("Error processing document %s: %s", doc_name, exc, extra=self.common_log_arguments)
                 self.record_failed_document(metadata=metadata, doc_id=doc_id, doc_name=doc_name, reason=str(exc))
                 curated_entities.append({})
 
@@ -232,6 +217,28 @@ class EntityCurationOperator(AbstractOperator):
         return [table], metadata
 
     @staticmethod
+    def _parse_entities(*, value: Any) -> dict[str, Any]:
+        """Read the key-value records of a document as an object.
+
+        Args:
+            value: List of key-value records, or its JSON string
+
+        Returns:
+            Object with the extracted fields
+
+        Raises:
+            ValueError: If the value is not a list of key-value records
+        """
+        records = json.loads(value) if isinstance(value, str) else value
+        if not isinstance(records, list):
+            raise ValueError(
+                f"Entities must be a JSON list of key-value records, got {type(records).__name__}. "
+                "Tables from before v2.3 hold an object: extract them again or convert them as described in "
+                "docs/guides/MIGRATION_GUIDE_v2_3.md"
+            )
+        return kvp_entities_to_dict(kvps=records)
+
+    @staticmethod
     def get_metadata() -> dict[str, Any]:
         """Return operator metadata for UI."""
         return {
@@ -248,7 +255,7 @@ class EntityCurationOperator(AbstractOperator):
             OperatorConstants.Config.ATTRIBUTES: {
                 "entities_column": {
                     OperatorConstants.Misc.NAME: "Entities Column",
-                    OperatorConstants.Config.DESCRIPTION: "Column containing extracted entities JSON",
+                    OperatorConstants.Config.DESCRIPTION: "Column containing extracted entities as key-value records",
                     OperatorConstants.Config.REQUIRED: False,
                     OperatorConstants.Config.DEFAULT: OperatorConstants.Misc.ENTITIES,
                     OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,

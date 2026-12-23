@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Docling-based entity extraction adapter.
 
 This adapter implements entity extraction using Docling templates for structured
@@ -20,6 +23,8 @@ from docpipe.core.operators.extract.adapters.outbound.factories.entity_extractio
 )
 from docpipe.core.operators.extract.ports.outbound.entity_extraction import EntityExtractionPort
 from docpipe.core.operators.extract.services.entity_extraction_service import EntityExtractionService
+from docpipe.core.operators.extract.services.kvp_entity_builder import STATUS_NOT_FOUND, iter_leaf_paths
+from docpipe.core.operators.extract.services.layout_aware_entity_extractor import has_value, merge_entities
 from docpipe.core.operators.operator_utils import OperatorUtils
 from docpipe.integrations.docling.converter_pool import get_docling_pool, options_fingerprint
 from docpipe.utils.document_class_utils import DocumentClassUtils
@@ -345,6 +350,24 @@ class DoclingEntityAdapter(EntityExtractionPort):
         return service.transform(table=table, metadata=metadata)
 
     INVALID_JSON_ERROR = "Extracted text is not valid JSON"
+    NOT_AN_OBJECT_ERROR = "Extracted data is not a JSON object"
+
+    @staticmethod
+    def _build_grounding(*, page_by_path: dict[str, int]) -> dict[str, Any]:
+        """Describe the page of each value. Docling does not report where on the page it is."""
+        return {
+            "pages": {},
+            "fields": {
+                path: {
+                    "status": STATUS_NOT_FOUND,
+                    "page": page_no,
+                    "bbox": None,
+                    "matched_text": None,
+                    "confidence": 0.0,
+                }
+                for path, page_no in page_by_path.items()
+            },
+        }
 
     @staticmethod
     def _parse_raw_text(*, raw_text: str) -> Any | None:
@@ -379,7 +402,9 @@ class DoclingEntityAdapter(EntityExtractionPort):
             Dictionary with extraction results:
             {
                 "success": bool,
-                "entities": dict,
+                "entities": dict,       # Results of all pages, merged
+                "grounding": dict,      # Page of each value
+                "failed_chunks": int,   # Pages that gave no result because of an error
                 "metadata": dict,
                 "error": str | None
             }
@@ -420,8 +445,10 @@ class DoclingEntityAdapter(EntityExtractionPort):
                 result = extractor.extract(source=doc_stream, template=schema or {})
                 extraction_format_to_options = extractor.extraction_format_to_options
 
-            # Convert pages to proper dict format
-            pages_data = []
+            entities: dict[str, Any] = {}
+            page_by_path: dict[str, int] = {}
+            errors: list[str] = []
+            failed_pages = 0
             for page in result.pages:
                 extracted_data = page.extracted_data
                 page_errors = list(page.errors or [])
@@ -437,20 +464,34 @@ class DoclingEntityAdapter(EntityExtractionPort):
                             page.page_no,
                         )
                         page_errors.append(self.INVALID_JSON_ERROR)
+                if extracted_data is not None and not isinstance(extracted_data, dict):
+                    page_errors.append(self.NOT_AN_OBJECT_ERROR)
 
-                page_dict = {
-                    OperatorConstants.Extraction.PAGE_NO: page.page_no,
-                    OperatorConstants.Columns.EXTRACTED_DATA: extracted_data,
-                    OperatorConstants.Extraction.ERRORS: page_errors,
-                }
-                pages_data.append(page_dict)
-            logger.info("Saved structured results for %s", doc_name)
+                if isinstance(extracted_data, dict) and has_value(extracted_data):
+                    merge_entities(target=entities, source=extracted_data)
+                    for path, _ in iter_leaf_paths(extracted=entities):
+                        page_by_path.setdefault(path, page.page_no)
+                elif page_errors:
+                    failed_pages += 1
+
+                if page_errors:
+                    logger.warning("Errors on page %s of %s: %s", page.page_no, doc_name, page_errors)
+                    errors.extend(f"page {page.page_no}: {error}" for error in page_errors)
+
             logger.debug("Extraction Format Options used: %s", extraction_format_to_options)
-            logger.debug("Extracted Pages: %s", pages_data)
+            if failed_pages and not entities:
+                return {
+                    OperatorConstants.Extraction.SUCCESS: False,
+                    OperatorConstants.Extraction.ERROR: f"No page gave entities: {'; '.join(errors)}",
+                }
+
+            logger.info("Extracted %s values from %s", len(page_by_path), doc_name)
             return {
                 OperatorConstants.Extraction.SUCCESS: True,
-                OperatorConstants.Misc.ENTITIES: pages_data,
-                OperatorConstants.Metadata.METADATA: {"page_count": len(pages_data)},
+                OperatorConstants.Misc.ENTITIES: entities,
+                OperatorConstants.Extraction.GROUNDING: self._build_grounding(page_by_path=page_by_path),
+                OperatorConstants.Extraction.FAILED_CHUNKS: failed_pages,
+                OperatorConstants.Metadata.METADATA: {"page_count": len(result.pages)},
             }
         except ImportError as e:
             logger.error("DocumentExtractor not available. Install with: pip install docling[vlm]")

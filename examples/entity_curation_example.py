@@ -20,6 +20,7 @@ import pyarrow as pa
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.extract.services.kvp_entity_builder import build_kvp_entities
 from docpipe.core.operators.functional.entity_curation.entity_curation_operator import (
     EntityCurationOperator,
 )
@@ -103,26 +104,26 @@ def create_sample_entities() -> tuple[dict[str, Any], dict[str, Any], dict[str, 
 
 def display_document_results(*, output_table: pa.Table, document_type_column: str) -> None:
     """Display curated entities for each document."""
-    logger.info(f"\n{'=' * 80}")
+    logger.info("\n%s", "=" * 80)
     logger.info("Curated Entities for All Documents:")
-    logger.info(f"{'=' * 80}\n")
+    logger.info("%s\n", "=" * 80)
 
     transformed_col = OperatorConstants.Columns.TRANSFORMED_ENTITIES_COLUMN_NAME
 
     for i in range(output_table.num_rows):
         doc_name = output_table[OperatorConstants.Columns.NAME][i].as_py()
         doc_type = output_table[document_type_column][i].as_py()
-        logger.info(f"Document {i + 1}: {doc_name} (Type: {doc_type})")
+        logger.info("Document %s: %s (Type: %s)", i + 1, doc_name, doc_type)
         logger.info("-" * 60)
 
         # Display transformed entities JSON
         transformed_json = output_table[transformed_col][i].as_py()
         if transformed_json:
             transformed_data = json.loads(transformed_json)
-            logger.info(f"  {transformed_col}:")
-            logger.info(f"    {json.dumps(transformed_data, indent=6)}")
+            logger.info("  %s:", transformed_col)
+            logger.info("    %s", json.dumps(transformed_data, indent=6))
         else:
-            logger.info(f"  {transformed_col}: None")
+            logger.info("  %s: None", transformed_col)
 
         logger.info("")
 
@@ -130,25 +131,25 @@ def display_document_results(*, output_table: pa.Table, document_type_column: st
 def _log_value(*, col: str, value: Any) -> None:
     """Log a single value with appropriate formatting."""
     if isinstance(value, dict):
-        logger.info(f"  {col}:")
+        logger.info("  %s:", col)
         for key, val in value.items():
             formatted_val = f"{val:.2f}" if isinstance(val, float) else val
-            logger.info(f"    {key}: {formatted_val}")
+            logger.info("    %s: %s", key, formatted_val)
     elif isinstance(value, list):
-        logger.info(f"  {col}: [{len(value)} items]")
+        logger.info("  %s: [%s items]", col, len(value))
         if value and isinstance(value[0], dict):
-            logger.info(f"    Example item: {value[0]}")
+            logger.info("    Example item: %s", value[0])
     elif isinstance(value, float):
-        logger.info(f"  {col}: {value:.2f}")
+        logger.info("  %s: %.2f", col, value)
     else:
-        logger.info(f"  {col}: {value}")
+        logger.info("  %s: %s", col, value)
 
 
 def display_transformation_examples() -> None:
     """Display examples of transformations."""
-    logger.info(f"\n{'=' * 80}")
+    logger.info("\n%s", "=" * 80)
     logger.info("Transformation Examples:")
-    logger.info(f"{'=' * 80}\n")
+    logger.info("%s\n", "=" * 80)
 
     logger.info("Currency Transformations:")
     logger.info("  '$1,234.56' → 1234.56 (numeric)")
@@ -192,17 +193,16 @@ def main() -> int:
             "custom_doc.pdf",
         ],
         document_type_column: ["invoice", "purchase_order", "receipt", "custom_type"],
+        # ExtractOperator writes this format: a JSON list of key-value records
         entities_column: [
-            invoice_entities,
-            po_entities,
-            receipt_entities,
-            custom_entities,
+            json.dumps(build_kvp_entities(extracted=extracted))
+            for extracted in (invoice_entities, po_entities, receipt_entities, custom_entities)
         ],
     }
 
     input_table: pa.Table = pa.table(data)
-    logger.info(f"\nInput PyArrow Table:\n{input_table}\n")
-    logger.info(f"Input has {input_table.num_rows} documents to process")
+    logger.info("\nInput PyArrow Table:\n%s\n", input_table)
+    logger.info("Input has %s documents to process", input_table.num_rows)
 
     # Configure and run operator
     config: dict[str, Any] = {
@@ -212,25 +212,25 @@ def main() -> int:
 
     operator: EntityCurationOperator = EntityCurationOperator(config=config)
     logger.info("\nOperator Configuration:")
-    logger.info(f"  Entities column: {entities_column}")
-    logger.info(f"  Document type column: {document_type_column}")
-    logger.info(f"\nOperator: {operator}")
+    logger.info("  Entities column: %s", entities_column)
+    logger.info("  Document type column: %s", document_type_column)
+    logger.info("\nOperator: %s", operator)
 
     # Transform
     output_tables, metadata = operator.transform(table=input_table, file_name="entity_curation_example.json")
 
     # Display results
     output_table = output_tables[0]
-    logger.info(f"\nOutput Table Shape: {output_table.num_rows} rows x {output_table.num_columns} columns")
-    logger.info(f"Output Columns: {output_table.column_names}")
-    logger.info(f"\nMetadata: {json.dumps(metadata, indent=2)}")
+    logger.info("\nOutput Table Shape: %s rows x %s columns", output_table.num_rows, output_table.num_columns)
+    logger.info("Output Columns: %s", output_table.column_names)
+    logger.info("\nMetadata: %s", json.dumps(metadata, indent=2))
 
     # Log the complete PyArrow table
-    logger.info(f"\n{'=' * 80}")
+    logger.info("\n%s", "=" * 80)
     logger.info("Complete Output PyArrow Table:")
-    logger.info(f"{'=' * 80}")
-    logger.info(f"\n{output_table}")
-    logger.info(f"\n{'=' * 80}")
+    logger.info("%s", "=" * 80)
+    logger.info("\n%s", output_table)
+    logger.info("\n%s", "=" * 80)
 
     display_document_results(
         output_table=output_table,

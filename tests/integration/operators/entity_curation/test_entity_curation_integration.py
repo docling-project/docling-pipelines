@@ -1,12 +1,21 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 import json
 import unittest
 
 import pyarrow as pa
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.extract.services.kvp_entity_builder import build_kvp_entities
 from docpipe.core.operators.functional.entity_curation.entity_curation_operator import (
     EntityCurationOperator,
 )
+
+
+def _records(extracted: dict) -> str:
+    """Return entities in the format that ExtractOperator writes."""
+    return json.dumps(build_kvp_entities(extracted=extracted))
 
 
 class TestEntityCurationIntegration(unittest.TestCase):
@@ -52,7 +61,7 @@ class TestEntityCurationIntegration(unittest.TestCase):
                 "id": ["doc1"],
                 "name": ["invoice_001.pdf"],
                 "document_type": ["invoice"],
-                "entities": [invoice_entities],
+                "entities": [_records(invoice_entities)],
             }
         )
 
@@ -129,7 +138,7 @@ class TestEntityCurationIntegration(unittest.TestCase):
                 "id": ["doc2"],
                 "name": ["po_100.pdf"],
                 "document_type": ["purchase_order"],
-                "entities": [po_entities],
+                "entities": [_records(po_entities)],
             }
         )
 
@@ -160,7 +169,7 @@ class TestEntityCurationIntegration(unittest.TestCase):
                 "id": ["doc3"],
                 "name": ["custom_doc.pdf"],
                 "document_type": ["custom_type"],
-                "entities": [custom_entities],
+                "entities": [_records(custom_entities)],
             }
         )
 
@@ -190,9 +199,9 @@ class TestEntityCurationIntegration(unittest.TestCase):
                 "name": ["invoice.pdf", "po.pdf", "receipt.pdf"],
                 "document_type": ["invoice", "purchase_order", "receipt"],
                 "entities": [
-                    {"invoice_number": "INV-001", "total_amount": "$100.00"},
-                    {"po_number": "PO-001", "total_amount": "$200.00"},
-                    {"receipt_number": "REC-001", "amount": "$50.00"},
+                    _records({"invoice_number": "INV-001", "total_amount": "$100.00"}),
+                    _records({"po_number": "PO-001", "total_amount": "$200.00"}),
+                    _records({"receipt_number": "REC-001", "amount": "$50.00"}),
                 ],
             }
         )
@@ -213,7 +222,7 @@ class TestEntityCurationIntegration(unittest.TestCase):
                 "id": ["doc1", "doc2"],
                 "name": ["empty.pdf", "null.pdf"],
                 "document_type": ["invoice", "invoice"],
-                "entities": [{}, None],
+                "entities": [_records({}), None],
             }
         )
 
@@ -242,7 +251,7 @@ class TestEntityCurationIntegration(unittest.TestCase):
                 "id": ["doc1"],
                 "name": ["invoice.pdf"],
                 "document_type": ["invoice"],
-                "entities": [entities],
+                "entities": [_records(entities)],
             }
         )
 
@@ -266,7 +275,7 @@ class TestEntityCurationIntegration(unittest.TestCase):
                 "id": ["doc1"],
                 "name": ["invoice.pdf"],
                 "document_type": ["invoice"],
-                "entities": [entities],
+                "entities": [_records(entities)],
             }
         )
 
@@ -295,7 +304,7 @@ class TestEntityCurationIntegration(unittest.TestCase):
                 "id": ["doc1"],
                 "name": ["test.pdf"],
                 "document_type": ["invoice"],
-                "entities": [{"field": "value"}],
+                "entities": [_records({"field": "value"})],
             }
         )
 
