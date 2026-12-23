@@ -31,6 +31,7 @@ class Kind(enum.Enum):
 
     SECRET = "secret"  # pragma: allowlist secret
     DESTINATION = "destination"
+    HOST = "host"  # a destination that must be a bare host name
     STRUCTURED = "structured"
     PLAIN = "plain"
     PATH = "path"
@@ -127,7 +128,7 @@ def _set(*, config: dict[str, Any], path: str, value: Any) -> None:
 _CLASSIFIER_ROW = {"name": "a.pdf"}
 _DOC_ROW = {"path": "in.md", "name": "in.md", "content": None}
 
-S, D, J, P, F = Kind.SECRET, Kind.DESTINATION, Kind.STRUCTURED, Kind.PLAIN, Kind.PATH
+S, D, H, J, P, F = Kind.SECRET, Kind.DESTINATION, Kind.HOST, Kind.STRUCTURED, Kind.PLAIN, Kind.PATH
 
 _PC = "provider_config."
 _SUM = "summarization.provider_config."
@@ -358,6 +359,21 @@ CASES: tuple[Case, ...] = (
             "password": {"auth_type": "client_password", "username": "u"},
             "username": {"auth_type": "client_password", "password": "p"},
         },
+    ),
+    Case(
+        "vectordb",
+        "provider",
+        "chroma",
+        _PC,
+        {
+            "provider": "chroma",
+            "provider_config": {"collection_name": "canary"},
+            "available_features": {"embeddings": {"type": "vector", "available_for_vector_db": True}},
+        },
+        {"api_key": S, "host": H},
+        defaults={"host": "h.example.test", "secure": True},
+        companions={"api_key": {"auth_type": "token"}},
+        row={"doc_id_hash": "h", "embeddings": [0.1, 0.2, 0.3]},
     ),
     # --- LLM-backed operators ---
     *(

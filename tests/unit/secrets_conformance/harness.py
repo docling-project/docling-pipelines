@@ -23,6 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
+from urllib.parse import urlsplit
 
 import pyarrow as pa
 import pytest
@@ -135,6 +136,10 @@ def library_exception(*, family: str, text: str) -> BaseException:
         from weaviate.exceptions import WeaviateConnectionError
 
         return WeaviateConnectionError(text)
+    if family == "chroma":
+        from chromadb.errors import ChromaAuthError
+
+        return ChromaAuthError(text)
     if family == "opensearch":
         from opensearchpy.exceptions import AuthenticationException
 
@@ -276,6 +281,7 @@ CLIENT_TARGETS: tuple[tuple[str, str, str], ...] = (
     ("docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager", "MilvusClient", "milvus"),
     ("weaviate", "connect_to_custom", "weaviate"),
     ("weaviate", "connect_to_weaviate_cloud", "weaviate"),
+    ("docpipe.core.operators.vectordb.adapters.outbound.chroma.client", "_BoundedClient", "chroma"),
     ("opensearchpy", "OpenSearch", "opensearch"),
     ("docpipe.core.operators.vectordb.adapters.outbound.opensearch.client", "OpenSearch", "opensearch"),
     ("docpipe.core.operators.vectordb.adapters.outbound.opensearch.index_manager", "OpenSearch", "opensearch"),
@@ -415,8 +421,10 @@ class RunResult:
 
 def canary_for(*, entry: Entry) -> tuple[str, list[str], str]:
     """Return ``(stored text, canaries to scan for, reference)`` for the entry."""
-    url_like = entry.kind is Kind.DESTINATION
+    url_like = entry.kind in (Kind.DESTINATION, Kind.HOST)
     canary = make_canary(parts=[str(part) for part in entry.key], url_like=url_like)
+    if entry.kind is Kind.HOST:
+        canary = str(urlsplit(canary).hostname)
     reference = f"vault://fake/{make_canary(parts=['path', *map(str, entry.key)])[5:17]}#value"
     if entry.kind is Kind.STRUCTURED:
         structured = {

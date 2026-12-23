@@ -77,6 +77,13 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeServer]:
 
 
 @pytest.fixture
+def no_sdk(server: FakeServer, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every import of the SDK fail, as without the ``chroma`` extra."""
+    for name in build_modules(server):
+        monkeypatch.setitem(sys.modules, name, None)
+
+
+@pytest.fixture
 def make_store(server: FakeServer) -> Iterator[Callable[..., Store]]:
     """Return a factory for connected storage engines."""
     from docpipe.core.operators.vectordb.adapters.outbound.chroma.batch_processor import ChromaBatchProcessor

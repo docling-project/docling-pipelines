@@ -5,6 +5,7 @@
 Generic Vector Database Operator
 """
 
+import inspect
 from typing import Any
 
 import pyarrow as pa
@@ -51,6 +52,12 @@ VectorStoreFactory.register_lazy(
 )
 logger.debug("Weaviate adapter registered (lazy)")
 
+# Chroma adapter (lazy - requires the "chroma" extra)
+VectorStoreFactory.register_lazy(
+    "chroma", "docpipe.core.operators.vectordb.adapters.outbound.chroma.adapter", "ChromaAdapter"
+)
+logger.debug("Chroma adapter registered (lazy)")
+
 # Constants
 ENGINE_KEY: str = "engine"
 ALGORITHM_KEY: str = "algorithm"
@@ -69,13 +76,14 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
     Generic vector database operator using hexagonal architecture.
 
     This operator works with any vector database through the VectorStorePort interface.
-    It delegates to provider-specific adapters (OpenSearch, Milvus, Weaviate).
+    It delegates to provider-specific adapters (OpenSearch, Milvus, Weaviate, Chroma).
     without being tightly coupled to any specific implementation.
 
     Supported Vector Databases:
     - opensearch: OpenSearch with multiple KNN engines (faiss, lucene, nmslib)
     - milvus: Milvus / Milvus Lite
     - weaviate: Weaviate with named vectors and BM25 sparse retrieval
+    - chroma: Chroma server and Chroma Cloud
 
     To add a new vector database:
     1. Create an adapter class implementing VectorStorePort
@@ -169,7 +177,8 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                 adapter_config[DocpipeConstants.VALIDATING_FLOW] = self.validating_flow
 
             self.adapter: VectorStorePort
-            self._schema_cls = VectorStoreFactory.get_adapter_class(self.provider).get_config_schema()
+            self._adapter_cls = VectorStoreFactory.get_adapter_class(self.provider)
+            self._schema_cls = self._adapter_cls.get_config_schema()
             # While a flow is validated, a reference is replaced by a stand-in. The adapter
             # connects when it is built, so it is not built then (the attribute stays unset and
             # validate() reads only the config schema); no server sees the stand-in.
@@ -267,9 +276,15 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
         # Reject index settings that cannot work with the vector kinds produced upstream (e.g. BIN_* without
         # a binary vector feature). Only possible when the validator supplied the propagated feature types.
         feature_types: dict[str, str | None] | None = self.config.get(DocpipeConstants.VALIDATION_FEATURE_TYPES)
-        if feature_types is not None and not errors and hasattr(self, "adapter"):
+        # Without an adapter (an unresolved reference), only a check that needs no instance can run.
+        checker: Any = getattr(self, "adapter", None)
+        if checker is None and isinstance(
+            inspect.getattr_static(self._adapter_cls, "validate_vector_feature_types"), staticmethod
+        ):
+            checker = self._adapter_cls
+        if feature_types is not None and not errors and checker is not None:
             try:
-                self.adapter.validate_vector_feature_types(feature_types=feature_types)
+                checker.validate_vector_feature_types(feature_types=feature_types)
             except DocpipeException as exc:
                 errors.append(sanitize_exception(exc=exc, config_key=f"{self.short_name}.provider_config"))
 
@@ -1115,6 +1130,12 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
         Add a new entry here when registering a new VectorDB adapter.
         """
         from docpipe.core.operators.operator_utils import OperatorUtils
+        from docpipe.core.operators.vectordb.adapters.outbound.chroma.config import (
+            ADAPTER_NAME as CHROMA_ADAPTER_NAME,
+        )
+        from docpipe.core.operators.vectordb.adapters.outbound.chroma.config import (
+            ChromaConfig,
+        )
         from docpipe.core.operators.vectordb.adapters.outbound.milvus.config import (
             ADAPTER_NAME as MILVUS_ADAPTER_NAME,
         )
@@ -1144,12 +1165,17 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                 overrides={"applicability": MilvusConfig.applicability()},
             ),
             WEAVIATE_ADAPTER_NAME: OperatorUtils.model_schema_to_docpipe(schema=WeaviateConfig.model_json_schema()),
+            CHROMA_ADAPTER_NAME: OperatorUtils.model_schema_to_docpipe(schema=ChromaConfig.model_json_schema()),
         }
 
     @staticmethod
     def _get_secret_fields_by_provider() -> dict[str, dict[str, list[str]]]:
         """Aggregate each vector store config class's secret-capable declarations per provider."""
         from docpipe.core.operators.secret_fields import build_provider_secret_fields
+        from docpipe.core.operators.vectordb.adapters.outbound.chroma.config import (
+            ADAPTER_NAME as CHROMA_ADAPTER_NAME,
+        )
+        from docpipe.core.operators.vectordb.adapters.outbound.chroma.config import ChromaConfig
         from docpipe.core.operators.vectordb.adapters.outbound.milvus.config import (
             ADAPTER_NAME as MILVUS_ADAPTER_NAME,
         )
@@ -1170,6 +1196,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                 OPENSEARCH_ADAPTER_NAME: OpenSearchConfig,
                 MILVUS_ADAPTER_NAME: MilvusConfig,
                 WEAVIATE_ADAPTER_NAME: WeaviateConfig,
+                CHROMA_ADAPTER_NAME: ChromaConfig,
             },
         )
 
@@ -1187,7 +1214,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             OperatorConstants.Misc.CATEGORY: VectorDBOperator.category.value,
             OperatorConstants.Misc.IS_OPERATOR_AVAILABLE: VectorDBOperator.is_available(),
             OperatorConstants.Misc.LABEL: "Vector Database",
-            OperatorConstants.Config.DESCRIPTION: "Store documents and embeddings in vector databases for similarity search. Supports OpenSearch, Milvus, and Weaviate through adapters.",
+            OperatorConstants.Config.DESCRIPTION: "Store documents and embeddings in vector databases for similarity search. Supports OpenSearch, Milvus, Weaviate, and Chroma through adapters.",
             OperatorConstants.Config.FEATURES: {
                 OperatorConstants.Columns.DOC_ID_HASH_DEFAULT: {
                     OperatorConstants.Misc.NAME: "Document ID",
@@ -1225,7 +1252,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             OperatorConstants.Config.ATTRIBUTES: {
                 OperatorConstants.Config.PROVIDER: {
                     OperatorConstants.Misc.NAME: "Vector Database Provider",
-                    OperatorConstants.Config.DESCRIPTION: "Type of vector database provider. Supported values: opensearch, milvus, weaviate.",
+                    OperatorConstants.Config.DESCRIPTION: "Type of vector database provider. Supported values: opensearch, milvus, weaviate, chroma.",
                     OperatorConstants.Config.REQUIRED: False,
                     OperatorConstants.Config.DEFAULT: PROVIDER_DEFAULT,
                     OperatorConstants.Config.VALID_VALUES: VectorStoreFactory.list_adapters(),

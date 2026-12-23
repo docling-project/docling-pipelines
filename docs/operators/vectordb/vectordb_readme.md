@@ -13,18 +13,19 @@ Indexes document embeddings into a vector database for similarity search.
 vector database. It uses a hexagonal architecture (ports and adapters) so that the core operator
 logic is independent of the underlying database; switching providers only requires a config change.
 
-Supported providers: OpenSearch, Milvus, Weaviate.
+Supported providers: OpenSearch, Milvus, Weaviate, Chroma.
 
 ---
 
 ## Key Features
 
-- Multi-provider support via adapter pattern (OpenSearch, Milvus, Weaviate)
+- Multi-provider support via adapter pattern (OpenSearch, Milvus, Weaviate, Chroma)
 - Automatic index/collection creation on first run, with schema validation on later runs
 - Provider-specific resource name declared inside `provider_config`
 - Configurable KNN engine and algorithm (NMSLIB, Faiss, Lucene for OpenSearch)
 - Hybrid search support (dense + sparse embeddings)
 - Weaviate: one named vector per embedding column, deterministic object UUIDs so re-ingesting a file updates its chunks in place, and BM25 keyword search over the content property (see [Sparse (BM25) mode](#sparse-bm25-mode-weaviate))
+- Chroma: positional chunk IDs so re-ingesting a file updates its chunks in place, grouped stale-chunk lookup, and isolation of rejected chunks
 - Batch-based indexing for throughput control
 - Auto-detection of vector dimension from input data
 
@@ -62,7 +63,7 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `provider` | string | Yes | — | Vector DB provider: `opensearch`, `milvus`, `weaviate` |
+| `provider` | string | Yes | — | Vector DB provider: `opensearch`, `milvus`, `weaviate`, `chroma` |
 | `add_sparse_vector` | boolean | No | `false` | Enable sparse (keyword) mode. For Weaviate this is BM25 over the content property; see [Sparse (BM25) mode](#sparse-bm25-mode-weaviate). This top-level flag is authoritative |
 | `connection` | string | No | — | Non-secret label for the cluster the index lives on, for example `opensearch-prod`. Recorded on the document set data card; it does not select the host the node writes to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, so a URL, a `${VAR}` placeholder or a `vault://` reference is rejected by flow validation |
 | `doc_id_column` | string | No | `"doc_id_hash"` | Column used as primary key |
@@ -218,6 +219,48 @@ assert any(obj.uuid == match.uuid for obj in hybrid_results.objects)
 
 This verifies keyword and hybrid retrieval in Weaviate, not document-level access control. The VectorDB operator
 indexes data; it does not serve search queries.
+
+### Chroma `provider_config` fields
+
+Install the client with `pip install "docling-pipelines[chroma]"`. It installs `chromadb-client` 1.5.9, the HTTP-only package.
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `collection_name` | string | **Yes** | — | Collection to write to: 3 to 512 characters from `[a-zA-Z0-9._-]`, starting and ending with a letter or digit, without `..`. At most 128 on Chroma Cloud |
+| `connection_type` | string | No | `"server"` | `server` (local or remote Chroma server) or `cloud` (Chroma Cloud) |
+| `host` | string | No | `"localhost"` | Server host name or IP address, without a scheme, port or path (`server`) |
+| `port` | integer | No | `8000` | Server port (`server`) |
+| `secure` | boolean | No | `false` | Use HTTPS (`server`). Chroma Cloud always uses HTTPS |
+| `tenant` | string | No | — | Tenant, from `[a-zA-Z0-9._-]`. Defaults to `default_tenant`, or is inferred from the key (`cloud`) |
+| `database` | string | No | — | Database, from `[a-zA-Z0-9._-]`. Defaults to `default_database`, or is inferred from the key (`cloud`) |
+| `auth_type` | string | No | `"none"` | `none` or `token` (`server`) |
+| `auth_header` | string | No | `"authorization"` | Header for the token: `authorization` (sent as a bearer token) or `x-chroma-token` |
+| `api_key` | string | Conditional | — | Chroma Cloud API key, or the token when `auth_type` is `token` |
+| `distance_metric` | string | No | `"cosine"` | `cosine`, `l2`, or `ip`. Fixed when the collection is created |
+| `index_parameters` | object | No | `{}` | HNSW settings for a new collection: `ef_construction`, `max_neighbors`, `ef_search`, `batch_size`, `sync_threshold`. Ignored by Chroma Cloud |
+| `batch_size` | integer | No | `500` | Maximum chunks per write, 1 to 1000. The server limit applies when it is lower, and at most 300 on Chroma Cloud |
+| `timeout` | integer | No | `60` | Seconds allowed to connect and for each request, 1 to 300 |
+
+Notes:
+
+- **Stored record.** The record ID is the chunk key, the chunk text is stored as the Chroma document even when `content` is not mapped, and the other mapped features become metadata. Lists of mixed types and nested values are stored as JSON text, and `NaN` becomes null.
+- **Excluded text.** When `content` has `available_for_vector_db: false`, no text is stored, and a re-ingest clears text that an earlier run stored.
+- **Changed mappings.** A re-ingest clears a mapped value that is now missing. A column that is no longer mapped keeps its old values; write to a new collection to drop them.
+- **`docpipe_file_key`.** Every record carries this metadata key. It identifies the source document, so that a re-ingest can remove surplus chunks. Records without it, written by other tools, are never removed.
+- **TLS with credentials.** A token needs `secure: true`, except when `host` is `localhost` or another loopback address. A Chroma server does not terminate TLS or check tokens itself, so put a reverse proxy that does both in front of it.
+- **Collections from other tools.** A collection that stores an embedding function is rejected, because Docling Pipelines supplies every vector. Create the collection without one, or let the operator create it.
+- **Environment.** The Chroma client's `CHROMA_*` variables and `.env` file are not read; only `provider_config` decides the connection. Proxy variables such as `HTTPS_PROXY` and `NO_PROXY` still apply.
+- **Chroma Cloud.** The adapter follows Chroma's documented limits, but it has not been tested against a Chroma Cloud account. A flow that may exceed a default quota, such as 32 metadata keys per record or 36 bytes per key, gets a validation warning.
+- **Unsupported options.** Sparse mode, binary vectors, and more than one dense vector column are rejected. A mapped `allowed_users` and `schema_template_path` are ignored with a warning.
+
+#### Tuning (Chroma)
+
+- **Concurrency.** Each micro-batch has one writer, so `max_concurrent_batches` in `global_config` sets the number of parallel writers.
+- **Connection limit.** All flows in one process share a client per server and credential, with at most `DOCPIPE_CHROMA_MAX_CONNECTIONS` requests in progress (environment variable, 1 to 100, default 10, read when a client is opened; restart the process to change it). The default equals Chroma Cloud's default limit of concurrent writes per collection.
+- **Distributed runs.** Each worker process has its own limit. Divide the total that the server can take by the number of processes.
+- **Batch size.** Many small writes at the same time can slow a Chroma server down. In a local test with 50,000 chunks of 768 dimensions and 4 writers, batches of 500 were written about 4 times faster than batches of 200. Chroma itself suggests 50 to 250 records per write, so try a lower value if requests time out.
+- **Bulk loads.** A higher `sync_threshold` in `index_parameters` makes the server save the index less often.
+- **Memory.** A Chroma server keeps its index in memory: plan about 4 GB for each million 1,024-dimension vectors.
 
 ---
 
@@ -486,6 +529,32 @@ Each dense column becomes its own named vector.
 
 For a sparse-only run, omit the embeddings feature and see the in-memory chunk requirement under [Sparse (BM25) mode](#sparse-bm25-mode-weaviate).
 
+### Example 11 — Chroma server
+
+```json
+{
+  "type": "vectordb",
+  "name": "index_documents",
+  "config": {
+    "provider": "chroma",
+    "provider_config": {
+      "collection_name": "docpipe-chunks",
+      "host": "localhost",
+      "port": 8000
+    },
+    "feature_mappings": [
+      { "feature_name": "doc_id_hash", "mapped_column_name": "pk" },
+      { "feature_name": "name", "mapped_column_name": "document_name" },
+      { "feature_name": "embeddings", "mapped_column_name": "vector_embeddings" }
+    ]
+  },
+  "depends_on": ["embeddings"]
+}
+```
+
+To use Chroma Cloud, replace `host` and `port` with `"connection_type": "cloud"` and `"api_key": "$CHROMA_API_KEY"`.
+See [`chroma_integration.json`](../../../sample_flows/vectordb/chroma_integration.json) for a complete flow.
+
 ---
 
 ## Credentials from Vault
@@ -495,6 +564,7 @@ Connection fields under `provider_config` accept a `vault://` reference as the w
 - OpenSearch: `host`, `username`, `password`, `jwt_token`, `aws_region`
 - Milvus: `host`, `uri`, `database`, `username`, `password`, `token`
 - Weaviate: `api_key`, `bearer_token`, `username`, `password`
+- Chroma: `api_key`, `host`
 
 ```json
 {
@@ -538,6 +608,12 @@ the [sample flow](../../../sample_flows/vectordb/opensearch_vault_integration.js
 | Weaviate: sparse mode fails | The content feature is unmapped or the existing content property is not searchable | Map `content` and use a collection whose content property is searchable |
 | Weaviate: `allowed_users` ignored | The adapter does not support Docling Pipelines document ACLs | Use OpenSearch when ACL-enforced reads are required |
 | Weaviate: `schema_template_path` ignored | The option is OpenSearch-only | Remove it for Weaviate |
+| Chroma: `Failed to import adapter 'chroma'` | The Chroma client is not installed | Run `pip install "docling-pipelines[chroma]"` |
+| Chroma: `Failed to connect to Chroma at ...` | Nothing listens there, the server does not answer within `timeout`, or HTTP and HTTPS are mixed up | Check `host`, `port` and `secure`; raise `timeout` for a slow server |
+| Chroma: collection rejected because of an embedding function | Another tool created the collection with one | Write to a collection that has none |
+| Chroma: distance metric or dimension mismatch | The collection was created with another metric or embedding model | Match the collection, or write to a new one. The metric cannot be changed in place |
+| Chroma: several vector columns rejected | A Chroma record holds one vector | Write each embedding model to its own collection |
+| Chroma Cloud: some chunks rejected | A chunk exceeds a quota, such as 16,384 bytes of text | Reduce the chunk size, or ask Chroma to raise the quota |
 
 ---
 
@@ -556,10 +632,14 @@ VectorDBOperator (application layer)
             │       ├── MilvusClient             (connection)
             │       ├── MilvusIndexManager       (collection ops)
             │       └── MilvusBatchProcessor     (bulk insertion)
-            └── WeaviateAdapter (outbound adapter)
-                    ├── WeaviateClient           (connection)
-                    ├── WeaviateIndexManager     (collection ops)
-                    └── WeaviateBatchProcessor   (bulk insertion)
+            ├── WeaviateAdapter (outbound adapter)
+            │       ├── WeaviateClient           (connection)
+            │       ├── WeaviateIndexManager     (collection ops)
+            │       └── WeaviateBatchProcessor   (bulk insertion)
+            └── ChromaAdapter (outbound adapter)
+                    ├── ChromaClientPool         (shared connection)
+                    ├── ChromaIndexManager       (collection ops)
+                    └── ChromaBatchProcessor     (bulk upsert)
 ```
 
 Adding a new provider requires only a new adapter class decorated with `@register_vector_store("provider_name")`.
