@@ -4,12 +4,35 @@ import userEvent from '@testing-library/user-event';
 import { useState, type JSX } from 'react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { KeywordCountPanelBody } from '@/components/PropertiesPanel/CustomPanels/KeywordCount';
-import type { ElyraController } from '@/types';
+import type { ElyraController, OperatorFeature } from '@/types';
 
 interface MockControllerHarness {
   controller: ElyraController;
   store: Record<string, unknown>;
   updatePropertyValue: ReturnType<typeof vi.fn>;
+}
+
+/** Seeds the Redux `operators` slice with keyword_count attribute metadata. */
+function createOperatorsState(attributes: Record<string, OperatorFeature>) {
+  return {
+    operators: {
+      metadata: {
+        keyword_count: {
+          label: 'Keyword Count',
+          category: 'Functional',
+          description: null,
+          features: {},
+          required_features: [],
+          attributes,
+        },
+      },
+      featureOptions: {},
+      nodeFeatures: {},
+      loading: false,
+      featuresLoading: false,
+      error: null,
+    },
+  };
 }
 
 function makeController(
@@ -21,7 +44,7 @@ function makeController(
     store[ref.name] = value;
   });
   const controller: ElyraController = {
-    getAppData: vi.fn(() => ({ operatorMetadata: {}, ...appDataOverrides })),
+    getAppData: vi.fn(() => ({ ...appDataOverrides })),
     getPropertyValue: vi.fn((ref: { name: string }) => store[ref.name]),
     updatePropertyValue,
     setSaveButtonDisable: vi.fn(),
@@ -42,7 +65,7 @@ function StatefulPanel({
 }): JSX.Element {
   const [values, setValues] = useState<Record<string, unknown>>(initialValues);
   const controller: ElyraController = {
-    getAppData: () => ({ operatorMetadata: {}, ...appData }),
+    getAppData: () => ({ ...appData }),
     getPropertyValue: ({ name }) => values[name],
     updatePropertyValue: ({ name }, value) => {
       onUpdate?.(name, value);
@@ -254,24 +277,22 @@ describe('KeywordCountPanelBody', () => {
     expect(updatePropertyValue).not.toHaveBeenCalled();
   });
 
-  it('prefers operator metadata defaults over static fallback defaults', () => {
-    const { controller } = makeController(
-      {},
-      {
-        operatorMetadata: {
-          keyword_count: {
-            attributes: {
-              match_mode: { default: 'stem' },
-              language: { default: 'french' },
-              doc_column: { default: 'body' },
-            },
-          },
-        },
-      }
-    );
-    renderWithProviders(<KeywordCountPanelBody controller={controller} />);
+  it('prefers operator metadata defaults from the Redux store over static fallback defaults', async () => {
+    const { controller } = makeController();
+    renderWithProviders(<KeywordCountPanelBody controller={controller} />, {
+      preloadedState: createOperatorsState({
+        match_mode: { type: 'string', default: 'stem' },
+        language: { type: 'string', default: 'french' },
+        doc_column: { type: 'string', default: 'body' },
+      }),
+    });
 
     expect(document.getElementById('keyword-count-language')).not.toBeNull();
     expect(screen.getByRole('combobox', { name: /stem language/i }).textContent).toContain('French');
+
+    await userEvent.click(screen.getByRole('button', { name: /advanced configuration/i }));
+    expect((document.getElementById('keyword-count-doc-column') as HTMLInputElement).value).toBe(
+      'body'
+    );
   });
 });

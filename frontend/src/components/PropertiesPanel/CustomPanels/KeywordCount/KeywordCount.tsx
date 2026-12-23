@@ -8,6 +8,7 @@
  *   backend-safe state transitions on mode changes
  * - Advanced configuration accordion (`unicode_normalization`, `allow_overlapping`, `doc_column`)
  *
+ * Operator attribute metadata is read from Redux via `useAppSelector(selectOperatorMetadata)`.
  * Save-button readiness is driven via `saveValidation.ts` (`OPERATOR_VALUE_VALIDATORS`).
  */
 
@@ -24,7 +25,9 @@ import {
 } from '@carbon/react';
 import { ListInput, RequiredParamTooltip } from '@/components/common';
 import { NodeOperator } from '@/constants/operators';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import {
   KEYWORD_COUNT_ATTRIBUTE as ATTR,
   KEYWORD_COUNT_DEFAULTS,
@@ -135,7 +138,7 @@ export function KeywordCountPanelBody({
 
   const appData = controller.getAppData();
   const isReadOnly = appData.readOnly === true;
-  const operatorMetadata = (appData.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> =
     operatorMetadata[NodeOperator.KEYWORD_COUNT]?.attributes ?? {};
 
