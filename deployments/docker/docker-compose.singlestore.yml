@@ -20,6 +20,7 @@ x-singlestore-image: &singlestore-image ghcr.io/singlestore-labs/singlestoredb-d
 services:
   singlestore:
     image: *singlestore-image
+    platform: linux/amd64
     ports:
       - "127.0.0.1:3306:3306"
     environment:

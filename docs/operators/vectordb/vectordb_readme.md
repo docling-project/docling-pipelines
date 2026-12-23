@@ -666,7 +666,7 @@ docker compose -f deployments/docker/docker-compose.singlestore.yml up -d
 DOCPIPE_TEST_SINGLESTORE_PASSWORD="$SINGLESTORE_ROOT_PASSWORD" pytest -m integration tests/integration/singlestore
 ```
 
-To use an existing server instead, set `DOCPIPE_TEST_SINGLESTORE_HOST` (with optional `DOCPIPE_TEST_SINGLESTORE_PORT`, `DOCPIPE_TEST_SINGLESTORE_USER`, `DOCPIPE_TEST_SINGLESTORE_PASSWORD`, and `DOCPIPE_TEST_SINGLESTORE_SSL_MODE`). The compose file is for tests only; do not use it to deploy SingleStore.
+To use an existing server instead, set `DOCPIPE_TEST_SINGLESTORE_HOST` (with optional `DOCPIPE_TEST_SINGLESTORE_PORT`, `DOCPIPE_TEST_SINGLESTORE_USER`, `DOCPIPE_TEST_SINGLESTORE_PASSWORD`, and `DOCPIPE_TEST_SINGLESTORE_SSL_MODE`). The compose file is for tests only; do not use it to deploy SingleStore. On Apple Silicon (macOS ARM64), Docker Desktop runs the container using `linux/amd64` emulation.
 
 ### Sample flows
 
