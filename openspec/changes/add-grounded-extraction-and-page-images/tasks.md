@@ -4,10 +4,10 @@ Each numbered stage is one stacked PR. Do not start a stage before its prerequis
 
 ## 0. Approval and preparation
 
-- [ ] 0.1 [both] Open the spec PR with the spec PR text of `design.md` 6.5, and get the maintainers' approval of the breaking change in a minor release.
+- [ ] 0.1 [both] Open the spec PR with the spec PR text of `design.md` 6.5, and get the maintainers' approval of the breaking change.
 - [ ] 0.2 [backend] Rebase on or coordinate with #994 and #981. Confirm which PR merges first.
 - [ ] 0.3 [backend] Remove the text that `DocumentClassifierOperator` passes to `ExtractOperator` (D15), in a separate PR into `main`. Needed before Stages 3 and 5.
-- [ ] 0.4 [both] Get the maintainers' decision on the version that ships Stage 2.
+- [ ] 0.4 [both] Get the maintainers' decision on the version of the release that ships all stages (v2.3.0 or v3.0.0), before Stage 2 is merged.
 
 ## 1. Long documents without truncation
 

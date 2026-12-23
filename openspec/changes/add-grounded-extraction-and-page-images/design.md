@@ -353,7 +353,7 @@ The entity format is breaking (B4, B10, B11). These consumers must act:
 **Spec PR**
 
 > - **Planned breaking change (Stage 2):** `entities` becomes a JSON list of key-value records for all entity providers, and `EntityCurationOperator` accepts only that list. There is no compatibility setting.
-> - **Release:** this is planned for a minor release, not a major one. `RELEASE_PROCESS.md` ties breaking changes to a major release. Its checklist also mentions a "breaking MINOR", which needs a migration guide, and Stage 2 includes one. This is an exception that needs the maintainers' agreement. Please raise any objection on this PR, before Stage 2 is implemented.
+> - **Release:** all stages ship together in one release. This is planned as a minor release, not a major one. `RELEASE_PROCESS.md` ties breaking changes to a major release. Its checklist also mentions a "breaking MINOR", which needs a migration guide, and Stage 2 includes one. This is an exception that needs the maintainers' agreement. The alternative is v3.0.0 for all stages. Please decide on this PR, before Stage 2 is merged.
 > - `max_doc_chars` is deprecated, not removed. It follows the normal deprecation window.
 
 **Stage 1**: no breaking change. Under "Description":
@@ -430,7 +430,7 @@ Samples and examples:
 
 ## 8. Implementation Stages
 
-Each stage is one PR that can be released on its own.
+Each stage is one PR. All stages ship together in one release.
 
 ```mermaid
 graph LR
@@ -460,7 +460,7 @@ graph LR
 
 **Stacking.** There are two backend tracks, 1 to 4 and 5 to 7, and Stage 8 for the UI at the end. Both edit `extract_operator.py`, `text_extraction.py` and the text adapters, so running them in parallel costs rebases. The recommended merge order is 1 to 8. If page images are more urgent, 5 can go first. The overlay test needs both 3 and 5 and belongs to whichever merges second.
 
-**UI last.** Until Stage 8 is merged, the panel shows the old size field. It keeps working through the deprecated alias, so no release depends on Stage 8.
+**UI last.** Until Stage 8 is merged, the panel shows the old size field. It keeps working through the deprecated alias, so the other stages do not depend on Stage 8.
 
 **Why not fewer or more.** Stage 2 comes before grounding so that the format of `entities` breaks once; Stage 3 then only fills in boxes. Stages 3 and 4 could be one PR, but grounding is reviewable without prompt changes. Models, parser and store are not separate PRs because they do nothing visible alone.
 
@@ -511,7 +511,7 @@ Open:
 
 | Topic | Options |
 |---|---|
-| Version that ships Stage 2 | The maintainers decide before Stage 2 is merged. Either the exception of a breaking minor release (v2.3.0), or Stage 1 in v2.3.0 and Stage 2 in v3.0.0. The stages and their content are the same in both cases |
+| Version of the release | All stages ship together in one release. The maintainers decide its version before Stage 2 is merged: v2.3.0, as the exception of a breaking minor release, or v3.0.0. The stages and their content are the same in both cases |
 
 ## 12. Implementation Reference
 
