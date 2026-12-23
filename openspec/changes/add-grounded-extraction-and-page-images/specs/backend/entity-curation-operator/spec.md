@@ -15,7 +15,11 @@ The operator SHALL accept each value of `entities_column` only as a JSON list of
 
 #### Scenario: Empty list
 - **WHEN** `entities` is `[]`
-- **THEN** the document does not fail, and its target columns have no values
+- **THEN** the document is curated without failing, and its target columns have no values
+
+#### Scenario: No entities value
+- **WHEN** `entities` is null or an empty string
+- **THEN** the document is recorded in `skipped_docs`, as before this change
 
 #### Scenario: Object from an older table
 - **WHEN** a document's `entities` holds an object

@@ -33,7 +33,7 @@ The operator SHALL measure the prompt overhead from the actual prompt and schema
 - **THEN** the document is processed with 256 content tokens per call, and a warning names `max_input_tokens`
 
 ### Requirement: Merging entities across chunks
-The operator SHALL merge chunk results without knowledge of the document domain: the first non-empty scalar wins, lists are concatenated in document order, and nested objects are merged field by field. It SHALL stop early only when the schema has no list field and every scalar field, including nested ones, has a value. This SHALL apply to all three supported schema formats (`fields`, `columns`, flat).
+The operator SHALL merge chunk results without knowledge of the document domain: the first non-empty scalar wins, lists are concatenated in document order, and nested objects are merged field by field. It SHALL stop early only when the schema has no list field and every scalar field, including nested ones, has a value. This SHALL apply to all three supported schema formats (`fields`, `columns`, flat). Without a schema, or with a schema that declares no field, it SHALL NOT stop early.
 
 #### Scenario: Conflicting scalars
 - **WHEN** chunk 1 returns `vendor: "ACME Corporation"` and chunk 3 returns `vendor: "ACME"`
@@ -46,6 +46,10 @@ The operator SHALL merge chunk results without knowledge of the document domain:
 #### Scenario: Schema with a list is read to the end
 - **WHEN** the schema contains a list field and all scalars are filled after chunk 1
 - **THEN** the remaining chunks are still processed
+
+#### Scenario: No schema
+- **WHEN** a long document is extracted without a schema, or with an empty one, and chunk 1 returns values
+- **THEN** all chunks are processed
 
 ### Requirement: Chunk failure handling
 When a document is sent in several calls, a chunk whose call raises an error or returns unparseable output SHALL be logged and skipped. The document SHALL fail when every chunk fails, or immediately when the error is classified as fatal. A document with some failed chunks SHALL succeed with the remaining results and SHALL be counted in the node metadata field `entities_partial_docs_count`, which is summed across batches.
@@ -96,6 +100,17 @@ The operator SHALL read layout from Docling JSON for text items and table cells,
 - **WHEN** the Docling JSON of a document cannot be parsed
 - **THEN** its entities are extracted from the content, its records have null boxes, and a warning is logged
 
+### Requirement: Tables with several locations
+A table cell in Docling output has a box but no page number of its own. When a table has locations on more than one page, the operator SHALL NOT assign its cells to a page. Their values SHALL be kept, with a null box and status `not_found`.
+
+#### Scenario: One table item per page
+- **WHEN** a table continues on the next page and Docling reports one table item for each page
+- **THEN** each cell has the page number of its own item
+
+#### Scenario: One table item with two pages
+- **WHEN** one table item has a location on page 1 and one on page 2
+- **THEN** no cell of that table gets a box or a page number, and its values are still extracted
+
 ### Requirement: Automatic layout collection
 When a node runs text extraction and an entity adapter that supports page data, the operator SHALL obtain layout with both `docling_library` and `docling_serve` without user configuration. Raw Docling JSON SHALL be released after parsing unless the user listed `json` in `additional_formats`.
 
@@ -117,6 +132,13 @@ When entities are extracted from documents without layout data, the operator SHA
 #### Scenario: All documents have layout
 - **WHEN** every document has layout data
 - **THEN** the warning is not logged
+
+### Requirement: Conversion after a classifier node
+The operator SHALL convert the documents itself when the input has no `doc_column`, whichever node comes before it. It SHALL NOT take over text that a `DocumentClassifierOperator` extracted for its own use.
+
+#### Scenario: Classifier before a grounding node
+- **WHEN** a classifier node extracted the text of a PDF, and an Extract node with `docling_library`, no `provider_config` and an LLM entity provider follows
+- **THEN** the Extract node converts the PDF, and its records have boxes
 
 ### Requirement: Entity-only nodes reuse extracted content
 When the input table already contains the configured `doc_column` and the entity adapter supports page data, the operator SHALL skip text extraction, keep that content, and read layout from `content_json`, or from `<doc_column>_json` when the first is absent. Rows without usable layout SHALL be extracted from the content alone.
@@ -310,25 +332,29 @@ When page images are on, the operator SHALL add a string column `image_path` hol
 - **THEN** `content_json` contains no page image data
 
 ### Requirement: Page image scale and page limit
-`page_images_options.scale` (number > 0, default 2.0) SHALL set the rendering scale for both providers. `page_images_options.max_pages` (integer >= 1, default 1000) SHALL limit the stored pages, independently of `entity_extraction.max_pages`.
+`page_images_options.scale` (finite number > 0, default 2.0) SHALL set the rendering scale for both providers. `page_images_options.max_pages` (integer >= 1, default 1000) SHALL limit the stored pages, independently of `entity_extraction.max_pages`. `max_page_mb` (integer >= 1, default 32) and `max_document_mb` (integer >= 1, default 512) SHALL limit the image data of one page and of one document. All four SHALL be validated as strictly as `max_input_tokens`.
 
 #### Scenario: More pages than the limit
 - **WHEN** a document has 1,200 pages and `max_pages` is 1000
 - **THEN** pages 1 to 1000 are stored and the omission is logged
 
+#### Scenario: Invalid number
+- **WHEN** any of the four options is 0, negative, a boolean or a string, `scale` is `NaN` or infinite, or one of the other three is a fraction
+- **THEN** configuration validation fails and names the option
+
+#### Scenario: Page limit above the document limit
+- **WHEN** `max_page_mb` is greater than `max_document_mb`
+- **THEN** configuration validation fails and names both options
+
 ### Requirement: Page images require a conversion
 With page images on, the operator SHALL convert the documents and SHALL NOT reuse existing content.
-
-#### Scenario: Content prefetched by the classifier
-- **WHEN** `page_images` is true and the input has prefetched classifier content
-- **THEN** the content is not reused and the documents are converted
 
 #### Scenario: Content column already present
 - **WHEN** `page_images` is true and the input table already contains `doc_column`
 - **THEN** the node fails with an error saying that page images must be enabled on the node that converts the documents
 
 ### Requirement: Page image storage
-Page images SHALL be written through a storage port with a filesystem adapter as default. Other backends SHALL be registrable without changing the operator. The filesystem adapter SHALL write atomically and SHALL reject keys that are absolute, contain parent segments, or resolve outside its base directory.
+Page images SHALL be written through a storage port with a filesystem adapter as default. Other backends SHALL be registrable without changing the operator. The filesystem adapter SHALL write atomically and SHALL reject keys and prefixes that are empty, absolute, contain parent segments, or do not resolve to a path inside its base directory.
 
 #### Scenario: Registered backend
 - **WHEN** an external package registers a backend and `page_image_storage` selects it
@@ -339,8 +365,19 @@ Page images SHALL be written through a storage port with a filesystem adapter as
 - **THEN** the write is rejected and no file is created
 
 #### Scenario: Unsafe deletion
-- **WHEN** a prefix to delete is empty, `/`, `.`, contains `..`, or names more than the images of one document
+- **WHEN** the storage adapter is asked to delete a prefix that is empty, `/`, `.`, or contains `..`
 - **THEN** the deletion is rejected and no file is removed
+
+### Requirement: Page image deletion
+The component that stores page images SHALL delete only prefixes of the form `results/<run>/<doc_uuid>/`. The storage port and its adapters SHALL NOT depend on this key layout.
+
+#### Scenario: Deletion of more than one document
+- **WHEN** the cleanup of page images is asked to delete `results/<run>/`
+- **THEN** it raises an error and does not call the storage adapter
+
+#### Scenario: Other user of the storage port
+- **WHEN** another feature stores data under `reports/2026/` and deletes that prefix
+- **THEN** the storage adapter deletes it, because the page image layout is not its concern
 
 ### Requirement: Page image storage selection
 The backend SHALL be chosen by the `page_image_storage` block of the runtime configuration, then by `global_storage` when its type can store binary data, then the filesystem under the data path.
@@ -428,7 +465,7 @@ Artifact locations from Docling Serve SHALL be treated as untrusted. The operato
 - **THEN** the document fails with an error that contains the HTTP status and not the URL
 
 ### Requirement: Download of text results
-Downloads of Docling Serve text results SHALL enforce a time limit and a size limit of 512 MB while reading. Presigned URLs SHALL NOT appear in their logs or error messages. HTTP locations SHALL stay accepted for text results, so that existing deployments keep working.
+Downloads of Docling Serve text results SHALL enforce a time limit and a size limit of 512 MB while reading. Presigned URLs SHALL NOT appear in their logs or error messages. Only `https:` and `http:` locations SHALL be accepted; `http:` stays accepted so that existing deployments keep working. The operator SHALL NOT follow redirects, and SHALL NOT send credentials, including the API key of Docling Serve and credentials from the environment or a netrc file.
 
 #### Scenario: Text result over the limit
 - **WHEN** the primary text artifact is larger than the limit
@@ -441,6 +478,14 @@ Downloads of Docling Serve text results SHALL enforce a time limit and a size li
 #### Scenario: Object store over HTTP
 - **WHEN** a text artifact has an `http:` location
 - **THEN** it is downloaded as before this change
+
+#### Scenario: Text artifact with another scheme
+- **WHEN** a text artifact has a `file:` or `ftp:` location, or a relative path
+- **THEN** nothing is opened and the document fails with an "unsupported artifact location" error
+
+#### Scenario: Text artifact that redirects
+- **WHEN** the storage host answers with a redirect
+- **THEN** the redirect is not followed, and the document fails with an error that contains the HTTP status and not the target
 
 ### Requirement: Safe reading of image data
 Archives SHALL be read without extraction to disk, with limits on entry count, entry size and total size, and entries with unsafe names SHALL be rejected. Embedded images SHALL be accepted only as `data:image/png;base64` and size-checked before decoding.
