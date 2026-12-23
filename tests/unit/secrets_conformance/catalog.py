@@ -359,6 +359,15 @@ CASES: tuple[Case, ...] = (
             "username": {"auth_type": "client_password", "password": "p"},
         },
     ),
+    Case(
+        "vectordb",
+        "provider",
+        "singlestore",
+        _PC,
+        {"provider": "singlestore", "provider_config": {"database": "docs", "table_name": "chunks"}},
+        {"password": S},
+        defaults={"host": "h.example.test", "ssl_mode": "require"},
+    ),
     # --- LLM-backed operators ---
     *(
         Case(

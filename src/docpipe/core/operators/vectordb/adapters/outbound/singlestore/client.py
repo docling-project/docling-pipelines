@@ -13,6 +13,7 @@ import singlestoredb
 from docpipe.core.operators.operator_utils import resolve_env_var
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
+from docpipe.integrations.secrets.registry import SecretRegistry
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
@@ -30,7 +31,8 @@ def redact_secrets(*, text: str, secrets: list[str]) -> str:
     redacted = text
     for secret in secrets:
         if secret:
-            redacted = redacted.replace(secret, "***")
+            for form in SecretRegistry.derive_forms(value=secret):
+                redacted = redacted.replace(form, "***")
     return _URL_CREDENTIALS_RE.sub(r"\1***\2", redacted)
 
 
