@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for aggregate_batch_node_stats, the read-side batch aggregation.
 
@@ -9,6 +12,8 @@ and failed/legacy records may carry less.
 """
 
 from typing import Any
+
+import pytest
 
 from docpipe.core.constants.constants import ExecutionStatus
 from docpipe.core.job_management.application.aggregation import MetadataAggregator, aggregate_batch_node_stats
@@ -362,6 +367,72 @@ class TestExtractionStageProgress:
         assert "extraction_completed" not in inner
         assert inner["Progress"] == "0 of 1 batches (0.0%) | Completed: 0, Running: 1"
 
+    def test_running_batches_without_stage_detail_add_their_documents_to_text_extraction(self):
+        """Running batches that only report a document count add it to the Text Extracted total, not to completed."""
+        result = _aggregate(
+            [
+                _batch(
+                    0,
+                    ExecutionStatus.RUNNING,
+                    total_docs=["d1", "d2", "d3"],
+                    node_metadata=_payload(
+                        {
+                            "documents_in_scope": 3,
+                            "total_docs": 3,
+                            "node_status": "Running",
+                            "extraction_running": 3,
+                            "extraction_completed": 1,
+                        }
+                    ),
+                ),
+                _batch(
+                    1,
+                    ExecutionStatus.RUNNING,
+                    total_docs=["d4", "d5"],
+                    node_metadata=_payload({"documents_in_scope": 2, "total_docs": 2, "node_status": "Running"}),
+                ),
+            ]
+        )
+
+        assert result.node_status == ExecutionStatus.RUNNING.value
+        inner = _inner(result)
+        assert inner["Text Extracted"] == "0 of 5 (0.0%)"
+        assert "extraction_running" not in inner
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="#382: just-started batches carry documents_in_scope, but the read side only counts a total_docs key",
+    )
+    def test_just_started_batch_adds_its_documents_to_text_extraction(self):
+        """A batch just started by start_node_execution (documents_in_scope only) counts into the Text Extracted total."""
+        result = _aggregate(
+            [
+                _batch(
+                    0,
+                    ExecutionStatus.RUNNING,
+                    total_docs=["d1", "d2"],
+                    node_metadata=_payload(
+                        {
+                            "documents_in_scope": 2,
+                            "node_status": "Running",
+                            "extraction_stage_progress": {
+                                "text_extraction": _stage(total=2, completed=1, status="running"),
+                            },
+                        }
+                    ),
+                ),
+                # As written by JobTrackerService.start_node_execution before the operator reports progress.
+                _batch(
+                    1,
+                    ExecutionStatus.RUNNING,
+                    total_docs=["d3", "d4", "d5"],
+                    node_metadata=_payload({"documents_in_scope": 3, "node_status": "Running"}),
+                ),
+            ]
+        )
+
+        assert _inner(result)["Text Extracted"] == "1 of 5 (20.0%)"
+
 
 class TestClassificationProgress:
     """Documents Classified field for classification operators."""
@@ -432,3 +503,26 @@ class TestClassificationProgress:
         inner = _inner(result)
         assert "Documents Classified" not in inner
         assert "classification_running" not in inner
+
+    def test_finished_batch_without_document_counts_adds_nothing(self):
+        """A finished classification batch whose metadata has no document counts leaves the running totals as they are."""
+        result = _aggregate(
+            [
+                _batch(
+                    0,
+                    ExecutionStatus.RUNNING,
+                    total_docs=["d1", "d2"],
+                    node_metadata=_payload(
+                        {"documents_in_scope": 2, "classification_running": 2, "classification_completed": 1},
+                        operator="Classifier",
+                    ),
+                ),
+                _batch(
+                    1,
+                    ExecutionStatus.COMPLETED,
+                    node_metadata=_payload({"node_status": "Completed"}, operator="Classifier"),
+                ),
+            ]
+        )
+
+        assert _inner(result)["Documents Classified"] == "1 of 2 (50.0%)"
