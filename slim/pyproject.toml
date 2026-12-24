@@ -104,6 +104,10 @@ dependencies = [
 event-streaming = [
     "confluent-kafka[schemaregistry]==2.16.2",
 ]
+# Optional Chroma provider for the vectordb operator (provider: "chroma"): Chroma server and Chroma Cloud.
+chroma = [
+    "chromadb-client==1.5.9",
+]
 lineage = [
     "openlineage-python==1.55.0",
 ]
@@ -363,7 +367,9 @@ module = [
     "mcp",
     "mcp.*",
     "openlineage",
-    "openlineage.*"
+    "openlineage.*",
+    "chromadb",
+    "chromadb.*"
 ]
 ignore_missing_imports = true
 follow_imports = "silent"
