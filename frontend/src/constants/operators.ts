@@ -115,6 +115,9 @@ export const NodeOperator = {
 
   /** Write pipeline documents to a storage destination */
   STORAGE_OUTPUT: 'storage_output',
+
+  /** Deterministic lexical keyword counting (literal, stem, or lemma matching) */
+  KEYWORD_COUNT: 'keyword_count',
 } as const;
 
 /**

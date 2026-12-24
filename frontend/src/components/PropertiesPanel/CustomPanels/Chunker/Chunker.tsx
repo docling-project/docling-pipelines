@@ -15,10 +15,13 @@
  *   - Summarization accordion — toggle to enable + JSON textarea when enabled
  */
 
-import { useCallback, useState, type ChangeEvent, type JSX } from 'react';
+import type React from 'react';
+import { useCallback, useState, type ChangeEvent } from 'react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
 import { ProviderFieldsForm } from '../shared';
@@ -69,11 +72,11 @@ interface ChunkerPanelBodyProps {
   controller: ElyraController;
 }
 
-export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): JSX.Element {
+export function ChunkerPanelBody({ controller }: ChunkerPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
-  // ── Operator attribute metadata ──────────────────────────────────────────
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Operator attribute metadata from Redux ───────────────────────────────
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.CHUNKER]?.attributes ?? {};
 
   // ── Read persisted values ────────────────────────────────────────────────

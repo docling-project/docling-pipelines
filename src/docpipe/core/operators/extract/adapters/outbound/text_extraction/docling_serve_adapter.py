@@ -52,7 +52,7 @@ class DoclingServeAdapter(TextExtractionPort):
 
     Configuration:
         docling_serve_config: Dictionary containing:
-            - base_url: Docling Serve API endpoint (default: "http://0.0.0.0:5001")
+            - base_url: Docling Serve API endpoint (default: "http://localhost:5001")
             - api_key: Optional API key for authentication
             - timeout: Request timeout in seconds (default: 300)
             - poll_interval: Polling interval in seconds (default: 2)
@@ -127,7 +127,7 @@ class DoclingServeAdapter(TextExtractionPort):
             raise ValueError("docling_serve_config is required for DoclingServeAdapter")
 
         # Extract connection parameters
-        self.base_url = docling_serve_config.get("base_url", "http://0.0.0.0:5001")
+        self.base_url = docling_serve_config.get("base_url", "http://localhost:5001")
         self.api_key = docling_serve_config.get(OperatorConstants.Config.API_KEY)
         self.timeout = docling_serve_config.get("timeout", 300)
         self.poll_interval = docling_serve_config.get("poll_interval", 2)

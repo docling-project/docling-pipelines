@@ -4,7 +4,8 @@
  * Renders the configuration UI for the `extract_operator` node.
  */
 
-import React, { useCallback, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip, TagInput, VaultInput } from '@/components/common';
@@ -19,7 +20,9 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   ACCELERATOR_KEY,
@@ -100,8 +103,8 @@ interface ExtractPanelBodyProps {
 export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
-  // ── Operator metadata ─────────────────────────────────────────────────────
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Operator metadata from Redux ──────────────────────────────────────────
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.EXTRACT]?.attributes ?? {};
 
   // Convenience accessors for nested attribute metadata.
@@ -171,8 +174,9 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
     ?? '';
 
   const entityMaxDocChars: number | undefined =
-    (entityExtraction[EXTRACTION_KEY.ENTITY_MAX_DOC_CHARS] as number | undefined)
-    ?? metaDefault<number>(entityAttrs, EXTRACTION_KEY.ENTITY_MAX_DOC_CHARS);
+    (entityExtraction[EXTRACTION_KEY.MAX_DOC_CHARS] as number | undefined)
+    ?? (entityExtraction[EXTRACTION_KEY.LEGACY_ENTITY_MAX_DOC_CHARS] as number | undefined)
+    ?? metaDefault<number>(entityAttrs, EXTRACTION_KEY.MAX_DOC_CHARS);
 
   const entityExpandData: boolean =
     (entityExtraction[EXTRACTION_KEY.EXPAND_EXTRACTED_DATA] as boolean | undefined)
@@ -1432,7 +1436,7 @@ export function ExtractPanelBody({ controller }: ExtractPanelBodyProps): React.J
                 step={1000}
                 onChange={(_e: unknown, { value }: { value: number | string }) => {
                   const inputNumber = Number(value);
-                  updateEntityExtraction(EXTRACTION_KEY.ENTITY_MAX_DOC_CHARS,
+                  updateEntityExtraction(EXTRACTION_KEY.MAX_DOC_CHARS,
                     Number.isFinite(inputNumber) && inputNumber > 0 ? inputNumber : undefined);
                 }}
               />

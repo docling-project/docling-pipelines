@@ -16,7 +16,7 @@ dependencies = [
     "aiohttp==3.14.5",
     "alembic==1.20.1",
     "azure-storage-blob==12.31.1",
-    "babel==2.18.0",
+    "babel==2.19.0",
     "boto3==1.44.5",
     "botocore==1.44.16",
     "box-sdk-gen==1.17.0",
@@ -47,7 +47,7 @@ dependencies = [
     "langchain-experimental==0.4.2",
     "langchain-text-splitters==1.2.0",
     "langdetect==1.0.9",
-    "langsmith==0.16.2",
+    "langsmith==0.16.12",
     "litellm==1.110.3",
     "lxml==6.2.1",
     "mako==1.4.3",
@@ -69,7 +69,7 @@ dependencies = [
     "pyarrow==26.0.1",
     "pyasn1==0.6.5",
     "pydantic==2.14.3",
-    "pydantic-settings==2.16.3",
+    "pydantic-settings==2.16.4",
     "pygments==2.21.0",
     "pyiceberg-core==0.11.0",
     "pyiceberg[glue]==0.12.0",
@@ -86,15 +86,16 @@ dependencies = [
     "requests==2.34.2",
     "sentence-transformers==6.3.0",
     "setuptools==84.2.1",
+    "slack-sdk==3.48.0",
     "spacy>=3.7.4",
-    "sqlalchemy==2.1.9",
+    "sqlalchemy==2.1.10",
     "sqlglot==30.36.0",
     "sqlmodel==0.0.50",
     "tabulate==0.10.0",
     "tenacity==9.2.1",
     "toml==0.10.2",
     "torch==2.15.0",
-    "transformers>=5.17,<5.25",
+    "transformers>=5.17,<5.28",
     "unicategories==0.1.2",
     "unicodedataplus==16.0.0.post1",
     "urllib3==2.8.0",
@@ -153,7 +154,7 @@ notebooks = [
     # CVE-2026-102831, CVE-2026-102904, CVE-2026-102830: fixed in JupyterLab 4.6.4.
     "jupyterlab==4.6.6",
     "matplotlib==3.11.2",
-    "nbconvert==7.17.2",
+    "nbconvert==7.18.0",
     "nbformat==5.11.1",
     "seaborn==0.13.2",
 ]
@@ -248,7 +249,8 @@ override-dependencies = [
     # CVE-2026-49476, CVE-2026-49477: Security fix for soupsieve vulnerability (transitive via beautifulsoup4).
     "soupsieve>=2.8.4",
     # CVE-2026-85670: tokenizers <= 0.23.2 vulnerable (CVSS 6.5); fix is 0.23.3+ (transitive via sentence-transformers/transformers).
-    "tokenizers>=0.23.3",
+    # Upper bound: transformers requires tokenizers<0.24; tokenizers 1.0.0 breaks import.
+    "tokenizers>=0.23.3,<0.24",
 ]
 
 [tool.ruff]

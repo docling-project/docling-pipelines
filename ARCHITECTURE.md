@@ -3733,7 +3733,7 @@ graph TB
 1. **Build Docker Image:**
 
 ```bash
-docker build -t docpipe:latest -f docker/Dockerfile .
+docker build -t docpipe:latest -f deployments/docker/Dockerfile .
 ```
 
 2. **Create Work Pool:**
@@ -3746,7 +3746,11 @@ prefect work-pool create docpipe-docker-pool --type docker
 
 ```bash
 # Using Docker Compose
-docker-compose -f docker/docker-compose.worker.yml up -d
+docker compose \
+  --env-file deployments/docker/all-in-one-deployment/.env \
+  -f deployments/docker/all-in-one-deployment/docker-compose.yml \
+  -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml \
+  up -d
 
 # Or manually
 docker run -d \

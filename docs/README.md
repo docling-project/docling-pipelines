@@ -39,6 +39,7 @@ Task-oriented guides to help you accomplish specific goals:
 - **[Security Best Practices](guides/SECURITY_BEST_PRACTICES.md)** - Credential management, authentication, ACL, and production hardening
 - **[Unified LLM Architecture](guides/UNIFIED_LLM_ARCHITECTURE_GUIDE.md)** - LLM integration patterns
 - **[Document Libraries](guides/USER_GUIDE_DOCUMENT_LIBRARIES.md)** - Managing document collections
+- **[Document Set Data Card](guides/DOCUMENT_SET_DATA_CARD.md)** - Provenance record of a document set: recorded runs, descriptive fields, and the ACL flag
 - **[Document Class Utils](guides/DOCUMENT_CLASS_UTILS.md)** - Document schema utilities
 - **[Secrets Guide](guides/SECRETS_GUIDE.md)** - Reference grammar, path policy, audit records, and custom operator rules
 - **[Vault Integration](guides/VAULT_INTEGRATION_GUIDE.md)** - HashiCorp Vault secret resolution via `vault://` URIs
@@ -89,6 +90,7 @@ Integration-specific documentation:
   - [Environment Setup](integrations/opensearch/ENVIRONMENT_SETUP.md)
   - [Schema Templates](integrations/opensearch/SCHEMA_TEMPLATES.md)
 - **[Milvus](integrations/milvus/)** - Vector storage with Milvus
+- **[Weaviate](integrations/weaviate/README.md)** - Local, custom TLS, and Weaviate Cloud setup
 - **[Prefect](integrations/prefect/)** - Distributed execution with Prefect
   - [Distributed Execution Guide](integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md)
 
@@ -130,7 +132,7 @@ docs/
 ├── operators/           # Operator configuration examples
 ├── reference/           # Parameter and API lookups
 ├── api/                 # REST API documentation
-├── integrations/        # Integration-specific docs (OpenLineage, OpenSearch, Milvus, Prefect, Vault)
+├── integrations/        # Integration-specific docs
 ├── internals/           # Internal maintainer docs
 └── deployment/          # Deployment guides
 ```

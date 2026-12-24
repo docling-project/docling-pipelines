@@ -14,12 +14,10 @@ from docpipe.core.operators.functional.embeddings.adapters.outbound.factories.ll
     LLMAdapterFactory,
 )
 from docpipe.core.operators.functional.embeddings.adapters.outbound.huggingface_adapter import HuggingFaceLLMAdapter
+from docpipe.core.operators.shared.llm_provider_config import LLMProviderConfig
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#823: HuggingFaceLLMAdapter lacks get_config_schema, so the registered adapter cannot be instantiated",
-)
+@pytest.mark.unit
 def test_registered_huggingface_adapter_can_be_created():
     """The factory builds the registered "huggingface" adapter, which delegates embeddings to its client."""
     with patch(
@@ -31,3 +29,9 @@ def test_registered_huggingface_adapter_can_be_created():
 
     assert isinstance(adapter, HuggingFaceLLMAdapter)
     assert adapter.generate_embeddings("hello") == [0.1, 0.2]
+
+
+@pytest.mark.unit
+def test_get_config_schema_returns_llm_provider_config():
+    """The adapter exposes the shared LLM provider config model as its schema."""
+    assert HuggingFaceLLMAdapter.get_config_schema() is LLMProviderConfig

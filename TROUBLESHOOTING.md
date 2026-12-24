@@ -686,20 +686,22 @@ curl -u admin:${OPENSEARCH_PASSWORD} http://localhost:9200
 1. **Start OpenSearch using podman-compose:**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 ```
 
 2. **Or using docker-compose:**
 
 ```bash
-docker-compose -f docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+docker-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 ```
 
 3. **Wait for startup (30-60 seconds):**
 
 ```bash
 # Check logs
-podman-compose -f docker/docker-compose.opensearch.yml logs -f opensearch-node
+OPENSEARCH_PASSWORD=<your-opensearch-password> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml logs -f opensearch
 
 # Wait for "Node started" message
 ```
@@ -798,7 +800,7 @@ curl -u admin:MyStrongPass123! "http://localhost:9200/_cat/shards?v"
 1. **Restart OpenSearch:**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml restart
+OPENSEARCH_PASSWORD=<your-opensearch-password> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml restart
 ```
 
 2. **Check disk space:**
@@ -811,8 +813,9 @@ df -h
 3. **Reset cluster (WARNING: deletes all data):**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml down -v
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml down -v
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 ```
 
 ---
@@ -830,7 +833,7 @@ podman-compose -f docker/docker-compose.opensearch.yml up -d
 1. **Verify credentials:**
 
 ```bash
-# Default credentials from docker/docker-compose.opensearch.yml
+# Credentials configured in deployments/docker/services/docker-compose.opensearch.yml via OPENSEARCH_PASSWORD
 # Username: admin
 # Password: <your-opensearch-password>
 
@@ -840,19 +843,18 @@ curl -u admin:${OPENSEARCH_PASSWORD} http://localhost:9200
 2. **Check if credentials were changed:**
 
 ```bash
-# View docker/docker-compose.opensearch.yml
-cat docker/docker-compose.opensearch.yml | grep -A 5 "OPENSEARCH_INITIAL_ADMIN_PASSWORD"
+# View deployments/docker/services/docker-compose.opensearch.yml
+cat deployments/docker/services/docker-compose.opensearch.yml | grep -A 5 "OPENSEARCH_INITIAL_ADMIN_PASSWORD"
 ```
 
 3. **Reset admin password:**
 
 ```bash
-# Stop OpenSearch
-podman-compose -f docker/docker-compose.opensearch.yml down
+# Stop OpenSearch (uses your current OPENSEARCH_PASSWORD)
+OPENSEARCH_PASSWORD=<current-password> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml down
 
-# Edit docker/docker-compose.opensearch.yml and change password
-# Restart
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+# Set a new OPENSEARCH_PASSWORD and restart
+OPENSEARCH_PASSWORD=<new-password> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 ```
 
 ---
@@ -883,7 +885,7 @@ podman-compose -f docker/docker-compose.opensearch.yml up -d
 
 2. **Start Milvus if not running:**
    ```bash
-   docker-compose -f docker-compose.milvus.yml up -d
+   docker compose -f deployments/docker/services/milvus/docker-compose.milvus.yml up -d
    ```
 
 3. **Verify connection:**
@@ -1048,7 +1050,8 @@ podman-compose -f docker/docker-compose.opensearch.yml up -d
 
 3. **Check Milvus memory:**
    ```bash
-   docker stats milvus-standalone
+   docker ps --filter name=milvus
+   docker stats <milvus-container>
    ```
 #### Issue: Unable to Access Watsonx.data Milvus from macOS
 
@@ -2134,7 +2137,7 @@ tail -f /tmp/ollama.log  # Or wherever you redirected output
 **OpenSearch:**
 
 ```bash
-podman-compose -f docker/docker-compose.opensearch.yml logs -f opensearch-node
+OPENSEARCH_PASSWORD=<your-opensearch-password> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml logs -f opensearch
 ```
 
 ---
@@ -2328,7 +2331,7 @@ curl -X PUT -u admin:MyStrongPass123! "http://localhost:9200/my-index/_settings"
 # Check heap usage
 curl -u admin:MyStrongPass123! "http://localhost:9200/_cat/nodes?v&h=heap.percent,heap.current,heap.max"
 
-# Adjust heap size in docker/docker-compose.opensearch.yml
+# Adjust heap size in deployments/docker/services/docker-compose.opensearch.yml
 # OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
 ```
 
@@ -2393,7 +2396,8 @@ print(f'Index: {collection.index().params}')
 **High memory usage:**
 ```bash
 # Check Milvus container stats
-docker stats milvus-standalone
+docker ps --filter name=milvus
+docker stats <milvus-container>
 
 # Reduce index parameters in flow config:
 # "M": 8,  # Lower value = less memory
@@ -2696,7 +2700,7 @@ A:
 
 ```bash
 # Stop OpenSearch
-podman-compose -f docker/docker-compose.opensearch.yml down
+OPENSEARCH_PASSWORD=<your-opensearch-password> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml down
 
 # Stop Ollama
 pkill -f "ollama serve"
@@ -2726,7 +2730,7 @@ A: You can install in user space using `uv` and run services in containers witho
 ### Configuration Questions
 
 **Q: How do I change the OpenSearch password?**  
-A: Edit `docker/docker-compose.opensearch.yml` and change `OPENSEARCH_INITIAL_ADMIN_PASSWORD`, then restart.
+A: Export a new `OPENSEARCH_PASSWORD` environment variable (used by `OPENSEARCH_INITIAL_ADMIN_PASSWORD` in `deployments/docker/services/docker-compose.opensearch.yml`), then recreate the container.
 
 **Q: Can I use a different port for Ollama?**  
 A: Yes, set `OLLAMA_HOST` environment variable: `export OLLAMA_HOST=0.0.0.0:11435`
@@ -2927,7 +2931,8 @@ source .venv/bin/activate
 
 # Service management
 ollama serve &
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 
 # Pipeline execution
 docling-pipelines --flow-file my_flow.json
@@ -2941,7 +2946,7 @@ curl http://localhost:11434/api/tags
 curl -u admin:${OPENSEARCH_PASSWORD} http://localhost:9200
 
 # Cleanup
-podman-compose -f docker/docker-compose.opensearch.yml down -v
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml down -v
 pkill -f "ollama serve"
 ```
 
