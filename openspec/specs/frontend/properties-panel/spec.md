@@ -65,7 +65,7 @@ The properties panel SHALL execute a unified 5-step lifecycle for all operator n
 - **THEN** the change is validated against operator schema and written to the canvas controller property cache
 
 ### Requirement: VectorDB feature mapping and backend configuration
-The VectorDB custom panel SHALL support backend selection (OpenSearch / Milvus / Weaviate) from operator metadata, index/collection naming, Milvus Lite binary vector warnings, similarity metric selection (including `HAMMING` and `JACCARD` for Milvus), and a feature mapping tearsheet that calls the enrichment endpoint. Each provider SHALL render its own configuration; invalid Weaviate configuration SHALL block the tearsheet and enrichment. OpenSearch and Milvus behavior SHALL be unchanged.
+The VectorDB custom panel SHALL support database backend selection (OpenSearch, Milvus, Weaviate, SingleStore) from operator metadata, provider-specific connection and authentication settings, metric selection, and a feature-mapping tearsheet for embeddings-to-field bindings. For SingleStore, the panel SHALL provide connection controls, distance metric selection, and full-text search settings. Invalid connection or credential configurations SHALL block opening the feature-mapping tearsheet.
 
 #### Scenario: Backend selection displays relevant configuration fields
 - **WHEN** the user selects "OpenSearch" or "Milvus" as the vector database provider
@@ -174,7 +174,7 @@ The VectorDB custom panel SHALL support backend selection (OpenSearch / Milvus /
 | `2Docs` | rejected |
 | `Doc-Chunks` | rejected |
 | `Doc Chunks` | rejected |
-| (empty) | rejected |
+| `(empty)` | rejected |
 
 #### Scenario: Distance metric without engine selector
 - **WHEN** the tearsheet is opened for a Weaviate node
@@ -245,6 +245,18 @@ The VectorDB custom panel SHALL support backend selection (OpenSearch / Milvus /
 #### Scenario: OpenSearch and Milvus unchanged
 - **WHEN** the user opens a node with provider OpenSearch or Milvus, configures it, and saves it
 - **THEN** the displayed fields, the engine and similarity controls, the sparse option (Milvus only), the Advanced JSON handling, and the saved `provider_config` are the same as before this change
+
+#### Scenario: SingleStore provider selection
+- **WHEN** the user selects `singlestore` as the vector database provider in the VectorDB node properties panel
+- **THEN** the panel renders SingleStore connection controls for Host, Port (default 3306), Database, Table Name, User, Password (via VaultInput), SSL mode dropdown (`disable`, `require`, `verify_ca`, `verify_identity`), and CA bundle path (`ssl_ca`)
+
+#### Scenario: SingleStore connection validation gates tearsheet
+- **WHEN** required connection fields (`database` or `table_name`) are empty or invalid, or password is provided with `ssl_mode: "disable"`
+- **THEN** the panel displays inline validation errors and prevents opening the feature mapping tearsheet until valid connection parameters are entered
+
+#### Scenario: SingleStore feature mapping tearsheet
+- **WHEN** the user opens the feature mapping tearsheet for a SingleStore node
+- **THEN** the tearsheet displays available database tables, column type mappings, vector dimension indicators, and distance metrics (`DOT_PRODUCT`, `EUCLIDEAN_DISTANCE`)
 
 ### Requirement: AnnotationFilter SQL condition builder
 The AnnotationFilter custom panel SHALL render an interactive SQL-like condition builder supporting dual storage formats (`criteria_list` for UI state and `criteria_json` for engine execution) with tearsheets for condition creation and full query inspection.

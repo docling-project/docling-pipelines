@@ -7,7 +7,7 @@ The VectorDB operator ingests vectorized chunk embeddings and document metadata 
 ## MODIFIED Requirements
 
 ### Requirement: Vector store resource metadata and flow enrichment
-The vector database adapters SHALL provide live resource introspection for flow enrichment endpoints, retrieving available indices/collections/tables, existing schema definitions (including dense, sparse, and binary vector dimensions and index information), supporting collections with `FLOAT_VECTOR` or `BINARY_VECTOR` fields and tables with `VECTOR` columns, and resolving default feature mappings while preserving upstream dynamic feature descriptions. Enrichment SHALL tolerate absent, empty, null, or blank provider configuration without opening a connection.
+The vector database adapters SHALL provide live resource introspection for flow enrichment endpoints, retrieving available resources and schema definitions (dense, sparse, and binary vectors), supporting collections with `FLOAT_VECTOR` or `BINARY_VECTOR` fields and tables with `VECTOR` columns, and resolving default feature mappings. Enrichment SHALL tolerate absent, empty, null, or blank provider configuration without opening a connection.
 
 #### Scenario: Live resources discovered during enrichment
 - **WHEN** flow feature enrichment is requested for a vectordb node with valid connection configuration

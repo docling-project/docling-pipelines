@@ -99,14 +99,14 @@ The operator SHALL expose its configurable parameters, defaults, and data types 
 - **THEN** the metadata response includes parameter definitions for provider, doc ID column, vector dimensions, and sparse vector settings, and excludes `create_index`
 
 ### Requirement: Vector store resource metadata and flow enrichment
-The vector database adapters SHALL provide live resource introspection for flow enrichment endpoints, retrieving available indices/collections, existing schema definitions (including dense, sparse, and binary vector dimensions and index information), supporting collections with `FLOAT_VECTOR` or `BINARY_VECTOR` fields, and resolving default feature mappings while preserving upstream dynamic feature descriptions.
+The vector database adapters SHALL provide live resource introspection for flow enrichment endpoints, retrieving available resources and schema definitions (dense, sparse, and binary vectors), supporting collections with `FLOAT_VECTOR` or `BINARY_VECTOR` fields and tables with `VECTOR` columns, and resolving default feature mappings. Enrichment SHALL tolerate absent, empty, null, or blank provider configuration without opening a connection.
 
 #### Scenario: Live resources discovered during enrichment
 - **WHEN** flow feature enrichment is requested for a vectordb node with valid connection configuration
-- **THEN** available indices or collections are fetched from the vector store and returned in `available_resources`
+- **THEN** available indices, collections, or tables are fetched from the vector store and returned in `available_resources`
 
 #### Scenario: Selected resource schema and feature mapping resolution
-- **WHEN** an existing index or collection name is selected in provider config
+- **WHEN** an existing index, collection, or table name is selected in provider config
 - **THEN** its schema is retrieved in `selected_resource_schema` and feature mappings are aligned with the incoming available features
 
 #### Scenario: Binary vector collection schema and metadata inspection
@@ -122,7 +122,7 @@ The vector database adapters SHALL provide live resource introspection for flow 
 - **THEN** an empty fallback metadata structure is returned without raising an unhandled exception or breaking flow enrichment
 
 #### Scenario: Unconfigured provider values
-- **WHEN** an OpenSearch, Milvus, or Weaviate node has an absent, empty-object, null, or blank-string `provider_config`
+- **WHEN** an OpenSearch, Milvus, Weaviate, or SingleStore node has an absent, empty-object, null, or blank-string `provider_config`
 - **THEN** enrichment succeeds without opening a connection and omits live resource metadata from that node
 - **AND** provider-specific mappable features remain projected and normalized, while `input_features` retains the upstream feature set
 
