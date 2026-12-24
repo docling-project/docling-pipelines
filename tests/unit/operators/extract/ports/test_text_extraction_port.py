@@ -7,11 +7,12 @@ Tests the _process_extraction_result method's page count calculation logic.
 """
 
 from typing import Any
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pydantic import BaseModel
 
-from docpipe.core.constants.constants import Metrics
+from docpipe.core.constants.constants import DocpipeConstants, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.extract.ports.outbound.text_extraction import TextExtractionPort
 
@@ -444,6 +445,45 @@ class TestTextExtractionPageCount:
 
         # Verify - uses native page_count (15) not character-based (10)
         assert doc_pages_processed[0] == 15
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("completed", "failed", "total", "expected_status"),
+    [(1, 1, 2, "completed"), (0, 2, 2, "completed"), (1, 1, 3, "running")],
+)
+def test_text_extraction_stage_status_counts_failed_documents_as_finished(
+    *, completed: int, failed: int, total: int, expected_status: str
+) -> None:
+    """The text_extraction stage completes once every document has either succeeded or failed."""
+    adapter = MockTextExtractionAdapter(
+        config={
+            DocpipeConstants.JOB_RUN_ID: "jr-1",
+            DocpipeConstants.NODE_ID: "n-1",
+            DocpipeConstants.NODE_NAME: "extract",
+            DocpipeConstants.BATCH_ID: "b-1",
+        }
+    )
+    factory = MagicMock()
+    job_tracker = factory.create_job_stats_service.return_value
+
+    with patch(
+        "docpipe.core.job_management.adapters.config.job_management_factory.get_default_factory",
+        return_value=factory,
+    ):
+        adapter._update_extraction_progress(
+            completed=completed,
+            total=total,
+            progress_percentage=(completed + failed) / total * 100,
+            failed_count=failed,
+        )
+
+    job_tracker.update_node_stats.assert_called_once()
+    node_stats = job_tracker.update_node_stats.call_args.kwargs["node_stats"]
+    node_metadata = node_stats[OperatorConstants.Metadata.NODE_METADATA]["node_metadata"]
+    stage_progress = node_metadata[OperatorConstants.Metadata.EXTRACTION_STAGE_PROGRESS]
+    stage = stage_progress[OperatorConstants.Extraction.STAGE_TEXT_EXTRACTION]
+    assert stage[OperatorConstants.Extraction.STAGE_STATUS] == expected_status
 
 
 def test_submit_extraction_passes_effective_extension():

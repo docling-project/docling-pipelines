@@ -70,7 +70,7 @@ graph TD
 - Integrates with job tracking and progress reporting
 - Calls only `ClassificationPort`; never imports concrete adapters
 - Does not extract text itself: it passes `existing_text` (from the `content` column) and/or the raw `binary_content` to the adapter, which decides what it needs
-- Writes the `_temp_content_for_extract` / `_temp_pages_processed` reuse columns only when the adapter reports `extracted_content` (see [Content reuse](#content-reuse-by-the-extract-operator))
+- Does not pass extracted text on: a downstream [Extract Operator](../extract/extract_operator_readme.md) converts the documents itself
 
 #### 2. Port ([`classification_port.py`](../../../src/docpipe/core/operators/quality/classification/ports/outbound/classification_port.py))
 - Defines `classify_document()` and the `from_config()` classmethod contract
@@ -100,22 +100,7 @@ flow with `"provider": "<ADAPTER_NAME>"`; no alias registration is needed.
 
 Adapters that do not need Docling text (for example, ones that classify from raw bytes) simply
 leave `extracted_content` and `extraction_metadata` as `None`; the operator then never runs
-Docling and does not write the reuse columns.
-
-### Content reuse by the Extract operator
-
-When the input table has no `content` column and the adapter had to extract text itself (the
-standard adapter does), the operator adds two temporary columns so a downstream
-[Extract Operator](../extract/extract_operator_readme.md) can skip a second Docling pass:
-
-| Column | Description |
-|---|---|
-| `_temp_content_for_extract` | Text extracted by the adapter |
-| `_temp_pages_processed` | Native Docling `page_count`, or an estimate from character count |
-
-The columns are written only when every document was extracted. If any document is skipped
-(unsupported extension, blank extraction) or fails to fetch, neither column is added, so Extract
-never sees mixed content.
+Docling.
 
 ---
 
@@ -361,8 +346,6 @@ All input columns are preserved. The operator appends:
 | `document_type` | `string` | Classified document type label |
 | `document_type_confidence` | `float32` | Confidence score (1–10); present when `include_confidence: true` |
 | `document_type_reasoning` | `string` | Explanation for the classification; present when `include_reasoning: true` |
-| `_temp_content_for_extract` | `string` | Internal reuse column for the Extract operator; added only when no `content` column was supplied and the adapter extracted text for every document |
-| `_temp_pages_processed` | `int` | Internal reuse column; added together with `_temp_content_for_extract` |
 
 **Note:** Documents with unsupported file extensions are not removed — they remain in the output table with `None` values in the classification columns and are tracked in `skipped_docs` metadata.
 
@@ -386,8 +369,6 @@ The operator adds the following columns to the output table:
 | `document_type` | string | Classified document type | Yes |
 | `document_type_confidence` | float | Confidence score (1-10) | If `include_confidence=true` |
 | `document_type_reasoning` | string | Classification explanation | If `include_reasoning=true` |
-| `_temp_content_for_extract` | string | Text extracted by the adapter, for reuse by Extract | Only when adapter extracted all documents |
-| `_temp_pages_processed` | int | Page count for the extracted text | Only with `_temp_content_for_extract` |
 
 ### Metadata
 

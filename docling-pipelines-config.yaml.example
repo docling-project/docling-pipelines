@@ -120,6 +120,72 @@ incremental_metadata:
 #     idle_ttl_seconds: 600   # Release idle converters after N seconds; 0 = keep until exit; default: 600
 
 # ============================================================================
+# Retrieval Configuration
+# ============================================================================
+# Searches the vector stores recorded on the data card of a document set or library.
+# Off by default. Values are read once at startup.
+#
+# Only a whole value of the form ${NAME} is replaced by an environment variable here.
+# $NAME and ${NAME:-default} are used as written.
+retrieval:
+  enabled: false
+  default_limit: 10             # Hits per store when the request sets no limit (1-100)
+  max_document_sets: 20         # Document sets searched per library, first N in library order
+  max_concurrent_searches: 8    # Store searches running at once, shared by all requests
+  search_timeout_seconds: 20    # Per store
+  vector:
+    reranker: "none"            # Only "none" is available
+    rerank_candidates: 30
+
+  # Where each vector store runs: one block of settings per provider, or several named connections.
+  # A name must match the "connection" label recorded on the data card. A store whose connection
+  # is not listed is skipped and never searched on another cluster.
+  vector_stores: {}
+  # vector_stores:
+  #   opensearch:               # One connection, used when the card records no label
+  #     host: "localhost"
+  #     port: 9200
+  #     username: "${OPENSEARCH_USERNAME}"
+  #     password: "${OPENSEARCH_PASSWORD}"
+  #   weaviate:                 # Named connections
+  #     weaviate-prod:
+  #       http_host: "weaviate.internal"
+  #       http_port: 8080
+  #       grpc_port: 50051
+
+  embeddings:
+    default_provider: "litellm" # Used when the card records no provider
+    # Exact model IDs per provider, or ["*"] for all of them. Nothing is allowed by default,
+    # because the model ID comes from the flow and the server would load it.
+    allowed_models: {}
+    # allowed_models:
+    #   litellm: ["openai/nomic-embed-text"]
+    providers: {}
+    # providers:
+    #   litellm:
+    #     api_base: "http://localhost:11434/v1"
+    #     api_key: "${LITELLM_API_KEY}"
+
+  # Set a model to get a written answer next to the hits.
+  # llm:
+  #   provider: "litellm"       # "watsonx" or "litellm"
+  #   model_id: "openai/llama3.1:8b"
+  #   provider_config:
+  #     api_base: "http://localhost:11434/v1"
+  #     api_key: "${LITELLM_API_KEY}"
+  synthesis:
+    max_context_chunks: 8
+
+  cache:
+    enabled: true
+    ttl_seconds: 300
+    max_size: 512
+  async_queue:
+    max_depth: 100
+    result_ttl_seconds: 900
+    max_results: 2048
+
+# ============================================================================
 # Global Storage Configuration Examples
 # ============================================================================
 
