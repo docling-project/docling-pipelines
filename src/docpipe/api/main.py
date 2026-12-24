@@ -69,7 +69,6 @@ from docpipe.core.constants.constants import EnvironmentVariables
 from docpipe.core.event_streaming.factory import EventStreamingFactory
 from docpipe.core.job_management.adapters.config.job_management_factory import get_default_factory
 from docpipe.exceptions.docpipe_exceptions import DocpipeException, ExternalServiceError
-from docpipe.mcp.server import mount_mcp_routes, unmount_mcp_routes
 from docpipe.utils.infrastructure.audit import sanitize_for_log
 from docpipe.utils.infrastructure.logging import (
     configure_third_party_loggers,
@@ -260,6 +259,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if event_listener is not None:
             event_listener.start()
             cleanup.push_async_callback(event_listener.stop)
+        from docpipe.mcp.server import mount_mcp_routes, unmount_mcp_routes
+
         mcp_mount = mount_mcp_routes(target_app=app)
         if mcp_mount is not None:
             mcp_app, mcp_routes = mcp_mount

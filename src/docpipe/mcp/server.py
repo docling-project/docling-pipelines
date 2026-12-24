@@ -89,7 +89,8 @@ def mount_mcp_routes(
     for route in mcp_app.routes:
         route_path = getattr(route, "path", "")
         if route_path.startswith("/.well-known/"):
-            added_routes.append(Route(route_path, endpoint=mcp_app, methods=["GET"], include_in_schema=False))
+            route_methods = sorted(getattr(route, "methods", None) or {"GET"})
+            added_routes.append(Route(route_path, endpoint=mcp_app, methods=route_methods, include_in_schema=False))
 
     target_app.router.routes.extend(added_routes)
     return mcp_app, added_routes

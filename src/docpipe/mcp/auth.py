@@ -205,7 +205,13 @@ def resolve_mcp_auth_provider(
 
     issuer_base = str(issuer_url).rstrip("/")
     resource_base = str(cfg.resource_server_url).rstrip("/")
-    default_audience = [resource_base] if resource_base.endswith("/mcp") else [resource_base, f"{resource_base}/mcp"]
+    resource_path = (cfg.resource_server_url.path or "").rstrip("/")
+    if resource_path.endswith("/mcp"):
+        provider_base_url = _HTTP_URL_ADAPTER.validate_python(resource_base.removesuffix("/mcp"))
+        default_audience = [resource_base]
+    else:
+        provider_base_url = cfg.resource_server_url
+        default_audience = [resource_base, f"{resource_base}/mcp"]
     scopes = cfg.required_scopes or None
     verifier = JWTVerifier(
         jwks_uri=str(jwks_uri),
@@ -216,7 +222,7 @@ def resolve_mcp_auth_provider(
     provider = RemoteAuthProvider(
         token_verifier=verifier,
         authorization_servers=[issuer_url],
-        base_url=cfg.resource_server_url,
+        base_url=provider_base_url,
         scopes_supported=scopes,
         required_scopes=scopes,
     )

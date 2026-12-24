@@ -102,7 +102,7 @@ def test_fastapi_app_streams_sse_progress_notifications(monkeypatch):
     def _mount_probe(*, target_app: FastAPI):
         return mount_mcp_routes(target_app=target_app, mcp_server=server)
 
-    monkeypatch.setattr("docpipe.api.main.mount_mcp_routes", _mount_probe)
+    monkeypatch.setattr("docpipe.mcp.server.mount_mcp_routes", _mount_probe)
 
     with TestClient(app, follow_redirects=False) as client:
         session_id = _initialize_session(client=client)
@@ -166,6 +166,9 @@ def test_mount_mcp_routes_enforces_transport_security_and_oauth_metadata(monkeyp
         meta = client.get("/.well-known/oauth-protected-resource/mcp")
         assert meta.status_code == 200
         assert meta.json()["resource"] == "https://mcp.example.com/mcp"
+
+        meta_options = client.options("/.well-known/oauth-protected-resource/mcp")
+        assert meta_options.status_code == 200
 
         bad_host = client.post(
             "/mcp",

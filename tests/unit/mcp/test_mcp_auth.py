@@ -335,3 +335,25 @@ def test_http_oauth_enforces_bearer_scopes_metadata_and_rbac(monkeypatch: pytest
         )
         assert allowed_call.status_code == 200
         assert "edited" in allowed_call.text
+
+
+def test_resource_server_url_with_mcp_suffix_avoids_double_mcp_path(monkeypatch: pytest.MonkeyPatch):
+    """A resource_server_url ending in /mcp advertises /mcp once and matches audience."""
+    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
+    monkeypatch.setenv("OAUTH2_ENABLED", "false")
+
+    auth = build_mcp_auth(config=_oauth_config(resource_server_url=AnyHttpUrl("https://mcp.example.com/mcp")))
+    assert auth is not None
+    assert auth.token_verifier.audience == ["https://mcp.example.com/mcp"]  # type: ignore[attr-defined]
+
+    server = FastMCP("docpipe-suffix-test", auth=auth)
+    app = server.http_app(path="/mcp", transport="streamable-http", stateless_http=True)
+    with TestClient(app, base_url="https://mcp.example.com") as client:
+        meta = client.get("/.well-known/oauth-protected-resource/mcp")
+        assert meta.status_code == 200
+        assert meta.json()["resource"] == "https://mcp.example.com/mcp"
+        assert client.get("/.well-known/oauth-protected-resource/mcp/mcp").status_code == 404
+
+    host_named_mcp = build_mcp_auth(config=_oauth_config(resource_server_url=AnyHttpUrl("http://mcp")))
+    assert host_named_mcp is not None
+    assert host_named_mcp.token_verifier.audience == ["http://mcp", "http://mcp/mcp"]  # type: ignore[attr-defined]
