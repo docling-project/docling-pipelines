@@ -84,11 +84,33 @@ def test_main_runs_streamable_http_server(monkeypatch: pytest.MonkeyPatch):
     assert run_calls == [
         {
             "transport": "streamable-http",
+            "path": "/mcp",
             "host": "0.0.0.0",
             "port": 8099,
             "json_response": False,
             "host_origin_protection": "auto",
             "allowed_hosts": ["mcp.example.com", "localhost"],
             "allowed_origins": ["https://app.example.com"],
+        }
+    ]
+
+    run_calls.clear()
+    monkeypatch.setenv("DOCPIPE_MCP_HOST", "")
+    monkeypatch.setenv("DOCPIPE_MCP_PORT", "")
+    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_HOSTS", "")
+    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_ORIGINS", "")
+
+    mcp_main.main()
+
+    assert run_calls == [
+        {
+            "transport": "streamable-http",
+            "path": "/mcp",
+            "host": "127.0.0.1",
+            "port": 8001,
+            "json_response": False,
+            "host_origin_protection": "auto",
+            "allowed_hosts": None,
+            "allowed_origins": None,
         }
     ]

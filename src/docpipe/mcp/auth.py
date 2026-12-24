@@ -31,6 +31,24 @@ logger = get_logger(__name__)
 
 _HTTP_URL_ADAPTER = TypeAdapter(AnyHttpUrl)
 
+# Asymmetric algorithms accepted by FastMCP JWTVerifier with a remote jwks_uri.
+_JWKS_ALLOWED_ALGORITHMS: frozenset[str] = frozenset(
+    {
+        "RS256",
+        "RS384",
+        "RS512",
+        "ES256",
+        "ES384",
+        "ES512",
+        "PS256",
+        "PS384",
+        "PS512",
+        "EdDSA",
+        "Ed25519",
+        "Ed448",
+    }
+)
+
 _OAUTH2_ENV_KEYS: tuple[str, ...] = (
     "OAUTH2_ENABLED",
     "OAUTH2_PROVIDER",
@@ -98,10 +116,15 @@ class MCPOAuthConfig(BaseSettings):
 
     @field_validator("algorithm", mode="before")
     @classmethod
-    def _empty_algorithm_to_default(cls, value: Any) -> Any:
-        """Fall back to RS256 when Docker/K8s forwards an empty algorithm string."""
+    def _validate_algorithm(cls, value: Any) -> Any:
+        """Fall back to RS256 on empty strings and reject unsupported/symmetric JWKS algorithms."""
         if value is None or (isinstance(value, str) and not value.strip()):
             return "RS256"
+        if isinstance(value, str):
+            normalized = value.strip()
+            if normalized not in _JWKS_ALLOWED_ALGORITHMS:
+                raise ValueError(f"Unsupported or symmetric JWKS algorithm: {normalized}")
+            return normalized
         return value
 
     @field_validator("required_scopes", mode="before")
@@ -213,12 +236,19 @@ def resolve_mcp_auth_provider(
         provider_base_url = cfg.resource_server_url
         default_audience = [resource_base, f"{resource_base}/mcp"]
     scopes = cfg.required_scopes or None
-    verifier = JWTVerifier(
-        jwks_uri=str(jwks_uri),
-        issuer=[issuer_base, f"{issuer_base}/"],
-        audience=cfg.audience or default_audience,
-        algorithm=cfg.algorithm,
-    )
+    try:
+        verifier = JWTVerifier(
+            jwks_uri=str(jwks_uri),
+            issuer=[issuer_base, f"{issuer_base}/"],
+            audience=cfg.audience or default_audience,
+            algorithm=cfg.algorithm,
+        )
+    except ValueError as exc:
+        msg = f"Invalid MCP OAuth JWT verifier configuration: {exc}"
+        if strict:
+            raise ConfigurationError(msg) from exc
+        logger.error("%s; skipping /mcp mount. Existing API and UI routes remain unaffected.", msg)
+        return False, None
     provider = RemoteAuthProvider(
         token_verifier=verifier,
         authorization_servers=[issuer_url],
@@ -245,7 +275,7 @@ def _extract_username(*, token: AccessToken) -> str:
     claims: Mapping[str, Any] = token.claims or {}
     for claim_key in ("sub", "preferred_username", "email"):
         raw_val = claims.get(claim_key)
-        if isinstance(raw_val, str) and is_reserved_username(raw_val):
+        if isinstance(raw_val, str) and is_reserved_username(raw_val.strip()):
             logger.warning("Rejected MCP token carrying a reserved username claim")
             raise PermissionDeniedException("Identity provider returned a reserved username", action="mcp.auth")
 
@@ -261,6 +291,10 @@ def _extract_username(*, token: AccessToken) -> str:
     else:
         logger.warning("Rejected MCP token with no resolvable subject claim")
         raise PermissionDeniedException("MCP token has no resolvable subject claim", action="mcp.auth")
+
+    if is_reserved_username(subject):
+        logger.warning("Rejected MCP token carrying a reserved subject")
+        raise PermissionDeniedException("Identity provider returned a reserved username", action="mcp.auth")
 
     provider = get_oauth2_provider(_get_cached_oauth2_config()).get_provider_name()
     username = f"oidc:{provider}:{subject}"

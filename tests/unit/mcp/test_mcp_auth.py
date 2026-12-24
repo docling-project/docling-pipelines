@@ -136,6 +136,27 @@ def test_invalid_mcp_oauth_url_skips_mount_or_raises_strict(monkeypatch: pytest.
         resolve_mcp_auth_provider(strict=True)
 
 
+@pytest.mark.parametrize("algorithm", ["HS256", "none", "INVALID"])
+def test_invalid_mcp_oauth_algorithm_skips_mount_or_raises_strict(
+    monkeypatch: pytest.MonkeyPatch,
+    algorithm: str,
+):
+    """Symmetric or unsupported JWT algorithms skip mount in addon mode and raise ConfigurationError in strict mode."""
+    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
+    monkeypatch.setenv("OAUTH2_ENABLED", "false")
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", "https://auth.example.com")
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", "https://mcp.example.com")
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_JWKS_URI", "https://auth.example.com/.well-known/jwks.json")
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ALGORITHM", algorithm)
+
+    should_mount, provider = resolve_mcp_auth_provider(strict=False)
+    assert should_mount is False
+    assert provider is None
+
+    with pytest.raises(ConfigurationError, match="algorithm"):
+        resolve_mcp_auth_provider(strict=True)
+
+
 def test_resolve_actor_unauthenticated_respects_auth_enabled(monkeypatch: pytest.MonkeyPatch):
     """Missing token returns SYSTEM_ACTOR only when DOCPIPE_AUTH_ENABLED is disabled."""
     monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
@@ -215,6 +236,25 @@ def test_resolve_actor_rejects_missing_subject_and_reserved_username():
     )
     with pytest.raises(PermissionDeniedException):
         resolve_mcp_actor(token=reserved_token)
+
+    padded_reserved_token = AccessToken(
+        token="tok",
+        client_id="client-1",
+        scopes=[],
+        claims={"sub": "  <system>  "},
+    )
+    with pytest.raises(PermissionDeniedException):
+        resolve_mcp_actor(token=padded_reserved_token)
+
+    reserved_subject_attr_token = AccessToken(
+        token="tok",
+        client_id="client-1",
+        scopes=[],
+        subject="<system>",
+        claims={},
+    )
+    with pytest.raises(PermissionDeniedException):
+        resolve_mcp_actor(token=reserved_subject_attr_token)
 
 
 def test_http_oauth_enforces_bearer_scopes_metadata_and_rbac(monkeypatch: pytest.MonkeyPatch):

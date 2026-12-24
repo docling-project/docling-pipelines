@@ -3,16 +3,12 @@
 
 """Integration tests for mounting Flow MCP at ``/mcp`` inside FastAPI."""
 
-from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from fastmcp import Context
-from pydantic import AnyHttpUrl
 
 from docpipe.api.main import app
-from docpipe.mcp.auth import MCPOAuthConfig, build_mcp_auth
-from docpipe.mcp.server import create_server, mount_mcp_routes, unmount_mcp_routes
+from docpipe.mcp.server import create_server, mount_mcp_routes
 
 
 def _initialize_session(*, client: TestClient, headers: dict[str, str] | None = None) -> str:
@@ -132,37 +128,18 @@ def test_fastapi_app_streams_sse_progress_notifications(monkeypatch):
 
 
 def test_mount_mcp_routes_enforces_transport_security_and_oauth_metadata(monkeypatch):
-    """mount_mcp_routes enforces Host/Origin allowlists and exposes RFC 9728 metadata."""
+    """Main FastAPI app enforces Host/Origin allowlists, OIDC Bearer auth, and RFC 9728 metadata."""
     monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
+    monkeypatch.setenv("JWT_SECRET_KEY", "test-jwt-secret-key-at-least-32-chars-long")
     monkeypatch.setenv("OAUTH2_ENABLED", "false")
-    auth = build_mcp_auth(
-        config=MCPOAuthConfig(
-            issuer_url=AnyHttpUrl("https://auth.example.com"),
-            resource_server_url=AnyHttpUrl("https://mcp.example.com"),
-            jwks_uri=AnyHttpUrl("https://auth.example.com/.well-known/jwks.json"),
-        )
-    )
-    server = create_server(auth=auth)
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", "https://auth.example.com")
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", "https://mcp.example.com")
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_JWKS_URI", "https://auth.example.com/.well-known/jwks.json")
+    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_HOSTS", "mcp.example.com")
+    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_ORIGINS", "https://app.example.com")
+    monkeypatch.setattr("docpipe.api.main._start_bff", lambda: (None, ""))
 
-    @asynccontextmanager
-    async def lifespan(target_app: FastAPI):
-        mounted = mount_mcp_routes(
-            target_app=target_app,
-            mcp_server=server,
-            allowed_hosts=["mcp.example.com"],
-            allowed_origins=["https://app.example.com"],
-        )
-        assert mounted is not None
-        mcp_app, added_routes = mounted
-        try:
-            async with mcp_app.router.lifespan_context(mcp_app):
-                yield
-        finally:
-            unmount_mcp_routes(target_app=target_app, routes=added_routes)
-
-    test_app = FastAPI(lifespan=lifespan)
-
-    with TestClient(test_app, base_url="https://mcp.example.com", follow_redirects=False) as client:
+    with TestClient(app, base_url="https://mcp.example.com", follow_redirects=False) as client:
         meta = client.get("/.well-known/oauth-protected-resource/mcp")
         assert meta.status_code == 200
         assert meta.json()["resource"] == "https://mcp.example.com/mcp"
@@ -191,3 +168,8 @@ def test_mount_mcp_routes_enforces_transport_security_and_oauth_metadata(monkeyp
         )
         assert unauth.status_code == 401
         assert "Bearer" in unauth.headers.get("www-authenticate", "")
+
+    assert all(
+        getattr(route, "path", None) != "/mcp" and not str(getattr(route, "path", "")).startswith("/.well-known/")
+        for route in app.router.routes
+    )

@@ -6,7 +6,7 @@
 import os
 
 from docpipe.mcp.auth import resolve_mcp_auth_provider
-from docpipe.mcp.server import create_server, get_mcp_transport_security
+from docpipe.mcp.server import MCP_PATH, create_server, get_mcp_transport_security
 from docpipe.utils.infrastructure.logging import get_logger, setup_logging
 
 logger = get_logger(__name__)
@@ -17,12 +17,13 @@ def main() -> None:
     setup_logging()
     _, resolved_auth = resolve_mcp_auth_provider(strict=True)
     server = create_server(auth=resolved_auth)
-    host = os.getenv("DOCPIPE_MCP_HOST", "127.0.0.1")
-    port = int(os.getenv("DOCPIPE_MCP_PORT", "8001"))
+    host = os.getenv("DOCPIPE_MCP_HOST") or "127.0.0.1"
+    port = int(os.getenv("DOCPIPE_MCP_PORT") or "8001")
     allowed_hosts, allowed_origins = get_mcp_transport_security()
-    logger.info("Starting Flow MCP server on %s:%d/mcp", host, port)
+    logger.info("Starting Flow MCP server on %s:%d%s", host, port, MCP_PATH)
     server.run(
         transport="streamable-http",
+        path=MCP_PATH,
         host=host,
         port=port,
         json_response=False,
