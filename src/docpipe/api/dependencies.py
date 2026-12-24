@@ -15,7 +15,7 @@ from fastapi import Depends
 from docpipe.core.assets.common.domain.ports import AttachmentRepository
 from docpipe.core.assets.common.domain.ports.asset_repository import AssetRepository
 from docpipe.core.assets.common.factories import AttachmentRepositoryFactory
-from docpipe.core.assets.common.factories.asset_repository_factory import AssetRepositoryFactory, RepositoryType
+from docpipe.core.assets.common.factories.asset_repository_factory import AssetRepositoryFactory
 from docpipe.core.assets.document_libraries.application.services.document_library_service import (
     DocumentLibraryService,
 )
@@ -24,11 +24,9 @@ from docpipe.core.assets.document_sets.application.services.data_card_service im
 from docpipe.core.assets.document_sets.application.services.document_set_service import DocumentSetService
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.core.assets.document_sets.domain.ports.data_store import DocumentSetStorage as DocumentSetDataStore
-from docpipe.core.assets.document_sets.domain.types import DataStoreConfig
 from docpipe.core.assets.document_sets.factories import DataStoreFactory
 from docpipe.core.assets.flows.application.services import FlowService
 from docpipe.core.assets.flows.domain.models.flow import Flow
-from docpipe.core.constants.constants import DocpipeConstants
 from docpipe.core.custom_operators.service import CustomOperatorService
 from docpipe.core.event_streaming.factory import EventStreamingFactory
 from docpipe.core.event_streaming.mapping_service import EventMappingService
@@ -177,11 +175,7 @@ def get_document_set_data_store() -> DocumentSetDataStore:
     """
     from typing import cast
 
-    _, repo_config = AssetRepositoryFactory.get_repository_config(asset_type_name=DocumentSet.get_config_key())
-    adapter_name: str = repo_config.get("storage_adapter", RepositoryType.DUCKDB.value)
-    database_path: str = repo_config.get("database_path", DocpipeConstants.DOCUMENT_SET_DEFAULT_DB_PATH)
-    data_config: DataStoreConfig = {"database_path": database_path}
-    data_store = DataStoreFactory.create(adapter_name=adapter_name, config=data_config)
+    data_store = DataStoreFactory.create_from_config()
     return cast(DocumentSetDataStore, data_store)
 
 
@@ -200,18 +194,7 @@ def get_document_set_attachment_repository() -> AttachmentRepository:
     Returns:
         AttachmentRepository: Configured attachment repository instance (cached singleton)
     """
-    repo_type, repo_config = AssetRepositoryFactory.get_repository_config(asset_type_name=DocumentSet.get_config_key())
-    database_path: str = repo_config.get("database_path", DocpipeConstants.DOCUMENT_SET_DEFAULT_DB_PATH)
-    if repo_type.lower() == RepositoryType.POSTGRES.value:
-        return AttachmentRepositoryFactory.create(
-            adapter_name=RepositoryType.POSTGRES.value,
-            config={**repo_config, "database_path": database_path},
-        )
-    adapter_name: str = repo_config.get("storage_adapter", RepositoryType.DUCKDB.value)
-    return AttachmentRepositoryFactory.create(
-        adapter_name=adapter_name,
-        config={"database_path": database_path},
-    )
+    return AttachmentRepositoryFactory.create_from_config(asset_type_name=DocumentSet.get_config_key())
 
 
 def get_document_set_service(

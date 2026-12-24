@@ -302,3 +302,49 @@ class TestGetAdapterInfo:
             AttachmentRepositoryFactory.get_adapter_info(adapter_name="anything")
 
         assert "none" in str(exc_info.value)
+
+
+# ---------------------------------------------------------------------------
+# create_from_config()
+# ---------------------------------------------------------------------------
+
+
+class TestCreateFromConfig:
+    """create_from_config() reads repository type/config from the config file."""
+
+    _CFG = "docpipe.core.assets.common.factories.asset_repository_factory.AssetRepositoryFactory.get_repository_config"
+
+    def test_duckdb_uses_storage_adapter_and_database_path(self, registered_stub):
+        from unittest.mock import patch
+
+        AttachmentRepositoryFactory._adapters.setdefault("postgres", _StubAttachmentRepository)
+        with patch(self._CFG, return_value=("duckdb", {"storage_adapter": "stub", "database_path": "/x/ds.db"})):
+            result = AttachmentRepositoryFactory.create_from_config(asset_type_name="documentset")
+
+        assert isinstance(result, _StubAttachmentRepository)
+        assert result._config == {"database_path": "/x/ds.db"}
+
+    def test_postgres_type_co_locates_with_full_connection_config(self):
+        from unittest.mock import patch
+
+        AttachmentRepositoryFactory._adapters["postgres"] = _StubAttachmentRepository
+        with patch(
+            self._CFG,
+            return_value=("Postgres", {"host": "db", "schema": "assets", "database_path": "/x/ds.db"}),
+        ):
+            result = AttachmentRepositoryFactory.create_from_config()
+
+        assert isinstance(result, _StubAttachmentRepository)
+        assert result._config["host"] == "db"
+        assert result._config["schema"] == "assets"
+        assert result._config["database_path"] == "/x/ds.db"
+
+    def test_adapter_and_config_overrides_win(self, registered_stub):
+        from unittest.mock import patch
+
+        with patch(self._CFG, return_value=("duckdb", {"storage_adapter": "postgres", "database_path": "/x/ds.db"})):
+            result = AttachmentRepositoryFactory.create_from_config(
+                adapter_name="stub", config_override={"database_path": "/override.db"}
+            )
+
+        assert result._config == {"database_path": "/override.db"}
