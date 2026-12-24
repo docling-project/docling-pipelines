@@ -456,8 +456,10 @@ class TestEndToEndWiring:
     """YAML-configured ``type: postgres`` drives both the flow operator and the API providers."""
 
     @pytest.fixture
-    def postgres_yaml_config(self, tmp_path, monkeypatch, *, repo_config):
-        database_path = str(tmp_path / "document_sets.duckdb")
+    def postgres_yaml_config(self, tmp_path, monkeypatch, *, repo_config, duckdb_data_root):
+        # The operator still writes the set's rows to this DuckDB file, so it
+        # must sit under the data root like any flow-supplied database_path.
+        database_path = str(duckdb_data_root / "document_sets.duckdb")
         yaml_config = {
             "assets_management": {
                 "documentset_repository": {
