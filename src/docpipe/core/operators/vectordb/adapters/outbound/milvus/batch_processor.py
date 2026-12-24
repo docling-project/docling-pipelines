@@ -454,38 +454,33 @@ class MilvusBatchProcessor:
         if not doc_ids:
             return 0, 0
 
-        try:
-            # Create batches for deletion
-            batches = [doc_ids[i : i + BULK_DELETE_BATCH_SIZE] for i in range(0, len(doc_ids), BULK_DELETE_BATCH_SIZE)]
+        # Create batches for deletion
+        batches = [doc_ids[i : i + BULK_DELETE_BATCH_SIZE] for i in range(0, len(doc_ids), BULK_DELETE_BATCH_SIZE)]
 
-            total_success = 0
-            total_failed = 0
+        total_success = 0
+        total_failed = 0
 
-            for batch in batches:
-                try:
-                    # Build filter expression for deletion
-                    filter_expr = f"{self.primary_key_field} in {batch}"
+        for batch in batches:
+            try:
+                # Build filter expression for deletion
+                filter_expr = f"{self.primary_key_field} in {batch}"
 
-                    # Delete documents
-                    result = self.client.delete(collection_name=self.collection_name, filter=filter_expr)
+                # Delete documents
+                result = self.client.delete(collection_name=self.collection_name, filter=filter_expr)
 
-                    # Milvus delete returns the number of deleted entities
-                    if isinstance(result, dict):
-                        delete_count = result.get("delete_count", len(batch))
-                    else:
-                        delete_count = len(batch)
+                # Milvus delete returns the number of deleted entities
+                if isinstance(result, dict):
+                    delete_count = result.get("delete_count", len(batch))
+                else:
+                    delete_count = len(batch)
 
-                    total_success += delete_count
+                total_success += delete_count
 
-                except Exception as e:
-                    logger.error("Delete batch failed: %s", e)
-                    total_failed += len(batch)
+            except Exception as e:
+                logger.error("Delete batch failed: %s", e)
+                total_failed += len(batch)
 
-            return total_success, total_failed
-
-        except Exception as e:
-            logger.error("Delete documents failed: %s", e)
-            return 0, len(doc_ids)
+        return total_success, total_failed
 
     def get_document_count(self) -> int:
         """
