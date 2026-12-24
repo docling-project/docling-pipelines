@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Standard LLM classification adapter.
 
 Implements :class:`ClassificationPort` for the ``litellm`` and ``watsonx``
@@ -368,9 +371,7 @@ class StandardLLMClassificationAdapter(ClassificationPort):
         This adapter classifies from text.  When *existing_text* is given it is
         used directly.  Otherwise the text is extracted from *binary_content*
         with Docling, and the extracted text plus its extraction metadata are
-        returned on the response (``extracted_content`` / ``extraction_metadata``)
-        so the operator can hand them to downstream operators without a second
-        extraction.
+        returned on the response (``extracted_content`` / ``extraction_metadata``).
 
         Args:
             doc_name: File name (used for Docling format detection when
