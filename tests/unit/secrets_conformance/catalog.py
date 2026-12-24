@@ -10,6 +10,7 @@ declared, is reported with the operator and the field.
 
 import copy
 import enum
+import importlib.util
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -359,6 +360,14 @@ CASES: tuple[Case, ...] = (
             "username": {"auth_type": "client_password", "password": "p"},
         },
     ),
+    Case(
+        "vectordb",
+        "provider",
+        "pinecone",
+        _PC,
+        {"provider": "pinecone", "provider_config": {"index_name": "canary-index"}},
+        {"api_key": S},
+    ),
     # --- LLM-backed operators ---
     *(
         Case(
@@ -511,6 +520,8 @@ _NO_FAKE = "Reached only through a client the fakes do not cover."
 _DOCLING_LIB = (
     "Docling parses a local file and no remote client is faked; the engine options are used only for remote VLM calls."
 )
+_PINECONE_NOT_INSTALLED = importlib.util.find_spec("pinecone") is None
+_PINECONE_REASON = "Optional pinecone package is not installed in this environment."
 
 NOT_REACHED: dict[tuple[str, str], str] = {
     **{
@@ -541,6 +552,14 @@ NOT_REACHED: dict[tuple[str, str], str] = {
         for name in ("api_base", "api_key")
         for s in ("client_failure", "mid_run_failure")
     },
+    **(
+        {
+            ("vectordb:pinecone:provider_config.api_key", s): _PINECONE_REASON
+            for s in ("client_failure", "mid_run_failure")
+        }
+        if _PINECONE_NOT_INSTALLED
+        else {}
+    ),
 }
 """Scenario/field pairs whose client stage the fakes cannot reach, with the reason.
 
@@ -564,6 +583,7 @@ SUCCESS_NEEDS_REAL_SERVER: dict[str, str] = {
     "extract_operator:docling_serve:text_extraction.provider_config.vlm_pipeline.api.url": (
         "The do-nothing fake client returns no HTTP response, so the extraction legitimately fails."
     ),
+    **({"vectordb:pinecone:provider_config.api_key": _PINECONE_REASON} if _PINECONE_NOT_INSTALLED else {}),
 }
 """Entries whose success scenario ends in a node failure the fakes cannot avoid; the sinks are scanned regardless."""
 

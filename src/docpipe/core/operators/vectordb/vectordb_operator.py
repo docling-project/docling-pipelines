@@ -51,6 +51,12 @@ VectorStoreFactory.register_lazy(
 )
 logger.debug("Weaviate adapter registered (lazy)")
 
+# Pinecone adapter (lazy - requires pinecone)
+VectorStoreFactory.register_lazy(
+    "pinecone", "docpipe.core.operators.vectordb.adapters.outbound.pinecone.adapter", "PineconeAdapter"
+)
+logger.debug("Pinecone adapter registered (lazy)")
+
 # Constants
 ENGINE_KEY: str = "engine"
 ALGORITHM_KEY: str = "algorithm"
@@ -1127,6 +1133,10 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
         from docpipe.core.operators.vectordb.adapters.outbound.opensearch.config import (
             OpenSearchConfig,
         )
+        from docpipe.core.operators.vectordb.adapters.outbound.pinecone.config import PineconeConfig
+        from docpipe.core.operators.vectordb.adapters.outbound.pinecone.constants import (
+            ADAPTER_NAME as PINECONE_ADAPTER_NAME,
+        )
         from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import (
             ADAPTER_NAME as WEAVIATE_ADAPTER_NAME,
         )
@@ -1144,6 +1154,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                 overrides={"applicability": MilvusConfig.applicability()},
             ),
             WEAVIATE_ADAPTER_NAME: OperatorUtils.model_schema_to_docpipe(schema=WeaviateConfig.model_json_schema()),
+            PINECONE_ADAPTER_NAME: OperatorUtils.model_schema_to_docpipe(schema=PineconeConfig.model_json_schema()),
         }
 
     @staticmethod
@@ -1158,6 +1169,10 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             ADAPTER_NAME as OPENSEARCH_ADAPTER_NAME,
         )
         from docpipe.core.operators.vectordb.adapters.outbound.opensearch.config import OpenSearchConfig
+        from docpipe.core.operators.vectordb.adapters.outbound.pinecone.config import PineconeConfig
+        from docpipe.core.operators.vectordb.adapters.outbound.pinecone.constants import (
+            ADAPTER_NAME as PINECONE_ADAPTER_NAME,
+        )
         from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import (
             ADAPTER_NAME as WEAVIATE_ADAPTER_NAME,
         )
@@ -1170,6 +1185,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
                 OPENSEARCH_ADAPTER_NAME: OpenSearchConfig,
                 MILVUS_ADAPTER_NAME: MilvusConfig,
                 WEAVIATE_ADAPTER_NAME: WeaviateConfig,
+                PINECONE_ADAPTER_NAME: PineconeConfig,
             },
         )
 
@@ -1187,7 +1203,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             OperatorConstants.Misc.CATEGORY: VectorDBOperator.category.value,
             OperatorConstants.Misc.IS_OPERATOR_AVAILABLE: VectorDBOperator.is_available(),
             OperatorConstants.Misc.LABEL: "Vector Database",
-            OperatorConstants.Config.DESCRIPTION: "Store documents and embeddings in vector databases for similarity search. Supports OpenSearch, Milvus, and Weaviate through adapters.",
+            OperatorConstants.Config.DESCRIPTION: "Store documents and embeddings in vector databases for similarity search. Supports OpenSearch, Milvus, Weaviate, and Pinecone through adapters.",
             OperatorConstants.Config.FEATURES: {
                 OperatorConstants.Columns.DOC_ID_HASH_DEFAULT: {
                     OperatorConstants.Misc.NAME: "Document ID",
@@ -1225,7 +1241,7 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             OperatorConstants.Config.ATTRIBUTES: {
                 OperatorConstants.Config.PROVIDER: {
                     OperatorConstants.Misc.NAME: "Vector Database Provider",
-                    OperatorConstants.Config.DESCRIPTION: "Type of vector database provider. Supported values: opensearch, milvus, weaviate.",
+                    OperatorConstants.Config.DESCRIPTION: "Type of vector database provider. Supported values: opensearch, milvus, weaviate, pinecone.",
                     OperatorConstants.Config.REQUIRED: False,
                     OperatorConstants.Config.DEFAULT: PROVIDER_DEFAULT,
                     OperatorConstants.Config.VALID_VALUES: VectorStoreFactory.list_adapters(),

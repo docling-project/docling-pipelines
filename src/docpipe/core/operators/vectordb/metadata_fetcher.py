@@ -11,6 +11,7 @@ All adapter-specific logic lives in the adapter layer:
   - OpenSearch: adapters/outbound/opensearch/resource_metadata.py
   - Milvus: adapters/outbound/milvus/resource_metadata.py
   - Weaviate: adapters/outbound/weaviate/resource_metadata.py
+  - Pinecone: adapters/outbound/pinecone/resource_metadata.py
 """
 
 from __future__ import annotations
@@ -154,6 +155,7 @@ class VectorDBMetadataFetcher:
       - opensearch: adapters/outbound/opensearch/resource_metadata.OpenSearchResourceMetadata
       - milvus: adapters/outbound/milvus/resource_metadata.MilvusResourceMetadata
       - weaviate: adapters/outbound/weaviate/resource_metadata.WeaviateResourceMetadata
+      - pinecone: adapters/outbound/pinecone/resource_metadata.PineconeResourceMetadata
 
     This class owns only the shared helpers (_normalise_feature_mappings,
     _default_feature_mappings_from_features, _empty_result) and injects them
@@ -198,6 +200,15 @@ class VectorDBMetadataFetcher:
             )
 
             return OpenSearchResourceMetadata.project_mappable_features(available_features=available_features)
+
+        if adapter_name == OperatorConstants.VectorDB.PINECONE:
+            from docpipe.core.operators.vectordb.adapters.outbound.pinecone.resource_metadata import (
+                PineconeResourceMetadata,
+            )
+
+            return PineconeResourceMetadata.project_mappable_features(
+                available_features=available_features, operator_config=operator_config
+            )
 
         return dict(available_features)
 
@@ -280,6 +291,20 @@ class VectorDBMetadataFetcher:
             )
 
             return WeaviateResourceMetadata().fetch(
+                provider_config=provider_config,
+                operator_config=operator_config,
+                available_features=available_features,
+                normalise_feature_mappings=self._normalise_feature_mappings,
+                default_feature_mappings_from_features=self._default_feature_mappings_from_features,
+                empty_result=self._empty_result,
+            )
+
+        if adapter_name == OperatorConstants.VectorDB.PINECONE:
+            from docpipe.core.operators.vectordb.adapters.outbound.pinecone.resource_metadata import (
+                PineconeResourceMetadata,
+            )
+
+            return PineconeResourceMetadata().fetch(
                 provider_config=provider_config,
                 operator_config=operator_config,
                 available_features=available_features,

@@ -2156,7 +2156,7 @@ See [`docs/operators/functional/keyword_count_readme.md`](../operators/functiona
 
 | Parameter            | Type   | Required | Default       | Description                                                                 |
 | -------------------- | ------ | -------: | ------------- | --------------------------------------------------------------------------- |
-| `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, or `weaviate`)                    |
+| `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, `weaviate`, or `pinecone`)        |
 | `doc_id_column`      | string |       No | `doc_id_hash` | Primary document id column                                                  |
 | `connection`         | string |       No | -             | Non-secret cluster label (for example `opensearch-prod`) recorded on the data card; does not select the host written to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
 | `provider_config`    | object |      Yes | -             | Connection parameters and resource name for the backend (see examples below)|
@@ -2182,6 +2182,8 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
   - For multi-model scenarios with Milvus, use separate collections per embedding model
 - **Weaviate**: Full multi-model support
   - Each dense vector column becomes its own named vector, with its dimension auto-detected from the data
+- **Pinecone**: Single-model dense vector support
+  - Stores one dense vector per chunk; multiple dense vector columns, `vector_binary`, and `add_sparse_vector: true` are rejected
 
 **Supported Vector Databases:**
 
@@ -2221,6 +2223,12 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
    - Authentication: none, API key, bearer token, or client password (credentials require TLS)
    - BM25 keyword search through `add_sparse_vector`; no stored sparse vector
    - The primary feature is mapped to the `pk` property; access control (`allowed_users`) is not supported
+
+4. **Pinecone** (`provider: "pinecone"`)
+   - Serverless (`spec_type: "serverless"`) or Pod-based (`spec_type: "pod"`, requiring `environment` and `pod_type`)
+   - Optional direct data-plane `host` (`https://` or bare hostname; bypasses control-plane index creation/description)
+   - Distance metrics: `cosine` (default), `dotproduct`, `euclidean`
+   - Single dense vector per chunk; `vector_binary`, `add_sparse_vector: true`, and multiple dense vector columns are rejected
 
 **OpenSearch Configuration Example:**
 
@@ -2451,6 +2459,20 @@ When `add_sparse_vector: true` is set:
   `sparse_embeddings` mapping, or BM25 distance metric is needed.
 
 See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
+
+**Pinecone:**
+
+- `index_name`: **Required** - Pinecone index name (`^[a-z0-9-]+$`, max 45 characters)
+- `api_key`: **Required** - Pinecone API key (supports `$PINECONE_API_KEY` / `${PINECONE_API_KEY}`)
+- `namespace`: Target namespace (default: `""`)
+- `host`: Optional direct data-plane host (`https://` or bare hostname; `http://` is rejected). Bypasses control-plane `has_index`/`create_index`/`describe_index` and validates dimension via `describe_index_stats()`
+- `spec_type`: `serverless` (default) or `pod`
+- `cloud`, `region`: Serverless cloud (`aws`, `gcp`, `azure`; default `aws`) and region (default `us-east-1`)
+- `environment`, `pod_type`, `replicas`, `pods`: Pod-based index settings (`environment` and `pod_type` required when `spec_type: "pod"` without `host`)
+- `metric`: `cosine` (default), `dotproduct`, or `euclidean`
+- `batch_size`, `timeout`, `index_ready_timeout`: Write batching and timeout settings
+
+See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#pinecone-provider_config-fields) for full parameter details, limits, and troubleshooting.
 
 **Notes:**
 
