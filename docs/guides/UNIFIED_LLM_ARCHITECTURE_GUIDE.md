@@ -608,7 +608,7 @@ a historical inconsistency, not an intentional design difference.
         "temperature": 0.0,
         "max_tokens": 2000
       },
-      "max_doc_chars": 8000,
+      "max_input_tokens": 4096,
       "expand_extracted_data": false
     }
   }

@@ -4,11 +4,13 @@
 """Tests for LLM entity extraction adapters (LLMEntityAdapter base and its subclasses)."""
 
 import json
+import warnings
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.extract.adapters.outbound.entity_extraction import llm_entity_adapter
 from docpipe.core.operators.extract.adapters.outbound.entity_extraction.litellm_entity_adapter import (
     LiteLLMEntityAdapter,
 )
@@ -210,31 +212,81 @@ class TestLLMEntityAdapterSchemaFreeExtraction:
 class TestLLMEntityAdapterContentHandling:
     """Tests for content handling and truncation."""
 
-    def test_content_truncation(self, mock_llm_adapter, litellm_config):
-        """Test that content is truncated when exceeding max_doc_chars."""
+    def test_long_content_is_processed_in_parts(self, mock_llm_adapter, litellm_config):
+        """Content above the limit is sent in several calls, and none of it is lost."""
         adapter = LiteLLMEntityAdapter(config=litellm_config)
-
-        # Create content longer than max_doc_chars (8000)
-        long_content = "A" * 10000
-
-        mock_response = json.dumps({"entity": "value"})
-        mock_llm_adapter.chat.return_value = mock_response
+        mock_llm_adapter.chat.side_effect = [json.dumps({"first": "a"}), json.dumps({"second": "b"})]
 
         result = adapter.extract_entities_single(
-            doc_id="doc5",
-            doc_name="long_doc.txt",
-            content=long_content,
-            schema=None,
+            doc_id="doc5", doc_name="long_doc.txt", content="A" * 10000, schema=None
         )
 
         assert result[OperatorConstants.Extraction.SUCCESS] is True
+        assert result[OperatorConstants.Misc.ENTITIES] == {"first": "a", "second": "b"}
+        assert result[OperatorConstants.Extraction.FAILED_CHUNKS] == 0
+        prompts = [call.kwargs["messages"][1]["content"] for call in mock_llm_adapter.chat.call_args_list]
+        assert len(prompts) == 2
+        parts = [prompt.count("AAAA") * 4 for prompt in prompts]
+        assert sum(parts) == 10000
 
-        # Verify truncated content was sent to LLM
-        call_args = mock_llm_adapter.chat.call_args
-        messages = call_args.kwargs["messages"]
-        prompt = messages[1]["content"]
-        # Content should be truncated to 8000 chars
-        assert "A" * 8000 in prompt
+    def test_failed_part_is_reported(self, mock_llm_adapter, litellm_config):
+        """The result says how many parts failed."""
+        adapter = LiteLLMEntityAdapter(config=litellm_config)
+        mock_llm_adapter.chat.side_effect = [json.dumps({"first": "a"}), RuntimeError("timeout")]
+
+        result = adapter.extract_entities_single(doc_id="d", doc_name="d", content="A" * 10000, schema=None)
+
+        assert result[OperatorConstants.Extraction.SUCCESS] is True
+        assert result[OperatorConstants.Extraction.FAILED_CHUNKS] == 1
+
+    def test_all_parts_failed_fails_the_document(self, mock_llm_adapter, litellm_config):
+        """A document without any usable part is a failure, not an empty success."""
+        adapter = LiteLLMEntityAdapter(config=litellm_config)
+        mock_llm_adapter.chat.side_effect = RuntimeError("timeout")
+
+        result = adapter.extract_entities_single(doc_id="d", doc_name="d", content="A" * 10000, schema=None)
+
+        assert result[OperatorConstants.Extraction.SUCCESS] is False
+        assert "timeout" in result[OperatorConstants.Extraction.ERROR]
+
+    def test_messages_for_a_document_that_fits(self, mock_llm_adapter, litellm_config, sample_schema):
+        """A document that fits is sent with the plain schema prompt and the configured options."""
+        adapter = LiteLLMEntityAdapter(config=litellm_config)
+        mock_llm_adapter.chat.return_value = "{}"
+
+        adapter.extract_entities_single(doc_id="d", doc_name="d", content="Invoice 1\n", schema=sample_schema)
+
+        mock_llm_adapter.chat.assert_called_once_with(
+            messages=[
+                {
+                    "role": "system",
+                    "content": OperatorConstants.ExtractionModes.ENTITY_EXTRACTION_SYSTEM_PROMPT,
+                },
+                {
+                    "role": "user",
+                    "content": adapter._build_schema_prompt(content="Invoice 1\n", schema=sample_schema),
+                },
+            ],
+            temperature=0.0,
+            max_tokens=4096,
+        )
+
+    @pytest.mark.parametrize(
+        "schema",
+        [
+            {"fields": [{"name": "a", "type": "string"}, {"name": "b", "type": "string"}]},
+            {"columns": {"a": "string", "b": "string"}},
+            {"a": "string", "b": "string"},
+        ],
+    )
+    def test_stops_early_for_all_schema_formats(self, mock_llm_adapter, litellm_config, schema):
+        """No further call is made once all scalar fields are filled."""
+        adapter = LiteLLMEntityAdapter(config=litellm_config)
+        mock_llm_adapter.chat.return_value = json.dumps({"a": "1", "b": "2"})
+
+        adapter.extract_entities_single(doc_id="d", doc_name="d", content="A" * 30000, schema=schema)
+
+        assert mock_llm_adapter.chat.call_count == 1
 
     def test_bytes_to_string_conversion(self, mock_llm_adapter, litellm_config):
         """Test that bytes content is converted to string."""
@@ -580,3 +632,87 @@ class TestLLMEntityAdapterNormaliseResponse:
         adapter = LiteLLMEntityAdapter(config=litellm_config)
         result = adapter._normalise_response("plain string")
         assert result == "plain string"
+
+
+@pytest.mark.unit
+@pytest.mark.usefixtures("mock_llm_adapter")
+class TestLLMEntityAdapterInputLimits:
+    """Tests for ``max_input_tokens`` and the deprecated ``max_doc_chars``."""
+
+    @staticmethod
+    def _config(litellm_config, **limits):
+        config = {key: value for key, value in litellm_config.items() if key != "max_doc_chars"}
+        return config | limits
+
+    def test_default_has_no_deprecation_warning(self, litellm_config):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            adapter = LiteLLMEntityAdapter(config=self._config(litellm_config))
+
+        assert adapter.max_input_tokens == 4096
+        assert adapter.max_doc_chars is None
+
+    @pytest.mark.parametrize("value", [0, -1, True, "4096", 10.5])
+    def test_invalid_max_input_tokens(self, litellm_config, value):
+        with pytest.raises(ValueError, match="max_input_tokens"):
+            LiteLLMEntityAdapter(config=self._config(litellm_config, max_input_tokens=value))
+
+    @pytest.mark.parametrize("value", [0, -1, True, float("nan"), float("inf")])
+    def test_invalid_max_doc_chars(self, litellm_config, value):
+        with pytest.raises(ValueError, match="max_doc_chars"):
+            LiteLLMEntityAdapter(config=self._config(litellm_config, max_doc_chars=value))
+
+    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
+    @pytest.mark.parametrize(
+        ("limits", "chars", "one_call"),
+        [
+            ({}, 10000, True),
+            ({}, 20000, False),
+            ({"max_doc_chars": 8000}, 8000, True),
+            ({"max_doc_chars": 8000}, 8001, False),
+            ({"max_doc_chars": 40000, "max_input_tokens": 1000}, 10000, False),
+        ],
+    )
+    def test_limits_decide_the_number_of_calls(self, mock_llm_adapter, litellm_config, limits, chars, one_call):
+        adapter = LiteLLMEntityAdapter(config=self._config(litellm_config, **limits))
+        mock_llm_adapter.chat.return_value = "{}"
+
+        adapter.extract_entities_single(doc_id="d", doc_name="d", content="A" * chars, schema=None)
+
+        assert (mock_llm_adapter.chat.call_count == 1) is one_call
+
+    def test_max_doc_chars_warns_and_is_used(self, litellm_config):
+        with pytest.warns(DeprecationWarning, match="max_input_tokens"):
+            adapter = LiteLLMEntityAdapter(config=self._config(litellm_config, max_doc_chars=8000))
+
+        assert adapter.max_doc_chars == 8000
+
+    def test_max_input_tokens_wins(self, litellm_config):
+        with pytest.warns(DeprecationWarning, match="ignored"):
+            adapter = LiteLLMEntityAdapter(
+                config=self._config(litellm_config, max_doc_chars=8000, max_input_tokens=1000)
+            )
+
+        assert adapter.max_input_tokens == 1000
+        assert adapter.max_doc_chars is None
+
+    def test_one_warning_per_node_and_job_run(self, litellm_config):
+        def create(job_run_id):
+            LiteLLMEntityAdapter(
+                config=self._config(litellm_config, max_doc_chars=8000, job_run_id=job_run_id, node_id="n")
+            )
+
+        with patch.object(llm_entity_adapter, "logger") as logger, warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for job_run_id in ("limits-1", "limits-1", "limits-2"):
+                create(job_run_id)
+
+        assert logger.warning.call_count == 2
+
+    def test_provider_config_passes_limits_only_when_set(self):
+        config = LiteLLMEntityAdapter.build_provider_config(
+            entity_extraction_config={"provider_config": {"model_id": "m"}}, doc_column="content"
+        )
+
+        assert config["max_doc_chars"] is None
+        assert config["max_input_tokens"] is None
