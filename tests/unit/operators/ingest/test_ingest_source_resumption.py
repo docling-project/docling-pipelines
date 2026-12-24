@@ -10,13 +10,21 @@ import pytest
 from langchain_core.documents import Document
 
 from docpipe.core.constants.constants import DocpipeConstants, Metrics
+from docpipe.core.models.session_info import create_session_info
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
 from docpipe.core.orchestration.application.services.resumption_service import ResumptionService
 from docpipe.storage.file_system.key_value_file_system_storage import KeyValueFileSystemStorage
+from tests.unit.ingest_helpers import process_one
 
 JOB_ID = "job-ingest"
+RUN_ID = "run-1"
 NODE_ID = "node-4"
 MAX_RETRIES = 3
+
+
+@pytest.fixture(autouse=True)
+def setup_session():
+    create_session_info(job_id=JOB_ID, job_run_id=RUN_ID)
 
 
 def _doc_id(source: str) -> str:
@@ -66,20 +74,19 @@ def _fail(
     node_name: str = "embeddings",
     job_run_id: str = "run-1",
 ):
+    create_session_info(job_id=JOB_ID, job_run_id=job_run_id)
     doc_id = _doc_id(source)
     table = pa.table({"id": [doc_id], "name": [source], "modified_time": pa.array([modified_time], type=pa.int64())})
     record = None
     for _ in range(times):
-        record = service.record_failure(
-            job_id=JOB_ID,
-            job_run_id=job_run_id,
+        record = service.record_failures(
             node_id=node_id,
             node_name=node_name,
             input_table=table,
-            doc_id=doc_id,
-            doc_name=source,
-            reason="timeout",
-        )
+            failures=[{"doc_id": doc_id, "doc_name": source, "reason": "timeout"}],
+            batch_num=1,
+        )[0]
+    create_session_info(job_id=JOB_ID, job_run_id=RUN_ID)
     return record
 
 
@@ -92,7 +99,7 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100)
         metadata = _metadata(operator)
 
-        row = operator.process_document(_document("a.txt", 100), 0, metadata)
+        row = process_one(operator, _document("a.txt", 100), 0, metadata)
 
         assert row is None
         assert [e["doc_id"] for e in operator._deferred_entries] == [_doc_id("a.txt")]
@@ -108,7 +115,7 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100, node_id="branch-b", node_name="name-b", job_run_id="run-2")
         metadata = _metadata(operator)
 
-        row = operator.process_document(_document("a.txt", 100), 0, metadata)
+        row = process_one(operator, _document("a.txt", 100), 0, metadata)
 
         assert row is None
         entries = {e["target_node_id"]: e["job_run_id"] for e in operator._deferred_entries}
@@ -117,14 +124,14 @@ class TestDeferredEmission:
     def test_modified_source_is_ingested_fresh(self, operator, service):
         _fail(service, "a.txt", modified_time=100)
 
-        row = operator.process_document(_document("a.txt", 101), 0, _metadata(operator))
+        row = process_one(operator, _document("a.txt", 101), 0, _metadata(operator))
 
         assert row is not None
         assert row["id"] == _doc_id("a.txt")
         assert operator._deferred_entries == []
 
     def test_unknown_document_is_ingested_fresh(self, operator):
-        row = operator.process_document(_document("new.txt", 5), 0, _metadata(operator))
+        row = process_one(operator, _document("new.txt", 5), 0, _metadata(operator))
 
         assert row is not None
         assert operator._deferred_entries == []
@@ -133,7 +140,7 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100, times=MAX_RETRIES + 1)
         metadata = _metadata(operator)
 
-        row = operator.process_document(_document("a.txt", 100), 0, metadata)
+        row = process_one(operator, _document("a.txt", 100), 0, metadata)
 
         assert row is None
         assert operator._deferred_entries == []
@@ -146,7 +153,7 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100)
         operator.force_ingest = True
 
-        row = operator.process_document(_document("a.txt", 100), 0, _metadata(operator))
+        row = process_one(operator, _document("a.txt", 100), 0, _metadata(operator))
 
         assert row is not None
         assert operator._deferred_entries == []
@@ -155,9 +162,43 @@ class TestDeferredEmission:
         _fail(service, "a.txt", modified_time=100)
         operator._resumption_service = None
 
-        row = operator.process_document(_document("a.txt", 100), 0, _metadata(operator))
+        row = process_one(operator, _document("a.txt", 100), 0, _metadata(operator))
 
         assert row is not None
+
+
+class TestBatchedResumptionLookup:
+    def test_batch_loads_resumption_records_once(self, operator, service, monkeypatch):
+        _fail(service, "failed.txt", modified_time=100)
+        batch = [_document("fresh-0.txt", 10), _document("failed.txt", 100), _document("fresh-1.txt", 10)]
+        calls = []
+        original = service.classify_batch
+
+        def spy(*, items):
+            calls.append(len(items))
+            return original(items=items)
+
+        monkeypatch.setattr(service, "classify_batch", spy)
+        doc_data: list = []
+
+        added = operator._process_doc_batch(
+            batch=batch, total_fetched=len(batch), metadata=_metadata(operator), doc_data=doc_data, max_limit=10
+        )
+
+        assert calls == [3]
+        assert added == 2
+        assert [row["name"] for row in doc_data] == ["fresh-0.txt", "fresh-1.txt"]
+        assert [e["doc_id"] for e in operator._deferred_entries] == [_doc_id("failed.txt")]
+
+    def test_batch_stops_at_max_limit(self, operator):
+        batch = [_document(f"fresh-{i}.txt", 10) for i in range(5)]
+        doc_data: list = []
+
+        operator._process_doc_batch(
+            batch=batch, total_fetched=len(batch), metadata=_metadata(operator), doc_data=doc_data, max_limit=2
+        )
+
+        assert [row["name"] for row in doc_data] == ["fresh-0.txt", "fresh-1.txt"]
 
 
 class TestScopeAccounting:
@@ -173,10 +214,6 @@ class TestScopeAccounting:
             "docpipe.core.operators.ingest.ingest_source.SourceAdapterFactory.is_registered", lambda _name: False
         )
         monkeypatch.setattr(operator, "_resumption_service", service, raising=False)
-        # transform() recreates the service from config; keep the test service
-        monkeypatch.setattr(
-            "docpipe.core.operators.ingest.ingest_source.create_resumption_service", lambda *, config: service
-        )
         monkeypatch.setattr(
             "docpipe.core.operators.ingest.ingest_source.get_incremental_update_service",
             lambda: type("S", (), {"get_all_processed_docs": staticmethod(lambda *, job_id: {})})(),

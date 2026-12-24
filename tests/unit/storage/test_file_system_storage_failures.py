@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Failure-path tests for the filesystem storages on real directories."""
 
 import re
@@ -186,3 +189,40 @@ class TestKeyValueListRecords:
         """A collection containing '..' is not listed."""
         with pytest.raises(DocpipeException, match="path traversal"):
             kv_storage.list_records(collection="../outside")
+
+
+class TestKeyValueGetRecordsFailures:
+    """KeyValueFileSystemStorage.get_records validation and failure paths."""
+
+    def test_invalid_collection_raises_validation_error(self, kv_storage):
+        """Path traversal in collection is rejected even if directory does not exist."""
+        with pytest.raises(StorageValidationError, match="Invalid collection"):
+            kv_storage.get_records(collection="../outside", keys=["a"])
+
+    def test_invalid_key_raises_validation_error(self, kv_storage):
+        """Path traversal in any key is rejected even if directory does not exist."""
+        with pytest.raises(StorageValidationError, match="Invalid key"):
+            kv_storage.get_records(collection="flows", keys=["valid", "../passwd"])
+
+    def test_corrupted_requested_record_raises_storage_error(self, kv_storage):
+        """Corrupted JSON in a requested key raises DocpipeException; unrequested corrupted files are ignored."""
+        collection_dir = kv_storage.base_dir / "flows"
+        collection_dir.mkdir()
+        (collection_dir / "bad-unrequested.json").write_text("{not json", encoding="utf-8")
+        (collection_dir / "good.json").write_text('{"id": "good"}', encoding="utf-8")
+
+        assert kv_storage.get_records(collection="flows", keys=["good"]) == {"good": {"id": "good"}}
+
+        (collection_dir / "bad-requested.json").write_text("{not json", encoding="utf-8")
+        with pytest.raises(DocpipeException, match="Corrupted JSON file") as exc_info:
+            kv_storage.get_records(collection="flows", keys=["good", "bad-requested"])
+        assert exc_info.value.error_code == ErrorCode.STORAGE_ERROR
+
+    def test_collection_path_occupied_by_file_raises_storage_error(self, kv_storage):
+        """Scanning a collection path that is a regular file raises DocpipeException."""
+        (kv_storage.base_dir / "flows").write_text("not a directory", encoding="utf-8")
+
+        with pytest.raises(DocpipeException, match="Failed to read records from flows") as exc_info:
+            kv_storage.get_records(collection="flows", keys=["flow-1"])
+        assert exc_info.value.error_code == ErrorCode.STORAGE_ERROR
+        assert isinstance(exc_info.value.__cause__, OSError)

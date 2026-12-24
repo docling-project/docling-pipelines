@@ -174,6 +174,7 @@ class DocpipeConstants:
     CONTINUE_ON_BATCH_FAILURE_DEFAULT = False
     # Node-level failure resumption: a document is attempted 1 + MAX_RETRY_ATTEMPTS times
     ENABLE_FAILED_DOC_RESUMPTION = "enable_failed_doc_resumption"
+    RESUMPTION_SERVICE = "resumption_service"
     MAX_RETRY_ATTEMPTS = "max_retry_attempts"
     DEFAULT_MAX_RETRY_ATTEMPTS = 3
     DEFERRED_EXECUTION_DOCS = "deferred_execution_docs"
@@ -292,6 +293,7 @@ class DocpipeConfigKeys:
     STORAGE_INITIALIZED = "storage_initialized"
     RUN_MIGRATIONS = "run_migrations"
     BASE_DIR = "base_dir"
+    DATABASE_PATH = "database_path"
     POSTGRES = "postgres"
     LOCK_TIMEOUT = "lock_timeout"
     HOST = "host"
@@ -317,6 +319,11 @@ class DocpipeConfigKeys:
 
     # Flow definition snapshot configuration keys
     FLOW_DEFINITION_SNAPSHOT = "flow_definition_snapshot"
+
+    # Resumption configuration keys
+    RESUMPTION = "resumption"
+    RECORD_REPOSITORY = "record_repository"
+    TABLE_REPOSITORY = "table_repository"
 
     # Global storage configuration keys (shared defaults for all services)
     GLOBAL_STORAGE = "global_storage"
