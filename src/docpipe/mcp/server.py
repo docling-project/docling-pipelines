@@ -37,7 +37,7 @@ def get_mcp_transport_security() -> tuple[list[str] | None, list[str] | None]:
 
 def create_server(*, auth: RemoteAuthProvider | object | None = _UNSET) -> FastMCP:
     """Build and return the configured Flow ``FastMCP`` server instance."""
-    resolved_auth = build_mcp_auth() if auth is _UNSET else auth
+    resolved_auth = build_mcp_auth(strict=True) if auth is _UNSET else auth
     mcp = FastMCP("docling-pipelines-mcp", auth=resolved_auth)  # type: ignore[arg-type]
 
     @mcp.tool(auth=require_role(minimum_role=Role.VIEWER))

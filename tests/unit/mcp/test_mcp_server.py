@@ -6,6 +6,7 @@
 import pytest
 from mcp.types import TextContent
 
+from docpipe.exceptions.docpipe_exceptions import ConfigurationError
 from docpipe.mcp import create_server
 
 
@@ -23,3 +24,15 @@ async def test_server_exposes_and_calls_greeting(monkeypatch: pytest.MonkeyPatch
     block = result.content[0]
     assert isinstance(block, TextContent)
     assert block.text.startswith("Hello, world! Current date and time: ")
+
+
+def test_create_server_fails_closed_when_auth_enabled_without_oidc(monkeypatch: pytest.MonkeyPatch):
+    """Direct create_server() fails closed instead of falling back to auth=None."""
+    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
+    monkeypatch.setenv("OAUTH2_ENABLED", "false")
+    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", raising=False)
+    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", raising=False)
+    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_JWKS_URI", raising=False)
+
+    with pytest.raises(ConfigurationError, match="DOCPIPE_MCP_OAUTH_ISSUER_URL"):
+        create_server()

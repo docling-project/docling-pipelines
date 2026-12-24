@@ -120,6 +120,22 @@ def test_mcp_rejects_mismatched_ui_oidc_issuer(monkeypatch: pytest.MonkeyPatch):
         resolve_mcp_auth_provider(strict=True)
 
 
+def test_invalid_mcp_oauth_url_skips_mount_or_raises_strict(monkeypatch: pytest.MonkeyPatch):
+    """Malformed DOCPIPE_MCP_OAUTH_* URLs skip mount in addon mode and raise ConfigurationError in strict mode."""
+    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
+    monkeypatch.setenv("OAUTH2_ENABLED", "false")
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", "not-a-valid-url")
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", "https://mcp.example.com")
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_JWKS_URI", "https://auth.example.com/.well-known/jwks.json")
+
+    should_mount, provider = resolve_mcp_auth_provider(strict=False)
+    assert should_mount is False
+    assert provider is None
+
+    with pytest.raises(ConfigurationError, match="issuer_url"):
+        resolve_mcp_auth_provider(strict=True)
+
+
 def test_resolve_actor_unauthenticated_respects_auth_enabled(monkeypatch: pytest.MonkeyPatch):
     """Missing token returns SYSTEM_ACTOR only when DOCPIPE_AUTH_ENABLED is disabled."""
     monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
@@ -157,6 +173,27 @@ def test_resolve_actor_maps_canonical_oidc_username_and_groups(monkeypatch: pyte
     editor_actor = resolve_mcp_actor(token=editor_token)
     assert editor_actor.username == "oidc:azure:bob"
     assert editor_actor.roles == frozenset({Role.EDITOR.value})
+
+    monkeypatch.setenv("OAUTH2_PROVIDER", "keycloak")
+    custom_provider_actor = resolve_mcp_actor(token=viewer_token)
+    assert custom_provider_actor.username == "oidc:generic:alice"
+
+
+def test_explicit_group_claim_does_not_fall_back_to_realm_access(monkeypatch: pytest.MonkeyPatch):
+    """When OAUTH2_GROUP_CLAIM is explicitly set, realm_access.roles is not used as a fallback."""
+    monkeypatch.setenv("OAUTH2_PROVIDER", "generic")
+    monkeypatch.setenv("OAUTH2_GROUP_CLAIM", "custom_groups")
+    monkeypatch.setenv("DOCPIPE_AUTH_ROLE_MAPPING_EDITOR", "mcp-editors")
+
+    token = AccessToken(
+        token="tok",
+        client_id="client-1",
+        scopes=[],
+        claims={"sub": "carol", "custom_groups": [], "realm_access": {"roles": ["mcp-editors"]}},
+    )
+    actor = resolve_mcp_actor(token=token)
+    assert actor.username == "oidc:generic:carol"
+    assert actor.roles == frozenset({Role.VIEWER.value})
 
 
 def test_resolve_actor_rejects_missing_subject_and_reserved_username():
@@ -276,7 +313,7 @@ def test_http_oauth_enforces_bearer_scopes_metadata_and_rbac(monkeypatch: pytest
         editor_jwt = jwt.encode(
             {
                 "iss": "https://auth.example.com",
-                "aud": "https://mcp.example.com",
+                "aud": "https://mcp.example.com/mcp",
                 "sub": "editor-user",
                 "scope": "flows:read",
                 "groups": ["mcp-editors"],

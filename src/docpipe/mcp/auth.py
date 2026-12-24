@@ -19,7 +19,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from docpipe.api.auth.config import get_auth_settings
 from docpipe.api.auth.models import is_valid_username
 from docpipe.api.auth.oauth2_config import OAuth2Config, get_oauth2_config
-from docpipe.api.auth.oauth2_provider import group_claim_names
+from docpipe.api.auth.oauth2_provider import get_oauth2_provider, group_claim_names
 from docpipe.api.auth.ports import is_reserved_username
 from docpipe.api.auth.role_mapping import resolve_role
 from docpipe.api.auth.roles import Role, highest_role, parse_roles
@@ -144,7 +144,19 @@ def resolve_mcp_auth_provider(
     if config is None and not get_auth_settings().enabled:
         return True, None
 
-    cfg = config if config is not None else MCPOAuthConfig()
+    if config is not None:
+        cfg = config
+    else:
+        try:
+            cfg = MCPOAuthConfig()
+        except ValidationError as exc:
+            failing_fields = sorted({str(err["loc"][0]) for err in exc.errors() if err["loc"]})
+            fields_str = ", ".join(failing_fields) or "unknown"
+            msg = f"Invalid MCP OAuth configuration ({fields_str})"
+            if strict:
+                raise ConfigurationError(msg) from exc
+            logger.error("%s; skipping /mcp mount. Existing API and UI routes remain unaffected.", msg)
+            return False, None
     issuer_url = cfg.issuer_url
     jwks_uri = cfg.jwks_uri
 
@@ -192,11 +204,13 @@ def resolve_mcp_auth_provider(
         return False, None
 
     issuer_base = str(issuer_url).rstrip("/")
+    resource_base = str(cfg.resource_server_url).rstrip("/")
+    default_audience = [resource_base] if resource_base.endswith("/mcp") else [resource_base, f"{resource_base}/mcp"]
     scopes = cfg.required_scopes or None
     verifier = JWTVerifier(
         jwks_uri=str(jwks_uri),
         issuer=[issuer_base, f"{issuer_base}/"],
-        audience=cfg.audience or str(cfg.resource_server_url).rstrip("/"),
+        audience=cfg.audience or default_audience,
         algorithm=cfg.algorithm,
     )
     provider = RemoteAuthProvider(
@@ -242,7 +256,7 @@ def _extract_username(*, token: AccessToken) -> str:
         logger.warning("Rejected MCP token with no resolvable subject claim")
         raise PermissionDeniedException("MCP token has no resolvable subject claim", action="mcp.auth")
 
-    provider = _get_cached_oauth2_config().oauth2_provider.strip().lower() or "generic"
+    provider = get_oauth2_provider(_get_cached_oauth2_config()).get_provider_name()
     username = f"oidc:{provider}:{subject}"
 
     if not is_valid_username(username) or is_reserved_username(username):
@@ -254,7 +268,8 @@ def _extract_username(*, token: AccessToken) -> str:
 
 def _extract_groups(*, claims: Mapping[str, Any]) -> list[str]:
     """Extract group/role identifiers from verified JWT claims."""
-    for claim_name in group_claim_names(config=_get_cached_oauth2_config()):
+    oauth2_config = _get_cached_oauth2_config()
+    for claim_name in group_claim_names(config=oauth2_config):
         value = claims.get(claim_name)
         if isinstance(value, str) and value.strip():
             return [value.strip()]
@@ -263,11 +278,12 @@ def _extract_groups(*, claims: Mapping[str, Any]) -> list[str]:
             if groups:
                 return groups
 
-    realm_access = claims.get("realm_access")
-    if isinstance(realm_access, Mapping):
-        realm_roles = realm_access.get("roles")
-        if isinstance(realm_roles, list | tuple):
-            return [item for item in realm_roles if isinstance(item, str) and item.strip()]
+    if not oauth2_config.oauth2_group_claim.strip():
+        realm_access = claims.get("realm_access")
+        if isinstance(realm_access, Mapping):
+            realm_roles = realm_access.get("roles")
+            if isinstance(realm_roles, list | tuple):
+                return [item for item in realm_roles if isinstance(item, str) and item.strip()]
 
     return []
 
