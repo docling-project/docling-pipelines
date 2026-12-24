@@ -1,0 +1,28 @@
+services:
+  ollama:
+    image: ollama/ollama:0.40.23
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          ollama list
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
+  ollama-init:
+    image: ollama/ollama:0.40.23
+    entrypoint: ["ollama", "pull", "nomic-embed-text"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+volumes:
+  ollama-data:

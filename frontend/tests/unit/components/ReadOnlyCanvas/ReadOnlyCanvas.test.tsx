@@ -1,6 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { screen, fireEvent, act } from '@testing-library/react';
+import { screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
@@ -203,7 +203,7 @@ describe('ReadOnlyCanvas', () => {
         },
       }
     );
-    expect(screen.queryByText('Log Details')).toBeNull();
+    expect(screen.queryByText('Execution Details')).toBeNull();
   });
 
   // ── 8. RunSidePanel opens automatically when matching logs carry content ───
@@ -226,8 +226,8 @@ describe('ReadOnlyCanvas', () => {
         },
       }
     );
-    expect(screen.getByText('Log Details')).toBeDefined();
-    expect(screen.getByText('Node Summary')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
+    expect(screen.getByText('Node summary and output')).toBeDefined();
   });
 
   // ── 9. RunSidePanel close button triggers panel hide ──────────────────────
@@ -250,7 +250,7 @@ describe('ReadOnlyCanvas', () => {
         },
       }
     );
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
 
     const closeBtns = screen.getAllByTitle('Close');
     // Click the panel close button (last one)
@@ -259,7 +259,7 @@ describe('ReadOnlyCanvas', () => {
       fireEvent.click(lastCloseBtn);
     }
 
-    expect(screen.queryByText('Log Details')).toBeNull();
+    expect(screen.queryByText('Execution Details')).toBeNull();
   });
 
   // ── 10. Renders without crashing when pipelineFlow has nodes ──────────────
@@ -290,7 +290,7 @@ describe('ReadOnlyCanvas', () => {
       }
     );
     expect(container.firstChild).toBeTruthy();
-    expect(screen.queryByText('Log Details')).toBeNull();
+    expect(screen.queryByText('Execution Details')).toBeNull();
   });
 
   // ── 12. onExit callback — back button click ───────────────────────────────
@@ -360,7 +360,7 @@ describe('ReadOnlyCanvas', () => {
         },
       }
     );
-    expect(screen.queryByText('Log Details')).toBeNull();
+    expect(screen.queryByText('Execution Details')).toBeNull();
   });
 
   // ── 16. Panel does not open when node_sequence exists but no log content ───
@@ -389,7 +389,7 @@ describe('ReadOnlyCanvas', () => {
         },
       }
     );
-    expect(screen.queryByText('Log Details')).toBeNull();
+    expect(screen.queryByText('Execution Details')).toBeNull();
   });
 
   // ── 17. Minimize toggle works ─────────────────────────────────────────────
@@ -590,7 +590,7 @@ describe('ReadOnlyCanvas', () => {
       }
     );
     // Panel auto-opens because logs have content
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
   });
 
   // ── 24. handleEditAction: TOGGLE_RIGHT_PANEL no nodeId toggles panel ──────
@@ -616,14 +616,14 @@ describe('ReadOnlyCanvas', () => {
       }
     );
     // Panel is open — toolbar label should say "Close logs"
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
   });
 
   // ── 25. Toolbar renders "Open logs" label when panel is closed ────────────
   it('toolbar shows Open logs label when side panel is closed', () => {
     renderCanvas();
     // No logs loaded → panel closed
-    expect(screen.queryByText('Log Details')).toBeNull();
+    expect(screen.queryByText('Execution Details')).toBeNull();
   });
 
   // ── 26. handleClickAction: SINGLE_CLICK on node opens panel (line 326-331) ─
@@ -660,7 +660,7 @@ describe('ReadOnlyCanvas', () => {
       }
     );
     // Panel opens automatically, meaning the node was auto-selected via the effect
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
   });
 
   // ── 27. handleContextMenu for non-node type returns empty array ───────────
@@ -707,7 +707,7 @@ describe('ReadOnlyCanvas', () => {
       }
     );
     // Panel opens (both nodes have log content)
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
   });
 
   // ── 29. CANCELING status keeps stop button disabled ───────────────────────
@@ -792,7 +792,7 @@ describe('ReadOnlyCanvas', () => {
         },
       }
     );
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
   });
 
   // ── 32. handleStop sets isStopDisabled=true and calls onStop ─────────────
@@ -857,7 +857,7 @@ describe('ReadOnlyCanvas', () => {
     );
     // Panel still opens (log content exists) but no node auto-selected means
     // RunSidePanel renders with selectedNodeId=null
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
   });
 
   // ── 34. handleEditAction TOGGLE_RIGHT_PANEL — different node opens panel ──
@@ -889,13 +889,13 @@ describe('ReadOnlyCanvas', () => {
     act(() => {
       editAction?.({ editType: CANVAS_ACTIONS.TOGGLE_RIGHT_PANEL });
     });
-    expect(screen.queryByText('Log Details')).toBeNull();
+    expect(screen.queryByText('Execution Details')).toBeNull();
 
     // Now fire with a new nodeId — should open panel for that node (line 313-314)
     act(() => {
       editAction?.({ editType: CANVAS_ACTIONS.TOGGLE_RIGHT_PANEL, id: 'node-1' });
     });
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
   });
 
   // ── 35. handleEditAction TOGGLE_RIGHT_PANEL — same node toggles active tab ─
@@ -928,14 +928,14 @@ describe('ReadOnlyCanvas', () => {
     act(() => {
       editAction?.({ editType: CANVAS_ACTIONS.TOGGLE_RIGHT_PANEL, id: 'node-1' });
     });
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
 
     // Second call with the same nodeId — same-node branch (line 316-318), toggles tab
     act(() => {
       editAction?.({ editType: CANVAS_ACTIONS.TOGGLE_RIGHT_PANEL, id: 'node-1' });
     });
     // Panel stays open (logsPanelVisible unchanged in same-node branch)
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
   });
 
   // ── 36. handleEditAction TOGGLE_RIGHT_PANEL — toolbar (no nodeId) toggles ─
@@ -964,19 +964,19 @@ describe('ReadOnlyCanvas', () => {
     const editAction = lastProps?.['editActionHandler'] as ((d: Record<string, unknown>) => void) | undefined;
 
     // Panel auto-opens (logs have content); verify it's open
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
 
     // Dispatch no-id toggle — closes the panel (line 321: setLogsPanelVisible(prev => !prev))
     act(() => {
       editAction?.({ editType: CANVAS_ACTIONS.TOGGLE_RIGHT_PANEL });
     });
-    expect(screen.queryByText('Log Details')).toBeNull();
+    expect(screen.queryByText('Execution Details')).toBeNull();
 
     // Dispatch again — reopens it
     act(() => {
       editAction?.({ editType: CANVAS_ACTIONS.TOGGLE_RIGHT_PANEL });
     });
-    expect(screen.getByText('Log Details')).toBeDefined();
+    expect(screen.getByText('Execution Details')).toBeDefined();
   });
 
   // ── 37. handleClickAction SINGLE_CLICK on node — guard passes without crash ─
@@ -1181,5 +1181,203 @@ describe('ReadOnlyCanvas', () => {
     } finally {
       vi.mocked(CommonCanvas).mockImplementation(originalImpl as (props: any) => React.ReactElement);
     }
+  });
+
+  // ── Run-level Failure Banner ─────────────────────────────────────────────
+  describe('Run-level Failure Banner', () => {
+    it('renders error banner when run is failed', () => {
+      const failedLogs = {
+        ...jobRunStatusResponseFixture,
+        job_stats: {
+          ...jobRunStatusResponseFixture.job_stats,
+          job_run_id: 'run-1',
+          status: JOB_RUN_STATUS.FAILED,
+          message: 'Batch 3 timed out after 3 hours.',
+        },
+        node_sequence: [],
+      };
+      renderCanvas(
+        { jobRunId: 'run-1' },
+        {
+          jobRun: {
+            items: {},
+            byJobId: {},
+            selectedRunId: null,
+            logs: {},
+            statistics: {},
+            loading: false,
+            error: null,
+            isRunning: false,
+            currentJobRunId: 'run-1',
+            currentJobId: 'job-1',
+            executionLogs: failedLogs,
+          },
+        }
+      );
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(screen.getByText('Run failed')).toBeInTheDocument();
+      expect(
+        screen.getByText('This run encountered one or more pipeline-level errors. View the logs for details.')
+      ).toBeInTheDocument();
+    });
+
+    it('renders error banner when run is completed with errors', () => {
+      const errorLogs = {
+        ...jobRunStatusResponseFixture,
+        job_stats: {
+          ...jobRunStatusResponseFixture.job_stats,
+          job_run_id: 'run-1',
+          status: JOB_RUN_STATUS.COMPLETED_WITH_ERRORS,
+          message: 'Batch 1 timed out after 3 hours.',
+        },
+        node_sequence: [],
+      };
+      renderCanvas(
+        { jobRunId: 'run-1' },
+        {
+          jobRun: {
+            items: {},
+            byJobId: {},
+            selectedRunId: null,
+            logs: {},
+            statistics: {},
+            loading: false,
+            error: null,
+            isRunning: false,
+            currentJobRunId: 'run-1',
+            currentJobId: 'job-1',
+            executionLogs: errorLogs,
+          },
+        }
+      );
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['failed', JOB_RUN_STATUS.FAILED],
+      ['completed with errors', JOB_RUN_STATUS.COMPLETED_WITH_ERRORS],
+    ])('does not render error banner when run is %s but has no message', (_label, status) => {
+      const noMessageLogs = {
+        ...jobRunStatusResponseFixture,
+        job_stats: { ...jobRunStatusResponseFixture.job_stats, job_run_id: 'run-1', status, message: '' },
+        node_sequence: [],
+      };
+      renderCanvas(
+        { jobRunId: 'run-1' },
+        {
+          jobRun: {
+            items: {},
+            byJobId: {},
+            selectedRunId: null,
+            logs: {},
+            statistics: {},
+            loading: false,
+            error: null,
+            isRunning: false,
+            currentJobRunId: 'run-1',
+            currentJobId: 'job-1',
+            executionLogs: noMessageLogs,
+          },
+        }
+      );
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('does not render error banner when run is completed normally', () => {
+      renderCanvas(
+        { jobRunId: 'run-1' },
+        {
+          jobRun: {
+            items: {},
+            byJobId: {},
+            selectedRunId: null,
+            logs: {},
+            statistics: {},
+            loading: false,
+            error: null,
+            isRunning: false,
+            currentJobRunId: 'run-1',
+            currentJobId: 'job-1',
+            executionLogs: MATCHING_LOGS_WITH_CONTENT,
+          },
+        }
+      );
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    describe('View action', () => {
+      const RUN_MESSAGE = 'Batch 3 timed out after 3 hours.';
+      let scrollIntoView: ReturnType<typeof vi.fn>;
+      let originalScrollIntoView: typeof Element.prototype.scrollIntoView;
+
+      function renderFailedRunWithNodeLogs(): void {
+        const failedLogs = {
+          ...jobRunStatusResponseFixture,
+          job_stats: {
+            ...jobRunStatusResponseFixture.job_stats,
+            job_run_id: 'run-1',
+            status: JOB_RUN_STATUS.COMPLETED_WITH_ERRORS,
+            message: RUN_MESSAGE,
+          },
+          node_sequence: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'],
+          'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa': 'ERROR: something went wrong',
+        };
+        renderCanvas(
+          { jobRunId: 'run-1' },
+          {
+            jobRun: {
+              items: {},
+              byJobId: {},
+              selectedRunId: null,
+              logs: {},
+              statistics: {},
+              loading: false,
+              error: null,
+              isRunning: false,
+              currentJobRunId: 'run-1',
+              currentJobId: 'job-1',
+              executionLogs: failedLogs,
+            },
+          }
+        );
+      }
+
+      beforeEach(() => {
+        originalScrollIntoView = Element.prototype.scrollIntoView;
+        scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView as unknown as typeof Element.prototype.scrollIntoView;
+      });
+
+      afterEach(() => {
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+      });
+
+      it('opens the Log tab on the Run error section when View is clicked', async () => {
+        renderFailedRunWithNodeLogs();
+        // The panel auto-opens on the Node summary tab, so the Log tab content is not shown yet
+        expect(screen.queryByText('Download log')).toBeNull();
+        expect(screen.queryByText(RUN_MESSAGE)).toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: 'View' }));
+
+        expect(screen.getByRole('tab', { name: 'Log' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByText('Download log')).toBeInTheDocument();
+        expect(screen.getByText(RUN_MESSAGE)).toBeInTheDocument();
+        await waitFor(() => { expect(scrollIntoView).toHaveBeenCalledTimes(1); });
+      });
+
+      it('does not replay the scroll when the user returns to the Log tab', async () => {
+        renderFailedRunWithNodeLogs();
+        fireEvent.click(screen.getByRole('button', { name: 'View' }));
+        await waitFor(() => { expect(scrollIntoView).toHaveBeenCalledTimes(1); });
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Node summary and output' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Log' }));
+        await new Promise((resolve) => { setTimeout(resolve, 300); });
+
+        expect(screen.getByText(RUN_MESSAGE)).toBeInTheDocument();
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 });

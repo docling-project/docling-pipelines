@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Integration tests for OpenSearch operator with Docker Compose container management.
 
@@ -5,6 +8,7 @@ This test suite automatically starts and stops OpenSearch using docker-compose.
 It requires Docker and docker-compose to be installed and running.
 """
 
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -55,11 +59,27 @@ def is_docker_compose_available():
         return False
 
 
+def _opensearch_compose_file() -> Path:
+    """Return path to the OpenSearch Docker Compose file."""
+    project_root = Path(__file__).parent.parent.parent.parent
+    return project_root / "deployments" / "docker" / "services" / "docker-compose.opensearch.yml"
+
+
+def _opensearch_compose_env() -> dict[str, str]:
+    """Return environment with OPENSEARCH_PASSWORD populated."""
+    return {
+        **os.environ,
+        "OPENSEARCH_PASSWORD": os.environ.get(
+            "OPENSEARCH_PASSWORD",
+            "MyStrongPass123!",  # pragma: allowlist secret
+        ),
+    }
+
+
 def start_opensearch_container():
     """Start OpenSearch using docker-compose"""
-    # Get path to docker-compose file
-    project_root = Path(__file__).parent.parent.parent.parent
-    compose_file = project_root / "docker" / "docker-compose.opensearch.yml"
+    compose_file = _opensearch_compose_file()
+    compose_env = _opensearch_compose_env()
 
     if not compose_file.exists():
         pytest.skip(f"docker-compose file not found: {compose_file}")
@@ -70,6 +90,7 @@ def start_opensearch_container():
             ["docker-compose", "-f", str(compose_file), "up", "-d"],
             check=True,
             capture_output=True,
+            env=compose_env,
             timeout=60,
         )
     except subprocess.CalledProcessError as e:
@@ -86,7 +107,7 @@ def start_opensearch_container():
 
             response = requests.get(
                 "http://localhost:9200",
-                auth=("admin", "MyStrongPass123!"),
+                auth=("admin", compose_env["OPENSEARCH_PASSWORD"]),
                 verify=False,
                 timeout=5,
             )
@@ -106,8 +127,7 @@ def start_opensearch_container():
 
 def stop_opensearch_container():
     """Stop OpenSearch using docker-compose"""
-    project_root = Path(__file__).parent.parent.parent.parent
-    compose_file = project_root / "docker" / "docker-compose.opensearch.yml"
+    compose_file = _opensearch_compose_file()
 
     try:
         subprocess.run(
@@ -115,6 +135,7 @@ def stop_opensearch_container():
             check=True,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            env=_opensearch_compose_env(),
             timeout=30,
         )
     except Exception:
@@ -148,7 +169,7 @@ def opensearch_container():
         "host": "localhost",
         "port": 9200,
         "username": "admin",
-        "password": "MyStrongPass123!",  # pragma: allowlist secret
+        "password": _opensearch_compose_env()["OPENSEARCH_PASSWORD"],
     }
 
     yield connection_info

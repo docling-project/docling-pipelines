@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unified LLM entity extraction adapter using shared infrastructure.
 
 This adapter implements entity extraction using the shared LLM infrastructure,
@@ -122,8 +125,8 @@ class LLMEntityAdapter(EntityExtractionPort):
         temperature = config.get(OperatorConstants.LLM.TEMPERATURE, 0.0)
         self.temperature = float(temperature) if temperature is not None else 0.0
 
-        max_tokens = config.get(OperatorConstants.LLM.MAX_TOKENS, 2000)
-        self.max_tokens = int(max_tokens) if max_tokens is not None else 2000
+        max_tokens = config.get(OperatorConstants.LLM.MAX_TOKENS, 4096)
+        self.max_tokens = int(max_tokens) if max_tokens is not None else 4096
 
         max_doc_chars = config.get(OperatorConstants.LLM.MAX_DOC_CHARS, 8000)
         self.max_doc_chars = int(max_doc_chars) if max_doc_chars is not None else 8000
@@ -177,7 +180,7 @@ class LLMEntityAdapter(EntityExtractionPort):
                 OperatorConstants.Config.PROVIDER: cls.ADAPTER_NAME,
                 OperatorConstants.Config.MODEL_NAME: provider_config.get(OperatorConstants.Config.MODEL_ID),
                 OperatorConstants.LLM.TEMPERATURE: provider_config.get(OperatorConstants.LLM.TEMPERATURE, 0.0),
-                OperatorConstants.LLM.MAX_TOKENS: provider_config.get("max_tokens", 4096),
+                OperatorConstants.LLM.MAX_TOKENS: provider_config.get(OperatorConstants.LLM.MAX_TOKENS, 4096),
                 OperatorConstants.LLM.MAX_DOC_CHARS: entity_extraction_config.get("max_doc_chars", 8000),
                 "entity_provider_config": provider_config,
             }

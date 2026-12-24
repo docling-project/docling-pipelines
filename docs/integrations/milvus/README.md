@@ -796,7 +796,7 @@ MilvusDB Error: Failed to connect using standalone auth_type: Fail connecting to
 
 **Solutions**:
 1. Verify Milvus is running: `curl http://localhost:9091/healthz` (should return `OK`)
-2. Start with Docker: `docker compose -f docker/docker-compose.milvus.yml up -d`
+2. Start with Docker: `docker compose -f deployments/docker/services/milvus/docker-compose.milvus.yml up -d`
 3. Check port accessibility: `telnet localhost 19530`
 4. Verify credentials match your Milvus setup (default: `root` / `Milvus`)
 5. For wx.data, check token validity

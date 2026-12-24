@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import React from 'react';
-
+import { Provider } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
 // Minimal stub for @elyra/canvas — it uses window at import time and ships non-ESM bundles.
 
 export const PipelineEditor = vi.fn().mockImplementation(() =>
@@ -36,6 +37,10 @@ export const CanvasController = vi.fn(function CanvasController(this: Record<str
   this.canRedo = vi.fn(() => false);
 });
 
+const elyraCanvasShadowStore = configureStore({
+  reducer: (state = { elyraCanvasInternal: true }) => state,
+});
+
 export const CommonCanvas = vi.fn().mockImplementation((props: any) => {
   return React.createElement(
     'div',
@@ -43,7 +48,13 @@ export const CommonCanvas = vi.fn().mockImplementation((props: any) => {
     props?.topPanelContent,
     props?.toolbarConfig?.leftBar?.map((item: any, idx: number) =>
       item.jsx ? React.createElement('div', { key: idx }, item.jsx) : null
-    )
+    ),
+    props?.showRightFlyout && props?.rightFlyoutContent
+      ? React.createElement(Provider, {
+          store: elyraCanvasShadowStore,
+          children: React.createElement('div', { 'data-testid': 'elyra-right-flyout' }, props.rightFlyoutContent),
+        })
+      : null
   );
 });
 

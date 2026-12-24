@@ -31,7 +31,7 @@ Triage labels:
   concern. Read the comment before you approve CI. Sensitive paths include
   `.github/**`, `conftest.py`, `pytest.ini`, `pyproject.toml`, `uv.lock`,
   `hatch_build.py`, `Makefile`, `.pre-commit-config.yaml`, `scripts/**`, shell
-  scripts, `docker/**`, `frontend/package.json`, `frontend/package-lock.json`,
+  scripts, `deployments/**`, `frontend/package.json`, `frontend/package-lock.json`,
   `frontend/vite.config.ts`, `CODEOWNERS`, and agent instruction files
   (`AGENTS.md`, `CLAUDE.md`, `.claude/**`, ...). The full list is
   `SENSITIVE_PATHS` in `.github/scripts/ai_pr_triage.py`.

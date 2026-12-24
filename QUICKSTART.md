@@ -445,7 +445,8 @@ curl http://localhost:11434/api/tags
 curl -u admin:MyStrongPass123! http://localhost:9200
 
 # If not, start manually
-podman-compose -f docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 
 # Wait 30 seconds for startup
 sleep 30
@@ -477,14 +478,16 @@ ollama pull nomic-embed-text
 
 **"Connection refused" to OpenSearch:**
 ```bash
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+
 # Check OpenSearch status
-podman-compose -f docker/docker-compose.opensearch.yml ps
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml ps
 
 # View logs if not running
-podman-compose -f docker/docker-compose.opensearch.yml logs
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml logs
 
 # Restart if needed
-podman-compose -f docker/docker-compose.opensearch.yml restart
+podman-compose -f deployments/docker/services/docker-compose.opensearch.yml restart
 ```
 
 **"File not found" errors:**
@@ -507,7 +510,7 @@ ls -la sample_flows/quickstart/milvus_lite_integration.json
 3. **Start fresh**: Clean up and re-run setup:
    ```bash
    # Stop services
-   podman-compose -f docker/docker-compose.opensearch.yml down
+   OPENSEARCH_PASSWORD=<your-opensearch-password> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml down
    pkill -f "ollama serve"
 
    # Remove config
@@ -540,7 +543,7 @@ curl http://localhost:11434/api/tags  # Ollama
 curl -u admin:MyStrongPass123! http://localhost:9200  # OpenSearch
 
 # Stop services
-podman-compose -f docker/docker-compose.opensearch.yml down
+OPENSEARCH_PASSWORD=<your-opensearch-password> podman-compose -f deployments/docker/services/docker-compose.opensearch.yml down
 pkill -f "ollama serve"
 ```
 
