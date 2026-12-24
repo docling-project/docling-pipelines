@@ -30,9 +30,8 @@ from docpipe.utils.infrastructure.logging import get_logger
 
 logger: logging.Logger = get_logger()
 
-# Private keys used to pass adapter side products through the result dict
+# Private key used to pass text extracted by the adapter through the result dict
 _EXTRACTED_CONTENT = "__extracted_content__"
-_EXTRACTION_METADATA = "__extraction_metadata__"
 
 
 class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
@@ -348,7 +347,7 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
         The operator does not extract text itself.  It passes whatever it has
         (existing text and/or raw bytes) to the adapter, which decides what it
         needs.  Adapters that extract text as a by-product report it back via
-        ``extracted_content`` / ``extraction_metadata``.
+        ``extracted_content``.
 
         Args:
             content: Existing document text, or ``None`` when not available
@@ -385,7 +384,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
                     OperatorConstants.Classification.FIELD_CONFIDENCE: 0,
                     OperatorConstants.Classification.FIELD_REASONING: response.reasoning,
                     _EXTRACTED_CONTENT: response.extracted_content,
-                    _EXTRACTION_METADATA: response.extraction_metadata,
                 }
 
             logger.info(
@@ -402,7 +400,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
                 OperatorConstants.Classification.FIELD_REASONING: response.reasoning,
                 "is_confident": response.confidence >= self.confidence_threshold,
                 _EXTRACTED_CONTENT: response.extracted_content,
-                _EXTRACTION_METADATA: response.extraction_metadata,
             }
         except Exception as e:
             logger.error("Classification failed for %s: %s", doc_name or "unknown", e)
@@ -485,7 +482,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
         document_types = self.document_types
 
         doc_column_exists = self.doc_column in table.column_names
-        content_was_fetched = False
         doc_contents: list[Any] = [None] * table.num_rows
         # Raw bytes for rows without a text column; the adapter decides whether it needs them.
         doc_binaries: dict[int, bytes] = {}
@@ -504,7 +500,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
         else:
             # Fetch raw bytes only. Text extraction (if any) is the adapter's concern.
             logger.info("'%s' column not found, fetching document binaries", self.doc_column)
-            content_was_fetched = True
             doc_tasks = OperatorUtils.prepare_document_content_fetch(
                 table=table,
                 global_config=self.global_config,
@@ -535,9 +530,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
         classifications: list[Any] = [None] * table.num_rows
         confidences: list[Any] = [0] * table.num_rows
         reasonings: list[Any] = [None] * table.num_rows
-        # Side products an adapter may report when it extracted text itself
-        extracted_contents: list[str | None] = [None] * table.num_rows
-        extraction_metadatas: list[dict[str, Any] | None] = [None] * table.num_rows
 
         # Use ThreadPoolExecutor for classification (I/O-bound LLM API calls)
         with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
@@ -593,9 +585,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
 
                 try:
                     result = future.result()
-                    extracted_contents[idx] = result.get(_EXTRACTED_CONTENT)
-                    extraction_metadatas[idx] = result.get(_EXTRACTION_METADATA)
-
                     if result[OperatorConstants.Extraction.SUCCESS]:
                         # Enforce confidence threshold using pre-calculated is_confident flag
                         if result["is_confident"]:
@@ -641,7 +630,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
                             doc_name=task["doc_name"],
                             reason="Empty content",
                         )
-                        skipped_indices.add(idx)
                         classifications[idx] = None
                         reasonings[idx] = "Empty content"
                     else:
@@ -670,25 +658,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
 
         # Start with the original table
         output_table = table
-
-        # Reuse columns for the extract operator exist only when the adapter extracted
-        # text itself (the standard adapter does; the hybrid adapter does not).
-        # They are written only if ALL documents were extracted (no skipped rows), so
-        # the Extract operator never sees mixed content (some null, some not).
-        if content_was_fetched and any(text is not None for text in extracted_contents):
-            if not skipped_indices and not failed_indices and all(text is not None for text in extracted_contents):
-                output_table = self._add_extraction_reuse_columns(
-                    table=output_table,
-                    extracted_contents=extracted_contents,
-                    extraction_metadatas=extraction_metadatas,
-                )
-            else:
-                logger.info(
-                    "Skipping temp column creation: not every document was extracted "
-                    "(%s skipped, %s failed fetch). Extract operator will fetch content for all documents.",
-                    len(skipped_indices),
-                    len(failed_indices),
-                )
 
         # Add classification columns to table
         output_table = TransformUtils.add_column(output_table, self.output_column, classifications)
@@ -720,48 +689,6 @@ class DocumentClassifierOperator(AbstractOperator):  # type: ignore[misc]
         )
 
         return [output_table], metadata
-
-    @staticmethod
-    def _calculate_pages_processed(*, content: str | None, extraction_metadata: dict[str, Any] | None) -> int:
-        """Return the page count for a document.
-
-        Uses the native ``page_count`` from *extraction_metadata* when present,
-        otherwise estimates from character count.
-        """
-        native = (extraction_metadata or {}).get("page_count")
-        if native and isinstance(native, (int, float)) and native > 0:
-            return int(native)
-        char_count = len(content) if content else 0
-        chars_per_page = OperatorConstants.Processing.CHARS_PER_PAGE
-        return max(1, (char_count + chars_per_page - 1) // chars_per_page)
-
-    @staticmethod
-    def _add_extraction_reuse_columns(
-        *,
-        table: pa.Table,
-        extracted_contents: list[str | None],
-        extraction_metadatas: list[dict[str, Any] | None],
-    ) -> pa.Table:
-        """Append ``TEMP_CONTENT_COLUMN`` and ``TEMP_PAGES_PROCESSED_COLUMN`` to *table*.
-
-        These columns let :class:`ExtractOperator` skip a second Docling pass
-        when the classifier already extracted the text.
-        """
-        table = TransformUtils.add_column(table, DocpipeConstants.TEMP_CONTENT_COLUMN, extracted_contents)
-        logger.info(
-            "Stored extracted content in '%s' column for potential reuse by extract operator",
-            DocpipeConstants.TEMP_CONTENT_COLUMN,
-        )
-        pages_processed_list = [
-            DocumentClassifierOperator._calculate_pages_processed(content=text, extraction_metadata=meta)
-            for text, meta in zip(extracted_contents, extraction_metadatas, strict=True)
-        ]
-        table = TransformUtils.add_column(table, DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN, pages_processed_list)
-        logger.info(
-            "Calculated and stored page counts in '%s' column for extract operator",
-            DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN,
-        )
-        return table
 
     @staticmethod
     def _get_classifier_provider_schemas() -> dict[str, Any]:

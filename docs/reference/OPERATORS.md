@@ -920,7 +920,7 @@ Uses a hexagonal (ports and adapters) architecture:
 
 - **Operator Layer**: `DocumentClassifierOperator` handles PyArrow table processing and orchestration, and depends only on `ClassificationPort`
 - **Port**: `ClassificationPort` defines `classify_document()`; `ClassificationAdapterFactory` resolves the `provider` to a concrete adapter
-- **Adapter**: `StandardLLMClassificationAdapter` performs prompt building, the LLM call and response parsing. It also extracts text with Docling when only binary content is available, and reports it back for reuse by the Extract operator
+- **Adapter**: `StandardLLMClassificationAdapter` performs prompt building, the LLM call and response parsing. It also extracts text with Docling when only binary content is available, and returns it as `extracted_content` / `extraction_metadata`
 - **Domain Layer**: Pure domain models (`ClassificationRequest`, `ClassificationResponse`) and prompt building
 - **Infrastructure Layer**: Leverages shared `LLMAdapterFactory` for multi-provider LLM support (LiteLLM, Watsonx)
 
@@ -2158,6 +2158,7 @@ See [`docs/operators/functional/keyword_count_readme.md`](../operators/functiona
 | -------------------- | ------ | -------: | ------------- | --------------------------------------------------------------------------- |
 | `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, or `weaviate`)                    |
 | `doc_id_column`      | string |       No | `doc_id_hash` | Primary document id column                                                  |
+| `connection`         | string |       No | -             | Non-secret cluster label (for example `opensearch-prod`) recorded on the data card; does not select the host written to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
 | `provider_config`    | object |      Yes | -             | Connection parameters and resource name for the backend (see examples below)|
 | `available_features` | object |       No | -             | Feature definitions for vector DB schema                                    |
 | `feature_mappings`   | object |       No | -             | Mapping of PyArrow columns to vector DB fields                              |
@@ -2631,10 +2632,13 @@ Common upstream fields from the sample flow:
 - `metadata_storage_type`: Metadata adapter used (from `global_config.metadata_storage_type`)
 - `data_storage_type`: Data adapter used (from `data_backend`)
 - `error`: Error message when persistence fails
+- `data_card_status`: `recorded` or `failed`; whether the run was written to the document set's data card
+- `data_card_error`: Exception class name when `data_card_status` is `failed`
 
 **Features**
 
 - Persistent storage of document collections
+- Records each run in the document set data card (see the [Document Set Data Card guide](../guides/DOCUMENT_SET_DATA_CARD.md))
 - Hexagonal architecture for backend extensibility
 - Separate metadata and data persistence layers
 - Automatic schema handling through data-store adapters
@@ -2734,6 +2738,8 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `PATCH /api/v1/document-sets/{id}`
 - `DELETE /api/v1/document-sets/{id}`
 - `GET /api/v1/document-sets/{id}/preview`
+- `GET /api/v1/document-sets/{id}/data-card`
+- `PATCH /api/v1/document-sets/{id}/data-card`
 
 **Error Codes**
 
@@ -2743,6 +2749,7 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `document_set_already_exists`
 - `document_set_data_store_error`
 - `document_set_table_not_found`
+- `document_set_constraint_violation`
 
 **Testing**
 
