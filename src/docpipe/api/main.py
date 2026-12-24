@@ -259,6 +259,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if event_listener is not None:
             event_listener.start()
             cleanup.push_async_callback(event_listener.stop)
+        from docpipe.mcp.server import mount_mcp_routes, unmount_mcp_routes
+
+        mcp_mount = mount_mcp_routes(target_app=app)
+        if mcp_mount is not None:
+            mcp_app, mcp_routes = mcp_mount
+            cleanup.callback(unmount_mcp_routes, target_app=app, routes=mcp_routes)
+            await cleanup.enter_async_context(mcp_app.router.lifespan_context(mcp_app))
         yield
 
 
@@ -320,6 +327,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Mcp-Session-Id"],
 )
 
 _UNINITIALIZED = object()
