@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opensearch
+  labels:
+    app: opensearch
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: opensearch
+  template:
+    metadata:
+      labels:
+        app: opensearch
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+      containers:
+        - name: opensearch
+          image: opensearchproject/opensearch:3.10.1
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: discovery.type
+              value: "single-node"
+            - name: plugins.security.ssl.http.enabled
+              value: "false"
+            - name: OPENSEARCH_INITIAL_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: docpipe-secrets
+                  key: OPENSEARCH_PASSWORD
+            - name: OPENSEARCH_JAVA_OPTS
+              value: "-Xms512m -Xmx512m"
+          ports:
+            - name: http
+              containerPort: 9200
+              protocol: TCP
+          volumeMounts:
+            - name: opensearch-data
+              mountPath: /usr/share/opensearch/data
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "768Mi"
+            limits:
+              cpu: "1"
+              memory: "1536Mi"
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - curl -fsS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow' -o /dev/null
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - curl -fsS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow' -o /dev/null
+            periodSeconds: 10
+            failureThreshold: 10
+          livenessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - curl -fsS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow' -o /dev/null
+            periodSeconds: 30
+            failureThreshold: 5
+      volumes:
+        - name: opensearch-data
+          persistentVolumeClaim:
+            claimName: opensearch-data

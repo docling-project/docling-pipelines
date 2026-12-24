@@ -1,0 +1,207 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: docpipe
+  labels:
+    app: docpipe
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: docpipe
+  template:
+    metadata:
+      labels:
+        app: docpipe
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:19.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - until pg_isready -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do echo "Waiting for postgres..."; sleep 2; done
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: docpipe-secrets
+                  key: POSTGRES_DB
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: docpipe-secrets
+                  key: POSTGRES_USER
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"
+      containers:
+        - name: docpipe
+          image: docling-pipelines:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            # auth
+            - name: DOCPIPE_AUTH_ENABLED
+              value: "true"
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: docpipe-secrets
+                  key: JWT_SECRET_KEY
+            - name: DOCPIPE_AUTH_BOOTSTRAP_USERNAME
+              value: "admin"
+            - name: DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH
+              valueFrom:
+                secretKeyRef:
+                  name: docpipe-secrets
+                  key: DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH
+            # Set both to "true" when exposing behind a TLS-terminating Ingress/reverse proxy.
+            - name: DOCPIPE_AUTH_COOKIE_SECURE
+              value: "false"
+            - name: DOCPIPE_TRUST_PROXY_HEADERS
+              value: "false"
+            # ui
+            - name: BFF_URL
+              value: "http://localhost:3001"
+            - name: FASTAPI_PORT
+              value: "8080"
+            - name: PYTHONPATH
+              value: /opt/app-root/src
+            # config
+            - name: DOCPIPE_CONFIG_PATH
+              value: /opt/app-root/src/config/docling-pipelines-config.yaml
+            # storage
+            - name: DOCPIPE_DATA_PATH
+              value: /data
+            - name: HF_HOME
+              value: /data/models/huggingface
+            # ingest
+            - name: DOCPIPE_INGEST_ALLOWED_PATHS
+              value: /data,/documents,/opt/app-root/src/sample_documents
+            # embeddings
+            - name: OLLAMA_HOST
+              value: "http://ollama:11434"
+            # vector_store
+            - name: OPENSEARCH_HOST
+              value: "opensearch"
+            - name: OPENSEARCH_PORT
+              value: "9200"
+            - name: OPENSEARCH_USERNAME
+              value: "admin"
+            - name: OPENSEARCH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: docpipe-secrets
+                  key: OPENSEARCH_PASSWORD
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: data
+              mountPath: /opt/app-root/src/sample_documents
+              subPath: sample_documents
+            - name: data
+              mountPath: /documents
+              subPath: documents
+            - name: config
+              mountPath: /opt/app-root/src/config
+              readOnly: true
+            - name: logs
+              mountPath: /opt/app-root/src/logs
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            periodSeconds: 30
+            failureThreshold: 3
+        - name: bff
+          image: docling-pipelines-bff:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: BACKEND_API_URL
+              value: "http://localhost:8080"
+            - name: BFF_PORT
+              value: "3001"
+          ports:
+            - name: bff-http
+              containerPort: 3001
+              protocol: TCP
+          securityContext:
+            runAsUser: 1001
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            periodSeconds: 2
+            failureThreshold: 15
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            periodSeconds: 10
+            failureThreshold: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            periodSeconds: 30
+            failureThreshold: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: docpipe-data
+        - name: config
+          configMap:
+            name: docpipe-config
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
