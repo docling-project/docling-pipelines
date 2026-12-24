@@ -10,14 +10,21 @@ import pytest
 from langchain_core.documents import Document
 
 from docpipe.core.constants.constants import DocpipeConstants, Metrics
+from docpipe.core.models.session_info import create_session_info
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
 from docpipe.core.orchestration.application.services.resumption_service import ResumptionService
 from docpipe.storage.file_system.key_value_file_system_storage import KeyValueFileSystemStorage
 from tests.unit.ingest_helpers import process_one
 
 JOB_ID = "job-ingest"
+RUN_ID = "run-1"
 NODE_ID = "node-4"
 MAX_RETRIES = 3
+
+
+@pytest.fixture(autouse=True)
+def setup_session():
+    create_session_info(job_id=JOB_ID, job_run_id=RUN_ID)
 
 
 def _doc_id(source: str) -> str:
@@ -67,19 +74,19 @@ def _fail(
     node_name: str = "embeddings",
     job_run_id: str = "run-1",
 ):
+    create_session_info(job_id=JOB_ID, job_run_id=job_run_id)
     doc_id = _doc_id(source)
     table = pa.table({"id": [doc_id], "name": [source], "modified_time": pa.array([modified_time], type=pa.int64())})
     record = None
     for _ in range(times):
         record = service.record_failures(
-            job_id=JOB_ID,
-            job_run_id=job_run_id,
             node_id=node_id,
             node_name=node_name,
             input_table=table,
             failures=[{"doc_id": doc_id, "doc_name": source, "reason": "timeout"}],
             batch_num=1,
         )[0]
+    create_session_info(job_id=JOB_ID, job_run_id=RUN_ID)
     return record
 
 
@@ -167,9 +174,9 @@ class TestBatchedResumptionLookup:
         calls = []
         original = service.classify_batch
 
-        def spy(*, job_id, items):
+        def spy(*, items):
             calls.append(len(items))
-            return original(job_id=job_id, items=items)
+            return original(items=items)
 
         monkeypatch.setattr(service, "classify_batch", spy)
         doc_data: list = []

@@ -17,6 +17,7 @@ from docpipe.core.orchestration.adapters.resumption_factory import (
     register_resumption_table_repository,
 )
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.storage.duck_db.duckdb_key_value_storage import DuckDBKeyValueStorage
 from docpipe.storage.file_system.key_value_file_system_storage import KeyValueFileSystemStorage
 from docpipe.storage.file_system.table_file_system_storage import TableFileSystemStorage
 from docpipe.storage.interfaces.key_value_storage_port import KeyValueStoragePort
@@ -94,10 +95,12 @@ class _MockTableStore(TableStoragePort):
 
 class TestResumptionFactoryRegistration:
     def test_default_file_based_repositories_registered(self):
-        """KeyValueFileSystemStorage and TableFileSystemStorage are registered by default."""
+        """KeyValueFileSystemStorage, DuckDBKeyValueStorage, and TableFileSystemStorage are registered by default."""
         assert "filesystem" in ResumptionFactory.list_record_repositories()
+        assert "duckdb" in ResumptionFactory.list_record_repositories()
         assert "filesystem" in ResumptionFactory.list_table_repositories()
         assert ResumptionFactory._record_repositories["filesystem"] is KeyValueFileSystemStorage
+        assert ResumptionFactory._record_repositories["duckdb"] is DuckDBKeyValueStorage
         assert ResumptionFactory._table_repositories["filesystem"] is TableFileSystemStorage
 
     def test_register_record_repository(self):
@@ -284,6 +287,89 @@ class TestResumptionFactoryCreate:
         assert service is not None
         assert isinstance(service._record_storage, KeyValueFileSystemStorage)
         assert isinstance(service._table_storage, TableFileSystemStorage)
+
+    def test_create_record_repository_duckdb_default_path(self, tmp_path, monkeypatch):
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        config_path.write_text("resumption:\n  record_repository:\n    type: duckdb\n    config: {}\n")
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
+        repo = ResumptionFactory.create_record_repository()
+        assert isinstance(repo, DuckDBKeyValueStorage)
+        assert repo.database_path == str(tmp_path / "duckdb" / "resumption.duckdb")
+
+    def test_create_record_repository_duckdb_custom_path(self, tmp_path, monkeypatch):
+        custom_db = tmp_path / "custom_resumption.duckdb"
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        config_path.write_text(
+            f"resumption:\n  record_repository:\n    type: duckdb\n    config:\n      database_path: {custom_db}\n"
+        )
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        repo = ResumptionFactory.create_record_repository()
+        assert isinstance(repo, DuckDBKeyValueStorage)
+        assert repo.database_path == str(custom_db)
+
+    def test_create_resumption_service_duckdb_batched_read_write(self, tmp_path, monkeypatch):
+        import pyarrow as pa
+
+        from docpipe.core.orchestration.application.services.resumption_service import ResumptionDecision
+
+        custom_db = tmp_path / "test_resumption.duckdb"
+        config_path = tmp_path / "docling-pipelines-config.yaml"
+        config_path.write_text(
+            f"resumption:\n  record_repository:\n    type: duckdb\n    config:\n      database_path: {custom_db}\n"
+        )
+        monkeypatch.setenv("DOCPIPE_CONFIG_PATH", str(config_path))
+        monkeypatch.setenv("DOCPIPE_DATA_PATH", str(tmp_path))
+        create_session_info(job_id="job_duckdb_test", job_run_id="run_1")
+
+        service = create_resumption_service(
+            config={
+                DocpipeConstants.ENABLE_FAILED_DOC_RESUMPTION: True,
+                DocpipeConstants.DATA_STORAGE_TYPE: "local",
+                DocpipeConstants.MAX_RETRY_ATTEMPTS: 3,
+            }
+        )
+        assert service is not None
+        assert isinstance(service._record_storage, DuckDBKeyValueStorage)
+
+        # Batch write failures
+        input_table = pa.table(
+            {
+                "id": ["d1", "d2", "d3"],
+                "name": ["d1.pdf", "d2.pdf", "d3.pdf"],
+                "modified_time": pa.array([100, 100, 100], type=pa.int64()),
+                "content": ["c1", "c2", "c3"],
+            }
+        )
+        records = service.record_failures(
+            node_id="chunker_node",
+            node_name="chunker",
+            input_table=input_table,
+            failures=[
+                {"doc_id": "d1", "doc_name": "d1.pdf", "reason": "err1"},
+                {"doc_id": "d2", "doc_name": "d2.pdf", "reason": "err2"},
+            ],
+            batch_num=1,
+        )
+        assert len(records) == 2
+
+        # Batch read and classify
+        decisions = service.classify_batch(
+            items=[
+                {"doc_id": "d1", "modified_time": 100},
+                {"doc_id": "d2", "modified_time": 100},
+                {"doc_id": "d3", "modified_time": 100},
+            ]
+        )
+        assert decisions[0][0] == ResumptionDecision.DEFER
+        assert decisions[1][0] == ResumptionDecision.DEFER
+        assert decisions[2][0] == ResumptionDecision.FRESH
+
+        # Verify batched _get_records
+        fetched = service._get_records(doc_ids=["d1", "d2", "d3"])
+        assert "d1" in fetched and fetched["d1"].failed_nodes[0].error_message == "err1"
+        assert "d2" in fetched and fetched["d2"].failed_nodes[0].error_message == "err2"
+        assert "d3" not in fetched
 
 
 class TestSaveAndReadBack:

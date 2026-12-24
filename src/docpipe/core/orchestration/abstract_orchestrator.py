@@ -1025,7 +1025,7 @@ class AbstractOrchestrator(ABC):
 
         resumption_service = create_resumption_service(config=config)
         if resumption_service is not None:
-            config["resumption_service"] = resumption_service
+            config[DocpipeConstants.RESUMPTION_SERVICE] = resumption_service
 
         return self.create_executor_impl(
             name=operator_name,

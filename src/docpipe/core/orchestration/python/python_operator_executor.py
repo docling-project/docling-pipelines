@@ -200,10 +200,10 @@ class PythonOperatorExecutor(AbstractOperatorExecutor):
             raise DocpipeException(f"{ValidationCodeMessages.GET_OPERATOR_FAILED.value}: {self._operator}")
 
         config = self._prepare_operator_config(operator_class=clazz)
-        if "resumption_service" not in config:
+        if DocpipeConstants.RESUMPTION_SERVICE not in config:
             resumption_service = self._resumption_service
             if resumption_service is not None:
-                config["resumption_service"] = resumption_service
+                config[DocpipeConstants.RESUMPTION_SERVICE] = resumption_service
         self._operator_instance = clazz(config=config)
         return self._operator_instance
 

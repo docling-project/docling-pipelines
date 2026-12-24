@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from docpipe.core.constants.constants import DocpipeConfigKeys, DocpipeConstants
@@ -87,6 +88,12 @@ class ResumptionFactory:
             )
 
         store_class = cls._record_repositories[repository_type]
+        if repository_type == "duckdb":
+            database_path = config.get(DocpipeConfigKeys.DATABASE_PATH) or str(
+                Path(get_data_path()) / "duckdb" / "resumption.duckdb"
+            )
+            return store_class(database_path=database_path)
+
         base_dir = config.get(DocpipeConfigKeys.BASE_DIR) or get_data_path()
         return store_class(base_dir=base_dir)
 
@@ -198,8 +205,15 @@ class ResumptionFactory:
     @classmethod
     def _ensure_registered(cls) -> None:
         """Ensure built-in storage classes are imported so their registration decorators run."""
-        if not cls._record_repositories or not cls._table_repositories:
+        if (
+            "filesystem" not in cls._record_repositories
+            or "duckdb" not in cls._record_repositories
+            or "filesystem" not in cls._table_repositories
+        ):
             # Lazy import to avoid circular dependencies during module loading
+            from docpipe.storage.duck_db.duckdb_key_value_storage import (  # noqa: F401
+                DuckDBKeyValueStorage,
+            )
             from docpipe.storage.file_system.key_value_file_system_storage import (  # noqa: F401
                 KeyValueFileSystemStorage,
             )

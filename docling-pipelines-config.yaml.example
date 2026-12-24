@@ -86,12 +86,16 @@ incremental_metadata:
 # ============================================================================
 # Used when global_config.enable_failed_doc_resumption is true.
 # Both repositories default to "filesystem" when this section is omitted.
+# record_repository supports "filesystem" (with base_dir) and "duckdb" (with database_path).
+# Note: DuckDB allows only one writer at a time, since parallel micro-batches write records at the same time.
 #
 # resumption:
 #   record_repository:          # Failure records (failed node, job_run_id, batch, error)
-#     type: filesystem
+#     type: filesystem          # "filesystem" or "duckdb"
 #     config:
 #       base_dir: ./data        # Optional; defaults to DOCPIPE_DATA_PATH (or ./data)
+#       # For type: duckdb:
+#       # database_path: ./data/duckdb/resumption.duckdb  # Optional; defaults to <DOCPIPE_DATA_PATH>/duckdb/resumption.duckdb
 #   table_repository:           # Reads intermediate node output saved by the failed run
 #     type: filesystem
 #     config: {}                # base_dir is not supported: node outputs always live under DOCPIPE_DATA_PATH

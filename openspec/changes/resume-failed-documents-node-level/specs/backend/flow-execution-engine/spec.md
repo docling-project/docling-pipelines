@@ -88,6 +88,10 @@ The engine SHALL resolve the failure-record store and the stored-node-output rea
 - **WHEN** `resumption.record_repository.config.base_dir` is set
 - **THEN** failure records are stored below that directory instead of the data path
 
+#### Scenario: DuckDB record repository is supported
+- **WHEN** `resumption.record_repository.type` is set to `duckdb`
+- **THEN** failure records are stored in a DuckDB database at `resumption.record_repository.config.database_path` (or `<DOCPIPE_DATA_PATH>/duckdb/resumption.duckdb` when omitted)
+
 #### Scenario: Unknown repository type is rejected
 - **WHEN** `record_repository.type` or `table_repository.type` names a backend that is not registered
 - **THEN** creating the resumption service fails with an error listing the available types

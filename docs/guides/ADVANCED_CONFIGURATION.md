@@ -353,22 +353,37 @@ When [`enable_failed_doc_resumption`](../reference/GLOBAL_CONFIG.md#enable_faile
 ```yaml
 resumption:
   record_repository:
-    type: filesystem
+    type: filesystem     # "filesystem" or "duckdb"
     config:
-      base_dir: ./data   # Optional, defaults to DOCPIPE_DATA_PATH (or ./data)
+      base_dir: ./data   # Optional, defaults to DOCPIPE_DATA_PATH (or ./data) for filesystem
   table_repository:
     type: filesystem
     config: {}           # base_dir is not allowed here
 ```
 
+Or using DuckDB for the failure records repository:
+
+```yaml
+resumption:
+  record_repository:
+    type: duckdb
+    config:
+      database_path: ./data/duckdb/resumption.duckdb  # Optional, defaults to <DOCPIPE_DATA_PATH>/duckdb/resumption.duckdb
+  table_repository:
+    type: filesystem
+    config: {}
+```
+
 > **Note:** `table_repository.type` must match how node outputs are written. The executors always save node outputs as parquet files on disk (through `DataAccess`), so `filesystem` is the only type that can read them. Another type would read from storage that nothing writes to and find no documents to resume.
 
-| Repository | Purpose | `base_dir` |
+| Repository | Purpose | Backends & Configuration |
 |---|---|---|
-| `record_repository` | Stores the failure records (failed node, `job_run_id`, micro-batch number, error message) | Optional. Defaults to `DOCPIPE_DATA_PATH` (or `./data`). |
-| `table_repository` | Reads the intermediate node output saved by the failed run | Not supported. The repository is rooted at the output folder that `DataAccessUtils` defines for node outputs: `DOCPIPE_DATA_PATH` by default, or the flow's `data_local_config.output_folder` when set. Setting `base_dir` makes creation of the resumption service fail. |
+| `record_repository` | Stores the failure records (failed node, `job_run_id`, micro-batch number, error message) | `filesystem` (`base_dir`, defaults to `DOCPIPE_DATA_PATH` / `./data`) or `duckdb` (`database_path`, defaults to `<DOCPIPE_DATA_PATH>/duckdb/resumption.duckdb`). |
+| `table_repository` | Reads the intermediate node output saved by the failed run | `filesystem`. `base_dir` is not supported; the repository is rooted at the output folder that `DataAccessUtils` defines for node outputs (`DOCPIPE_DATA_PATH` by default, or `data_local_config.output_folder`). Setting `base_dir` makes creation of the resumption service fail. |
 
-Both repositories default to `filesystem` when the section is omitted. `filesystem` is the only backend registered today; an unknown `type` fails with an error that lists the available types. Backends register themselves with the `@register_resumption_record_repository` and `@register_resumption_table_repository` decorators and a `STORE_BACKEND` class attribute.
+Both repositories default to `filesystem` when the section is omitted. An unknown `type` fails with an error that lists the available types. Backends register themselves with the `@register_resumption_record_repository` and `@register_resumption_table_repository` decorators and a `STORE_BACKEND` class attribute.
+
+> **Note:** DuckDB allows only one writer at a time, since parallel micro-batches write records at the same time. Access to the DuckDB database file is serialized automatically across workers.
 
 > **Note:** As with the incremental metadata `filesystem` backend, every worker that resumes a job must see the same `DOCPIPE_DATA_PATH`, because resumption reads node output written by a previous run.
 

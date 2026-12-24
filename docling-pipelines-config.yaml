@@ -118,7 +118,8 @@ resumption:
   record_repository:
     type: filesystem
     config:
-      # Failure records. Defaults to DOCPIPE_DATA_PATH (or ./data) when omitted.
+      # Failure records. Supports filesystem (base_dir) or duckdb (database_path).
+      # Defaults to DOCPIPE_DATA_PATH (or ./data) when omitted.
       base_dir: ./data
   table_repository:
     type: filesystem

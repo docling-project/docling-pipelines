@@ -344,7 +344,7 @@ class AbstractOperatorExecutor:
     @property
     def _resumption_service(self):
         """Return the resumption service for this executor, if enabled."""
-        service = self._params.get("resumption_service")
+        service = self._params.get(DocpipeConstants.RESUMPTION_SERVICE)
         if service is not None:
             return service
         return create_resumption_service(config=self._params)

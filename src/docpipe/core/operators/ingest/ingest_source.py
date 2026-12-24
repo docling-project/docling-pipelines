@@ -409,7 +409,7 @@ class IngestSourceOperator(AbstractOperator):
         self.previously_processed_docs_dict: dict[str, Any] | None = None
         # Node-level failure resumption: documents deferred to a downstream node of this run
         self._deferred_entries: list[dict[str, Any]] = []
-        self._resumption_service: ResumptionService | None = config.get("resumption_service")
+        self._resumption_service: ResumptionService | None = config.get(DocpipeConstants.RESUMPTION_SERVICE)
 
         # Validate extensions
         self._validate_extensions()
@@ -469,7 +469,7 @@ class IngestSourceOperator(AbstractOperator):
 
         self._deferred_entries = []
         if self._resumption_service is None:
-            self._resumption_service = self.config.get("resumption_service")
+            self._resumption_service = self.config.get(DocpipeConstants.RESUMPTION_SERVICE)
         if self._resumption_service is not None and self.force_ingest:
             # Force ingest discards all saved failure state, including exhausted records
             self._resumption_service.discard_all(job_id=job_id_for_tracking)
