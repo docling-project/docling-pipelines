@@ -13,7 +13,7 @@ import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pyarrow as pa
@@ -38,6 +38,9 @@ from docpipe.utils.data.transform import TransformUtils
 from docpipe.utils.infrastructure.filesystem import get_data_path
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.config_validation import validate_config_from_metadata
+
+if TYPE_CHECKING:
+    from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 
 logger = get_logger()
 
@@ -272,6 +275,33 @@ class EmbeddingsOperator(AbstractOperator):  # type: ignore[misc]
         """Return list of required input features."""
         return []
 
+    @classmethod
+    def propagate_features(
+        cls,
+        *,
+        operator_config: dict[str, Any],
+        result: "FeaturePropagationResult",
+        node_id: str,
+        parent_results: "list[FeaturePropagationResult]",
+    ) -> None:
+        """Type the embeddings feature as ``vector_binary`` when quantization is binary or ubinary."""
+        quantization = str(operator_config.get(OperatorConstants.Config.QUANTIZATION, "none")).lower()
+        embeddings_feature = result.feature_metadata.get(OperatorConstants.Columns.EMBEDDINGS_COLUMN_DEFAULT)
+        if embeddings_feature is not None:
+            if quantization in ("binary", "ubinary"):
+                embeddings_feature.type = OperatorConstants.Types.TYPE_VECTOR_BINARY
+                embeddings_feature.description = "Binary vector embeddings for similarity search"
+            else:
+                embeddings_feature.description = "Dense vector embeddings for similarity search"
+
+    @classmethod
+    def get_global_params(cls, *, operator_config: dict[str, Any]) -> dict[str, Any]:
+        """Publish the node's ``model_id`` as the flow's ``embeddings_model_id``."""
+        model_id = operator_config.get(OperatorConstants.Config.MODEL_ID)
+        if model_id:
+            return {OperatorConstants.Config.EMBEDDINGS_MODEL_ID: model_id}
+        return {}
+
     def _validate_provider(self, *, errors: list[str]) -> None:
         """Validate provider type and value against supported providers."""
         if not self.should_validate_field(field_value=self.provider):
@@ -379,12 +409,11 @@ class EmbeddingsOperator(AbstractOperator):  # type: ignore[misc]
 
     @staticmethod
     def _get_embedding_provider_names() -> list[str]:
-        """Return registered embedding provider names from the local adapter factory."""
-        from docpipe.core.operators.functional.embeddings.adapters.outbound.factories.llm_adapter_factory import (
-            LLMAdapterFactory as LocalLLMAdapterFactory,
-        )
+        """Return the embedding provider names supported by the core LLMAdapterFactory.
 
-        return LocalLLMAdapterFactory.list_adapters()
+        Metadata, validation and adapter creation all share this one source.
+        """
+        return sorted(LLMAdapterFactory.get_supported_providers(capability="embedding"))
 
     @staticmethod
     def _get_secret_fields_by_provider() -> dict[str, dict[str, list[str]]]:

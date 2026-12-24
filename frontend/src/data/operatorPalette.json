@@ -626,6 +626,45 @@
           }
         },
         {
+          "id": "keyword_count",
+          "type": "execution_node",
+          "op": "keyword_count",
+          "inputs": [
+            {
+              "id": "keyword_count_inPort",
+              "app_data": {
+                "ui_data": {
+                  "cardinality": {
+                    "min": 1,
+                    "max": 1
+                  },
+                  "label": "Input Port"
+                }
+              }
+            }
+          ],
+          "outputs": [
+            {
+              "id": "keyword_count_outPort",
+              "app_data": {
+                "ui_data": {
+                  "cardinality": {
+                    "min": 1,
+                    "max": 1
+                  },
+                  "label": "Output Port"
+                }
+              }
+            }
+          ],
+          "app_data": {
+            "ui_data": {
+              "label": "Keyword Count",
+              "description": "Count keyword and phrase occurrences in each document using literal, stemmed, or lemmatized matching"
+            }
+          }
+        },
+        {
           "id": "branching",
           "type": "execution_node",
           "op": "branching",

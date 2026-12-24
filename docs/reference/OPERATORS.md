@@ -165,7 +165,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 #### IngestSourceOperator
 
-**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, web pages, and filesystem adapters.
+**Purpose:** Multi-provider ingest abstraction for sources such as object storage, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack, web pages, and filesystem adapters.
 
 **Category:** Ingest
 
@@ -173,7 +173,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 | Parameter          | Type   | Required | Default | Description                                                                  |
 | ------------------ | ------ | -------: | ------- | ---------------------------------------------------------------------------- |
-| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `web` |
+| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
 | `provider_config`  | object |      Yes | -       | All provider-specific parameters including credentials in a single dict      |
 | `connection_params`| object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
 | `credentials`      | object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
@@ -305,7 +305,7 @@ For full details on the priority system, override behaviour, and registering cus
 | `entity_extraction.provider_config`                           | object |          No | `{}`                    | `litellm`, `watsonx`, `docling` | Provider-specific configuration including `model_id` (see below)                                   |
 | `entity_extraction.provider_config.model_id`                  | string | Conditional | varies by provider      | `litellm`, `watsonx`            | LLM model identifier (required for litellm/watsonx providers). **Must include provider prefix when using LiteLLM** (e.g., `openai/gpt-4`, `openai/llama3.2` for Ollama, `anthropic/claude-3-opus`) |
 | `entity_extraction.provider_config.temperature`               | float  |          No | `0.0`                   | `litellm`, `watsonx`            | Sampling temperature                                                                               |
-| `entity_extraction.provider_config.max_tokens`                | int    |          No | `2000`                  | `litellm`, `watsonx`            | Maximum response tokens                                                                            |
+| `entity_extraction.provider_config.max_tokens`                | int    |          No | `4096`                  | `litellm`, `watsonx`            | Maximum response tokens                                                                            |
 | `entity_extraction.provider_config.api_key`                   | string | Conditional | -                       | `litellm`, `watsonx`            | Provider API key (required for most providers)                                                     |
 | `entity_extraction.provider_config.api_base`                  | string |          No | -                       | `litellm`, `watsonx`            | API endpoint URL (e.g., `http://localhost:11434/v1` for Ollama)                                    |
 | `entity_extraction.provider_config.container_id`              | string | Conditional | -                       | `watsonx`                       | WatsonX container ID (required for watsonx provider)                                                   |
@@ -920,7 +920,7 @@ Uses a hexagonal (ports and adapters) architecture:
 
 - **Operator Layer**: `DocumentClassifierOperator` handles PyArrow table processing and orchestration, and depends only on `ClassificationPort`
 - **Port**: `ClassificationPort` defines `classify_document()`; `ClassificationAdapterFactory` resolves the `provider` to a concrete adapter
-- **Adapter**: `StandardLLMClassificationAdapter` performs prompt building, the LLM call and response parsing. It also extracts text with Docling when only binary content is available, and reports it back for reuse by the Extract operator
+- **Adapter**: `StandardLLMClassificationAdapter` performs prompt building, the LLM call and response parsing. It also extracts text with Docling when only binary content is available, and returns it as `extracted_content` / `extraction_metadata`
 - **Domain Layer**: Pure domain models (`ClassificationRequest`, `ClassificationResponse`) and prompt building
 - **Infrastructure Layer**: Leverages shared `LLMAdapterFactory` for multi-provider LLM support (LiteLLM, Watsonx)
 
@@ -2158,6 +2158,7 @@ See [`docs/operators/functional/keyword_count_readme.md`](../operators/functiona
 | -------------------- | ------ | -------: | ------------- | --------------------------------------------------------------------------- |
 | `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, or `weaviate`)                    |
 | `doc_id_column`      | string |       No | `doc_id_hash` | Primary document id column                                                  |
+| `connection`         | string |       No | -             | Non-secret cluster label (for example `opensearch-prod`) recorded on the data card; does not select the host written to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
 | `provider_config`    | object |      Yes | -             | Connection parameters and resource name for the backend (see examples below)|
 | `available_features` | object |       No | -             | Feature definitions for vector DB schema                                    |
 | `feature_mappings`   | object |       No | -             | Mapping of PyArrow columns to vector DB fields                              |
@@ -2440,10 +2441,14 @@ When `add_sparse_vector: true` is set:
 - `connection_type`: `custom` (default; host and ports for a local or remote server) or `cloud` (managed Weaviate Cloud; requires `cluster_url`)
 - `host`, `port`, `secure`: HTTP connection (defaults: `localhost`, 8080, `false`)
 - `grpc_host`, `grpc_port`, `grpc_secure`: gRPC connection (defaults: `host`, 50051, `secure`)
-- `trust_env`: opt the standard SDK transport into environment CA and proxy settings (default: `false`; `null` is invalid). OIDC HTTP sessions may use environment settings independently. See [Custom CA certificates](../operators/vectordb/vectordb_readme.md#custom-ca-certificates-weaviate) for HTTPS and gRPC trust settings.
+- `trust_env`: opt the SDK's HTTP clients, including OIDC sessions, into environment CA and supported proxy settings
+  (default: `false`; `null` is invalid). gRPC uses separate trust settings. See
+  [Custom CA certificates](../operators/vectordb/vectordb_readme.md#custom-ca-certificates-weaviate).
 - `auth_type`: `none` (default), `api_key`, `bearer_token`, or `client_password`
 - `index_type`, `distance_metric`, `index_parameters`, `batch_size`: index and write settings
-- `add_sparse_vector`: set at the top level of the node config; enables BM25 keyword retrieval over the mapped `content` property. Weaviate stores no separate sparse vector, so no `sparse_embeddings` mapping or BM25 metric is needed
+- `add_sparse_vector`: set at the top level of the node `config` to configure the operator's sparse mode. BM25
+  queries use the searchable property mapped from `content`, even when this flag is off. No stored sparse vector,
+  `sparse_embeddings` mapping, or BM25 distance metric is needed.
 
 See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
 
@@ -2627,10 +2632,13 @@ Common upstream fields from the sample flow:
 - `metadata_storage_type`: Metadata adapter used (from `global_config.metadata_storage_type`)
 - `data_storage_type`: Data adapter used (from `data_backend`)
 - `error`: Error message when persistence fails
+- `data_card_status`: `recorded` or `failed`; whether the run was written to the document set's data card
+- `data_card_error`: Exception class name when `data_card_status` is `failed`
 
 **Features**
 
 - Persistent storage of document collections
+- Records each run in the document set data card (see the [Document Set Data Card guide](../guides/DOCUMENT_SET_DATA_CARD.md))
 - Hexagonal architecture for backend extensibility
 - Separate metadata and data persistence layers
 - Automatic schema handling through data-store adapters
@@ -2730,6 +2738,8 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `PATCH /api/v1/document-sets/{id}`
 - `DELETE /api/v1/document-sets/{id}`
 - `GET /api/v1/document-sets/{id}/preview`
+- `GET /api/v1/document-sets/{id}/data-card`
+- `PATCH /api/v1/document-sets/{id}/data-card`
 
 **Error Codes**
 
@@ -2739,6 +2749,7 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `document_set_already_exists`
 - `document_set_data_store_error`
 - `document_set_table_not_found`
+- `document_set_constraint_violation`
 
 **Testing**
 

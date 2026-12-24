@@ -1,13 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, within } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
 import { DocumentSetPanelBody } from '@/components/PropertiesPanel/CustomPanels/DocumentSet';
 
-function makeController(values: Record<string, unknown> = {}, metadata: Record<string, unknown> = {}) {
+function makeController(values: Record<string, unknown> = {}) {
   return {
     getPropertyValue: vi.fn(({ name }: { name: string }) => values[name]),
     updatePropertyValue: vi.fn(),
-    getAppData: vi.fn().mockReturnValue({ operatorMetadata: { document_set: { attributes: metadata } } }),
+    getAppData: vi.fn().mockReturnValue({}),
     setSaveButtonDisable: vi.fn(),
   };
 }
@@ -123,12 +123,45 @@ describe('DocumentSetPanelBody', () => {
   });
 
   it('populates data_backend items from metadata valid_values', () => {
-    const controller = makeController(
-      { data_backend: 'filesystem' },
-      { data_backend: { valid_values: ['duckdb', 'filesystem', 's3'] } }
-    );
-    renderWithProviders(<DocumentSetPanelBody controller={controller} />);
-    expect(document.getElementById('data_backend')).toBeTruthy();
+    Element.prototype.scrollIntoView = vi.fn();
+    // Real backend lists ['duckdb', 'filesystem']; seed a subset to prove the items come from Redux
+    const dataBackendDescription = 'Data store backend for PyArrow table data';
+    const controller = makeController();
+    renderWithProviders(<DocumentSetPanelBody controller={controller} />, {
+      preloadedState: {
+        operators: {
+          metadata: {
+            document_set: {
+              label: 'Document Set',
+              category: 'Storage',
+              description: null,
+              features: {},
+              required_features: [],
+              attributes: {
+                data_backend: {
+                  type: 'string',
+                  description: dataBackendDescription,
+                  valid_values: ['filesystem'],
+                  default: 'filesystem',
+                },
+              },
+            },
+          },
+          featureOptions: {},
+          nodeFeatures: {},
+          loading: false,
+          featuresLoading: false,
+          error: null,
+        },
+      },
+    });
+    // Tooltip description and default selection come from metadata
+    expect(screen.getByText(dataBackendDescription)).toBeInTheDocument();
+    const dropdown = document.getElementById('data_backend') as HTMLElement;
+    expect(dropdown).toHaveTextContent('filesystem');
+    // Verify that dropdown options come from metadata rather than hardcoded fallbacks.
+    fireEvent.click(within(dropdown).getByRole('combobox'));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['filesystem']);
   });
 
   it('renders metadata (JSON) textarea element', () => {

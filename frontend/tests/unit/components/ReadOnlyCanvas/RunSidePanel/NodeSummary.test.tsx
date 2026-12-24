@@ -53,13 +53,14 @@ describe('NodeSummary', () => {
     expect(screen.getByText('42')).toBeInTheDocument();
   });
 
-  it('shows fallback message when no stats and no metadata', () => {
+  it('shows empty state when no stats and no metadata', () => {
     renderWithProviders(
       <NodeSummary
         nodeMetadata={makeNodeMetadata({ node_metadata: undefined })}
         jobStats={{ status: 'completed', message: '', node_stats: {} } as unknown as JobStats}
       />
     );
-    expect(screen.getByText(/No metadata available/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /no output available/i })).toBeInTheDocument();
+    expect(screen.getByText(/This node did not generate any data/i)).toBeInTheDocument();
   });
 });

@@ -121,3 +121,9 @@ class ErrorCode(StrEnum):
     PROJECT_NOT_FOUND = "project_not_found"
     PROJECT_ALREADY_EXISTS = "project_already_exists"
     PROJECT_INVALID_DATA = "project_invalid_data"
+
+    # Retrieval operations
+    RETRIEVAL_DISABLED = "retrieval_disabled"
+    RETRIEVAL_QUEUE_FULL = "retrieval_queue_full"
+    QUERY_TIMEOUT = "query_timeout"
+    QUERY_NOT_FOUND = "query_not_found"

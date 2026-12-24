@@ -107,7 +107,7 @@ import logging
 import time
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -144,6 +144,9 @@ from docpipe.utils.data.transform import TransformUtils
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.operators.config_validation import validate_config_from_metadata
 from docpipe.utils.operators.non_recoverable_utils import is_non_recoverable_error, process_non_recoverable_errors
+
+if TYPE_CHECKING:
+    from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 
 logger: logging.Logger = get_logger()
 
@@ -1281,10 +1284,6 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
         The extraction utilities resolve bytes from either the 'path' column (primary)
         or 'binary_content' column (backward compatibility fallback).
 
-        Content Reuse:
-        If document_classifier pre-fetched content and stored it in '_temp_content_for_extract',
-        this operator will reuse it for docling_library text extraction mode, skipping re-extraction.
-
         Args:
             table: PyArrow table with document information containing columns:
                 - id: Document ID
@@ -1292,7 +1291,6 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                 - path: File path to document (primary input from local ingest)
                 - binary_content: Pre-loaded binary content (optional, for backward compatibility)
                 - document_type: Document type for template selection (optional)
-                - _temp_content_for_extract: Pre-fetched content from document_classifier (optional)
             file_name: Optional file name for logging
             metadata: Optional metadata dictionary to update
 
@@ -1332,85 +1330,14 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
             table = table.take(valid_indices)
             logger.info("Filtered table: %s valid documents, %s skipped", len(valid_indices), len(skipped_indices))
 
-        # Check for pre-fetched content from document_classifier (hybrid approach)
-        content_reused = False
-
-        if DocpipeConstants.TEMP_CONTENT_COLUMN in table.column_names:
-            # Reuse prefetched content only when using docling_library mode with no provider_config
-            provider_config = self.text_extraction_config.get(OperatorConstants.Config.PROVIDER_CONFIG, {})
-            can_reuse_prefetched_content = (
-                self.text_extraction_mode == TextExtractionMode.DOCLING_LIBRARY and not provider_config
-            )
-
-            if can_reuse_prefetched_content:
-                logger.info(
-                    "Reusing pre-fetched content from '%s' for %s (no provider_config)",
-                    DocpipeConstants.TEMP_CONTENT_COLUMN,
-                    self.text_extraction_mode.value,
-                )
-
-                column_names = list(table.column_names)
-                temp_idx = column_names.index(DocpipeConstants.TEMP_CONTENT_COLUMN)
-                column_names[temp_idx] = self.doc_column
-
-                # Also rename _temp_pages_processed if present
-                if DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN in table.column_names:
-                    temp_pages_idx = column_names.index(DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN)
-                    column_names[temp_pages_idx] = OperatorConstants.Columns.PAGES_PROCESSED
-                    logger.info(
-                        "Renaming '%s' to '%s'",
-                        DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN,
-                        OperatorConstants.Columns.PAGES_PROCESSED,
-                    )
-
-                table = pa.table(
-                    {
-                        name: table.column(old_name)
-                        for old_name, name in zip(table.column_names, column_names, strict=True)
-                    },
-                    schema=pa.schema(
-                        [
-                            (name, table.schema.field(old_name).type)
-                            for old_name, name in zip(table.column_names, column_names, strict=True)
-                        ]
-                    ),
-                )
-
-                content_reused = True
-                logger.info("Content reuse successful: skipping text extraction for %s documents", table.num_rows)
-            else:
-                reason = []
-                if self.text_extraction_mode != TextExtractionMode.DOCLING_LIBRARY:
-                    reason.append(f"text_mode={self.text_extraction_mode.value}")
-                if provider_config:
-                    reason.append("provider_config is set")
-                reason_str = ", ".join(reason) if reason else "unknown reason"
-
-                logger.info(
-                    "Pre-fetched content found but not reusable (%s). Dropping temporary columns and performing fresh extraction.",
-                    reason_str,
-                )
-                # Drop both temp columns if present
-                columns_to_drop = []
-                if DocpipeConstants.TEMP_CONTENT_COLUMN in table.column_names:
-                    columns_to_drop.append(DocpipeConstants.TEMP_CONTENT_COLUMN)
-                if DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN in table.column_names:
-                    columns_to_drop.append(DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN)
-
-                if columns_to_drop:
-                    table = table.drop(columns_to_drop)
-
         result_tables: list[pa.Table] = []
-        text_metadata: dict[str, Any] = {}
-        entity_metadata: dict[str, Any] | None = None
 
         try:
             # ------------------------------------------------------------------
-            # Streaming path: text + entity run concurrently (entity enabled,
-            # content not pre-fetched).  All other cases fall through to the
-            # original sequential steps below.
+            # Streaming path: text + entity run concurrently (entity enabled).
+            # Without entity extraction, only the text steps below run.
             # ------------------------------------------------------------------
-            if self.entity_adapter is not None and not content_reused:
+            if self.entity_adapter is not None:
                 result_tables, consolidated_metadata = self._run_streaming_pipeline(table=table, metadata=metadata)
                 # Page statistics and binary-content drop still apply
                 consolidated_metadata = self._add_page_statistics(
@@ -1427,63 +1354,19 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                 )
                 return result_tables, consolidated_metadata
 
-            # ------------------------------------------------------------------
-            # Sequential path (entity disabled, or content reused from
-            # document_classifier pre-fetch).
-            # ------------------------------------------------------------------
+            # Step 1: Text extraction
+            result_tables, consolidated_metadata = self.text_adapter.transform(table=table, metadata=metadata)
 
-            # Step 1: Text extraction (skip if content was reused)
-            if content_reused:
-                # Content already present in doc_column, skip text extraction
-                # But we still need to generate doc_hash_id if not present
-                if OperatorConstants.Columns.DOC_ID_HASH_DEFAULT not in table.column_names:
-                    logger.info("Generating hash id for reused content")
-                    hash_operator = DocIdHashOperator({OperatorConstants.Columns.DOC_COLUMN: self.doc_column})
-                    table_list, _ = hash_operator.transform(table)
-                    table = table_list[0]
-
-                result_tables = [table]
-                text_metadata = metadata.copy()
-                text_metadata[Metrics.External.PROCESSED_DOCS] = table.num_rows
-                logger.info(
-                    "Skipped text extraction: reused pre-fetched content for %s documents",
-                    table.num_rows,
-                )
-            else:
-                # Perform normal text extraction
-                result_tables, text_metadata = self.text_adapter.transform(table=table, metadata=metadata)
-
-                logger.info(
-                    "Text extraction completed: %s/%s documents processed",
-                    text_metadata.get(Metrics.External.PROCESSED_DOCS, 0),
-                    text_metadata.get(Metrics.External.TOTAL_DOCS, table.num_rows),
-                )
-
-            # Step 2: Entity extraction (if enabled — only reached when content_reused=True)
-            if self.entity_adapter is not None:
-                logger.info("Starting entity extraction on pre-fetched content")
-                # Reset metadata for entity extraction to track independently
-                # Note: result_tables[0] already has failed docs removed by text extraction
-                entity_base_metadata = self.create_base_metadata(total_docs_count=result_tables[0].num_rows)
-                result_tables, entity_metadata = self.entity_adapter.transform(
-                    table=result_tables[0], metadata=entity_base_metadata
-                )
-
-                logger.info(
-                    "Entity extraction completed: %s/%s documents processed",
-                    entity_metadata.get(Metrics.External.PROCESSED_DOCS, 0),
-                    entity_metadata.get(Metrics.External.TOTAL_DOCS, table.num_rows),
-                )
-
-            # Step 3: Consolidate metadata from both stages
-            consolidated_metadata = self._consolidate_metadata(
-                text_metadata=text_metadata, entity_metadata=entity_metadata
+            logger.info(
+                "Text extraction completed: %s/%s documents processed",
+                consolidated_metadata.get(Metrics.External.PROCESSED_DOCS, 0),
+                consolidated_metadata.get(Metrics.External.TOTAL_DOCS, table.num_rows),
             )
 
-            # Step 4: Add page statistics to metadata
+            # Step 2: Add page statistics to metadata
             consolidated_metadata = self._add_page_statistics(metadata=consolidated_metadata, table=result_tables[0])
 
-            # Step 5: Drop binary_content column after extraction is complete
+            # Step 3: Drop binary_content column after extraction is complete
             result_tables = self._drop_binary_content_column(tables=result_tables)
 
             logger.info(
@@ -1606,6 +1489,46 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
             )
         )
         return result
+
+    @classmethod
+    def propagate_features(
+        cls,
+        *,
+        operator_config: dict[str, Any],
+        result: "FeaturePropagationResult",
+        node_id: str,
+        parent_results: "list[FeaturePropagationResult]",
+    ) -> None:
+        """Add or remove the entity features based on ``entity_extraction.provider``."""
+        entity_mode = (operator_config.get(OperatorConstants.Config.ENTITY_EXTRACTION) or {}).get(
+            OperatorConstants.Config.PROVIDER,
+            OperatorConstants.ExtractionModes.ENTITY_MODE_NONE,
+        )
+        if entity_mode == OperatorConstants.ExtractionModes.ENTITY_MODE_NONE:
+            result.feature_metadata.pop("entities", None)
+            result.feature_metadata.pop(OperatorConstants.Columns.DOCUMENT_TYPE, None)
+            return
+
+        if "entities" not in result.feature_metadata:
+            result.add_feature(
+                feature_name="entities",
+                node_id=node_id,
+                description="Extracted entities from document",
+                tags=["entity"],
+                available_for_filter=False,
+                available_for_vector_db=False,
+                type="list",
+            )
+        if OperatorConstants.Columns.DOCUMENT_TYPE not in result.feature_metadata:
+            result.add_feature(
+                feature_name=OperatorConstants.Columns.DOCUMENT_TYPE,
+                node_id=node_id,
+                description="Detected document type",
+                tags=["entity"],
+                available_for_filter=True,
+                available_for_vector_db=False,
+                type=OperatorConstants.Types.TYPE_STRING,
+            )
 
     @staticmethod
     def get_metadata() -> dict[str, Any]:
@@ -1781,7 +1704,7 @@ class ExtractOperator(AbstractOperator):  # type: ignore[misc]
                             OperatorConstants.Config.DEFAULT: OperatorConstants.Misc.ENTITIES,
                             OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                         },
-                        OperatorConstants.ExtractionModes.ENTITY_MAX_DOC_CHARS: {
+                        OperatorConstants.LLM.MAX_DOC_CHARS: {
                             OperatorConstants.Misc.NAME: "Max Document Characters",
                             OperatorConstants.Config.DESCRIPTION: "Maximum characters to pass for entity extraction",
                             OperatorConstants.Config.REQUIRED: False,

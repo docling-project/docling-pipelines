@@ -243,6 +243,14 @@ CASES: tuple[Case, ...] = (
         {"access_token": S, "app_key": S, "app_secret": S, "refresh_token": S},
         defaults={"app_key": "k", "app_secret": "s", "refresh_token": "r"},
     ),
+    Case(
+        "ingest_source",
+        "provider",
+        "slack",
+        _PC,
+        {"provider": "slack", "provider_config": {"channel_ids": ["C0000000000"]}},
+        {"api_token": S},
+    ),
     # --- storage_output ---
     Case(
         "storage_output",
