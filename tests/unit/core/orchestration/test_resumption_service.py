@@ -112,6 +112,53 @@ class TestRecordStorage:
 
         assert service.classify(doc_id="d1", modified_time=100)[0] == ResumptionDecision.FRESH
 
+    @staticmethod
+    def _corrupt(tmp_path, doc_id: str) -> None:
+        key = hashlib.sha256(doc_id.encode()).hexdigest()
+        (tmp_path / COLLECTION / f"{key}.json").write_text("not json")
+
+    def test_corrupt_record_does_not_affect_other_documents_in_batch(self, service, store, tmp_path):
+        table = _input_table("a", "b")
+        for node_id in ("extract", "extract", "embed"):
+            service.record_failures(
+                node_id=node_id,
+                node_name=node_id,
+                input_table=table,
+                failures=[{"doc_id": "a"}, {"doc_id": "b"}],
+            )
+        self._corrupt(tmp_path, "b")
+
+        service.record_failures(
+            node_id="vectordb",
+            node_name="vectordb",
+            input_table=table,
+            failures=[{"doc_id": "a"}, {"doc_id": "b"}],
+        )
+
+        record_a = _existing(store, "a")
+        assert {(n.node_id, n.failure_count) for n in record_a.failed_nodes} == {
+            ("extract", 2),
+            ("embed", 1),
+            ("vectordb", 1),
+        }
+        # The unreadable record is left untouched rather than overwritten with a fresh one.
+        key_b = hashlib.sha256(b"b").hexdigest()
+        assert (tmp_path / COLLECTION / f"{key_b}.json").read_text() == "not json"
+
+    def test_corrupt_record_in_batch_keeps_other_records_for_classify_and_clear(self, service, store, tmp_path):
+        _fail(service, "a")
+        _fail(service, "b")
+        self._corrupt(tmp_path, "b")
+
+        decisions = service.classify_batch(
+            items=[{"doc_id": "a", "modified_time": 100}, {"doc_id": "b", "modified_time": 100}]
+        )
+        assert decisions[0][0] == ResumptionDecision.DEFER
+        assert decisions[1][0] == ResumptionDecision.FRESH
+
+        service.clear_node_success(node_id=NODE_ID, node_name="chunker", doc_ids=["a", "b"])
+        assert _stored(store, "a") is None
+
     def test_only_records_are_persisted(self, service, tmp_path):
         _fail(service)
 

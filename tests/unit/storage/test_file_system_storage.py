@@ -36,10 +36,49 @@ class TestKeyValueFileSystemStorageBasicOperations:
         data2 = {"id": "rec-2", "name": "Record 2"}
         storage.save_record(collection="test", key="rec-1", data=data1)
         storage.save_record(collection="test", key="rec-2", data=data2)
+        storage.save_record(collection="test", key="rec-other", data={"id": "rec-other"})
 
-        results = storage.get_records(collection="test", keys=["rec-1", "rec-2", "rec-nonexistent"])
+        results = storage.get_records(collection="test", keys=["rec-1", "rec-2", "rec-nonexistent", "rec-1"])
         assert results == {"rec-1": data1, "rec-2": data2}
         assert storage.get_records(collection="test", keys=[]) == {}
+
+    def test_get_records_missing_or_empty_collection(self, tmp_path):
+        """Test get_records returns {} when collection directory is missing or empty."""
+        storage = KeyValueFileSystemStorage(base_dir=str(tmp_path))
+        assert storage.get_records(collection="missing-collection", keys=["a", "b"]) == {}
+        assert not (tmp_path / "missing-collection").exists()
+
+        (tmp_path / "empty-collection").mkdir()
+        assert storage.get_records(collection="empty-collection", keys=["a", "b"]) == {}
+
+    def test_get_records_scans_once_and_opens_only_matching_files(self, tmp_path, monkeypatch):
+        """Test get_records does not call get_record per key and opens only existing requested files."""
+        storage = KeyValueFileSystemStorage(base_dir=str(tmp_path))
+        storage.save_record(collection="test", key="rec-1", data={"id": "rec-1"})
+        storage.save_record(collection="test", key="rec-unrequested", data={"id": "rec-unrequested"})
+        (tmp_path / "test" / "rec-dir.json").mkdir()
+
+        def fail_get_record(*, collection: str, key: str):
+            raise AssertionError("get_record should not be called by get_records")
+
+        monkeypatch.setattr(storage, "get_record", fail_get_record)
+
+        loaded_count = 0
+        original_load = storage.load_file_content
+
+        def counting_load(*, file):
+            nonlocal loaded_count
+            loaded_count += 1
+            return original_load(file=file)
+
+        monkeypatch.setattr(storage, "load_file_content", counting_load)
+
+        results = storage.get_records(
+            collection="test",
+            keys=["rec-1", "rec-missing-1", "rec-missing-2", "rec-dir"],
+        )
+        assert results == {"rec-1": {"id": "rec-1"}}
+        assert loaded_count == 1
 
     def test_list_records(self, tmp_path):
         """Test listing all records in a collection."""

@@ -4,6 +4,7 @@
 """Filesystem key-value storage implementation."""
 
 import json
+import os
 from pathlib import Path
 from typing import IO, Any, ClassVar
 
@@ -127,14 +128,39 @@ class KeyValueFileSystemStorage(AbstractFileSystemStorage, KeyValueStoragePort):
         return self.read_file(collection=collection, file_name=f"{key}.json")
 
     def get_records(self, *, collection: str, keys: list[str]) -> dict[str, dict[str, Any]]:
-        """Retrieve multiple records by keys."""
+        """Retrieve multiple records by keys in a single directory scan."""
         if not keys:
             return {}
-        result = {}
+
+        collection_dir = self._get_collection_dir(collection=collection)
+        wanted_files: dict[str, str] = {}
         for key in keys:
-            data = self.get_record(collection=collection, key=key)
-            if data is not None:
-                result[key] = data
+            self._validate_key(key=key)
+            wanted_files[f"{key}.json"] = key
+
+        result: dict[str, dict[str, Any]] = {}
+        try:
+            with os.scandir(collection_dir) as entries:
+                for entry in entries:
+                    matched_key = wanted_files.get(entry.name)
+                    if matched_key is None or not entry.is_file():
+                        continue
+                    try:
+                        with Path(entry.path).open(encoding="utf-8", newline="") as f:
+                            data = self.load_file_content(file=f)
+                        result[matched_key] = data
+                    except FileNotFoundError:
+                        continue
+        except FileNotFoundError:
+            return {}
+        except (StorageValidationError, DocpipeException):
+            raise
+        except Exception as e:
+            raise DocpipeException(
+                f"Failed to read records from {collection}: {e}",
+                error_code=ErrorCode.STORAGE_ERROR,
+            ) from e
+
         return result
 
     def list_records(self, *, collection: str, filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:

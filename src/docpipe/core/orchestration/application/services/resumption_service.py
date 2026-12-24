@@ -120,25 +120,47 @@ class ResumptionService:
         return hashlib.sha256(doc_id.encode()).hexdigest()
 
     def _get_records(self, *, doc_ids: list[str]) -> dict[str, ResumptionRecord]:
-        """Return the records for a batch of documents, mapping doc_id -> ResumptionRecord for found records."""
+        """Return the readable records for a batch of documents, mapping doc_id -> ResumptionRecord."""
+        return self._read_records(doc_ids=doc_ids)[0]
+
+    def _read_records(self, *, doc_ids: list[str]) -> tuple[dict[str, ResumptionRecord], set[str]]:
+        """Read the records of a batch of documents.
+
+        Returns:
+            ``(records, unreadable)``: the records found (doc_id -> record) and the ids of documents whose record
+            exists but could not be read. An unreadable record never affects the other documents of the batch.
+        """
         if not doc_ids:
-            return {}
+            return {}, set()
         collection = self._collection()
         key_to_doc_id = {self._key(doc_id=doc_id): doc_id for doc_id in doc_ids}
+        records: dict[str, ResumptionRecord] = {}
+        unreadable: set[str] = set()
         try:
-            records_data = self._record_storage.get_records(collection=collection, keys=list(key_to_doc_id.keys()))
-            result: dict[str, ResumptionRecord] = {}
-            for key, data in records_data.items():
-                doc_id = key_to_doc_id.get(key)
-                if doc_id is not None and data is not None:
-                    try:
-                        result[doc_id] = ResumptionRecord.model_validate(data)
-                    except Exception as exc:
-                        logger.warning("Ignoring unreadable resumption record: %s", type(exc).__name__)
-            return result
+            records_data = self._record_storage.get_records(collection=collection, keys=list(key_to_doc_id))
         except Exception as exc:
-            logger.warning("Ignoring unreadable resumption records: %s", type(exc).__name__)
-            return {}
+            # One bad record makes the batch read fail; read the documents one by one to isolate it.
+            logger.warning("Batch read of resumption records failed (%s); reading one by one", type(exc).__name__)
+            records_data = {}
+            for key, doc_id in key_to_doc_id.items():
+                try:
+                    data = self._record_storage.get_record(collection=collection, key=key)
+                except Exception as read_exc:
+                    logger.warning("Ignoring unreadable resumption record: %s", type(read_exc).__name__)
+                    unreadable.add(doc_id)
+                    continue
+                if data is not None:
+                    records_data[key] = data
+        for key, data in records_data.items():
+            doc_id2 = key_to_doc_id.get(key)
+            if doc_id2 is None or data is None:
+                continue
+            try:
+                records[doc_id2] = ResumptionRecord.model_validate(data)
+            except Exception as exc:
+                logger.warning("Ignoring unreadable resumption record: %s", type(exc).__name__)
+                unreadable.add(doc_id)
+        return records, unreadable
 
     def _get_all_records(self) -> list[ResumptionRecord]:
         """Return all readable records of a job."""
@@ -511,10 +533,14 @@ class ResumptionService:
 
         results: list[ResumptionRecord] = []
         with _RECORD_UPDATE_LOCK:
-            existing_records = self._get_records(doc_ids=doc_ids)
+            existing_records, unreadable = self._read_records(doc_ids=doc_ids)
             for failure in failures:
                 doc_id = failure.get("doc_id")
                 if not doc_id:
+                    continue
+                if doc_id in unreadable:
+                    # "Could not read" is not "no record": writing now would erase the failure history.
+                    logger.warning("Skipping failure recording for a document with an unreadable resumption record")
                     continue
                 rows = input_table.filter(pc.equal(input_table[id_col], doc_id))
                 if rows.num_rows == 0:
