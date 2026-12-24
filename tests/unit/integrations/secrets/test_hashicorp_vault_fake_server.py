@@ -213,6 +213,33 @@ class TestSecretReads:
             f"{VAULT_ADDR}/v1/secret/legacy/api",
         ]
 
+    def test_nested_dict_value_is_returned_as_json(self, fake_vault: FakeVault) -> None:
+        credentials = {"username": "docpipe", "password": "pg-pass", "ports": [5432]}  # pragma: allowlist secret
+        fake_vault.kv2["database/postgres"] = {"credentials": credentials, "other": "x"}
+
+        value = HashiCorpVaultProvider().get_secret(path="database/postgres", key="credentials")
+
+        assert json.loads(value) == credentials
+
+    def test_boolean_value_is_returned_as_json(self, fake_vault: FakeVault) -> None:
+        fake_vault.kv2["database/postgres"] = {"tls": True, "other": "x"}
+
+        assert HashiCorpVaultProvider().get_secret(path="database/postgres", key="tls") == "true"
+
+    def test_single_list_value_without_key_is_returned_as_json(self, fake_vault: FakeVault) -> None:
+        fake_vault.kv2["search/hosts"] = {"hosts": ["a.test", "b.test"]}
+
+        value = HashiCorpVaultProvider().get_secret(path="search/hosts")
+
+        assert json.loads(value) == ["a.test", "b.test"]
+
+    def test_string_value_is_returned_unchanged(self, fake_vault: FakeVault) -> None:
+        fake_vault.kv2["database/postgres"] = {"password": 'p"ss {1}'}  # pragma: allowlist secret
+        provider = HashiCorpVaultProvider()
+
+        assert provider.get_secret(path="database/postgres", key="password") == 'p"ss {1}'  # pragma: allowlist secret
+        assert provider.get_secret(path="database/postgres") == 'p"ss {1}'  # pragma: allowlist secret
+
     def test_secret_missing_from_both_kv_versions_reports_kv_v1_status(self, fake_vault: FakeVault) -> None:
         provider = HashiCorpVaultProvider()
 
@@ -298,6 +325,12 @@ class TestAppRoleLogin:
             provider.get_secret(path="database/postgres", key="password")
 
         assert [r.method for r in fake_vault.requests] == ["POST"]  # no secret read without a token
+
+    def test_null_auth_block_is_rejected_as_missing_client_token(self, fake_vault: FakeVault) -> None:
+        fake_vault.login_body = _envelope(auth=None)
+
+        with pytest.raises(ProviderUnreachableError, match=r"^Vault login response missing client_token$"):
+            HashiCorpVaultProvider().authenticate()
 
     def test_rejected_credentials_report_status_without_vault_error_text(
         self, fake_vault: FakeVault, monkeypatch: pytest.MonkeyPatch
