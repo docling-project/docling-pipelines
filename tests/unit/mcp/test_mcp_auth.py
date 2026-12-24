@@ -17,40 +17,49 @@ from starlette.testclient import TestClient
 from docpipe.api.auth.roles import Role
 from docpipe.core.models.actor_context import SYSTEM_ACTOR
 from docpipe.exceptions.docpipe_exceptions import ConfigurationError, PermissionDeniedException
-from docpipe.mcp.auth import (
-    MCPOAuthConfig,
-    build_mcp_auth,
-    require_role,
-    resolve_mcp_actor,
-    resolve_mcp_auth_provider,
+from docpipe.mcp.auth import MCPOAuthConfig, require_role, resolve_mcp_actor, resolve_mcp_auth_provider
+
+_OAUTH_ENV_VARS = (
+    "DOCPIPE_MCP_OAUTH_ISSUER_URL",
+    "DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL",
+    "DOCPIPE_MCP_OAUTH_JWKS_URI",
+    "DOCPIPE_MCP_OAUTH_AUDIENCE",
+    "DOCPIPE_MCP_OAUTH_ALGORITHM",
+    "DOCPIPE_MCP_OAUTH_REQUIRED_SCOPES",
 )
 
 
 def _oauth_config(**overrides: object) -> MCPOAuthConfig:
-    """Create a fully populated ``MCPOAuthConfig`` for tests."""
+    """Create a populated ``MCPOAuthConfig`` for tests."""
     defaults: dict[str, object] = {
         "issuer_url": AnyHttpUrl("https://auth.example.com"),
         "resource_server_url": AnyHttpUrl("https://mcp.example.com"),
         "jwks_uri": AnyHttpUrl("https://auth.example.com/.well-known/jwks.json"),
     }
-    defaults.update(overrides)
-    return MCPOAuthConfig(**defaults)  # type: ignore[arg-type]
+    return MCPOAuthConfig(**{**defaults, **overrides})  # type: ignore[arg-type]
 
 
-def test_empty_env_strings_fall_back_to_defaults(monkeypatch: pytest.MonkeyPatch):
-    """Empty-string Docker/K8s env vars fall back to defaults for optional and non-optional fields."""
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", "")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", "")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_JWKS_URI", "")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_AUDIENCE", "")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ALGORITHM", "")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_REQUIRED_SCOPES", "")
+def _set_oidc_env(monkeypatch: pytest.MonkeyPatch, **env: str | None) -> None:
+    """Set MCP OAuth env vars cleanly, unsetting keys mapped to ``None``."""
+    for key in _OAUTH_ENV_VARS:
+        monkeypatch.delenv(key, raising=False)
+    for key, val in env.items():
+        if val is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, val)
 
+
+def _token(*, claims: dict[str, object], subject: str | None = None) -> AccessToken:
+    """Build a test ``AccessToken``."""
+    return AccessToken(token="tok", client_id="client-1", scopes=[], subject=subject, claims=claims)
+
+
+def test_empty_env_strings_and_scope_parsing(monkeypatch: pytest.MonkeyPatch):
+    """Blank Docker/K8s env vars fall back to defaults; scopes accept CSV and JSON."""
+    _set_oidc_env(monkeypatch, **dict.fromkeys(_OAUTH_ENV_VARS, ""))
     cfg = MCPOAuthConfig()
-    assert cfg.issuer_url is None
-    assert cfg.resource_server_url is None
-    assert cfg.jwks_uri is None
-    assert cfg.audience is None
+    assert (cfg.issuer_url, cfg.resource_server_url, cfg.jwks_uri, cfg.audience) == (None, None, None, None)
     assert cfg.algorithm == "RS256"
     assert cfg.required_scopes == []
 
@@ -61,104 +70,71 @@ def test_empty_env_strings_fall_back_to_defaults(monkeypatch: pytest.MonkeyPatch
     assert MCPOAuthConfig().required_scopes == ["flows:read"]
 
 
-def test_auth_disabled_mounts_unauthenticated(monkeypatch: pytest.MonkeyPatch):
-    """DOCPIPE_AUTH_ENABLED=false mounts MCP without OAuth middleware."""
+def test_auth_disabled_and_missing_oidc_modes(monkeypatch: pytest.MonkeyPatch):
+    """Auth disabled mounts unauthenticated; enabled without OIDC skips addon or fails strict."""
     monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
-    should_mount, provider = resolve_mcp_auth_provider(strict=True)
-    assert should_mount is True
-    assert provider is None
+    assert resolve_mcp_auth_provider(strict=True) == (True, None)
 
-
-def test_auth_enabled_without_oidc_skips_mount_or_raises_strict(monkeypatch: pytest.MonkeyPatch):
-    """DOCPIPE_AUTH_ENABLED=true without OIDC skips mount in addon mode and raises in strict mode."""
-    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
-    monkeypatch.setenv("OAUTH2_ENABLED", "false")
-    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", raising=False)
-    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", raising=False)
-    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_JWKS_URI", raising=False)
-
-    should_mount, provider = resolve_mcp_auth_provider(strict=False)
-    assert should_mount is False
-    assert provider is None
-
+    _set_oidc_env(monkeypatch, DOCPIPE_AUTH_ENABLED="true", OAUTH2_ENABLED="false")
+    assert resolve_mcp_auth_provider(strict=False) == (False, None)
     with pytest.raises(ConfigurationError, match="DOCPIPE_MCP_OAUTH_ISSUER_URL"):
         resolve_mcp_auth_provider(strict=True)
 
 
-def test_mcp_inherits_ui_oidc_issuer_and_jwks(monkeypatch: pytest.MonkeyPatch):
-    """When UI OIDC is enabled, MCP inherits OIDC_ISSUER and OAUTH2_JWKS_URI automatically."""
-    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
-    monkeypatch.setenv("OAUTH2_ENABLED", "true")
-    monkeypatch.setenv("OAUTH2_PROVIDER", "generic")
-    monkeypatch.setenv("OIDC_ISSUER", "https://idp.example.com/realms/docpipe")
-    monkeypatch.setenv("OAUTH2_JWKS_URI", "https://idp.example.com/realms/docpipe/certs")
-    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", raising=False)
-    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_JWKS_URI", raising=False)
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", "https://mcp.example.com")
-
+def test_ui_oidc_inheritance_normalization_and_mismatch(monkeypatch: pytest.MonkeyPatch):
+    """Inherits normalized UI OIDC issuer/JWKS and rejects explicit issuer mismatch."""
+    _set_oidc_env(
+        monkeypatch,
+        DOCPIPE_AUTH_ENABLED="true",
+        OAUTH2_ENABLED="true",
+        OAUTH2_PROVIDER="generic",
+        OIDC_ISSUER="https://IDP.Example.com:443/realms/docpipe",
+        OAUTH2_JWKS_URI="https://idp.example.com/realms/docpipe/certs",
+        DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL="https://mcp.example.com",
+    )
     should_mount, provider = resolve_mcp_auth_provider(strict=False)
-    assert should_mount is True
-    assert provider is not None
+    assert should_mount is True and provider is not None
     assert str(provider.authorization_servers[0]).rstrip("/") == "https://idp.example.com/realms/docpipe"
 
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", "https://idp.example.com/realms/docpipe/")
+    assert resolve_mcp_auth_provider(strict=True)[0] is True
 
-def test_mcp_rejects_mismatched_ui_oidc_issuer(monkeypatch: pytest.MonkeyPatch):
-    """Mismatched Web UI OIDC_ISSUER and DOCPIPE_MCP_OAUTH_ISSUER_URL skip mount or raise in strict mode."""
-    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
-    monkeypatch.setenv("OAUTH2_ENABLED", "true")
-    monkeypatch.setenv("OIDC_ISSUER", "https://idp-a.example.com/realms/ui")
-    monkeypatch.setenv("OAUTH2_JWKS_URI", "https://idp-a.example.com/realms/ui/certs")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", "https://idp-b.example.com/realms/mcp")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_JWKS_URI", "https://idp-b.example.com/realms/mcp/certs")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", "https://mcp.example.com")
-
-    should_mount, provider = resolve_mcp_auth_provider(strict=False)
-    assert should_mount is False
-    assert provider is None
-
+    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", "https://other.example.com/realms/mcp")
+    assert resolve_mcp_auth_provider(strict=False) == (False, None)
     with pytest.raises(ConfigurationError, match="does not match Web UI OIDC_ISSUER"):
         resolve_mcp_auth_provider(strict=True)
 
 
-def test_invalid_mcp_oauth_url_skips_mount_or_raises_strict(monkeypatch: pytest.MonkeyPatch):
-    """Malformed DOCPIPE_MCP_OAUTH_* URLs skip mount in addon mode and raise ConfigurationError in strict mode."""
-    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
-    monkeypatch.setenv("OAUTH2_ENABLED", "false")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", "not-a-valid-url")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", "https://mcp.example.com")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_JWKS_URI", "https://auth.example.com/.well-known/jwks.json")
-
-    should_mount, provider = resolve_mcp_auth_provider(strict=False)
-    assert should_mount is False
-    assert provider is None
-
-    with pytest.raises(ConfigurationError, match="issuer_url"):
-        resolve_mcp_auth_provider(strict=True)
-
-
-@pytest.mark.parametrize("algorithm", ["HS256", "none", "INVALID"])
-def test_invalid_mcp_oauth_algorithm_skips_mount_or_raises_strict(
+@pytest.mark.parametrize(
+    ("override", "match"),
+    [
+        ({"DOCPIPE_MCP_OAUTH_ISSUER_URL": "not-a-valid-url"}, "issuer_url"),
+        ({"DOCPIPE_MCP_OAUTH_ALGORITHM": "HS256"}, "Symmetric HS"),
+        ({"DOCPIPE_MCP_OAUTH_ALGORITHM": "none"}, "Unsupported algorithm"),
+        ({"DOCPIPE_MCP_OAUTH_ALGORITHM": "INVALID"}, "Unsupported algorithm"),
+    ],
+)
+def test_invalid_mcp_oauth_config_skips_or_raises(
     monkeypatch: pytest.MonkeyPatch,
-    algorithm: str,
+    override: dict[str, str],
+    match: str,
 ):
-    """Symmetric or unsupported JWT algorithms skip mount in addon mode and raise ConfigurationError in strict mode."""
-    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
-    monkeypatch.setenv("OAUTH2_ENABLED", "false")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", "https://auth.example.com")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", "https://mcp.example.com")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_JWKS_URI", "https://auth.example.com/.well-known/jwks.json")
-    monkeypatch.setenv("DOCPIPE_MCP_OAUTH_ALGORITHM", algorithm)
-
-    should_mount, provider = resolve_mcp_auth_provider(strict=False)
-    assert should_mount is False
-    assert provider is None
-
-    with pytest.raises(ConfigurationError, match="algorithm"):
+    """Malformed URLs and symmetric/unsupported algorithms skip addon mount or fail strict."""
+    base = {
+        "DOCPIPE_AUTH_ENABLED": "true",
+        "OAUTH2_ENABLED": "false",
+        "DOCPIPE_MCP_OAUTH_ISSUER_URL": "https://auth.example.com",
+        "DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL": "https://mcp.example.com",
+        "DOCPIPE_MCP_OAUTH_JWKS_URI": "https://auth.example.com/.well-known/jwks.json",
+    }
+    _set_oidc_env(monkeypatch, **{**base, **override})
+    assert resolve_mcp_auth_provider(strict=False) == (False, None)
+    with pytest.raises(ConfigurationError, match=match):
         resolve_mcp_auth_provider(strict=True)
 
 
-def test_resolve_actor_unauthenticated_respects_auth_enabled(monkeypatch: pytest.MonkeyPatch):
-    """Missing token returns SYSTEM_ACTOR only when DOCPIPE_AUTH_ENABLED is disabled."""
+def test_resolve_actor_username_groups_and_auth_toggle(monkeypatch: pytest.MonkeyPatch):
+    """Maps canonical oidc:<provider>:<sub> usernames, group claims, and auth-disabled fallback."""
     monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
     assert resolve_mcp_actor(token=None) is SYSTEM_ACTOR
 
@@ -166,99 +142,57 @@ def test_resolve_actor_unauthenticated_respects_auth_enabled(monkeypatch: pytest
     with pytest.raises(PermissionDeniedException):
         resolve_mcp_actor(token=None)
 
-
-def test_resolve_actor_maps_canonical_oidc_username_and_groups(monkeypatch: pytest.MonkeyPatch):
-    """JWT claims map to canonical oidc:<provider>:<subject> usernames and mapped roles."""
     monkeypatch.setenv("OAUTH2_PROVIDER", "generic")
     monkeypatch.setenv("DOCPIPE_AUTH_ROLE_MAPPING_EDITOR", "mcp-editors")
-    monkeypatch.setenv("DOCPIPE_AUTH_ROLE_MAPPING_ADMIN", "mcp-admins")
-
-    viewer_token = AccessToken(
-        token="tok",
-        client_id="client-1",
-        scopes=[],
-        claims={"sub": "alice", "groups": ["other-group"]},
-    )
-    viewer_actor = resolve_mcp_actor(token=viewer_token)
-    assert viewer_actor.username == "oidc:generic:alice"
-    assert viewer_actor.roles == frozenset({Role.VIEWER.value})
-    assert not viewer_actor.is_system
+    viewer = resolve_mcp_actor(token=_token(claims={"sub": "alice", "groups": ["other"]}))
+    assert viewer.username == "oidc:generic:alice" and viewer.roles == frozenset({Role.VIEWER.value})
+    assert not viewer.is_system
 
     monkeypatch.setenv("OAUTH2_PROVIDER", "azure")
-    editor_token = AccessToken(
-        token="tok",
-        client_id="client-1",
-        scopes=[],
-        claims={"sub": "bob", "realm_access": {"roles": ["mcp-editors"]}},
-    )
-    editor_actor = resolve_mcp_actor(token=editor_token)
-    assert editor_actor.username == "oidc:azure:bob"
-    assert editor_actor.roles == frozenset({Role.EDITOR.value})
+    editor = resolve_mcp_actor(token=_token(claims={"sub": "bob", "realm_access": {"roles": ["mcp-editors"]}}))
+    assert editor.username == "oidc:azure:bob" and editor.roles == frozenset({Role.EDITOR.value})
 
     monkeypatch.setenv("OAUTH2_PROVIDER", "keycloak")
-    custom_provider_actor = resolve_mcp_actor(token=viewer_token)
-    assert custom_provider_actor.username == "oidc:generic:alice"
+    assert resolve_mcp_actor(token=_token(claims={"sub": "alice"})).username == "oidc:generic:alice"
 
-
-def test_explicit_group_claim_does_not_fall_back_to_realm_access(monkeypatch: pytest.MonkeyPatch):
-    """When OAUTH2_GROUP_CLAIM is explicitly set, realm_access.roles is not used as a fallback."""
-    monkeypatch.setenv("OAUTH2_PROVIDER", "generic")
     monkeypatch.setenv("OAUTH2_GROUP_CLAIM", "custom_groups")
-    monkeypatch.setenv("DOCPIPE_AUTH_ROLE_MAPPING_EDITOR", "mcp-editors")
-
-    token = AccessToken(
-        token="tok",
-        client_id="client-1",
-        scopes=[],
-        claims={"sub": "carol", "custom_groups": [], "realm_access": {"roles": ["mcp-editors"]}},
+    no_fallback = resolve_mcp_actor(
+        token=_token(claims={"sub": "carol", "custom_groups": [], "realm_access": {"roles": ["mcp-editors"]}})
     )
-    actor = resolve_mcp_actor(token=token)
-    assert actor.username == "oidc:generic:carol"
-    assert actor.roles == frozenset({Role.VIEWER.value})
+    assert no_fallback.roles == frozenset({Role.VIEWER.value})
 
 
-def test_resolve_actor_rejects_missing_subject_and_reserved_username():
-    """Tokens without a subject claim (no client_id fallback) or with reserved names are rejected."""
-    no_subject_token = AccessToken(
-        token="tok",
-        client_id="mcp-client",
-        scopes=[],
-        claims={},
-    )
+@pytest.mark.parametrize(
+    "bad_token",
+    [
+        _token(claims={}),
+        _token(claims={"sub": 12345}),
+        _token(claims={"sub": "<system>", "groups": ["mcp-admins"]}),
+        _token(claims={"sub": "  <system>  "}),
+        _token(claims={}, subject="<system>"),
+        _token(claims={"email": "a@example.com", "email_verified": False}),
+    ],
+)
+def test_resolve_actor_rejects_invalid_or_reserved_identities(bad_token: AccessToken):
+    """Rejects missing/non-string subject, unverified email fallback, and reserved usernames."""
+    with pytest.raises(PermissionDeniedException):
+        resolve_mcp_actor(token=bad_token)
+
+
+def test_google_provider_disallows_preferred_username_fallback(monkeypatch: pytest.MonkeyPatch):
+    """Google OIDC parity: preferred_username is ignored when sub is absent; verified email works."""
+    monkeypatch.setenv("OAUTH2_PROVIDER", "google")
     with pytest.raises(PermissionDeniedException, match="no resolvable subject claim"):
-        resolve_mcp_actor(token=no_subject_token)
+        resolve_mcp_actor(token=_token(claims={"preferred_username": "alice"}))
 
-    reserved_token = AccessToken(
-        token="tok",
-        client_id="client-1",
-        scopes=[],
-        claims={"sub": "<system>", "groups": ["mcp-admins"]},
+    actor = resolve_mcp_actor(
+        token=_token(claims={"preferred_username": "alice", "email": "alice@example.com", "email_verified": True})
     )
-    with pytest.raises(PermissionDeniedException):
-        resolve_mcp_actor(token=reserved_token)
-
-    padded_reserved_token = AccessToken(
-        token="tok",
-        client_id="client-1",
-        scopes=[],
-        claims={"sub": "  <system>  "},
-    )
-    with pytest.raises(PermissionDeniedException):
-        resolve_mcp_actor(token=padded_reserved_token)
-
-    reserved_subject_attr_token = AccessToken(
-        token="tok",
-        client_id="client-1",
-        scopes=[],
-        subject="<system>",
-        claims={},
-    )
-    with pytest.raises(PermissionDeniedException):
-        resolve_mcp_actor(token=reserved_subject_attr_token)
+    assert actor.username == "oidc:google:alice@example.com"
 
 
 def test_http_oauth_enforces_bearer_scopes_metadata_and_rbac(monkeypatch: pytest.MonkeyPatch):
-    """FastMCP HTTP enforces RS256 Bearer auth, scopes, and Viewer vs Editor RBAC."""
+    """FastMCP HTTP enforces RS256 Bearer auth, scopes, RFC 9728 metadata, and Viewer/Editor RBAC."""
     monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
     monkeypatch.setenv("OAUTH2_ENABLED", "false")
     monkeypatch.setenv("DOCPIPE_AUTH_ROLE_MAPPING_EDITOR", "mcp-editors")
@@ -268,7 +202,7 @@ def test_http_oauth_enforces_bearer_scopes_metadata_and_rbac(monkeypatch: pytest
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
     )
 
-    auth = build_mcp_auth(config=_oauth_config(required_scopes=["flows:read"]))
+    _, auth = resolve_mcp_auth_provider(config=_oauth_config(required_scopes=["flows:read"]))
     assert auth is not None
 
     async def _get_key(_token: str) -> bytes:
@@ -288,58 +222,42 @@ def test_http_oauth_enforces_bearer_scopes_metadata_and_rbac(monkeypatch: pytest
         """Editor-only tool."""
         return "edited"
 
-    app = server.http_app(transport="streamable-http", stateless_http=True)
-    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
+    def _mint(**claims: object) -> dict[str, str]:
+        payload = {
+            "iss": "https://auth.example.com",
+            "aud": "https://mcp.example.com",
+            "scope": "flows:read",
+            "exp": datetime.now(UTC) + timedelta(minutes=10),
+            **claims,
+        }
+        return {
+            "Authorization": f"Bearer {jwt.encode(payload, private_key, algorithm='RS256')}",
+            "Accept": "application/json, text/event-stream",
+        }
+
+    with TestClient(
+        server.http_app(transport="streamable-http", stateless_http=True), base_url="http://127.0.0.1:8000"
+    ) as client:
         meta = client.get("/.well-known/oauth-protected-resource/mcp")
-        assert meta.status_code == 200
-        assert meta.json()["resource"] == "https://mcp.example.com/mcp"
+        assert meta.status_code == 200 and meta.json()["resource"] == "https://mcp.example.com/mcp"
 
         unauth = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-        assert unauth.status_code == 401
-        assert "Bearer" in unauth.headers.get("www-authenticate", "")
+        assert unauth.status_code == 401 and "Bearer" in unauth.headers.get("www-authenticate", "")
 
-        now = datetime.now(UTC)
-        wrong_scope = jwt.encode(
-            {
-                "iss": "https://auth.example.com",
-                "aud": "https://mcp.example.com",
-                "sub": "demo-user",
-                "scope": "other:scope",
-                "exp": now + timedelta(minutes=10),
-            },
-            private_key,
-            algorithm="RS256",
-        )
-        assert (
-            client.post(
-                "/mcp",
-                headers={"Authorization": f"Bearer {wrong_scope}"},
-                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-            ).status_code
-            == 403
-        )
-
-        viewer_jwt = jwt.encode(
-            {
-                "iss": "https://auth.example.com",
-                "aud": "https://mcp.example.com",
-                "sub": "viewer-user",
-                "scope": "flows:read",
-                "groups": [],
-                "exp": now + timedelta(minutes=10),
-            },
-            private_key,
-            algorithm="RS256",
-        )
-        headers = {"Authorization": f"Bearer {viewer_jwt}", "Accept": "application/json, text/event-stream"}
-        listed = client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
-        assert listed.status_code == 200
-        assert "viewer_ping" in listed.text
-        assert "editor_action" not in listed.text
-
-        forbidden_call = client.post(
+        wrong_scope = client.post(
             "/mcp",
-            headers=headers,
+            headers=_mint(sub="u", scope="other:scope"),
+            json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+        )
+        assert wrong_scope.status_code == 403
+
+        viewer_headers = _mint(sub="viewer-user", groups=[])
+        listed = client.post("/mcp", headers=viewer_headers, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert listed.status_code == 200 and "viewer_ping" in listed.text and "editor_action" not in listed.text
+
+        denied = client.post(
+            "/mcp",
+            headers=viewer_headers,
             json={
                 "jsonrpc": "2.0",
                 "id": 2,
@@ -347,23 +265,10 @@ def test_http_oauth_enforces_bearer_scopes_metadata_and_rbac(monkeypatch: pytest
                 "params": {"name": "editor_action", "arguments": {}},
             },
         )
-        assert forbidden_call.status_code == 200
-        assert "error" in forbidden_call.text.lower() or "authorization" in forbidden_call.text.lower()
+        assert denied.status_code == 200 and ("error" in denied.text.lower() or "authorization" in denied.text.lower())
 
-        editor_jwt = jwt.encode(
-            {
-                "iss": "https://auth.example.com",
-                "aud": "https://mcp.example.com/mcp",
-                "sub": "editor-user",
-                "scope": "flows:read",
-                "groups": ["mcp-editors"],
-                "exp": now + timedelta(minutes=10),
-            },
-            private_key,
-            algorithm="RS256",
-        )
-        editor_headers = {"Authorization": f"Bearer {editor_jwt}", "Accept": "application/json, text/event-stream"}
-        allowed_call = client.post(
+        editor_headers = _mint(sub="editor-user", aud="https://mcp.example.com/mcp", groups=["mcp-editors"])
+        allowed = client.post(
             "/mcp",
             headers=editor_headers,
             json={
@@ -373,8 +278,7 @@ def test_http_oauth_enforces_bearer_scopes_metadata_and_rbac(monkeypatch: pytest
                 "params": {"name": "editor_action", "arguments": {}},
             },
         )
-        assert allowed_call.status_code == 200
-        assert "edited" in allowed_call.text
+        assert allowed.status_code == 200 and "edited" in allowed.text
 
 
 def test_resource_server_url_with_mcp_suffix_avoids_double_mcp_path(monkeypatch: pytest.MonkeyPatch):
@@ -382,18 +286,18 @@ def test_resource_server_url_with_mcp_suffix_avoids_double_mcp_path(monkeypatch:
     monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
     monkeypatch.setenv("OAUTH2_ENABLED", "false")
 
-    auth = build_mcp_auth(config=_oauth_config(resource_server_url=AnyHttpUrl("https://mcp.example.com/mcp")))
+    _, auth = resolve_mcp_auth_provider(
+        config=_oauth_config(resource_server_url=AnyHttpUrl("https://mcp.example.com/mcp"))
+    )
     assert auth is not None
     assert auth.token_verifier.audience == ["https://mcp.example.com/mcp"]  # type: ignore[attr-defined]
 
-    server = FastMCP("docpipe-suffix-test", auth=auth)
-    app = server.http_app(path="/mcp", transport="streamable-http", stateless_http=True)
+    app = FastMCP("suffix-test", auth=auth).http_app(path="/mcp", transport="streamable-http", stateless_http=True)
     with TestClient(app, base_url="https://mcp.example.com") as client:
         meta = client.get("/.well-known/oauth-protected-resource/mcp")
-        assert meta.status_code == 200
-        assert meta.json()["resource"] == "https://mcp.example.com/mcp"
+        assert meta.status_code == 200 and meta.json()["resource"] == "https://mcp.example.com/mcp"
         assert client.get("/.well-known/oauth-protected-resource/mcp/mcp").status_code == 404
 
-    host_named_mcp = build_mcp_auth(config=_oauth_config(resource_server_url=AnyHttpUrl("http://mcp")))
+    _, host_named_mcp = resolve_mcp_auth_provider(config=_oauth_config(resource_server_url=AnyHttpUrl("http://mcp")))
     assert host_named_mcp is not None
     assert host_named_mcp.token_verifier.audience == ["http://mcp", "http://mcp/mcp"]  # type: ignore[attr-defined]

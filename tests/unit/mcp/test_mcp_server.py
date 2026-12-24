@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""Unit tests for ``docpipe.mcp.server``."""
+"""Unit tests for ``docpipe.mcp.server`` and ``docpipe.mcp.__main__``."""
 
 import os
 import subprocess
@@ -22,23 +22,23 @@ async def test_server_exposes_and_calls_greeting(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
     server = create_server()
 
-    tools = await server.list_tools()
-    assert [tool.name for tool in tools] == ["greeting"]
-
+    assert [tool.name for tool in await server.list_tools()] == ["greeting"]
     result = await server.call_tool("greeting", {})
     assert not result.is_error
-    block = result.content[0]
-    assert isinstance(block, TextContent)
-    assert block.text.startswith("Hello, world! Current date and time: ")
+    assert isinstance(result.content[0], TextContent)
+    assert result.content[0].text.startswith("Hello, world! Current date and time: ")
 
 
 def test_create_server_fails_closed_when_auth_enabled_without_oidc(monkeypatch: pytest.MonkeyPatch):
     """Direct create_server() fails closed instead of falling back to auth=None."""
     monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "true")
     monkeypatch.setenv("OAUTH2_ENABLED", "false")
-    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_ISSUER_URL", raising=False)
-    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL", raising=False)
-    monkeypatch.delenv("DOCPIPE_MCP_OAUTH_JWKS_URI", raising=False)
+    for key in (
+        "DOCPIPE_MCP_OAUTH_ISSUER_URL",
+        "DOCPIPE_MCP_OAUTH_RESOURCE_SERVER_URL",
+        "DOCPIPE_MCP_OAUTH_JWKS_URI",
+    ):
+        monkeypatch.delenv(key, raising=False)
 
     with pytest.raises(ConfigurationError, match="DOCPIPE_MCP_OAUTH_ISSUER_URL"):
         create_server()
@@ -47,12 +47,11 @@ def test_create_server_fails_closed_when_auth_enabled_without_oidc(monkeypatch: 
 def test_mcp_entrypoint_imports_cleanly_in_fresh_process():
     """Importing docpipe.mcp and docpipe.mcp.__main__ in a clean process has no circular imports."""
     repo_src = Path(__file__).resolve().parents[3] / "src"
-    env = {**os.environ, "PYTHONPATH": str(repo_src)}
     result = subprocess.run(
         [sys.executable, "-c", "import docpipe.mcp, docpipe.mcp.__main__; print('OK')"],
         capture_output=True,
         text=True,
-        env=env,
+        env={**os.environ, "PYTHONPATH": str(repo_src)},
         timeout=30,
         check=False,
     )
@@ -61,14 +60,8 @@ def test_mcp_entrypoint_imports_cleanly_in_fresh_process():
 
 
 def test_main_runs_streamable_http_server(monkeypatch: pytest.MonkeyPatch):
-    """Standalone main() configures transport security and starts streamable-http transport."""
+    """Standalone main() parses host/port/allowlists (including whitespace blanks) and starts HTTP."""
     import docpipe.mcp.__main__ as mcp_main
-
-    monkeypatch.setenv("DOCPIPE_AUTH_ENABLED", "false")
-    monkeypatch.setenv("DOCPIPE_MCP_HOST", "0.0.0.0")
-    monkeypatch.setenv("DOCPIPE_MCP_PORT", "8099")
-    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_HOSTS", "mcp.example.com, localhost")
-    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_ORIGINS", "https://app.example.com")
 
     run_calls: list[dict[str, Any]] = []
 
@@ -77,40 +70,34 @@ def test_main_runs_streamable_http_server(monkeypatch: pytest.MonkeyPatch):
             run_calls.append(kwargs)
 
     monkeypatch.setattr(mcp_main, "setup_logging", lambda: None)
-    monkeypatch.setattr(mcp_main, "create_server", lambda *, auth: _DummyServer())
+    monkeypatch.setattr(mcp_main, "create_server", lambda: _DummyServer())
 
+    monkeypatch.setenv("DOCPIPE_MCP_HOST", "0.0.0.0")
+    monkeypatch.setenv("DOCPIPE_MCP_PORT", "8099")
+    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_HOSTS", "mcp.example.com, localhost")
+    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_ORIGINS", "https://app.example.com")
     mcp_main.main()
+    assert run_calls.pop() == {
+        "transport": "streamable-http",
+        "path": "/mcp",
+        "host": "0.0.0.0",
+        "port": 8099,
+        "json_response": False,
+        "host_origin_protection": "auto",
+        "allowed_hosts": ["mcp.example.com", "localhost"],
+        "allowed_origins": ["https://app.example.com"],
+    }
 
-    assert run_calls == [
-        {
-            "transport": "streamable-http",
-            "path": "/mcp",
-            "host": "0.0.0.0",
-            "port": 8099,
-            "json_response": False,
-            "host_origin_protection": "auto",
-            "allowed_hosts": ["mcp.example.com", "localhost"],
-            "allowed_origins": ["https://app.example.com"],
-        }
-    ]
-
-    run_calls.clear()
-    monkeypatch.setenv("DOCPIPE_MCP_HOST", "")
-    monkeypatch.setenv("DOCPIPE_MCP_PORT", "")
-    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_HOSTS", "")
-    monkeypatch.setenv("DOCPIPE_MCP_ALLOWED_ORIGINS", "")
-
+    for key in ("DOCPIPE_MCP_HOST", "DOCPIPE_MCP_PORT", "DOCPIPE_MCP_ALLOWED_HOSTS", "DOCPIPE_MCP_ALLOWED_ORIGINS"):
+        monkeypatch.setenv(key, "   ")
     mcp_main.main()
-
-    assert run_calls == [
-        {
-            "transport": "streamable-http",
-            "path": "/mcp",
-            "host": "127.0.0.1",
-            "port": 8001,
-            "json_response": False,
-            "host_origin_protection": "auto",
-            "allowed_hosts": None,
-            "allowed_origins": None,
-        }
-    ]
+    assert run_calls.pop() == {
+        "transport": "streamable-http",
+        "path": "/mcp",
+        "host": "127.0.0.1",
+        "port": 8001,
+        "json_response": False,
+        "host_origin_protection": "auto",
+        "allowed_hosts": None,
+        "allowed_origins": None,
+    }
