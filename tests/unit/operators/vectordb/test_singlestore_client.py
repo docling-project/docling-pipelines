@@ -116,6 +116,12 @@ class TestBuildSslOptions:
             SingleStoreClient.build_ssl_options(ssl_mode="prefer", ssl_ca=None)
         assert exc_info.value.status_code == 400
 
+    @pytest.mark.parametrize("mode", ["REQUIRE", " REQUIRE ", "Verify_CA", " VERIFY_IDENTITY "])
+    def test_normalises_case_and_whitespace(self, mode: str) -> None:
+        """Padded or upper-case ssl_mode strings are normalised."""
+        options = SingleStoreClient.build_ssl_options(ssl_mode=mode, ssl_ca=None)
+        assert isinstance(options, dict)
+
 
 class TestConnect:
     """Connection lifecycle."""

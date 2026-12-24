@@ -315,6 +315,21 @@ class TestMappingValidation:
         errors, _ = _validate(adapter)
         assert any("content feature is required" in e for e in errors)
 
+    def test_sparse_accepts_custom_doc_column_mapping(self, base_adapter_config):
+        mappings = [
+            {"feature_name": "doc_id_hash", "mapped_column_name": "pk"},
+            {"feature_name": "body", "mapped_column_name": "body"},
+            {"feature_name": "embeddings", "mapped_column_name": "vector_embeddings"},
+        ]
+        adapter = self._adapter(
+            base_adapter_config,
+            feature_mappings=mappings,
+            doc_column="body",
+            add_sparse_vector=True,
+        )
+        errors, _ = _validate(adapter)
+        assert errors == []
+
     def test_acl_mapping_is_dropped_with_warning(self, base_adapter_config):
         mappings = [
             *base_adapter_config["feature_mappings"],

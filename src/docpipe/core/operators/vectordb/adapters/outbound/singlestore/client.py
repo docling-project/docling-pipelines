@@ -116,7 +116,7 @@ class SingleStoreClient:
         self.user = user
         self.password = password
         self.database = database
-        self.ssl_mode = ssl_mode
+        self.ssl_mode = ssl_mode.strip().lower() if isinstance(ssl_mode, str) else ssl_mode
         self.ssl_ca = ssl_ca
         self.timeout_connect = timeout_connect
         self.timeout_query = timeout_query
@@ -134,19 +134,20 @@ class SingleStoreClient:
         - ``verify_identity``: ``verify_ca`` plus host name verification; the driver only checks the host name when a
           CA file is given, so the certifi bundle is the fallback.
         """
-        if ssl_mode == "disable":
+        mode = ssl_mode.strip().lower() if isinstance(ssl_mode, str) else ssl_mode
+        if mode == "disable":
             return {"ssl_disabled": True}
-        if ssl_mode == "require":
+        if mode == "require":
             options: dict[str, Any] = {"ssl_cipher": "DEFAULT"}
             if ssl_ca:
                 options["ssl_ca"] = ssl_ca
             return options
-        if ssl_mode == "verify_ca":
+        if mode == "verify_ca":
             options = {"ssl_verify_cert": True}
             if ssl_ca:
                 options["ssl_ca"] = ssl_ca
             return options
-        if ssl_mode == "verify_identity":
+        if mode == "verify_identity":
             return {
                 "ssl_verify_cert": True,
                 "ssl_verify_identity": True,

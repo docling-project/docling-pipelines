@@ -15,6 +15,10 @@ from typing import Any
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.vectordb.adapters.outbound.singlestore.client import SingleStoreClient, redact_secrets
+from docpipe.core.operators.vectordb.adapters.outbound.singlestore.config import (
+    IDENTIFIER_REGEX,
+    MAX_IDENTIFIER_LENGTH,
+)
 from docpipe.core.operators.vectordb.adapters.outbound.singlestore.index_manager import (
     CONTENT_NAMES,
     DOCUMENT_ID_COLUMN,
@@ -105,7 +109,11 @@ class SingleStoreResourceMetadata:
             if (
                 feature in features
                 and feature not in sources
-                and SingleStoreIndexManager.is_content_mapping(feature_name=feature, column_name=column or "")
+                and SingleStoreIndexManager.is_content_mapping(
+                    feature_name=feature,
+                    column_name=column or "",
+                    doc_column=SingleStoreResourceMetadata._content_feature_name(operator_config=operator_config),
+                )
             ):
                 sources.append(feature)
         if sources:
@@ -140,9 +148,19 @@ class SingleStoreResourceMetadata:
         """
         provider_config = reveal_value(provider_config)
         database = provider_config.get(OperatorConstants.VectorDB.DATABASE)
-        if not database:
+        if not isinstance(database, str) or not database.strip():
             logger.debug("SingleStore provider_config missing database - skipping metadata fetch")
             return empty_result()
+
+        database = database.strip()
+        if len(database) > MAX_IDENTIFIER_LENGTH or not IDENTIFIER_REGEX.match(database):
+            logger.warning("SingleStore database identifier '%s' is invalid", database)
+            result = empty_result()
+            result[OperatorConstants.VectorDB.IS_DOCPIPE_SUPPORTED_RESOURCE] = {
+                "supported": False,
+                "error": f"Invalid database name '{database}'",
+            }
+            return result
 
         mappable_features = self.project_mappable_features(
             available_features=available_features, operator_config=operator_config
@@ -377,10 +395,12 @@ class SingleStoreResourceMetadata:
                     _map(feature=name, column=name)
 
             if operator_config.get(OperatorConstants.VectorDB.ADD_SPARSE_VECTOR, False):
-                content_column = next((n for n in CONTENT_NAMES if n in selected_resource_schema), None)
+                doc_col = SingleStoreResourceMetadata._content_feature_name(operator_config=operator_config)
+                content_names = (*CONTENT_NAMES, doc_col)
+                content_column = next((n for n in content_names if n in selected_resource_schema), None)
                 if content_column is not None:
                     _map(
-                        feature=SingleStoreResourceMetadata._content_feature_name(operator_config=operator_config),
+                        feature=doc_col,
                         column=content_column,
                     )
 

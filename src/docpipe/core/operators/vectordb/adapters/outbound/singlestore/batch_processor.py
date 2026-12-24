@@ -261,9 +261,17 @@ class SingleStoreBatchProcessor:
 
     def _writable_entries(self) -> list[tuple[str, str, str]]:
         """Return (feature, column, feature type) for each mapping that is written to a column."""
+        identity_map = {
+            _PK.casefold(): _PK,
+            DOCUMENT_ID_COLUMN.casefold(): DOCUMENT_ID_COLUMN,
+            DOCUMENT_NAME_COLUMN.casefold(): DOCUMENT_NAME_COLUMN,
+        }
         entries: list[tuple[str, str, str]] = []
         for feature_name, column_name in feature_mapping_items(self.feature_mappings):
-            if not feature_name.strip() or not column_name or column_name == _PK or feature_name == _SPARSE_FEATURE:
+            if not feature_name.strip() or not column_name or feature_name == _SPARSE_FEATURE:
+                continue
+            canonical_col = identity_map.get(column_name.casefold(), column_name)
+            if canonical_col == _PK:
                 continue
             feature_config = self.available_features.get(feature_name, {})
             if not isinstance(feature_config, dict):
@@ -273,7 +281,7 @@ class SingleStoreBatchProcessor:
             feature_type = str(feature_config.get("type", "text"))
             if feature_name == self.embeddings_column:
                 feature_type = "vector"
-            entries.append((feature_name, column_name, feature_type))
+            entries.append((feature_name, canonical_col, feature_type))
         return entries
 
     def _column_order(self) -> list[str]:

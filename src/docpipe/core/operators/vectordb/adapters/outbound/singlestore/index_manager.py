@@ -42,8 +42,8 @@ _JSON_TYPES = frozenset({"object", "nested", "json", "list", "array"})
 
 
 def quote_identifier(name: str) -> str:
-    """Return name as a backtick-quoted SQL identifier. The name must already be a validated plain identifier."""
-    return f"`{name}`"
+    """Return name as a backtick-quoted SQL identifier with embedded backticks escaped."""
+    return f"`{name.replace('`', '``')}`"
 
 
 def validate_column_names(*, column_names: list[str]) -> None:
@@ -76,13 +76,13 @@ def validate_column_names(*, column_names: list[str]) -> None:
 def validate_primary_key_mapping(*, feature_mappings: list[dict[str, str]]) -> None:
     """Validate that only the document hash feature maps to the primary key column ``pk``."""
     for feature_name, column_name in feature_mapping_items(feature_mappings):
-        if feature_name == "doc_id_hash" and column_name != _PK:
+        if feature_name == "doc_id_hash" and column_name.casefold() != _PK:
             raise DocpipeException(
                 message=f"Primary feature 'doc_id_hash' must be mapped to column 'pk', got '{column_name}'",
                 status_code=400,
                 error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
             )
-        if feature_name != "doc_id_hash" and column_name == _PK:
+        if feature_name != "doc_id_hash" and column_name.casefold() == _PK:
             raise DocpipeException(
                 message=(
                     "Only the primary feature 'doc_id_hash' can be mapped to column 'pk', "
@@ -107,6 +107,7 @@ class SingleStoreIndexManager:
         add_sparse_vector: bool = False,
         feature_mappings: list[dict[str, str]] | None = None,
         available_features: dict[str, Any] | None = None,
+        doc_column: str = "content",
     ) -> None:
         self.client = client
         self.database = database
@@ -116,21 +117,27 @@ class SingleStoreIndexManager:
         self.add_sparse_vector = add_sparse_vector
         self.feature_mappings = feature_mappings or []
         self.available_features = available_features or {}
+        self.doc_column = doc_column
         self._mapping_dict = build_mapping_dict(self.feature_mappings)
 
     @staticmethod
-    def is_content_mapping(*, feature_name: str, column_name: str) -> bool:
+    def is_content_mapping(*, feature_name: str, column_name: str, doc_column: str = "content") -> bool:
         """Return True when a mapping carries document text, whatever column it is mapped to."""
         if not feature_name or not feature_name.strip() or not column_name or not column_name.strip():
             return False
-        return feature_name in CONTENT_NAMES or column_name in CONTENT_NAMES
+        content_names = (*CONTENT_NAMES, doc_column) if doc_column else CONTENT_NAMES
+        return feature_name in content_names or column_name in content_names
 
     @staticmethod
-    def map_feature_type(*, feature_name: str, column_name: str, feature_type: str | None) -> str:
+    def map_feature_type(
+        *, feature_name: str, column_name: str, feature_type: str | None, doc_column: str = "content"
+    ) -> str:
         """Map a docpipe feature to a SingleStore SQL column type."""
         if column_name in IDENTITY_COLUMNS or feature_name in IDENTITY_FEATURES:
             return "VARCHAR(255)"
-        if SingleStoreIndexManager.is_content_mapping(feature_name=feature_name, column_name=column_name):
+        if SingleStoreIndexManager.is_content_mapping(
+            feature_name=feature_name, column_name=column_name, doc_column=doc_column
+        ):
             return "LONGTEXT"
         ftype = (feature_type or "text").lower()
         if ftype in _INT_TYPES:
@@ -311,8 +318,8 @@ class SingleStoreIndexManager:
         columns: list[str] = []
         for feature_name, column_name in feature_mapping_items(self.feature_mappings):
             if (
-                self.is_content_mapping(feature_name=feature_name, column_name=column_name)
-                and column_name != _PK
+                self.is_content_mapping(feature_name=feature_name, column_name=column_name, doc_column=self.doc_column)
+                and column_name.casefold() != _PK
                 and column_name not in columns
             ):
                 columns.append(column_name)
@@ -342,7 +349,10 @@ class SingleStoreIndexManager:
             feature_meta = self.available_features.get(feature_name, {})
             feature_type = feature_meta.get("type", "text") if isinstance(feature_meta, dict) else "text"
             columns[column_name] = self.map_feature_type(
-                feature_name=feature_name, column_name=column_name, feature_type=feature_type
+                feature_name=feature_name,
+                column_name=column_name,
+                feature_type=feature_type,
+                doc_column=self.doc_column,
             )
             taken.add(column_name.casefold())
         return columns

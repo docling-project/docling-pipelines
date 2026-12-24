@@ -151,14 +151,14 @@ class TestExistingTable:
         }
 
     def test_client_receives_provider_config_values(self):
-        _, manager = _fetch(provider_extra={"port": 3307, "user": "admin", "password": SECRET, "ssl_mode": "required"})
+        _, manager = _fetch(provider_extra={"port": 3307, "user": "admin", "password": SECRET, "ssl_mode": "require"})
         kwargs = manager.client_cls.call_args.kwargs
         assert kwargs["host"] == "localhost"
         assert kwargs["port"] == 3307
         assert kwargs["user"] == "admin"
         assert kwargs["password"] == SECRET
         assert kwargs["database"] == "docpipe"
-        assert kwargs["ssl_mode"] == "required"
+        assert kwargs["ssl_mode"] == "require"
         assert "ssl_ca" not in kwargs
 
 
@@ -249,16 +249,30 @@ class TestFeatureMappingResolution:
 
 
 class TestFailureReporting:
-    def test_missing_database_returns_plain_empty_result_without_connecting(self):
+    @pytest.mark.parametrize("database", [None, "", "   "])
+    def test_missing_database_returns_plain_empty_result_without_connecting(self, database):
         with patch(CLIENT_PATH) as client_cls:
             result = VectorDBMetadataFetcher().fetch_metadata(
                 adapter_name="singlestore",
-                operator_config={OperatorConstants.Config.PROVIDER_CONFIG: {"host": "localhost"}},
+                operator_config={OperatorConstants.Config.PROVIDER_CONFIG: {"host": "localhost", "database": database}},
                 available_features=FEATURES,
             )
         client_cls.assert_not_called()
         assert result == VectorDBMetadataFetcher._empty_result()
         assert "error" not in result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]
+
+    @pytest.mark.parametrize("database", ["bad;name", "db`inject", "a" * 65])
+    def test_invalid_database_identifier_reports_error_without_connecting(self, database):
+        with patch(CLIENT_PATH) as client_cls:
+            result = VectorDBMetadataFetcher().fetch_metadata(
+                adapter_name="singlestore",
+                operator_config={OperatorConstants.Config.PROVIDER_CONFIG: {"host": "localhost", "database": database}},
+                available_features=FEATURES,
+            )
+        client_cls.assert_not_called()
+        supported = result[VB.IS_DOCPIPE_SUPPORTED_RESOURCE]
+        assert supported["supported"] is False
+        assert "Invalid database name" in supported["error"]
 
     def test_connection_error_reports_redacted_error_and_warning(self):
         manager = _manager(tables=[])

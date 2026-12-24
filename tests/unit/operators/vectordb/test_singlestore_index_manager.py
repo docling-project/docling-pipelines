@@ -9,6 +9,7 @@ import pytest
 
 from docpipe.core.operators.vectordb.adapters.outbound.singlestore.index_manager import (
     SingleStoreIndexManager,
+    quote_identifier,
     validate_column_names,
     validate_primary_key_mapping,
 )
@@ -325,3 +326,37 @@ class TestMappingValidation:
     def test_default_mappings_are_accepted(self) -> None:
         """The default mapping set is valid."""
         validate_primary_key_mapping(feature_mappings=MAPPINGS)
+
+    def test_pk_mapping_is_case_insensitive(self) -> None:
+        """PK comparison in primary key mapping validation is case-insensitive."""
+        validate_primary_key_mapping(feature_mappings=[{"feature_name": "doc_id_hash", "mapped_column_name": "PK"}])
+        with pytest.raises(DocpipeException) as exc_info:
+            validate_primary_key_mapping(feature_mappings=[{"feature_name": "name", "mapped_column_name": "PK"}])
+        assert "Only the primary feature" in str(exc_info.value)
+
+
+class TestQuoteIdentifier:
+    """Escaping of SQL identifiers."""
+
+    def test_plain_identifier_is_quoted(self) -> None:
+        assert quote_identifier("table_name") == "`table_name`"
+
+    def test_embedded_backticks_are_escaped(self) -> None:
+        assert quote_identifier("foo`bar") == "`foo``bar`"
+        assert quote_identifier("a`b`c") == "`a``b``c`"
+
+
+class TestCustomDocColumn:
+    """Index manager support for custom doc_column."""
+
+    def test_custom_doc_column_creates_fulltext_index(self) -> None:
+        mappings = [
+            {"feature_name": "doc_id_hash", "mapped_column_name": "pk"},
+            {"feature_name": "id", "mapped_column_name": "document_id"},
+            {"feature_name": "body", "mapped_column_name": "body"},
+            {"feature_name": "embeddings", "mapped_column_name": "vector_embeddings"},
+        ]
+        manager = _manager(feature_mappings=mappings, doc_column="body", add_sparse_vector=True)
+        sql = manager.build_create_table_sql(dimension_mapping={"embeddings": 384})
+        assert "FULLTEXT USING VERSION 2 `ft_body` (`body`)" in sql
+        assert "`body` LONGTEXT NULL" in sql

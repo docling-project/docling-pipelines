@@ -98,6 +98,24 @@ class TestPrepareRow:
         assert row["document_id"] == "file-1"
         assert row["document_name"] == "a.pdf"
 
+    def test_cased_identity_column_mappings_are_canonicalized(self) -> None:
+        """Mapping to DOCUMENT_NAME or DOCUMENT_ID writes to canonical identity columns and is flattened."""
+        mappings = [
+            {"feature_name": "doc_id_hash", "mapped_column_name": "PK"},
+            {"feature_name": "id", "mapped_column_name": "DOCUMENT_ID"},
+            {"feature_name": "name", "mapped_column_name": "DOCUMENT_NAME"},
+            {"feature_name": "embeddings", "mapped_column_name": "vector_embeddings"},
+        ]
+        processor = _processor(feature_mappings=mappings)
+        assert processor.columns == ["pk", "document_id", "document_name", "vector_embeddings"]
+        row = processor.prepare_row(chunk_pk="pk-1", row_data={"id": "f-1", "name": "my_doc.pdf", "embeddings": [0.1]})
+        assert row["document_id"] == "f-1"
+        assert row["document_name"] == "my_doc.pdf"
+        flattened = processor._flatten(rows=[row])
+        assert flattened[0] == "pk-1"
+        assert flattened[1] == "f-1"
+        assert flattened[2] == "my_doc.pdf"
+
     def test_missing_values_stay_null(self) -> None:
         """A feature absent from the row writes NULL."""
         row = _processor().prepare_row(chunk_pk="pk-1", row_data={"id": "f", "embeddings": [1.0]})

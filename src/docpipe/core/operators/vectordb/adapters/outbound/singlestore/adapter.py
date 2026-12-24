@@ -68,6 +68,10 @@ class SingleStoreAdapter(VectorStorePort):
             OperatorConstants.VectorDB.ADD_SPARSE_VECTOR,
             OperatorConstants.VectorDB.ADD_SPARSE_VECTOR_DEFAULT,
         )
+        self.doc_column: str = adapter_config.get(
+            OperatorConstants.Columns.DOC_COLUMN,
+            OperatorConstants.Columns.DOC_COLUMN_DEFAULT,
+        )
         self.available_features: dict[str, Any] = adapter_config.get(OperatorConstants.Config.AVAILABLE_FEATURES, {})
         self._schema_template_path_set = bool(adapter_config.get("schema_template_path"))
         self.feature_mappings, self._acl_notice = self._drop_acl_mappings(
@@ -131,6 +135,7 @@ class SingleStoreAdapter(VectorStorePort):
                 add_sparse_vector=self.add_sparse_vector,
                 feature_mappings=self.feature_mappings,
                 available_features=self.available_features,
+                doc_column=self.doc_column,
             )
             self.batch_processor = SingleStoreBatchProcessor(
                 client=self.client_manager,
@@ -295,7 +300,9 @@ class SingleStoreAdapter(VectorStorePort):
 
         if self.add_sparse_vector:
             has_content_mapping = any(
-                SingleStoreIndexManager.is_content_mapping(feature_name=feature_name, column_name=column_name)
+                SingleStoreIndexManager.is_content_mapping(
+                    feature_name=feature_name, column_name=column_name, doc_column=self.doc_column
+                )
                 for feature_name, column_name in feature_mapping_items(self.feature_mappings)
             )
             if not has_content_mapping:
