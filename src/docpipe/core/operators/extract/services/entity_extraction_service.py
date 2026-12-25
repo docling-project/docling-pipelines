@@ -497,10 +497,10 @@ class EntityExtractionService:
             factory = get_default_factory()
             job_tracker = factory.create_job_stats_service()
 
-            # Determine stage status
+            # Determine stage status (failed documents count as finished)
             stage_status = (
                 OperatorConstants.Extraction.STAGE_STATUS_COMPLETED
-                if completed >= total
+                if completed + failed_count >= total
                 else OperatorConstants.Extraction.STAGE_STATUS_RUNNING
             )
 

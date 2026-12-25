@@ -54,12 +54,16 @@ The resolver SHALL skip a `vectordb` entry that has no `derivative_store`, and S
 - **WHEN** a run lists a `vectordb` entry with no `derivative_store`
 - **THEN** no vector store is returned for that entry and no error is raised
 
-### Requirement: Cross-flow conflicts are reported
-When a vector store recorded by several flows has different embedding `model_id` values or different `dimension_size` values, the resolver SHALL return the newest occurrence and SHALL add one conflict per differing property to `conflicts`, naming the provider and the kind (`embedding_model` or `embedding_dimension`) and not the model, index, or path.
+### Requirement: Embedding conflicts are reported
+When a vector store is recorded more than once in the latest runs, by several flows or by one, with different embedding `model_id` values or different `dimension_size` values, the resolver SHALL return the newest occurrence and SHALL add one conflict per differing property to `conflicts`, naming the provider and the kind (`embedding_model` or `embedding_dimension`) and not the model, index, or path.
 
 #### Scenario: Model differs across flows
 - **WHEN** two flows write the same index with embedding models `a` and `b`
 - **THEN** the newest model is returned and one `embedding_model` conflict is reported
+
+#### Scenario: Model differs inside one flow
+- **WHEN** one flow has two `vectordb` nodes that write the same index with embedding models `a` and `b`
+- **THEN** one `embedding_model` conflict is reported, because the index holds vectors of both models
 
 #### Scenario: Identical across flows
 - **WHEN** two flows write the same index with the same model and dimension

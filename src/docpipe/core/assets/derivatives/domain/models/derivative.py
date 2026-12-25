@@ -61,7 +61,7 @@ class VectorStoreDerivative:
 
 @dataclass(frozen=True)
 class DerivativeConflict:
-    """Flows recorded different embeddings for one store.
+    """One store was recorded with different embeddings, by several flows or by one.
 
     Deliberately names no model, index, or path.
     """

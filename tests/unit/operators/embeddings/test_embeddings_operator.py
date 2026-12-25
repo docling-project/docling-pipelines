@@ -20,12 +20,10 @@ from unittest.mock import Mock, patch
 import pyarrow as pa
 import pytest
 
+from docpipe.core.adapters.llm_adapter_factory import LLMAdapterFactory
 from docpipe.core.constants.constants import ExecutionStatus, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.functional.embeddings import EmbeddingsOperator
-from docpipe.core.operators.functional.embeddings.adapters.outbound.factories.llm_adapter_factory import (
-    LLMAdapterFactory,
-)
 from docpipe.utils.operators.vectordb_utils import detect_vector_dimension
 
 
@@ -243,7 +241,10 @@ class TestEmbeddingsOperatorMetadata:
         assert "provider" in metadata[OperatorConstants.Config.ATTRIBUTES]
         provider_attr = metadata[OperatorConstants.Config.ATTRIBUTES]["provider"]
         assert OperatorConstants.Config.VALID_VALUES in provider_attr
-        assert set(provider_attr[OperatorConstants.Config.VALID_VALUES]) == set(LLMAdapterFactory.list_adapters())
+        assert provider_attr[OperatorConstants.Config.VALID_VALUES] == sorted(
+            LLMAdapterFactory.get_supported_providers(capability="embedding")
+        )
+        assert "ollama" not in provider_attr[OperatorConstants.Config.VALID_VALUES]
 
     @patch("docpipe.core.adapters.llm_adapter_factory.LLMAdapterFactory.create_embedding_adapter")
     def test_get_metadata_features(self, mock_factory, litellm_config, mock_llm_adapter):

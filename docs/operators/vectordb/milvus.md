@@ -607,7 +607,7 @@ Per the Milvus GPU requirements:
 2. The NVIDIA Container Toolkit, and a GPU build of Milvus, for example the `milvusdb/milvus:<version>-gpu` image (such as `v2.6.16-gpu`). The regular image has no GPU index support.
 3. The GPU device assigned to the Milvus service in Docker Compose:
    ```yaml
-   milvus-standalone:
+   milvus:
      image: milvusdb/milvus:v2.6.16-gpu
      deploy:
        resources:
