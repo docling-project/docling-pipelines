@@ -8,6 +8,7 @@ The document set and data card services are replaced by one fake that serves sto
 The tests follow openspec/specs/backend/document-libraries-api.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -295,3 +296,17 @@ class TestListingFlags:
         listed = client.get(f"{_BASE}/{library_id}/document-sets").json()["document_sets"]
 
         assert [(item["is_derivative_available"], item["propagate_source_acls"]) for item in listed] == [expected]
+
+    def test_flags_agree_when_the_card_changes_during_the_request(
+        self, client: TestClient, document_set_service: FakeDocumentSetService, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        old_set = DocumentSet(asset_id=_SET_1, name="Contracts", data_card=DataCard(propagate_source_acls=False))
+        document_set_service.add(old_set)
+        library_id = _create(client)["library_id"]
+        client.put(f"{_BASE}/{library_id}/document-sets", params={"document_sets_ids": _SET_1})
+        new_card = replace(_indexed_card(), propagate_source_acls=True)
+        monkeypatch.setattr(document_set_service, "get_card", lambda **_: new_card)
+
+        [listed] = client.get(f"{_BASE}/{library_id}/document-sets").json()["document_sets"]
+
+        assert (listed["is_derivative_available"], listed["propagate_source_acls"]) == (True, True)

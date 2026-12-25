@@ -50,6 +50,7 @@ from docpipe.api.dto.field_definitions import (
     UUID_LENGTH,
     UUID_PATTERN,
 )
+from docpipe.core.assets.derivatives.domain.models.derivative import AclState
 from docpipe.core.assets.derivatives.domain.ports.derivative_resolver import DerivativeResolverPort
 from docpipe.core.assets.document_libraries.application.services.document_library_service import (
     DocumentLibraryService,
@@ -809,8 +810,8 @@ def list_document_sets(
             if doc_set.total_documents > 0
             else None,
             "tags": doc_set.metadata.get("tags", []) if doc_set.metadata else [],
-            # Both flags come from the data card, as in retrieval; metadata is user-owned and could disagree.
-            "propagate_source_acls": doc_set.data_card.propagate_source_acls if doc_set.data_card else None,
+            # Both flags come from one read of the data card, so they cannot disagree; metadata is user-owned.
+            "propagate_source_acls": None if derivative.acl_state is AclState.UNKNOWN else derivative.acl_protected,
             "is_derivative_available": bool(derivative.vector_stores),
             "created_at": doc_set.created_at,
             "updated_at": doc_set.updated_at,
