@@ -59,14 +59,14 @@ keyword-only; logging uses `get_logger()` with `%s` formatting; routes use DTOs 
 
 ### D1. Routing is a pure function of the data card
 
-`TargetPlanner.plan(*, derivative, connections, caller)` takes a resolved derivative and the connection config and
+`TargetPlanner.plan(*, derivative, config, adapters, caller)` takes a resolved derivative and the server config and
 returns routable `VectorStoreTarget`s plus a list of generic skip reasons. It reads no store, calls no LLM, and never
 reads `DocumentSet.metadata`. A store is skipped, with a generic note and no store name or path, when:
 
 | Condition | Note |
 |---|---|
 | `embedding` is null | `no_embedding_model` |
-| embedding `model_id` or `dimension_size` is null | `no_embedding_model` |
+| embedding `model_id` is null | `no_embedding_model` |
 | embedding `embedding_type` is set and is not `dense` (for example `binary`) | `embedding_type_unsupported` |
 | the embedding `(provider, model_id)` is not in `retrieval.embeddings.allowed_models` (see D5) | `embedding_model_not_allowed` |
 | no adapter is registered for `provider` | `provider_unsupported` |
@@ -74,7 +74,7 @@ reads `DocumentSet.metadata`. A store is skipped, with a generic note and no sto
 | the set is ACL-protected and D4 says the store cannot be filtered | `acl_protected_store_skipped` |
 
 Index field names come only from `column_mapping`. A null entry takes the `vectordb` operator default (`document_id`,
-`text`, `vector_embeddings`, `sparse_embeddings`), except `allowed_users`, which has none. The card's embedding
+`text`, `vector_embeddings`, and `sparse_vector` for Milvus or `sparse_embeddings` elsewhere), except `allowed_users`, which has none. The card's embedding
 `feature` is a source table column and is never used as an index field. Cross-flow `conflicts` surface as one generic
 `embedding_conflict` note, and the resolver's newest value is used.
 
@@ -171,7 +171,7 @@ replaced by `default_provider`, and a rejected store gets the note `embedding_mo
 `{"watsonx", "litellm", "huggingface"}`. Local and Ollama models are configured via `provider: litellm` with model ID
 `openai/<model>` and `provider_config: {api_base: "http://localhost:11434/v1", api_key: "${LITELLM_API_KEY}"}`.
 `EmbeddingBridge` retrieves provider options from `retrieval.embeddings.providers.<provider>`. The query is
-embedded once per distinct `(provider, model_id, dimension_size)` among the targets, so a library of sets that share
+embedded once per distinct `(provider, model_id)` among the targets, so a library of sets that share
 one model costs one embedding call. A null embedding provider falls back to `retrieval.embeddings.default_provider`.
 An embedding failure marks only the stores that need that model as failed.
 
