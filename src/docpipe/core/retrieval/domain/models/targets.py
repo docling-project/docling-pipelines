@@ -14,7 +14,6 @@ class EmbeddingModel:
 
     provider: str
     model_id: str
-    dimension_size: int
 
 
 @dataclass(frozen=True, kw_only=True)
