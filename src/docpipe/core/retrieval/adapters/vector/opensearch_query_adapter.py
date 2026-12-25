@@ -77,7 +77,8 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
                     limit=limit,
                     acl_filter=self._acl_filter(client=client, target=target),
                 )
-                response = client.search(index=target.path, body=body)
+                # By default OpenSearch leaves out the hits of a failed shard and still reports success.
+                response = client.search(index=target.path, body=body, allow_partial_search_results=False)
             finally:
                 connection.close()
         return [self._to_hit(row=row, target=target) for row in response["hits"]["hits"]]

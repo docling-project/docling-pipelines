@@ -127,7 +127,7 @@ VectorStoreQueryPort
 The factory builds a registry `{provider: adapter}`. The engine looks a provider up by name and never imports an
 adapter class. Blocking SDK calls run in `asyncio.to_thread`, and each adapter closes its client when done. The
 OpenSearch adapter runs k-NN, or hybrid k-NN plus BM25 when a sparse field is mapped, handling a missing `"text"` in
-`_source` gracefully when dense-only indexing is used without sparse vector mappings. The Milvus adapter runs dense,
+`_source` gracefully when dense-only indexing is used without sparse vector mappings. It asks for complete results only, so a store with a failed shard counts as failed. The Milvus adapter runs dense,
 or dense plus sparse with RRF, falling back to dense on a hybrid error. The Weaviate adapter runs `near_vector` on the
 mapped vector, or `hybrid` when a sparse field is mapped. `add_sparse_vector` unknown is treated as false: the engine
 does not introspect live schemas.
@@ -143,7 +143,8 @@ For a protected set a store is queried only when its adapter has `supports_acl_f
 `column_mapping.allowed_users` is known. The query then carries the ACL filter built by
 `ACLQueryBuilder.build_acl_filter`. The filter must compare whole user names. The `vectordb` operator indexes a string as
 text with a `keyword` part, so the adapter reads the field mapping and filters on whichever of the two is a `keyword`
-field. If neither is, it raises and the store is not searched.
+field. If neither is, it raises and the store is not searched. An index built with the `nmslib` engine cannot be
+searched for a protected set either: OpenSearch rejects the filter for it, so the store counts as failed.
 Today only OpenSearch declares the capability. A new provider opts in by setting the flag, with no engine change.
 
 The reserved local principal (authentication disabled) matches nothing under that filter, so a protected OpenSearch
