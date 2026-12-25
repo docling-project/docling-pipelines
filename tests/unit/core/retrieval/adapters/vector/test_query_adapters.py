@@ -146,6 +146,11 @@ class TestOpenSearch:
     def test_missing_text_gives_a_hit_without_text(self, client: MagicMock) -> None:
         assert _search(OpenSearchVectorQueryAdapter(), _TARGET) == [Hit(document_id="doc", text=None, score=0.9)]
 
+    def test_incomplete_result_is_an_error(self, client: MagicMock) -> None:
+        _search(OpenSearchVectorQueryAdapter(), _TARGET)
+
+        assert client.search.call_args.kwargs["allow_partial_search_results"] is False
+
     def test_unprotected_store_has_no_filter(self, client: MagicMock) -> None:
         assert self._sent_body(client=client, target=_TARGET) == {
             "size": 5,
@@ -276,6 +281,13 @@ class TestMilvus:
             client.describe_index,
         ]
         assert [round(call.call_args.kwargs["timeout"], 1) for call in calls] == [1.1, 0.9, 0.7, 0.5, 0.3]
+
+    def test_connecting_uses_its_timeout_twice(self, client: MagicMock, connection_class: dict[str, MagicMock]) -> None:
+        MilvusVectorQueryAdapter().search(
+            target=_TARGET, query_vector=[0.1], query_text="q", limit=5, timeout_seconds=20
+        )
+
+        assert connection_class["milvus"].call_args.kwargs["timeout"] == 10
 
     def test_fallback_does_not_start_when_the_time_is_up(
         self, client: MagicMock, monkeypatch: pytest.MonkeyPatch

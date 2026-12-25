@@ -127,9 +127,9 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
         """Connect and load the collection, which a restarted server or a new process has not done yet."""
         settings = pick_settings(connection=target.connection, names=_CONNECTION_FIELDS)
         config = MilvusConfig(**settings, collection_name=target.path)
-        connection = MilvusClient(
-            **config.model_dump(include=_CONNECTION_FIELDS), timeout=math.ceil(cls._remaining(deadline=deadline))
-        )
+        # Connecting uses this timeout twice: to open the connection and to test it.
+        timeout = math.ceil(cls._remaining(deadline=deadline) / 2)
+        connection = MilvusClient(**config.model_dump(include=_CONNECTION_FIELDS), timeout=timeout)
         with muted_client_logs():
             try:
                 client = connection.connect()
