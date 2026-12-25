@@ -36,6 +36,7 @@ class SearchJobQueue:
         self._config = config
         self._pending: dict[str, _Job] = {}
         self._finished: dict[str, _Job] = {}
+        self._expiry_timers: dict[str, asyncio.TimerHandle] = {}
 
     def submit(self, *, owner: str, search: Callable[[], Coroutine[Any, Any, QueryResponse]]) -> str:
         """Start a search and return the ID to poll for.
@@ -80,9 +81,16 @@ class SearchJobQueue:
         self._finished[query_id] = self._pending.pop(query_id)
         if len(self._finished) > self._config.max_results:
             oldest_id = next(iter(self._finished))
-            del self._finished[oldest_id]
-        asyncio.get_running_loop().call_later(self._config.result_ttl_seconds, self._finished.pop, query_id, None)
+            self._forget(oldest_id)
+        self._expiry_timers[query_id] = asyncio.get_running_loop().call_later(
+            self._config.result_ttl_seconds, self._forget, query_id
+        )
 
         if not task.cancelled() and (error := task.exception()):
             # The error text can hold a host, a password or the question.
             logger.error("An asynchronous search failed with %s", type(error).__name__)
+
+    def _forget(self, query_id: str) -> None:
+        """Drop a finished job and its timer."""
+        del self._finished[query_id]
+        self._expiry_timers.pop(query_id).cancel()

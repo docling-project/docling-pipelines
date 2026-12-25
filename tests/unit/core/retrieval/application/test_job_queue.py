@@ -4,6 +4,7 @@
 """Tests for searches that run in the background."""
 
 import asyncio
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -112,7 +113,16 @@ async def test_finished_job_expires(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_oldest_finished_job_makes_room() -> None:
+async def test_oldest_finished_job_makes_room(monkeypatch: pytest.MonkeyPatch) -> None:
+    loop = asyncio.get_running_loop()
+    call_later = loop.call_later
+    timers = []
+
+    def _call_later(*args: Any) -> asyncio.TimerHandle:
+        timers.append(call_later(*args))
+        return timers[-1]
+
+    monkeypatch.setattr(loop, "call_later", _call_later)
     queue = SearchJobQueue(config=AsyncQueueConfig(max_results=2))
     query_ids = []
     for _ in range(3):
@@ -122,6 +132,7 @@ async def test_oldest_finished_job_makes_room() -> None:
     with pytest.raises(QueryNotFoundException):
         queue.poll(owner="alice", query_id=query_ids[0])
     assert [queue.poll(owner="alice", query_id=query_id) for query_id in query_ids[1:]] == [_RESPONSE] * 2
+    assert [timer.cancelled() for timer in timers] == [True, False, False]
 
 
 @pytest.mark.asyncio
