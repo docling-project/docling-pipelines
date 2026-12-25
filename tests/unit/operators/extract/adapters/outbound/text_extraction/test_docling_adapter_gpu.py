@@ -12,6 +12,7 @@ These tests verify:
 - TextExtractionAdapterFactory correctly extracts GPU config and validates constraints
 """
 
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -1444,3 +1445,54 @@ def test_video_configuration_does_not_require_resemblyzer():
     with patch.dict(sys.modules, {"resemblyzer": None}):
         adapter._add_video_format_option(format_options=options)
     assert InputFormat.VIDEO in options
+
+
+# ---------------------------------------------------------------------------
+# _build_gpu_converter_config — OCR config is carried onto the GPU pipeline options
+# ---------------------------------------------------------------------------
+
+
+def _gpu_pdf_pipeline_options(ocr_block: dict | None) -> Any:
+    """Build the real GPU converter config and return the PDF pipeline options it carries."""
+    from docling.datamodel.base_models import InputFormat
+
+    config: dict = {
+        "max_workers": 1,
+        "use_processes": False,
+        OperatorConstants.Extraction.DEVICE: "mps",
+    }
+    if ocr_block is not None:
+        config[OperatorConstants.Config.OCR_BLOCK] = ocr_block
+    adapter = DoclingAdapter(config=config)
+    gpu_config = adapter._gpu_converter_config
+    assert gpu_config is not None
+    return gpu_config[OperatorConstants.Config.FORMAT_OPTIONS][InputFormat.PDF].pipeline_options
+
+
+class TestGpuConverterConfigOcr:
+    """The GPU converter config replaces the standard one, so it must honour the OCR block."""
+
+    def test_ocr_disabled_applied_to_gpu_pipeline_options(self):
+        opts = _gpu_pdf_pipeline_options({"enabled": False})
+        assert opts.do_ocr is False
+        assert opts.accelerator_options.device == "mps"
+
+    def test_ocr_engine_applied_to_gpu_pipeline_options(self):
+        from docling.datamodel.pipeline_options import EasyOcrOptions
+
+        opts = _gpu_pdf_pipeline_options({"engine": "easyocr", "engine_options": {"lang": ["en", "fr"]}})
+        assert opts.do_ocr is True
+        assert isinstance(opts.ocr_options, EasyOcrOptions)
+        assert opts.ocr_options.lang == ["en", "fr"]
+
+    def test_ocr_mode_applied_to_gpu_pipeline_options(self):
+        opts = _gpu_pdf_pipeline_options({"mode": "full_page"})
+        assert opts.ocr_options.mode.value == "full_page"
+
+    def test_default_ocr_leaves_docling_defaults_on_gpu_pipeline_options(self):
+        from docling.datamodel.pipeline_options import ThreadedPdfPipelineOptions
+
+        opts = _gpu_pdf_pipeline_options(None)
+        defaults = ThreadedPdfPipelineOptions()
+        assert opts.do_ocr == defaults.do_ocr
+        assert type(opts.ocr_options) is type(defaults.ocr_options)
