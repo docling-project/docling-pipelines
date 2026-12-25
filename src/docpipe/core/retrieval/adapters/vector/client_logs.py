@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""Keeps cluster addresses and query text out of the logs during a search."""
+"""Keeps server addresses, questions and document text out of the logs while a client is called."""
 
 import logging
 from collections.abc import Iterator
@@ -24,7 +24,7 @@ _MUTE_FILTER = _MuteFilter()
 
 @contextmanager
 def muted_client_logs() -> Iterator[None]:
-    """Silence the current thread, because store clients log request URLs and, at DEBUG, request bodies."""
+    """Silence the current thread, because store and model clients log request URLs and, at DEBUG, request bodies."""
     # The filter is on the handlers: on a logger it would miss the child loggers that clients create while connecting.
     for logger in [logging.root, *logging.root.manager.loggerDict.values()]:
         # A placeholder for a logger that does not exist yet has no handlers.

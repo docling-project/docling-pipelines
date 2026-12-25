@@ -99,7 +99,7 @@ def _write_chunks(
         provider=provider,
         path=path,
         connection=connection,
-        embedding=EmbeddingModel(provider="litellm", model_id="m", dimension_size=4),
+        embedding=EmbeddingModel(provider="litellm", model_id="m"),
         document_id_field="document_id",
         text_field="text",
         vector_field="vector_embeddings",
