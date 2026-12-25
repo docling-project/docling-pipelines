@@ -28,11 +28,12 @@ class ACLQueryBuilder:
     """
 
     @staticmethod
-    def build_acl_filter(*, username: str) -> dict[str, Any]:
+    def build_acl_filter(*, username: str, field_name: str = "allowed_users") -> dict[str, Any]:
         """Create OpenSearch filter for allowed_users field.
 
         Args:
             username: Username to check in allowed_users field
+            field_name: Index field that holds the allowed users
 
         Returns:
             OpenSearch query filter dict. For the reserved local principal this matches
@@ -40,7 +41,7 @@ class ACLQueryBuilder:
         """
         if username == LOCAL_PRINCIPAL_USERNAME:
             return {"bool": {"must_not": [{"match_all": {}}]}}
-        return {"term": {"allowed_users": username}}
+        return {"term": {field_name: username}}
 
     @staticmethod
     def build_document_query(

@@ -88,13 +88,14 @@ retrieval:
       port: 9200
     weaviate:                   # nested block: named connections
       weaviate-prod:
-        http_host: weaviate.internal
-        http_port: 8080
+        host: weaviate.internal
+        port: 8080
         grpc_port: 50051
       weaviate-eu:
-        http_host: weaviate-eu.internal
+        host: weaviate-eu.internal
 ```
 
+- A connection uses the same keys as the `provider_config` of the `vectordb` operator, so settings can be copied across.
 - A provider block whose values are all mappings is nested (keys are connection names). A block with any scalar value
   is flat and is wrapped as `{default: block}`. A block that mixes mappings and scalars is a configuration error and
   disables retrieval at startup (fail closed, readiness `503`). A connection name must match
@@ -126,7 +127,7 @@ VectorStoreQueryPort
 The factory builds a registry `{provider: adapter}`. The engine looks a provider up by name and never imports an
 adapter class. Blocking SDK calls run in `asyncio.to_thread`, and each adapter closes its client when done. The
 OpenSearch adapter runs k-NN, or hybrid k-NN plus BM25 when a sparse field is mapped, handling a missing `"text"` in
-`_source` gracefully when dense-only indexing is used without sparse vector mappings. The Milvus adapter runs dense,
+`_source` gracefully when dense-only indexing is used without sparse vector mappings. It asks for complete results only, so a store with a failed shard counts as failed. The Milvus adapter runs dense,
 or dense plus sparse with RRF, falling back to dense on a hybrid error. The Weaviate adapter runs `near_vector` on the
 mapped vector, or `hybrid` when a sparse field is mapped. `add_sparse_vector` unknown is treated as false: the engine
 does not introspect live schemas.
@@ -140,7 +141,10 @@ false, so they are retrievable. Only a set with no run recorded from a usable fl
 
 For a protected set a store is queried only when its adapter has `supports_acl_filter` and the store's
 `column_mapping.allowed_users` is known. The query then carries the ACL filter built by
-`ACLQueryBuilder.build_acl_filter(username=..., field_name=store.column_mapping.allowed_users)` (defaulting to `"allowed_users"`).
+`ACLQueryBuilder.build_acl_filter`. The filter must compare whole user names. The `vectordb` operator indexes a string as
+text with a `keyword` part, so the adapter reads the field mapping and filters on whichever of the two is a `keyword`
+field. If neither is, it raises and the store is not searched. An index built with the `nmslib` engine cannot be
+searched for a protected set either: OpenSearch rejects the filter for it, so the store counts as failed.
 Today only OpenSearch declares the capability. A new provider opts in by setting the flag, with no engine change.
 
 The reserved local principal (authentication disabled) matches nothing under that filter, so a protected OpenSearch
