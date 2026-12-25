@@ -35,6 +35,7 @@ src/docpipe/
       models/query.py                    QueryRequest, QueryResponse, ResultItem, AdditionalInfo
       models/targets.py                  VectorStoreTarget, RetrievalScope
       ports/vector_store_port.py         VectorStoreQueryPort (+ supports_acl_filter capability)
+      ports/query_embedder_port.py       QueryEmbedderPort
       ports/reranker_port.py             RerankerPort
       ports/cache_port.py                RetrievalCachePort
       exceptions.py                      RetrievalException subclasses (extend DocpipeException)
