@@ -42,7 +42,7 @@ _CHUNKS = pa.table(
         "id": ["invoice", "holiday", "map"],
         "content": ["invoice number 4711", "holiday policy", "office map"],
         "embeddings": [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
-        "allowed_users": [["bob"], ["alice", "bob"], ["alice"]],
+        "allowed_users": [["bob@example.com"], ["Alice", "bob@example.com"], ["Alice"]],
     }
 )
 _NEAR_INVOICE = [0.9, 0.4, 0.1, 0.0]
@@ -79,7 +79,8 @@ def _write_chunks(
     }
     if provider == "opensearch":
         mappings["allowed_users"] = "readers"
-        features["allowed_users"] = {"type": "keyword"}
+        # The type the ACL operator declares.
+        features["allowed_users"] = {"type": "string"}
     operator = VectorDBOperator(
         {
             "provider": provider,
@@ -165,10 +166,12 @@ def test_opensearch_returns_only_what_the_user_may_read(
         protected = replace(target, acl_user=user, allowed_users_field="readers")
         return {hit.document_id for hit in _search(target=protected, query_text="invoice office", limit=limit)}
 
-    assert readable_by("alice") == {"holiday", "map"}
-    assert readable_by("alice", limit=1) <= {"holiday", "map"}
-    assert readable_by("bob") == {"invoice", "holiday"}
-    assert readable_by("carol") == set()
+    assert readable_by("Alice") == {"holiday", "map"}
+    assert readable_by("Alice", limit=1) <= {"holiday", "map"}
+    assert readable_by("bob@example.com") == {"invoice", "holiday"}
+    # Only a whole name counts: not a part of one, and not another case.
+    assert readable_by("bob") == set()
+    assert readable_by("alice") == set()
     assert readable_by(LOCAL_PRINCIPAL_USERNAME) == set()
 
 

@@ -141,7 +141,9 @@ false, so they are retrievable. Only a set with no run recorded from a usable fl
 
 For a protected set a store is queried only when its adapter has `supports_acl_filter` and the store's
 `column_mapping.allowed_users` is known. The query then carries the ACL filter built by
-`ACLQueryBuilder.build_acl_filter(username=..., field_name=store.column_mapping.allowed_users)` (defaulting to `"allowed_users"`).
+`ACLQueryBuilder.build_acl_filter`. The filter must compare whole user names. The `vectordb` operator indexes a string as
+text with a `keyword` part, so the adapter reads the field mapping and filters on whichever of the two is a `keyword`
+field. If neither is, it raises and the store is not searched.
 Today only OpenSearch declares the capability. A new provider opts in by setting the flag, with no engine change.
 
 The reserved local principal (authentication disabled) matches nothing under that filter, so a protected OpenSearch

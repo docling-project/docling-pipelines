@@ -4,6 +4,7 @@
 """Searches Milvus collections."""
 
 import math
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any, ClassVar
@@ -15,6 +16,7 @@ from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import Milv
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.config import MilvusConfig
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.constants import MilvusMetricTypes
 from docpipe.core.retrieval.adapters.vector.client_logs import muted_client_logs
+from docpipe.core.retrieval.adapters.vector.connection_settings import pick_settings
 from docpipe.core.retrieval.domain.models.query import Hit
 from docpipe.core.retrieval.domain.models.targets import VectorStoreTarget
 from docpipe.core.retrieval.domain.ports.vector_store_port import VectorStoreQueryPort
@@ -42,7 +44,11 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
         limit: int,
         timeout_seconds: float,
     ) -> list[Hit]:
-        """Return the best hits; a failed hybrid search is repeated as a dense one."""
+        """Return the best hits; a failed hybrid search is repeated as a dense one in the time that is left."""
+        if target.acl_user is not None:
+            raise ValueError("Milvus search cannot filter by user")
+
+        deadline = time.monotonic() + timeout_seconds
         if target.sparse_field is not None:
             try:
                 return self._hybrid_search(
@@ -51,14 +57,12 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
                     query_vector=query_vector,
                     query_text=query_text,
                     limit=limit,
-                    timeout_seconds=timeout_seconds,
+                    deadline=deadline,
                 )
             except MilvusException as error:
                 # The error text can hold the server address.
                 logger.warning("Milvus hybrid search failed with %s, using dense search", type(error).__name__)
-        return self._dense_search(
-            target=target, query_vector=query_vector, limit=limit, timeout_seconds=timeout_seconds
-        )
+        return self._dense_search(target=target, query_vector=query_vector, limit=limit, deadline=deadline)
 
     @classmethod
     def _hybrid_search(
@@ -69,38 +73,46 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
         query_vector: Sequence[float],
         query_text: str,
         limit: int,
-        timeout_seconds: float,
+        deadline: float,
     ) -> list[Hit]:
         """Search by vector and by words, and merge the two rankings."""
         dense = AnnSearchRequest(data=[list(query_vector)], anns_field=target.vector_field, param={}, limit=limit)
         keywords = AnnSearchRequest(data=[query_text], anns_field=sparse_field, param={}, limit=limit)
-        with cls._loaded_collection(target=target, timeout_seconds=timeout_seconds) as client:
+        with cls._loaded_collection(target=target, deadline=deadline) as client:
             [rows] = client.hybrid_search(
                 target.path,
                 reqs=[dense, keywords],
                 ranker=RRFRanker(),
                 limit=limit,
-                output_fields=cls._output_fields(client=client, target=target),
-                timeout=timeout_seconds,
+                output_fields=cls._output_fields(client=client, target=target, deadline=deadline),
+                timeout=cls._remaining(deadline=deadline),
             )
         return [cls._to_hit(row=row, target=target, score=row["distance"]) for row in rows]
 
     @classmethod
     def _dense_search(
-        cls, *, target: VectorStoreTarget, query_vector: Sequence[float], limit: int, timeout_seconds: float
+        cls, *, target: VectorStoreTarget, query_vector: Sequence[float], limit: int, deadline: float
     ) -> list[Hit]:
         """Search by vector only."""
-        with cls._loaded_collection(target=target, timeout_seconds=timeout_seconds) as client:
+        with cls._loaded_collection(target=target, deadline=deadline) as client:
             [rows] = client.search(
                 target.path,
                 data=[list(query_vector)],
                 anns_field=target.vector_field,
                 limit=limit,
-                output_fields=cls._output_fields(client=client, target=target),
-                timeout=timeout_seconds,
+                output_fields=cls._output_fields(client=client, target=target, deadline=deadline),
+                timeout=cls._remaining(deadline=deadline),
             )
-            [index_name] = client.list_indexes(target.path, field_name=target.vector_field)
-            metric = client.describe_index(target.path, index_name)["metric_type"]
+            if not rows:
+                return []
+            indexes = client.list_indexes(
+                target.path, field_name=target.vector_field, timeout=cls._remaining(deadline=deadline)
+            )
+            # Without an index, Milvus Lite compares by cosine.
+            metric = MilvusMetricTypes.COSINE
+            if indexes:
+                index = client.describe_index(target.path, indexes[0], timeout=cls._remaining(deadline=deadline))
+                metric = index["metric_type"]
 
         hits = []
         for row in rows:
@@ -109,26 +121,39 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
             hits.append(cls._to_hit(row=row, target=target, score=score))
         return hits
 
-    @staticmethod
+    @classmethod
     @contextmanager
-    def _loaded_collection(*, target: VectorStoreTarget, timeout_seconds: float) -> Iterator[PyMilvusClient]:
+    def _loaded_collection(cls, *, target: VectorStoreTarget, deadline: float) -> Iterator[PyMilvusClient]:
         """Connect and load the collection, which a restarted server or a new process has not done yet."""
-        config = MilvusConfig(**target.connection, collection_name=target.path)
-        connection = MilvusClient(**config.model_dump(include=_CONNECTION_FIELDS), timeout=math.ceil(timeout_seconds))
+        settings = pick_settings(connection=target.connection, names=_CONNECTION_FIELDS)
+        config = MilvusConfig(**settings, collection_name=target.path)
+        connection = MilvusClient(
+            **config.model_dump(include=_CONNECTION_FIELDS), timeout=math.ceil(cls._remaining(deadline=deadline))
+        )
         with muted_client_logs():
             try:
                 client = connection.connect()
-                client.load_collection(target.path, timeout=timeout_seconds)
+                client.load_collection(target.path, timeout=cls._remaining(deadline=deadline))
                 yield client
             finally:
                 connection.close()
 
-    @staticmethod
-    def _output_fields(*, client: PyMilvusClient, target: VectorStoreTarget) -> list[str]:
+    @classmethod
+    def _output_fields(cls, *, client: PyMilvusClient, target: VectorStoreTarget, deadline: float) -> list[str]:
         """Return the wanted fields the collection has; Milvus rejects a search that asks for any other."""
-        description: dict[str, Any] = client.describe_collection(target.path)  # type: ignore[assignment]
+        description: dict[str, Any] = client.describe_collection(  # type: ignore[assignment]
+            target.path, timeout=cls._remaining(deadline=deadline)
+        )
         existing = {field["name"] for field in description["fields"]}
         return [name for name in (target.document_id_field, target.text_field) if name in existing]
+
+    @staticmethod
+    def _remaining(*, deadline: float) -> float:
+        """Return the seconds left for the next call, so that all calls together stay within the search timeout."""
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Milvus search ran out of time")
+        return remaining
 
     @staticmethod
     def _to_hit(*, row: dict[str, Any], target: VectorStoreTarget, score: float) -> Hit:

@@ -8,14 +8,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-# The store clients log request URLs, and OpenSearch logs request bodies at DEBUG.
-_CLIENT_LOGGERS = frozenset({"docpipe", "opensearch", "urllib3", "httpx", "httpcore", "pymilvus", "weaviate-client"})
-
 _muted: ContextVar[bool] = ContextVar("retrieval_client_logs_muted", default=False)
 
 
 class _MuteFilter(logging.Filter):
-    """Drops records from the searching thread only, so ingestion keeps its logs."""
+    """Drops what the searching thread logs, so other threads, such as ingestion, keep their logs."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         """Let a record through unless this thread is inside a search."""
@@ -27,11 +24,14 @@ _MUTE_FILTER = _MuteFilter()
 
 @contextmanager
 def muted_client_logs() -> Iterator[None]:
-    """Silence the store clients for the current thread."""
-    # A logger's filter does not cover its children, and clients create loggers as they are imported.
-    for name in list(logging.root.manager.loggerDict):
-        if name.partition(".")[0] in _CLIENT_LOGGERS:
-            logging.getLogger(name).addFilter(_MUTE_FILTER)
+    """Silence the current thread, because store clients log request URLs and, at DEBUG, request bodies."""
+    # The filter is on the handlers: on a logger it would miss the child loggers that clients create while connecting.
+    for logger in [logging.root, *logging.root.manager.loggerDict.values()]:
+        # A placeholder for a logger that does not exist yet has no handlers.
+        for handler in getattr(logger, "handlers", ()):
+            handler.addFilter(_MUTE_FILTER)
+    if logging.lastResort is not None:
+        logging.lastResort.addFilter(_MUTE_FILTER)
 
     token = _muted.set(True)
     try:

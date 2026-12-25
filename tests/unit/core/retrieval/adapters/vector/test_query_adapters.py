@@ -6,7 +6,11 @@
 ``tests/integration/retrieval`` runs the same adapters against real stores.
 """
 
+import io
+import itertools
 import logging
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -70,6 +74,40 @@ def test_only_opensearch_can_filter_by_user(adapter: type[VectorStoreQueryPort],
     assert adapter.supports_acl_filter is supports_acl_filter
 
 
+@pytest.mark.parametrize("adapter", [MilvusVectorQueryAdapter(), WeaviateVectorQueryAdapter()])
+def test_store_without_a_user_filter_refuses_a_protected_target(
+    adapter: VectorStoreQueryPort, connection_class: dict[str, MagicMock]
+) -> None:
+    with pytest.raises(ValueError, match="cannot filter by user"):
+        _search(adapter, replace(_TARGET, acl_user="alice", allowed_users_field="readers"))
+
+    connection_class[adapter.provider].assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("adapter", "write_settings"),
+    [
+        (OpenSearchVectorQueryAdapter(), {"index_name": "other", "engine": "not-an-engine"}),
+        (MilvusVectorQueryAdapter(), {"collection_name": "other", "vector_mode": "not-a-mode"}),
+        (WeaviateVectorQueryAdapter(), {"collection_name": "Other", "index_type": "not-a-type"}),
+    ],
+)
+def test_connection_copied_from_a_flow_is_accepted(
+    adapter: VectorStoreQueryPort, write_settings: dict[str, Any], connection_class: dict[str, MagicMock]
+) -> None:
+    """Write settings are ignored, and a setting without a value uses its default."""
+    connection = connection_class[adapter.provider]
+    connection.return_value.connect.side_effect = RuntimeError
+
+    with pytest.raises(RuntimeError):
+        _search(adapter, replace(_TARGET, connection={"host": "h", "port": None, **write_settings}))
+
+    sent = connection.call_args.kwargs
+    assert sent["host"] == "h"
+    assert isinstance(sent["port"], int)
+    assert not write_settings.keys() & sent.keys()
+
+
 @pytest.mark.parametrize(
     "adapter", [OpenSearchVectorQueryAdapter(), MilvusVectorQueryAdapter(), WeaviateVectorQueryAdapter()]
 )
@@ -85,10 +123,19 @@ def test_connection_is_closed_when_the_search_fails(
     connection.close.assert_called_once()
 
 
+def _field_mapping(**types: str) -> dict[str, Any]:
+    """Shape a field mapping answer for one index, with ``_`` for the dot in a field name."""
+    fields = {
+        name.replace("_", "."): {"mapping": {name.split("_")[-1]: {"type": kind}}} for name, kind in types.items()
+    }
+    return {"mappings": fields}
+
+
 class TestOpenSearch:
     @pytest.fixture
     def client(self, connection_class: dict[str, MagicMock]) -> MagicMock:
         client = connection_class["opensearch"].return_value.connect.return_value
+        client.indices.get_field_mapping.return_value = {"docs": _field_mapping(readers="keyword")}
         client.search.return_value = {"hits": {"hits": [{"_score": 0.9, "_source": {"my_id": "doc"}}]}}
         return client
 
@@ -116,6 +163,36 @@ class TestOpenSearch:
             "must": {"match": {"my_text": "question"}},
             "filter": {"term": {"readers": "alice"}},
         }
+
+    def test_analyzed_text_is_filtered_on_its_keyword_part(self, client: MagicMock) -> None:
+        client.indices.get_field_mapping.return_value = {
+            "docs": _field_mapping(readers="text", readers_keyword="keyword")
+        }
+
+        body = self._sent_body(client=client, target=replace(_TARGET, acl_user="bob", allowed_users_field="readers"))
+
+        assert body["query"]["knn"]["my_vector"]["filter"] == {"term": {"readers.keyword": "bob"}}
+
+    @pytest.mark.parametrize(
+        "mapping",
+        [
+            {},
+            {"docs": {"mappings": {}}},
+            {"docs": _field_mapping(readers="text")},
+            {"docs-1": _field_mapping(readers="keyword"), "docs-2": _field_mapping(readers="text")},
+            {"docs-1": _field_mapping(readers="keyword"), "docs-2": {"mappings": {}}},
+        ],
+        ids=["no index", "no field", "text only", "text in one index", "missing in one index"],
+    )
+    def test_protected_store_is_not_searched_without_an_exact_field(
+        self, client: MagicMock, mapping: dict[str, Any]
+    ) -> None:
+        client.indices.get_field_mapping.return_value = mapping
+
+        with pytest.raises(ValueError, match="cannot be filtered exactly"):
+            _search(OpenSearchVectorQueryAdapter(), replace(_TARGET, acl_user="bob", allowed_users_field="readers"))
+
+        client.search.assert_not_called()
 
     def test_local_principal_matches_nothing(self, client: MagicMock) -> None:
         target = replace(_TARGET, acl_user=LOCAL_PRINCIPAL_USERNAME, allowed_users_field="readers")
@@ -161,6 +238,61 @@ class TestMilvus:
         [hit] = _search(MilvusVectorQueryAdapter(), _TARGET)
 
         assert hit.score == 0.8
+
+    def test_no_hits_need_no_metric(self, client: MagicMock) -> None:
+        client.search.return_value = [[]]
+
+        assert _search(MilvusVectorQueryAdapter(), _TARGET) == []
+        client.list_indexes.assert_not_called()
+
+    def test_first_of_several_indexes_gives_the_metric(self, client: MagicMock) -> None:
+        client.list_indexes.return_value = ["first", "second"]
+
+        [hit] = _search(MilvusVectorQueryAdapter(), _TARGET)
+
+        assert hit.score == 0.25
+        assert client.describe_index.call_args.args == ("Docs", "first")
+
+    def test_missing_index_means_cosine(self, client: MagicMock) -> None:
+        client.list_indexes.return_value = []
+
+        [hit] = _search(MilvusVectorQueryAdapter(), _TARGET)
+
+        assert hit.score == 0.25
+        client.describe_index.assert_not_called()
+
+    def test_all_calls_share_one_timeout(self, client: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The clock moves 0.2 seconds each time it is read, and the search may take 1.5."""
+        ticks = itertools.count()
+        monkeypatch.setattr(milvus_query_adapter.time, "monotonic", lambda: next(ticks) * 0.2)
+
+        _search(MilvusVectorQueryAdapter(), _TARGET)
+
+        calls = [
+            client.load_collection,
+            client.describe_collection,
+            client.search,
+            client.list_indexes,
+            client.describe_index,
+        ]
+        assert [round(call.call_args.kwargs["timeout"], 1) for call in calls] == [1.1, 0.9, 0.7, 0.5, 0.3]
+
+    def test_fallback_does_not_start_when_the_time_is_up(
+        self, client: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        now = [0.0]
+        monkeypatch.setattr(milvus_query_adapter.time, "monotonic", lambda: now[0])
+
+        def _time_out(*_: Any, **__: Any) -> None:
+            now[0] = 2.0
+            raise MilvusException(message="deadline exceeded")
+
+        client.hybrid_search.side_effect = _time_out
+
+        with pytest.raises(TimeoutError):
+            _search(MilvusVectorQueryAdapter(), _HYBRID_TARGET)
+
+        client.search.assert_not_called()
 
     def test_hybrid_search_uses_both_fields(self, client: MagicMock) -> None:
         [hit] = _search(MilvusVectorQueryAdapter(), _HYBRID_TARGET)
@@ -210,22 +342,32 @@ class TestWeaviate:
         )
         assert hit.score == 0.7
 
-    def test_settings_are_passed_on_and_not_expanded_again(
+    def test_settings_from_the_environment_are_converted(
         self, query: MagicMock, connection_class: dict[str, MagicMock]
     ) -> None:
-        settings = {"host": "h", "port": "8081", "api_key": "$ecret", "index_type": "hnsw"}  # pragma: allowlist secret
+        settings = {"host": "h", "port": "8081", "secure": "false", "grpc_secure": "true", "skip_init_checks": "false"}
 
         _search(WeaviateVectorQueryAdapter(), replace(_TARGET, connection=settings))
 
-        connection_class["weaviate"].assert_called_once_with(
-            host="h",
-            port=8081,
-            api_key="$ecret",  # pragma: allowlist secret
-            skip_init_checks=True,
-            timeout_init=2,
-            timeout_query=2,
-            resolve_env_vars=False,
+        sent = connection_class["weaviate"].call_args.kwargs
+        assert (sent["port"], sent["secure"], sent["grpc_secure"], sent["skip_init_checks"]) == (
+            8081,
+            False,
+            True,
+            False,
         )
+
+    def test_secret_that_looks_like_a_variable_is_passed_on(
+        self, query: MagicMock, connection_class: dict[str, MagicMock]
+    ) -> None:
+        settings = {"secure": True, "auth_type": "api_key", "api_key": "$ecret"}  # pragma: allowlist secret
+
+        _search(WeaviateVectorQueryAdapter(), replace(_TARGET, connection=settings))
+
+        sent = connection_class["weaviate"].call_args.kwargs
+        assert sent["api_key"] == "$ecret"  # pragma: allowlist secret
+        assert (sent["auth_type"], sent["resolve_env_vars"]) == ("api_key", False)
+        assert (sent["skip_init_checks"], sent["timeout_init"], sent["timeout_query"]) == (True, 2, 2)
 
 
 @pytest.mark.parametrize(
@@ -252,9 +394,33 @@ def test_unreachable_host_is_not_logged(
 
 
 def test_client_logs_come_back_after_a_search(caplog: pytest.LogCaptureFixture) -> None:
-    client_logger = logging.getLogger("opensearch")
     with muted_client_logs():
+        # Clients create loggers while they connect, so this one must not exist before.
+        client_logger = logging.getLogger(f"opensearch.{uuid.uuid4().hex}")
         client_logger.warning("during")
     client_logger.warning("after")
 
     assert caplog.messages == ["after"]
+
+
+def test_other_threads_keep_their_logs(caplog: pytest.LogCaptureFixture) -> None:
+    with muted_client_logs(), ThreadPoolExecutor() as pool:
+        pool.submit(logging.getLogger("opensearch").warning, "ingestion").result()
+
+    assert caplog.messages == ["ingestion"]
+
+
+@pytest.mark.parametrize(("handler_owner", "client"), [("", "opensearch"), ("urllib3", "urllib3")])
+def test_handler_on_any_logger_is_muted(handler_owner: str, client: str) -> None:
+    """The server gives some client loggers, such as ``urllib3``, a handler of their own."""
+    output = io.StringIO()
+    handler = logging.StreamHandler(output)
+    logging.getLogger(handler_owner).addHandler(handler)
+    try:
+        with muted_client_logs():
+            logging.getLogger(client).warning("during")
+        logging.getLogger(client).warning("after")
+    finally:
+        logging.getLogger(handler_owner).removeHandler(handler)
+
+    assert output.getvalue() == "after\n"

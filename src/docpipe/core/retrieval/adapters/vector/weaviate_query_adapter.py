@@ -4,18 +4,20 @@
 """Searches Weaviate collections."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from weaviate.classes.query import MetadataQuery
 
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import WeaviateClient
+from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import WeaviateConfig
 from docpipe.core.retrieval.adapters.vector.client_logs import muted_client_logs
+from docpipe.core.retrieval.adapters.vector.connection_settings import pick_settings
 from docpipe.core.retrieval.domain.models.query import Hit
 from docpipe.core.retrieval.domain.models.targets import VectorStoreTarget
 from docpipe.core.retrieval.domain.ports.vector_store_port import VectorStoreQueryPort
 
-_CONNECTION_FIELDS = (
+_NETWORK_FIELDS = {
     "connection_type",
     "host",
     "port",
@@ -24,14 +26,10 @@ _CONNECTION_FIELDS = (
     "grpc_port",
     "grpc_secure",
     "cluster_url",
-    "auth_type",
-    "api_key",
-    "bearer_token",
-    "username",
-    "password",
     "skip_init_checks",
     "trust_env",
-)
+}
+_CREDENTIAL_FIELDS = {"auth_type", "api_key", "bearer_token", "username", "password"}
 
 
 class WeaviateVectorQueryAdapter(VectorStoreQueryPort):
@@ -52,7 +50,10 @@ class WeaviateVectorQueryAdapter(VectorStoreQueryPort):
         timeout_seconds: float,
     ) -> list[Hit]:
         """Return the best hits. All properties are fetched, because Weaviate rejects one it does not have."""
-        connection = self._connection(settings=target.connection, timeout_seconds=timeout_seconds)
+        if target.acl_user is not None:
+            raise ValueError("Weaviate search cannot filter by user")
+
+        connection = self._connection(target=target, timeout_seconds=timeout_seconds)
         with muted_client_logs():
             try:
                 query = connection.connect().collections.get(target.path).query
@@ -79,18 +80,23 @@ class WeaviateVectorQueryAdapter(VectorStoreQueryPort):
         return [self._to_hit(row=row, target=target) for row in found.objects]
 
     @staticmethod
-    def _connection(*, settings: Mapping[str, Any], timeout_seconds: float) -> WeaviateClient:
+    def _connection(*, target: VectorStoreTarget, timeout_seconds: float) -> WeaviateClient:
         """Build a client whose timeouts follow the search."""
-        fields = {name: settings[name] for name in _CONNECTION_FIELDS if name in settings}
-        for port in ("port", "grpc_port"):
-            # A port read from an environment variable is a string.
-            if port in fields:
-                fields[port] = int(fields[port])
+        network = pick_settings(connection=target.connection, names=_NETWORK_FIELDS)
         # The startup checks include a request to pypi.org, which would run on every search.
-        fields.setdefault("skip_init_checks", True)
+        network.setdefault("skip_init_checks", True)
+        config = WeaviateConfig(**network, collection_name=target.path)
+        # The retrieval config has already read the environment. WeaviateConfig and the client would do it again and
+        # take a password that starts with $ for a variable name.
+        credentials = pick_settings(connection=target.connection, names=_CREDENTIAL_FIELDS)
         timeout = math.ceil(timeout_seconds)
-        # The retrieval config has already read the environment, and only ${NAME} counts as a reference there.
-        return WeaviateClient(**fields, timeout_init=timeout, timeout_query=timeout, resolve_env_vars=False)
+        return WeaviateClient(
+            **config.model_dump(include=_NETWORK_FIELDS),
+            **credentials,
+            timeout_init=timeout,
+            timeout_query=timeout,
+            resolve_env_vars=False,
+        )
 
     @staticmethod
     def _to_hit(*, row: Any, target: VectorStoreTarget) -> Hit:

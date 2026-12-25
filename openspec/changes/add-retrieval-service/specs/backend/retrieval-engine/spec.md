@@ -207,11 +207,15 @@ A document set SHALL be treated as ACL-protected whenever the resolver reports `
 - **THEN** a search on the unprotected set carries no ACL filter, because the engine does not track which sets share a store; a protected derivative must belong to one set only, or every set that shares it must have ACL enabled
 
 ### Requirement: Protected sets are searched only through filterable stores
-For a protected set the engine SHALL search a store only when its provider can filter by `allowed_users` and the store's `allowed_users` column is known, and it SHALL apply the filter for the caller. Any other store of a protected set SHALL be skipped with the note `acl_protected_store_skipped`.
+For a protected set the engine SHALL search a store only when its provider can filter by `allowed_users` and the store's `allowed_users` column is known, and it SHALL apply the filter for the caller. The filter SHALL compare whole user names, and a store whose field cannot do that SHALL NOT be searched. Any other store of a protected set SHALL be skipped with the note `acl_protected_store_skipped`.
 
 #### Scenario: Protected set on a filterable provider
 - **WHEN** a protected set has an OpenSearch store with a known `allowed_users` column
 - **THEN** the search carries the `allowed_users` filter for the caller
+
+#### Scenario: Caller's name is part of a listed name
+- **WHEN** a chunk lists only `bob@example.com` and the caller is `bob`
+- **THEN** the chunk is not returned
 
 #### Scenario: Filter column unknown
 - **WHEN** a protected set has an OpenSearch store and `column_mapping.allowed_users` is null
