@@ -228,7 +228,7 @@ conventions, at the cost of the base-URL compatibility. The spec language is the
 
 ### D9. Async jobs and cache are in process
 
-`SearchJobQueue` keeps jobs in a dict guarded by an asyncio lock: depth 100, TTL 900 seconds, at most 2,048 retained
+`SearchJobQueue` keeps jobs in dicts that only the event loop changes, so it needs no lock: depth 100, TTL 900 seconds, at most 2,048 retained
 results, owner recorded from the submitting user, and a `404` for another user's `query_id` (never `403`, so ids do not
 leak). On shutdown it cancels running jobs. With several API replicas, polling must reach the replica that took the
 submit, so sticky routing is required and documented. A shared job store is on the roadmap.
