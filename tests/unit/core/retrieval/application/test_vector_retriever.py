@@ -174,10 +174,15 @@ def test_reranker_chooses_from_more_candidates(limit: int, candidates: int) -> N
 
 
 def test_failed_reranker_keeps_the_original_order(logged: MagicMock) -> None:
-    reranker = MagicMock()
-    reranker.rerank.side_effect = RuntimeError(_QUESTION)
+    def _sort_and_fail(*, hits: list[Hit], **_: Any) -> None:
+        hits.reverse()
+        raise RuntimeError(_QUESTION)
 
-    outcome = _search(_retriever(reranker=reranker)[0], _target("docs"), limit=1)
+    reranker = MagicMock()
+    reranker.rerank.side_effect = _sort_and_fail
+    retriever, _ = _retriever(search=lambda **_: list(_HITS), reranker=reranker)
+
+    outcome = _search(retriever, _target("docs"), limit=1)
 
     assert outcome == SearchOutcome(results=[ResultItem(document_set_id="set-docs", data=_HITS[:1])], failed_stores=0)
     assert _QUESTION not in str(logged.warning.call_args)

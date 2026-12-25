@@ -113,7 +113,8 @@ class VectorRetriever:
         if self._reranker is None:
             return hits[:limit]
         try:
-            return await asyncio.to_thread(self._reranker.rerank, query=query, hits=hits, limit=limit)
+            # A copy, because a reranker may sort the list before it fails.
+            return await asyncio.to_thread(self._reranker.rerank, query=query, hits=list(hits), limit=limit)
         except Exception as error:
             logger.warning("Reranking failed with %s, keeping the original order", type(error).__name__)
             return hits[:limit]
