@@ -183,6 +183,10 @@ When an inference LLM is configured and at least one hit has text, the engine SH
 - **WHEN** some hits have text and some do not
 - **THEN** only hits with text are used in the synthesis context and all hits are returned
 
+#### Scenario: Several stores
+- **WHEN** a search returns more hits from one store than fit into the context, and hits from a second store
+- **THEN** the context holds hits from both stores
+
 #### Scenario: No LLM
 - **WHEN** no LLM is configured
 - **THEN** `generated_text` is null and the hits are returned
