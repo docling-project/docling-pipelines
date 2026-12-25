@@ -590,3 +590,25 @@ class TestPostgresConnectionSettings:
                 host="db",
                 password="pass",  # pragma: allowlist secret
             )
+
+    @pytest.mark.parametrize("password", ["p@ssword", "p@ss:w/rd?#%"])  # pragma: allowlist secret
+    def test_password_with_special_characters_round_trips_through_make_url(self, password):
+        """Passwords containing '@' and other URL-reserved chars must be percent-encoded."""
+        from sqlalchemy.engine import make_url
+
+        url_str = connection.get_postgres_connection_string(
+            config={
+                "host": "db-host",
+                "port": 5433,
+                "database": "docpipe_db",
+                "user": "docpipe_user",
+                "password": password,  # pragma: allowlist secret
+            }
+        )
+        assert url_str is not None
+        parsed = make_url(url_str)
+        assert parsed.username == "docpipe_user"
+        assert parsed.password == password
+        assert parsed.host == "db-host"
+        assert parsed.port == 5433
+        assert parsed.database == "docpipe_db"

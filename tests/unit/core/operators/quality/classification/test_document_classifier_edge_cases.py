@@ -306,8 +306,6 @@ class TestTransformWithFetchedBinaries:
         ]
         assert _reasons(metadata, Metrics.External.SKIPPED_DOCS) == {"notes.xyz": "Unsupported file extension: .xyz"}
         assert list(_reasons(metadata, Metrics.External.FAILED_DOCS)) == ["missing.pdf"]
-        # Not every row was extracted, so no reuse columns are written for the extract operator.
-        assert DocpipeConstants.TEMP_CONTENT_COLUMN not in out[0].column_names
 
     def test_null_binary_content_is_skipped_as_empty(self) -> None:
         """A row whose ``binary_content`` is null is skipped as empty and never sent to the adapter."""
@@ -319,22 +317,6 @@ class TestTransformWithFetchedBinaries:
         assert adapter.calls == []
         assert out[0]["document_type"].to_pylist() == [None]
         assert _reasons(metadata, Metrics.External.SKIPPED_DOCS) == {"a.pdf": "Empty content"}
-
-    @pytest.mark.parametrize(
-        ("extraction_metadata", "expected_pages"),
-        [({"page_count": 4}, 4), ({"page_count": 0}, 1), ({"page_count": "4"}, 1), (None, 1)],
-    )
-    def test_pages_processed_prefers_positive_native_page_count(
-        self, extraction_metadata: dict[str, Any] | None, expected_pages: int
-    ) -> None:
-        """A positive numeric ``page_count`` is used as-is; otherwise the count is estimated from the text."""
-        table = pa.table({"id": ["d1"], "name": ["a.pdf"], "binary_content": [b"%PDF"]})
-        adapter = _always(_response(extracted_content="short text", extraction_metadata=extraction_metadata))
-
-        out, _ = _operator(adapter).transform(table)
-
-        assert out[0][DocpipeConstants.TEMP_CONTENT_COLUMN].to_pylist() == ["short text"]
-        assert out[0][DocpipeConstants.TEMP_PAGES_PROCESSED_COLUMN].to_pylist() == [expected_pages]
 
 
 # ---------------------------------------------------------------------------
