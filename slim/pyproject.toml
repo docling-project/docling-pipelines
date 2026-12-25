@@ -32,7 +32,7 @@ dependencies = [
     "google-api-python-client==2.202.0",
     "google-auth-httplib2==0.4.4",
     "google-auth-oauthlib==1.5.0",
-    "google-cloud-storage==3.17.2",
+    "google-cloud-storage==3.18.1",
     "google-re2==1.1.20261208",
     "griffe==2.4.1",
     "httpx==0.28.1",
@@ -46,7 +46,7 @@ dependencies = [
     "langchain-text-splitters==1.2.0",
     "langdetect==1.0.9",
     "langsmith==0.16.2",
-    "litellm==1.110.3",
+    "litellm==1.113.5",
     "lxml==6.2.1",
     "mako==1.4.3",
     "milvus-lite==3.2.2",
@@ -69,7 +69,7 @@ dependencies = [
     "psycopg2-binary==2.9.13",
     "pyarrow==26.0.1",
     "pyasn1==0.6.5",
-    "pydantic==2.14.3",
+    "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "pygments==2.21.0",
     "pyiceberg-core==0.11.0",
@@ -78,7 +78,7 @@ dependencies = [
     "pymilvus==3.0.4",
     "pyopenssl==26.4.0",
     "pypdf==7.2.0",
-    "pyphen==0.18.1",
+    "pyphen==0.19.0",
     "python-dotenv==1.2.4",
     "python-ldap==3.4.8",
     "python-multipart==0.0.34",
@@ -86,7 +86,7 @@ dependencies = [
     "requests==2.34.2",
     "setuptools==84.2.1",
     "spacy>=3.7.4",
-    "sqlalchemy==2.1.9",
+    "sqlalchemy==2.1.10",
     "sqlglot==30.36.0",
     "sqlmodel==0.0.50",
     "tabulate==0.10.0",
@@ -118,7 +118,7 @@ presidio = [
 # torch is pinned without a local version label, so any 2.15.0 build (CPU-only "+cpu" or CUDA) satisfies it.
 huggingface = [
     "torch==2.15.0",
-    "transformers>=5.17,<5.25",
+    "transformers>=5.17,<5.26",
     "sentence-transformers==6.3.0",
 ]
 dev = [
@@ -163,7 +163,7 @@ extract = [
     "accelerate==1.16.0",
     "docling[rapidocr]==2.150.1",
     "sentence-transformers==6.3.0",
-    "transformers>=5.17,<5.25",
+    "transformers>=5.17,<5.26",
 ]
 
 easyocr = [

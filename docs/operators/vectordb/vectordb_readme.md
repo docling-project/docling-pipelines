@@ -583,11 +583,11 @@ Ingest → Extract → Chunker → Embeddings → VectorDBOperator
 The Weaviate suite runs against a real server and is manual-only: it is not part of the default test run and is intended as a pre-release check. The server must have `AUTOSCHEMA_ENABLED=false`; the suite fails if the server accepts an undeclared property.
 
 ```bash
-docker compose -f deployments/docker/docker-compose.weaviate.yml up -d
+docker compose -f deployments/docker/services/docker-compose.weaviate.yml up -d
 pytest -m integration tests/integration/weaviate
 ```
 
-The `dynamic` index scenario needs a second server with async indexing, started with `docker compose -f deployments/docker/docker-compose.weaviate.yml --profile async up -d weaviate-async`. To use an existing server instead, set `DOCPIPE_TEST_WEAVIATE_HOST` (with optional `DOCPIPE_TEST_WEAVIATE_PORT` and `DOCPIPE_TEST_WEAVIATE_GRPC_PORT`). The compose file is for tests only; do not use it to deploy Weaviate.
+The `dynamic` index scenario needs a second server with async indexing, started with `docker compose -f deployments/docker/services/docker-compose.weaviate.yml --profile async up -d weaviate-async`. To use an existing server instead, set `DOCPIPE_TEST_WEAVIATE_HOST` (with optional `DOCPIPE_TEST_WEAVIATE_PORT` and `DOCPIPE_TEST_WEAVIATE_GRPC_PORT`). The compose file is for tests only; do not use it to deploy Weaviate.
 
 ### Sample flows
 

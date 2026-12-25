@@ -179,7 +179,7 @@ class DerivativeResolution:
 
     @staticmethod
     def _find_conflicts(*, entries: list[VectorStoreDerivative]) -> list[DerivativeConflict]:
-        """Compare the embeddings that different flows recorded for one store."""
+        """Compare the embeddings recorded for one store."""
         embeddings = [entry.embedding for entry in entries if entry.embedding]
         # Null means "not recorded", so it never counts as a different value.
         model_ids = {embedding.model_id for embedding in embeddings if embedding.model_id is not None}

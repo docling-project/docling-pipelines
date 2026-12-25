@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
-Integration tests for content column management between document_classifier and extract operators.
+Integration tests for flows in which the extract operator follows the document_classifier.
 """
 
 import json
@@ -10,14 +13,14 @@ from unittest.mock import patch
 import pyarrow as pa
 import pytest
 
-from docpipe.core.constants import DocpipeConstants, Metrics, OperatorConstants
+from docpipe.core.constants import Metrics, OperatorConstants
 from docpipe.core.operators.extract import ExtractOperator
 from docpipe.core.operators.quality.classification.document_classifier import DocumentClassifierOperator
 from docpipe.core.operators.quality.classification.domain.models import ClassificationResponse
 
 PDF_FIXTURE_PATH = Path("tests/fixtures/invoices/TR-INV_001_3_2.1.pdf")
-CLASSIFIER_TEMP_COLUMN = DocpipeConstants.TEMP_CONTENT_COLUMN
-REUSED_CONTENT = "Classifier-prefetched content for reuse path."
+CLASSIFIER_CONTENT = "Text the classifier extracted for its own use."
+CLASSIFIER_COLUMNS = {"document_type", "document_type_confidence", "document_type_reasoning"}
 FRESH_LIBRARY_CONTENT = "Fresh docling_library extraction content."
 FRESH_SERVE_CONTENT = "Fresh docling_serve extraction content."
 
@@ -83,40 +86,7 @@ def _mock_classification_response() -> str:
 
 
 @pytest.mark.integration
-def test_classifier_content_reuse_with_docling_library():
-    extract_operator = ExtractOperator(
-        config=_build_extract_config(text_extraction_mode=OperatorConstants.ExtractionModes.TEXT_MODE_DOCLING_LIBRARY)
-    )
-
-    classifier_output = pa.table(
-        {
-            OperatorConstants.Columns.ID: ["doc-1"],
-            OperatorConstants.Columns.NAME: [PDF_FIXTURE_PATH.name],
-            OperatorConstants.Columns.PATH: [str(PDF_FIXTURE_PATH)],
-            OperatorConstants.Columns.BINARY_CONTENT: [PDF_FIXTURE_PATH.read_bytes()],
-            CLASSIFIER_TEMP_COLUMN: [REUSED_CONTENT],
-            OperatorConstants.Columns.DOCUMENT_TYPE: ["invoice"],
-        }
-    )
-    with patch(
-        "docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_adapter.OperatorUtils.extract_content"
-    ) as mock_docling_extract_content:
-        extract_tables, extract_metadata = extract_operator.transform(
-            classifier_output,
-            metadata=extract_operator.create_base_metadata(total_docs_count=classifier_output.num_rows),
-        )
-        extract_output = extract_tables[0]
-
-        # Verify content reuse: extraction method should not be called
-        mock_docling_extract_content.assert_not_called()
-        assert OperatorConstants.Columns.DOC_COLUMN_DEFAULT in extract_output.column_names
-        assert CLASSIFIER_TEMP_COLUMN not in extract_output.column_names
-        assert extract_output[OperatorConstants.Columns.DOC_COLUMN_DEFAULT].to_pylist() == [REUSED_CONTENT]
-        assert extract_metadata[Metrics.External.PROCESSED_DOCS] == 1
-
-
-@pytest.mark.integration
-def test_classifier_content_reextraction_with_docling_serve():
+def test_docling_serve_converts_after_the_classifier():
     input_table = _build_pdf_input_table()
 
     classifier = DocumentClassifierOperator(_build_classifier_config())
@@ -136,7 +106,7 @@ def test_classifier_content_reextraction_with_docling_serve():
             "docpipe.core.operators.quality.classification.adapters.outbound.standard_llm_adapter.OperatorUtils.extract_content",
             side_effect=lambda *args, **kwargs: {
                 OperatorConstants.Extraction.SUCCESS: True,
-                OperatorConstants.Columns.DOC_COLUMN_DEFAULT: REUSED_CONTENT,
+                OperatorConstants.Columns.DOC_COLUMN_DEFAULT: CLASSIFIER_CONTENT,
                 OperatorConstants.Metadata.METADATA: {"page_count": 1},
             },
         ) as mock_extract_content,
@@ -154,8 +124,7 @@ def test_classifier_content_reextraction_with_docling_serve():
         classifier_tables, _classifier_metadata = classifier.transform(input_table)
         classifier_output = classifier_tables[0]
 
-        assert CLASSIFIER_TEMP_COLUMN in classifier_output.column_names
-        assert classifier_output[CLASSIFIER_TEMP_COLUMN].to_pylist() == [REUSED_CONTENT]
+        assert set(classifier_output.column_names) - set(input_table.column_names) == CLASSIFIER_COLUMNS
         extract_operator = ExtractOperator(
             config=_build_extract_config(text_extraction_mode=OperatorConstants.ExtractionModes.TEXT_MODE_DOCLING_SERVE)
         )
@@ -168,51 +137,45 @@ def test_classifier_content_reextraction_with_docling_serve():
         assert mock_extract_content.call_count == 1
         mock_docling_serve_client.process_document.assert_called_once()
         assert OperatorConstants.Columns.DOC_COLUMN_DEFAULT in extract_output.column_names
-        assert CLASSIFIER_TEMP_COLUMN not in extract_output.column_names
         assert extract_output[OperatorConstants.Columns.DOC_COLUMN_DEFAULT].to_pylist() == [FRESH_SERVE_CONTENT]
         assert extract_metadata[Metrics.External.PROCESSED_DOCS] == 1
 
 
 @pytest.mark.integration
-def test_classifier_content_no_reuse_with_provider_config():
-    """Test that prefetched content is NOT reused when provider_config is set, even with docling_library mode."""
-    extract_operator = ExtractOperator(
-        config=_build_extract_config(
-            text_extraction_mode=OperatorConstants.ExtractionModes.TEXT_MODE_DOCLING_LIBRARY,
-            provider_config={"some_key": "some_value"},
-        )
-    )
+def test_docling_library_converts_after_the_classifier():
+    """Extract converts the document itself, also with the default configuration."""
+    input_table = _build_pdf_input_table()
+    classifier = DocumentClassifierOperator(_build_classifier_config())
+    contents = iter([CLASSIFIER_CONTENT, FRESH_LIBRARY_CONTENT])
 
-    classifier_output = pa.table(
-        {
-            OperatorConstants.Columns.ID: ["doc-1"],
-            OperatorConstants.Columns.NAME: [PDF_FIXTURE_PATH.name],
-            OperatorConstants.Columns.PATH: [str(PDF_FIXTURE_PATH)],
-            OperatorConstants.Columns.BINARY_CONTENT: [PDF_FIXTURE_PATH.read_bytes()],
-            CLASSIFIER_TEMP_COLUMN: [REUSED_CONTENT],
-            OperatorConstants.Columns.DOCUMENT_TYPE: ["invoice"],
-        }
-    )
-    with patch(
-        "docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_adapter.OperatorUtils.extract_content",
-        return_value={
-            OperatorConstants.Extraction.SUCCESS: True,
-            OperatorConstants.Columns.DOC_COLUMN_DEFAULT: FRESH_LIBRARY_CONTENT,
-            OperatorConstants.Metadata.METADATA: {"page_count": 1},
-        },
-    ) as mock_docling_extract_content:
-        extract_tables, extract_metadata = extract_operator.transform(
-            classifier_output,
-            metadata=extract_operator.create_base_metadata(total_docs_count=classifier_output.num_rows),
+    with (
+        patch(
+            "docpipe.integrations.litellm.client.LiteLLMLLMClient.chat", return_value=_mock_classification_response()
+        ),
+        patch(
+            "docpipe.core.operators.operator_utils.OperatorUtils.extract_content",
+            side_effect=lambda *args, **kwargs: {
+                OperatorConstants.Extraction.SUCCESS: True,
+                OperatorConstants.Columns.DOC_COLUMN_DEFAULT: next(contents),
+                OperatorConstants.Metadata.METADATA: {"page_count": 2},
+            },
+        ) as mock_extract_content,
+    ):
+        classifier_output = classifier.transform(input_table)[0][0]
+        extract_operator = ExtractOperator(
+            config=_build_extract_config(
+                text_extraction_mode=OperatorConstants.ExtractionModes.TEXT_MODE_DOCLING_LIBRARY
+            )
         )
-        extract_output = extract_tables[0]
+        extract_tables, extract_metadata = extract_operator.transform(classifier_output)
 
-        # Verify content is NOT reused: extraction method should be called
-        mock_docling_extract_content.assert_called_once()
-        assert OperatorConstants.Columns.DOC_COLUMN_DEFAULT in extract_output.column_names
-        assert CLASSIFIER_TEMP_COLUMN not in extract_output.column_names
-        assert extract_output[OperatorConstants.Columns.DOC_COLUMN_DEFAULT].to_pylist() == [FRESH_LIBRARY_CONTENT]
-        assert extract_metadata[Metrics.External.PROCESSED_DOCS] == 1
+    assert set(classifier_output.column_names) - set(input_table.column_names) == CLASSIFIER_COLUMNS
+    assert mock_extract_content.call_count == 2
+    extract_output = extract_tables[0]
+    assert extract_output[OperatorConstants.Columns.DOC_COLUMN_DEFAULT].to_pylist() == [FRESH_LIBRARY_CONTENT]
+    assert extract_output[OperatorConstants.Columns.PAGES_PROCESSED].to_pylist() == [2]
+    assert extract_output["document_type"].to_pylist() == ["invoice"]
+    assert extract_metadata[Metrics.External.PROCESSED_DOCS] == 1
 
 
 @pytest.mark.integration
@@ -237,6 +200,5 @@ def test_extract_backward_compatibility_without_classifier():
 
         mock_docling_extract_content.assert_called_once()
         assert OperatorConstants.Columns.DOC_COLUMN_DEFAULT in extract_output.column_names
-        assert CLASSIFIER_TEMP_COLUMN not in extract_output.column_names
         assert extract_output[OperatorConstants.Columns.DOC_COLUMN_DEFAULT].to_pylist() == [FRESH_LIBRARY_CONTENT]
         assert extract_metadata[Metrics.External.PROCESSED_DOCS] == 1
