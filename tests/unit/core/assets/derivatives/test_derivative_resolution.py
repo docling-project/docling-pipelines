@@ -165,6 +165,13 @@ class TestConflicts:
         assert embedding is not None
         assert (embedding.model_id, embedding.dimension_size) == oldest_to_newest[-1]
 
+    def test_two_models_of_one_flow_conflict(self) -> None:
+        run = _run(_embedding(model_id="a"), _vectordb(), _embedding(model_id="b"), _vectordb(), day=1)
+
+        result = DerivativeResolution.resolve(card=DataCard(flows=[_flow([run])]))
+
+        assert result.conflicts == [DerivativeConflict(provider="opensearch", kind="embedding_model")]
+
     def test_store_without_an_embedding_does_not_conflict(self) -> None:
         card = DataCard(flows=[_flow([_run(_embedding(), _vectordb(), day=1)]), _flow([_run(_vectordb(), day=2)])])
 
