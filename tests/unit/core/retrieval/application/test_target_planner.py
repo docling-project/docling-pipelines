@@ -106,6 +106,7 @@ def test_sparse_field_needs_a_sparse_store(add_sparse_vector: bool | None) -> No
         (replace(_STORE, embedding=replace(_EMBEDDING, provider="watsonx")), NoteCode.EMBEDDING_MODEL_NOT_ALLOWED),
         (replace(_STORE, provider="pinecone"), NoteCode.PROVIDER_UNSUPPORTED),
         (replace(_STORE, connection="us"), NoteCode.CONNECTION_NOT_CONFIGURED),
+        (replace(_STORE, connection=""), NoteCode.CONNECTION_NOT_CONFIGURED),
     ],
     ids=[
         "no-embedding",
@@ -115,6 +116,7 @@ def test_sparse_field_needs_a_sparse_store(add_sparse_vector: bool | None) -> No
         "provider-not-listed",
         "no-adapter",
         "no-connection",
+        "empty-connection",
     ],
 )
 def test_unusable_store_is_skipped(store: VectorStoreDerivative, note: NoteCode) -> None:

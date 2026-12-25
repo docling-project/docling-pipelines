@@ -82,7 +82,8 @@ class TargetPlanner:
         if adapter is None:
             return NoteCode.PROVIDER_UNSUPPORTED
         # A named connection never falls back to the default one, which may be another cluster.
-        connection = config.vector_stores.get(store.provider, {}).get(store.connection or DEFAULT_CONNECTION)
+        connection_name = DEFAULT_CONNECTION if store.connection is None else store.connection
+        connection = config.vector_stores.get(store.provider, {}).get(connection_name)
         if connection is None:
             return NoteCode.CONNECTION_NOT_CONFIGURED
 
