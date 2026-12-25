@@ -1091,7 +1091,7 @@ wheels = [
 
 [[package]]
 name = "datatrove"
-version = "0.10.1"
+version = "0.11.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dill" },
@@ -1103,9 +1103,9 @@ dependencies = [
     { name = "numpy" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8a/f1/40d6747643299dde1178202b0bf72bfc9ea6e5277c5027bf1630a936d2f9/datatrove-0.10.1.tar.gz", hash = "sha256:609e8e00138ee2f316a1d1d3464a8302565e2a4d937a48be7254be50b7196f5c", size = 17326836, upload-time = "2026-09-30T08:20:46.254Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/19/a1/6dbfcbb301c1c441141ce429438e121062c6802f3887f6d52c7c6acaf000/datatrove-0.11.0.tar.gz", hash = "sha256:2777dbeedd1c64d0cc60b6ea34f3742ca01ab0e931e7b4e54019437193169c01", size = 17337770, upload-time = "2026-12-10T09:09:26.713Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/82/ad/7c40658bf7fe45f335d63f267d9f0ca7262b127514f65915d0dfa328b932/datatrove-0.10.1-py3-none-any.whl", hash = "sha256:b0846fc28482b25c9dbeaa09445066ff68266b58d762e9344c64fe5f6d92d14c", size = 17357820, upload-time = "2026-09-30T08:20:43.235Z" },
+    { url = "https://files.pythonhosted.org/packages/22/0d/277a3aa301ea61d616af5743696555772df7e4f962005adcb3f2599c056d/datatrove-0.11.0-py3-none-any.whl", hash = "sha256:d1afe23a1db4b5e2f301ac1d215d6858c5330b50c6c40528bef15520c5213b0b", size = 17366874, upload-time = "2026-12-10T09:09:23.217Z" },
 ]
 
 [[package]]
@@ -1541,7 +1541,7 @@ requires-dist = [
     { name = "confluent-kafka", extras = ["schemaregistry"], marker = "extra == 'event-streaming'", specifier = "==2.16.2" },
     { name = "cryptography", specifier = "==50.0.2" },
     { name = "data-prep-toolkit-transforms", specifier = "==1.1.8" },
-    { name = "datatrove", specifier = "==0.10.1" },
+    { name = "datatrove", specifier = "==0.11.0" },
     { name = "datefinder", specifier = "==1.0.0" },
     { name = "defusedxml", specifier = "==0.7.1" },
     { name = "detect-secrets", marker = "extra == 'dev'", specifier = "==1.5.0" },
