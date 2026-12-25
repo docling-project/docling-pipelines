@@ -25,6 +25,7 @@ _MODEL = EmbeddingModel(provider="litellm", model_id="openai/small")
 def create(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Replace the adapter factory; a new adapter returns the question's length as its vector."""
     create = MagicMock()
+    create.return_value.get_max_concurrent_requests.return_value = 1
     create.return_value.generate_embeddings.side_effect = lambda *, text: [float(len(text))]
     monkeypatch.setattr(LLMAdapterFactory, "create_embedding_adapter", create)
     return create
@@ -53,6 +54,30 @@ def test_concurrent_questions_share_one_adapter(create: MagicMock) -> None:
 
     assert asyncio.run(_ask()) == [[1.0], [2.0], [3.0]]
     create.assert_called_once()
+
+
+@pytest.mark.parametrize("allowed", [1, 2])
+def test_model_gets_no_more_calls_at_once_than_it_allows(create: MagicMock, allowed: int) -> None:
+    running: list[str] = []
+    seen_at_once = []
+
+    def _embed(*, text: str) -> list[float]:
+        running.append(text)
+        time.sleep(0.05)
+        seen_at_once.append(len(running))
+        running.remove(text)
+        return [1.0]
+
+    create.return_value.get_max_concurrent_requests.return_value = allowed
+    create.return_value.generate_embeddings.side_effect = _embed
+    bridge = EmbeddingBridge(config=EmbeddingsConfig())
+
+    async def _ask() -> None:
+        await asyncio.gather(*(bridge.embed(model=_MODEL, text=str(number)) for number in range(4)))
+
+    asyncio.run(_ask())
+
+    assert max(seen_at_once) == allowed
 
 
 def test_each_model_has_its_own_adapter(create: MagicMock) -> None:
