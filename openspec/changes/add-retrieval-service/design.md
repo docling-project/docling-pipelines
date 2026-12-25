@@ -37,6 +37,7 @@ src/docpipe/
       ports/vector_store_port.py         VectorStoreQueryPort (+ supports_acl_filter capability)
       ports/reranker_port.py             RerankerPort
       ports/cache_port.py                RetrievalCachePort
+      ports/inference_port.py            InferencePort
       exceptions.py                      RetrievalException subclasses (extend DocpipeException)
     application/
       search_service.py                  cache -> scope -> targets -> search -> merge -> synthesize
@@ -177,9 +178,10 @@ An embedding failure marks only the stores that need that model as failed.
 
 `Synthesizer` runs only when `retrieval.llm` is configured (using provider settings from `retrieval.llm.provider_config`)
 and at least one hit exists. It builds a bounded context from the top hits (`retrieval.synthesis.max_context_chunks`, default 8),
-deduplicated by document id, and asks the LLM for an answer grounded in that context. The chunks are passed as delimited
-data with an instruction to ignore any instructions inside them, which reduces, and does not remove, prompt injection from
-document text. Hits are always returned, so a synthesis failure leaves `generated_text` null and sets `status` `partial`.
+deduplicated by document id, and asks the LLM for an answer grounded in that context. Scores of different stores are not
+comparable (D6), so the stores take turns: the best hit of each, then the second of each. The chunks are passed as
+delimited data with an instruction to ignore any instructions inside them, which reduces, and does not remove, prompt
+injection from document text. Hits are always returned, so a synthesis failure leaves `generated_text` null and sets `status` `partial`.
 With no LLM configured the service is a pure retriever.
 
 ### D6. Library fan-out and merge
