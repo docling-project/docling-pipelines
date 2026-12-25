@@ -22,17 +22,17 @@ Prerequisite: `add-document-set-data-card` is implemented, so the card records `
 
 - [x] 3.1 [backend] Implement `DerivativeQueryService` (implements `DerivativeResolverPort`; raises `DocpipeException` with status 404 and `ErrorCode.DOCUMENT_SET_NOT_FOUND` / `ErrorCode.DOCUMENT_LIBRARY_NOT_FOUND`; populates `document_set_id` and `updated_at`, which is never newer than the card; keeps library order; omits deleted sets). Verify: unit tests with a fake `DataCardSourcePort` for order, unknown set, unknown library, a set without a card, a card written between the two reads, and a deleted set in a library.
 - [x] 3.2 [backend] Implement the `DataCardSourcePort` adapter over `DataCardService`, `DocumentSetService`, and `DocumentLibraryService`. Verify: an adapter test against the local asset repositories.
-- [ ] 3.3 [backend] Wire the resolver provider in `api/dependencies.py`; the application layer imports no adapter. Verify: `grep -rn "adapters" src/docpipe/core/assets/derivatives/application` returns nothing.
+- [x] 3.3 [backend] Wire the resolver provider in `api/dependencies.py`; the application layer imports no adapter. Verify: `grep -rn "adapters" src/docpipe/core/assets/derivatives/application` returns nothing.
 
 ## 4. Library listing
 
-- [ ] 4.1 [backend] Change `GET /document-libraries/{library_id}/document-sets` in `api/routes/document_libraries.py` so `is_derivative_available` comes from the resolver and `propagate_source_acls` from the card, both ignoring `metadata`, without changing the response shape. Verify: `uv run pytest tests/unit/api/routes -k document_libraries -q` passes.
-- [ ] 4.2 [backend] Add API tests for the five listing scenarios: derivative availability from the card, metadata not deciding availability, ACL value from the card, a null card value ignoring the metadata value, and a set without a card. Verify: the new tests pass.
+- [x] 4.1 [backend] Change `GET /document-libraries/{library_id}/document-sets` in `api/routes/document_libraries.py` so `is_derivative_available` comes from the resolver and `propagate_source_acls` from the card, both ignoring `metadata`, without changing the response shape. Verify: `uv run pytest tests/unit/api/routes -k document_libraries -q` passes.
+- [x] 4.2 [backend] Add API tests for the five listing scenarios: derivative availability from the card, metadata not deciding availability, ACL value from the card, a null card value ignoring the metadata value, and a set without a card. Verify: the new tests pass.
 
 ## 5. Docs
 
-- [ ] 5.1 [backend] Update the two `is_derivative_available` examples in `docs/guides/USER_GUIDE_DOCUMENT_LIBRARIES.md` and add a short note on the listing behaviour change. Verify: links are relative and code fences have language tags.
-- [ ] 5.2 [backend] Add a section to `docs/guides/DOCUMENT_SET_DATA_CARD.md` on how the card is resolved into derivatives (latest run, connection label, ACL state). Verify: the section links to nothing outside `docs/`.
+- [x] 5.1 [backend] Update the two `is_derivative_available` examples in `docs/guides/USER_GUIDE_DOCUMENT_LIBRARIES.md` and add a short note on the listing behaviour change. Verify: links are relative and code fences have language tags.
+- [x] 5.2 [backend] Add a section to `docs/guides/DOCUMENT_SET_DATA_CARD.md` on how the card is resolved into derivatives (latest run, connection label, ACL state). Verify: the section links to nothing outside `docs/`.
 
 ## 6. Validation
 

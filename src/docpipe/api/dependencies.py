@@ -16,6 +16,9 @@ from docpipe.core.assets.common.domain.ports import AttachmentRepository
 from docpipe.core.assets.common.domain.ports.asset_repository import AssetRepository
 from docpipe.core.assets.common.factories import AttachmentRepositoryFactory
 from docpipe.core.assets.common.factories.asset_repository_factory import AssetRepositoryFactory, RepositoryType
+from docpipe.core.assets.derivatives.adapters.data_card_source_adapter import DataCardSourceAdapter
+from docpipe.core.assets.derivatives.application.services.derivative_query_service import DerivativeQueryService
+from docpipe.core.assets.derivatives.domain.ports.derivative_resolver import DerivativeResolverPort
 from docpipe.core.assets.document_libraries.application.services.document_library_service import (
     DocumentLibraryService,
 )
@@ -275,6 +278,20 @@ def get_document_library_service(
         DocumentLibraryService: Service instance with injected repository
     """
     return DocumentLibraryService(repository=repository)
+
+
+def get_derivative_resolver(
+    data_card_service: DataCardService = Depends(get_data_card_service),  # noqa: B008
+    document_set_service: DocumentSetService = Depends(get_document_set_service),  # noqa: B008
+    document_library_service: DocumentLibraryService = Depends(get_document_library_service),  # noqa: B008
+) -> DerivativeResolverPort:
+    """Dependency provider for the derivative resolver."""
+    source = DataCardSourceAdapter(
+        data_card_service=data_card_service,
+        document_set_service=document_set_service,
+        document_library_service=document_library_service,
+    )
+    return DerivativeQueryService(source=source)
 
 
 def get_custom_operator_service() -> CustomOperatorService:

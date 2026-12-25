@@ -9,9 +9,10 @@
 5. [How runs accumulate](#how-runs-accumulate)
 6. [Curating the descriptive fields](#curating-the-descriptive-fields)
 7. [The connection label](#the-connection-label)
-8. [Concurrency](#concurrency)
-9. [Relation to the enterprise data card](#relation-to-the-enterprise-data-card)
-10. [Troubleshooting](#troubleshooting)
+8. [Resolving derivatives](#resolving-derivatives)
+9. [Concurrency](#concurrency)
+10. [Relation to the enterprise data card](#relation-to-the-enterprise-data-card)
+11. [Troubleshooting](#troubleshooting)
 
 ## Overview
 
@@ -248,6 +249,23 @@ The label must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`. A URL, a `${VAR}` placeh
 refused at flow validation. A stored flow with an explicit value that does not match is not recorded: that `vectordb`
 node gets no `derivative_store` in the card, because a null label reads as the default connection and could route the
 store to the wrong cluster. A node that sets no label is recorded with `connection` null.
+
+## Resolving derivatives
+
+`DerivativeResolverPort` answers "where is the searchable data of this document set" for in-process consumers. It reads
+the card on every call and stores nothing. No REST route returns the result.
+
+- **Stores:** the `vectordb` entries of the latest run of each flow. The same provider, connection, and path is returned
+  once, from the newest run.
+- **Connection label:** passed on as recorded. `null` stays `null`.
+- **Embedding model:** the first `embeddings` entry the store maps, or else the nearest one before it.
+- **Index columns:** only names from explicit `feature_mappings`. Everything else is `null`.
+- **Conflicts:** reported when flows recorded different models or dimensions for one store. A value that was not
+  recorded is not a conflict.
+- **Access control:** a set counts as protected unless `propagate_source_acls` is `false`, so a set without a card is
+  protected.
+
+When a library is resolved, document sets that were deleted but are still listed in it are left out.
 
 ## Concurrency
 
