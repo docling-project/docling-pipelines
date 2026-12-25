@@ -213,8 +213,11 @@ class OpenSearchResourceMetadata:
                         index_type = field_def.get("method", {}).get("name")
                     break
 
+        # An index of another tool can hold any JSON value here.
+        if isinstance(vector_similarity, str):
+            vector_similarity = OPENSEARCH_TO_OPERATOR_SPACE_TYPE.get(vector_similarity, vector_similarity)
         return {
-            "vector_similarity": OPENSEARCH_TO_OPERATOR_SPACE_TYPE.get(vector_similarity, vector_similarity),
+            "vector_similarity": vector_similarity,
             "dimension_size": dimension_size,
             "index_type": index_type,
         }

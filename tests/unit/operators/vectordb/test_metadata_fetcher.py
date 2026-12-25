@@ -821,6 +821,13 @@ class TestStoredMetadata:
 
         assert result["vector_similarity"] == operator_space_type
 
+    def test_metric_that_is_not_text_does_not_break_the_lookup(self):
+        mapping = {"idx": {"mappings": {"_meta": {"vector_similarity": ["cosine"], "dimension_size": 2}}}}
+
+        result = OpenSearchResourceMetadata._stored_metadata(index_name="idx", mapping=mapping)
+
+        assert result["dimension_size"] == 2
+
     @pytest.mark.parametrize("space_type", ["l2", "cosine", "inner_product"])
     def test_index_mapping_round_trips_to_config_value(self, *, space_type):
         manager = OpenSearchIndexManager(
