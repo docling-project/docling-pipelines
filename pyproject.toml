@@ -110,7 +110,7 @@ event-streaming = [
     "confluent-kafka[schemaregistry]==2.16.2",
 ]
 lineage = [
-    "openlineage-python==1.55.0",
+    "openlineage-python==1.56.0",
 ]
 # Optional local PII provider for the pii_and_hap_extract_redact operator (pii_provider: "presidio").
 # Also requires a spaCy model wheel matching the installed spaCy minor version, from spaCy's model releases
@@ -136,7 +136,7 @@ dev = [
     "httpx==0.28.1",  # For testing FastAPI
     "interrogate==1.7.0",
     "mypy==2.4.1",
-    "openlineage-python==1.55.0",  # optional runtime dep; included here for unit tests
+    "openlineage-python==1.56.0",  # optional runtime dep; included here for unit tests
     "pre-commit==4.7.0",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",

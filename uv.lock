@@ -1582,8 +1582,8 @@ requires-dist = [
     { name = "o365", specifier = "==2.1.11" },
     { name = "ollama", specifier = "==0.6.3" },
     { name = "openai", specifier = "==3.61.0" },
-    { name = "openlineage-python", marker = "extra == 'dev'", specifier = "==1.55.0" },
-    { name = "openlineage-python", marker = "extra == 'lineage'", specifier = "==1.55.0" },
+    { name = "openlineage-python", marker = "extra == 'dev'", specifier = "==1.56.0" },
+    { name = "openlineage-python", marker = "extra == 'lineage'", specifier = "==1.56.0" },
     { name = "opensearch-py", specifier = "==3.2.0" },
     { name = "opentelemetry-api", marker = "extra == 'telemetry'", specifier = "==1.45.2" },
     { name = "opentelemetry-exporter-otlp-proto-grpc", marker = "extra == 'telemetry'", specifier = "==1.45.2" },
@@ -4616,7 +4616,7 @@ wheels = [
 
 [[package]]
 name = "openlineage-python"
-version = "1.55.0"
+version = "1.56.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "attrs" },
@@ -4627,7 +4627,7 @@ dependencies = [
     { name = "requests" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/09/a3/6a2c400405a648fa305651a38b6a588fabf92d852e9d6f655a4c1e6bae6d/openlineage_python-1.55.0-py3-none-any.whl", hash = "sha256:fc26969dc8c379109f148d27ddd6525527ad9e811052c9943f98721f85638bf8", size = 130784, upload-time = "2026-10-29T15:08:39.917Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/ac/be8171032c214afdcf29e03f9823cdeda631e4d887a4c408e188543d563a/openlineage_python-1.56.0-py3-none-any.whl", hash = "sha256:53ddd1cb2b6ca07df96b2b3feeae081dca17bb98a45dca8b8cab1f2fac330ce5", size = 132986, upload-time = "2026-12-10T16:29:54.993Z" },
 ]
 
 [[package]]
