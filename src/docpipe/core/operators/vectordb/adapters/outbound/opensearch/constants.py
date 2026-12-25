@@ -34,3 +34,10 @@ ENGINE_ALGORITHM_SUPPORT: dict[str, list[str]] = {
     "nmslib": ["hnsw"],
     "jvector": ["hnsw"],
 }
+
+# OpenSearch has its own names for two of the operator's metrics. An index holds the OpenSearch name,
+# so it is translated when the index is created and back when it is read.
+OPERATOR_TO_OPENSEARCH_SPACE_TYPE: dict[str, str] = {"cosine": "cosinesimil", "inner_product": "innerproduct"}
+OPENSEARCH_TO_OPERATOR_SPACE_TYPE: dict[str, str] = {
+    opensearch_name: name for name, opensearch_name in OPERATOR_TO_OPENSEARCH_SPACE_TYPE.items()
+}
