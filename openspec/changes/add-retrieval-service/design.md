@@ -66,7 +66,7 @@ reads `DocumentSet.metadata`. A store is skipped, with a generic note and no sto
 | Condition | Note |
 |---|---|
 | `embedding` is null | `no_embedding_model` |
-| embedding `model_id` or `dimension_size` is null | `no_embedding_model` |
+| embedding `model_id` is null | `no_embedding_model` |
 | embedding `embedding_type` is set and is not `dense` (for example `binary`) | `embedding_type_unsupported` |
 | the embedding `(provider, model_id)` is not in `retrieval.embeddings.allowed_models` (see D5) | `embedding_model_not_allowed` |
 | no adapter is registered for `provider` | `provider_unsupported` |
@@ -174,7 +174,7 @@ replaced by `default_provider`, and a rejected store gets the note `embedding_mo
 `{"watsonx", "litellm", "huggingface"}`. Local and Ollama models are configured via `provider: litellm` with model ID
 `openai/<model>` and `provider_config: {api_base: "http://localhost:11434/v1", api_key: "${LITELLM_API_KEY}"}`.
 `EmbeddingBridge` retrieves provider options from `retrieval.embeddings.providers.<provider>`. The query is
-embedded once per distinct `(provider, model_id, dimension_size)` among the targets, so a library of sets that share
+embedded once per distinct `(provider, model_id)` among the targets, so a library of sets that share
 one model costs one embedding call. A null embedding provider falls back to `retrieval.embeddings.default_provider`.
 An embedding failure marks only the stores that need that model as failed.
 

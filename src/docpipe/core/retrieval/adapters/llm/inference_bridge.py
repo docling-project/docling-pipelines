@@ -6,6 +6,7 @@
 import asyncio
 
 from docpipe.core.adapters.llm_adapter_factory import LLMAdapterFactory
+from docpipe.core.retrieval.adapters.vector.client_logs import muted_client_logs
 from docpipe.core.retrieval.factories.config import LLMConfig
 
 
@@ -19,4 +20,9 @@ class InferenceBridge:
 
     async def chat(self, *, messages: list[dict[str, str]]) -> str:
         """Return the model's reply."""
-        return await asyncio.to_thread(self._adapter.chat, messages=messages)
+        return await asyncio.to_thread(self._chat, messages=messages)
+
+    def _chat(self, *, messages: list[dict[str, str]]) -> str:
+        """Chat in the current thread, keeping the messages and the server address out of the logs."""
+        with muted_client_logs():
+            return self._adapter.chat(messages=messages)

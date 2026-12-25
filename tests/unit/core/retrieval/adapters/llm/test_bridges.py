@@ -4,6 +4,7 @@
 """Tests for the embedding and inference bridges."""
 
 import asyncio
+import logging
 import threading
 import time
 from dataclasses import replace
@@ -17,7 +18,7 @@ from docpipe.core.retrieval.adapters.llm.inference_bridge import InferenceBridge
 from docpipe.core.retrieval.domain.models.targets import EmbeddingModel
 from docpipe.core.retrieval.factories.config import EmbeddingsConfig, LLMConfig
 
-_MODEL = EmbeddingModel(provider="litellm", model_id="openai/small", dimension_size=2)
+_MODEL = EmbeddingModel(provider="litellm", model_id="openai/small")
 
 
 @pytest.fixture
@@ -79,6 +80,28 @@ def test_embedding_runs_outside_the_event_loop(create: MagicMock) -> None:
     assert asyncio.run(EmbeddingBridge(config=EmbeddingsConfig()).embed(model=_MODEL, text="q")) is not (
         threading.current_thread()
     )
+
+
+def test_model_calls_are_not_logged(
+    create: MagicMock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The watsonx client, for one, logs its URL and, at DEBUG, the messages."""
+
+    def _call(**arguments: object) -> str:
+        logging.getLogger("docpipe.integrations.rest_client").error("Body: %s", arguments)
+        return "ok"
+
+    create.return_value.generate_embeddings.side_effect = _call
+    create.return_value.chat.side_effect = _call
+    monkeypatch.setattr(LLMAdapterFactory, "create_inference_adapter", create)
+    inference = InferenceBridge(config=LLMConfig(provider="litellm", model_id="openai/chat"))
+
+    asyncio.run(EmbeddingBridge(config=EmbeddingsConfig()).embed(model=_MODEL, text="question"))
+    asyncio.run(inference.chat(messages=[{"role": "user", "content": "question"}]))
+
+    assert create.return_value.generate_embeddings.called
+    assert create.return_value.chat.called
+    assert caplog.text == ""
 
 
 def test_inference_uses_the_configured_model(monkeypatch: pytest.MonkeyPatch) -> None:
