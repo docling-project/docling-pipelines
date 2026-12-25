@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { Breadcrumb as CarbonBreadcrumb, BreadcrumbItem } from '@carbon/react';
 import { buildBreadcrumbs, getRouteMetadata, ROUTES } from '@/config';

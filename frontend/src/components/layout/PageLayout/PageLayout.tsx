@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { Content } from '@carbon/react';
 import styles from './PageLayout.module.scss';
 

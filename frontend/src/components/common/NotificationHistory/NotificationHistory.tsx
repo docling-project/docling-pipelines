@@ -8,7 +8,8 @@
  * Opening the panel dispatches `markHistoryRead` to reset the bell badge.
  */
 
-import React, { useEffect } from 'react';
+import type React from 'react';
+import { useEffect } from 'react';
 import { Button } from '@carbon/react';
 import {
   Close,

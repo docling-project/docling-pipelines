@@ -4,7 +4,7 @@
  * The `doc_quality` operator has no user-configurable attributes.
  */
 
-import React from 'react';
+import type React from 'react';
 import { InlineNotification } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import type { ElyraController } from '@/types';

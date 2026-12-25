@@ -10,7 +10,8 @@
  * - Accepts optional `invalid`/`invalidText` props for external validation
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { TextArea } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import { isValidJsonObject, toJsonString } from '@/utils/json';

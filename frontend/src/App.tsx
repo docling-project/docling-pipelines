@@ -1,4 +1,5 @@
-import React, { lazy, Suspense, useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import type React from 'react';
+import { lazy, Suspense, useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { Theme } from '@carbon/react';
 import { useTheme, useAppDispatch } from '@/hooks';

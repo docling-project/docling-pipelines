@@ -9,7 +9,8 @@
  * Both views share the same featureSelections state — checkboxes are always in sync.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button, Checkbox, DefinitionTooltip } from '@carbon/react';
 import { Maximize } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';

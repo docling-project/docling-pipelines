@@ -21,7 +21,8 @@
  * All attribute keys and labels live in `./constants` — not hardcoded here.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import type React from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';

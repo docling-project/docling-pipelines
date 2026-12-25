@@ -7,7 +7,8 @@
  * (pre-filled from default mappings), and confirms to add the row.
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Dropdown,

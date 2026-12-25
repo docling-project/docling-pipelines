@@ -6,7 +6,7 @@
  * an informational message explaining that behaviour.
  */
 
-import React from 'react';
+import type React from 'react';
 import { InlineNotification } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import type { ElyraController } from '@/types';

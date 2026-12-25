@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { useIntl } from 'react-intl';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Home } from '@carbon/icons-react';

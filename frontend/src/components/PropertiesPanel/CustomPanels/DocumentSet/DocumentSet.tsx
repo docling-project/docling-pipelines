@@ -4,7 +4,7 @@
  * Renders the configuration UI for the `document_set` operator node.
  */
 
-import React from 'react';
+import type React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
 import { Dropdown, TextInput } from '@carbon/react';

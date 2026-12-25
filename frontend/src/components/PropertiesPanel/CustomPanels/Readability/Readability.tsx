@@ -17,7 +17,8 @@
  * - `.formField` wrapper → consistent vertical spacing
  */
 
-import React, { useMemo } from 'react';
+import type React from 'react';
+import { useMemo } from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { FilterableMultiSelect } from '@carbon/react';

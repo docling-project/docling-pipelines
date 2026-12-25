@@ -4,7 +4,7 @@
  * Renders the configuration UI for the `acl_operator` node.
  */
 
-import React from 'react';
+import type React from 'react';
 import { Toggle } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';

@@ -14,7 +14,8 @@
  * @module LinkConditionTearsheet
  */
 
-import React, { useState, useEffect } from 'react';
+import type React from 'react';
+import { useState, useEffect } from 'react';
 import {
   Button,
   ComposedModal,

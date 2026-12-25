@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect } from 'react';
+import type React from 'react';
+import { useCallback, useEffect } from 'react';
 import { type CarbonIconType, Renew, CheckmarkFilled, ErrorFilled } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
 import { useAppDispatch, useAppSelector } from '@/hooks';

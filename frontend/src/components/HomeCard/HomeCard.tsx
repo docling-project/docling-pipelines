@@ -1,4 +1,5 @@
-import React, { type ElementType } from 'react';
+import type React from 'react';
+import { type ElementType } from 'react';
 import { Button } from '@carbon/react';
 import { NoDataEmptyState } from '@carbon/ibm-products';
 import type { CarbonIconType } from '@carbon/icons-react';

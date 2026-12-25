@@ -9,7 +9,7 @@
  * - `controller.updatePropertyValue({ name }, value)` — writes node parameter on change
  */
 
-import React from 'react';
+import type React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { TextInput } from '@carbon/react';

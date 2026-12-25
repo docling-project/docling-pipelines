@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import type { CreateProjectFormValues } from '@/types';
 import { useAppSelector } from '@/hooks';
 import { selectProjectsArray } from '@/selectors';

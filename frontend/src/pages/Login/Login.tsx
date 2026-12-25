@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import type React from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Form,

@@ -11,7 +11,8 @@
  * @module CriteriaFullViewTearsheet
  */
 
-import React, { useMemo } from 'react';
+import type React from 'react';
+import { useMemo } from 'react';
 import { useIntl } from 'react-intl';
 import { useThemeElement } from '@/contexts';
 import { Tearsheet } from '@carbon/ibm-products';

@@ -1,4 +1,5 @@
-import React, { useRef, useEffect, useMemo } from 'react';
+import type React from 'react';
+import { useRef, useEffect, useMemo } from 'react';
 import { CommonCanvas, CanvasController } from '@elyra/canvas';
 import type {
   PipelineFlowDef,

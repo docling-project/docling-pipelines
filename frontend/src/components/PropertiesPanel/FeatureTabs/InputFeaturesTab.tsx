@@ -6,7 +6,8 @@
  * The expand (↗) button opens a Tearsheet (ibm-products) with a Description column added.
  */
 
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import { Button } from '@carbon/react';
 import { NoDataEmptyState, Tearsheet } from '@carbon/ibm-products';
 import { Maximize } from '@carbon/icons-react';

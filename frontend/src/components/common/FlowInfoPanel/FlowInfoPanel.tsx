@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { Button, Tag } from '@carbon/react';
 import { Close, Edit } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';

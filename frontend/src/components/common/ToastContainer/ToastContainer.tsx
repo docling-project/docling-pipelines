@@ -12,7 +12,7 @@
  * - `error` notifications default to sticky via `useNotify`.
  */
 
-import React from 'react';
+import type React from 'react';
 import { ToastNotification } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import { useAppSelector } from '@/hooks/useAppSelector';

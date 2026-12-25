@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { Loading as CarbonLoading, InlineLoading } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import { messages } from './Loading.messages';

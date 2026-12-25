@@ -12,7 +12,8 @@
  * @module Merging
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import type React from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useIntl } from 'react-intl';
 import {
   RadioButton,

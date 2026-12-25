@@ -1,4 +1,4 @@
-import React from 'react';
+import type React from 'react';
 import { Tearsheet, TearsheetNarrow } from '@carbon/ibm-products';
 import { useThemeElement } from '@/contexts';
 

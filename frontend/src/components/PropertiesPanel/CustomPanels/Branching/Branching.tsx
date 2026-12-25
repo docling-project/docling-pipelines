@@ -14,7 +14,8 @@
  * @module Branching
  */
 
-import React, { useMemo } from 'react';
+import type React from 'react';
+import { useMemo } from 'react';
 import { DataTable, TableContainer, Table, TableHead, TableRow, TableHeader, TableBody, TableCell } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import type { ElyraController } from '@/types';

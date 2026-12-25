@@ -3,7 +3,8 @@
  * Passed as topPanelContent to ElyraCanvas. Renders inside Elyra's .top-panel container.
  */
 
-import React, { useMemo } from 'react';
+import type React from 'react';
+import { useMemo } from 'react';
 import { Button, Tooltip } from '@carbon/react';
 import { CheckmarkFilled, ErrorFilled, WarningAltFilled, Close, Maximize, Minimize } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';

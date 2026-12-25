@@ -3,7 +3,8 @@
  * © Copyright IBM Corp. 2024, 2026.
  */
 
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { Button, CopyButton } from '@carbon/react';
 import { Close, WarningAlt, ErrorFilled, ChevronRight, ChevronDown } from '@carbon/react/icons';
 import { useIntl } from 'react-intl';

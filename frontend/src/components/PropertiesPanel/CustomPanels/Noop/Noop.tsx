@@ -11,7 +11,7 @@
  * - Changes are written back immediately via `controller.updatePropertyValue()`.
  */
 
-import React from 'react';
+import type React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { NumberInput } from '@carbon/react';

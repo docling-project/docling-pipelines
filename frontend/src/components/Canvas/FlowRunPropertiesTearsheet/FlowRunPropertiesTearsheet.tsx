@@ -6,7 +6,8 @@
  * Uses the SharedTearsheet component for consistent modal behavior.
  * Connected to Redux store for state persistence.
  */
-import React, { useState, useEffect } from 'react';
+import type React from 'react';
+import { useState, useEffect } from 'react';
 import { Toggle, Dropdown } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import { useAppDispatch, useAppSelector } from '@/hooks';

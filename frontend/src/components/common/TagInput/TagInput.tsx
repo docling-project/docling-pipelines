@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import type React from 'react';
+import { useState } from 'react';
 import { Tag, TextInput } from '@carbon/react';
 import styles from './TagInput.module.scss';
 

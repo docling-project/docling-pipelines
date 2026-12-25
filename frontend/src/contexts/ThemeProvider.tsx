@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo, type ReactNode } from 'react';
+import type React from 'react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { type ThemeType, type ThemeContextType } from '@/types';
 import { ThemeContext } from './ThemeContext';
 import { THEMES, getStoredTheme, saveTheme } from '@/config';

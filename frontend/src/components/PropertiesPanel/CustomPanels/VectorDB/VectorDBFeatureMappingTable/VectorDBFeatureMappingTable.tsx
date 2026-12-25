@@ -11,7 +11,8 @@
  * - Persistent `TableToolbarSearch` filters visible rows by feature name, description, or column.
  */
 
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import {
   Button,

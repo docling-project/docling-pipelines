@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useCallback, useId } from 'react';
+import type React from 'react';
+import { useState, useMemo, useCallback, useId } from 'react';
 import { Close, ChevronDown, ChevronUp } from '@carbon/icons-react';
 import { Search, Button } from '@carbon/react';
 import { useIntl } from 'react-intl';
