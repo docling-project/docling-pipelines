@@ -4,9 +4,9 @@
 """Writes an answer from the hits of a search."""
 
 import json
+from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import chain, zip_longest
 
 from docpipe.core.retrieval.domain.models.query import ResultItem
 from docpipe.core.retrieval.domain.ports.inference_port import InferencePort
@@ -64,16 +64,18 @@ class Synthesizer:
     def _context(*, results: Sequence[ResultItem], max_chunks: int) -> list[str]:
         """Return the texts to answer from, with one chunk for each document."""
         texts: list[str] = []
-        seen_ids = set()
-        # Scores of different stores are not comparable, so the stores take turns: all best hits first, then all second.
-        hits_by_rank = zip_longest(*(result.data for result in results))
-        for hit in chain.from_iterable(hits_by_rank):
-            if len(texts) == max_chunks:
-                break
-            if hit is None or not hit.text or hit.document_id in seen_ids:
+        seen_ids: set[str] = set()
+        # Scores of different stores are not comparable, so the stores take turns with their next usable hit.
+        stores = deque(iter([(hit.document_id, hit.text) for hit in result.data if hit.text]) for result in results)
+        while stores and len(texts) < max_chunks:
+            store = stores.popleft()
+            chunk = next((chunk for chunk in store if chunk[0] not in seen_ids), None)
+            if chunk is None:
                 continue
+            document_id, text = chunk
             # Hits without an ID may come from different documents, so they are all kept.
-            if hit.document_id is not None:
-                seen_ids.add(hit.document_id)
-            texts.append(hit.text)
+            if document_id is not None:
+                seen_ids.add(document_id)
+            texts.append(text)
+            stores.append(store)
         return texts

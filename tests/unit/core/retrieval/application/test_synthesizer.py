@@ -59,6 +59,16 @@ def test_stores_take_turns_so_that_one_cannot_fill_the_context() -> None:
     assert _sent(model)["documents"] == ["a", "d", "b"]
 
 
+@pytest.mark.parametrize("unusable", [("x", None), ("a", "again")], ids=["no-text", "repeated-document"])
+def test_unusable_hits_do_not_cost_a_store_its_turn(unusable: tuple[str, str | None]) -> None:
+    model = _model()
+    first_store = _result(("a", "a"), ("b", "b"), ("c", "c"))
+
+    _answer(model, first_store, _result(unusable, unusable, ("d", "d")), max_context_chunks=2)
+
+    assert _sent(model)["documents"] == ["a", "d"]
+
+
 def test_hits_without_a_document_id_are_all_kept() -> None:
     model = _model()
 
