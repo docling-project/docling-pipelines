@@ -62,6 +62,62 @@ class NodeStatsAggregator:
             Dictionary mapping node_id to aggregated NodeStats
         """
         all_records = self.job_stats_store.get_node_stats(job_run_id=job_run_id)
+        return self._aggregate_records(all_records=all_records)
+
+    def get_aggregated_and_batch_node_stats(
+        self, *, job_id: str, job_run_id: str
+    ) -> tuple[dict[str, NodeStats], dict[str, dict[str, NodeStats]]]:
+        """
+        Get aggregated and raw batch node statistics from a single store scan.
+
+        Deriving both views from one ``get_node_stats`` result avoids the
+        second full scan the separate aggregated/batch reads used to cost
+        every caller that asked for both (for example ``GET /job_runs/{id}``).
+
+        Args:
+            job_id: Job identifier
+            job_run_id: Job run identifier
+
+        Returns:
+            Tuple of (aggregated by node_id, raw batch records grouped by
+            node_id then batch_id)
+        """
+        all_records = self.job_stats_store.get_node_stats(job_run_id=job_run_id)
+        return self._aggregate_records(all_records=all_records), self._group_batch_records(all_records=all_records)
+
+    def get_aggregated_and_batch_node_stats_for_node(
+        self, *, job_id: str, job_run_id: str, node_id: str
+    ) -> tuple[dict[str, NodeStats], dict[str, dict[str, NodeStats]]]:
+        """
+        Get aggregated and raw batch statistics for a single node from one scoped read.
+
+        Args:
+            job_id: Job identifier
+            job_run_id: Job run identifier
+            node_id: Node identifier to scope the read to
+
+        Returns:
+            Tuple of (aggregated by node_id, raw batch records grouped by
+            node_id then batch_id), each containing only ``node_id``
+        """
+        records = self._fetch_node_stats_for_node(job_run_id=job_run_id, node_id=node_id)
+        return self._aggregate_records(all_records=records), self._group_batch_records(all_records=records)
+
+    def _fetch_node_stats_for_node(self, *, job_run_id: str, node_id: str) -> list[NodeStats]:
+        """Fetch one node's records, using the store's scoped read when it provides one."""
+        scoped = getattr(self.job_stats_store, "get_node_stats_for_node", None)
+        if callable(scoped) and isinstance(self.job_stats_store, JobStatsStore):
+            return list(scoped(job_run_id=job_run_id, node_id=node_id))
+        # Duck-typed stores (tests and custom stores that do not subclass the
+        # port) keep the previous behaviour: filter a full read in Python.
+        return [
+            record
+            for record in self.job_stats_store.get_node_stats(job_run_id=job_run_id)
+            if getattr(record, "id", None) == node_id
+        ]
+
+    def _aggregate_records(self, *, all_records: list[NodeStats]) -> dict[str, NodeStats]:
+        """Aggregate raw records (batch and non-batch) into one NodeStats per node."""
         if not all_records:
             return {}
 
@@ -76,6 +132,19 @@ class NodeStatsAggregator:
                 self._inject_progress_percentage(record)
                 result[node_id] = record
 
+        return result
+
+    @staticmethod
+    def _group_batch_records(*, all_records: list[NodeStats]) -> dict[str, dict[str, NodeStats]]:
+        """Group raw records with a batch_id by node_id, then batch_id."""
+        result: dict[str, dict[str, NodeStats]] = {}
+        for record in all_records:
+            batch_id = getattr(record, DocpipeConstants.BATCH_ID, None)
+            if batch_id is None:
+                continue
+            node_id = getattr(record, "id", getattr(record, DocpipeConstants.NODE_ID, None))
+            if node_id:
+                result.setdefault(node_id, {})[batch_id] = record
         return result
 
     def _aggregate_batch_records(self, batch_records: list[NodeStats]) -> dict[str, NodeStats]:

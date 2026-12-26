@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 InMemoryJobStatsStore - Production-grade thread-safe in-memory storage adapter
 
@@ -196,6 +199,34 @@ class InMemoryJobStatsStore(JobStatsStore):
                     result.append(deepcopy(node_stats))
 
             logger.debug("Retrieved %s node stats records: job_run_id=%s", len(result), job_run_id)
+            return result
+
+    def get_node_stats_for_node(self, *, job_run_id: str, node_id: str) -> list[NodeStats]:
+        """
+        Retrieve node statistics records scoped to a single node.
+
+        Only that node's batch buckets are deep-copied (instead of a deep
+        copy of every record for the job run).
+
+        Args:
+            job_run_id: Job run identifier (globally unique)
+            node_id: Node identifier to scope the read to
+
+        Returns:
+            List of ALL NodeStats records for that node
+        """
+        lock = self._get_job_lock(job_run_id=job_run_id)
+
+        with lock:
+            batches = self._node_stats.get(job_run_id, {}).get(node_id, {})
+            result = [deepcopy(node_stats) for node_stats in batches.values()]
+
+            logger.debug(
+                "Retrieved %s node stats records for node: job_run_id=%s, node_id=%s",
+                len(result),
+                job_run_id,
+                node_id,
+            )
             return result
 
     def get_batch_node_stats(self, *, job_run_id: str) -> dict[str, dict[str, NodeStats]]:

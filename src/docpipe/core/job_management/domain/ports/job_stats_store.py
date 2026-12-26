@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 JobStatsStore Port - Interface for job statistics storage
 
@@ -119,6 +122,30 @@ class JobStatsStore(ABC):
             JobStatsStoreReadException: If read operation fails
         """
         ...
+
+    def get_node_stats_for_node(self, *, job_run_id: str, node_id: str) -> list[NodeStats]:
+        """
+        Retrieve node statistics records scoped to a single node.
+
+        Default implementation keeps the existing behaviour of every store:
+        fetch all records via :meth:`get_node_stats` and filter in Python.
+        Stores that can scope the read (for example by file name or a
+        ``WHERE node_id = ?`` clause) override this so callers that only
+        need one node's stats do not pay for a full scan.
+
+        Args:
+            job_run_id: Job run identifier (globally unique)
+            node_id: Node identifier to scope the read to
+
+        Returns:
+            List of NodeStats records for that node (batch and non-batch)
+
+        Raises:
+            JobStatsStoreReadException: If read operation fails
+        """
+        return [
+            record for record in self.get_node_stats(job_run_id=job_run_id) if getattr(record, "id", None) == node_id
+        ]
 
     @abstractmethod
     def get_failed_docs_for_batch(self, *, job_run_id: str, batch_id: str) -> list[str]:
