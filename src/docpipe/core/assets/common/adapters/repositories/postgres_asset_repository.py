@@ -267,7 +267,7 @@ class PostgresAssetRepository[T: Asset](AssetRepository[T]):
                     )
 
                 if self._name_taken_by_other(connection=connection, name=asset.name, asset_id=asset.asset_id):
-                    raise self._name_conflict_on_update(name=asset.name)
+                    raise self._name_conflict_on_update(name=asset.name, asset_type=self._asset_type.__name__)
 
                 asset.update_timestamp()
                 data = asset.to_dict()
@@ -288,12 +288,12 @@ class PostgresAssetRepository[T: Asset](AssetRepository[T]):
             logger.info("Updated %s: %s", self._asset_type.__name__, asset.asset_id)
             return asset
 
-        except (AssetNotFoundException, AssetInvalidDataException):
+        except (AssetNotFoundException, AssetAlreadyExistsException, AssetInvalidDataException):
             raise
         except IntegrityError as e:
             if getattr(e.orig, "pgcode", None) == _UNIQUE_VIOLATION:
                 # A concurrent writer took the name between our check and the UPDATE.
-                raise self._name_conflict_on_update(name=asset.name) from e
+                raise self._name_conflict_on_update(name=asset.name, asset_type=self._asset_type.__name__) from e
             raise DocpipeException(
                 f"Failed to update {self._asset_type.__name__}: {e!s}",
                 status_code=500,
@@ -628,9 +628,13 @@ class PostgresAssetRepository[T: Asset](AssetRepository[T]):
         )
 
     @staticmethod
-    def _name_conflict_on_update(*, name: str) -> AssetInvalidDataException:
+    def _name_conflict_on_update(*, name: str, asset_type: str) -> AssetAlreadyExistsException:
         """Build the exception raised when an update would duplicate a name."""
-        return AssetInvalidDataException(f"Update would violate constraints: name '{name}' already exists")
+        return AssetAlreadyExistsException(
+            f"{asset_type} with name '{name}' already exists",
+            asset_name=name,
+            asset_type=asset_type,
+        )
 
     @staticmethod
     def _bulk_delete_result(

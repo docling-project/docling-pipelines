@@ -332,7 +332,9 @@ class TestGetDocumentLibraryService:
         )
 
         mock_repo = MagicMock()
+        mock_document_set_service = MagicMock()
 
-        result = get_document_library_service(repository=mock_repo)
+        result = get_document_library_service(repository=mock_repo, document_set_service=mock_document_set_service)
 
         assert isinstance(result, DocumentLibraryService)
+        assert result.document_set_service is mock_document_set_service
