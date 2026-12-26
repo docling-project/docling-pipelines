@@ -3,6 +3,8 @@
 
 """Resolve events and execute mapped flows in process."""
 
+import threading
+
 from docpipe.core.assets.flows.application.services import AuthoringCompiler, FlowService
 from docpipe.core.assets.flows.domain.models.authoring_flow import AuthoringFlow
 from docpipe.core.constants.constants import DocpipeConstants
@@ -26,8 +28,13 @@ class EventDispatchService:
         self._flow_service = flow_service
         self._orchestrator = orchestrator
 
-    def dispatch(self, *, event: InputEvent) -> None:
-        """Resolve the saved flow and wait for streaming execution to complete."""
+    def dispatch(self, *, event: InputEvent, cancel_signal: threading.Event | None = None) -> None:
+        """Resolve the saved flow and wait for streaming execution to complete.
+
+        Args:
+            event: Validated ``InputEvent`` to dispatch to its mapped flow.
+            cancel_signal: Optional cooperative cancellation signal checked between graph nodes.
+        """
         mapping = self._mapping_service.get_mapping(key=event.routing_key)
         flow_definition = self._flow_service.get_flow(flow_id=mapping.flow_id).definition
         if DocpipeConstants.FLOW_NAME in flow_definition:
@@ -42,7 +49,11 @@ class EventDispatchService:
                 message=f"Flow {mapping.flow_id} has unknown format.", field_name="definition"
             )
 
-        self._orchestrator.execute(flow=runtime_flow, params={"input_event": event.model_dump(mode="json")})
+        self._orchestrator.execute(
+            flow=runtime_flow,
+            params={"input_event": event.model_dump(mode="json")},
+            cancel_signal=cancel_signal,
+        )
         logger.info(
             "Event processing completed event_id=%s flow_id=%s routing_key=%s operation=%s",
             event.event_id,

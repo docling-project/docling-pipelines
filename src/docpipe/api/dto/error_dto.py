@@ -55,6 +55,7 @@ ErrorCode = Literal[
     # Event mapping operations
     "event_mapping_not_found",
     "event_mapping_already_exists",
+    "event_mapping_invalid_key",
     # Configuration and external service error codes
     "invalid_configuration",
     "external_service_error",

@@ -16,6 +16,7 @@ from docpipe.api.dto.event_mapping_dto import (
 )
 from docpipe.core.assets.flows.application.services.flow_service import FlowService
 from docpipe.core.event_streaming.mapping_service import EventMappingService
+from docpipe.core.event_streaming.models import ROUTING_KEY_PATTERN
 
 event_mappings_router = APIRouter(
     prefix="/event_mappings",
@@ -24,7 +25,7 @@ event_mappings_router = APIRouter(
 
 EventMappingServiceDep = Annotated[EventMappingService, Depends(get_event_mapping_service)]
 FlowServiceDep = Annotated[FlowService, Depends(get_flow_service)]
-RoutingKeyPath = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]+$")]
+RoutingKeyPath = Annotated[str, Path(pattern=ROUTING_KEY_PATTERN)]
 
 
 @event_mappings_router.post(
