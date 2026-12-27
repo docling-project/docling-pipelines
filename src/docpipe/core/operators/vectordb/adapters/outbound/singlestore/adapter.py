@@ -72,6 +72,10 @@ class SingleStoreAdapter(VectorStorePort):
             OperatorConstants.Columns.DOC_COLUMN,
             OperatorConstants.Columns.DOC_COLUMN_DEFAULT,
         )
+        self.doc_id_column: str = adapter_config.get(
+            OperatorConstants.Columns.DOC_ID_COLUMN,
+            OperatorConstants.Columns.DOC_ID_HASH_DEFAULT,
+        )
         self.available_features: dict[str, Any] = adapter_config.get(OperatorConstants.Config.AVAILABLE_FEATURES, {})
         self._schema_template_path_set = bool(adapter_config.get("schema_template_path"))
         self.feature_mappings, self._acl_notice = self._drop_acl_mappings(
@@ -144,6 +148,7 @@ class SingleStoreAdapter(VectorStorePort):
                 available_features=self.available_features,
                 feature_mappings=self.feature_mappings,
                 embeddings_column=self.embeddings_column,
+                doc_id_column=self.doc_id_column,
                 secrets=secrets,
             )
         except Exception:

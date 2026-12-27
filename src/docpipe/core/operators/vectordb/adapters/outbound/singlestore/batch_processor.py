@@ -47,6 +47,7 @@ class SingleStoreBatchProcessor:
         available_features: dict[str, Any] | None = None,
         feature_mappings: list[dict[str, str]] | None = None,
         embeddings_column: str = OperatorConstants.Operators.EMBEDDINGS,
+        doc_id_column: str = OperatorConstants.Columns.DOC_ID_HASH_DEFAULT,
         secrets: list[str] | None = None,
     ) -> None:
         self.client = client
@@ -55,6 +56,7 @@ class SingleStoreBatchProcessor:
         self.available_features = available_features or {}
         self.feature_mappings = feature_mappings or []
         self.embeddings_column = embeddings_column
+        self.doc_id_column = doc_id_column
         self.secrets = [s for s in (secrets or []) if s]
         self._entries = self._writable_entries()
         self._columns = self._column_order()
@@ -110,9 +112,7 @@ class SingleStoreBatchProcessor:
         """
         values: dict[str, Any] = dict.fromkeys(self._columns)
         values[DOCUMENT_ID_COLUMN] = str(
-            row_data.get(OperatorConstants.Misc.ID)
-            or row_data.get(OperatorConstants.Columns.DOC_ID_HASH_DEFAULT)
-            or chunk_pk
+            row_data.get(OperatorConstants.Misc.ID) or row_data.get(self.doc_id_column) or chunk_pk
         )
         for name_feature in NAME_FEATURES:
             if row_data.get(name_feature) is not None:

@@ -296,6 +296,19 @@ class TestBatchProcessing:
         mock_adapter.index_documents.assert_called_once()
         assert metadata["processed_docs"] == 3
 
+    def test_doc_column_and_doc_id_column_are_forwarded_to_the_adapter(self, basic_config):
+        """The operator-level column names reach the adapter configuration."""
+        config = {**basic_config, "doc_column": "body", "doc_id_column": "my_hash"}
+        with patch(
+            "docpipe.core.operators.vectordb.vectordb_operator.VectorStoreFactory.create",
+            return_value=Mock(),
+        ) as mock_create:
+            VectorDBOperator(config)
+
+        kwargs = mock_create.call_args.kwargs
+        assert kwargs["doc_column"] == "body"
+        assert kwargs["doc_id_column"] == "my_hash"
+
     @pytest.mark.parametrize("legacy_value", [True, False])
     def test_legacy_create_index_logs_deprecation_and_is_ignored(self, basic_config, sample_table, legacy_value):
         """A legacy create_index value logs a deprecation warning and never skips index handling."""

@@ -5,9 +5,10 @@
 
 import contextlib
 import re
+import ssl
+from collections.abc import Iterator
 from typing import Any
 
-import certifi
 import singlestoredb
 
 from docpipe.core.operators.operator_utils import resolve_env_var
@@ -22,6 +23,13 @@ _URL_CREDENTIALS_RE = re.compile(r"(://[^:/@\s]*:)[^@\s]+(@)")
 
 # MySQL-protocol errnos meaning the server cannot be reached or the connection was lost.
 _UNREACHABLE_ERRNOS = frozenset({2002, 2003, 2006, 2013, 2055})
+# Errnos meaning the connection was lost mid-session; the client reconnects on the next statement.
+_LOST_CONNECTION_ERRNOS = frozenset({2006, 2013})
+# A read that outlasts the server-side query timeout by more than this is a dead socket.
+_READ_TIMEOUT_GRACE_SECONDS = 10
+# Local configuration problems that are not the server being down (an invalid ssl_ca path, a failed certificate
+# check). Other ssl.SSLError subtypes, such as SSLEOFError on a dropped TLS connection, still mean unavailability.
+_NOT_UNREACHABLE_ERRORS = (ssl.SSLCertVerificationError, FileNotFoundError, IsADirectoryError, PermissionError)
 
 
 def redact_secrets(*, text: str, secrets: list[str]) -> str:
@@ -47,12 +55,26 @@ def _error_code(exc: BaseException) -> int | None:
     return None
 
 
-def _is_unreachable(exc: BaseException) -> bool:
-    """True when exc, or any exception in its cause/context chain, means the server is unreachable or timed out."""
+def _exception_chain(exc: BaseException) -> Iterator[BaseException]:
+    """Yield exc followed by its cause/context chain, each exception once."""
     seen: set[int] = set()
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
+        yield current
+        current = current.__cause__ or current.__context__
+
+
+def _is_unreachable(exc: BaseException) -> bool:
+    """True when exc, or any exception in its cause/context chain, means the server is unreachable or timed out.
+
+    A local TLS or file error (a failed certificate check, an invalid ``ssl_ca`` path) is not server unavailability,
+    even though it is an ``OSError``.
+    """
+    chain = list(_exception_chain(exc))
+    if any(isinstance(current, _NOT_UNREACHABLE_ERRORS) for current in chain):
+        return False
+    for current in chain:
         if isinstance(current, OSError | singlestoredb.exceptions.InterfaceError):
             return True
         if (
@@ -60,8 +82,19 @@ def _is_unreachable(exc: BaseException) -> bool:
             and _error_code(current) in _UNREACHABLE_ERRNOS
         ):
             return True
-        current = current.__cause__ or current.__context__
     return False
+
+
+def _is_connection_lost(exc: BaseException) -> bool:
+    """True when exc means the open connection is no longer usable and must be re-established."""
+    return any(
+        isinstance(current, singlestoredb.exceptions.InterfaceError)
+        or (
+            isinstance(current, singlestoredb.exceptions.OperationalError)
+            and _error_code(current) in _LOST_CONNECTION_ERRNOS
+        )
+        for current in _exception_chain(exc)
+    )
 
 
 def to_docpipe_exception(*, exc: Exception, operation: str, secrets: list[str]) -> DocpipeException:
@@ -132,7 +165,7 @@ class SingleStoreClient:
         - ``require``: TLS handshake without certificate verification (``ssl_cipher`` forces the handshake).
         - ``verify_ca``: TLS with certificate chain verification against ``ssl_ca`` or the system trust store.
         - ``verify_identity``: ``verify_ca`` plus host name verification; the driver only checks the host name when a
-          CA file is given, so the certifi bundle is the fallback.
+          CA file is given, so the system CA file is the fallback.
         """
         mode = ssl_mode.strip().lower() if isinstance(ssl_mode, str) else ssl_mode
         if mode == "disable":
@@ -148,10 +181,17 @@ class SingleStoreClient:
                 options["ssl_ca"] = ssl_ca
             return options
         if mode == "verify_identity":
+            ca_file = ssl_ca or ssl.get_default_verify_paths().cafile
+            if not ca_file:
+                raise DocpipeException(
+                    message="ssl_mode 'verify_identity' needs ssl_ca: no system CA file was found",
+                    status_code=400,
+                    error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
+                )
             return {
                 "ssl_verify_cert": True,
                 "ssl_verify_identity": True,
-                "ssl_ca": ssl_ca or certifi.where(),
+                "ssl_ca": ca_file,
             }
         raise DocpipeException(
             message=f"Unsupported ssl_mode: '{ssl_mode}'",
@@ -209,6 +249,7 @@ class SingleStoreClient:
             ) from None
 
         self._connection = connection
+        self._apply_socket_timeouts()
         self._apply_query_timeout()
         return self._connection
 
@@ -226,6 +267,7 @@ class SingleStoreClient:
                 cursor.execute(sql, params)
                 return int(cursor.rowcount or 0)
         except Exception as exc:
+            self._discard_if_lost(exc)
             raise to_docpipe_exception(
                 exc=exc, operation="SingleStore statement failed", secrets=self._resolved_secrets
             ) from None
@@ -238,6 +280,7 @@ class SingleStoreClient:
                 cursor.execute(sql, params)
                 return [tuple(row) for row in cursor.fetchall()]
         except Exception as exc:
+            self._discard_if_lost(exc)
             raise to_docpipe_exception(
                 exc=exc, operation="SingleStore query failed", secrets=self._resolved_secrets
             ) from None
@@ -267,6 +310,25 @@ class SingleStoreClient:
             ) from None
         self._resolved_secrets.append(resolved)
         return resolved
+
+    def _discard_if_lost(self, exc: BaseException) -> None:
+        """Drop the connection when exc shows it was lost, so the next statement reconnects."""
+        if _is_connection_lost(exc):
+            logger.warning("SingleStore connection lost; it will be re-established on the next statement")
+            self.close()
+
+    def _apply_socket_timeouts(self) -> None:
+        """Bound socket reads and writes so a vanished server cannot hang a statement forever.
+
+        ``singlestoredb.connect`` does not forward ``read_timeout`` and ``write_timeout`` to the underlying
+        connection, so they are set on it after it opens. A driver without those attributes keeps its defaults.
+        """
+        for attribute, seconds in (
+            ("_read_timeout", self.timeout_query + _READ_TIMEOUT_GRACE_SECONDS),
+            ("_write_timeout", self.timeout_query),
+        ):
+            if hasattr(self._connection, attribute):
+                setattr(self._connection, attribute, seconds)
 
     def _apply_query_timeout(self) -> None:
         """Best-effort session query timeout; servers that reject the variable keep their default."""

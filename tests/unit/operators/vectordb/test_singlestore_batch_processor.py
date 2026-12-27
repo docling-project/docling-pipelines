@@ -91,6 +91,12 @@ class TestPrepareRow:
         assert processor.prepare_row(chunk_pk="pk-1", row_data={"doc_id_hash": "h"})["document_id"] == "h"
         assert processor.prepare_row(chunk_pk="pk-1", row_data={})["document_id"] == "pk-1"
 
+    def test_document_id_falls_back_to_the_configured_doc_id_column(self) -> None:
+        """A custom doc_id_column identifies the file when the row has no id."""
+        processor = _processor(doc_id_column="my_hash")
+        assert processor.prepare_row(chunk_pk="pk-1", row_data={"my_hash": "h2"})["document_id"] == "h2"
+        assert processor.prepare_row(chunk_pk="pk-1", row_data={"doc_id_hash": "h"})["document_id"] == "pk-1"
+
     def test_identity_defaults_apply_without_mappings(self) -> None:
         """The identity columns are filled even when the mapping list omits them."""
         processor = _processor(feature_mappings=[{"feature_name": "embeddings", "mapped_column_name": "vec"}])

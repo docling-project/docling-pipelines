@@ -12,7 +12,7 @@
 
 ## 2. SingleStore Client & Index Manager
 
-- [x] 2.1 [backend] Create `src/docpipe/core/operators/vectordb/adapters/outbound/singlestore/client.py` (`SingleStoreClient`) handling connection pooling via `singlestoredb`, SSL/TLS context configuration (`ssl_mode`, `ssl_ca`), parameterized query execution, connection lifecycle (`close`), and secret redaction on exceptions and log records.
+- [x] 2.1 [backend] Create `src/docpipe/core/operators/vectordb/adapters/outbound/singlestore/client.py` (`SingleStoreClient`) holding a single connection via `singlestoredb` (the driver provides no pool), SSL/TLS context configuration (`ssl_mode`, `ssl_ca`), parameterized query execution, connection lifecycle (`close`), and secret redaction on exceptions and log records.
 - [x] 2.2 [backend] Add unit tests for `SingleStoreClient` in `tests/unit/operators/vectordb/test_singlestore_client.py` with driver connection calls mocked, covering SSL mappings, parameterized executions, secret sanitization, and error code propagation.
 - [x] 2.3 [backend] Create `src/docpipe/core/operators/vectordb/adapters/outbound/singlestore/index_manager.py` (`SingleStoreIndexManager`) for:
   - PyArrow data type to SingleStore SQL column type mapping.
@@ -45,21 +45,7 @@
 - [x] 4.2 [backend] Create `sample_flows/vectordb/singlestore_integration.json` demonstrating an end-to-end ingestion pipeline writing to SingleStore.
 - [x] 4.3 [backend] Update documentation: `README.md`, `ARCHITECTURE.md`, `USER_GUIDE_PIPELINE_SETUP.md`, `docs/operators/vectordb/vectordb_readme.md`, and `docs/reference/OPERATORS.md`.
 
-## 5. Frontend Properties Panel
+## 5. Verification & OpenSpec Validation
 
-> Delivered in the stacked frontend PR (branch `single_store_frontend`), not in the backend PR.
-
-- [x] 5.1 [frontend] In `frontend/src/components/PropertiesPanel/CustomPanels/VectorDB/constants.ts`, add `SINGLESTORE: 'singlestore'` to `VECTORDB_PROVIDERS` and add its `PROVIDER_CONFIG_MAP` entry with table/index defaults and distance metrics.
-- [x] 5.2 [frontend] Create `frontend/src/components/PropertiesPanel/CustomPanels/VectorDB/providers/singlestore/`:
-  - `SingleStoreConnectionFields.tsx`: Connection controls for Host, Port, Database, Table Name, User, Password (via `VaultInput`), SSL mode dropdown (`disable`, `require`, `verify_ca`, `verify_identity`), and CA bundle path (`ssl_ca`).
-  - `vectordb-singlestore.ts`: Validation helpers for required fields and plaintext TLS guards.
-  - `index.ts`: Provider exports.
-- [x] 5.3 [frontend] In `VectorDB.tsx`, render `SingleStoreConnectionFields` when `provider === 'singlestore'`.
-- [x] 5.4 [frontend] Add localized UI strings in `VectorDB.messages.ts` and run `npm run extract:messages`.
-- [x] 5.5 [frontend] Add unit tests for SingleStore panel rendering and validation in `frontend/tests/unit/components/PropertiesPanel/CustomPanels/VectorDB/`.
-
-## 6. Verification & OpenSpec Validation
-
-- [x] 6.1 [both] Run `openspec validate add-singlestore-vectordb-adapter --strict`.
-- [x] 6.2 [backend] Run `pytest tests/unit/operators/vectordb/`.
-- [x] 6.3 [frontend] Run the frontend vitest suite for `frontend/tests/unit/components/PropertiesPanel/CustomPanels/VectorDB/`.
+- [x] 5.1 [backend] Run `openspec validate add-singlestore-vectordb-adapter --strict`.
+- [x] 5.2 [backend] Run `pytest tests/unit/operators/vectordb/`.

@@ -3,6 +3,8 @@
 
 """Unit tests for SingleStoreClient with the driver mocked."""
 
+import ssl
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -69,6 +71,26 @@ class TestToDocpipeException:
         exc = singlestoredb.exceptions.OperationalError(2013, "Lost connection")
         assert to_docpipe_exception(exc=exc, operation="op", secrets=[]).status_code == 503
 
+    @pytest.mark.parametrize(
+        "exc",
+        [ssl.SSLCertVerificationError("bad cert"), FileNotFoundError("no such ssl_ca"), PermissionError("denied")],
+    )
+    def test_local_tls_and_file_errors_map_to_500(self, exc: OSError) -> None:
+        """A failed certificate check or an unreadable ssl_ca is not server unavailability."""
+        assert to_docpipe_exception(exc=exc, operation="op", secrets=[]).status_code == 500
+
+    def test_dropped_tls_connection_maps_to_503(self) -> None:
+        """A TLS connection cut mid-query is unavailability, not a certificate problem."""
+        exc = singlestoredb.exceptions.OperationalError(2013, "Lost connection")
+        exc.__cause__ = ssl.SSLEOFError("EOF occurred in violation of protocol")
+        assert to_docpipe_exception(exc=exc, operation="op", secrets=[]).status_code == 503
+
+    def test_wrapped_tls_error_maps_to_500(self) -> None:
+        """A driver error that wraps a certificate failure keeps the 500 mapping."""
+        exc = singlestoredb.exceptions.OperationalError(2003, "Can't connect")
+        exc.__cause__ = ssl.SSLCertVerificationError("bad cert")
+        assert to_docpipe_exception(exc=exc, operation="op", secrets=[]).status_code == 500
+
     def test_other_errors_map_to_500_and_redact(self) -> None:
         """Other driver errors are 500 and the message carries no secret."""
         exc = singlestoredb.exceptions.ProgrammingError(1064, "syntax near hunter2")
@@ -105,10 +127,20 @@ class TestBuildSslOptions:
         options = SingleStoreClient.build_ssl_options(ssl_mode="verify_identity", ssl_ca="/ca.pem")
         assert options == {"ssl_verify_cert": True, "ssl_verify_identity": True, "ssl_ca": "/ca.pem"}
 
-    def test_verify_identity_falls_back_to_certifi(self) -> None:
-        """Without a CA path the certifi bundle is used so the host name is still checked."""
-        options = SingleStoreClient.build_ssl_options(ssl_mode="verify_identity", ssl_ca=None)
-        assert options["ssl_ca"].endswith(".pem")
+    def test_verify_identity_falls_back_to_system_ca_file(self) -> None:
+        """Without a CA path the system CA file is used so the host name is still checked."""
+        paths = SimpleNamespace(cafile="/etc/ssl/cert.pem")
+        with patch("ssl.get_default_verify_paths", return_value=paths):
+            options = SingleStoreClient.build_ssl_options(ssl_mode="verify_identity", ssl_ca=None)
+        assert options["ssl_ca"] == "/etc/ssl/cert.pem"
+
+    def test_verify_identity_without_any_ca_file_is_a_configuration_error(self) -> None:
+        """No ssl_ca and no system CA file cannot verify the host name."""
+        paths = SimpleNamespace(cafile=None)
+        with patch("ssl.get_default_verify_paths", return_value=paths):
+            with pytest.raises(DocpipeException) as exc_info:
+                SingleStoreClient.build_ssl_options(ssl_mode="verify_identity", ssl_ca=None)
+        assert exc_info.value.status_code == 400
 
     def test_unsupported_mode(self) -> None:
         """An unknown mode is a configuration error."""
@@ -145,6 +177,14 @@ class TestConnect:
         assert kwargs["autocommit"] is True
         assert kwargs["ssl_verify_cert"] is True
         assert client.resolved_secrets == ["env-secret"]
+
+    def test_connect_bounds_socket_timeouts(self) -> None:
+        """The driver does not forward read and write timeouts, so they are set on the open connection."""
+        connection = _mock_connection()
+        with patch(_CONNECT, return_value=connection):
+            SingleStoreClient(database="docs", timeout_query=30).connect()
+        assert connection._read_timeout == 40
+        assert connection._write_timeout == 30
 
     def test_connect_is_cached(self) -> None:
         """A second connect reuses the open connection."""
@@ -240,3 +280,29 @@ class TestExecution:
                 client.execute(sql="BAD")
         assert "hunter2" not in str(exc_info.value)
         assert exc_info.value.__cause__ is None
+
+    def test_lost_connection_is_dropped_and_reestablished(self) -> None:
+        """A lost-connection error discards the connection so the next statement reconnects."""
+        first, second = _mock_connection(), _mock_connection(rowcount=1)
+        with patch(_CONNECT, side_effect=[first, second]) as connect:
+            client = SingleStoreClient(database="docs")
+            client.connect()
+            first.mock_cursor.execute.side_effect = singlestoredb.exceptions.OperationalError(2013, "Lost connection")
+            with pytest.raises(DocpipeException) as exc_info:
+                client.execute(sql="DELETE FROM t")
+            assert exc_info.value.status_code == 503
+            first.close.assert_called_once()
+            assert client.execute(sql="DELETE FROM t") == 1
+        assert connect.call_count == 2
+
+    def test_ordinary_error_keeps_the_connection(self) -> None:
+        """A syntax error does not discard a healthy connection."""
+        connection = _mock_connection()
+        with patch(_CONNECT, return_value=connection) as connect:
+            client = SingleStoreClient(database="docs")
+            client.connect()
+            connection.mock_cursor.execute.side_effect = singlestoredb.exceptions.ProgrammingError(1064, "syntax")
+            with pytest.raises(DocpipeException):
+                client.fetch_all(sql="BAD")
+            connection.close.assert_not_called()
+        assert connect.call_count == 1

@@ -19,7 +19,7 @@ New package: `src/docpipe/core/operators/vectordb/adapters/outbound/singlestore/
 | Module | Responsibility |
 |---|---|
 | `config.py` | `SingleStoreConfig` Pydantic model with validation rules for host, port, database, table_name, credentials, `ssl_mode`, `ssl_ca`, and `SECRET_FIELDS = ("password",)`. |
-| `client.py` | `SingleStoreClient` wrapping `singlestoredb` connections, pooling, parameterized query execution, SSL context, and secret-redacted error handling. |
+| `client.py` | `SingleStoreClient` wrapping a single `singlestoredb` connection, parameterized query execution, SSL context, and secret-redacted error handling. |
 | `index_manager.py` | `SingleStoreIndexManager` managing columnstore table creation with `VECTOR(N, F32)` columns, `VECTOR INDEX`, `FULLTEXT USING VERSION 2`, and schema/metric validation. |
 | `batch_processor.py` | `SingleStoreBatchProcessor` handling batch upserts (`INSERT ... ON DUPLICATE KEY UPDATE`), chunked stale-chunk resolution (500 keys per query), chunk PK generation, and ID-based deletes. |
 | `adapter.py` | `SingleStoreAdapter` implementing `VectorStorePort` by delegating to client, index manager, and batch processor. |
@@ -46,7 +46,7 @@ New package: `src/docpipe/core/operators/vectordb/adapters/outbound/singlestore/
 
 ### D3. SingleStore DB Driver Selection and Client Management
 
-The adapter commits to the official `singlestoredb` Python client (DB-API 2.0 compliant). It provides native vector serialization/deserialization, connection pooling, and SSL mapping:
+The adapter commits to the official `singlestoredb` Python client (DB-API 2.0 compliant). It provides native vector serialization/deserialization and SSL mapping, and holds a single connection per client because the driver provides no pool:
 - Connection params map `host`, `port`, `user`, `password`, `database`, `ssl_mode`, `ssl_ca`, and timeout parameters.
 - Query execution uses parameterized SQL statements (`%s` placeholders) to prevent SQL injection.
 - Passwords and connection string tokens are redacted from all exception messages and log output before errors propagate.
@@ -119,13 +119,7 @@ During re-ingestion:
 
 ### D9. Frontend UI Integration
 
-In `frontend/src/components/PropertiesPanel/CustomPanels/VectorDB/`:
-- Place SingleStore provider code in `providers/singlestore/`:
-  - `SingleStoreConnectionFields.tsx`: Renders Host, Port, Database, Table Name, User, Password (with `VaultInput`), SSL mode dropdown, and CA bundle path input.
-  - `vectordb-singlestore.ts`: Validation helpers for required fields and plaintext TLS guards.
-  - `index.ts`: Provider export.
-- Add `singlestore` provider definition in `constants.ts` with resource key `table_name` and distance metric options.
-- Add localized UI strings to `VectorDB.messages.ts` and regenerate `messages_en.json` via `npm run extract:messages`.
+Out of scope here. The properties panel is designed and delivered in the stacked change `add-singlestore-vectordb-frontend`.
 
 ### D10. Dependency Gate and Testing Strategy
 

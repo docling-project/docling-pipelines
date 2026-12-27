@@ -161,6 +161,8 @@ class VectorDBOperator(AbstractOperator):  # type: ignore[misc]
             # Store canonical list-of-dicts back into config so validation sees one shape
             self.config[OperatorConstants.Config.FEATURE_MAPPINGS] = user_mappings
             adapter_config[OperatorConstants.Config.FEATURE_MAPPINGS] = user_mappings
+            adapter_config[OperatorConstants.Columns.DOC_COLUMN] = self.doc_column
+            adapter_config[OperatorConstants.Columns.DOC_ID_COLUMN] = self.doc_id_column
             # Add sparse vector configuration if present (providers with server-side BM25 sparse retrieval)
             if OperatorConstants.VectorDB.ADD_SPARSE_VECTOR in self.config:
                 adapter_config[OperatorConstants.VectorDB.ADD_SPARSE_VECTOR] = self.config[

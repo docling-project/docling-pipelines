@@ -3,6 +3,7 @@
 
 """SingleStore Index Manager for table creation, schema validation, and vector index lifecycle."""
 
+import hashlib
 import re
 from typing import Any
 
@@ -46,11 +47,20 @@ def quote_identifier(name: str) -> str:
     return f"`{name.replace('`', '``')}`"
 
 
+def index_name(*, prefix: str, column: str) -> str:
+    """Return ``prefix + column``, shortened with a hash suffix when it would exceed the identifier length limit."""
+    name = prefix + column
+    if len(name) <= MAX_IDENTIFIER_LENGTH:
+        return name
+    digest = hashlib.sha256(column.encode()).hexdigest()[:8]
+    return f"{name[: MAX_IDENTIFIER_LENGTH - len(digest) - 1]}_{digest}"
+
+
 def validate_column_names(*, column_names: list[str]) -> None:
     """Validate mapped column names are plain SQL identifiers, since they are quoted into DDL and DML.
 
-    Raises DocpipeException on an invalid identifier or on names that collide when case-folded, because SingleStore
-    column names are case-insensitive.
+    Raises DocpipeException on an invalid identifier or on names that collide when case-folded (including exact
+    duplicates), because SingleStore column names are case-insensitive and each column holds one feature.
     """
     seen: dict[str, str] = {}
     for name in column_names:
@@ -64,7 +74,7 @@ def validate_column_names(*, column_names: list[str]) -> None:
                 error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
             )
         folded = name.casefold()
-        if folded in seen and seen[folded] != name:
+        if folded in seen:
             raise DocpipeException(
                 message=f"Duplicate column names when case-folded: '{seen[folded]}' and '{name}'",
                 status_code=400,
@@ -219,13 +229,15 @@ class SingleStoreIndexManager:
         definitions.append(f"KEY ({quote_identifier(DOCUMENT_ID_COLUMN)}) USING HASH")
         for column in vector_columns:
             definitions.append(
-                f"VECTOR INDEX {quote_identifier('idx_' + column)} ({quote_identifier(column)}) "
+                f"VECTOR INDEX {quote_identifier(index_name(prefix='idx_', column=column))} "
+                f"({quote_identifier(column)}) "
                 f'INDEX_OPTIONS \'{{"index_type": "{self.index_type}", "metric_type": "{self.distance_metric}"}}\''
             )
         if self.add_sparse_vector:
             for column in self._content_columns():
                 definitions.append(
-                    f"FULLTEXT USING VERSION 2 {quote_identifier('ft_' + column)} ({quote_identifier(column)})"
+                    f"FULLTEXT USING VERSION 2 {quote_identifier(index_name(prefix='ft_', column=column))} "
+                    f"({quote_identifier(column)})"
                 )
 
         body = ",\n  ".join(definitions)

@@ -3,12 +3,14 @@
 
 """Unit tests for SingleStoreIndexManager with the client mocked."""
 
+import re
 from unittest.mock import MagicMock
 
 import pytest
 
 from docpipe.core.operators.vectordb.adapters.outbound.singlestore.index_manager import (
     SingleStoreIndexManager,
+    index_name,
     quote_identifier,
     validate_column_names,
     validate_primary_key_mapping,
@@ -309,6 +311,12 @@ class TestMappingValidation:
             validate_column_names(column_names=["Text", "text"])
         assert "Duplicate" in str(exc_info.value)
 
+    def test_exact_duplicates_are_rejected(self) -> None:
+        """Two features mapped to the same column are rejected, not silently merged."""
+        with pytest.raises(DocpipeException) as exc_info:
+            validate_column_names(column_names=["text", "text"])
+        assert "Duplicate" in str(exc_info.value)
+
     def test_valid_names_are_accepted(self) -> None:
         """Ordinary identifiers pass."""
         validate_column_names(column_names=["text", "_meta", "vec_2"])
@@ -360,3 +368,23 @@ class TestCustomDocColumn:
         sql = manager.build_create_table_sql(dimension_mapping={"embeddings": 384})
         assert "FULLTEXT USING VERSION 2 `ft_body` (`body`)" in sql
         assert "`body` LONGTEXT NULL" in sql
+
+    def test_long_column_names_get_index_names_within_the_identifier_limit(self) -> None:
+        """A 64-character column still yields vector and full-text index names of at most 64 characters."""
+        column = "c" * 64
+        mappings = [
+            {"feature_name": "doc_id_hash", "mapped_column_name": "pk"},
+            {"feature_name": "id", "mapped_column_name": "document_id"},
+            {"feature_name": "content", "mapped_column_name": column},
+            {"feature_name": "embeddings", "mapped_column_name": "v" * 64},
+        ]
+        manager = _manager(feature_mappings=mappings, add_sparse_vector=True)
+        sql = manager.build_create_table_sql(dimension_mapping={"embeddings": 384})
+        names = re.findall(r"(?:VECTOR INDEX|FULLTEXT USING VERSION 2) `([^`]+)`", sql)
+        assert len(names) == 2
+        assert all(len(name) <= 64 for name in names)
+        assert index_name(prefix="idx_", column="v" * 64) == names[0]
+
+    def test_short_index_name_is_prefix_plus_column(self) -> None:
+        """A name within the limit is left unchanged."""
+        assert index_name(prefix="idx_", column="vec") == "idx_vec"

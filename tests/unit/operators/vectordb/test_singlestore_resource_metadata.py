@@ -161,6 +161,29 @@ class TestExistingTable:
         assert kwargs["ssl_mode"] == "require"
         assert "ssl_ca" not in kwargs
 
+    def test_padded_database_is_stripped_for_the_client(self):
+        _, manager = _fetch(provider_extra={"database": "  docpipe  "})
+        assert manager.client_cls.call_args.kwargs["database"] == "docpipe"
+
+    def test_cased_primary_and_identity_columns_are_recognised(self):
+        columns = [
+            ("PK", "varchar(255)"),
+            ("DOCUMENT_ID", "varchar(255)"),
+            ("DOCUMENT_NAME", "varchar(255)"),
+            ("vector_embeddings", "vector(384, F32)"),
+        ]
+        features = {name: meta for name, meta in FEATURES.items() if name != "content"}
+        result, _ = _fetch(
+            columns=columns,
+            available_features=features,
+            operator_config={OperatorConstants.Config.FEATURE_MAPPINGS: []},
+        )
+        schema = result[VB.SELECTED_RESOURCE_SCHEMA]
+        assert schema["PK"]["is_primary"] is True
+        mapped = {m["feature_name"]: m["mapped_column_name"] for m in result[VB.FEATURE_MAPPINGS_RESPONSE]}
+        assert mapped["id"] == "DOCUMENT_ID"
+        assert mapped["name"] == "DOCUMENT_NAME"
+
 
 class TestSupportedResource:
     @pytest.mark.parametrize("table_name", ["", "fresh"])

@@ -7,7 +7,7 @@ Extends the VectorDB properties panel to support the SingleStore vector database
 ## MODIFIED Requirements
 
 ### Requirement: VectorDB feature mapping and backend configuration
-The VectorDB custom panel SHALL support database backend selection (OpenSearch, Milvus, Weaviate, SingleStore) from operator metadata, provider-specific connection and authentication settings, metric selection, and a feature-mapping tearsheet for embeddings-to-field bindings. For SingleStore, the panel SHALL provide connection controls, distance metric selection, and full-text search settings. Invalid connection or credential configurations SHALL block opening the feature-mapping tearsheet.
+The VectorDB custom panel SHALL support backend selection (OpenSearch / Milvus / Weaviate / SingleStore) from operator metadata, index/collection/table naming, Milvus Lite binary vector warnings, similarity metric selection (including `HAMMING` and `JACCARD` for Milvus), and a feature mapping tearsheet that calls the enrichment endpoint. Each provider SHALL render its own configuration; invalid Weaviate or SingleStore configuration SHALL block the tearsheet and enrichment. For SingleStore, the panel SHALL provide connection controls, distance metric selection, and full-text search settings. OpenSearch and Milvus behavior SHALL be unchanged.
 
 #### Scenario: Backend selection displays relevant configuration fields
 - **WHEN** the user selects "OpenSearch" or "Milvus" as the vector database provider
@@ -116,7 +116,7 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch, 
 | `2Docs` | rejected |
 | `Doc-Chunks` | rejected |
 | `Doc Chunks` | rejected |
-| `(empty)` | rejected |
+| (empty) | rejected |
 
 #### Scenario: Distance metric without engine selector
 - **WHEN** the tearsheet is opened for a Weaviate node
@@ -199,30 +199,3 @@ The VectorDB custom panel SHALL support database backend selection (OpenSearch, 
 #### Scenario: SingleStore feature mapping tearsheet
 - **WHEN** the user opens the feature mapping tearsheet for a SingleStore node
 - **THEN** the tearsheet displays available database tables, column type mappings, vector dimension indicators, and distance metrics (`DOT_PRODUCT`, `EUCLIDEAN_DISTANCE`)
-
-### Requirement: Index type is managed by the tearsheet
-For Milvus and OpenSearch, `index_type` and `algorithm`, respectively, SHALL be managed by the tearsheet and SHALL NOT be shown in the Advanced JSON field. A value already present in a saved flow SHALL pre-populate the control with no data loss.
-
-#### Scenario: Saved value pre-populates the control
-- **WHEN** a flow saved with `index_type: "IVF_FLAT"` in Advanced JSON is opened and the tearsheet is shown
-- **THEN** the dropdown shows `IVF_FLAT` and saving without changes keeps that value
-
-#### Scenario: Saved value not in the offered options
-- **WHEN** the saved `index_type` is not among the offered options for the current context
-- **THEN** the control shows the value as invalid with an inline message, the value is not silently dropped, and the user must pick a valid option before saving
-
-#### Scenario: Saved value the backend rejects on an existing resource
-- **WHEN** an existing resource is selected and the saved `index_type` is a value the backend no longer accepts at all (for example a legacy `SPARSE_INVERTED_INDEX`)
-- **THEN** the tearsheet shows a notice that the value is unsupported and will be removed on save, and saving removes that key from `provider_config` while keeping every other key
-
-#### Scenario: Valid saved value on an existing resource is kept
-- **WHEN** an existing resource is selected and the saved `index_type` is a value the backend accepts
-- **THEN** no removal notice is shown and saving leaves the saved `index_type` unchanged
-
-#### Scenario: Unrelated Advanced JSON keys preserved
-- **WHEN** the tearsheet saves an index type selection
-- **THEN** all other `provider_config` keys, including `index_parameters`, are preserved unless cleared by the index parameters requirement
-
-#### Scenario: Existing flows run unchanged
-- **WHEN** an existing flow that never touched the index control is loaded, saved and run
-- **THEN** its saved configuration and behavior are unchanged

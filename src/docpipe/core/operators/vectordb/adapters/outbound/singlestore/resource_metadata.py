@@ -174,6 +174,7 @@ class SingleStoreResourceMetadata:
             client_kwargs = {
                 kwarg: provider_config[key] for kwarg, key in _CLIENT_KWARG_KEYS.items() if provider_config.get(key)
             }
+            client_kwargs["database"] = database
             client_manager = SingleStoreClient(**client_kwargs)
             client_manager.connect()
             return self._fetch_resources(
@@ -269,7 +270,7 @@ class SingleStoreResourceMetadata:
             if dimension is None:
                 schema[name] = {
                     "type": column_type.split("(")[0].upper(),
-                    "is_primary": name == _PK,
+                    "is_primary": name.casefold() == _PK,
                     "description": "",
                 }
                 continue
@@ -387,9 +388,9 @@ class SingleStoreResourceMetadata:
                     _map(feature=primary_feature, column=name)
                 elif entry.get("type") == _VECTOR_TYPE:
                     _map(feature=vector_feature, column=name)
-                elif name == DOCUMENT_ID_COLUMN:
+                elif name.casefold() == DOCUMENT_ID_COLUMN:
                     _map(feature=OperatorConstants.Columns.ID, column=name)
-                elif name == DOCUMENT_NAME_COLUMN:
+                elif name.casefold() == DOCUMENT_NAME_COLUMN:
                     _map(feature=OperatorConstants.Columns.NAME, column=name)
                 elif name in available_features:
                     _map(feature=name, column=name)
