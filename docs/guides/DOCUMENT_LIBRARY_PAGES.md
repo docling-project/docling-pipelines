@@ -34,7 +34,7 @@ The size is a dash when the library also holds a set that no flow of this projec
 
 ## Document set page
 
-- **Ingestion, transformation, and curation** shows where the documents came from, the flows that processed them, and where the results were stored. Each flow shows its latest run. A flow or run that was deleted is shown without a link.
+- **Ingestion, transformation, and curation** shows where the documents came from, the flows that processed them, and where the results were stored. Each flow shows its latest run. A flow or run that was deleted is shown without a link. **Output** lists the vector indexes and the entity tables that these runs wrote.
 - **Document libraries** lists the libraries of the project that contain the set.
 - **Details** holds the data card, where you can record curator, purpose, summary, language and collection criteria. See [Document Set Data Card](DOCUMENT_SET_DATA_CARD.md).
 

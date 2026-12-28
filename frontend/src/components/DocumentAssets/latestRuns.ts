@@ -1,4 +1,4 @@
-import type { DataCardFlow, DataCardJob, DataCardOperator, DataCardRun, DataCardSource, DataCardStore } from '@/types';
+import type { DataCardFlow, DataCardJob, DataCardOperator, DataCardRun, DataCardSource } from '@/types';
 
 interface LatestRun {
   job: DataCardJob | undefined;
@@ -31,10 +31,23 @@ const uniqueBy = <T>(items: T[], key: (item: T) => unknown): T[] =>
 export const collectSources = (operators: DataCardOperator[]): DataCardSource[] =>
   uniqueBy(operators.flatMap(({ sources }) => sources), ({ input, name, paths }) => [input, name, paths]);
 
-/** Stores that the latest run of each flow wrote to. */
-export function collectStores(flows: DataCardFlow[]): DataCardStore[] {
-  const stores = flows
+interface FlowOutput {
+  type: 'vectorIndex' | 'entityTable';
+  name: string | null;
+  store: string | null;
+  connection: string | null;
+  path: string | null;
+}
+
+/** Vector indexes and entity tables that the latest run of each flow wrote. */
+export function collectOutputs(flows: DataCardFlow[]): FlowOutput[] {
+  const outputs = flows
     .flatMap((flow) => findLatestRun(flow).run?.operators ?? [])
-    .flatMap(({ derivative_store }) => derivative_store ?? []);
-  return uniqueBy(stores, ({ name, connection, path }) => [name, connection, path]);
+    .flatMap(({ derivative_store }): FlowOutput[] => {
+      if (!derivative_store) { return []; }
+      const { name: store, connection, path, entities } = derivative_store;
+      if (!entities) { return [{ type: 'vectorIndex', name: path, store, connection, path }]; }
+      return entities.map((table) => ({ type: 'entityTable', name: table.name, store, connection, path: table.path }));
+    });
+  return uniqueBy(outputs, ({ type, name, store, connection, path }) => [type, name, store, connection, path]);
 }

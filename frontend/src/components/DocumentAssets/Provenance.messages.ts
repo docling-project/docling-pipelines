@@ -61,9 +61,25 @@ export const messages = defineMessages({
     id: 'src.components.DocumentAssets.Provenance.output',
     defaultMessage: 'Output',
   },
-  derivativeName: {
-    id: 'src.components.DocumentAssets.Provenance.derivativeName',
-    defaultMessage: 'Derivative name',
+  outputName: {
+    id: 'src.components.DocumentAssets.Provenance.outputName',
+    defaultMessage: 'Name',
+  },
+  outputType: {
+    id: 'src.components.DocumentAssets.Provenance.outputType',
+    defaultMessage: 'Type',
+  },
+  vectorIndex: {
+    id: 'src.components.DocumentAssets.Provenance.vectorIndex',
+    defaultMessage: 'Vector index',
+  },
+  entityTable: {
+    id: 'src.components.DocumentAssets.Provenance.entityTable',
+    defaultMessage: 'Entity table',
+  },
+  store: {
+    id: 'src.components.DocumentAssets.Provenance.store',
+    defaultMessage: 'Store',
   },
   path: {
     id: 'src.components.DocumentAssets.Provenance.path',

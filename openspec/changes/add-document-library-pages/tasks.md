@@ -12,6 +12,7 @@
 - [x] 2.5 Project page with the tabs Flows, Document sets and Document libraries; remove the global page and the header link
 - [x] 2.6 Library and set pages in the project, with breadcrumb and links
 - [x] 2.7 Lists, picker and new library use the ID of the project, through the BFF
+- [x] 2.8 Entity tables next to the vector indexes in the output of a set, with tests
 
 ## 3. Chat
 - [x] 3.1 Polling and mapping of steps, answer, sources and errors, with tests

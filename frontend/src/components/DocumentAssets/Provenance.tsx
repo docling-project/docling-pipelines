@@ -11,7 +11,7 @@ import type { DataCardFlow } from '@/types';
 import { formatDateTime } from '@/utils';
 import { MISSING_VALUE } from './assetHelpers';
 import { messages } from './Provenance.messages';
-import { collectSources, collectStores, findLatestRun, hasValidTime } from './latestRuns';
+import { collectOutputs, collectSources, findLatestRun, hasValidTime } from './latestRuns';
 import styles from './Provenance.module.scss';
 
 interface FactProps {
@@ -103,7 +103,7 @@ function FlowProvenance({ flow }: { readonly flow: DataCardFlow }): React.JSX.El
   );
 }
 
-/** What wrote to a document set: sources, flow, job and operators per flow, then the stores of all flows. */
+/** What wrote to a document set: sources, flow, job and operators per flow, then the output of all flows. */
 export function Provenance({ flows }: { readonly flows: DataCardFlow[] }): React.JSX.Element {
   const intl = useIntl();
 
@@ -119,13 +119,17 @@ export function Provenance({ flows }: { readonly flows: DataCardFlow[] }): React
         <div className={styles.table}>
           <SharedDataTable
             headers={[
-              { key: 'name', header: intl.formatMessage(messages.derivativeName) },
+              { key: 'name', header: intl.formatMessage(messages.outputName) },
+              { key: 'type', header: intl.formatMessage(messages.outputType) },
+              { key: 'store', header: intl.formatMessage(messages.store) },
               { key: 'connection', header: intl.formatMessage(messages.connection) },
               { key: 'path', header: intl.formatMessage(messages.path) },
             ]}
-            rows={collectStores(flows).map(({ name, connection, path }) => ({
-              id: JSON.stringify([name, connection, path]),
+            rows={collectOutputs(flows).map(({ type, name, store, connection, path }) => ({
+              id: JSON.stringify([type, name, store, connection, path]),
               name: name ?? MISSING_VALUE,
+              type: intl.formatMessage(messages[type]),
+              store: store ?? MISSING_VALUE,
               connection: connection ?? MISSING_VALUE,
               path: path ?? MISSING_VALUE,
             }))}

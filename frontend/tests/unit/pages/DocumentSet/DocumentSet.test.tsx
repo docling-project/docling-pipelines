@@ -37,6 +37,9 @@ const flow = (id: string, bucket: string): DataCardFlow => ({
         operators: [
           operator('ingest_source', { sources: [{ input: 's3', name: bucket, paths: [] }] }),
           operator('extract_operator'),
+          operator('entity_store', {
+            derivative_store: { name: 'duckdb', connection: null, path: null, entities: [{ name: 'entity_part', path: 'entity_part' }] },
+          }),
           operator('vectordb', { derivative_store: { name: 'milvus', connection: null, path: `${id}_index` } }),
         ],
       }],
@@ -84,9 +87,10 @@ describe('DocumentSet', () => {
 
     const [operators] = screen.getAllByRole('table');
     expect(within(operators!).getAllByRole('cell').map((cell) => cell.textContent))
-      .toEqual(['Ingest data', 'Extract Content', 'Store in Vector Database']);
-    expect(screen.getByRole('row', { name: 'milvus – live_index' })).toBeInTheDocument();
-    expect(screen.getByRole('row', { name: 'milvus – gone_index' })).toBeInTheDocument();
+      .toEqual(['Ingest data', 'Extract Content', 'entity_store', 'Store in Vector Database']);
+    expect(screen.getByRole('row', { name: 'live_index Vector index milvus – live_index' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'gone_index Vector index milvus – gone_index' })).toBeInTheDocument();
+    expect(screen.getAllByRole('row', { name: 'entity_part Entity table duckdb – entity_part' })).toHaveLength(1);
   });
 
   it('says that nothing was recorded', async () => {

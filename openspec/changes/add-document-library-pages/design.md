@@ -68,6 +68,12 @@ answer are not loaded, because their address could carry document text to anothe
 Questions and answers can contain confidential text, so nothing is written to browser storage. The agent has no memory of
 earlier questions, and the page says so.
 
+### Entity tables are rows of the output table
+
+A flow can write the extracted entities to tables and the chunks to a vector index. Both are results of the set, so they are in
+one table, and a type tells them apart. A store with a list of entities holds tables, one row each. A store without that list is
+a vector index, which is also true for cards that were recorded before the list existed.
+
 ### Containing libraries are found in the library list
 
 There is no route from a set to its libraries, but every library lists its set IDs. The page filters the list of the project.

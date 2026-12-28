@@ -29,11 +29,19 @@ The page SHALL show, per flow on the data card, the sources, the flow, the job a
 - **THEN** the section says that nothing was recorded
 
 ### Requirement: Output table
-The page SHALL list each store that the operators of the latest runs wrote to with derivative name, connection and path. The same store SHALL appear once. A missing value SHALL read as a dash.
+The page SHALL list each vector index and each entity table that the operators of the latest runs wrote, with name, type, store, connection and path. The type SHALL read Vector index or Entity table. The same output SHALL appear once. A missing value SHALL read as a dash.
 
 #### Scenario: Vector store output
-- **WHEN** an operator of the latest run has a derivative store with name, connection and path
-- **THEN** one row shows the three values
+- **WHEN** an operator of the latest run has a derivative store without a list of entities
+- **THEN** one row of the type Vector index shows its index name, store, connection and path
+
+#### Scenario: Entity tables
+- **WHEN** an operator of the latest run has a derivative store with two entities
+- **THEN** two rows of the type Entity table show the name and path of each table and the store
+
+#### Scenario: No entity tables written
+- **WHEN** the list of entities of a derivative store is empty
+- **THEN** that store adds no row
 
 ### Requirement: Data card
 The page SHALL show curator, purpose, summary, language and collection criteria as cards and SHALL let a user edit each of them. Changing one value SHALL not change the others. A missing value SHALL read "No … added yet."

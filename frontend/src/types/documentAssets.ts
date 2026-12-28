@@ -63,10 +63,17 @@ export interface DataCardSource {
   paths: string[];
 }
 
+export interface DataCardEntityTable {
+  name: string | null;
+  path: string | null;
+}
+
 export interface DataCardStore {
   name: string | null;
   path: string | null;
   connection: string | null;
+  /** Tables of an entity store. `null` for a vector index, and missing on older cards. */
+  entities?: DataCardEntityTable[] | null;
 }
 
 export interface DataCardOperator {
