@@ -500,6 +500,7 @@ Applied via json_schema_extra parameter in Field definitions.
 # Identity Field Descriptions
 FLOW_ID_DESC = "Unique identifier for the flow (UUID format)"
 CONTAINER_ID_DESC = "UUID of the container (project/space) this flow belongs to"
+PROJECT_FILTER_DESC = "Return only the items of this project"
 CREATED_BY_DESC = "User identifier of the flow creator"
 MODIFIED_BY_DESC = "User identifier of the last person to modify the flow"
 

@@ -147,7 +147,7 @@ Manage collections of documents with ACL-based access control.
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/v1/document-libraries` | Create a document library |
-| `GET` | `/api/v1/document-libraries` | List document libraries |
+| `GET` | `/api/v1/document-libraries` | List document libraries, optionally of one project (`container_id`) |
 | `GET` | `/api/v1/document-libraries/{library_id}` | Get a document library |
 | `PATCH` | `/api/v1/document-libraries/{library_id}` | Update a document library |
 | `DELETE` | `/api/v1/document-libraries/{library_id}` | Delete a document library |
@@ -160,7 +160,7 @@ Manage collections of documents with ACL-based access control.
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/api/v1/document-sets` | Create a document set |
-| `GET` | `/api/v1/document-sets` | List document sets |
+| `GET` | `/api/v1/document-sets` | List document sets, optionally those that the flows of one project wrote (`container_id`) |
 | `GET` | `/api/v1/document-sets/{set_id}` | Get a document set |
 | `PATCH` | `/api/v1/document-sets/{set_id}` | Update a document set |
 | `DELETE` | `/api/v1/document-sets/{set_id}` | Delete a document set |

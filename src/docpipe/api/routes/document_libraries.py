@@ -47,6 +47,7 @@ from docpipe.api.dto.field_definitions import (
     LIMIT_MIN,
     OFFSET_MAX,
     OFFSET_MIN,
+    PROJECT_FILTER_DESC,
     UUID_LENGTH,
     UUID_PATTERN,
 )
@@ -114,6 +115,17 @@ NameQuery = Annotated[
     ),
 ]
 
+ContainerIdQuery = Annotated[
+    str | None,
+    Query(
+        description=PROJECT_FILTER_DESC,
+        min_length=UUID_LENGTH,
+        max_length=UUID_LENGTH,
+        pattern=UUID_PATTERN,
+        examples=["550e8400-e29b-41d4-a716-446655440000"],
+    ),
+]
+
 
 # Dependency functions for parameter extraction
 def get_library_id(library_id: LibraryIdPath) -> str:
@@ -152,17 +164,20 @@ def get_pagination_params(
 
 def get_filter_params(
     name: NameQuery = None,
+    container_id: ContainerIdQuery = None,
 ) -> dict:
     """Extract and validate filter parameters.
 
     Args:
         name: Library name filter
+        container_id: Project filter
 
     Returns:
         Dictionary of filter parameters
     """
     return {
         "name": name,
+        "container_id": container_id,
     }
 
 
@@ -192,6 +207,7 @@ DerivativeResolverDep = Annotated[DerivativeResolverPort, Depends(get_derivative
     - `original_size` (optional): Input size in bytes (non-negative integer)
     - `final_size` (optional): Processed size in bytes (non-negative integer)
     - `tags` (optional): List of tags (no limit on count or individual tag length)
+    - `container_id` (optional): UUID of the project that the library belongs to
 
     **Response:**
     - Returns the created library with generated metadata (library_id, created_at, updated_at)
@@ -251,6 +267,7 @@ def create_library(
         original_size=library.original_size,
         final_size=library.final_size,
         tags=library.tags or [],
+        container_id=library.container_id,
     )
 
     # Convert to response DTO
@@ -338,6 +355,7 @@ def get_library(
     **Query Parameters:**
     - `limit` (optional): Maximum number of libraries to return (default: 100, max: 1000)
     - `offset` (optional): Number of libraries to skip (default: 0)
+    - `container_id` (optional): Return only the libraries of this project
 
     **Response:**
     - Returns list of libraries with metadata
@@ -388,6 +406,7 @@ def list_libraries(
     libraries = service.list_libraries(
         limit=limit,
         offset=offset,
+        container_id=filters["container_id"],
     )
 
     # Convert to response DTOs
@@ -418,6 +437,7 @@ def list_libraries(
     - `original_size`: New input size in bytes (non-negative integer)
     - `final_size`: New processed size in bytes (non-negative integer)
     - `tags`: New list of tags (no limit on count or individual tag length)
+    - `container_id`: UUID of the project to move the library to
 
     **Response:**
     - Returns the updated library with all metadata
@@ -489,6 +509,7 @@ def update_library(
         original_size=update_dict.get("original_size"),
         final_size=update_dict.get("final_size"),
         tags=update_dict.get("tags"),
+        container_id=update_dict.get("container_id"),
     )
 
     # Convert to response DTO

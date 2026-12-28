@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Application service for document library management operations.
 
 Provides CRUD operations for document libraries with validation, filtering, and pagination.
@@ -44,6 +47,7 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
         "tags",
         "created_by",
         "href",
+        "container_id",
     }
 
     # Fields that cannot be modified after creation
@@ -99,6 +103,7 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
         tags: list[str] | None = None,
         created_by: str | None = None,
         href: str | None = None,
+        container_id: str | None = None,
     ) -> DocumentLibrary:
         """Create and store a new document library.
 
@@ -114,6 +119,7 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
             tags: Optional list of tags
             created_by: Optional username of creator
             href: Optional hyperlink reference
+            container_id: Optional ID of the project that the library belongs to
 
         Returns:
             The created library with generated metadata
@@ -143,6 +149,7 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
                 tags=tags or [],
                 created_by=created_by,
                 href=href,
+                container_id=container_id,
             )
 
             logger.info("Creating library with name: %s", library.name)
@@ -207,6 +214,7 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
         tags: list[str] | None = None,
         created_by: str | None = None,
         href: str | None = None,
+        container_id: str | None = None,
     ) -> DocumentLibrary:
         """Update an existing document library.
 
@@ -222,6 +230,7 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
             tags: New tags list (optional)
             created_by: New created_by (optional)
             href: New href (optional)
+            container_id: ID of the project to move the library to (optional)
 
         Returns:
             The updated library
@@ -261,6 +270,8 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
             library.created_by = created_by
         if href is not None:
             library.href = href
+        if container_id is not None:
+            library.container_id = container_id
 
         # Validate updated library
         library.validate()
@@ -307,12 +318,14 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
         *,
         limit: int | None = None,
         offset: int | None = None,
+        container_id: str | None = None,
     ) -> list[DocumentLibrary]:
         """Retrieve all document libraries with optional pagination.
 
         Args:
             limit: Maximum number of libraries to return (None for all)
             offset: Number of libraries to skip (for pagination)
+            container_id: Return only the libraries of this project
 
         Returns:
             List of document libraries ordered by creation date (newest first)
@@ -330,7 +343,11 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
             >>> # Get second page
             >>> page2 = service.list_libraries(limit=10, offset=10)
         """
-        libraries = self._repository.list_all(limit=limit, offset=offset)
+        if container_id is None:
+            libraries = self._repository.list_all(limit=limit, offset=offset)
+        else:
+            in_project = [library for library in self._repository.list_all() if library.container_id == container_id]
+            libraries = in_project[offset or 0 :][:limit]
 
         logger.info("Retrieved %d libraries", len(libraries))
         return libraries
@@ -468,13 +485,12 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
                 library.add_document_set(document_set_id=document_set_id)
                 succeeded.append(document_set_id)
             except Exception as e:
-                logger.error(
+                logger.exception(
                     "Failed to add document set %s to library %s. Succeeded: %d/%d",
                     document_set_id,
                     library_id,
                     len(succeeded),
                     len(document_set_ids),
-                    exc_info=True,
                 )
                 # Re-raise DocpipeException directly, don't wrap it
                 if isinstance(e, DocpipeException):
@@ -490,11 +506,10 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
         try:
             self._repository.update(asset=library)
         except Exception:
-            logger.error(
+            logger.exception(
                 "Failed to bulk insert document sets to library %s. Count: %d",
                 library_id,
                 len(document_set_ids),
-                exc_info=True,
             )
             raise
 
@@ -537,13 +552,12 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
                 library.remove_document_set(document_set_id=document_set_id)
                 succeeded.append(document_set_id)
             except Exception as e:
-                logger.error(
+                logger.exception(
                     "Failed to remove document set %s from library %s. Succeeded: %d/%d",
                     document_set_id,
                     library_id,
                     len(succeeded),
                     len(document_set_ids),
-                    exc_info=True,
                 )
                 # Re-raise DocpipeException directly, don't wrap it
                 if isinstance(e, DocpipeException):
@@ -559,11 +573,10 @@ class DocumentLibraryService(AssetService[DocumentLibrary]):
         try:
             self._repository.update(asset=library)
         except Exception:
-            logger.error(
+            logger.exception(
                 "Failed to bulk delete document sets from library %s. Count: %d",
                 library_id,
                 len(document_set_ids),
-                exc_info=True,
             )
             raise
 

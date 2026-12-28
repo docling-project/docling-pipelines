@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for document sets API routes."""
 
 from datetime import UTC, datetime
@@ -10,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from docpipe.api.dependencies import get_document_set_service
+from docpipe.api.dependencies import get_document_set_service, get_flow_service
 from docpipe.api.middleware.error_handler import (
     docpipe_exception_handler,
     generic_exception_handler,
@@ -21,6 +24,7 @@ from docpipe.api.routes.document_sets import document_sets_router
 from docpipe.core.assets.common.domain.models.attachment_ref import AttachmentRef
 from docpipe.core.assets.document_sets.application.services.document_set_service import DocumentSetService
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
+from docpipe.core.assets.flows.application.services.flow_service import FlowService
 from docpipe.exceptions.docpipe_exceptions import AssetNotFoundException, DocpipeException
 
 # ---------------------------------------------------------------------------
@@ -189,7 +193,22 @@ class TestListDocumentSets:
 
         client.get("/document-sets?limit=10&offset=5")
 
-        override_service.list_document_sets.assert_called_once_with(limit=10, offset=5)
+        override_service.list_document_sets.assert_called_once_with(limit=10, offset=5, flow_ids=None)
+
+    def test_project_filter_selects_the_sets_of_its_flows(self, app, client, override_service):
+        flow_service = Mock(spec=FlowService)
+        flow_service.list_flows.return_value = [Mock(flow_id="flow-1"), Mock(flow_id="flow-2")]
+        app.dependency_overrides[get_flow_service] = lambda: flow_service
+        override_service.list_document_sets.return_value = []
+
+        response = client.get(f"/document-sets?container_id={_DS_ID}")
+
+        assert response.status_code == 200
+        assert flow_service.list_flows.call_args.kwargs["container_id"] == _DS_ID
+        assert override_service.list_document_sets.call_args.kwargs["flow_ids"] == {"flow-1", "flow-2"}
+
+    def test_malformed_project_returns_400(self, client, override_service):
+        assert client.get("/document-sets?container_id=not-a-uuid").status_code == 400
 
 
 # ---------------------------------------------------------------------------

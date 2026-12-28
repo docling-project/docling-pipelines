@@ -20,6 +20,7 @@ from docpipe.api.dto.document_library_mapper import DocumentLibraryMapper
 from docpipe.core.assets.document_libraries.domain.models.document_library import DocumentLibrary
 
 LIBRARY_ID = "11111111-1111-1111-1111-111111111111"
+PROJECT_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 SET_ID_A = "aaaaaaaa-0000-0000-0000-000000000001"
 SET_ID_B = "bbbbbbbb-0000-0000-0000-000000000002"
 PROJECT_ID = "cccccccc-0000-0000-0000-000000000003"
@@ -38,6 +39,7 @@ class TestCreateRequestToDomain:
             original_size=4096,
             final_size=2048,
             tags=["research", "papers"],
+            container_id=PROJECT_ID,
         )
 
         domain = DocumentLibraryMapper.create_request_to_domain(dto=dto)
@@ -51,6 +53,7 @@ class TestCreateRequestToDomain:
         assert domain.final_size == 2048
         assert domain.tags == ["research", "papers"]
         assert domain.document_set_ids == []
+        assert domain.container_id == PROJECT_ID
 
     def test_defaults_tags_and_generates_library_id(self):
         """A prototype without tags or library_id maps to empty tags and a generated UUID library_id."""
@@ -75,6 +78,7 @@ class TestDomainToResponse:
             created_by="alice",
             href="https://example.org/library",
             document_set_ids=[SET_ID_A],
+            container_id=PROJECT_ID,
         )
 
         response = DocumentLibraryMapper.domain_to_response(domain=domain)
@@ -90,6 +94,7 @@ class TestDomainToResponse:
             "created_by": "alice",
             "href": "https://example.org/library",
             "document_set_ids": [SET_ID_A],
+            "container_id": PROJECT_ID,
         }
 
 
