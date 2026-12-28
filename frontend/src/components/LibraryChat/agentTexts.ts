@@ -73,10 +73,16 @@ export function columnTitle(column: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : column;
 }
 
+/** 15 significant digits are exact in a double. More only show its rounding noise, as in 0.30000000000000004. */
+const withoutNoise = (value: unknown): unknown =>
+  (typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(15)) : value);
+
 /** A table value as text. */
 export function cellText(value: unknown): string {
   if (value === null || value === undefined) { return '–'; }
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  return typeof value === 'object'
+    ? JSON.stringify(value, (_key, item: unknown) => withoutNoise(item))
+    : String(withoutNoise(value));
 }
 
 export interface SourceDocument {

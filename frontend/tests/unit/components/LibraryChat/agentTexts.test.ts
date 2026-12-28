@@ -2,6 +2,7 @@ import { createIntl } from 'react-intl';
 import { describe, expect, it } from 'vitest';
 import { ResultExpiredError } from '@/components/LibraryChat/agentRun';
 import {
+  cellText,
   columnTitle,
   errorText,
   noteTexts,
@@ -76,6 +77,20 @@ describe('agent texts', () => {
     ];
     expect(nameCitations('Two [doc:a, doc:b], 【doc:c, 2026】 and [doc:d].', cited, 'no name'))
       .toBe('Two \\[a\\, b\\], \\[c\\] and \\[no name\\].');
+  });
+
+  it.each([
+    [84578.74000000002, '84578.74'],
+    [0.1 + 0.2, '0.3'],
+    [-84578.74000000002, '-84578.74'],
+    [-12, '-12'],
+    [1234.5678, '1234.5678'],
+    [Number.MAX_SAFE_INTEGER, '9007199254740991'],
+    ['84578.74000000002', '84578.74000000002'],
+    [[0.1 + 0.2, '007'], '[0.3,"007"]'],
+    [null, '–'],
+  ])('writes the table value %j without rounding noise', (value, text) => {
+    expect(cellText(value)).toBe(text);
   });
 
   it.each([
