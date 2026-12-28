@@ -11,9 +11,9 @@
 - [ ] 2.4 Document set page: provenance, output, data card, libraries
 
 ## 3. Chat
-- [ ] 3.1 Polling and mapping of steps, answer, sources and errors, with tests
+- [x] 3.1 Polling and mapping of steps, answer, sources and errors, with tests
 - [ ] 3.2 Chat tab with Carbon AI Chat, loaded on demand
-- [ ] 3.3 Tests for untrusted text
+- [x] 3.3 Tests for untrusted text
 
 ## 4. Finish
 - [ ] 4.1 Lint, type check, tests and build
