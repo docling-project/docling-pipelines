@@ -13,6 +13,10 @@ The UI SHALL provide `/ui/document-libraries/:library_id` with the breadcrumb `D
 - **WHEN** the user closes a panel
 - **THEN** the content uses the full width and focus returns to the button of that panel
 
+#### Scenario: Expand the chat
+- **WHEN** the user expands the chat panel
+- **THEN** the chat fills the page below the breadcrumb, and a button brings back the page beside it with the same transcript
+
 #### Scenario: Switch between panels
 - **WHEN** the user opens the About this asset panel during a chat and then the chat again
 - **THEN** the transcript is still there and a running question went on

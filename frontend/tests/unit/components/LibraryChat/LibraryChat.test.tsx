@@ -197,6 +197,33 @@ describe('LibraryChat', { timeout: 15000 }, () => {
     expect(screen.getByText('1. manual.pdf')).toBeInTheDocument();
   });
 
+  it('shows a queried table with readable headers and without document IDs', async () => {
+    api.pollAgentRun.mockResolvedValue(finished(result({
+      results: [{
+        source: 'sql',
+        data: { columns: ['id', 'entity_investor_name'], rows: [['37edcce7', 'Meera Joshi']] },
+        metadata: { statement: 'SELECT id, entity_investor_name FROM statements' },
+      }],
+    })));
+    await renderChat();
+    ask('Who invests?');
+    await seeText('Investor name');
+    expect(pageText()).toContain('Meera Joshi');
+    expect(pageText()).not.toContain('37edcce7');
+  });
+
+  it('answers a greeting with one line', async () => {
+    api.pollAgentRun.mockResolvedValue(finished(result({
+      status: 'partial',
+      generated_text: null,
+      additional_info: { notes: ['agent_no_question', 'sql_target_invalid'], agent_trace: [] },
+    })));
+    await renderChat();
+    ask('hi');
+    await seeText('What would you like to know about the documents in this library?');
+    expect(screen.queryByText('This result is incomplete')).not.toBeInTheDocument();
+  });
+
   it('explains that the agent is turned off and accepts another question', async () => {
     api.startAgentRun.mockRejectedValueOnce(apiError(501, 'retrieval_agent_disabled'));
     api.pollAgentRun.mockResolvedValue(finished(result()));

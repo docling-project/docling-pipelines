@@ -14,11 +14,11 @@ The chat panel SHALL send a question with the ID of the library to the agent rou
 - **THEN** nothing is sent
 
 ### Requirement: Show what the agent does and why
-While a run is pending, the chat SHALL show each step in order with a plain title for its action, the reason that the agent gave, its state and, when it is done, the number of results. When no step is running it SHALL show that the agent is thinking. A step without a reason SHALL still have its title. The newest step SHALL stay in view until the user scrolls, clicks or moves through the chat. Polling SHALL NOT close a step that the user opened.
+While a run is pending, the chat SHALL show each step in order. A step SHALL show the reason that the agent gave, the action, its state and the number of results, without having to be opened. When no step is running it SHALL show that the agent is thinking. The newest step SHALL stay in view until the user scrolls, clicks or moves through the chat.
 
 #### Scenario: Step running
 - **WHEN** a poll returns a running `query_tables` step with a reason
-- **THEN** the chat shows that tables are being queried and the reason below it
+- **THEN** the chat shows the reason and that tables are being queried
 
 #### Scenario: Between two steps
 - **WHEN** all returned steps are done and the run is pending
@@ -41,7 +41,11 @@ The chat SHALL render the answer as Markdown and list its sources below: documen
 
 #### Scenario: Answer from a table
 - **WHEN** the result holds SQL rows
-- **THEN** the sources show the rows as a table and the statement as code
+- **THEN** the sources show the rows as a table with readable column names and without document IDs, and the statement as code on request
+
+#### Scenario: Greeting
+- **WHEN** the result has the note `agent_no_question`
+- **THEN** the chat asks in one line what the user would like to know, without sources or a notice
 
 #### Scenario: Document cited from a table
 - **WHEN** the answer cites a document that only a table row names

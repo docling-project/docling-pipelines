@@ -3,7 +3,7 @@ import { defineMessages } from 'react-intl';
 export const messages = defineMessages({
   scope: {
     id: 'src.components.LibraryChat.scope',
-    defaultMessage: 'Ask about the documents in this library. Each question is answered on its own, without the ones before it.',
+    defaultMessage: 'Each question is answered on its own.',
   },
   newSession: {
     id: 'src.components.LibraryChat.newSession',
@@ -57,6 +57,10 @@ export const messages = defineMessages({
     id: 'src.components.LibraryChat.otherAction',
     defaultMessage: 'Work on the question',
   },
+  stepWithReason: {
+    id: 'src.components.LibraryChat.stepWithReason',
+    defaultMessage: '{reason} – {outcome}',
+  },
   stepRunning: {
     id: 'src.components.LibraryChat.stepRunning',
     defaultMessage: '{title} (running)',
@@ -72,6 +76,10 @@ export const messages = defineMessages({
   stepFailed: {
     id: 'src.components.LibraryChat.stepFailed',
     defaultMessage: '{title} (no usable result)',
+  },
+  noQuestion: {
+    id: 'src.components.LibraryChat.noQuestion',
+    defaultMessage: 'What would you like to know about the documents in this library?',
   },
   noAnswer: {
     id: 'src.components.LibraryChat.noAnswer',

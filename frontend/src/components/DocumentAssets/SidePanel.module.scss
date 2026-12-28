@@ -29,16 +29,28 @@
   width: 32rem;
 }
 
+.expanded {
+  width: 100%;
+  border-inline-start: 0;
+}
+
 .header {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
   padding: $spacing-05 $spacing-03 $spacing-05 $spacing-05;
 
   h2 {
     @include type-style('heading-03');
 
+    flex: 1;
     margin: 0;
+  }
+}
+
+// Below this width the panel fills the page anyway.
+.expandButton:global(.cds--btn) {
+  @include breakpoint-down('md') {
+    display: none;
   }
 }
 

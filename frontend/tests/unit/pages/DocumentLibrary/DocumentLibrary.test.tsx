@@ -191,6 +191,24 @@ describe('DocumentLibrary', () => {
     expect(chatButton).toHaveFocus();
   });
 
+  it('expands the chat over the page and back without loading it again', async () => {
+    renderPage();
+    const setLink = await screen.findByRole('link', { name: 'logs' });
+    await userEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    const chat = await screen.findByText('Chat of the library');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Expand to full page' }));
+    expect(setLink).not.toBeVisible();
+    expect(chat).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'About this asset' }));
+    expect(setLink).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show beside the page' }));
+    expect(setLink).toBeVisible();
+    expect(screen.getByText('Chat of the library')).toBe(chat);
+  });
+
   it('tells an unknown library from a failed request', async () => {
     api.getDocumentLibrary.mockRejectedValueOnce(apiError(500, 'Down'));
     renderPage();

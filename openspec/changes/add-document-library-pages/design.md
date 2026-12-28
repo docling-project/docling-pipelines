@@ -24,12 +24,13 @@ scrolling and focus.
 ### The chat is a side panel
 
 The chat opens at the right, next to the documents and sets it is about, from an icon beside the info button. The two panels
-share the place. The chat stays mounted while it is hidden, so that looking at the asset details does not end a question.
+share the place. The chat stays mounted while it is hidden, so that looking at the asset details does not end a question. Long answers and wide
+tables need more room, so a button lets the chat fill the page. It starts beside the page, because most questions are short.
 
 ### Steps come from the poll
 
-The page polls once a second and maps `agent_trace` to reasoning steps. The title says what the agent does, and the text
-below it is `reason`. When no step is running, the model is deciding, so the page shows "Thinking". No streaming endpoint is
+The page polls once a second and maps `agent_trace` to reasoning steps. The title holds `reason`
+and what the agent does. A step has no content to open, because the reason is what a reader looks for. When no step is running, the model is deciding, so the page shows "Thinking". No streaming endpoint is
 needed.
 
 ### Text from the model and from documents is not trusted

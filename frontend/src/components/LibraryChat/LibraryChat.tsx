@@ -8,7 +8,6 @@ import {
   ChatCustomElement,
   MessageResponseTypes,
   MessageState,
-  ReasoningStepOpenState,
   type ChatInstance,
   type GenericItem,
   type MessageResponse,
@@ -22,7 +21,7 @@ import { runAgent } from './agentRun';
 import { errorText, numberCitations, splitSources, stepTitle } from './agentTexts';
 import { AnswerSources } from './AnswerSources';
 import { messages } from './LibraryChat.messages';
-import { escapeMarkdown, SAFE_MARKDOWN_PLUGINS } from './safeMarkdown';
+import { SAFE_MARKDOWN_PLUGINS } from './safeMarkdown';
 import styles from './LibraryChat.module.scss';
 
 /** Limit of the API. */
@@ -84,12 +83,8 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
           message_options: {
             reasoning: {
               steps: [
-                ...steps.map((step) => ({
-                  title: stepTitle(intl, step),
-                  content: escapeMarkdown(step.reason ?? ''),
-                  // Applies until the user opens or closes the step.
-                  open_state: ReasoningStepOpenState.OPEN,
-                })),
+                // Steps without content cannot be closed, so the reason is always in sight.
+                ...steps.map((step) => ({ title: stepTitle(intl, step) })),
                 ...(pending && !steps.some(({ status }) => status === 'running')
                   ? [{ title: intl.formatMessage(messages.thinking) }]
                   : []),
@@ -217,6 +212,10 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
 }
 
 function answerItems(intl: ReturnType<typeof useIntl>, result: AgentResult): GenericItem[] {
+  if (result.additional_info.notes.includes('agent_no_question')) {
+    return [{ response_type: MessageResponseTypes.TEXT, text: intl.formatMessage(messages.noQuestion) }];
+  }
+
   const hasSources = result.results.length > 0;
   const text = result.generated_text
     ? numberCitations(result.generated_text, splitSources(result).cited)

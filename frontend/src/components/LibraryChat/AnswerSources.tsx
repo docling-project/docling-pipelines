@@ -12,35 +12,40 @@ import {
 } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import type { AgentResult, SqlResult } from '@/types';
-import { cellText, noteTexts, splitSources, type SourceDocument } from './agentTexts';
+import { cellText, columnTitle, noteTexts, splitSources, type SourceDocument } from './agentTexts';
 import { messages } from './LibraryChat.messages';
 import styles from './AnswerSources.module.scss';
 
 function SqlSource({ data: { columns, rows }, metadata: { statement } }: SqlResult): React.JSX.Element {
   const intl = useIntl();
+  // Document IDs say nothing to a reader, unless they are all that was asked for.
+  const shownColumns = columns
+    .map((name, index) => ({ name, index }))
+    .filter(({ name }) => name !== 'id' || columns.length === 1);
   return (
     <>
       <div className={styles.tableScroll}>
         <Table size="sm">
           <TableHead>
             <TableRow>
-              {/* Rows have no ID, column names can repeat, and neither changes order. */}
-              {/* eslint-disable react/no-array-index-key */}
-              {columns.map((column, index) => <TableHeader key={index}>{column}</TableHeader>)}
+              {/* eslint-disable react/no-array-index-key -- rows have no ID, and neither rows nor columns change order */}
+              {shownColumns.map(({ name, index }) => <TableHeader key={index}>{columnTitle(name)}</TableHeader>)}
             </TableRow>
           </TableHead>
           <TableBody>
             {rows.map((row, rowIndex) => (
               <TableRow key={rowIndex}>
-                {row.map((value, index) => <TableCell key={index}>{cellText(value)}</TableCell>)}
+                {shownColumns.map(({ index }) => <TableCell key={index}>{cellText(row[index])}</TableCell>)}
               </TableRow>
             ))}
             {/* eslint-enable react/no-array-index-key */}
           </TableBody>
         </Table>
       </div>
-      <h4>{intl.formatMessage(messages.sqlStatement)}</h4>
-      <pre className={styles.sql}><code>{statement}</code></pre>
+      <details className={styles.statement}>
+        <summary>{intl.formatMessage(messages.sqlStatement)}</summary>
+        <pre className={styles.sql}><code>{statement}</code></pre>
+      </details>
     </>
   );
 }
@@ -71,7 +76,7 @@ export function AnswerSources({ result }: { readonly result: AgentResult }): Rea
       {result.results.length > 0 && (
         <>
           <h3>{intl.formatMessage(messages.sources)}</h3>
-          <Accordion>
+          <Accordion className={styles.sources}>
             {cited.map((document, index) => (
               <AccordionItem key={document.id} title={`${index + 1}. ${documentName(document)}`}>
                 <Passages passages={document.passages} />

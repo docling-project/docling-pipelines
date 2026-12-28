@@ -24,9 +24,37 @@
   white-space: pre-wrap;
 }
 
+// Carbon keeps a quarter of the width free beside the text.
+.sources :global(.cds--accordion__content) {
+  padding-inline: $spacing-05;
+}
+
 .tableScroll {
   max-height: 20rem;
   overflow: auto;
+
+  th,
+  td {
+    max-width: 20rem;
+    overflow-wrap: normal;
+    white-space: nowrap;
+  }
+
+  td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.statement {
+  margin-block-start: $spacing-05;
+
+  summary {
+    @include type-style('heading-compact-01');
+
+    margin-block-end: $spacing-03;
+    cursor: pointer;
+  }
 }
 
 .sql {

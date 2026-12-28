@@ -65,6 +65,14 @@ export const messages = defineMessages({
     id: 'src.components.DocumentAssets.chatTitle',
     defaultMessage: 'Chat',
   },
+  expandPanel: {
+    id: 'src.components.DocumentAssets.expandPanel',
+    defaultMessage: 'Expand to full page',
+  },
+  collapsePanel: {
+    id: 'src.components.DocumentAssets.collapsePanel',
+    defaultMessage: 'Show beside the page',
+  },
   closePanel: {
     id: 'src.components.DocumentAssets.closePanel',
     defaultMessage: 'Close panel',

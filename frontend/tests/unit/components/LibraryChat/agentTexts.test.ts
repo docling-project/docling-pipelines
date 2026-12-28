@@ -2,13 +2,13 @@ import { createIntl } from 'react-intl';
 import { describe, expect, it } from 'vitest';
 import { ResultExpiredError } from '@/components/LibraryChat/agentRun';
 import {
+  columnTitle,
   errorText,
   noteTexts,
   numberCitations,
   splitSources,
   stepTitle,
 } from '@/components/LibraryChat/agentTexts';
-import { escapeMarkdown } from '@/components/LibraryChat/safeMarkdown';
 import type { AgentStep } from '@/types';
 
 const intl = createIntl({ locale: 'en', onError: () => undefined });
@@ -23,6 +23,7 @@ describe('agent texts', () => {
     [{ status: 'done', result_count: 1 }, 'Query the tables (1 result)'],
     [{ status: 'done', result_count: null }, 'Query the tables (done)'],
     [{ status: 'failed' }, 'Query the tables (no usable result)'],
+    [{ status: 'done', reason: 'Find the total', result_count: 1 }, 'Find the total – Query the tables (1 result)'],
   ])('describes the step %j', (state, title) => {
     const step = { action: 'query_tables', reason: null, result_count: null, document_count: null, ...state } as AgentStep;
     expect(stepTitle(intl, step)).toBe(title);
@@ -77,7 +78,11 @@ describe('agent texts', () => {
     expect(numberCitations(answer, cited)).toBe('Two [1] [2] and [3].');
   });
 
-  it('escapes every character that Markdown reads', () => {
-    expect(escapeMarkdown('    <b> *x* 1. www.a.b')).toBe('\\<b\\> \\*x\\* 1\\. www\\.a\\.b');
+  it.each([
+    ['entity_investor_name', 'Investor name'],
+    ['total', 'Total'],
+    ['entity_', 'entity_'],
+  ])('writes the column %s for a reader', (column, title) => {
+    expect(columnTitle(column)).toBe(title);
   });
 });

@@ -34,6 +34,7 @@ Select the chat icon at the top right of a library and enter a question. While t
 Below the answer you find its sources: the cited documents with their numbers, the rows and SQL statement of each queried table, and the documents that were found but not cited.
 
 - Each question is answered on its own. The agent does not know your earlier questions, so ask complete questions.
+- **Expand to full page** gives long answers and wide tables more room.
 - You can open **About this asset** or close the chat while the agent works. The chat goes on and is still there when you open it again.
 - **New session** clears the chat. The chat is not saved: it is also gone when you leave the page.
 - The stop button ends the wait for an answer. The agent may still finish its work on the server.

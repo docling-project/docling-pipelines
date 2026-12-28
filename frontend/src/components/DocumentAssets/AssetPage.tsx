@@ -46,6 +46,7 @@ export function AssetPage({ name, error, onRetry, renderPanel, chat, children }:
   const [openPanel, setOpenPanel] = useState<PanelName | null>(() => (window.matchMedia(WIDE_SCREEN).matches ? 'info' : null));
   // The chat keeps its transcript while another panel is open, so it stays mounted once it was opened.
   const [chatStarted, setChatStarted] = useState(false);
+  const [chatExpanded, setChatExpanded] = useState(false);
   const panelButtons = useRef<Partial<Record<PanelName, HTMLButtonElement | null>>>({});
   const hasChat = chat !== undefined;
   const loaded = name !== undefined;
@@ -89,13 +90,15 @@ export function AssetPage({ name, error, onRetry, renderPanel, chat, children }:
       <PageLayout fullBleed>
         <h1 className="cds--visually-hidden">{name}</h1>
         <div className={styles.columns}>
-          <div className={styles.content}>{children}</div>
+          <div className={styles.content} hidden={openPanel === 'chat' && chatExpanded}>{children}</div>
           {openPanel === 'info' && renderPanel(() => { closePanel('info'); })}
           {chatStarted && (
             <SidePanel
               title={intl.formatMessage(messages.chatTitle)}
               wide
               hidden={openPanel !== 'chat'}
+              expanded={chatExpanded}
+              onToggleExpanded={() => { setChatExpanded((expanded) => !expanded); }}
               onClose={() => { closePanel('chat'); }}
             >
               {chat}

@@ -10,14 +10,18 @@ const ACTION_TITLES: Partial<Record<string, MessageDescriptor>> = {
   write_answer: messages.writeAnswer,
 };
 
-/** What the agent does in a step, with its state or its number of results. */
-export function stepTitle(intl: IntlShape, { action, status, result_count }: AgentStep): string {
+/** Why the agent takes a step, if it said so, and what it does, with the state or the number of results. */
+export function stepTitle(intl: IntlShape, { action, status, reason, result_count }: AgentStep): string {
   const title = intl.formatMessage(ACTION_TITLES[action] ?? messages.otherAction);
-  if (status === 'running') { return intl.formatMessage(messages.stepRunning, { title }); }
-  if (status === 'failed') { return intl.formatMessage(messages.stepFailed, { title }); }
-  return result_count === null
-    ? intl.formatMessage(messages.stepDone, { title })
-    : intl.formatMessage(messages.stepResults, { title, count: result_count });
+  let outcome = intl.formatMessage(messages.stepDone, { title });
+  if (status === 'running') {
+    outcome = intl.formatMessage(messages.stepRunning, { title });
+  } else if (status === 'failed') {
+    outcome = intl.formatMessage(messages.stepFailed, { title });
+  } else if (result_count !== null) {
+    outcome = intl.formatMessage(messages.stepResults, { title, count: result_count });
+  }
+  return reason ? intl.formatMessage(messages.stepWithReason, { reason, outcome }) : outcome;
 }
 
 const NOTE_TEXTS: Partial<Record<string, MessageDescriptor>> = {
@@ -59,6 +63,12 @@ export function errorText(intl: IntlShape, error: unknown): string {
   if (code === 'retrieval_queue_full') { return intl.formatMessage(errorMessages.tooMany); }
   if (status === 401 || status === 403) { return intl.formatMessage(errorMessages.noAccess); }
   return intl.formatMessage(errorMessages.general);
+}
+
+/** A column name as a reader would write it: `entity_investor_name` becomes `Investor name`. */
+export function columnTitle(column: string): string {
+  const words = column.replace(/^entity_/, '').replace(/_/g, ' ').trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : column;
 }
 
 /** A table value as text. */

@@ -27,10 +27,3 @@ const safeMarkdown = (md: MarkdownIt): void => {
 
 /** The chat caches its parser by the identity of this array, so keep it stable. */
 export const SAFE_MARKDOWN_PLUGINS: MarkdownItPlugin[] = [safeMarkdown];
-
-/** Escapes a text for a place that the chat renders as Markdown, so that it is shown character by character. */
-export const escapeMarkdown = (text: string): string =>
-  text
-    .replace(/[!-/:-@[-`{-~]/g, '\\$&')
-    // Four spaces at the start of a line would make a code block.
-    .replace(/^[ \t]+/gm, '');
