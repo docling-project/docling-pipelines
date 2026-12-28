@@ -258,6 +258,25 @@ class TestIngestSources:
         source = _source("s3", {"bucket": "docs", "prefix": "incoming/", "access_key": "AKIA", "secret_key": "sk"})
         assert (source.input, source.name, source.paths) == ("s3", "docs", ["incoming/"])
 
+    def test_azure_blob(self):
+        source = _source(
+            "azure_blob",
+            {
+                "container": "docs",
+                "prefix": "reports/",
+                "account_url": "https://acme.blob.core.windows.net",
+                "sas_token": "sv=secret",
+            },
+        )
+        assert (source.input, source.name, source.paths) == ("azure_blob", "docs", ["reports/"])
+
+    def test_gcs(self):
+        source = _source(
+            "gcs",
+            {"bucket": "docs-bucket", "prefix": "reports/", "service_account_json_path": "/secrets/sa.json"},
+        )
+        assert (source.input, source.name, source.paths) == ("gcs", "docs-bucket", ["reports/"])
+
     def test_s3_without_prefix(self):
         source = _source("s3", {"bucket": "docs"})
         assert (source.name, source.paths) == ("docs", [])

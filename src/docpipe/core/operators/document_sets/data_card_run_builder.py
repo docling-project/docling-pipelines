@@ -65,6 +65,8 @@ class DataCardRunBuilder:
     _LOCATION_RULES: ClassVar[dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
         "s3": (("bucket",), ("prefix",)),
         "ibm_cos": (("bucket",), ("prefix",)),
+        "azure_blob": (("container",), ("prefix",)),
+        "gcs": (("bucket",), ("prefix",)),
         "sharepoint": (("drive_id", "document_library_id"), ("folder_path", "file_path")),
         "onedrive": (("drive_id", "document_library_id"), ("folder_path", "file_path")),
         "dropbox": ((), ("folder_path", "file_path")),

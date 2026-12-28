@@ -154,6 +154,33 @@ def _milvus_info(*, config: dict[str, Any]) -> _Info:
     return (f"milvus://{host or 'localhost'}:{config.get('port') or 19530}", name)
 
 
+def _azure_blob_info(*, config: dict[str, Any]) -> _Info:
+    """Azure Blob Storage: ``wasbs://{container}@{host}``, prefix as name.
+
+    Takes the host from ``account_url``, else from ``AccountName=`` (and ``EndpointSuffix=``, default
+    ``core.windows.net``) in ``connection_string``. Never returns any other part of the connection string.
+    """
+    container = str(config.get("container") or _UNKNOWN)
+    host = _UNKNOWN
+    account_url = config.get("account_url")
+    if account_url and account_url != REFERENCE_PLACEHOLDER:
+        parsed = urlparse(str(account_url))
+        if parsed.hostname:
+            host = parsed.hostname
+    elif conn := config.get("connection_string"):
+        if isinstance(conn, str) and conn != REFERENCE_PLACEHOLDER:
+            parts: dict[str, str] = {}
+            for segment in conn.split(";"):
+                if "=" in segment:
+                    k, _, v = segment.partition("=")
+                    parts[k.strip().lower()] = v.strip()
+            account_name = parts.get("accountname")
+            if account_name:
+                suffix = parts.get("endpointsuffix") or "core.windows.net"
+                host = f"{account_name}.blob.{suffix}"
+    return (f"wasbs://{container}@{host}", _path_name(path=config.get("prefix")))
+
+
 def _generic_info(*, dataset_type: str, config: dict[str, Any], role: str | None) -> _Info:
     """Fallback for a type with no rule.
 
@@ -183,6 +210,12 @@ def _rules() -> dict[str, _Rule]:
         C.PROVIDER_S3: _Rule(
             "s3://{bucket}",
             name_fields=("key_prefix", "prefix"),
+            is_path=True,
+            namespace_fields={"bucket": (("bucket",), _UNKNOWN)},
+        ),
+        C.PROVIDER_GCS: _Rule(
+            "gs://{bucket}",
+            name_fields=("prefix",),
             is_path=True,
             namespace_fields={"bucket": (("bucket",), _UNKNOWN)},
         ),
@@ -243,6 +276,8 @@ def get_dataset_info(*, dataset_type: str, config: dict[str, Any], role: str | N
         info = _slack_info(config=resolved)
     elif dataset_type == C.PROVIDER_MILVUS:
         info = _milvus_info(config=resolved)
+    elif dataset_type == C.PROVIDER_AZURE_BLOB:
+        info = _azure_blob_info(config=resolved)
     elif dataset_type in _rules():
         info = _apply_rule(rule=_rules()[dataset_type], config=resolved)
     return info or _generic_info(dataset_type=dataset_type, config=resolved, role=role)

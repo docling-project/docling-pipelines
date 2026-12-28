@@ -283,7 +283,20 @@ MAX_FILES_DEFAULT_VALUE: int = 100
 INCLUDE_FILTER_KEY: str = "include_filter"
 EXCLUDE_FILTER_KEY: str = "exclude_filter"
 ADAPTER_MANAGED_PROVIDERS: frozenset[str] = frozenset(
-    {"s3", "ibm_cos", "sharepoint", "onedrive", "google_drive", "box_driver", "dropbox", "slack", "filesystem", "web"}
+    {
+        "s3",
+        "ibm_cos",
+        "azure_blob",
+        "gcs",
+        "sharepoint",
+        "onedrive",
+        "google_drive",
+        "box_driver",
+        "dropbox",
+        "slack",
+        "filesystem",
+        "web",
+    }
 )
 
 logger = get_logger()
@@ -1024,9 +1037,11 @@ class IngestSourceOperator(AbstractOperator):
     @staticmethod
     def _get_provider_schemas() -> dict[str, Any]:
         """Return provider-specific connection field schemas in docpipe metadata vocabulary."""
+        from docpipe.core.operators.ingest.adapters.outbound.sources.azure_blob.config import AzureBlobSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.box.config import BoxSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.dropbox.config import DropboxSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.filesystem.config import FilesystemSourceConfig
+        from docpipe.core.operators.ingest.adapters.outbound.sources.gcs.config import GcsSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.google_drive.config import GoogleDriveSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.onedrive.config import OneDriveSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.s3.config import S3SourceConfig
@@ -1039,6 +1054,8 @@ class IngestSourceOperator(AbstractOperator):
             "filesystem": OperatorUtils.model_schema_to_docpipe(schema=FilesystemSourceConfig.model_json_schema()),
             "s3": s3_schema,
             "ibm_cos": s3_schema,
+            "azure_blob": OperatorUtils.model_schema_to_docpipe(schema=AzureBlobSourceConfig.model_json_schema()),
+            "gcs": OperatorUtils.model_schema_to_docpipe(schema=GcsSourceConfig.model_json_schema()),
             "google_drive": OperatorUtils.model_schema_to_docpipe(schema=GoogleDriveSourceConfig.model_json_schema()),
             "onedrive": OperatorUtils.model_schema_to_docpipe(schema=OneDriveSourceConfig.model_json_schema()),
             "sharepoint": OperatorUtils.model_schema_to_docpipe(schema=SharePointSourceConfig.model_json_schema()),
@@ -1051,9 +1068,11 @@ class IngestSourceOperator(AbstractOperator):
     @staticmethod
     def _get_secret_fields_by_provider() -> dict[str, dict[str, list[str]]]:
         """Aggregate each source adapter config class's secret-capable declarations per provider."""
+        from docpipe.core.operators.ingest.adapters.outbound.sources.azure_blob.config import AzureBlobSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.box.config import BoxSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.dropbox.config import DropboxSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.filesystem.config import FilesystemSourceConfig
+        from docpipe.core.operators.ingest.adapters.outbound.sources.gcs.config import GcsSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.google_drive.config import GoogleDriveSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.onedrive.config import OneDriveSourceConfig
         from docpipe.core.operators.ingest.adapters.outbound.sources.s3.config import S3SourceConfig
@@ -1069,6 +1088,8 @@ class IngestSourceOperator(AbstractOperator):
                 "filesystem": FilesystemSourceConfig,
                 "s3": S3SourceConfig,
                 "ibm_cos": S3SourceConfig,
+                "azure_blob": AzureBlobSourceConfig,
+                "gcs": GcsSourceConfig,
                 "google_drive": GoogleDriveSourceConfig,
                 "onedrive": OneDriveSourceConfig,
                 "sharepoint": SharePointSourceConfig,
@@ -1155,13 +1176,13 @@ class IngestSourceOperator(AbstractOperator):
             OperatorConstants.Misc.SDK: True,
             OperatorConstants.Misc.CATEGORY: IngestSourceOperator.category.value,
             OperatorConstants.Misc.LABEL: "Remote Source Ingest",
-            OperatorConstants.Config.DESCRIPTION: "Ingest documents from remote storage sources (S3, IBM COS, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack, filesystem, web).",
+            OperatorConstants.Config.DESCRIPTION: "Ingest documents from remote storage sources (S3, IBM COS, Azure Blob, GCS, SharePoint, OneDrive, Google Drive, Box, Dropbox, Slack, filesystem, web).",
             OperatorConstants.Config.FEATURES: metadata_features,
             OperatorConstants.Misc.IS_OPERATOR_AVAILABLE: IngestSourceOperator.is_available(),
             OperatorConstants.Config.ATTRIBUTES: {
                 PROVIDER_KEY: {
                     OperatorConstants.Columns.NAME: "Provider",
-                    OperatorConstants.Config.DESCRIPTION: "Storage provider (s3, ibm_cos, sharepoint, onedrive, google_drive, box_driver, dropbox, slack, filesystem, web, custom)",
+                    OperatorConstants.Config.DESCRIPTION: "Storage provider (s3, ibm_cos, azure_blob, gcs, sharepoint, onedrive, google_drive, box_driver, dropbox, slack, filesystem, web, custom)",
                     OperatorConstants.Config.REQUIRED: True,
                     OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                     OperatorConstants.Config.VALID_VALUES: sorted(ADAPTER_MANAGED_PROVIDERS | {"custom"}),

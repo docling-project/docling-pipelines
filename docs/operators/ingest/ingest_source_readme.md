@@ -356,7 +356,76 @@ node_config = {
 
 See the [Slack Source Adapter README](../../../src/docpipe/core/operators/ingest/adapters/outbound/sources/slack/README.md) for grouping modes, document metadata fields, and troubleshooting.
 
-### 9. Custom Loaders
+### 9. Azure Blob Storage
+Ingest documents from an Azure Blob Storage container using the `azure-storage-blob` SDK. Listing is metadata-only and lazily paged; binary content is downloaded on demand.
+
+**Configuration:**
+```json
+{
+  "provider": "azure_blob",
+  "provider_config": {
+    "container": "my-documents",
+    "account_url": "https://myaccount.blob.core.windows.net",
+    "sas_token": "${AZURE_SAS_TOKEN}",
+    "prefix": "documents/reports/",
+    "recursive": true,
+    "exclude_patterns": ["*.tmp", "~$*"],
+    "max_file_size_mb": 100,
+    "skip_hidden_files": true,
+    "skip_empty_files": true
+  },
+  "include_filter": "pdf,docx",
+  "max_files": 100
+}
+```
+
+**Parameters:**
+- `container` (required): Azure Blob Storage container name
+- `connection_string` (credential mode 1): Storage account connection string
+- `account_url` (credential modes 2–3): Blob service endpoint URL (e.g., `https://<account>.blob.core.windows.net`; no query string or user info)
+- `account_key` (credential mode 2): Storage account key (used with `account_url`)
+- `sas_token` (credential mode 3): Shared access signature token (used with `account_url`)
+- `prefix` (optional): Key prefix to filter blobs (default: `""`)
+- `recursive` (optional): Recursively traverse nested prefixes (default: `true`)
+- `exclude_patterns`, `max_file_size_mb`, `skip_hidden_files`, `skip_empty_files`: Same filtering options as S3
+
+See the [Azure Blob Source Adapter README](../../../src/docpipe/core/operators/ingest/adapters/outbound/sources/azure_blob/README.md) for credential modes, ADLS Gen2 notes, and large-container listing details.
+
+### 10. Google Cloud Storage
+Ingest documents from a Google Cloud Storage (GCS) bucket using the `google-cloud-storage` SDK. Listing is metadata-only and lazily paged; binary content is downloaded on demand.
+
+**Configuration:**
+```json
+{
+  "provider": "gcs",
+  "provider_config": {
+    "bucket": "my-documents",
+    "service_account_json_path": "/secrets/gcs-reader.json",
+    "project_id": "my-project",
+    "prefix": "documents/reports/",
+    "recursive": true,
+    "exclude_patterns": ["*.tmp", "~$*"],
+    "max_file_size_mb": 100,
+    "skip_hidden_files": true,
+    "skip_empty_files": true
+  },
+  "include_filter": "pdf,docx",
+  "max_files": 100
+}
+```
+
+**Parameters:**
+- `bucket` (required): Google Cloud Storage bucket name
+- `service_account_json` (credential mode 1): Inline service account key as a JSON object or JSON string
+- `service_account_json_path` (credential mode 2): Path to a service account key file
+- `project_id` (optional): Google Cloud project ID (defaults to the project in the service account key)
+- `prefix` (optional): Key prefix to filter objects (default: `""`)
+- `recursive` (optional): Recursively traverse nested prefixes (default: `true`)
+- `exclude_patterns`, `max_file_size_mb`, `skip_hidden_files`, `skip_empty_files`: Same filtering options as S3
+
+See the [GCS Source Adapter README](../../../src/docpipe/core/operators/ingest/adapters/outbound/sources/gcs/README.md) for service account modes and listing notes.
+
+### 11. Custom Loaders
 Extend functionality with custom LangChain-compatible loaders.
 
 **Configuration:**
@@ -435,7 +504,7 @@ See the [Usage](#usage) section above and per-provider configuration in [Support
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `provider` | string | **Yes** | — | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
+| `provider` | string | **Yes** | — | Source provider: `filesystem`, `s3`, `ibm_cos`, `azure_blob`, `gcs`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
 | `provider_config` | object | **Yes** | — | All provider-specific parameters including credentials in a single dict |
 | `include_filter` | string | No | all types | Comma-separated file extensions to include (no dot) |
 | `max_files` | integer | No | `100` | Maximum files to ingest |
@@ -659,7 +728,7 @@ tables, metadata = ingest_node.transform(input_table)
 
 ## Credentials from Vault
 
-The S3, IBM COS, Google Drive, OneDrive, SharePoint, Box, Dropbox and Slack providers accept a `vault://` reference as the
+The S3, IBM COS, Azure Blob, GCS, Google Drive, OneDrive, SharePoint, Box, Dropbox and Slack providers accept a `vault://` reference as the
 whole value of a credential field in `provider_config`. The `filesystem` and `web` providers declare no such field.
 
 ```json
@@ -818,7 +887,7 @@ Initialize the operator with configuration.
 
 **Parameters:**
 - `node_config` (dict): Configuration dictionary containing:
-  - `provider` (str): Provider identifier (s3, google_drive, sharepoint, onedrive, box_driver, dropbox, slack, filesystem, web, custom)
+  - `provider` (str): Provider identifier (s3, ibm_cos, azure_blob, gcs, google_drive, sharepoint, onedrive, box_driver, dropbox, slack, filesystem, web, custom)
   - `provider_config` (dict): All provider-specific parameters including credentials in a single dict
   - `job_id` (str, optional): Job identifier for tracking
   - `job_run_id` (str, optional): Job run identifier

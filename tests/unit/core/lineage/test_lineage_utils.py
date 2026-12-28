@@ -205,12 +205,12 @@ class TestLineageUtils:
         # Custom provider with paths
         custom_op = {
             "config": {
-                "provider": "azure_blob",
+                "provider": "custom_object_store",
                 "connection_params": {"paths": ["container/data"]},
             }
         }
         assert LineageUtils.derive_dataset_info_from_ingest(ingest_operator=custom_op) == (
-            "azure_blob://source",
+            "custom_object_store://source",
             "container/data",
         )
 
@@ -638,11 +638,46 @@ class TestLineageUtils:
 
     def test_get_dataset_info_unknown_type_keeps_source_and_destination_apart(self) -> None:
         """An unrecognised provider used on both ends must not collapse into one dataset (cycle in Marquez)."""
-        src = LineageUtils.get_dataset_info(dataset_type="azure_blob", config={}, role="source")
-        dst = LineageUtils.get_dataset_info(dataset_type="azure_blob", config={}, role="destination")
-        assert src == ("azure_blob://source", "source")
-        assert dst == ("azure_blob://destination", "output")
+        src = LineageUtils.get_dataset_info(dataset_type="custom_object_store", config={}, role="source")
+        dst = LineageUtils.get_dataset_info(dataset_type="custom_object_store", config={}, role="destination")
+        assert src == ("custom_object_store://source", "source")
+        assert dst == ("custom_object_store://destination", "output")
         assert src != dst
+
+    def test_gcs_dataset_info(self) -> None:
+        assert LineageUtils.get_dataset_info(
+            dataset_type="gcs", config={"bucket": "docs-bucket", "prefix": "reports/"}
+        ) == ("gs://docs-bucket", "reports")
+        assert LineageUtils.get_dataset_info(dataset_type="gcs", config={"bucket": "docs-bucket"}) == (
+            "gs://docs-bucket",
+            "/",
+        )
+
+    def test_azure_blob_dataset_info(self) -> None:
+        assert LineageUtils.get_dataset_info(
+            dataset_type="azure_blob",
+            config={
+                "account_url": "https://acme.blob.core.windows.net",
+                "container": "docs",
+                "prefix": "reports/",
+            },
+        ) == ("wasbs://docs@acme.blob.core.windows.net", "reports")
+
+        conn_str = (
+            "DefaultEndpointsProtocol=https;AccountName=acme;"
+            "AccountKey=super-secret-key-value;EndpointSuffix=core.windows.net"
+        )
+        ns, name = LineageUtils.get_dataset_info(
+            dataset_type="azure_blob",
+            config={"connection_string": conn_str, "container": "docs", "prefix": "reports/"},
+        )
+        assert (ns, name) == ("wasbs://docs@acme.blob.core.windows.net", "reports")
+        assert "super-secret-key-value" not in ns
+
+        assert LineageUtils.get_dataset_info(
+            dataset_type="azure_blob",
+            config={"connection_string": "vault://kv/azure#conn", "container": "docs"},
+        ) == ("wasbs://docs@unknown", "/")
 
     def test_provider_aliases_resolve_like_their_canonical_provider(self) -> None:
         """The Box source registers as ``box_driver`` and IBM COS aliases ``s3``; both must get a real ID.

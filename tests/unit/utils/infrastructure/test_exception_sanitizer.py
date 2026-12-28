@@ -638,6 +638,18 @@ class TestCategoryFallbacks:
 
         assert text == f"{KEY}: {CATEGORY_CLIENT}"
 
+    def test_azure_client_module_exception(self):
+        """An AzureError falls into the client category without echoing its message."""
+        from azure.core.exceptions import AzureError
+
+        text = sanitize_exception(
+            exc=AzureError(f"https://acct.blob.core.windows.net/?sig={CANARY}"),
+            config_key=KEY,
+        )
+
+        assert text == f"{KEY}: {CATEGORY_CLIENT}"
+        assert CANARY not in text
+
     def test_wrapper_with_empty_message_falls_back_to_the_category(self):
         """A wrapper that has no text of its own is replaced by the cause category."""
         try:

@@ -49,6 +49,8 @@ class TestSourceAdapterFactory:
         assert "onedrive" in names
         assert "sharepoint" in names
         assert "s3" in names
+        assert SourceAdapterFactory.is_registered("azure_blob")
+        assert SourceAdapterFactory.is_registered("gcs")
 
     def test_create_unknown_adapter_raises(self):
         with pytest.raises(ValueError, match="Unknown source adapter"):

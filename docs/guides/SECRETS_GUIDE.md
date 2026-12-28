@@ -85,6 +85,8 @@ Paths in the table are relative to the operator `config`.
 | Operator | Provider | Secret-capable fields |
 |---|---|---|
 | `ingest_source` | `s3`, `ibm_cos` | `provider_config.{access_key, secret_key, bucket, endpoint_url, region}` |
+| | `azure_blob` | `provider_config.{account_key, account_url, connection_string, container, sas_token}` |
+| | `gcs` | `provider_config.{bucket, service_account_json, service_account_json_path}` |
 | | `google_drive` | `provider_config.{credentials_json, credentials_path, service_account_json, service_account_json_path, token_path}` |
 | | `onedrive` | `provider_config.{client_id, client_secret, drive_id, tenant_id}` |
 | | `sharepoint` | `provider_config.{client_id, client_secret, document_library_id, tenant_id}` |
@@ -151,7 +153,7 @@ secret that the platform identity can read.
 ### Allowed destinations
 
 `allowed_destinations` is a list of host globs. It applies when a secret-bearing node also sets a literal network
-destination in `endpoint_url`, `host`, `uri`, `api_base`, `url` or `base_url`. The platform parses the host from the
+destination in `endpoint_url`, `host`, `uri`, `api_base`, `url`, `base_url` or `account_url`. The platform parses the host from the
 literal, lower-cases it and matches it with `fnmatch`. This stops an author from pairing a permitted secret with a host
 they control.
 

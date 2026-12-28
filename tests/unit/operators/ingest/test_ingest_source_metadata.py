@@ -11,6 +11,8 @@ EXPECTED_PROVIDERS = {
     "filesystem",
     "s3",
     "ibm_cos",
+    "azure_blob",
+    "gcs",
     "google_drive",
     "onedrive",
     "sharepoint",
@@ -23,6 +25,8 @@ EXPECTED_PROVIDERS = {
 EXPECTED_SENSITIVE_FIELDS: dict[str, set[str]] = {
     "s3": {"access_key", "secret_key"},
     "ibm_cos": {"access_key", "secret_key"},
+    "azure_blob": {"connection_string", "account_key", "sas_token"},
+    "gcs": {"service_account_json", "service_account_json_path"},
     "onedrive": {"client_id", "client_secret", "tenant_id"},
     "sharepoint": {"client_id", "client_secret", "tenant_id"},
     "google_drive": {
@@ -81,3 +85,15 @@ def test_provider_config_attribute_is_required() -> None:
     metadata = IngestSourceOperator.get_metadata()
     provider_config = metadata["attributes"]["provider_config"]
     assert provider_config.get("required") is True
+
+
+def test_provider_valid_values_and_secret_fields_include_object_stores() -> None:
+    metadata = IngestSourceOperator.get_metadata()
+    valid_values = metadata["attributes"]["provider"]["valid_values"]
+    assert "azure_blob" in valid_values
+    assert "gcs" in valid_values
+
+    by_provider = metadata["secret_fields_by_provider"]["provider"]
+    assert "provider_config.sas_token" in by_provider["azure_blob"]
+    assert "provider_config.account_url" in by_provider["azure_blob"]
+    assert "provider_config.service_account_json" in by_provider["gcs"]
