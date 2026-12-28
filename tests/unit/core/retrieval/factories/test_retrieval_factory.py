@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from docpipe.core.constants.constants import DocpipeConstants
 from docpipe.core.retrieval.factories import retrieval_factory
 from docpipe.core.retrieval.factories.retrieval_factory import RetrievalServiceFactory, RetrievalServices
 from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
@@ -24,7 +25,7 @@ def logged(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 def _create(monkeypatch: pytest.MonkeyPatch, block: Any) -> RetrievalServices | None:
     monkeypatch.setattr(DocpipeConfigLoader, "get", lambda **_: block)
-    return RetrievalServiceFactory.create(build_resolver=MagicMock())
+    return RetrievalServiceFactory.create(build_resolver=MagicMock(), build_document_sets=MagicMock())
 
 
 def test_enabled_service_knows_every_provider(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -52,7 +53,7 @@ def test_disabled_opens_no_storage(monkeypatch: pytest.MonkeyPatch, logged: Magi
     monkeypatch.setattr(DocpipeConfigLoader, "get", lambda **_: block)
     build_resolver = MagicMock()
 
-    assert RetrievalServiceFactory.create(build_resolver=build_resolver) is None
+    assert RetrievalServiceFactory.create(build_resolver=build_resolver, build_document_sets=MagicMock()) is None
     build_resolver.assert_not_called()
     logged.error.assert_not_called()
 
@@ -63,7 +64,7 @@ def test_unreachable_storage_disables_retrieval_instead_of_stopping_the_server(
     monkeypatch.setattr(DocpipeConfigLoader, "get", lambda **_: {"enabled": True})
     build_resolver = MagicMock(side_effect=ConnectionError("db.internal refused"))
 
-    assert RetrievalServiceFactory.create(build_resolver=build_resolver) is None
+    assert RetrievalServiceFactory.create(build_resolver=build_resolver, build_document_sets=MagicMock()) is None
     assert "db.internal" not in str(logged.error.call_args)
 
 
@@ -88,3 +89,83 @@ def test_unusable_model_disables_retrieval_without_logging_the_error(
 
     assert _create(monkeypatch, {"enabled": True, "llm": _LLM}) is None
     assert "llm.internal" not in str(logged.error.call_args)
+
+
+class TestSql:
+    @staticmethod
+    def _create(
+        monkeypatch: pytest.MonkeyPatch, *, assets: dict[str, Any], **block: Any
+    ) -> tuple[RetrievalServices | None, MagicMock]:
+        config = {
+            "retrieval": {"enabled": True, "llm": _LLM, "sql": {"enabled": True}} | block,
+            "assets_management": assets,
+        }
+        monkeypatch.setattr(DocpipeConfigLoader, "get", lambda *, key, **_: config[key])
+        monkeypatch.setattr(retrieval_factory, "InferenceBridge", MagicMock())
+        build_document_sets = MagicMock()
+        services = RetrievalServiceFactory.create(build_resolver=MagicMock(), build_document_sets=build_document_sets)
+        return services, build_document_sets
+
+    @pytest.mark.parametrize("block", [{"sql": {}}, {"llm": None}], ids=["switched-off", "no-model"])
+    def test_disabled_sql_builds_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, logged: MagicMock, block: dict[str, Any]
+    ) -> None:
+        services, build_document_sets = self._create(monkeypatch, assets={}, **block)
+
+        assert services is not None
+        assert services.search._sql_retriever is None
+        build_document_sets.assert_not_called()
+        logged.warning.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("settings", "path"),
+        [({"database_path": "data/x.duckdb"}, "data/x.duckdb"), ({}, DocpipeConstants.DOCUMENT_SET_DEFAULT_DB_PATH)],
+    )
+    def test_queries_use_the_file_of_the_data_store(
+        self, monkeypatch: pytest.MonkeyPatch, settings: dict[str, str], path: str
+    ) -> None:
+        services, _ = self._create(
+            monkeypatch, assets={"documentset_repository": {"type": "postgres", "config": settings}}
+        )
+
+        assert services is not None
+        retriever = services.search._sql_retriever
+        assert retriever is not None
+        assert retriever._engine._database_path == path  # type: ignore[attr-defined]
+        assert retriever._source._database_path == path  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        ("sets", "libraries", "shared"),
+        [
+            (("duckdb", "a.duckdb"), ("duckdb", "a.duckdb"), True),
+            (("duckdb", "a.duckdb"), ("postgres", "b.duckdb"), True),
+            (("postgres", "a.duckdb"), ("duckdb", "./a.duckdb"), True),
+            (("postgres", None), ("duckdb", None), True),
+            (("postgres", "a.duckdb"), ("duckdb", "b.duckdb"), False),
+            (("postgres", "a.duckdb"), ("postgres", "a.duckdb"), False),
+        ],
+        ids=["both", "only-sets", "only-libraries", "default-path", "other-file", "postgres"],
+    )
+    def test_one_warning_when_the_file_is_shared(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        sets: tuple[str, str | None],
+        libraries: tuple[str, str | None],
+        shared: bool,
+    ) -> None:
+        def _repository(kind: str, path: str | None) -> dict[str, Any]:
+            return {"type": kind, "config": {"database_path": path} if path else {}}
+
+        services, _ = self._create(
+            monkeypatch,
+            assets={
+                "documentset_repository": _repository(*sets),
+                "documentlibrary_repository": _repository(*libraries),
+            },
+        )
+
+        assert services is not None
+        warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+        assert ["shares its DuckDB file" in warning for warning in warnings] == [True] * shared
+        assert "a.duckdb" not in caplog.text

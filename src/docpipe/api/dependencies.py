@@ -306,19 +306,25 @@ def create_retrieval_services() -> "RetrievalServices | None":
     # Loads the clients of every vector store, so it stays out of the import of the API.
     from docpipe.core.retrieval.factories.retrieval_factory import RetrievalServiceFactory
 
-    return RetrievalServiceFactory.create(build_resolver=_build_derivative_resolver)
+    return RetrievalServiceFactory.create(
+        build_resolver=_build_derivative_resolver, build_document_sets=_build_document_set_service
+    )
+
+
+def _build_document_set_service() -> DocumentSetService:
+    """Build the document set service outside a request, where FastAPI injects nothing."""
+    return get_document_set_service(
+        repository=get_document_set_repository(),
+        data_store=get_document_set_data_store(),
+        attachment_repository=get_document_set_attachment_repository(),
+    )
 
 
 def _build_derivative_resolver() -> DerivativeResolverPort:
-    """Build the resolver outside a request, where FastAPI injects nothing."""
-    document_sets = get_document_set_repository()
+    """Build the resolver outside a request, like the document set service."""
     return get_derivative_resolver(
-        data_card_service=get_data_card_service(repository=document_sets),
-        document_set_service=get_document_set_service(
-            repository=document_sets,
-            data_store=get_document_set_data_store(),
-            attachment_repository=get_document_set_attachment_repository(),
-        ),
+        data_card_service=get_data_card_service(repository=get_document_set_repository()),
+        document_set_service=_build_document_set_service(),
         document_library_service=get_document_library_service(repository=get_document_library_repository()),
     )
 

@@ -64,7 +64,7 @@ class VectorRetriever:
         )
         return SearchOutcome(
             results=[
-                ResultItem(document_set_id=target.document_set_id, data=hits)
+                ResultItem(document_set_id=target.document_set_id, data=hits, correlatable=target.correlatable)
                 for target, hits in zip(targets, hits_by_store, strict=True)
                 if hits
             ],
