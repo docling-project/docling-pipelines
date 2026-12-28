@@ -138,9 +138,9 @@ class LLMAdapterFactory:
                 timeout=provider_config.get("timeout", ServiceConstants.DEFAULT_WATSONX_REQUEST_TIMEOUT_SECONDS),
             )
         if provider == "litellm":
-            # Extract connection-level config (stream, timeout) for the HTTP client
+            # Settings for every request; extra_body holds what only one server knows, such as a thinking mode
             extra_kwargs = {}
-            for key in ("stream", "timeout"):
+            for key in ("stream", "timeout", "extra_body"):
                 if key in provider_config:
                     extra_kwargs[key] = provider_config[key]
             return LiteLLMAdapter(

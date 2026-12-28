@@ -52,7 +52,7 @@ class TestCreateInferenceAdapter:
         )
 
     def test_litellm_forwards_connection_options(self):
-        """stream and timeout are forwarded to the LiteLLM client; other keys are not."""
+        """stream, timeout and extra_body are forwarded to the LiteLLM client; other keys are not."""
         with patch(_LITELLM_CLIENT) as client_cls:
             adapter = LLMAdapterFactory.create_inference_adapter(
                 provider="litellm",
@@ -62,6 +62,7 @@ class TestCreateInferenceAdapter:
                     "api_base": "http://localhost:11434/v1",
                     "stream": True,
                     "timeout": 30,
+                    "extra_body": {"chat_template_kwargs": {"enable_thinking": True}},
                     "unrelated": "ignored",
                 },
             )
@@ -72,7 +73,23 @@ class TestCreateInferenceAdapter:
         assert kwargs["api_base"] == "http://localhost:11434/v1"
         assert kwargs["stream"] is True
         assert kwargs["timeout"] == 30
+        assert kwargs["extra_body"] == {"chat_template_kwargs": {"enable_thinking": True}}
         assert "unrelated" not in kwargs
+
+    def test_litellm_extra_body_reaches_the_request(self):
+        """A server setting of the flow, such as a thinking mode, is part of the call to the provider."""
+        extra_body = {"chat_template_kwargs": {"enable_thinking": True}}
+        adapter = LLMAdapterFactory.create_inference_adapter(
+            provider="litellm",
+            model_id="openai/some-model",
+            provider_config={"api_key": "k", "extra_body": extra_body},  # pragma: allowlist secret
+        )
+
+        with patch("litellm.completion") as completion:
+            completion.return_value.choices[0].message.content = "ok"
+            adapter.chat(messages=[{"role": "user", "content": "hi"}])
+
+        assert completion.call_args.kwargs["extra_body"] == extra_body
 
     def test_litellm_without_config(self):
         """A missing provider_config is treated as empty."""
@@ -82,8 +99,7 @@ class TestCreateInferenceAdapter:
         kwargs = client_cls.call_args.kwargs
         assert kwargs["api_key"] is None
         assert kwargs["api_base"] is None
-        assert "stream" not in kwargs
-        assert "timeout" not in kwargs
+        assert kwargs.keys().isdisjoint({"stream", "timeout", "extra_body"})
 
 
 class TestCreateEmbeddingAdapter:

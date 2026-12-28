@@ -40,7 +40,7 @@ _TARGET = VectorStoreTarget(
     provider="any",
     path="Docs",
     connection={"host": "localhost"},
-    embedding=EmbeddingModel(provider="litellm", model_id="m", dimension_size=2),
+    embedding=EmbeddingModel(provider="litellm", model_id="m"),
     document_id_field="my_id",
     text_field="my_text",
     vector_field="my_vector",

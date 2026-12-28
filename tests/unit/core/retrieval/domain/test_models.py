@@ -46,7 +46,7 @@ def _target(**overrides: Any) -> VectorStoreTarget:
         "provider": "opensearch",
         "path": "docs",
         "connection": {"password": "hunter2"},  # pragma: allowlist secret
-        "embedding": EmbeddingModel(provider="litellm", model_id="m", dimension_size=384),
+        "embedding": EmbeddingModel(provider="litellm", model_id="m"),
         "document_id_field": "document_id",
         "text_field": "text",
         "vector_field": "vector_embeddings",
