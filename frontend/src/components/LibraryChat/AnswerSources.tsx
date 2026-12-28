@@ -23,18 +23,32 @@ import { cellText, columnTitle, noteTexts, queriedTables, splitSources, type Sou
 import { messages } from './LibraryChat.messages';
 import styles from './AnswerSources.module.scss';
 
+interface ScrollAreaProps {
+  readonly label: string;
+  readonly children: React.ReactNode;
+}
+
+/** A part of limited height with a scrollbar of its own. */
+export function ScrollArea({ label, children }: ScrollAreaProps): React.JSX.Element {
+  return (
+    // Keyboard users can only scroll what they can focus.
+    <div className={styles.scrollArea} role="region" aria-label={label} tabIndex={0}>{children}</div>
+  );
+}
+
 function Rows({ columns, rows }: SqlResult['data']): React.JSX.Element {
   const intl = useIntl();
   if (rows.length === 0) { return <p>{intl.formatMessage(messages.noRows)}</p>; }
 
-  const allColumns = columns.map((name, index) => ({ name, index }));
   // Document IDs and empty columns say nothing to a reader.
-  const readable = allColumns.filter(({ name, index }) => name !== 'id' && rows.some((row) => (row[index] ?? '') !== ''));
-  const shownColumns = readable.length > 0 ? readable : allColumns;
+  const namedColumns = columns.map((name, index) => ({ name, index })).filter(({ name }) => name !== 'id');
+  if (namedColumns.length === 0) { return <p>{intl.formatMessage(messages.onlyIds)}</p>; }
+
+  const filledColumns = namedColumns.filter(({ index }) => rows.some((row) => (row[index] ?? '') !== ''));
+  const shownColumns = filledColumns.length > 0 ? filledColumns : namedColumns;
   return (
-    // Keyboard users can only scroll what they can focus.
-    <div className={styles.tableScroll} role="region" aria-label={intl.formatMessage(messages.rowsTab)} tabIndex={0}>
-      <Table size="sm">
+    <ScrollArea label={intl.formatMessage(messages.rowsTab)}>
+      <Table size="sm" className={styles.table}>
         <TableHead>
           <TableRow>
             {/* eslint-disable react/no-array-index-key -- rows have no ID, and neither rows nor columns change order */}
@@ -50,11 +64,12 @@ function Rows({ columns, rows }: SqlResult['data']): React.JSX.Element {
           {/* eslint-enable react/no-array-index-key */}
         </TableBody>
       </Table>
-    </div>
+    </ScrollArea>
   );
 }
 
-function QueriedTable({ data, metadata }: SqlResult): React.JSX.Element {
+/** The rows and the statement of a query in two tabs. */
+export function QueriedTable({ data, metadata }: SqlResult): React.JSX.Element {
   const intl = useIntl();
   return (
     <Tabs>
@@ -100,12 +115,22 @@ function Passages({ passages }: Pick<SourceDocument, 'passages'>): React.JSX.Ele
   return passages.map((text) => <blockquote key={text} className={styles.passage}>{text}</blockquote>);
 }
 
+/** Documents with their name and their passages. */
+export function Documents({ documents }: { readonly documents: SourceDocument[] }): React.JSX.Element[] {
+  const intl = useIntl();
+  return documents.map((document) => (
+    <section key={document.id}>
+      <h4 className={styles.documentName}>{document.name ?? intl.formatMessage(messages.unnamedDocument)}</h4>
+      <Passages passages={document.passages} />
+    </section>
+  ));
+}
+
 /** What was left out of an answer, and the passages and tables behind it. All of it is plain text. */
 export function AnswerSources({ result }: { readonly result: AgentResult }): React.JSX.Element {
   const intl = useIntl();
   const { cited, others } = splitSources(result);
   const notes = noteTexts(intl, result.additional_info.notes);
-  const documentName = ({ name }: SourceDocument): string => name ?? intl.formatMessage(messages.unnamedDocument);
   // Nothing was left out of the search then.
   const onlyLostCitation = result.additional_info.notes.join() === 'agent_citation_removed';
 
@@ -125,7 +150,10 @@ export function AnswerSources({ result }: { readonly result: AgentResult }): Rea
           <h3>{intl.formatMessage(messages.sources)}</h3>
           <Accordion className={styles.sources}>
             {cited.map((document) => (
-              <AccordionItem key={document.id} title={<SourceTitle icon={Document} text={documentName(document)} />}>
+              <AccordionItem
+                key={document.id}
+                title={<SourceTitle icon={Document} text={document.name ?? intl.formatMessage(messages.unnamedDocument)} />}
+              >
                 <Passages passages={document.passages} />
               </AccordionItem>
             ))}
@@ -147,12 +175,7 @@ export function AnswerSources({ result }: { readonly result: AgentResult }): Rea
             ))}
             {others.length > 0 && (
               <AccordionItem title={intl.formatMessage(messages.otherDocuments, { count: others.length })}>
-                {others.map((document) => (
-                  <section key={document.id}>
-                    <h4>{documentName(document)}</h4>
-                    <Passages passages={document.passages} />
-                  </section>
-                ))}
+                <Documents documents={others} />
               </AccordionItem>
             )}
           </Accordion>

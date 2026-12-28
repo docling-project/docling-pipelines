@@ -9,12 +9,17 @@
   color: $text-primary;
   overflow-wrap: anywhere;
 
-  h3,
-  h4 {
+  h3 {
     @include type-style('heading-compact-01');
 
     margin: $spacing-05 0 $spacing-03;
   }
+}
+
+.documentName {
+  @include type-style('heading-compact-01');
+
+  margin: $spacing-05 0 $spacing-03;
 }
 
 .passage {
@@ -51,7 +56,7 @@
   padding: $spacing-05 0 0;
 }
 
-.tableScroll {
+.scrollArea {
   // Ends in the middle of a row, which shows that there are more.
   max-height: 21rem;
   overflow: auto;
@@ -66,6 +71,17 @@
     background-color: $border-strong-01;
   }
 
+  &::-webkit-scrollbar-corner {
+    background-color: transparent;
+  }
+
+  // Carbon scrolls the table in a box of its own, whose scrollbar would only show below the last row.
+  :global(.cds--data-table-content) {
+    overflow: visible;
+  }
+}
+
+.table {
   th,
   td {
     max-width: 20rem;
@@ -74,7 +90,9 @@
     font-variant-numeric: tabular-nums;
   }
 
-  th {
+  // Carbon does not let the last header stick.
+  th,
+  &:global(.cds--data-table) th:last-of-type {
     position: sticky;
     z-index: 1;
     inset-block-start: 0;

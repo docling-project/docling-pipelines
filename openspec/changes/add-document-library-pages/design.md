@@ -57,6 +57,16 @@ The list is our own component, built from Carbon icons, type and colours. The re
 title, which they set in bold, so a dozen steps with their action and count became a wall of text. In our list the reason
 is the text, the action is an icon, and the count stands at the right. Only the running step has the primary text colour.
 
+### A step opens its own result
+
+A reader who sees "12 passages" wants to see them, not wait for the answer. The poll carries only the counts, because it runs
+every second and passages are long. So a step asks for its result when it is first opened. The result does not change after the
+step is done, so it is kept and never requested again.
+
+Only the row that has something to show is a button. The result reuses the table and the passages of the sources.
+The list folds into one line when the run ends, except when a step is open: text that someone reads must not disappear.
+The list announces new steps to screen readers. A result inside it is left out of that, because it would be read out in full.
+
 ### Text from the model and from documents is not trusted
 
 `reason`, `generated_text`, passages and table cells can repeat text from a document. The chat runs with

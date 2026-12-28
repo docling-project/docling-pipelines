@@ -1,23 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ResultExpiredError, runAgent } from '@/components/LibraryChat/agentRun';
+import { ResultExpiredError, followAgentRun } from '@/components/LibraryChat/agentRun';
 
-const api = vi.hoisted(() => ({ startAgentRun: vi.fn(), pollAgentRun: vi.fn() }));
+const api = vi.hoisted(() => ({ pollAgentRun: vi.fn() }));
 vi.mock('@/services/api', () => api);
 
 const PENDING = { done: false, pending: { query_id: 'q', status: 'pending' } };
 const DONE = { done: true, result: { status: 'success' } };
 const lost = (): Error => new Error('Network Error');
 
-describe('runAgent', () => {
+describe('followAgentRun', () => {
   let controller: AbortController;
   const onSteps = vi.fn();
-  const start = (): ReturnType<typeof runAgent> =>
-    runAgent({ libraryId: 'lib', question: 'Why?', signal: controller.signal, onSteps });
+  const start = (): ReturnType<typeof followAgentRun> =>
+    followAgentRun({ queryId: 'q', signal: controller.signal, onSteps });
 
   beforeEach(() => {
     vi.useFakeTimers();
     controller = new AbortController();
-    api.startAgentRun.mockResolvedValue('q');
   });
   afterEach(() => {
     vi.useRealTimers();

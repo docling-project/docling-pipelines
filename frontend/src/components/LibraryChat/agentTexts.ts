@@ -15,6 +15,10 @@ const ACTION_TITLES: Partial<Record<string, MessageDescriptor>> = {
 export const stepTitle = (intl: IntlShape, { action }: AgentStep): string =>
   intl.formatMessage(ACTION_TITLES[action] ?? messages.otherAction);
 
+/** Whether a step has a result to open. */
+export const hasResult = ({ action, status, result_count: count }: AgentStep): boolean =>
+  status === 'done' && action !== 'write_answer' && count !== null && count > 0;
+
 /** What a step found, or nothing when there is nothing to count. */
 export function stepOutcome(intl: IntlShape, { action, status, result_count: count }: AgentStep): string | null {
   if (status === 'failed') { return intl.formatMessage(messages.stepFailed); }
@@ -82,7 +86,7 @@ export interface SourceDocument {
 }
 
 /** The passages of a result, grouped by document in the order in which the documents first appear. */
-function groupPassages(results: AgentResult['results']): SourceDocument[] {
+export function groupPassages(results: AgentResult['results']): SourceDocument[] {
   const documents = new Map<string, SourceDocument>();
   const passages: AgentPassage[] = results.flatMap((result) => (result.source === 'vector' ? result.data : []));
   for (const { document_id, document_name, text } of passages) {

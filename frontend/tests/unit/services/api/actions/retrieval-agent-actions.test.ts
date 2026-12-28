@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../../mocks/server';
-import { pollAgentRun, startAgentRun } from '@/services/api';
+import { getAgentStepResults, pollAgentRun, startAgentRun } from '@/services/api';
 import { logUtil } from '@/utils/logger';
 
 const { signal } = new AbortController();
@@ -26,6 +26,12 @@ describe('retrieval agent actions', () => {
 
     server.use(http.get(RESULT_URL, () => HttpResponse.json({ status: 'success' })));
     expect(await pollAgentRun('q/1', signal)).toEqual({ done: true, result: { status: 'success' } });
+  });
+
+  it('returns what one step found', async () => {
+    const results = [{ source: 'vector', data: [] }];
+    server.use(http.get(`${RESULT_URL}/steps/0`, () => HttpResponse.json({ results })));
+    expect(await getAgentStepResults('q/1', 0)).toEqual(results);
   });
 
   it('keeps the error text of the agent out of the browser log', async () => {

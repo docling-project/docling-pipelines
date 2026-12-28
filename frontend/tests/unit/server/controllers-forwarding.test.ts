@@ -63,7 +63,7 @@ const BROWSER_HEADERS = {
 const makeReq = (overrides: Record<string, unknown> = {}) => ({
   headers: BROWSER_HEADERS,
   params: {
-    flowId: 'f1', projectId: 'p1', jobRunId: 'r1', provider: 'ollama', libraryId: 'l1', documentSetId: 's1', queryId: 'q1',
+    flowId: 'f1', projectId: 'p1', jobRunId: 'r1', provider: 'ollama', libraryId: 'l1', documentSetId: 's1', queryId: 'q1', stepIndex: '0',
   },
   query: { flow_ids: 'f1,f2', name: 'x' },
   body: { name: 'new-name' },
@@ -125,6 +125,7 @@ const CASES: Array<{ name: string; register: (router: never) => void; key: strin
   { name: 'data card get', register: documentSetRoutes, key: 'GET /document-sets/:documentSetId/data-card', method: 'get' },
   { name: 'data card patch', register: documentSetRoutes, key: 'PATCH /document-sets/:documentSetId/data-card', method: 'patch' },
   { name: 'agent start', register: retrievalAgentRoutes, key: 'POST /retrieval/agent/search', method: 'post' },
+  { name: 'agent step result', register: retrievalAgentRoutes, key: 'GET /retrieval/agent/search/result/:queryId/steps/:stepIndex', method: 'get' },
   { name: 'agent result', register: retrievalAgentRoutes, key: 'GET /retrieval/agent/search/result/:queryId', method: 'get' },
 ];
 
@@ -238,6 +239,14 @@ describe('document library and agent routes', () => {
     expect(upstreamUrl()).toBe('http://backend.test/v2/retrieval/agent/search/result/q1');
     expect(res.statusCode).toBe(202);
     expect(res.body).toEqual({ status: 'pending' });
+  });
+
+  it('asks for the result of one step of a run', async () => {
+    await call(retrievalAgentRoutes, 'GET /retrieval/agent/search/result/:queryId/steps/:stepIndex', {
+      params: { queryId: 'q1', stepIndex: '0' },
+    });
+
+    expect(upstreamUrl()).toBe('http://backend.test/v2/retrieval/agent/search/result/q1/steps/0');
   });
 
   it('returns the error of the agent to the client but keeps its text out of the log', async () => {

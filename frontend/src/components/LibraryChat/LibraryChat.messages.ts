@@ -125,6 +125,26 @@ export const messages = defineMessages({
     id: 'src.components.LibraryChat.noRows',
     defaultMessage: 'The query found no rows.',
   },
+  onlyIds: {
+    id: 'src.components.LibraryChat.onlyIds',
+    defaultMessage: 'The query found only document IDs.',
+  },
+  foundPassages: {
+    id: 'src.components.LibraryChat.foundPassages',
+    defaultMessage: 'Found passages',
+  },
+  emptyStep: {
+    id: 'src.components.LibraryChat.emptyStep',
+    defaultMessage: 'There is nothing to show for this step.',
+  },
+  stepLoadFailed: {
+    id: 'src.components.LibraryChat.stepLoadFailed',
+    defaultMessage: 'The result of this step could not be loaded.',
+  },
+  tryAgain: {
+    id: 'src.components.LibraryChat.tryAgain',
+    defaultMessage: 'Try again',
+  },
   copySql: {
     id: 'src.components.LibraryChat.copySql',
     defaultMessage: 'Copy SQL',

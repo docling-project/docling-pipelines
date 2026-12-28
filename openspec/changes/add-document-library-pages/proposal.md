@@ -23,7 +23,7 @@ Without a page that shows those steps, the user looks at a spinner.
 - **Chat with the library** in Carbon AI Chat. It shows each step of the agent and why the agent takes it, then the
   answer and its sources.
 - **Addresses inside the project** for the pages of a library and a set, so that the way back leads to the project.
-- **BFF routes** for libraries, sets, data cards and the two agent routes. The two lists take the ID of a project.
+- **BFF routes** for libraries, sets, data cards and the three agent routes. The two lists take the ID of a project.
 
 ## Impact
 

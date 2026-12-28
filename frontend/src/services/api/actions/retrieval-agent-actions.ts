@@ -22,3 +22,11 @@ export const pollAgentRun = async (
     ? { done: false, pending: response.data as AgentPending }
     : { done: true, result: response.data as AgentResult };
 };
+
+/** Returns what one step of a run found. `stepIndex` is the position of the step in the trace of the run. */
+export const getAgentStepResults = async (queryId: string, stepIndex: number): Promise<AgentResult['results']> => {
+  const { data } = await apiClient.get<Pick<AgentResult, 'results'>>(
+    `${AGENT_URL}/result/${encodeURIComponent(queryId)}/steps/${stepIndex}`
+  );
+  return data.results;
+};

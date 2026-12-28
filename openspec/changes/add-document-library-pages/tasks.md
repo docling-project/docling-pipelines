@@ -18,6 +18,9 @@
 - [x] 3.1 Polling and mapping of steps, answer, sources and errors, with tests
 - [x] 3.2 Chat panel with Carbon AI Chat, loaded on demand
 - [x] 3.3 Tests for untrusted text
+- [x] 3.4 BFF route and API action for the result of a step, with tests
+- [x] 3.5 Finished steps open their result, during and after a run, with tests
+- [x] 3.6 Check 3.5 in a browser, light and dark, narrow and wide, keyboard only
 
 ## 4. Finish
 - [x] 4.1 Lint, type check, tests and build

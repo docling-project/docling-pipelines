@@ -41,7 +41,9 @@ The size is a dash when the library also holds a set that no flow of this projec
 ## Ask questions about a library
 
 Select the chat icon at the top right of a library and enter a question. While the agent works, you see each step and why it was taken.
-When it is done, the steps fold into one line above the answer. Select the line to see them again.
+Select a finished step to see what it found: the passages of a search, or the rows and the SQL of a table query. You do not have to wait for the answer.
+When it is done, the steps fold into one line above the answer. Select the line to see them again. The steps stay open when you are looking at the result of one.
+The server keeps the results of the steps only for a while. After that, ask the question again to see them.
 The answer names the documents it is based on. Below it you find its sources: the cited documents, each queried table with its rows and its SQL in two tabs, and the documents that were found but not cited.
 
 - Each question is answered on its own. The agent does not know your earlier questions, so ask complete questions.

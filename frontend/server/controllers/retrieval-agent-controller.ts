@@ -32,11 +32,24 @@ const getAgentResult = async (req: Request, res: Response): Promise<void> => {
   });
 };
 
+const getAgentStepResult = async (req: Request, res: Response): Promise<void> => {
+  await forwardRequest({
+    req,
+    res,
+    logger,
+    method: 'GET',
+    path: [...BASE_PATH, 'result', routeParam(req.params.queryId), 'steps', routeParam(req.params.stepIndex)],
+    fallbackMessage: 'Failed to fetch the result of an agent step',
+    logUpstreamBody: false,
+  });
+};
+
 /**
- * Registers the two agent endpoints. The backend serves them outside `/api/v1`.
+ * Registers the agent endpoints. The backend serves them outside `/api/v1`.
  * An error body can repeat the question or a passage, so it never reaches the log.
  */
 export const routes = (router: Router): void => {
   router.post('/retrieval/agent/search', startAgentRun);
   router.get('/retrieval/agent/search/result/:queryId', getAgentResult);
+  router.get('/retrieval/agent/search/result/:queryId/steps/:stepIndex', getAgentStepResult);
 };

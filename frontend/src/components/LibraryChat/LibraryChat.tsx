@@ -16,8 +16,9 @@ import {
 } from '@carbon/ai-chat';
 import { useIntl } from 'react-intl';
 import { useTheme } from '@/hooks';
+import { startAgentRun } from '@/services/api';
 import type { AgentResult, AgentStep } from '@/types';
-import { runAgent } from './agentRun';
+import { followAgentRun } from './agentRun';
 import { AgentSteps, type AgentStepsProps } from './AgentSteps';
 import { errorText, nameCitations } from './agentTexts';
 import { AnswerSources } from './AnswerSources';
@@ -80,11 +81,13 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
       signal.addEventListener('abort', () => { run.abort(signal.reason); }, { once: true });
 
       const responseId = crypto.randomUUID();
+      // Known before the first step is.
+      let queryId = '';
       let steps: AgentStep[] = [];
 
       const show = (state: MessageState, items: GenericItem[] = [], durationMs?: number): Promise<void> => {
         const running = state === MessageState.STREAMING;
-        const stepList = running || steps.length > 0 ? [ownItem({ steps: { steps, running, durationMs } })] : [];
+        const stepList = running || steps.length > 0 ? [ownItem({ steps: { queryId, steps, running, durationMs } })] : [];
         const response: MessageResponse = {
           id: responseId,
           // Lets the chat drop an answer to a question from before a new session.
@@ -96,9 +99,9 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
 
       try {
         await show(MessageState.STREAMING);
-        const result = await runAgent({
-          libraryId,
-          question,
+        queryId = await startAgentRun(libraryId, question, run.signal);
+        const result = await followAgentRun({
+          queryId,
           signal: run.signal,
           onSteps: (newSteps) => {
             steps = newSteps;

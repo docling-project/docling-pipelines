@@ -1,4 +1,4 @@
-/** Bodies of the two agent routes. All texts come from a model or a document, so none of them is trusted. */
+/** Bodies of the agent routes. All texts come from a model or a document, so none of them is trusted. */
 
 export interface AgentStep {
   /** `search_text`, `query_tables`, `write_answer`, `unknown_tool`, or something newer than this UI. */

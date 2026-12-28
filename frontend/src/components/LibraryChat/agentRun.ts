@@ -1,4 +1,4 @@
-import { pollAgentRun, startAgentRun } from '@/services/api';
+import { pollAgentRun } from '@/services/api';
 import type { AgentResult, AgentStep } from '@/types';
 import { getApiError } from '@/utils';
 
@@ -6,8 +6,7 @@ const POLL_INTERVAL_MS = 1000;
 const MAX_LOST_POLLS = 5;
 
 interface AgentRunOptions {
-  libraryId: string;
-  question: string;
+  queryId: string;
   signal: AbortSignal;
   /** Called after every poll with all steps so far. */
   onSteps: (steps: AgentStep[]) => void;
@@ -31,9 +30,8 @@ const wait = (signal: AbortSignal): Promise<void> =>
     if (signal.aborted) { abort(); }
   });
 
-/** Sends one question and polls until the run ends. Rejects when a request fails or the signal is aborted. */
-export async function runAgent({ libraryId, question, signal, onSteps }: AgentRunOptions): Promise<AgentResult> {
-  const queryId = await startAgentRun(libraryId, question, signal);
+/** Polls until the run ends. Rejects when a request fails or the signal is aborted. */
+export async function followAgentRun({ queryId, signal, onSteps }: AgentRunOptions): Promise<AgentResult> {
   let lostPolls = 0;
 
   for (;;) {

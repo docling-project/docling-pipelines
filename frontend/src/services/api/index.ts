@@ -65,7 +65,7 @@ export {
 } from './actions/document-asset-actions';
 
 // Retrieval agent
-export { startAgentRun, pollAgentRun } from './actions/retrieval-agent-actions';
+export { startAgentRun, pollAgentRun, getAgentStepResults } from './actions/retrieval-agent-actions';
 
 // Flow mapper (full namespace — same usage pattern as projectMapper)
 export * as flowMapper from './mappers/flow-mapper';

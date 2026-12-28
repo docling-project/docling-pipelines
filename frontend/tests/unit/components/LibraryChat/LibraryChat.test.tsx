@@ -14,7 +14,7 @@ vi.hoisted(() => {
   Element.prototype.scrollTo = () => undefined;
 });
 
-const api = vi.hoisted(() => ({ startAgentRun: vi.fn(), pollAgentRun: vi.fn() }));
+const api = vi.hoisted(() => ({ startAgentRun: vi.fn(), pollAgentRun: vi.fn(), getAgentStepResults: vi.fn() }));
 vi.mock('@/services/api', () => api);
 
 // The real chat, whose instance the tests use to send, because jsdom cannot type into its editor.
@@ -285,6 +285,140 @@ describe('LibraryChat', { timeout: 15000 }, () => {
     unmount();
     const signal = api.pollAgentRun.mock.calls[0]?.[1] as AbortSignal;
     expect(signal.aborted).toBe(true);
+  });
+
+  describe('results of steps', () => {
+    const passage = (name: string | null, text: string): object => ({ document_id: 'raw-id-1', document_name: name, text });
+    const found = (...passages: object[]): unknown => [{ source: 'vector', data: passages }];
+    const table = (columns: string[], ...rows: unknown[][]): unknown =>
+      [{ source: 'sql', data: { columns, rows }, metadata: { statement: 'SELECT part FROM parts' } }];
+    const search = step({ reason: 'Find the noise' });
+    const query = step({ action: 'query_tables', reason: 'Count the parts', result_count: 1 });
+    const opener = (name: RegExp): Promise<HTMLElement> => screen.findByRole('button', { name }, { timeout: 5000 });
+    /** Lets the run go on until the page has seen two more polls. */
+    const twoPolls = async (): Promise<void> => {
+      const polls = api.pollAgentRun.mock.calls.length;
+      await waitFor(() => { expect(api.pollAgentRun.mock.calls.length).toBeGreaterThan(polls + 1); }, { timeout: 5000 });
+    };
+
+    it('opens a passage step during a run, loads it once and keeps it through polls and the end of the run', async () => {
+      api.pollAgentRun.mockResolvedValue(pending(search));
+      api.getAgentStepResults.mockResolvedValue(found(passage('manual.pdf', HOSTILE), passage(null, 'Oil is low')));
+      await renderChat();
+      ask('Question');
+      const button = await opener(/Find the noise.*3 passages/);
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+
+      button.focus();
+      await userEvent.keyboard('{Enter}');
+      const passages = await screen.findByRole('region', { name: 'Found passages' });
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+      expect(document.getElementById(button.getAttribute('aria-controls') ?? '')).toContainElement(passages);
+      expect(passages).toHaveTextContent('manual.pdf');
+      expect(passages).toHaveTextContent(HOSTILE);
+      expect(remoteElements()).toEqual([]);
+      expect(linkTargets()).toEqual([]);
+      expect(pageText()).not.toContain('raw-id-1');
+      passages.scrollTop = 40;
+
+      api.pollAgentRun.mockResolvedValue(pending(search, step({ status: 'running', reason: 'Look again' })));
+      await seeText('Look again');
+      await twoPolls();
+      api.pollAgentRun.mockResolvedValue(finished(result({
+        additional_info: { notes: [], agent_trace: [search], cited_documents: [] },
+      })));
+      await seeText('It is the bearing.');
+
+      // The same elements, so neither focus nor scroll position is lost.
+      expect(button).toHaveFocus();
+      expect(passages).toBeVisible();
+      expect(passages.scrollTop).toBe(40);
+      expect(screen.getByRole('button', { name: '1 step in 48 seconds' })).toHaveAttribute('aria-expanded', 'true');
+
+      await userEvent.keyboard(' ');
+      expect(passages).not.toBeVisible();
+      expect(button).toBeVisible();
+      await userEvent.keyboard(' ');
+      expect(passages).toBeVisible();
+      expect(api.getAgentStepResults).toHaveBeenCalledExactlyOnceWith('q', 0);
+    });
+
+    it('shows rows and SQL of a table step and keeps the open tab, then folds when no step is open', async () => {
+      api.pollAgentRun.mockResolvedValue(pending(search, query));
+      api.getAgentStepResults.mockResolvedValue(table(['id', 'part'], ['raw-id-1', 'Bearing']));
+      await renderChat();
+      ask('Question');
+      const button = await opener(/Count the parts.*1 row/);
+      await userEvent.click(button);
+      expect(await screen.findByRole('cell', { name: 'Bearing' })).toBeVisible();
+      expect(api.getAgentStepResults).toHaveBeenCalledWith('q', 1);
+      expect(pageText()).not.toContain('raw-id-1');
+
+      await userEvent.click(screen.getByRole('tab', { name: 'SQL' }));
+      await twoPolls();
+      expect(screen.getByRole('tab', { name: 'SQL' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByText('SELECT part FROM parts')).toBeVisible();
+
+      await userEvent.click(button);
+      api.pollAgentRun.mockResolvedValue(finished(result({
+        additional_info: { notes: [], agent_trace: [search, query], cited_documents: [] },
+      })));
+      await seeText('It is the bearing.');
+      expect(screen.getByRole('button', { name: '2 steps in 48 seconds' })).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByText('Find the noise')).not.toBeVisible();
+    });
+
+    it('never shows IDs, also when a query found nothing else', async () => {
+      api.pollAgentRun.mockResolvedValue(pending(query));
+      api.getAgentStepResults.mockResolvedValue(table(['id'], ['raw-id-1']));
+      const { unmount } = await renderChat();
+      ask('Question');
+      await userEvent.click(await opener(/Count the parts/));
+      expect(await screen.findByText('The query found only document IDs.')).toBeVisible();
+      expect(pageText()).not.toContain('raw-id-1');
+      unmount();
+    });
+
+    it('tries again after an error and keeps the focus in the step', async () => {
+      api.pollAgentRun.mockResolvedValue(pending(search));
+      api.getAgentStepResults.mockRejectedValueOnce(new Error('Network Error')).mockResolvedValue([]);
+      const { unmount } = await renderChat();
+      ask('Question');
+      const button = await opener(/Find the noise/);
+      await userEvent.click(button);
+      expect(await screen.findByRole('alert')).toHaveTextContent('The result of this step could not be loaded.');
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('There is nothing to show for this step.')).toBeVisible();
+      expect(document.getElementById(button.getAttribute('aria-controls') ?? '')).toContainElement(document.activeElement as HTMLElement);
+      expect(api.getAgentStepResults).toHaveBeenCalledTimes(2);
+      unmount();
+    });
+
+    it('says that a result has expired and does not offer to try again', async () => {
+      api.pollAgentRun.mockResolvedValue(pending(search));
+      api.getAgentStepResults.mockRejectedValue(apiError(404, 'not_found'));
+      const { unmount } = await renderChat();
+      ask('Question');
+      await userEvent.click(await opener(/Find the noise/));
+      expect(await screen.findByRole('alert')).toHaveTextContent('The result is no longer available.');
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+      unmount();
+    });
+
+    it('offers no button for a step without a result', async () => {
+      api.pollAgentRun.mockResolvedValue(pending(
+        step({ reason: 'Failed one', status: 'failed' }),
+        step({ reason: 'Empty one', result_count: 0 }),
+        step({ reason: 'Uncounted one', result_count: null }),
+        step({ reason: 'Writing one', action: 'write_answer' }),
+        step({ reason: 'Running one', status: 'running' }),
+      ));
+      const { unmount } = await renderChat();
+      ask('Question');
+      await seeText('Running one');
+      expect(screen.queryByRole('button', { name: / one/ })).not.toBeInTheDocument();
+      unmount();
+    });
   });
 
   it('shows a hint instead of the input without document sets', () => {
