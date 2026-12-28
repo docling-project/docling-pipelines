@@ -133,9 +133,12 @@ class RetrievalPendingResponse(BaseModel):
 
 
 class RetrievalAgentStep(BaseModel):
-    """One step of the agent, in codes and numbers. It never holds an argument, a statement or text of a document."""
+    """One step of the agent."""
 
     action: AgentAction = Field(description="What the step does")
+    reason: str | None = Field(
+        description="Why the agent does it, in the words of the model. Show it as plain text. null when it gave none"
+    )
     status: AgentStepStatus = Field(description="State of the step")
     result_count: int | None = Field(description="Passages or rows that were found")
     document_count: int | None = Field(description="Documents that the passages come from")

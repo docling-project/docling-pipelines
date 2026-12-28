@@ -5,6 +5,7 @@
 
 import json
 import re
+import textwrap
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -33,6 +34,7 @@ logger = get_logger()
 
 _MAX_SQL_LENGTH = 10_000
 _MAX_ID_LENGTH = 512
+_MAX_REASON_LENGTH = 200
 _WIDE_ROW_HINT = "A row is too long to show. Select fewer columns."
 # "id", or the name that a join gives it, such as "invoice_id".
 _ID_COLUMN = re.compile(r"(?:^|_)id$", re.IGNORECASE)
@@ -40,6 +42,15 @@ _ID_COLUMN = re.compile(r"(?:^|_)id$", re.IGNORECASE)
 
 class _Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+    # First, so that the model says what it wants before it writes the query. A call without it still works.
+    reason: str | None = Field(
+        default=None,
+        description=(
+            "One short sentence for the user, in the language of the question: what you look up now, and what for. "
+            "Plain words, without SQL or names of tables and columns."
+        ),
+    )
 
 
 class SearchTextArguments(_Arguments):
@@ -124,9 +135,11 @@ class AgentTools:
         try:
             if call.name == SEARCH_TEXT:
                 search = SearchTextArguments.model_validate_json(call.arguments)
+                step.reason = self._shown_reason(arguments=search)
                 return await self.search_text(arguments=search, max_characters=max_characters, step=step)
             if call.name == QUERY_TABLES and self._tables:
                 query = QueryTablesArguments.model_validate_json(call.arguments)
+                step.reason = self._shown_reason(arguments=query)
                 return await self._query_tables(arguments=query, max_characters=max_characters, step=step)
         except ValidationError:
             return self._error("invalid_arguments")
@@ -184,8 +197,16 @@ class AgentTools:
     @staticmethod
     def _schema(*, name: str, description: str, arguments: type[BaseModel]) -> dict[str, Any]:
         """Describe a tool in the form that chat models expect."""
-        function = {"name": name, "description": description, "parameters": arguments.model_json_schema()}
+        parameters = arguments.model_json_schema()
+        # Models often leave out an argument that is optional.
+        parameters["required"] = ["reason", *parameters["required"]]
+        function = {"name": name, "description": description, "parameters": parameters}
         return {"type": "function", "function": function}
+
+    @staticmethod
+    def _shown_reason(*, arguments: _Arguments) -> str | None:
+        """Return the reason on one line and cut to a length that fits a list of steps."""
+        return textwrap.shorten(arguments.reason or "", width=_MAX_REASON_LENGTH, placeholder="...") or None
 
     @staticmethod
     def _error(code: str) -> str:

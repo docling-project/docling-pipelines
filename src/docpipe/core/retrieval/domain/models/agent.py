@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""What a run of the agent did, in codes and numbers that hold nothing of the question or the documents."""
+"""What a run of the agent did, for a client that shows it to the user."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 
@@ -27,9 +27,13 @@ class AgentStepStatus(StrEnum):
 
 @dataclass(kw_only=True)
 class AgentStep:
-    """One step of a run. It changes while the step is running."""
+    """One step of a run. It changes while the step is running.
+
+    ``reason`` is written by the model, so it can repeat the question or a document. Do not log it.
+    """
 
     action: AgentAction
+    reason: str | None = field(default=None, repr=False)
     status: AgentStepStatus = AgentStepStatus.RUNNING
     result_count: int | None = None
     document_count: int | None = None

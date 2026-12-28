@@ -17,7 +17,8 @@ belong in the pull request.
 - **Two routes for the agent.** `POST /v2/retrieval/agent/search` starts a run and
   `GET /v2/retrieval/agent/search/result/{query_id}` returns it. The request, the roles and the background jobs are those of
   a search. The search routes do not change. The agent is off by default.
-- **Steps that can be shown.** Each poll returns what the agent has done so far, as codes and numbers.
+- **Steps that can be shown.** Each poll returns what the agent has done so far, with the reason that the
+  model gave for each step and the number of results.
 - **A bounded loop.** The model gets two tools and may call them until it answers. Model calls, tool calls, time and
   text are limited, and a part of the time is kept for the answer.
 - **It knows the library before it starts.** The first message describes the document sets: purpose and summary from the

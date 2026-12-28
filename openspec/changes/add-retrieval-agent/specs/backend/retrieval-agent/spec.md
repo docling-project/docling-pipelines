@@ -33,7 +33,7 @@ The agent SHALL be off by default. It SHALL be available when retrieval is enabl
 - **THEN** the server logs this once at startup, the agent routes return `501`, and searches still work
 
 ### Requirement: Steps can be followed
-Each tool call SHALL be recorded as a step when it starts, and so SHALL the writing of an answer after a stopped run. A step SHALL hold `action`, `status` (`running`, `done` or `failed`), `result_count`, `document_count` and `duration_ms`, and nothing of the question, the arguments, the statements, the results or the name of an unknown tool. A `202` of the polling route SHALL list the steps so far in `agent_trace`. The finished response SHALL list all of them in `additional_info.agent_trace`.
+Each tool call SHALL be recorded as a step when it starts, and so SHALL the writing of an answer after a stopped run. A step SHALL hold `action`, `reason`, `status` (`running`, `done` or `failed`), `result_count`, `document_count` and `duration_ms`, and no other argument, statement, result, or name of an unknown tool. A `202` of the polling route SHALL list the steps so far in `agent_trace`. The finished response SHALL list all of them in `additional_info.agent_trace`.
 
 #### Scenario: Poll during a run
 - **WHEN** the owner polls after one search has ended and while a statement is running
@@ -41,11 +41,26 @@ Each tool call SHALL be recorded as a step when it starts, and so SHALL the writ
 
 #### Scenario: Refused statement
 - **WHEN** the model sends a statement that is rejected
-- **THEN** the step is `failed`, and it holds neither the statement nor the reason
+- **THEN** the step is `failed`, and it holds neither the statement nor the rule that rejected it
 
 #### Scenario: Tool out of time
 - **WHEN** a tool is stopped at the time limit
 - **THEN** its step is `failed` and does not stay `running`
+
+### Requirement: Each step says why
+Each tool SHALL ask the model for a `reason`: one sentence for the user on what it looks up and what for. The step SHALL show it from its start, on one line and cut to 200 characters. A call without a reason SHALL run, with `reason` null. A reason SHALL have no effect on what a tool does, and SHALL NOT be logged.
+
+#### Scenario: Running step
+- **WHEN** the model calls a tool with a reason and the owner polls while the tool runs
+- **THEN** the `running` step holds the reason
+
+#### Scenario: Call without a reason
+- **WHEN** the model leaves the reason out
+- **THEN** the tool runs and `reason` is null
+
+#### Scenario: Long reason
+- **WHEN** the reason is a text of several paragraphs
+- **THEN** the call works, and the step shows one line of at most 200 characters
 
 ### Requirement: Used budget is reported
 `additional_info.agent_budget` SHALL hold `llm_calls`, `max_llm_calls`, `tool_calls` and `max_tool_calls`. The model call that writes the answer of a stopped run SHALL NOT be counted in `llm_calls`. The field SHALL be null when there was nothing to search and the agent did not run.
@@ -199,7 +214,7 @@ The model SHALL be asked to cite documents as `[doc:<document_id>]`. A citation 
 - **THEN** the passages of one search are returned without generated text, `status` is `partial`, and the response names neither the provider nor the host
 
 ### Requirement: Runs leave no content in logs
-Logs and telemetry of a run SHALL hold only the tool names, document set IDs, provider names, counts, durations, token counts, the status, and error categories and class names. They SHALL NOT hold the question, tool arguments, statements, results, or the answer.
+Logs and telemetry of a run SHALL hold only the tool names, document set IDs, provider names, counts, durations, token counts, the status, and error categories and class names. They SHALL NOT hold the question, tool arguments, reasons, statements, results, or the answer.
 
 #### Scenario: Tool raises an error with document text
 - **WHEN** a tool fails with an exception whose message quotes a document

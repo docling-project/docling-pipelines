@@ -124,7 +124,7 @@ agent cannot be kept from reading it, so the design limits what it can do:
   same kind of data to that model. The guide says so for the agent, because it sends more of it.
 - **Data is marked as data.** Tool results are JSON, and the system message says that they hold no instructions. This helps,
   but nothing relies on it.
-- **Steps hold codes and numbers.** See D9.
+- **Steps show a reason and numbers**, but no SQL and no passage. See D9.
 - **The answer is untrusted text.** A client must not render remote images or run HTML from it, because a document could
   use them to send data out. The guide says so.
 - **Nothing is logged** of the question, arguments, statements, results or the answer. Logs hold the tool name, counts,
@@ -154,8 +154,15 @@ A run takes many seconds, so the polling route returns the steps so far, and a c
 adds a step to a list when a tool starts and completes it when the tool ends; the job keeps the same list. A step holds
 the action, its status, the number of results and documents, and the time. The finished response has the whole list.
 
-The steps never hold arguments, SQL, text or names of documents, or the reason of a failure. They are shown before the
-answer is checked, and a client is likely to log them. The statements and passages are in `results` at the end.
+Each tool has an argument `reason`, one sentence for the user on what the model looks up and what for. "Searched the
+documents" alone does not tell a user whether the agent is on the right way. The argument comes first, so the model says
+what it wants before it writes the query. It costs no model call of its own. The text next to a tool call would be an
+alternative, but many models leave it empty.
+
+The reason is the only text in a step that the model has written, and it can repeat a document. It goes to the user who
+started the run and who gets the passages and rows as well. It is cut to 200 characters, it is not logged, and nothing in
+the code reads it. The guide says to show it as plain text, for the same reason as the answer. The other fields are codes
+and numbers. SQL and passages are not in a step; they are in `results` at the end.
 
 Polling is enough for this. A stream of events would need an open connection through every proxy, and saves about half a
 second per step.

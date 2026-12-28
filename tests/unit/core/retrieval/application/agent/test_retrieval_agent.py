@@ -130,6 +130,39 @@ class TestSteps:
         assert [(step.result_count, step.document_count) for step in steps] == [(1, 1), (1, None)]
         assert all(step.duration_ms is not None for step in steps)
 
+    def test_running_step_says_why(self, tmp_path: Path) -> None:
+        steps: list[AgentStep] = []
+        seen: list[str | None] = []
+        library = Library(tmp_path, search(reason="Find  the\nsupplier."), search(), answer("In May."))
+
+        def _look(**arguments: Any) -> Any:
+            seen.append(steps[-1].reason)
+            return library._search(**arguments)
+
+        library.sets[1:] = []
+        library.store.search.side_effect = _look
+
+        response = asyncio.run(library.ask(steps=steps))
+
+        assert seen == ["Find the supplier.", None]
+        assert response.generated_text == "In May.", "a call without a reason works"
+
+    def test_long_reason_is_cut(self, tmp_path: Path) -> None:
+        library = Library(tmp_path, search(reason="why " * 500), answer("In May."))
+
+        [step] = _ask(library).additional_info.agent_steps
+
+        assert step.reason is not None
+        assert 190 < len(step.reason) <= 200
+
+    def test_model_is_asked_for_a_reason_first(self, tmp_path: Path) -> None:
+        library = Library(tmp_path, search(), answer("In May."))
+        _ask(library)
+
+        for tool in library.model.requests[0]["tools"]:
+            parameters = tool["function"]["parameters"]
+            assert parameters["required"][0] == next(iter(parameters["properties"])) == "reason"
+
     def test_budget_counts_the_calls(self, tmp_path: Path) -> None:
         library = Library(tmp_path, search(), answer("In May."), max_llm_calls=5, max_tool_calls=7)
 
@@ -295,7 +328,7 @@ class TestLimits:
             *[sql(statement)] * 3,
             many,
             answer("done"),
-            max_context_characters=11_000,
+            max_context_characters=11_600,
             max_result_characters=1_000,
         )
 
@@ -344,7 +377,7 @@ class TestLimits:
         assert library.model.requests == []
 
     def test_long_turn_of_the_model_does_not_enter_the_conversation(self, tmp_path: Path) -> None:
-        library = Library(tmp_path, search("x" * 2_000), max_context_characters=10_000)
+        library = Library(tmp_path, search("x" * 2_000), max_context_characters=10_600)
         long_turn = calls(call("query_tables", sql=_TOTAL + " " * 9_000))
         library.model._steps = (sql(_TOTAL), long_turn)
 
@@ -528,7 +561,7 @@ def test_run_leaves_no_content_in_the_logs(tmp_path: Path, caplog: pytest.LogCap
     broken = ToolChatReply(tool_calls=(ToolCall(id="c", name="search_text", arguments='{"secret argument"'),))
     library = Library(
         tmp_path,
-        search("secret search"),
+        search("secret search", reason="secret reason"),
         sql("SELECT secret_column FROM invoices"),
         broken,
         RuntimeError("secret conversation"),

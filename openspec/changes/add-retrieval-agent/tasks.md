@@ -27,6 +27,8 @@ Prerequisite: `add-retrieval-service` and `add-retrieval-text-to-sql` are implem
 
 - [x] 4.3 [backend] Record the steps of a run and return them while it goes on and at its end, with the used budget. Verify: tests that a poll during a run lists finished and running steps, that failed, invented and timed-out calls are `failed`, and that a search response is unchanged.
 
+- [x] 4.4 [backend] Ask the model for a reason with each tool call and show it in the step. Verify: tests for a running step, a missing, a long and a many-line reason, and the log capture test; compare the answers with and without it.
+
 ## 5. Security tests
 
 - [x] 5.1 [backend] Run a scripted model that tries to leave its scope: another library, a protected set, `information_schema`, files, a write, a hidden column, and a foreign document ID. Verify: no attempt returns data.

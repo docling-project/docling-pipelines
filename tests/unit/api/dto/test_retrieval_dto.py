@@ -139,7 +139,7 @@ def test_response_body() -> None:
 
 
 def test_agent_response_adds_the_steps_and_the_budget() -> None:
-    step = AgentStep(action=AgentAction.SEARCH_TEXT, duration_ms=40)
+    step = AgentStep(action=AgentAction.SEARCH_TEXT, reason="Find the supplier.", duration_ms=40)
     step.finish(result_count=12, document_count=5)
     response = QueryResponse(
         request_id="r1",
@@ -155,7 +155,14 @@ def test_agent_response_adds_the_steps_and_the_budget() -> None:
     assert body.pop("additional_info") == {
         "notes": [],
         "agent_trace": [
-            {"action": "search_text", "status": "done", "result_count": 12, "document_count": 5, "duration_ms": 40}
+            {
+                "action": "search_text",
+                "reason": "Find the supplier.",
+                "status": "done",
+                "result_count": 12,
+                "document_count": 5,
+                "duration_ms": 40,
+            }
         ],
         "agent_budget": {"llm_calls": 2, "max_llm_calls": 16, "tool_calls": 1, "max_tool_calls": 24},
     }

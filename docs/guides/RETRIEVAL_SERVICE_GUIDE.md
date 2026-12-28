@@ -334,18 +334,35 @@ question can differ. Answers of the agent are not cached.
 ### Show what the agent is doing
 
 While the agent works, each poll returns `202` with the steps so far. A client can show them, so that a user sees
-progress and not only a spinner:
+what it does and why:
 
 ```json
 {
   "query_id": "0b0f6b0e-7a37-4c1c-9d8b-0c7a8f1f5a51",
   "status": "pending",
   "agent_trace": [
-    {"action": "search_text", "status": "done", "result_count": 12, "document_count": 5, "duration_ms": 840},
-    {"action": "query_tables", "status": "running", "result_count": null, "document_count": null, "duration_ms": null}
+    {
+      "action": "search_text",
+      "reason": "Find the supplier that is named in contract CT-104.",
+      "status": "done",
+      "result_count": 12,
+      "document_count": 5,
+      "duration_ms": 840
+    },
+    {
+      "action": "query_tables",
+      "reason": "Add up what this supplier billed last year.",
+      "status": "running",
+      "result_count": null,
+      "document_count": null,
+      "duration_ms": null
+    }
   ]
 }
 ```
+
+The model writes `reason` in the language of the question, up to 200 characters. It says what the model intends, and is no
+proof of what it found. It is `null` when the model gave none, and for `write_answer`. Then a text for the `action` helps:
 
 | `action` | Text for a user, for example |
 |---|---|
@@ -359,8 +376,11 @@ model corrects in the next step, so do not show it as an error. When no step is 
 and deciding what to do next, or the run is waiting for a free place. Polling once a second is enough.
 
 The finished response has the same list in `additional_info.agent_trace`, and the calls that were used in
-`additional_info.agent_budget`. The steps hold only codes and numbers: no question, SQL or text of a document. The
-statements and passages are in `results` when the run is done.
+`additional_info.agent_budget`. The statements and passages are in `results` when the run is done.
+
+Show `reason` as plain text, not as HTML or Markdown, and do not write it to a log. The model has read documents when it
+writes it, so it can repeat names or numbers from them, or an instruction that someone hid there. Only the user who
+started the run can read it.
 
 ### Agent settings
 
@@ -403,8 +423,8 @@ document set has no table in `query_tables`.
 Two things remain for you:
 
 - The passages and rows go to the provider of `retrieval.llm`, more of them than in a search. Choose one that may see them.
-- Treat the answer as untrusted text. Do not render HTML or load remote images from it, because a document could use them
-  to send data out.
+- Treat the answer and the reasons of the steps as untrusted text. Do not render HTML or load remote images from them,
+  because a document could use them to send data out.
 
 ## API
 
