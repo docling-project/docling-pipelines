@@ -128,5 +128,5 @@ class AzureBlobSourceConfig(ObjectStoreSourceConfig):
                 "skip_hidden_files": True,
                 "skip_empty_files": True,
             }
-        }
+        },
     )
