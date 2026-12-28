@@ -298,6 +298,10 @@ pre-commit run --from-ref origin/main --to-ref HEAD              # check committ
 
 Setup guide: [`USER_GUIDE_PIPELINE_SETUP.md`](USER_GUIDE_PIPELINE_SETUP.md)
 
+## UI Rules
+
+Before building or changing UI, read [`DESIGN.md`](DESIGN.md).
+
 ## Documentation Rules
 
 Full style guide: [`docs/guides/DOCUMENTATION_STYLE_GUIDE.md`](docs/guides/DOCUMENTATION_STYLE_GUIDE.md)
