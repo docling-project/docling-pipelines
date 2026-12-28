@@ -1,0 +1,51 @@
+@use '@carbon/react/scss/breakpoint' as *;
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type' as *;
+@use '@carbon/react/scss/theme' as *;
+
+.card {
+  background-color: $layer-01;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: $spacing-09;
+  padding: 0 $spacing-04 0 $spacing-05;
+  border-bottom: 1px solid $border-subtle-01;
+}
+
+.title {
+  @include type-style('heading-compact-01');
+
+  margin: 0;
+}
+
+.value,
+.empty {
+  @include type-style('body-01');
+
+  margin: 0;
+  padding: $spacing-05;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.empty {
+  color: $text-secondary;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: $spacing-06 $spacing-05;
+
+  @include breakpoint('md') {
+    grid-template-columns: 1fr 1fr;
+
+    > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+}

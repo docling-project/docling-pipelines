@@ -4,12 +4,15 @@ import {
   DataTableSkeleton,
   Pagination,
   Table,
+  TableBatchActions,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableHeader,
   TableRow,
+  TableSelectAll,
+  TableSelectRow,
   TableToolbar,
   TableToolbarContent,
   TableToolbarSearch,
@@ -101,6 +104,11 @@ interface SharedDataTableProps {
    */
   renderToolbarActions?: () => React.ReactNode;
   /**
+   * Actions for the selected rows, shown in the toolbar while there are any.
+   * Passing this adds a checkbox to every row. Needs a toolbar, so set `searchable` too.
+   */
+  renderBatchActions?: (selectedIds: string[]) => React.ReactNode;
+  /**
    * When `true`, wraps the `<Table>` in a horizontally-scrollable container and
    * sets `min-width: max-content` on the table so columns expand to their natural
    * widths. Use for tables with many columns in constrained-width containers
@@ -143,6 +151,7 @@ function MaybeScrollWrapper({
  * - `emptyState` slot rendered instead of the table when rows is empty and not loading.
  * - `renderCell` escape hatch for custom cell content (e.g. tags, links, overflow menus).
  * - `renderToolbarActions` slot for additional toolbar buttons (right side).
+ * - `renderBatchActions` slot that makes rows selectable.
  * - `renderToolbarLeft` slot for additional toolbar content (left side, e.g. a status filter).
  */
 export function SharedDataTable({
@@ -162,6 +171,7 @@ export function SharedDataTable({
   renderRowExtras,
   size = 'md',
   renderToolbarActions,
+  renderBatchActions,
   searchKeys,
   horizontalScroll = false,
   isSortable,
@@ -237,7 +247,11 @@ export function SharedDataTable({
         getTableProps,
         getHeaderProps,
         getRowProps,
+        getSelectionProps,
+        getBatchActionProps,
+        selectedRows,
       }) => {
+        const batchActionProps = getBatchActionProps();
         const visibleRows = paginated
           ? tableRows.slice((page - 1) * pageSize, (page - 1) * pageSize + pageSize)
           : tableRows;
@@ -265,6 +279,7 @@ export function SharedDataTable({
                 <Table {...getTableProps()} size={size} className={horizontalScroll ? styles.scrollableTable : undefined}>
                   <TableHead>
                     <TableRow>
+                      {renderBatchActions && <TableSelectAll {...getSelectionProps()} />}
                       {tableHeaders.map((header) => (
                         <TableHeader
                           {...getHeaderProps({
@@ -284,6 +299,7 @@ export function SharedDataTable({
                       return (
                         <React.Fragment key={row.id}>
                           <TableRow {...getRowProps({ row })}>
+                            {renderBatchActions && <TableSelectRow {...getSelectionProps({ row })} />}
                             {row.cells.map((cell) => {
                               const custom = renderCell
                                 ? renderCell(cell as { id: string; value: React.ReactNode; info: { header: string } }, originalRow)
@@ -322,8 +338,13 @@ export function SharedDataTable({
           <TableContainer title={title} description={description}>
             {(searchable || renderToolbarLeft) && (
               <TableToolbar>
+                {renderBatchActions && (
+                  <TableBatchActions {...batchActionProps}>
+                    {renderBatchActions(selectedRows.map((row) => row.id))}
+                  </TableBatchActions>
+                )}
                 {renderToolbarLeft?.()}
-                <TableToolbarContent>
+                <TableToolbarContent aria-hidden={renderBatchActions && batchActionProps.shouldShowBatchActions}>
                   {searchable && (
                     <TableToolbarSearch
                       placeholder={resolvedSearchPlaceholder}

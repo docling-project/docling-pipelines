@@ -1,0 +1,39 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type' as *;
+@use '@carbon/react/scss/theme' as *;
+
+.section {
+  margin-bottom: $spacing-09;
+}
+
+.heading {
+  margin: 0 0 $spacing-03;
+}
+
+.toggle {
+  @include type-style('heading-04');
+
+  display: flex;
+  align-items: center;
+  gap: $spacing-06;
+  width: 100%;
+  padding: $spacing-03 $spacing-05;
+  border: 0;
+  background: none;
+  color: $text-primary;
+  text-align: start;
+  cursor: pointer;
+
+  &:hover {
+    background-color: $background-hover;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $focus;
+    outline-offset: -2px;
+  }
+
+  svg {
+    flex-shrink: 0;
+  }
+}

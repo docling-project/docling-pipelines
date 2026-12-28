@@ -55,6 +55,12 @@ export const ROUTES = {
   CANVAS: '/flows/:flow_id/canvas',
   /** `/flows/:flow_id/runs/:run_id` — Run details; `?project_id=…` carries back-nav context. */
   FLOW_RUN_DETAILS: '/flows/:flow_id/runs/:run_id',
+  /** `/document-libraries` — Lists of document libraries and document sets. */
+  DOCUMENT_LIBRARIES: '/document-libraries',
+  /** `/document-libraries/:library_id` — Document library page (parameterised). */
+  DOCUMENT_LIBRARY: '/document-libraries/:library_id',
+  /** `/document-sets/:document_set_id` — Document set page (parameterised). */
+  DOCUMENT_SET: '/document-sets/:document_set_id',
   /** `/error` — Generic error page. */
   ERROR: '/error',
   /** `/login` — Login page. */
@@ -79,6 +85,10 @@ export const generateRoute = {
   /** `/flows/${flowId}/runs/${runId}?project_id=${projectId}` */
   runDetails: (flowId: string, runId: string, projectId: string) =>
     `/flows/${flowId}/runs/${runId}?project_id=${projectId}`,
+  /** `/document-libraries/${libraryId}` */
+  documentLibrary: (libraryId: string) => `/document-libraries/${libraryId}`,
+  /** `/document-sets/${documentSetId}` */
+  documentSet: (documentSetId: string) => `/document-sets/${documentSetId}`,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -157,6 +167,33 @@ export const routeConfig: RouteConfig[] = [
         },
       },
     ],
+  },
+  {
+    path: '/document-libraries',
+    component: () => import('@/pages/DocumentLibraries').then((m) => ({ default: m.DocumentLibraries })),
+    meta: {
+      title: 'Document libraries',
+      description: 'Document libraries and document sets',
+      breadcrumbLabel: 'Document libraries',
+    },
+  },
+  {
+    path: '/document-libraries/:library_id',
+    component: () => import('@/pages/DocumentLibrary').then((m) => ({ default: m.DocumentLibrary })),
+    meta: {
+      title: 'Document library',
+      description: 'Details, document sets and chat of a document library',
+      breadcrumbLabel: 'Document library',
+    },
+  },
+  {
+    path: '/document-sets/:document_set_id',
+    component: () => import('@/pages/DocumentSet').then((m) => ({ default: m.DocumentSet })),
+    meta: {
+      title: 'Document set',
+      description: 'Provenance, output and data card of a document set',
+      breadcrumbLabel: 'Document set',
+    },
   },
   {
     path: '/error',

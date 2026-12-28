@@ -18,6 +18,8 @@ interface DeleteModalProps {
   readonly assetType: string;
   /** Display name of the asset to be deleted. Shown in bold in the confirmation body. */
   readonly assetName: string;
+  /** Wording for an action that is not a deletion, such as removing an item from a list. */
+  readonly wording?: { title: string; body: React.ReactNode; confirm: string; confirming: string };
   /** Called when the user clicks Cancel or closes the modal. */
   readonly onCancel: () => void;
   /**
@@ -41,6 +43,7 @@ export function DeleteModal({
   open,
   assetType,
   assetName,
+  wording,
   onCancel,
   onDelete,
 }: DeleteModalProps): React.JSX.Element {
@@ -67,10 +70,13 @@ export function DeleteModal({
       preventCloseOnClickOutside
       containerClassName={styles.modal}
     >
-      <ModalHeader title={intl.formatMessage(messages.title, { asset_type: assetType })} buttonOnClick={onCancel} />
+      <ModalHeader
+        title={wording?.title ?? intl.formatMessage(messages.title, { asset_type: assetType })}
+        buttonOnClick={onCancel}
+      />
       <ModalBody className={styles.body}>
         <p>
-          {intl.formatMessage(messages.body, {
+          {wording?.body ?? intl.formatMessage(messages.body, {
             asset_name: <strong>{assetName}</strong>,
           })}
         </p>
@@ -80,7 +86,9 @@ export function DeleteModal({
           {intl.formatMessage(messages.cancel)}
         </Button>
         <Button kind="danger" onClick={handleConfirm} disabled={deleting} className={styles.footerBtn}>
-          {deleting ? <InlineLoading description={intl.formatMessage(messages.deleting)} /> : intl.formatMessage(messages.delete)}
+          {deleting
+            ? <InlineLoading description={wording?.confirming ?? intl.formatMessage(messages.deleting)} />
+            : wording?.confirm ?? intl.formatMessage(messages.delete)}
         </Button>
       </ModalFooter>
     </ComposedModal>

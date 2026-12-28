@@ -31,7 +31,7 @@ import styles from './AppHeader.module.scss';
  *
  * Renders the IBM product header with:
  * - A logo/product name that navigates to `/home` on click.
- * - Primary navigation menu items (Home, Projects).
+ * - Primary navigation menu items (Home, Projects, Document libraries).
  * - A notification bell that opens the {@link NotificationHistory} panel.
  *   Shows an unread badge when `state.notifications.unreadCount > 0`.
  * - A theme toggle button (light ↔ dark) in the global actions bar.
@@ -60,6 +60,7 @@ export function AppHeader(): React.JSX.Element {
   const handleLogoClick = useCallback((): void => { go(navigate, ROUTES.HOME); }, [navigate]);
   const handleNavHome = useCallback((): void => { go(navigate, ROUTES.HOME); }, [navigate]);
   const handleNavProjects = useCallback((): void => { go(navigate, ROUTES.PROJECTS); }, [navigate]);
+  const handleNavLibraries = useCallback((): void => { go(navigate, ROUTES.DOCUMENT_LIBRARIES); }, [navigate]);
 
   const closeProfile = useCallback((): void => { setProfileOpen(false); }, []);
 
@@ -120,6 +121,12 @@ export function AppHeader(): React.JSX.Element {
             isActive={location.pathname === ROUTES.PROJECTS}
           >
             {intl.formatMessage(messages.navProjects)}
+          </HeaderMenuItem>
+          <HeaderMenuItem
+            onClick={handleNavLibraries}
+            isActive={location.pathname === ROUTES.DOCUMENT_LIBRARIES}
+          >
+            {intl.formatMessage(messages.navDocumentLibraries)}
           </HeaderMenuItem>
         </HeaderNavigation>
         <HeaderGlobalBar className={styles.globalActions}>

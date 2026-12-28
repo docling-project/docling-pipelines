@@ -6,12 +6,13 @@ import { useBreadcrumbActions } from '@/contexts';
 import { useAppSelector } from '@/hooks';
 import { makeSelectProject } from '@/selectors/projectsSelectors';
 import { makeSelectFlowName } from '@/selectors/flowSelectors';
+import { makeSelectDocumentAssetName } from '@/selectors/documentAssetsSelectors';
 import { PreloadLink } from '../PreloadLink';
 import styles from './Breadcrumb.module.scss';
 
 // Pages that are top-level roots — they own their own title and need no breadcrumb trail.
 // Every other route is reachable from Projects, so its trail starts with "Projects /..."
-const TOP_LEVEL_PAGES: string[] = [ROUTES.HOME, ROUTES.PROJECTS];
+const TOP_LEVEL_PAGES: string[] = [ROUTES.HOME, ROUTES.PROJECTS, ROUTES.DOCUMENT_LIBRARIES];
 
 /**
  * Matches a flow-scoped path, e.g. `/flows/<uuid>` or `/flows/<uuid>/canvas`.
@@ -31,6 +32,9 @@ const FLOW_SUBPAGE_RE = /^\/flows\/[^/]+\/.+/;
  */
 const PROJECT_PATH_RE = /^\/projects\/([^/]+)/;
 
+/** Matches a document library or document set page. Capture group 1 is the ID. */
+const DOCUMENT_ASSET_PATH_RE = /^\/document-(?:libraries|sets)\/([^/]+)/;
+
 /**
  * Breadcrumb bar rendered in the shared layout row below the app header.
  *
@@ -49,6 +53,8 @@ const PROJECT_PATH_RE = /^\/projects\/([^/]+)/;
  * - For flow-scoped paths (`/flows/…`): `project_id` is read from the `?project_id=`
  *   query param and used to build the project breadcrumb; the flow name is resolved
  *   from the flow slice by `flow_id`.
+ * - Document library and document set pages have no visible heading, so there the bar also shows
+ *   the name of the current page: `Document libraries / <name>`.
  * - Custom actions (buttons, etc.) are rendered on the right side of the bar when present.
  */
 export function Breadcrumb(): React.JSX.Element | null {
@@ -72,11 +78,19 @@ export function Breadcrumb(): React.JSX.Element | null {
   const project = useAppSelector(makeSelectProject(effectiveProjectId));
   const flowName = useAppSelector(makeSelectFlowName(flowId));
 
+  const documentAssetId = DOCUMENT_ASSET_PATH_RE.exec(location.pathname)?.[1];
+  const documentAssetName = useAppSelector(makeSelectDocumentAssetName(documentAssetId));
+
   // ── Build breadcrumb trail ────────────────────────────────────────────────
 
   let breadcrumbs: Array<{ label: string; path: string }>;
 
-  if (flowId) {
+  if (documentAssetId) {
+    breadcrumbs = [
+      { label: getRouteMetadata(ROUTES.DOCUMENT_LIBRARIES)?.title ?? '', path: ROUTES.DOCUMENT_LIBRARIES },
+      { label: documentAssetName ?? '', path: location.pathname },
+    ];
+  } else if (flowId) {
     // Flow-scoped path — build the trail manually from known parts
     // because buildBreadcrumbs() operates on the path only (no query string awareness).
     //
@@ -145,6 +159,7 @@ export function Breadcrumb(): React.JSX.Element | null {
             <PreloadLink to={crumb.path}>{crumb.label}</PreloadLink>
           </BreadcrumbItem>
         ))}
+        {documentAssetName && <BreadcrumbItem isCurrentPage>{documentAssetName}</BreadcrumbItem>}
       </CarbonBreadcrumb>
       {!!actions && (
         <div className={styles.actions}>{actions}</div>

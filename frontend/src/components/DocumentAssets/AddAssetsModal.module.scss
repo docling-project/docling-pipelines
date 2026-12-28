@@ -1,0 +1,9 @@
+@use '@carbon/react/scss/spacing' as *;
+
+.options {
+  max-height: 20rem;
+  overflow-y: auto;
+  // Room for the focus outline of the checkboxes, which the scroll container would cut off.
+  padding: $spacing-02;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,19 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type' as *;
+@use '@carbon/react/scss/theme' as *;
+
+.sections {
+  padding: $spacing-05;
+}
+
+.dataCard {
+  padding-bottom: $spacing-06;
+  background-color: $layer-01;
+
+  > h3 {
+    @include type-style('heading-compact-01');
+
+    margin: 0;
+    padding: $spacing-06 $spacing-05 $spacing-03;
+  }
+}

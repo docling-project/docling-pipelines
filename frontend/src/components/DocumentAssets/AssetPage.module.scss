@@ -1,0 +1,19 @@
+@use '@carbon/react/scss/theme' as *;
+
+.columns {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  background-color: $background;
+}
+
+.infoButtonOpen:global(.cds--btn) {
+  box-shadow: inset 0 -2px 0 $border-interactive;
+}

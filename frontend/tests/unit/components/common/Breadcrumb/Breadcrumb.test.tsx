@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { screen } from '@testing-library/react';
 import { renderWithProviders } from '../../../../utils/renderWithProviders';
 import { Breadcrumb } from '@/components/common/Breadcrumb';
 
@@ -31,5 +32,14 @@ describe('Breadcrumb', () => {
       initialEntries: ['/unknown-route-xyz'],
     });
     expect(container.firstChild).toBeNull();
+  });
+
+  it('shows the name of a document library behind a link to the list', () => {
+    renderWithProviders(<Breadcrumb />, {
+      initialEntries: ['/document-libraries/lib-1'],
+      preloadedState: { documentAssets: { names: { 'lib-1': 'wind_farm' } } },
+    });
+    expect(screen.getByRole('link', { name: 'Document libraries' })).toHaveAttribute('href', '/document-libraries');
+    expect(screen.getByText('wind_farm').closest('li')).toHaveClass('cds--breadcrumb-item--current');
   });
 });
