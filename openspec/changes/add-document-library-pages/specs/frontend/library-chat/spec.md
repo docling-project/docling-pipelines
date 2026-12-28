@@ -14,11 +14,11 @@ The chat panel SHALL send a question with the ID of the library to the agent rou
 - **THEN** nothing is sent
 
 ### Requirement: Show what the agent does and why
-While a run is pending, the chat SHALL show each step in order. A step SHALL show the reason that the agent gave, the action, its state and the number of results, without having to be opened. When no step is running it SHALL show that the agent is thinking. The newest step SHALL stay in view until the user scrolls, clicks or moves through the chat.
+While a run is pending, the chat SHALL show each step in order. A step SHALL show the reason that the agent gave, an icon for the action, and the number of passages or rows, without having to be opened. The running step SHALL stand out from the finished ones. When no step is running it SHALL show that the agent is thinking. The newest step SHALL stay in view until the user scrolls, clicks or moves through the chat.
 
 #### Scenario: Step running
 - **WHEN** a poll returns a running `query_tables` step with a reason
-- **THEN** the chat shows the reason and that tables are being queried
+- **THEN** the chat shows the reason beside a spinner
 
 #### Scenario: Between two steps
 - **WHEN** all returned steps are done and the run is pending
@@ -26,7 +26,7 @@ While a run is pending, the chat SHALL show each step in order. A step SHALL sho
 
 #### Scenario: Answer arrives
 - **WHEN** the run ends with an answer
-- **THEN** the steps collapse into a summary that the user can open again
+- **THEN** the steps fold into one line with their number and the duration of the run, above the answer, and the user can open them again
 
 #### Scenario: User reads further up
 - **WHEN** the user scrolls up during a run
@@ -37,11 +37,11 @@ While a run is pending, the chat SHALL show each step in order. A step SHALL sho
 - **THEN** it is shown with a general title and the chat keeps working
 
 ### Requirement: Answer and sources
-The chat SHALL render the answer as Markdown and list its sources below: documents with name and text, and queried tables with their rows and SQL statement. Cited documents SHALL come first, numbered in the order in which the answer cites them. Documents that were found but not cited SHALL be grouped below. A partial result SHALL be marked as incomplete with its notes in plain words. A finished run without an answer SHALL say so and still show the sources.
+The chat SHALL render the answer as Markdown and list its sources below: documents with name and text, and queried tables with their rows and SQL statement. The answer SHALL show citations as document names, never as IDs. Cited documents SHALL come first. Documents that were found but not cited SHALL be grouped below. A partial result SHALL be marked as incomplete with its notes in plain words. A finished run without an answer SHALL say so and still show the sources.
 
 #### Scenario: Answer from a table
 - **WHEN** the result holds SQL rows
-- **THEN** the sources show the rows as a table with readable column names and without document IDs, and the statement as code on request
+- **THEN** the source is titled with the reason of its step and the number of rows, and has one tab for the rows, without IDs and empty columns, and one for the statement, which can be copied
 
 #### Scenario: Greeting
 - **WHEN** the result has the note `agent_no_question`

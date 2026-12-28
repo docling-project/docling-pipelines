@@ -1,0 +1,42 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type' as *;
+@use '@carbon/react/scss/theme' as *;
+
+.steps {
+  @include type-style('body-compact-01');
+
+  color: $text-secondary;
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: $spacing-03;
+    padding-block: $spacing-02;
+  }
+
+  svg {
+    flex-shrink: 0;
+    margin-block-start: 1px;
+  }
+}
+
+.current {
+  color: $text-primary;
+}
+
+.outcome {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  padding-inline-start: $spacing-05;
+  font-variant-numeric: tabular-nums;
+}
+
+.spinner {
+  flex-shrink: 0;
+}
+
+.toggle:global(.cds--btn) {
+  // The text lines up with the answer below it.
+  margin-inline-start: -$spacing-05;
+  color: $text-secondary;
+}

@@ -29,15 +29,55 @@
   padding-inline: $spacing-05;
 }
 
+.sourceTitle {
+  display: flex;
+  align-items: flex-start;
+  gap: $spacing-03;
+  padding-block: $spacing-02;
+
+  svg {
+    flex-shrink: 0;
+    margin-block-start: $spacing-01;
+  }
+}
+
+.sourceDetail {
+  flex-shrink: 0;
+  margin-inline: auto $spacing-05;
+  color: $text-secondary;
+}
+
+.tabPanel {
+  padding: $spacing-05 0 0;
+}
+
 .tableScroll {
-  max-height: 20rem;
+  // Ends in the middle of a row, which shows that there are more.
+  max-height: 21rem;
   overflow: auto;
+
+  // macOS hides scrollbars until one scrolls, and then nobody looks for the columns at the right.
+  &::-webkit-scrollbar {
+    width: $spacing-03;
+    height: $spacing-03;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background-color: $border-strong-01;
+  }
 
   th,
   td {
     max-width: 20rem;
     overflow-wrap: normal;
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  th {
+    position: sticky;
+    z-index: 1;
+    inset-block-start: 0;
   }
 
   td {
@@ -46,22 +86,6 @@
   }
 }
 
-.statement {
-  margin-block-start: $spacing-05;
-
-  summary {
-    @include type-style('heading-compact-01');
-
-    margin-block-end: $spacing-03;
-    cursor: pointer;
-  }
-}
-
 .sql {
-  @include type-style('code-01');
-
-  margin: 0;
-  padding: $spacing-05;
-  background-color: $layer-02;
-  white-space: pre-wrap;
+  max-width: none;
 }

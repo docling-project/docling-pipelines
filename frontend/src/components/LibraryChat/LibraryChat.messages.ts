@@ -25,9 +25,13 @@ export const messages = defineMessages({
     id: 'src.components.LibraryChat.placeholder',
     defaultMessage: 'Ask a question',
   },
-  steps: {
-    id: 'src.components.LibraryChat.steps',
-    defaultMessage: 'Steps',
+  stepCount: {
+    id: 'src.components.LibraryChat.stepCount',
+    defaultMessage: '{count, plural, one {# step} other {# steps}}',
+  },
+  stepCountAndTime: {
+    id: 'src.components.LibraryChat.stepCountAndTime',
+    defaultMessage: '{count, plural, one {# step} other {# steps}} in {seconds, plural, one {# second} other {# seconds}}',
   },
   stopButton: {
     id: 'src.components.LibraryChat.stopButton',
@@ -57,25 +61,13 @@ export const messages = defineMessages({
     id: 'src.components.LibraryChat.otherAction',
     defaultMessage: 'Work on the question',
   },
-  stepWithReason: {
-    id: 'src.components.LibraryChat.stepWithReason',
-    defaultMessage: '{reason} – {outcome}',
-  },
-  stepRunning: {
-    id: 'src.components.LibraryChat.stepRunning',
-    defaultMessage: '{title} (running)',
-  },
-  stepDone: {
-    id: 'src.components.LibraryChat.stepDone',
-    defaultMessage: '{title} (done)',
-  },
-  stepResults: {
-    id: 'src.components.LibraryChat.stepResults',
-    defaultMessage: '{title} ({count, plural, =0 {no results} one {# result} other {# results}})',
+  passageCount: {
+    id: 'src.components.LibraryChat.passageCount',
+    defaultMessage: '{count, plural, =0 {no passages} one {# passage} other {# passages}}',
   },
   stepFailed: {
     id: 'src.components.LibraryChat.stepFailed',
-    defaultMessage: '{title} (no usable result)',
+    defaultMessage: 'no result',
   },
   noQuestion: {
     id: 'src.components.LibraryChat.noQuestion',
@@ -93,6 +85,10 @@ export const messages = defineMessages({
     id: 'src.components.LibraryChat.incompleteTitle',
     defaultMessage: 'This result is incomplete',
   },
+  uncheckedTitle: {
+    id: 'src.components.LibraryChat.uncheckedTitle',
+    defaultMessage: 'Check this answer against its sources',
+  },
   sources: {
     id: 'src.components.LibraryChat.sources',
     defaultMessage: 'Sources',
@@ -107,11 +103,35 @@ export const messages = defineMessages({
   },
   tableRows: {
     id: 'src.components.LibraryChat.tableRows',
-    defaultMessage: 'Queried table ({count, plural, =0 {no rows} one {# row} other {# rows}})',
+    defaultMessage: '{count, plural, =0 {no rows} one {# row} other {# rows}}',
   },
-  sqlStatement: {
-    id: 'src.components.LibraryChat.sqlStatement',
-    defaultMessage: 'SQL statement',
+  queriedTable: {
+    id: 'src.components.LibraryChat.queriedTable',
+    defaultMessage: 'Queried table',
+  },
+  tableViews: {
+    id: 'src.components.LibraryChat.tableViews',
+    defaultMessage: 'Rows and SQL of the query',
+  },
+  rowsTab: {
+    id: 'src.components.LibraryChat.rowsTab',
+    defaultMessage: 'Rows',
+  },
+  sqlTab: {
+    id: 'src.components.LibraryChat.sqlTab',
+    defaultMessage: 'SQL',
+  },
+  noRows: {
+    id: 'src.components.LibraryChat.noRows',
+    defaultMessage: 'The query found no rows.',
+  },
+  copySql: {
+    id: 'src.components.LibraryChat.copySql',
+    defaultMessage: 'Copy SQL',
+  },
+  copied: {
+    id: 'src.components.LibraryChat.copied',
+    defaultMessage: 'Copied',
   },
 });
 
@@ -186,7 +206,7 @@ export const noteMessages = defineMessages({
   },
   citationRemoved: {
     id: 'src.components.LibraryChat.note.citationRemoved',
-    defaultMessage: 'A reference to an unknown document was removed from the answer.',
+    defaultMessage: 'One source named in the answer could not be found, so it was removed.',
   },
   other: {
     id: 'src.components.LibraryChat.note.other',

@@ -1,8 +1,9 @@
 import type { IntlShape, MessageDescriptor } from 'react-intl';
-import type { AgentPassage, AgentResult, AgentStep } from '@/types';
+import type { AgentPassage, AgentResult, AgentStep, CitedDocument, SqlResult } from '@/types';
 import { getApiError } from '@/utils';
 import { ResultExpiredError } from './agentRun';
 import { errorMessages, messages, noteMessages } from './LibraryChat.messages';
+import { escapeMarkdown } from './safeMarkdown';
 
 const ACTION_TITLES: Partial<Record<string, MessageDescriptor>> = {
   search_text: messages.searchText,
@@ -10,18 +11,15 @@ const ACTION_TITLES: Partial<Record<string, MessageDescriptor>> = {
   write_answer: messages.writeAnswer,
 };
 
-/** Why the agent takes a step, if it said so, and what it does, with the state or the number of results. */
-export function stepTitle(intl: IntlShape, { action, status, reason, result_count }: AgentStep): string {
-  const title = intl.formatMessage(ACTION_TITLES[action] ?? messages.otherAction);
-  let outcome = intl.formatMessage(messages.stepDone, { title });
-  if (status === 'running') {
-    outcome = intl.formatMessage(messages.stepRunning, { title });
-  } else if (status === 'failed') {
-    outcome = intl.formatMessage(messages.stepFailed, { title });
-  } else if (result_count !== null) {
-    outcome = intl.formatMessage(messages.stepResults, { title, count: result_count });
-  }
-  return reason ? intl.formatMessage(messages.stepWithReason, { reason, outcome }) : outcome;
+/** What the agent does in a step. */
+export const stepTitle = (intl: IntlShape, { action }: AgentStep): string =>
+  intl.formatMessage(ACTION_TITLES[action] ?? messages.otherAction);
+
+/** What a step found, or nothing when there is nothing to count. */
+export function stepOutcome(intl: IntlShape, { action, status, result_count: count }: AgentStep): string | null {
+  if (status === 'failed') { return intl.formatMessage(messages.stepFailed); }
+  if (status === 'running' || count === null) { return null; }
+  return intl.formatMessage(action === 'query_tables' ? messages.tableRows : messages.passageCount, { count });
 }
 
 const NOTE_TEXTS: Partial<Record<string, MessageDescriptor>> = {
@@ -96,42 +94,52 @@ function groupPassages(results: AgentResult['results']): SourceDocument[] {
   return [...documents.values()];
 }
 
-/** A document that the answer knows only from the row of a queried table. The row stands in for a passage. */
-function findTableRow(results: AgentResult['results'], id: string): SourceDocument | undefined {
+/** The first table row of a document, for one that no passage shows. The ID is left out, as a reader does not know it. */
+function tableRow(results: AgentResult['results'], id: string): string[] {
   for (const result of results) {
     if (result.source !== 'sql') { continue; }
     const { columns, rows } = result.data;
-    const row = rows.find((cells) => cells.includes(id));
-    if (row) {
-      const name = row[columns.indexOf('document_name')];
-      const cells = columns.flatMap((column, index) => (row[index] === id ? [] : `${column}: ${cellText(row[index])}`));
-      return { id, name: typeof name === 'string' ? name : null, passages: [cells.join('\n')] };
+    const cells = rows.find((row) => row.includes(id));
+    if (cells) {
+      const lines = columns.flatMap((column, index) =>
+        (cells[index] === id ? [] : `${columnTitle(column)}: ${cellText(cells[index])}`));
+      return lines.length > 0 ? [lines.join('\n')] : [];
     }
   }
-  return undefined;
+  return [];
+}
+
+/** The documents that the answer cites, in the order of their first citation, and the others that were found. */
+export function splitSources({ results, additional_info }: AgentResult): { cited: SourceDocument[]; others: SourceDocument[] } {
+  const found = groupPassages(results);
+  const cited = additional_info.cited_documents.map(({ document_id: id, document_name: name }) => ({
+    id,
+    name,
+    passages: found.find((document) => document.id === id)?.passages ?? tableRow(results, id),
+  }));
+  const citedIds = new Set(cited.map(({ id }) => id));
+  return { cited, others: found.filter(({ id }) => !citedIds.has(id)) };
 }
 
 /** `[doc:a]`, or several documents as in `[doc:a, doc:b]`. Some models write the brackets as 【】. */
 const CITATION = /[[【]doc:([^[\]【】]*)[\]】]/g;
 
-const citedIds = (ids: string): string[] => ids.split(',').map((id) => id.trim().replace(/^doc:\s*/, ''));
-
-/** The documents that the answer cites, in the order of their first citation, and the others that were found. */
-export function splitSources({ generated_text, results }: AgentResult): { cited: SourceDocument[]; others: SourceDocument[] } {
-  const found = groupPassages(results);
-  const ids = new Set([...(generated_text ?? '').matchAll(CITATION)].flatMap(([, inner]) => citedIds(inner ?? '')));
-  return {
-    cited: [...ids].flatMap((id) => found.find((document) => document.id === id) ?? findTableRow(results, id) ?? []),
-    others: found.filter(({ id }) => !ids.has(id)),
-  };
+/** Replaces each citation in an answer by the names of its documents, because a reader does not know their IDs. */
+export function nameCitations(answer: string, cited: CitedDocument[], unnamed: string): string {
+  const names = new Map(cited.map(({ document_id, document_name }) => [document_id, document_name ?? unnamed]));
+  return answer.replace(CITATION, (_, inner: string) => {
+    // An ID can hold a comma itself.
+    const ids = names.has(inner.trim()) ? [inner.trim()] : inner.split(',').map((id) => id.trim().replace(/^doc:\s*/, ''));
+    const shown = new Set(ids.map((id) => names.get(id) ?? unnamed));
+    return escapeMarkdown(`[${[...shown].join(', ')}]`);
+  });
 }
 
-/** Replaces each citation in an answer by the numbers of its documents in the list of cited documents. */
-export function numberCitations(answer: string, cited: SourceDocument[]): string {
-  return answer.replace(CITATION, (citation, inner: string) => {
-    const numbers = citedIds(inner)
-      .map((id) => cited.findIndex((document) => document.id === id) + 1)
-      .filter((number) => number > 0);
-    return numbers.map((number) => `[${number}]`).join(' ') || citation;
-  });
+/**
+ * The queried tables with the reason why the agent queried each. Steps have no link to a table, but both are in the
+ * order in which the agent ran them, and only a statement that ran has a table.
+ */
+export function queriedTables({ results, additional_info }: AgentResult): Array<{ table: SqlResult; reason: string | null }> {
+  const steps = additional_info.agent_trace.filter(({ action, status }) => action === 'query_tables' && status === 'done');
+  return results.filter((result) => result.source === 'sql').map((table, index) => ({ table, reason: steps[index]?.reason ?? null }));
 }

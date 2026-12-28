@@ -14,11 +14,10 @@ added when the API knows the project.
 
 ### Carbon AI Chat instead of a chat of our own
 
-`@carbon/ai-chat` is Carbon's chat component. Its reasoning steps open while the agent works and close when the answer
-arrives. It also brings Markdown tables, keyboard support, screen reader messages and automatic scrolling, which a chat of
+`@carbon/ai-chat` is Carbon's chat component. It brings Markdown tables, keyboard support, screen reader messages and automatic scrolling, which a chat of
 our own would have to repeat. It is loaded when the chat is first opened, so other pages do not grow.
 
-Alternative: Carbon's text area and tiles with `react-markdown`. That needs four dependencies and our own code for steps,
+Alternative: Carbon's text area and tiles with `react-markdown`. That needs four dependencies and our own code for
 scrolling and focus.
 
 ### The chat is a side panel
@@ -29,9 +28,12 @@ tables need more room, so a button lets the chat fill the page. It starts beside
 
 ### Steps come from the poll
 
-The page polls once a second and maps `agent_trace` to reasoning steps. The title holds `reason`
-and what the agent does. A step has no content to open, because the reason is what a reader looks for. When no step is running, the model is deciding, so the page shows "Thinking". No streaming endpoint is
-needed.
+The page polls once a second and lists `agent_trace`. When no step is running, the model is deciding, so the page shows
+"Thinking". No streaming endpoint is needed.
+
+The list is our own component, built from Carbon icons, type and colours. The reasoning steps of the chat take one plain
+title, which they set in bold, so a dozen steps with their action and count became a wall of text. In our list the reason
+is the text, the action is an icon, and the count stands at the right. Only the running step has the primary text colour.
 
 ### Text from the model and from documents is not trusted
 

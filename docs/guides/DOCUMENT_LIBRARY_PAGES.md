@@ -31,7 +31,8 @@ The info button at the top right opens **About this asset**, with the descriptio
 ## Ask questions about a library
 
 Select the chat icon at the top right of a library and enter a question. While the agent works, you see each step and why it was taken.
-Below the answer you find its sources: the cited documents with their numbers, the rows and SQL statement of each queried table, and the documents that were found but not cited.
+When it is done, the steps fold into one line above the answer. Select the line to see them again.
+The answer names the documents it is based on. Below it you find its sources: the cited documents, each queried table with its rows and its SQL in two tabs, and the documents that were found but not cited.
 
 - Each question is answered on its own. The agent does not know your earlier questions, so ask complete questions.
 - **Expand to full page** gives long answers and wide tables more room.

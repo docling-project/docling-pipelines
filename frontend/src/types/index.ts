@@ -67,6 +67,7 @@ export type {
   AgentPending,
   AgentResult,
   AgentStep,
+  CitedDocument,
   SqlResult,
   VectorResult,
 } from './retrievalAgent';

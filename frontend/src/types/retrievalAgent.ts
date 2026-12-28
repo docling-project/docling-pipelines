@@ -32,9 +32,16 @@ export interface SqlResult {
   metadata: { statement: string };
 }
 
+export interface CitedDocument {
+  document_id: string;
+  document_name: string | null;
+}
+
 export interface AgentResult {
   status: 'success' | 'partial' | 'error';
+  /** In milliseconds. */
+  execution_time: number;
   generated_text: string | null;
   results: Array<VectorResult | SqlResult>;
-  additional_info: { notes: string[]; agent_trace: AgentStep[] };
+  additional_info: { notes: string[]; agent_trace: AgentStep[]; cited_documents: CitedDocument[] };
 }

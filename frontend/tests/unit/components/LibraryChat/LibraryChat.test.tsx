@@ -44,9 +44,10 @@ const step = (overrides: Partial<AgentStep> = {}): AgentStep => ({
 
 const result = (overrides: Partial<AgentResult> = {}): AgentResult => ({
   status: 'success',
+  execution_time: 48_200,
   generated_text: 'It is the bearing.',
   results: [],
-  additional_info: { notes: [], agent_trace: [step()] },
+  additional_info: { notes: [], agent_trace: [step()], cited_documents: [] },
   ...overrides,
 });
 
@@ -102,10 +103,15 @@ describe('LibraryChat', { timeout: 15000 }, () => {
     await renderChat();
     ask('Why the noise?');
     await seeText('Thinking');
-    await seeText('Query the tables (running)');
     await seeText('Count the parts');
     await seeText('It is the bearing.');
-    expect(pageText()).toContain('Search the documents (3 results)');
+
+    // The step gave no reason, so its action takes that place.
+    const search = screen.getByText('Search the documents');
+    expect(search).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '1 step in 48 seconds' }));
+    expect(search).toBeVisible();
+    expect(screen.getByText('3 passages')).toBeVisible();
     expect(api.startAgentRun).toHaveBeenCalledWith('lib-1', 'Why the noise?', expect.anything());
     expect(sessionStorage).toHaveLength(0);
     expect(JSON.stringify(localStorage)).not.toContain('noise');
@@ -132,7 +138,7 @@ describe('LibraryChat', { timeout: 15000 }, () => {
     api.pollAgentRun.mockResolvedValue(pending(step({ action: 'brand_new', result_count: null })));
     const { unmount } = await renderChat();
     ask('Question');
-    await seeText('Work on the question (done)');
+    await seeText('Work on the question');
     expect(pageText()).toContain('Thinking');
     unmount();
   });
@@ -187,36 +193,58 @@ describe('LibraryChat', { timeout: 15000 }, () => {
       status: 'partial',
       generated_text: 'See [doc:d1].',
       results: [{ source: 'vector', data: [{ document_id: 'd1', document_name: 'manual.pdf', text: 'Text' }] }],
-      additional_info: { notes: ['acl_protected_store_skipped'], agent_trace: [] },
+      additional_info: {
+        notes: ['acl_protected_store_skipped'],
+        agent_trace: [],
+        cited_documents: [{ document_id: 'd1', document_name: 'manual.pdf' }],
+      },
     })));
     await renderChat();
     ask('Question');
-    await seeText('See [1].');
+    await seeText('See [manual.pdf].');
     expect(await screen.findByText('This result is incomplete')).toBeInTheDocument();
     expect(screen.getByText(/protected by access control/)).toBeInTheDocument();
-    expect(screen.getByText('1. manual.pdf')).toBeInTheDocument();
+    expect(screen.getByText('manual.pdf')).toBeInTheDocument();
   });
 
-  it('shows a queried table with readable headers and without document IDs', async () => {
+  it('does not call an answer incomplete that only lost a citation', async () => {
+    api.pollAgentRun.mockResolvedValue(finished(result({
+      status: 'partial',
+      additional_info: { notes: ['agent_citation_removed'], agent_trace: [], cited_documents: [] },
+    })));
+    await renderChat();
+    ask('Question');
+    expect(await screen.findByText('Check this answer against its sources', undefined, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByText('This result is incomplete')).not.toBeInTheDocument();
+  });
+
+  it('shows why a table was queried, its readable columns, and its SQL in a tab', async () => {
     api.pollAgentRun.mockResolvedValue(finished(result({
       results: [{
         source: 'sql',
-        data: { columns: ['id', 'entity_investor_name'], rows: [['37edcce7', 'Meera Joshi']] },
-        metadata: { statement: 'SELECT id, entity_investor_name FROM statements' },
+        data: { columns: ['id', 'entity_investor_name', 'entity_email'], rows: [['37edcce7', 'Meera Joshi', null]] },
+        metadata: { statement: 'SELECT * FROM statements' },
       }],
+      additional_info: { notes: [], agent_trace: [step({ action: 'query_tables', reason: 'Find the investor' })], cited_documents: [] },
     })));
     await renderChat();
     ask('Who invests?');
     await seeText('Investor name');
+    // Once in the list of steps and once as the title of the source.
+    expect(screen.getAllByText('Find the investor')).toHaveLength(2);
     expect(pageText()).toContain('Meera Joshi');
     expect(pageText()).not.toContain('37edcce7');
+    expect(pageText()).not.toContain('Email');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'SQL', hidden: true }));
+    expect(screen.getByText('SELECT * FROM statements')).toBeInTheDocument();
   });
 
   it('answers a greeting with one line', async () => {
     api.pollAgentRun.mockResolvedValue(finished(result({
       status: 'partial',
       generated_text: null,
-      additional_info: { notes: ['agent_no_question', 'sql_target_invalid'], agent_trace: [] },
+      additional_info: { notes: ['agent_no_question', 'sql_target_invalid'], agent_trace: [], cited_documents: [] },
     })));
     await renderChat();
     ask('hi');

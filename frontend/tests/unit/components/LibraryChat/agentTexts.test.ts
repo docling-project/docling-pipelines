@@ -5,9 +5,9 @@ import {
   columnTitle,
   errorText,
   noteTexts,
-  numberCitations,
+  nameCitations,
   splitSources,
-  stepTitle,
+  stepOutcome,
 } from '@/components/LibraryChat/agentTexts';
 import type { AgentStep } from '@/types';
 
@@ -17,16 +17,15 @@ const passage = (document_id: string | null, document_name: string | null, text:
   ({ document_id, document_name, text });
 
 describe('agent texts', () => {
-  it.each<[Partial<AgentStep>, string]>([
-    [{ status: 'running' }, 'Query the tables (running)'],
-    [{ status: 'done', result_count: 0 }, 'Query the tables (no results)'],
-    [{ status: 'done', result_count: 1 }, 'Query the tables (1 result)'],
-    [{ status: 'done', result_count: null }, 'Query the tables (done)'],
-    [{ status: 'failed' }, 'Query the tables (no usable result)'],
-    [{ status: 'done', reason: 'Find the total', result_count: 1 }, 'Find the total – Query the tables (1 result)'],
-  ])('describes the step %j', (state, title) => {
-    const step = { action: 'query_tables', reason: null, result_count: null, document_count: null, ...state } as AgentStep;
-    expect(stepTitle(intl, step)).toBe(title);
+  it.each<[Partial<AgentStep>, string | null]>([
+    [{ status: 'running' }, null],
+    [{ result_count: null }, null],
+    [{ result_count: 0 }, 'no rows'],
+    [{ result_count: 1 }, '1 row'],
+    [{ action: 'search_text', result_count: 10 }, '10 passages'],
+    [{ status: 'failed' }, 'no result'],
+  ])('says what the step %j found', (state, outcome) => {
+    expect(stepOutcome(intl, { action: 'query_tables', status: 'done', ...state } as AgentStep)).toBe(outcome);
   });
 
   it.each([
@@ -46,36 +45,37 @@ describe('agent texts', () => {
     ]);
   });
 
-  it('numbers the documents in the order in which the answer cites them, and keeps the others apart', () => {
-    const answer = 'See [doc:b], [doc:a] and [doc:b], not [doc:gone].';
+  it('lists the cited documents first, with a passage or a table row, and keeps the others apart', () => {
     const { cited, others } = splitSources({
-      generated_text: answer,
-      results: [{
-        source: 'vector',
-        data: [passage('a', 'a.pdf', 'one'), passage('unused', 'c.pdf', 'x'), passage('b', null, 'two'), passage('a', 'a.pdf', 'three')],
-      }],
-    } as never);
-    expect(cited.map(({ name, passages }) => [name, passages])).toEqual([[null, ['two']], ['a.pdf', ['one', 'three']]]);
-    expect(others.map(({ name }) => name)).toEqual(['c.pdf']);
-    expect(numberCitations(answer, cited)).toBe('See [1], [2] and [1], not [doc:gone].');
-  });
-
-  it('numbers combined citations and documents that only a table row names', () => {
-    const answer = 'Two [doc:a, doc:row] and 【doc:named】.';
-    const { cited } = splitSources({
-      generated_text: answer,
       results: [
         { source: 'sql', data: { columns: ['id', 'total', 'note'], rows: [['row', 12.5, null]] } },
-        { source: 'sql', data: { columns: ['id', 'document_name'], rows: [['named', 'n.pdf']] } },
-        { source: 'vector', data: [passage('a', 'a.pdf', 'one')] },
+        { source: 'vector', data: [passage('unused', 'c.pdf', 'x'), passage('a', 'a.pdf', 'one'), passage('a', 'a.pdf', 'two')] },
       ],
+      additional_info: {
+        cited_documents: [
+          { document_id: 'row', document_name: 'r.pdf' },
+          { document_id: 'a', document_name: 'a.pdf' },
+          { document_id: 'gone', document_name: null },
+        ],
+      },
     } as never);
     expect(cited).toEqual([
-      { id: 'a', name: 'a.pdf', passages: ['one'] },
-      { id: 'row', name: null, passages: ['total: 12.5\nnote: –'] },
-      { id: 'named', name: 'n.pdf', passages: ['document_name: n.pdf'] },
+      { id: 'row', name: 'r.pdf', passages: ['Total: 12.5\nNote: –'] },
+      { id: 'a', name: 'a.pdf', passages: ['one', 'two'] },
+      { id: 'gone', name: null, passages: [] },
     ]);
-    expect(numberCitations(answer, cited)).toBe('Two [1] [2] and [3].');
+    expect(others.map(({ name }) => name)).toEqual(['c.pdf']);
+  });
+
+  it('replaces the ID in a citation by the name of the document', () => {
+    const cited = [
+      { document_id: 'a', document_name: 'a' },
+      { document_id: 'b', document_name: 'b' },
+      { document_id: 'c, 2026', document_name: 'c' },
+      { document_id: 'd', document_name: null },
+    ];
+    expect(nameCitations('Two [doc:a, doc:b], 【doc:c, 2026】 and [doc:d].', cited, 'no name'))
+      .toBe('Two \\[a\\, b\\], \\[c\\] and \\[no name\\].');
   });
 
   it.each([
