@@ -32,6 +32,10 @@ class DataCardSourceAdapter(DataCardSourcePort):
         """Return the stored card, or an empty one."""
         return self._data_card_service.get_card(document_set_id=document_set_id)
 
+    def get_name(self, *, document_set_id: str) -> str:
+        """Return the document set's name."""
+        return self._document_set_service.get_document_set(document_set_id=document_set_id).name
+
     def get_updated_at(self, *, document_set_id: str) -> datetime | None:
         """Return when the document set was last updated."""
         return self._document_set_service.get_document_set(document_set_id=document_set_id).updated_at

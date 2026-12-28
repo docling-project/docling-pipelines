@@ -6,6 +6,7 @@
 import pytest
 
 from docpipe.core.retrieval.domain.exceptions import (
+    AgentDisabledException,
     QueueFullException,
     RetrievalDisabledException,
     RetrievalException,
@@ -20,6 +21,7 @@ from docpipe.exceptions.error_codes import ErrorCode
     ("error", "error_code"),
     [
         (RetrievalDisabledException(), ErrorCode.RETRIEVAL_DISABLED),
+        (AgentDisabledException(), ErrorCode.RETRIEVAL_AGENT_DISABLED),
         (QueueFullException(), ErrorCode.RETRIEVAL_QUEUE_FULL),
     ],
 )

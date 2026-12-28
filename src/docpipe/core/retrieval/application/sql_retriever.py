@@ -12,7 +12,7 @@ from docpipe.core.retrieval.application.sql_validator import SqlValidator
 from docpipe.core.retrieval.domain.document_table import FIELD_PREFIX
 from docpipe.core.retrieval.domain.exceptions import SqlQueryError
 from docpipe.core.retrieval.domain.models.query import NoteCode, SqlResultItem
-from docpipe.core.retrieval.domain.models.sql import SqlColumn, SqlErrorCategory, SqlOutcome, SqlTableTarget
+from docpipe.core.retrieval.domain.models.sql import SqlColumn, SqlErrorCategory, SqlOutcome, SqlTable, SqlTableTarget
 from docpipe.core.retrieval.domain.ports.inference_port import InferencePort
 from docpipe.core.retrieval.domain.ports.sql_engine_port import SQLEnginePort
 from docpipe.core.retrieval.domain.ports.sql_target_source_port import SqlTargetSourcePort
@@ -65,8 +65,13 @@ _NOTES = {
 }
 
 
+def note_for(*, category: SqlErrorCategory) -> NoteCode:
+    """Return the note for a query that failed."""
+    return _NOTES.get(category, NoteCode.SQL_FAILED)
+
+
 class SqlRetriever:
-    """Queries the tables of document sets; a failure becomes a note and never fails the search.
+    """Queries the tables of document sets.
 
     Create it once per process, because all requests share its limit on concurrent queries.
     """
@@ -109,7 +114,7 @@ class SqlRetriever:
             try:
                 return await self._query(document_set_id=document_set_id, question=question, correlatable=correlatable)
             except SqlQueryError as error:
-                return SqlOutcome(note=_NOTES.get(error.category, NoteCode.SQL_FAILED))
+                return SqlOutcome(note=note_for(category=error.category))
             except Exception as error:
                 # The text of a storage or model error can hold a path, a host or the question.
                 logger.warning(
@@ -117,17 +122,35 @@ class SqlRetriever:
                 )
                 return SqlOutcome(note=NoteCode.SQL_FAILED)
 
+    async def describe(self, *, document_set_id: str) -> SqlTable | NoteCode:
+        """Return the table of a document set, or a note that says why it cannot be queried."""
+        async with self._slots:
+            try:
+                return await self._describe(document_set_id=document_set_id)
+            except Exception as error:
+                logger.warning(
+                    "Reading the columns of document set %s failed with %s", document_set_id, type(error).__name__
+                )
+                return NoteCode.SQL_UNAVAILABLE
+
+    async def run(self, *, targets: Sequence[SqlTableTarget], statement: str) -> SqlOutcome:
+        """Check and run one statement over the tables of ``targets``, without corrections.
+
+        Raises:
+            SqlQueryError: If the statement is rejected or fails.
+        """
+        async with self._slots:
+            return await self._run(targets=targets, statement=statement)
+
     async def _query(self, *, document_set_id: str, question: str, correlatable: bool) -> SqlOutcome:
         """Write, check and run a query, and let the model look again at one that finds nothing."""
-        target = await asyncio.to_thread(self._source.target_for, document_set_id=document_set_id)
-        if isinstance(target, NoteCode):
-            return SqlOutcome(note=target)
-        columns = await self._engine.describe(target=target)
-        if not columns:
-            return SqlOutcome(note=NoteCode.SQL_TARGET_INVALID)
+        table = await self._describe(document_set_id=document_set_id)
+        if isinstance(table, NoteCode):
+            return SqlOutcome(note=table)
 
+        target = table.target
         id_rule = _ID_RULE if correlatable else ""
-        schema = self._schema(columns=columns)
+        schema = self._schema(columns=table.columns)
         request = {
             "question": question,
             "document_set": target.document_set_name,
@@ -156,7 +179,7 @@ class SqlRetriever:
         content = {"question": question, "statement": statement, **schema}
         try:
             reply = await self._ask(instructions=_RECHECK_INSTRUCTIONS + id_rule, content=content)
-            second = await self._run(target=target, statement=reply)
+            second = await self._run(targets=[target], statement=reply)
         except Exception as error:
             logger.warning("Looking again at an empty result failed with %s", type(error).__name__)
             return outcome
@@ -168,26 +191,36 @@ class SqlRetriever:
         """Run a statement, and let the model correct one that fails."""
         for _ in range(self._max_retries):
             try:
-                return await self._run(target=target, statement=statement)
+                return await self._run(targets=[target], statement=statement)
             except SqlQueryError as error:
                 if not error.category.repairable:
                     raise
                 # Only the category: the engine's message can quote a cell value.
                 failure = {"error": error.category.value, "statement": statement, **schema}
             statement = await self._ask(instructions=_CORRECT_INSTRUCTIONS + id_rule, content=failure)
-        return await self._run(target=target, statement=statement)
+        return await self._run(targets=[target], statement=statement)
 
-    async def _run(self, *, target: SqlTableTarget, statement: str) -> SqlOutcome:
+    async def _describe(self, *, document_set_id: str) -> SqlTable | NoteCode:
+        """Find the table of a document set and read its columns."""
+        target = await asyncio.to_thread(self._source.target_for, document_set_id=document_set_id)
+        if isinstance(target, NoteCode):
+            return target
+        columns = await self._engine.describe(target=target)
+        return SqlTable(target=target, columns=columns) if columns else NoteCode.SQL_TARGET_INVALID
+
+    async def _run(self, *, targets: Sequence[SqlTableTarget], statement: str) -> SqlOutcome:
         """Check and run one statement."""
         try:
-            sql = SqlValidator.validate(sql=statement, allowed_table=target.table_name)
+            sql = SqlValidator.validate(sql=statement, allowed_tables=[target.table_name for target in targets])
         except SqlQueryError as error:
             logger.warning("A generated statement was not run: %s (%s)", error.category, type(error).__name__)
             raise
-        rows = await self._engine.execute(target=target, sql=sql)
+        rows = await self._engine.execute(sql=sql)
         return SqlOutcome(
             result=SqlResultItem(
-                document_set_ids=[target.document_set_id],
+                document_set_ids=[
+                    target.document_set_id for target in targets if target.table_name.lower() in sql.tables
+                ],
                 statement=sql.text,
                 columns=rows.columns,
                 rows=rows.rows,

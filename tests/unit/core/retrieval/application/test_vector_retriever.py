@@ -321,3 +321,14 @@ class TestMoreSections:
 
 def test_no_targets() -> None:
     assert _search(_retriever()[0]) == SearchOutcome(results=[], failed_stores=0)
+
+
+def test_search_inside_a_document_returns_only_this_document() -> None:
+    """The store below ignores the filter, as one that compares IDs loosely may do for some of its hits."""
+    retriever, adapter = _retriever(focus_documents=2)
+
+    outcome = asyncio.run(retriever.search(targets=[_target("docs")], query=_QUESTION, limit=5, document_id="b"))
+
+    assert [hit.document_id for result in outcome.results for hit in result.data] == ["b"]
+    adapter.search.assert_called_once()
+    assert list(adapter.search.call_args.kwargs["document_ids"]) == ["b"]

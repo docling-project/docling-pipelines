@@ -13,10 +13,12 @@ from dataclasses import replace
 
 from docpipe.core.assets.derivatives.domain.models.derivative import DocumentSetDerivative
 from docpipe.core.assets.derivatives.domain.ports.derivative_resolver import DerivativeResolverPort
+from docpipe.core.retrieval.application.agent.retrieval_agent import RetrievalAgent
 from docpipe.core.retrieval.application.sql_retriever import SqlRetriever
 from docpipe.core.retrieval.application.synthesizer import Synthesizer
 from docpipe.core.retrieval.application.target_planner import TargetPlan, TargetPlanner
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
+from docpipe.core.retrieval.domain.exceptions import AgentDisabledException
 from docpipe.core.retrieval.domain.models.query import (
     AdditionalInfo,
     NoteCode,
@@ -24,6 +26,7 @@ from docpipe.core.retrieval.domain.models.query import (
     QueryResponse,
     QueryStatus,
     ResultItem,
+    SearchMode,
     SqlResultItem,
 )
 from docpipe.core.retrieval.domain.models.sql import SqlOutcome
@@ -55,6 +58,7 @@ class SearchService:
         cache: RetrievalCachePort | None,
         config: RetrievalConfig,
         sql_retriever: SqlRetriever | None = None,
+        agent: RetrievalAgent | None = None,
     ) -> None:
         self._resolver = resolver
         self._adapters = adapters
@@ -63,6 +67,7 @@ class SearchService:
         self._cache = cache
         self._config = config
         self._sql_retriever = sql_retriever
+        self._agent = agent
 
     @staticmethod
     def _cache_key(
@@ -73,21 +78,61 @@ class SearchService:
         A new run or a changed access flag gives another key, so an outdated response is not found again.
         """
         sets = [(item.document_set_id, item.acl_protected, str(item.updated_at)) for item in derivatives]
-        parts = [caller, request.query.strip(), request.document_library_id, request.document_set_id, limit, sets]
+        target = [request.document_library_id, request.document_set_id]
+        parts = [caller, request.mode, request.query.strip(), target, limit, sets]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+    @staticmethod
+    def _response(
+        *,
+        results: list[ResultItem | SqlResultItem],
+        text: str | None,
+        notes: Sequence[NoteCode],
+        has_failed: bool,
+        is_partial: bool,
+    ) -> QueryResponse:
+        """Build the response. A note about something that was left out makes it partial."""
+        if has_failed:
+            status = QueryStatus.ERROR
+        elif is_partial or not _INFORMATIONAL_NOTES.issuperset(notes):
+            status = QueryStatus.PARTIAL
+        else:
+            status = QueryStatus.SUCCESS
+        return QueryResponse(
+            # search() sets the ID and the time.
+            request_id="",
+            execution_time_ms=0,
+            status=status,
+            generated_text=text,
+            results=results,
+            additional_info=AdditionalInfo(notes=list(dict.fromkeys(notes))),
+        )
+
+    def with_mode(self, *, request: QueryRequest) -> QueryRequest:
+        """Choose the mode of a request that names none: the agent where it is available, and a search otherwise.
+
+        Raises:
+            AgentDisabledException: If the request names the agent and it is not available.
+        """
+        if request.mode is SearchMode.AGENT and self._agent is None:
+            raise AgentDisabledException
+        default = SearchMode.SEARCH if self._agent is None else SearchMode.AGENT
+        return replace(request, mode=request.mode or default)
 
     async def search(self, *, request: QueryRequest, caller: str) -> QueryResponse:
         """Search as ``caller``, who gets only the chunks of a protected document set that name them as a reader.
 
         Raises:
             DocpipeException: 404 when the document set or library does not exist.
+            AgentDisabledException: If the request names the agent and it is not available.
         """
+        request = self.with_mode(request=request)
         started = time.monotonic()
         telemetry = get_telemetry_service()
         status = QueryStatus.ERROR
         try:
             with telemetry.span("retrieval.search") as span:
-                response = await self._cached_or_new(request=request, caller=caller)
+                response = await self._cached_or_new(request=request, caller=caller, started=started)
                 status = response.status
                 telemetry.set_span_attribute("retrieval.status", status.value, span=span)
                 telemetry.set_span_attribute("retrieval.result_count", len(response.results), span=span)
@@ -97,18 +142,22 @@ class SearchService:
         # A cached response answers a new request, so it gets an ID and a time of its own.
         return replace(response, request_id=str(uuid.uuid4()), execution_time_ms=round(duration_seconds * 1000))
 
-    async def _cached_or_new(self, *, request: QueryRequest, caller: str) -> QueryResponse:
+    async def _cached_or_new(self, *, request: QueryRequest, caller: str, started: float) -> QueryResponse:
         """Return the cached response, or search and cache the new one."""
         # The data cards are read even for a cached response, because the key holds their state.
         derivatives = await asyncio.to_thread(self._resolve, request=request)
         limit = request.limit or self._config.default_limit
         if self._cache is None or request.disable_cache:
-            return await self._search_stores(request=request, limit=limit, caller=caller, derivatives=derivatives)
+            return await self._search_stores(
+                request=request, limit=limit, caller=caller, derivatives=derivatives, started=started
+            )
 
         key = self._cache_key(request=request, limit=limit, caller=caller, derivatives=derivatives)
         response = self._cache.get(key=key)
         if response is None:
-            response = await self._search_stores(request=request, limit=limit, caller=caller, derivatives=derivatives)
+            response = await self._search_stores(
+                request=request, limit=limit, caller=caller, derivatives=derivatives, started=started
+            )
             self._cache.put(key=key, response=response)
         return response
 
@@ -120,7 +169,13 @@ class SearchService:
         return self._resolver.list_for_library(library_id=request.document_library_id or "")
 
     async def _search_stores(
-        self, *, request: QueryRequest, limit: int, caller: str, derivatives: Sequence[DocumentSetDerivative]
+        self,
+        *,
+        request: QueryRequest,
+        limit: int,
+        caller: str,
+        derivatives: Sequence[DocumentSetDerivative],
+        started: float,
     ) -> QueryResponse:
         """Search the stores of the document sets and write the answer."""
         searched_sets = derivatives[: self._config.max_document_sets]
@@ -129,16 +184,30 @@ class SearchService:
             for item in searched_sets
         ]
         targets = [target for plan in plans for target in plan.targets]
+        notes = [note for plan in plans for note in plan.notes]
+        if len(derivatives) > len(searched_sets):
+            notes.append(NoteCode.DOCUMENT_SET_LIMIT)
+        can_search = bool(targets) or any(plan.query_table for plan in plans)
+        if request.mode is SearchMode.AGENT and self._agent is not None and can_search:
+            answered = await self._agent.answer(
+                question=request.query, limit=limit, document_sets=searched_sets, plans=plans, started=started
+            )
+            notes += answered.notes
+            return self._response(
+                results=answered.results,
+                text=answered.text,
+                notes=notes,
+                has_failed=not (answered.text or answered.results),
+                is_partial=answered.text is None,
+            )
+
         outcome, sql_outcomes = await asyncio.gather(
             self._retriever.search(targets=targets, query=request.query, limit=limit),
             self._query_tables(document_sets=searched_sets, plans=plans, question=request.query),
         )
         queried_tables = [sql_outcome for sql_outcome in sql_outcomes if sql_outcome.attempted]
 
-        notes = [note for plan in plans for note in plan.notes]
         notes.extend(sql_outcome.note for sql_outcome in sql_outcomes if sql_outcome.note)
-        if len(derivatives) > len(searched_sets):
-            notes.append(NoteCode.DOCUMENT_SET_LIMIT)
         if not targets and not queried_tables:
             has_stores = any(item.vector_stores for item in searched_sets)
             notes.append(NoteCode.NO_STORES_ATTEMPTED if has_stores else NoteCode.NO_STORES_FOUND)
@@ -152,20 +221,12 @@ class SearchService:
 
         attempted = len(targets) + len(queried_tables)
         failed = outcome.failed_stores + sum(item.failed for item in queried_tables)
-        if attempted and failed == attempted:
-            status = QueryStatus.ERROR
-        elif answer.failed or not _INFORMATIONAL_NOTES.issuperset(notes):
-            status = QueryStatus.PARTIAL
-        else:
-            status = QueryStatus.SUCCESS
-        return QueryResponse(
-            # search() sets the ID and the time.
-            request_id="",
-            execution_time_ms=0,
-            status=status,
-            generated_text=answer.text,
+        return self._response(
             results=results,
-            additional_info=AdditionalInfo(notes=list(dict.fromkeys(notes))),
+            text=answer.text,
+            notes=notes,
+            has_failed=bool(attempted) and failed == attempted,
+            is_partial=answer.failed,
         )
 
     async def _query_tables(

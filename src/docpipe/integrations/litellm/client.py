@@ -12,6 +12,7 @@ import os
 from typing import Any
 
 from docpipe.core.constants.constants import ServiceConstants
+from docpipe.core.ports.llm_tool_calling_port import ToolCall, ToolChatReply
 from docpipe.exceptions.docpipe_exceptions import (
     ConfigurationError,
     ExternalServiceError,
@@ -359,6 +360,43 @@ class LiteLLMLLMClient(BaseLLMClient):
         except Exception as e:
             logger.error("Failed to generate chat completion with LiteLLM: %s", e)
             msg = f"Failed to generate chat completion with LiteLLM model '{self.model_name}': {e}"
+            raise ExternalServiceError(msg) from e
+
+    def chat_with_tools(
+        self, *, messages: list[dict[str, Any]], tools: list[dict[str, Any]], timeout_seconds: float
+    ) -> ToolChatReply:
+        """
+        Send one chat request to a model that can call tools.
+
+        Raises:
+            ExternalServiceError: If the request fails. Its message leaves out the provider's text.
+        """
+        # The caller counts the requests, so neither LiteLLM nor the client below it may repeat one.
+        options = {**self.config, "stream": False, "num_retries": 0, "max_retries": 0, "timeout": timeout_seconds}
+        try:
+            response = self.litellm.completion(
+                model=self.model_name,
+                messages=messages,
+                tools=tools,
+                api_key=self.api_key,
+                api_base=self.api_base,
+                **options,
+            )
+            choice = response.choices[0]
+            message = choice.message
+            usage = getattr(response, "usage", None)
+            return ToolChatReply(
+                content=message.content or None,
+                tool_calls=tuple(
+                    ToolCall(id=call.id, name=call.function.name or "", arguments=call.function.arguments or "{}")
+                    for call in message.tool_calls or ()
+                ),
+                input_tokens=getattr(usage, "prompt_tokens", None) or 0,
+                output_tokens=getattr(usage, "completion_tokens", None) or 0,
+                truncated=getattr(choice, "finish_reason", None) == "length",
+            )
+        except Exception as e:
+            msg = f"Chat with tools failed with LiteLLM model '{self.model_name}'"
             raise ExternalServiceError(msg) from e
 
     @retry_with_backoff(max_retries=3, initial_delay=1.0)

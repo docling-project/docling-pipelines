@@ -25,6 +25,7 @@ from docpipe.core.retrieval.adapters.sql.duckdb_sql_engine import DuckDBSqlEngin
 from docpipe.core.retrieval.adapters.vector.milvus_query_adapter import MilvusVectorQueryAdapter
 from docpipe.core.retrieval.adapters.vector.opensearch_query_adapter import OpenSearchVectorQueryAdapter
 from docpipe.core.retrieval.adapters.vector.weaviate_query_adapter import WeaviateVectorQueryAdapter
+from docpipe.core.retrieval.application.agent.retrieval_agent import RetrievalAgent
 from docpipe.core.retrieval.application.job_queue import SearchJobQueue
 from docpipe.core.retrieval.application.search_service import SearchService
 from docpipe.core.retrieval.application.sql_retriever import SqlRetriever
@@ -117,19 +118,33 @@ class RetrievalServiceFactory:
             sql_retriever = RetrievalServiceFactory._build_sql(
                 config=config, model=model, document_sets=build_document_sets()
             )
+        retriever = VectorRetriever(
+            embedder=EmbeddingBridge(config=config.embeddings),
+            adapters=adapters,
+            config=config,
+            reranker=RetrievalServiceFactory._reranker(config=config.vector),
+        )
+        synthesizer = Synthesizer(model=model, config=config.synthesis)
+        agent = None
+        if config.agent.enabled and model is not None and model.can_call_tools:
+            agent = RetrievalAgent(
+                model=model,
+                retriever=retriever,
+                sql_retriever=sql_retriever,
+                synthesizer=synthesizer,
+                config=config.agent,
+            )
+        elif config.agent.enabled:
+            logger.info("The retrieval agent is not available: retrieval.llm needs a provider that can call tools")
         search = SearchService(
             resolver=resolver,
             adapters=adapters,
-            retriever=VectorRetriever(
-                embedder=EmbeddingBridge(config=config.embeddings),
-                adapters=adapters,
-                config=config,
-                reranker=RetrievalServiceFactory._reranker(config=config.vector),
-            ),
-            synthesizer=Synthesizer(model=model, config=config.synthesis),
+            retriever=retriever,
+            synthesizer=synthesizer,
             cache=MemoryRetrievalCache(config=config.cache) if config.cache.enabled else None,
             config=config,
             sql_retriever=sql_retriever,
+            agent=agent,
         )
         return RetrievalServices(search=search, jobs=SearchJobQueue(config=config.async_queue))
 

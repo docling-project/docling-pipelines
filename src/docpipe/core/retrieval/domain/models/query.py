@@ -35,6 +35,15 @@ class NoteCode(StrEnum):
     SQL_UNAVAILABLE = "sql_unavailable"
     SQL_FAILED = "sql_failed"
     SQL_ROWS_TRUNCATED = "sql_rows_truncated"
+    AGENT_STOPPED_EARLY = "agent_stopped_early"
+    AGENT_CITATION_REMOVED = "agent_citation_removed"
+
+
+class SearchMode(StrEnum):
+    """How a question is answered: with one search, or by a model that searches in several steps."""
+
+    SEARCH = "search"
+    AGENT = "agent"
 
 
 class QueryStatus(StrEnum):
@@ -54,6 +63,7 @@ class QueryRequest:
     document_set_id: str | None = None
     limit: int | None = None
     disable_cache: bool = False
+    mode: SearchMode | None = None
 
     def __post_init__(self) -> None:
         if not self.query.strip() or len(self.query) > MAX_QUERY_LENGTH:

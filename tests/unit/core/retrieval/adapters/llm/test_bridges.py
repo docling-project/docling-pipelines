@@ -8,11 +8,13 @@ import logging
 import threading
 import time
 from dataclasses import replace
+from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
 
 from docpipe.core.adapters.llm_adapter_factory import LLMAdapterFactory
+from docpipe.core.ports.llm_tool_calling_port import LLMToolCallingPort, ToolChatReply
 from docpipe.core.retrieval.adapters.llm.embedding_bridge import EmbeddingBridge
 from docpipe.core.retrieval.adapters.llm.inference_bridge import InferenceBridge
 from docpipe.core.retrieval.domain.models.targets import EmbeddingModel
@@ -141,3 +143,41 @@ def test_inference_uses_the_configured_model(monkeypatch: pytest.MonkeyPatch) ->
     create.assert_called_once_with(provider="litellm", model_id="openai/chat", provider_config={"timeout": 5})
     assert sent == messages
     assert thread is not threading.current_thread()
+
+
+class TestChatWithTools:
+    _REQUEST: ClassVar[dict[str, Any]] = {
+        "messages": [{"role": "user", "content": "hi"}],
+        "tools": [],
+        "timeout_seconds": 3,
+    }
+
+    @staticmethod
+    def _bridge(monkeypatch: pytest.MonkeyPatch, adapter: Any) -> InferenceBridge:
+        monkeypatch.setattr(LLMAdapterFactory, "create_inference_adapter", lambda **_: adapter)
+        return InferenceBridge(config=LLMConfig(provider="litellm", model_id="openai/chat"))
+
+    def test_request_runs_in_a_thread_that_logs_nothing(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        class _Adapter(LLMToolCallingPort):
+            def chat_with_tools(self, **request: Any) -> ToolChatReply:
+                logging.getLogger("httpx").info("POST http://llm.internal")
+                return ToolChatReply(content=f"{request['timeout_seconds']} {threading.current_thread().name}")
+
+        bridge = self._bridge(monkeypatch, _Adapter())
+        with caplog.at_level(logging.DEBUG):
+            reply = asyncio.run(bridge.chat_with_tools(**self._REQUEST))
+
+        assert bridge.can_call_tools
+        assert reply.content is not None
+        assert reply.content.startswith("3 ")
+        assert not reply.content.endswith(threading.current_thread().name)
+        assert "llm.internal" not in caplog.text
+
+    def test_provider_without_tools_says_so(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        bridge = self._bridge(monkeypatch, MagicMock(spec=["chat"]))
+
+        assert not bridge.can_call_tools
+        with pytest.raises(TypeError):
+            asyncio.run(bridge.chat_with_tools(**self._REQUEST))

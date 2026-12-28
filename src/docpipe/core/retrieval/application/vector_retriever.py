@@ -51,8 +51,13 @@ class VectorRetriever:
         self._timeout_seconds = config.search_timeout_seconds
         self._search_slots = asyncio.Semaphore(config.max_concurrent_searches)
 
-    async def search(self, *, targets: Sequence[VectorStoreTarget], query: str, limit: int) -> SearchOutcome:
-        """Return at most ``limit`` hits from each store, best first, then more sections of the best documents."""
+    async def search(
+        self, *, targets: Sequence[VectorStoreTarget], query: str, limit: int, document_id: str | None = None
+    ) -> SearchOutcome:
+        """Return at most ``limit`` hits from each store, best first, then more sections of the best documents.
+
+        With a ``document_id``, only hits of this document are returned.
+        """
         models = list({target.embedding for target in targets})
         vectors = await asyncio.gather(*(self._embed(model=model, query=query) for model in models))
         vector_by_model = dict(zip(models, vectors, strict=True))
@@ -60,7 +65,11 @@ class VectorRetriever:
         hits_by_store = await asyncio.gather(
             *(
                 self._search_store(
-                    target=target, query=query, query_vector=vector_by_model[target.embedding], limit=limit
+                    target=target,
+                    query=query,
+                    query_vector=vector_by_model[target.embedding],
+                    limit=limit,
+                    document_id=document_id,
                 )
                 for target in targets
             )
@@ -84,7 +93,13 @@ class VectorRetriever:
             return None
 
     async def _search_store(
-        self, *, target: VectorStoreTarget, query: str, query_vector: list[float] | None, limit: int
+        self,
+        *,
+        target: VectorStoreTarget,
+        query: str,
+        query_vector: list[float] | None,
+        limit: int,
+        document_id: str | None,
     ) -> list[Hit] | None:
         """Return the store's best hits, or None when it failed or took too long."""
         if query_vector is None:
@@ -99,8 +114,12 @@ class VectorRetriever:
                 query_vector=query_vector,
                 limit=limit,
                 timeout_seconds=self._timeout_seconds,
+                document_ids=(document_id,) if document_id else (),
             )
-            if hits:
+            if hits and document_id:
+                # A store can compare IDs loosely, for example word by word or without regard to case.
+                hits = [hit for hit in hits if hit.document_id == document_id]
+            elif hits:
                 hits = hits + await self._more_sections(
                     target=target, query=query, query_vector=query_vector, hits=hits, deadline=deadline
                 )
@@ -140,7 +159,6 @@ class VectorRetriever:
         new_hits = []
         for hit in found or []:
             section = (hit.document_id, hit.text)
-            # A store can compare IDs loosely, for example word by word or without regard to case.
             if hit.document_id in document_ids and section not in known:
                 known.add(section)
                 new_hits.append(hit)

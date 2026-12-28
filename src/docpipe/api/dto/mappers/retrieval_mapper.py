@@ -34,6 +34,7 @@ class RetrievalMapper:
             document_set_id=document_set_id,
             limit=body.search_config.limit if body.search_config else None,
             disable_cache=body.disable_cache,
+            mode=body.mode,
         )
 
     @staticmethod

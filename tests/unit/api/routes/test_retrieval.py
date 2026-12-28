@@ -12,7 +12,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -25,6 +25,7 @@ from docpipe.api.auth.models import User
 from docpipe.api.auth.roles import Role
 from docpipe.api.middleware import api_logging_middleware
 from docpipe.core.retrieval.application.job_queue import SearchJobQueue
+from docpipe.core.retrieval.domain.exceptions import AgentDisabledException
 from docpipe.core.retrieval.domain.models.query import QueryRequest, QueryResponse, QueryStatus
 from docpipe.core.retrieval.factories.config import AsyncQueueConfig
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
@@ -58,7 +59,8 @@ def search(client: TestClient) -> AsyncMock:
 def _enable(**queue_options: Any) -> AsyncMock:
     stub = AsyncMock(return_value=RESPONSE)
     api_main.app.state.retrieval = SimpleNamespace(
-        search=SimpleNamespace(search=stub), jobs=SearchJobQueue(config=AsyncQueueConfig(**queue_options))
+        search=SimpleNamespace(search=stub, with_mode=MagicMock(side_effect=lambda *, request: request)),
+        jobs=SearchJobQueue(config=AsyncQueueConfig(**queue_options)),
     )
     return stub
 
@@ -113,6 +115,16 @@ def test_invalid_request_is_not_searched_or_logged(
 
     assert response.status_code == 400
     assert "secret question" not in response.text + caplog.text
+    search.assert_not_called()
+
+
+@pytest.mark.parametrize("path", SYNC_PATHS + SUBMIT_PATHS)
+def test_disabled_agent_is_refused_before_anything_runs(client: TestClient, search: AsyncMock, path: str) -> None:
+    api_main.app.state.retrieval.search.with_mode.side_effect = AgentDisabledException
+
+    response = client.post(path, json={**BODY, "mode": "agent"})
+
+    assert (response.status_code, _error_code(response)) == (503, "retrieval_agent_disabled")
     search.assert_not_called()
 
 

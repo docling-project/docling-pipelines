@@ -36,6 +36,10 @@ class FakeDataCardSource(DataCardSourcePort):
     def get_card(self, *, document_set_id: str) -> DataCard:
         return self._read(document_set_id)[0]
 
+    def get_name(self, *, document_set_id: str) -> str:
+        self._read(document_set_id)
+        return f"Set {document_set_id}"
+
     def get_updated_at(self, *, document_set_id: str) -> datetime | None:
         return self._read(document_set_id)[1]
 
@@ -66,10 +70,10 @@ def test_library_order_ids_and_timestamps_are_kept() -> None:
 
     results = DerivativeQueryService(source=source).list_for_library(library_id="lib")
 
-    assert [(item.document_set_id, item.updated_at, item.purpose) for item in results] == [
-        ("b", _T2, "B"),
-        ("c", None, None),
-        ("a", _T1, "A"),
+    assert [(item.document_set_id, item.name, item.updated_at, item.purpose) for item in results] == [
+        ("b", "Set b", _T2, "B"),
+        ("c", "Set c", None, None),
+        ("a", "Set a", _T1, "A"),
     ]
 
 

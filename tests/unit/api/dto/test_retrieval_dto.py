@@ -18,6 +18,7 @@ from docpipe.core.retrieval.domain.models.query import (
     QueryResponse,
     QueryStatus,
     ResultItem,
+    SearchMode,
     SqlResultItem,
 )
 
@@ -48,6 +49,13 @@ def test_options_are_read_under_both_names(name: str) -> None:
 
     assert query.limit == 7
     assert query.disable_cache
+
+
+def test_mode_is_left_open_unless_it_is_named() -> None:
+    assert _to_query(document_set_id=ID).mode is None
+    assert _to_query(document_set_id=ID, mode="agent").mode is SearchMode.AGENT
+    with pytest.raises(ValidationError):
+        _to_query(document_set_id=ID, mode="other")
 
 
 def test_compatibility_and_unknown_fields_are_ignored() -> None:

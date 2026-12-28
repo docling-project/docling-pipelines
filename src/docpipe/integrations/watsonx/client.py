@@ -8,9 +8,11 @@ Provides a unified interface for interacting with IBM watsonx.ai models,
 with support for chat completions and IAM token authentication.
 """
 
+import math
 import os
 from typing import Any
 
+from docpipe.core.ports.llm_tool_calling_port import ToolCall, ToolChatReply
 from docpipe.exceptions.docpipe_exceptions import ConfigurationError, ExternalServiceError
 from docpipe.integrations.base_llm_client import BaseLLMClient, retry_with_backoff
 from docpipe.integrations.rest_client import RestClient, RestClientConfig, RestMethod
@@ -18,6 +20,9 @@ from docpipe.utils.infrastructure.iam_token_manager import IAMTokenManager
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
+
+# Room for a long SQL statement or an answer; the default of the API is too small for both.
+_MAX_TOOL_REPLY_TOKENS = 4096
 
 
 class WatsonXClient(BaseLLMClient):
@@ -242,6 +247,62 @@ class WatsonXClient(BaseLLMClient):
         except Exception as exc:
             logger.error("Unexpected error in WatsonX chat: %s", exc)
             err_msg = f"WatsonX chat failed with model '{self.model_name}': {exc}"
+            raise ExternalServiceError(err_msg) from exc
+
+    def chat_with_tools(
+        self, *, messages: list[dict[str, Any]], tools: list[dict[str, Any]], timeout_seconds: float
+    ) -> ToolChatReply:
+        """
+        Send one chat request to a model that can call tools.
+
+        Raises:
+            ExternalServiceError: If the request fails. Its message leaves out the provider's text.
+        """
+        payload: dict[str, Any] = {
+            "model_id": self.model_name,
+            "messages": [
+                {**message, "content": [{"type": "text", "text": message["content"]}]}
+                if message["role"] == "user"
+                else message
+                for message in messages
+            ],
+            "tools": tools,
+            "tool_choice_option": "auto",
+            "max_tokens": _MAX_TOOL_REPLY_TOKENS,
+            "temperature": 0.0,
+            "time_limit": int(timeout_seconds * 1000),
+            f"{self.container_kind}_id": self.container_id,
+        }
+        # The caller counts the requests, so none is repeated here.
+        config = RestClientConfig(timeout=math.ceil(timeout_seconds), retry_max_attempts=1)
+        try:
+            result = RestClient(config=config, auth_token=self._get_access_token()).call_rest_json(
+                method=RestMethod.POST,
+                url=f"{self.api_base}/ml/v1/text/chat",
+                json_data=payload,
+                headers={"Content-Type": "application/json", "Accept": "application/json"},
+                query_params={"version": "2023-10-25"},
+                expected_status_codes=[200],
+            )
+            choice = result["choices"][0]
+            message = choice["message"]
+            usage = result.get("usage") or {}
+            return ToolChatReply(
+                content=message.get("content") or None,
+                tool_calls=tuple(
+                    ToolCall(
+                        id=call["id"],
+                        name=call["function"]["name"],
+                        arguments=call["function"].get("arguments") or "{}",
+                    )
+                    for call in message.get("tool_calls") or ()
+                ),
+                input_tokens=usage.get("prompt_tokens") or 0,
+                output_tokens=usage.get("completion_tokens") or 0,
+                truncated=choice.get("finish_reason") in ("length", "max_tokens"),
+            )
+        except Exception as exc:
+            err_msg = f"Chat with tools failed with WatsonX model '{self.model_name}'"
             raise ExternalServiceError(err_msg) from exc
 
     def generate(self, prompt: str, **kwargs: Any) -> str:

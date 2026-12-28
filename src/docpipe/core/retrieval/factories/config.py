@@ -6,9 +6,9 @@
 import os
 import re
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.retrieval.domain.models.query import MAX_LIMIT
@@ -82,6 +82,25 @@ class SqlConfig(_ConfigBlock):
     threads: int = Field(default=2, ge=1)
 
 
+class AgentConfig(_ConfigBlock):
+    """Limits on a run of the agent. The last model call and the reserved time are kept for the answer."""
+
+    enabled: bool = True
+    max_llm_calls: int = Field(default=16, ge=2)
+    max_tool_calls: int = Field(default=24, ge=1)
+    timeout_seconds: float = Field(default=120, gt=0, le=3600)
+    answer_reserve_seconds: float = Field(default=15, gt=0)
+    max_result_characters: int = Field(default=8_000, ge=1_000)
+    max_context_characters: int = Field(default=60_000, ge=10_000)
+    max_concurrent_runs: int = Field(default=4, ge=1)
+
+    @model_validator(mode="after")
+    def _leave_time_to_search(self) -> Self:
+        if self.answer_reserve_seconds >= self.timeout_seconds:
+            raise ValueError("answer_reserve_seconds must be smaller than timeout_seconds")
+        return self
+
+
 class EmbeddingsConfig(_ConfigBlock):
     """Which embedding models the server may load, and how to reach them.
 
@@ -131,6 +150,7 @@ class RetrievalConfig(_ConfigBlock):
     llm: LLMConfig | None = None
     synthesis: SynthesisConfig = Field(default_factory=SynthesisConfig)
     sql: SqlConfig = Field(default_factory=SqlConfig)
+    agent: AgentConfig = Field(default_factory=AgentConfig)
     embeddings: EmbeddingsConfig = Field(default_factory=EmbeddingsConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
     async_queue: AsyncQueueConfig = Field(default_factory=AsyncQueueConfig)

@@ -60,6 +60,7 @@ def test_reads_card_timestamp_and_library_order(
     card = adapter.get_card(document_set_id="set-1")
 
     assert card.purpose == "Contracts"
+    assert adapter.get_name(document_set_id="set-1") == "First"
     assert adapter.get_updated_at(document_set_id="set-1") == saved.updated_at
     assert adapter.list_document_set_ids(library_id=library.library_id) == ["set-2", "set-1"]
 

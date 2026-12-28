@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 
 from docpipe.api.dto.field_definitions import UUID_PATTERN
-from docpipe.core.retrieval.domain.models.query import MAX_LIMIT, MAX_QUERY_LENGTH, NoteCode, QueryStatus
+from docpipe.core.retrieval.domain.models.query import MAX_LIMIT, MAX_QUERY_LENGTH, NoteCode, QueryStatus, SearchMode
 
 
 class RetrievalSearchConfig(BaseModel):
@@ -42,6 +42,13 @@ class RetrievalSearchRequest(BaseModel):
         default=None, validation_alias=AliasChoices("search_config", "searchConfig"), description="Search options"
     )
     disable_cache: bool = Field(default=False, description="Search again even if the answer is cached")
+    mode: SearchMode | None = Field(
+        default=None,
+        description=(
+            "agent lets the model search in several steps; search answers from one search, which is faster. "
+            "The default is agent where it is available"
+        ),
+    )
 
     @field_validator("query")
     @classmethod

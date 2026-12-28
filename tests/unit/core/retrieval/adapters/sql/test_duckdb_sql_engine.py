@@ -31,8 +31,10 @@ from docpipe.utils.duckdb import DuckDBConnectionManager, connection_manager
 
 # Joins the table with itself until it takes minutes; the text comparison keeps DuckDB from skipping the work.
 _ENDLESS = "SELECT count(*) FROM t a, t b, t c, t d WHERE a.vendor || b.vendor || c.vendor || d.vendor = 'x'"
+_ENDLESS_SQL = ValidatedSql(text=_ENDLESS, tables=frozenset())
 
 _TARGET = SqlTableTarget(document_set_id="set", document_set_name="Set", table_name="t")
+_SELECT_ONE = ValidatedSql(text="SELECT 1", tables=frozenset())
 
 
 @pytest.fixture
@@ -50,7 +52,7 @@ def _engine(database: Path, **settings: Any) -> DuckDBSqlEngine:
 
 
 def _execute(database: Path, sql: str, **settings: Any) -> SqlRows:
-    return asyncio.run(_engine(database, **settings).execute(target=_TARGET, sql=ValidatedSql(text=sql)))
+    return asyncio.run(_engine(database, **settings).execute(sql=ValidatedSql(text=sql, tables=frozenset({"t"}))))
 
 
 def _failure(run: Callable[[], object]) -> SqlQueryError:
@@ -107,7 +109,7 @@ class TestInternalColumns:
 
     @staticmethod
     def _run(database: Path, table: SqlTableTarget, sql: str) -> SqlRows:
-        return asyncio.run(_engine(database).execute(target=table, sql=ValidatedSql(text=sql)))
+        return asyncio.run(_engine(database).execute(sql=ValidatedSql(text=sql, tables=frozenset({table.table_name}))))
 
     @pytest.mark.parametrize("name", ["documents", '"DOCUMENTS"'])
     def test_star_returns_the_described_columns(self, database: Path, table: SqlTableTarget, name: str) -> None:
@@ -129,6 +131,24 @@ class TestInternalColumns:
     )
     def test_hidden_column_cannot_be_read(self, database: Path, table: SqlTableTarget, sql: str) -> None:
         assert _failure(lambda: self._run(database, table, sql)).category is SqlErrorCategory.MISSING_COLUMN
+
+    def test_joined_tables_are_all_covered(self, database: Path, table: SqlTableTarget) -> None:
+        with duckdb.connect(str(database)) as connection:
+            connection.execute(
+                "CREATE TABLE contracts AS SELECT '1' AS id, '/srv/c.pdf' AS path, 'EUR' AS entity_currency"
+            )
+        tables = frozenset({"documents", "contracts"})
+
+        def run(sql: str) -> SqlRows:
+            return asyncio.run(_engine(database).execute(sql=ValidatedSql(text=sql, tables=tables)))
+
+        assert run("SELECT d.document_name, c.* FROM documents d JOIN Contracts c USING (id)").columns == [
+            "document_name",
+            "id",
+            "entity_currency",
+        ]
+        failure = _failure(lambda: run("SELECT c.path FROM documents d JOIN contracts c USING (id)"))
+        assert failure.category is SqlErrorCategory.MISSING_COLUMN
 
     def test_table_without_visible_columns_is_not_read(self, database: Path) -> None:
         with duckdb.connect(str(database)) as connection:
@@ -213,7 +233,7 @@ class TestHardening:
         fetch = MagicMock()
         monkeypatch.setattr(engine, "_fetch", fetch)
 
-        error = _failure(lambda: asyncio.run(engine.execute(target=_TARGET, sql=ValidatedSql(text="SELECT 1"))))
+        error = _failure(lambda: asyncio.run(engine.execute(sql=_SELECT_ONE)))
 
         assert error.category is SqlErrorCategory.UNAVAILABLE
         fetch.assert_not_called()
@@ -239,16 +259,13 @@ class TestRows:
     def test_no_rows(self, database: Path) -> None:
         assert _execute(database, "SELECT id FROM t WHERE id < 0") == SqlRows(columns=["id"], rows=[], truncated=False)
 
-    def test_reading_stops_one_row_after_the_limit(self, database: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(DuckDBSqlEngine, "_cover_table", MagicMock())
+    def test_reading_stops_one_row_after_the_limit(self, database: Path) -> None:
         connection = MagicMock()
         result = connection.execute.return_value
         result.description = [("id",)]
         result.fetchmany.side_effect = lambda size: [(1,)] * size
 
-        rows = _engine(database, max_rows=250)._fetch(
-            connection=connection, table_name="t", sql=ValidatedSql(text="SELECT 1")
-        )
+        rows = _engine(database, max_rows=250)._fetch(connection=connection, sql=_SELECT_ONE)
 
         assert [call.args[0] for call in result.fetchmany.call_args_list] == [100, 100, 51]
         assert (len(rows.rows), rows.truncated) == (250, True)
@@ -330,7 +347,7 @@ class TestDeadline:
 
         monkeypatch.setattr(engine, "_fetch", _slow_start)
 
-        error = _failure(lambda: asyncio.run(engine.execute(target=_TARGET, sql=ValidatedSql(text=_ENDLESS))))
+        error = _failure(lambda: asyncio.run(engine.execute(sql=_ENDLESS_SQL)))
 
         assert error.category is SqlErrorCategory.TIMEOUT
         assert not _is_locked(database)
@@ -349,7 +366,7 @@ class TestDeadline:
 
         async def _run() -> None:
             with pytest.raises(SqlQueryError) as error:
-                await engine.execute(target=_TARGET, sql=ValidatedSql(text="SELECT 1"))
+                await engine.execute(sql=_SELECT_ONE)
             assert error.value.category is SqlErrorCategory.TIMEOUT
             assert _is_locked(database)
             release.set()
@@ -366,7 +383,7 @@ class TestDeadline:
 
     def test_cancelled_request_stops_the_query(self, database: Path) -> None:
         async def _run() -> None:
-            request = asyncio.create_task(_engine(database).execute(target=_TARGET, sql=ValidatedSql(text=_ENDLESS)))
+            request = asyncio.create_task(_engine(database).execute(sql=_ENDLESS_SQL))
             await asyncio.sleep(0.3)
             assert _is_locked(database)
             request.cancel()
@@ -388,7 +405,7 @@ class TestDeadline:
             with DuckDBConnectionManager().get_connection(str(database)):
                 monkeypatch.setattr(duckdb, "connect", opened)
                 with pytest.raises(SqlQueryError) as error:
-                    await engine.execute(target=_TARGET, sql=ValidatedSql(text="SELECT 1"))
+                    await engine.execute(sql=_SELECT_ONE)
                 assert error.value.category is SqlErrorCategory.TIMEOUT
             # Leaving the loop waits for the thread, which can have the file now.
 

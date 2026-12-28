@@ -45,7 +45,10 @@ _VIEWER = [Depends(require_role(Role.VIEWER))]
 _ERRORS: dict[int | str, dict[str, Any]] = {
     401: {"model": ErrorResponse, "description": "Not authenticated"},
     500: {"model": ErrorResponse, "description": "The search failed"},
-    503: {"model": ErrorResponse, "description": "Retrieval is disabled, or too many searches are pending"},
+    503: {
+        "model": ErrorResponse,
+        "description": "Retrieval or its agent is disabled, or too many searches are pending",
+    },
 }
 _INVALID: dict[int | str, dict[str, Any]] = {400: {"model": ErrorResponse, "description": "Invalid request"}}
 _NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"model": ErrorResponse, "description": "Not found"}}
@@ -64,8 +67,9 @@ _PENDING: dict[int | str, dict[str, Any]] = {
 )
 async def search(*, body: RetrievalSearchRequest, user: CurrentUser, service: Search) -> RetrievalSearchResponse:
     """Search and wait for the result. Also available as ``/v1/retrieval/advanced/search``."""
+    query = service.with_mode(request=RetrievalMapper.to_query(body=body))
     try:
-        response = await service.search(request=RetrievalMapper.to_query(body=body), caller=user.username)
+        response = await service.search(request=query, caller=user.username)
         return RetrievalMapper.to_response(response=response)
     except Exception as error:
         if isinstance(error, DocpipeException) and error.status_code == status.HTTP_404_NOT_FOUND:
@@ -90,7 +94,8 @@ async def submit_search(
     *, body: RetrievalSearchRequest, user: CurrentUser, service: Search, jobs: Jobs
 ) -> RetrievalPendingResponse:
     """Start a search and return the ID to poll with. Also available as ``/v2/retrieval/advanced/search``."""
-    run_search = partial(service.search, request=RetrievalMapper.to_query(body=body), caller=user.username)
+    query = service.with_mode(request=RetrievalMapper.to_query(body=body))
+    run_search = partial(service.search, request=query, caller=user.username)
     return RetrievalPendingResponse(query_id=jobs.submit(owner=user.username, search=run_search))
 
 
