@@ -88,11 +88,15 @@ A corpus of accepted and rejected statements SHALL exist in the repository and S
 - **THEN** a rejection rule without a corpus entry fails the run
 
 ### Requirement: Hardened connection
-Every SQL execution SHALL use a read-only connection obtained through the shared connection manager. Before any model-generated SQL runs, the engine SHALL disable external access and extension auto-install and auto-load, set the memory and thread limits, and lock the configuration, in that order. If any of these steps fails, the query SHALL NOT run.
+Every SQL execution SHALL use a read-only connection obtained through the shared connection manager. Before any model-generated SQL runs, the engine SHALL disable temporary files, disable external access and extension auto-install and auto-load, set the memory and thread limits, and lock the configuration, in that order. If any of these steps fails, the query SHALL NOT run.
 
 #### Scenario: Settings applied first
 - **WHEN** a statement is executed
-- **THEN** external access is off, extensions cannot load, limits are set, and the configuration is locked before it runs
+- **THEN** temporary files and external access are off, extensions cannot load, limits are set, and the configuration is locked before it runs
+
+#### Scenario: Memory limit exceeded
+- **WHEN** a statement needs more memory than `retrieval.sql.max_memory`
+- **THEN** it fails with `sql_failed` and no row data is written to disk
 
 #### Scenario: Settings cannot be undone
 - **WHEN** a statement tries to turn external access back on or unlock the configuration

@@ -72,6 +72,11 @@ note when truncated), the SQL dialect, and the rules. It sees no row values and 
 cannot steer SQL generation. When the set also has a correlatable vector store, the prompt adds one rule: include the
 `id` column. Document class enrichment is out of scope.
 
+Extracted fields are stored as text (`entity_<key>` columns, with `expand_extracted_data=true`), so the rules also tell the
+model to remove thousands separators and use `TRY_CAST` before it calculates. A value that does not convert becomes `NULL`
+and is left out of an aggregate, which the guide states. Without `expand_extracted_data` the fields are in one JSON column,
+which SQL cannot read because the function list has no JSON functions.
+
 ### D4. The validator (gate 1)
 
 `SqlValidator.validate(*, sql, allowed_table) -> ValidatedSql` parses with `sqlglot.parse(sql, read="duckdb")` and
@@ -85,7 +90,7 @@ enforces an allowlist. Anything not explicitly allowed is rejected, including un
 | Scalar, aggregate, window functions | Only a fixed in-code list: aggregates, string, numeric, date and time, `CAST`, `TRY_CAST`, `COALESCE`, `NULLIF`, `LOWER`, `UPPER`, `CASE`. Sensitive inspection/system functions such as `getenv()`, `current_setting()`, `version()`, and `duckdb_settings()` are rejected. Not configurable at runtime. |
 | Other nodes | Subqueries over allowed tables are allowed. Unknown node types, parameters, `PRAGMA`, `SET`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `CALL`, `EXPORT`, DDL and DML are rejected. |
 | Recursion and size amplification | `WITH RECURSIVE` is rejected, since a recursive CTE can run unbounded until `max_memory` or the timeout. Functions that build output longer than their inputs by a caller-chosen size (`repeat`, `lpad`, `rpad`) are not on the function list. `max_memory`, `max_rows` and the timeout remain the backstop. |
-| Output | The text that runs is `expression.sql(dialect="duckdb")` of the validated tree, never the model text. This removes parser differences between `sqlglot` and DuckDB from the trust boundary. |
+| Output | The text that runs is `expression.sql(dialect="duckdb")` of the validated tree, never the model text. This removes parser differences between `sqlglot` and DuckDB from the trust boundary. The written text is validated once more, because `sqlglot` can write a quoted word back without its quotes: `extract("year FROM d), (SELECT ..." FROM d)` became a second subquery that way. |
 
 A golden corpus (`tests/unit/core/retrieval/sql/golden_corpus.yaml`) lists accepted and rejected statements, grouped by
 the rows above. A test fails if a rejection category in this table has no corpus entry. `sqlglot` is pinned in
@@ -99,7 +104,7 @@ the rows above. A test fails if a rejection category in this table has no corpus
 2. **LLM inference:** The LLM generates the SQL statement while no DuckDB lock is held.
 3. **Execute phase:** Each attempt in the repair loop calls `execute()`, which inside `asyncio.to_thread`:
    - Acquires a fresh read-only connection with `lock_timeout_seconds`.
-   - Hardens the connection: `SET enable_external_access = false`, `SET autoinstall_known_extensions = false`,
+   - Hardens the connection: `SET temp_directory = ''`, `SET enable_external_access = false`, `SET autoinstall_known_extensions = false`,
      `SET autoload_known_extensions = false`, `SET max_memory = '<retrieval.sql.max_memory>'`,
      `SET threads = <retrieval.sql.threads>`, then `SET lock_configuration = true`, in that order so nothing can be
      undone afterwards (`max_memory` and `threads` are strictly validated against integer/memory string patterns at startup before interpolation).
@@ -108,6 +113,23 @@ the rows above. A test fails if a rejection category in this table has no corpus
 
 A failure during hardening aborts the query (fail closed) and is reported as `sql_unavailable`. The validator rejecting `SET` is
 defence in depth: even a statement that reached DuckDB could not change a locked setting.
+
+**Experiment on DuckDB 2.0.1**, the pinned version, with temporary files:
+
+- A `read_only=True` connection accepts all settings above in the stated order.
+- After `SET lock_configuration = true`, `SET` and `RESET` of `enable_external_access`, `max_memory`, `threads`,
+  `temp_directory` and `lock_configuration` fail with `InvalidInputException`.
+- With external access off, `read_csv`, a file name in `FROM`, `ATTACH`, `COPY`, `INSTALL` and `LOAD` fail.
+- The lock does not cover everything: `SET VARIABLE`, `SET schema`, `USE`, temporary tables and `duckdb_databases()`, which
+  shows the file path, still run. Only the validator stops them.
+- Closing the connection drops the settings, so other users of the file are not affected.
+- An interrupt that arrives before a statement starts is lost, so the engine repeats it until the worker ends (D7).
+
+**No temporary files.** The experiment showed that a query over `max_memory` writes table data to `<database>.tmp` next to
+the database: 1.5 GB within 2 seconds at `max_memory = '64MB'`. `SET temp_directory = ''` turns that off, and the same query
+then fails with `OutOfMemoryException` after 0.01 seconds and leaves no file. It must come first, because DuckDB refuses
+to change the setting once external access is off. The price is that a legitimate sort or join that needs more than
+`max_memory` fails with `sql_failed` instead of getting slower.
 
 ### D6. Locks
 
@@ -140,7 +162,7 @@ the grace bound plus `max_memory` and `threads` keep it small.
 ### D8. Rows and values
 
 `max_rows` (default 1000) is a hard cap through `fetchmany(max_rows + 1)`. Extra rows are dropped, the note
-`sql_rows_truncated` is recorded, and the response is `partial`. When 0 rows match, the SQL result item is returned with an empty `data: []` list and its metadata preserved, keeping `status="success"` when no other errors occur. Values are made JSON-safe (decimals as strings,
+`sql_rows_truncated` is recorded, and the response is `partial`. When 0 rows match, the SQL result item is returned with its columns, empty `rows` and its metadata, keeping `status="success"` when no other errors occur. Values are made JSON-safe (decimals as strings,
 dates in ISO format, blobs replaced by a length marker). To prevent memory spikes when querying large text or vector columns,
 individual cell values are bounded: strings exceeding 10,000 characters are truncated with a trailing marker, and array/list
 elements are capped at 50 items. Truncation happens in Python after DuckDB hands a value over, so it bounds the response and
