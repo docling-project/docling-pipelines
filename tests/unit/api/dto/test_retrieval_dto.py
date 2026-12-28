@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from docpipe.api.dto.mappers.retrieval_mapper import RetrievalMapper
 from docpipe.api.dto.retrieval_dto import RetrievalSearchRequest
-from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentBudget, AgentStep
+from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentBudget, AgentStep, CitedDocument
 from docpipe.core.retrieval.domain.models.query import (
     AdditionalInfo,
     Hit,
@@ -146,7 +146,9 @@ def test_agent_response_adds_the_steps_and_the_budget() -> None:
         status=QueryStatus.SUCCESS,
         execution_time_ms=12,
         additional_info=AdditionalInfo(
-            agent_steps=[step], agent_budget=AgentBudget(llm_calls=2, max_llm_calls=16, tool_calls=1, max_tool_calls=24)
+            agent_steps=[step],
+            agent_budget=AgentBudget(llm_calls=2, max_llm_calls=16, tool_calls=1, max_tool_calls=24),
+            cited_documents=[CitedDocument(document_id="a", document_name="a.pdf")],
         ),
     )
 
@@ -165,6 +167,7 @@ def test_agent_response_adds_the_steps_and_the_budget() -> None:
             }
         ],
         "agent_budget": {"llm_calls": 2, "max_llm_calls": 16, "tool_calls": 1, "max_tool_calls": 24},
+        "cited_documents": [{"document_id": "a", "document_name": "a.pdf"}],
     }
     plain = RetrievalMapper.to_response(response=response).model_dump(mode="json")
     assert plain.pop("additional_info") == {"notes": []}, "a search has no steps"

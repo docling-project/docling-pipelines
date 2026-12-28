@@ -15,7 +15,13 @@ import pytest
 
 from docpipe.core.ports.llm_tool_calling_port import ToolCall, ToolChatReply
 from docpipe.core.retrieval.application.agent import loop
-from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentBudget, AgentStep, AgentStepStatus
+from docpipe.core.retrieval.domain.models.agent import (
+    AgentAction,
+    AgentBudget,
+    AgentStep,
+    AgentStepStatus,
+    CitedDocument,
+)
 from docpipe.core.retrieval.domain.models.query import (
     NoteCode,
     QueryResponse,
@@ -84,7 +90,20 @@ class TestAnswer:
     def test_document_of_a_row_can_be_cited(self, tmp_path: Path) -> None:
         library = Library(tmp_path, sql("SELECT id FROM invoices WHERE total < 5"), answer("One [doc:inv-2]."))
 
-        assert _ask(library).generated_text == "One [doc:inv-2]."
+        response = _ask(library)
+
+        assert response.generated_text == "One [doc:inv-2]."
+        assert response.additional_info.cited_documents == [
+            CitedDocument(document_id="inv-2", document_name="two.pdf")
+        ], "the statement did not return the name"
+
+    def test_document_without_a_name_does_not_change_the_answer(self, tmp_path: Path) -> None:
+        library = Library(tmp_path, sql("SELECT id FROM contracts"), answer("Acme [doc:ct-1]."))
+
+        response = _ask(library)
+
+        assert response.additional_info.cited_documents == [CitedDocument(document_id="ct-1", document_name=None)]
+        assert (response.generated_text, own_notes(response)) == ("Acme [doc:ct-1].", [])
 
     def test_answers_are_not_cached(self, tmp_path: Path) -> None:
         library = Library(tmp_path, sql(_TOTAL), answer("14.5"), answer("15"))
@@ -215,7 +234,12 @@ class TestLibraryDescription:
 
         [invoices, contracts, salaries] = library.model.library
         assert (invoices["name"], invoices["purpose"]) == ("Invoices", "All invoices")
-        assert [column["name"] for column in invoices["table"]["columns"]] == ["id", "contract", "total"]
+        assert [column["name"] for column in invoices["table"]["columns"]] == [
+            "id",
+            "document_name",
+            "contract",
+            "total",
+        ]
         assert contracts["table"]["name"] == "contracts"
         assert salaries["table"].startswith("none")
         described = json.dumps(library.model.requests[0])
@@ -309,7 +333,7 @@ class TestLimits:
         library = Library(
             tmp_path,
             sql(f"SELECT '{'x' * 300}' AS note FROM invoices"),
-            max_context_characters=10_000,
+            max_context_characters=10_400,
             max_result_characters=1_000,
             max_llm_calls=100,
             max_tool_calls=100,
@@ -319,7 +343,7 @@ class TestLimits:
 
         for request in library.model.requests:
             read = [message["content"] + json.dumps(message.get("tool_calls", "")) for message in request["messages"]]
-            assert sum(map(len, read)) + len(json.dumps(request["tools"])) <= 10_000
+            assert sum(map(len, read)) + len(json.dumps(request["tools"])) <= 10_400
         *older, latest = library.model.tool_results
         assert "removed" in older[0]
         assert latest["rows"]
@@ -348,7 +372,7 @@ class TestLimits:
             *[sql(statement)] * 3,
             many,
             answer("done"),
-            max_context_characters=11_600,
+            max_context_characters=12_600,
             max_result_characters=1_000,
         )
 
@@ -540,7 +564,7 @@ class TestScope:
 
         _ask(library)
 
-        assert library.model.tool_results[0]["columns"] == ["id", "contract", "total"]
+        assert library.model.tool_results[0]["columns"] == ["id", "document_name", "contract", "total"]
 
     def test_unknown_table_and_protected_table_look_the_same(self, tmp_path: Path) -> None:
         library = Library(tmp_path, sql("SELECT * FROM salaries"), sql("SELECT * FROM nothing_here"), answer("done"))

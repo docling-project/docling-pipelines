@@ -3,6 +3,7 @@
 
 """The tools of the agent, bound to the caller and the document sets of one request."""
 
+import asyncio
 import json
 import re
 import textwrap
@@ -24,7 +25,7 @@ from docpipe.core.retrieval.application.sql_retriever import SqlRetriever, note_
 from docpipe.core.retrieval.application.sql_validator import SqlRejectedError
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
 from docpipe.core.retrieval.domain.exceptions import SqlQueryError
-from docpipe.core.retrieval.domain.models.agent import AgentStep
+from docpipe.core.retrieval.domain.models.agent import AgentStep, CitedDocument
 from docpipe.core.retrieval.domain.models.query import MAX_QUERY_LENGTH, Hit, NoteCode, ResultItem, SqlResultItem
 from docpipe.core.retrieval.domain.models.sql import SqlErrorCategory, SqlTableTarget
 from docpipe.core.retrieval.domain.models.targets import VectorStoreTarget
@@ -48,7 +49,7 @@ class _Arguments(BaseModel):
         default=None,
         description=(
             "One short sentence for the user, in the language of the question: what you look up now, and what for. "
-            "Plain words, without SQL or names of tables and columns."
+            "Plain words, without SQL, IDs or names of tables and columns."
         ),
     )
 
@@ -212,6 +213,24 @@ class AgentTools:
     def _error(code: str) -> str:
         """Report a failure by a fixed code. The model's arguments and the text of an error are never repeated."""
         return json.dumps({"error": code})
+
+    async def name_documents(self, *, document_ids: Sequence[str]) -> list[CitedDocument]:
+        """Add their names to documents. A statement can return the ID of a document without its name."""
+        hits = (hit for found in self.evidence.hits_by_store.values() for hit in found)
+        names = {hit.document_id: hit.document_name for hit in hits if hit.document_name}
+        unnamed = [document_id for document_id in document_ids if document_id not in names]
+        if unnamed and self._sql_retriever:
+            read_sets = {set_id for table in self.evidence.tables for set_id in table.document_set_ids}
+            lookups = [
+                self._sql_retriever.document_names(target=target, document_ids=unnamed)
+                for target in self._tables
+                if target.document_set_id in read_sets
+            ]
+            for found_names in await asyncio.gather(*lookups):
+                names |= found_names
+        return [
+            CitedDocument(document_id=document_id, document_name=names.get(document_id)) for document_id in document_ids
+        ]
 
     def _keep(self, *, result: ResultItem, hit: Hit) -> None:
         """Remember a passage that the model was shown, once."""

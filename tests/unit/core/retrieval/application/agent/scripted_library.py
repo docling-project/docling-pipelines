@@ -103,9 +103,11 @@ class Library:
         self.model = ScriptedModel(*steps)
         self.database = folder / "private.duckdb"
         with duckdb.connect(str(self.database)) as connection:
-            connection.execute("CREATE TABLE invoices (id VARCHAR, path VARCHAR, contract VARCHAR, total DOUBLE)")
             connection.execute(
-                "INSERT INTO invoices VALUES ('inv-1', '/srv/one.pdf', 'CT-1', 10.5), ('inv-2', '/srv/two.pdf', 'CT-1', 4)"
+                "CREATE TABLE invoices (id VARCHAR, name VARCHAR, contract VARCHAR, total DOUBLE, path VARCHAR)"
+            )
+            connection.execute(
+                "INSERT INTO invoices VALUES ('inv-1', 'one.pdf', 'CT-1', 10.5, '/srv'), ('inv-2', 'two.pdf', 'CT-1', 4, '/srv')"
             )
             connection.execute("CREATE TABLE contracts (id VARCHAR, number VARCHAR, vendor VARCHAR)")
             connection.execute("INSERT INTO contracts VALUES ('ct-1', 'CT-1', 'Acme')")

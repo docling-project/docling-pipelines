@@ -12,6 +12,7 @@ from docpipe.api.dto.retrieval_dto import (
     RetrievalAgentInfo,
     RetrievalAgentResponse,
     RetrievalAgentStep,
+    RetrievalCitedDocument,
     RetrievalHitResponse,
     RetrievalResultMetadata,
     RetrievalResultResponse,
@@ -64,6 +65,7 @@ class RetrievalMapper:
             notes=info.notes,
             agent_trace=RetrievalMapper.to_steps(steps=info.agent_steps),
             agent_budget=RetrievalAgentBudget(**asdict(info.agent_budget)) if info.agent_budget else None,
+            cited_documents=[RetrievalCitedDocument(**asdict(document)) for document in info.cited_documents],
         )
         fields = dict(RetrievalMapper.to_response(response=response))
         return RetrievalAgentResponse(**fields | {"additional_info": agent_info})

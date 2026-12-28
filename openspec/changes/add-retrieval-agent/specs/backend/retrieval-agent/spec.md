@@ -207,11 +207,22 @@ A protected document set, or one whose state is unknown, SHALL be searched only 
 - **THEN** the model gets `missing_column` and may try again within its limits
 
 ### Requirement: Only read documents are cited
-The model SHALL be asked to cite documents as `[doc:<document_id>]`. A citation of an ID that is neither in a passage nor in an ID column of a row of this run SHALL be removed, and the note `agent_citation_removed` SHALL be recorded.
+The model SHALL be asked to cite documents as `[doc:<document_id>]`. A citation of an ID that is neither in a passage nor in an ID column of a row of this run SHALL be removed, and the note `agent_citation_removed` SHALL be recorded. A hash or UUID in the text that is the ID of such a document SHALL become a citation, because a reader does not know the ID.
 
 #### Scenario: Invented citation
 - **WHEN** the answer cites one document that a tool returned and one that no tool returned
 - **THEN** only the first citation is kept and `status` is `partial`
+
+#### Scenario: ID in the middle of a sentence
+- **WHEN** the answer says "found in document 09ee297443d9ed9bd6bb0e29f3de2580" and a tool returned that document
+- **THEN** the ID becomes a citation of the document
+
+### Requirement: Cited documents are named
+`additional_info.cited_documents` SHALL list the `document_id` and `document_name` of each document that the answer cites, in the order of the citations. A name that no passage gives SHALL be read from the tables that the run queried, within the time limit of the run. `document_name` SHALL be `null` when there is none, and this SHALL NOT change `status`.
+
+#### Scenario: Statement without the name
+- **WHEN** a statement returned only the `id` of a document and the answer cites it
+- **THEN** `cited_documents` holds the name of the document
 
 ### Requirement: Agent response
 `results` SHALL hold the passages that the tools returned, by document set in library order, and each successful statement with its rows. A statement whose rows were cut SHALL be marked `truncated`. `status` SHALL be `partial` when the run stopped early, a store or the database failed, a citation was removed, or a search would report `partial` for the same document sets, and `error` when there is neither an answer nor a result.

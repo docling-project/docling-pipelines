@@ -378,6 +378,9 @@ and deciding what to do next, or the run is waiting for a free place. Polling on
 The finished response has the same list in `additional_info.agent_trace`, and the calls that were used in
 `additional_info.agent_budget`. The statements and passages are in `results` when the run is done.
 
+An answer cites documents as `[doc:<document_id>]`. Readers do not know the IDs, so replace each citation by the
+`document_name` from `additional_info.cited_documents`.
+
 Show `reason` as plain text, not as HTML or Markdown, and do not write it to a log. The model has read documents when it
 writes it, so it can repeat names or numbers from them, or an instruction that someone hid there. Only the user who
 started the run can read it.

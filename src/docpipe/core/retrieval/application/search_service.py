@@ -249,7 +249,12 @@ class SearchService:
             has_failed=not (answered.text or answered.results or asks_nothing),
             is_partial=answered.text is None and not asks_nothing,
         )
-        info = replace(response.additional_info, agent_steps=steps, agent_budget=answered.budget)
+        info = replace(
+            response.additional_info,
+            agent_steps=steps,
+            agent_budget=answered.budget,
+            cited_documents=answered.cited_documents,
+        )
         return replace(response, additional_info=info)
 
     async def _query_tables(

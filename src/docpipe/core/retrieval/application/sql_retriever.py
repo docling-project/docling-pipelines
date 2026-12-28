@@ -6,7 +6,9 @@
 import asyncio
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
+
+from sqlglot import exp
 
 from docpipe.core.retrieval.application.sql_validator import SqlValidator
 from docpipe.core.retrieval.domain.document_table import FIELD_PREFIX
@@ -141,6 +143,23 @@ class SqlRetriever:
         """
         async with self._slots:
             return await self._run(targets=targets, statement=statement)
+
+    async def document_names(self, *, target: SqlTableTarget, document_ids: Collection[str]) -> dict[str, str]:
+        """Look up the names of documents in one table. A table without names gives none."""
+        statement = (
+            exp.select("id", "document_name")
+            .from_(exp.table_(target.table_name, quoted=True))
+            .where(exp.column("id").isin(*document_ids), exp.column("document_name").is_(exp.null()).not_())
+        )
+        try:
+            outcome = await self.run(targets=[target], statement=statement.sql(dialect="duckdb"))
+        except Exception as error:
+            # An answer without the names is better than none.
+            logger.warning(
+                "Reading document names of document set %s failed with %s", target.document_set_id, type(error).__name__
+            )
+            return {}
+        return {str(document_id): str(name) for document_id, name in outcome.result.rows} if outcome.result else {}
 
     async def _query(self, *, document_set_id: str, question: str, correlatable: bool) -> SqlOutcome:
         """Write, check and run a query, and let the model look again at one that finds nothing."""

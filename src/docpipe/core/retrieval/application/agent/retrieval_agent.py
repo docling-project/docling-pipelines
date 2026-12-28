@@ -8,10 +8,10 @@ import json
 import time
 from collections.abc import Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from docpipe.core.assets.derivatives.domain.models.derivative import DocumentSetDerivative
-from docpipe.core.retrieval.application.agent.citations import keep_known_citations
+from docpipe.core.retrieval.application.agent.citations import check_citations
 from docpipe.core.retrieval.application.agent.deadline import finish_by
 from docpipe.core.retrieval.application.agent.library_description import describe_library
 from docpipe.core.retrieval.application.agent.loop import AgentLoop, LoopOutcome
@@ -22,7 +22,7 @@ from docpipe.core.retrieval.application.sql_retriever import SqlRetriever
 from docpipe.core.retrieval.application.synthesizer import Synthesizer
 from docpipe.core.retrieval.application.target_planner import TargetPlan
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
-from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentBudget, AgentStep
+from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentBudget, AgentStep, CitedDocument
 from docpipe.core.retrieval.domain.models.query import NoteCode, ResultItem, SqlResultItem
 from docpipe.core.retrieval.domain.models.sql import SqlTable
 from docpipe.core.retrieval.domain.ports.tool_calling_port import ToolCallingPort
@@ -41,6 +41,7 @@ class AgentAnswer:
     results: list[ResultItem | SqlResultItem]
     notes: list[NoteCode]
     budget: AgentBudget
+    cited_documents: list[CitedDocument] = field(default_factory=list)
 
 
 class RetrievalAgent:
@@ -155,11 +156,20 @@ class RetrievalAgent:
                 await self._search_once(question=question, tools=tools, deadline=exploration_deadline, steps=steps)
             text = await self._write_answer(question=question, tools=tools, deadline=deadline, steps=steps)
         notes += tools.evidence.notes
+        cited: list[CitedDocument] = []
         if text:
-            text, is_removed = keep_known_citations(text=text, document_ids=tools.evidence.document_ids)
-            if is_removed:
+            checked = check_citations(text=text, document_ids=tools.evidence.document_ids)
+            text = checked.text
+            if checked.removed:
                 notes.append(NoteCode.AGENT_CITATION_REMOVED)
-        return AgentAnswer(text=text, results=tools.results, notes=notes, budget=self._budget(outcome=outcome))
+            cited = await self._name_documents(document_ids=checked.cited_ids, tools=tools, deadline=deadline)
+        return AgentAnswer(
+            text=text,
+            results=tools.results,
+            notes=notes,
+            budget=self._budget(outcome=outcome),
+            cited_documents=cited,
+        )
 
     async def _describe_tables(
         self, *, document_sets: Sequence[DocumentSetDerivative], plans: Sequence[TargetPlan], deadline: float
@@ -205,6 +215,16 @@ class RetrievalAgent:
                 step.finish()
             return text
         return None
+
+    @staticmethod
+    async def _name_documents(
+        *, document_ids: Sequence[str], tools: AgentTools, deadline: float
+    ) -> list[CitedDocument]:
+        """Return the cited documents with their names, or without them when the run has no time left."""
+        try:
+            return await finish_by(tools.name_documents(document_ids=document_ids), deadline=deadline)
+        except TimeoutError:
+            return [CitedDocument(document_id=document_id, document_name=None) for document_id in document_ids]
 
     def _budget(self, *, outcome: LoopOutcome) -> AgentBudget:
         """Compare what the loop has spent with its limits."""

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-from docpipe.core.retrieval.domain.models.agent import AgentBudget, AgentStep
+from docpipe.core.retrieval.domain.models.agent import AgentBudget, AgentStep, CitedDocument
 
 MAX_QUERY_LENGTH = 2048
 MAX_LIMIT = 100
@@ -114,6 +114,7 @@ class AdditionalInfo:
     notes: list[NoteCode] = field(default_factory=list)
     agent_steps: list[AgentStep] = field(default_factory=list)
     agent_budget: AgentBudget | None = None
+    cited_documents: list[CitedDocument] = field(default_factory=list)
 
 
 @dataclass(frozen=True, kw_only=True)

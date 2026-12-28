@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from docpipe.core.assets.derivatives.domain.models.derivative import DocumentSetDerivative
-from docpipe.core.retrieval.application.agent.citations import keep_known_citations
+from docpipe.core.retrieval.application.agent.citations import check_citations
 from docpipe.core.retrieval.application.agent.deadline import finish_by
 from docpipe.core.retrieval.application.agent.library_description import describe_library
 from docpipe.core.retrieval.application.agent.tools import AgentTools
@@ -39,7 +39,32 @@ _TARGET = SqlTableTarget(document_set_id="one", document_set_name="One", table_n
     ],
 )
 def test_only_known_documents_stay_cited(text: str, expected: tuple[str, bool]) -> None:
-    assert keep_known_citations(text=text, document_ids={"a", "b", "c, 2026"}) == expected
+    checked = check_citations(text=text, document_ids={"a", "b", "c, 2026"})
+
+    assert (checked.text, checked.removed) == expected
+
+
+def test_documents_are_listed_once_in_the_order_of_their_citations() -> None:
+    text = f"[doc:b] [doc:c, 2026] {'ab' * 16} [doc:a, doc:b, doc:x]"
+
+    checked = check_citations(text=text, document_ids={"a", "b", "c, 2026", "ab" * 16})
+
+    assert checked.cited_ids == ["b", "c, 2026", "ab" * 16, "a"]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (f"found in document {'ab' * 16}).", f"found in document [doc:{'ab' * 16}])."),
+        (f"in [{'ab' * 16}] and `{'ab' * 16}`", f"in [doc:{'ab' * 16}] and [doc:{'ab' * 16}]"),
+        (f"in [doc:{'ab' * 16}]", f"in [doc:{'ab' * 16}]"),
+        (f"hash {'cd' * 16}, case TC2026", f"hash {'cd' * 16}, case TC2026"),
+    ],
+)
+def test_id_of_a_known_document_becomes_a_citation(text: str, expected: str) -> None:
+    checked = check_citations(text=text, document_ids={"ab" * 16, "TC2026"})
+
+    assert (checked.text, checked.removed) == (expected, False)
 
 
 def test_wait_ends_at_the_deadline_although_the_work_goes_on() -> None:

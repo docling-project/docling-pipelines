@@ -154,11 +154,19 @@ class RetrievalAgentBudget(BaseModel):
     max_tool_calls: int = Field(description="Limit on tool calls")
 
 
+class RetrievalCitedDocument(BaseModel):
+    """A document that the answer cites as [doc:<document_id>]."""
+
+    document_id: str = Field(description="Identifier in the citation. Not known to readers")
+    document_name: str | None = Field(description="Name to show instead of the citation, null when there is none")
+
+
 class RetrievalAgentInfo(RetrievalAdditionalInfo):
     """What the agent left out and what it did."""
 
     agent_trace: list[RetrievalAgentStep] = Field(description="Steps in the order they were started")
     agent_budget: RetrievalAgentBudget | None = Field(description="null when there was nothing to search")
+    cited_documents: list[RetrievalCitedDocument] = Field(description="In the order in which the answer cites them")
 
 
 class RetrievalAgentResponse(RetrievalSearchResponse):

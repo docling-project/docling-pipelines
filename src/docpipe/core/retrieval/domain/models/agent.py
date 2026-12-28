@@ -47,6 +47,14 @@ class AgentStep:
 
 
 @dataclass(frozen=True, kw_only=True)
+class CitedDocument:
+    """A document that the answer cites. The name is None when neither a passage nor a table gives one."""
+
+    document_id: str
+    document_name: str | None
+
+
+@dataclass(frozen=True, kw_only=True)
 class AgentBudget:
     """The calls that a run made, and its limits. The call that writes the answer of a stopped run is not counted."""
 

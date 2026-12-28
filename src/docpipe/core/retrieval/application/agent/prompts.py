@@ -36,14 +36,16 @@ know how a value is written, look at a few rows or distinct values before you fi
 SYSTEM_ANSWER = """
 
 Finish with a short answer that states only what the question asks for. When it comes from documents whose document_id \
-you know, cite them as [doc:<document_id>]."""
+you know, cite them as [doc:<document_id>]. Cite only documents, not document sets or tables. The user does not know the \
+IDs, so everywhere else, call a document by its name."""
 
 SEARCH_TEXT_DESCRIPTION = (
     "Search the text of the documents. Returns the best passages with the ID and name of their document."
 )
 QUERY_TABLES_DESCRIPTION = (
     "Run one read-only DuckDB SELECT over the tables of the description. Joins, CTEs and subqueries are allowed. "
-    "Write table names without a schema, and select the id of a document that the answer cites. " + SQL_RULES
+    "Write table names without a schema, and select the id and document_name of a document that the answer cites. "
+    + SQL_RULES
 )
 
 CHECK_NO_QUESTION = f"""Read the user's message again, without the description of the library. If it holds anything besides \
