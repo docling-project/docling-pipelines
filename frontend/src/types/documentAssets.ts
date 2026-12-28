@@ -2,6 +2,8 @@
 
 export interface DocumentLibrary {
   library_id: string;
+  /** Project of the library, or `null` when it was created without one. */
+  container_id: string | null;
   name: string;
   description: string | null;
   purpose: string | null;
@@ -13,6 +15,7 @@ export interface DocumentLibrary {
 }
 
 export interface DocumentLibraryCreateRequest {
+  container_id: string;
   name: string;
   description?: string;
   purpose?: string;

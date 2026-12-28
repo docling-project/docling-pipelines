@@ -113,9 +113,9 @@ export const messages = defineMessages({
     id: 'src.components.DocumentAssets.notFoundSubtitle',
     defaultMessage: 'It may have been deleted, or the address is wrong.',
   },
-  backToLibraries: {
-    id: 'src.components.DocumentAssets.backToLibraries',
-    defaultMessage: 'Go to document libraries',
+  backToProject: {
+    id: 'src.components.DocumentAssets.backToProject',
+    defaultMessage: 'Go to the project',
   },
   aclEnabled: {
     id: 'src.components.DocumentAssets.aclEnabled',

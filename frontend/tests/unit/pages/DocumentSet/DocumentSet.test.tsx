@@ -9,11 +9,12 @@ import { renderWithProviders } from '../../../utils/renderWithProviders';
 
 const api = vi.hoisted(() => ({
   addSetsToLibrary: vi.fn(),
-  getAllDocumentLibraries: vi.fn(),
   getDataCard: vi.fn(),
   getDocumentSet: vi.fn(),
   getFlow: vi.fn(),
   getJobRun: vi.fn(),
+  getProject: vi.fn(),
+  getProjectDocumentLibraries: vi.fn(),
   patchDataCard: vi.fn(),
   patchDocumentSet: vi.fn(),
   removeSetsFromLibrary: vi.fn(),
@@ -45,8 +46,8 @@ const flow = (id: string, bucket: string): DataCardFlow => ({
 
 const renderPage = (): void => {
   renderWithProviders(
-    <Routes><Route path="/document-sets/:document_set_id" element={<DocumentSet />} /></Routes>,
-    { initialEntries: ['/document-sets/set-1'] }
+    <Routes><Route path="/projects/:project_id/document-sets/:document_set_id" element={<DocumentSet />} /></Routes>,
+    { initialEntries: ['/projects/p1/document-sets/set-1'] }
   );
 };
 
@@ -58,7 +59,8 @@ describe('DocumentSet', () => {
     }) as unknown as MediaQueryList);
     api.getDocumentSet.mockResolvedValue(documentSetFixture());
     api.getDataCard.mockResolvedValue(dataCardFixture());
-    api.getAllDocumentLibraries.mockResolvedValue([
+    api.getProject.mockRejectedValue(new Error('down'));
+    api.getProjectDocumentLibraries.mockResolvedValue([
       libraryFixture({ document_set_ids: ['set-1', 'x'] }),
       libraryFixture({ library_id: 'lib-2', name: 'training', document_set_ids: ['set-1'] }),
       libraryFixture({ library_id: 'lib-3', name: 'archive' }),
@@ -128,7 +130,8 @@ describe('DocumentSet', () => {
 
   it('lists the containing libraries and adds the set to another one', async () => {
     renderPage();
-    expect(await screen.findByRole('link', { name: 'wind_farm' })).toHaveAttribute('href', '/document-libraries/lib-1');
+    expect(await screen.findByRole('link', { name: 'wind_farm' })).toHaveAttribute('href', '/projects/p1/document-libraries/lib-1');
+    expect(api.getProjectDocumentLibraries).toHaveBeenCalledWith('p1');
     expect(screen.getByRole('link', { name: 'training' })).toBeInTheDocument();
     expect(screen.queryByText('archive')).not.toBeInTheDocument();
 

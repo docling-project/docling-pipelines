@@ -1,0 +1,1 @@
+export { DocumentSetsTab } from './DocumentSetsTab';

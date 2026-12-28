@@ -4,11 +4,15 @@ import { IconButton, Loading } from '@carbon/react';
 import { Chat, Information } from '@carbon/icons-react';
 import { NotFoundEmptyState } from '@carbon/ibm-products';
 import { useIntl } from 'react-intl';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { PageLayout } from '@/components';
-import { ROUTES } from '@/config';
+import { generateRoute, type ProjectTab } from '@/config';
 import { useBreadcrumbActions } from '@/contexts';
-import { useTheme } from '@/hooks';
+import { useAppDispatch, useAppSelector, useTheme } from '@/hooks';
+import { makeSelectIsProjectCached } from '@/selectors';
+import { getProject } from '@/services/api';
+import * as projectMapper from '@/services/api/mappers/project-mapper';
+import { setProject } from '@/slices/projectsSlice';
 import { getApiError, go } from '@/utils';
 import { LoadError } from './LoadError';
 import { SidePanel } from './SidePanel';
@@ -26,6 +30,8 @@ const PANELS = {
 type PanelName = keyof typeof PANELS;
 
 interface AssetPageProps {
+  /** Tab of the project page that lists this kind of asset. */
+  readonly projectTab: ProjectTab;
   /** Name of the asset, or `undefined` until it is loaded. */
   readonly name: string | undefined;
   /** Why the asset could not be loaded. */
@@ -38,9 +44,12 @@ interface AssetPageProps {
 }
 
 /** Frame of the library and document set pages: content at the left, one panel at the right, opened by the icons above it. */
-export function AssetPage({ name, error, onRetry, renderPanel, chat, children }: AssetPageProps): React.JSX.Element {
+export function AssetPage({ projectTab, name, error, onRetry, renderPanel, chat, children }: AssetPageProps): React.JSX.Element {
   const intl = useIntl();
   const navigate = useNavigate();
+  const dispatch = useAppDispatch();
+  const { project_id: projectId = '' } = useParams();
+  const isProjectCached = useAppSelector(makeSelectIsProjectCached(projectId));
   const { isDarkMode } = useTheme();
   const { setActions } = useBreadcrumbActions();
   const [openPanel, setOpenPanel] = useState<PanelName | null>(() => (window.matchMedia(WIDE_SCREEN).matches ? 'info' : null));
@@ -50,6 +59,14 @@ export function AssetPage({ name, error, onRetry, renderPanel, chat, children }:
   const panelButtons = useRef<Partial<Record<PanelName, HTMLButtonElement | null>>>({});
   const hasChat = chat !== undefined;
   const loaded = name !== undefined;
+
+  // After a reload the store has no projects, and the breadcrumb needs the name of this one.
+  useEffect(() => {
+    if (isProjectCached) { return; }
+    getProject(projectId)
+      .then(({ data }) => { dispatch(setProject({ projectId: data.project_id, project: projectMapper.fromResponse(data) })); })
+      .catch(() => { /* Without the name the breadcrumb leaves the project out. The API client logs the failure. */ });
+  }, [dispatch, isProjectCached, projectId]);
 
   useEffect(() => {
     if (!loaded) { return undefined; }
@@ -119,8 +136,8 @@ export function AssetPage({ name, error, onRetry, renderPanel, chat, children }:
           title={intl.formatMessage(messages.notFoundTitle)}
           subtitle={intl.formatMessage(messages.notFoundSubtitle)}
           action={{
-            text: intl.formatMessage(messages.backToLibraries),
-            onClick: () => { go(navigate, ROUTES.DOCUMENT_LIBRARIES); },
+            text: intl.formatMessage(messages.backToProject),
+            onClick: () => { go(navigate, generateRoute.projectDetail(projectId, projectTab)); },
             kind: 'tertiary',
           }}
         />

@@ -1,0 +1,1 @@
+export { DocumentLibrariesTab } from './DocumentLibrariesTab';

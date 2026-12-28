@@ -12,9 +12,10 @@ import { renderWithProviders } from '../../../utils/renderWithProviders';
 
 const api = vi.hoisted(() => ({
   addSetsToLibrary: vi.fn(),
-  getAllDocumentSets: vi.fn(),
   getDocumentLibrary: vi.fn(),
   getLibraryDocumentSets: vi.fn(),
+  getProject: vi.fn(),
+  getProjectDocumentSets: vi.fn(),
   patchDocumentLibrary: vi.fn(),
   removeSetsFromLibrary: vi.fn(),
 }));
@@ -40,9 +41,9 @@ const renderPage = (preloadedState = {}): void => {
   renderWithProviders(
     <Frame>
       <Breadcrumb />
-      <Routes><Route path="/document-libraries/:library_id" element={<DocumentLibrary />} /></Routes>
+      <Routes><Route path="/projects/:project_id/document-libraries/:library_id" element={<DocumentLibrary />} /></Routes>
     </Frame>,
-    { initialEntries: ['/document-libraries/lib-1'], preloadedState }
+    { initialEntries: ['/projects/p1/document-libraries/lib-1'], preloadedState }
   );
 };
 
@@ -62,7 +63,8 @@ describe('DocumentLibrary', () => {
       librarySetFixture(),
       librarySetFixture({ id: 'set-2', name: 'bulletins', documents: { count: 0 }, propagate_source_acls: true }),
     ]);
-    api.getAllDocumentSets.mockResolvedValue([
+    api.getProject.mockResolvedValue({ data: { project_id: 'p1', name: 'Energy' } });
+    api.getProjectDocumentSets.mockResolvedValue([
       documentSetFixture(),
       documentSetFixture({ id: 'set-2', name: 'bulletins', total_size_bytes: 1024 }),
       documentSetFixture({ id: 'set-3', name: 'manuals' }),
@@ -72,7 +74,7 @@ describe('DocumentLibrary', () => {
 
   it('shows the details, the sum of the sizes and an unknown access state', async () => {
     renderPage();
-    expect(await screen.findByRole('link', { name: 'logs' })).toHaveAttribute('href', '/document-sets/set-1');
+    expect(await screen.findByRole('link', { name: 'logs' })).toHaveAttribute('href', '/projects/p1/document-sets/set-1');
     expect(screen.getByText('No purpose added yet.')).toBeInTheDocument();
     expect(screen.getByText('No final size added yet.')).toBeInTheDocument();
     expect(within(panel()).getByText('2 KB')).toBeInTheDocument();
@@ -80,6 +82,20 @@ describe('DocumentLibrary', () => {
     expect(within(screen.getByRole('row', { name: /logs/ })).getByText('Unknown')).toBeInTheDocument();
     expect(within(screen.getByRole('row', { name: /bulletins/ })).getByText('Enabled')).toBeInTheDocument();
     expect(screen.getByTestId('chart')).toHaveTextContent(/^logs$/);
+  });
+
+  it('offers the sets of the project and names it in the breadcrumb', async () => {
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'Energy' })).toHaveAttribute('href', '/projects/p1?tab=document-libraries');
+    expect(api.getProjectDocumentSets).toHaveBeenCalledWith('p1');
+  });
+
+  it('shows no total size when a set of another project is in the library', async () => {
+    api.getProjectDocumentSets.mockResolvedValue([documentSetFixture()]);
+    renderPage();
+    expect(await screen.findByRole('link', { name: 'bulletins' })).toBeInTheDocument();
+    expect(within(panel()).queryByText('1 KB')).not.toBeInTheDocument();
+    expect(within(panel()).getByText('–')).toBeInTheDocument();
   });
 
   it('charts the ten largest sets and lists all', async () => {
@@ -216,5 +232,6 @@ describe('DocumentLibrary', () => {
     api.getDocumentLibrary.mockRejectedValueOnce(apiError(404, 'No such library'));
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { name: 'Not found' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to the project' })).toBeInTheDocument();
   });
 });

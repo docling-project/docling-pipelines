@@ -5,17 +5,19 @@ import { useIntl } from 'react-intl';
 import { documentAssetMessages, FormModal, LIBRARY_LIMITS } from '@/components/DocumentAssets';
 import { createDocumentLibrary } from '@/services/api';
 import type { DocumentLibrary } from '@/types';
-import { messages } from './DocumentLibraries.messages';
+import { messages } from './DocumentLibrariesTab.messages';
 
 // The rule of the API: 3 to 128 characters.
 const NAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_ ]{2,127}$/;
 
 interface CreateLibraryModalProps {
+  /** Project that the new library belongs to. */
+  readonly projectId: string;
   readonly onCreated: (library: DocumentLibrary) => void;
   readonly onClose: () => void;
 }
 
-export function CreateLibraryModal({ onCreated, onClose }: CreateLibraryModalProps): React.JSX.Element {
+export function CreateLibraryModal({ projectId, onCreated, onClose }: CreateLibraryModalProps): React.JSX.Element {
   const intl = useIntl();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -26,6 +28,7 @@ export function CreateLibraryModal({ onCreated, onClose }: CreateLibraryModalPro
 
   const handleSubmit = async (): Promise<void> => {
     onCreated(await createDocumentLibrary({
+      container_id: projectId,
       name: trimmedName,
       ...(description.trim() && { description: description.trim() }),
       ...(purpose.trim() && { purpose: purpose.trim() }),

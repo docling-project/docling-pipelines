@@ -9,10 +9,6 @@ export const messages = defineMessages({
     id: 'src.components.layout.AppHeader.navProjects',
     defaultMessage: 'Projects',
   },
-  navDocumentLibraries: {
-    id: 'src.components.layout.AppHeader.navDocumentLibraries',
-    defaultMessage: 'Document libraries',
-  },
   mainNavLabel: {
     id: 'src.components.layout.AppHeader.mainNavLabel',
     defaultMessage: 'Main navigation',

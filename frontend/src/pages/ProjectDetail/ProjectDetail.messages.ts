@@ -57,6 +57,22 @@ export const messages = defineMessages({
     id: 'src.pages.ProjectDetail.flows',
     defaultMessage: 'Flows: <b>{count}</b>',
   },
+  tabsLabel: {
+    id: 'src.pages.ProjectDetail.tabsLabel',
+    defaultMessage: 'Contents of the project',
+  },
+  flowsTab: {
+    id: 'src.pages.ProjectDetail.flowsTab',
+    defaultMessage: 'Flows',
+  },
+  documentSetsTab: {
+    id: 'src.pages.ProjectDetail.documentSetsTab',
+    defaultMessage: 'Document sets',
+  },
+  documentLibrariesTab: {
+    id: 'src.pages.ProjectDetail.documentLibrariesTab',
+    defaultMessage: 'Document libraries',
+  },
   expandDetails: {
     id: 'src.pages.ProjectDetail.expandDetails',
     defaultMessage: 'Expand project details',

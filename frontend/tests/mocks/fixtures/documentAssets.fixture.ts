@@ -2,6 +2,7 @@ import type { DataCard, DocumentLibrary, DocumentSet, LibraryDocumentSet } from 
 
 export const libraryFixture = (overrides: Partial<DocumentLibrary> = {}): DocumentLibrary => ({
   library_id: 'lib-1',
+  container_id: 'p1',
   name: 'wind_farm',
   description: null,
   purpose: null,

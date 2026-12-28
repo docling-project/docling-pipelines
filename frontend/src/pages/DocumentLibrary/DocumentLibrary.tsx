@@ -26,9 +26,9 @@ import { generateRoute } from '@/config';
 import { useAppDispatch, useLoad, usePermissionReason } from '@/hooks';
 import {
   addSetsToLibrary,
-  getAllDocumentSets,
   getDocumentLibrary,
   getLibraryDocumentSets,
+  getProjectDocumentSets,
   patchDocumentLibrary,
   removeSetsFromLibrary,
 } from '@/services/api';
@@ -42,23 +42,28 @@ const LibraryChat = lazy(() => import('@/components/LibraryChat').then((m) => ({
 
 /** Page of the library in the address. */
 export function DocumentLibrary(): React.JSX.Element {
-  const { library_id: libraryId = '' } = useParams();
+  const { project_id: projectId = '', library_id: libraryId = '' } = useParams();
   // The key gives every library its own state, so nothing of the previous one stays on screen.
-  return <LibraryPage key={libraryId} libraryId={libraryId} />;
+  return <LibraryPage key={libraryId} projectId={projectId} libraryId={libraryId} />;
 }
 
-function LibraryPage({ libraryId }: { readonly libraryId: string }): React.JSX.Element {
+interface LibraryPageProps {
+  readonly projectId: string;
+  readonly libraryId: string;
+}
+
+function LibraryPage({ projectId, libraryId }: LibraryPageProps): React.JSX.Element {
   const intl = useIntl();
   const dispatch = useAppDispatch();
   const { getModifyReason } = usePermissionReason();
   const { data: library, error, reload, setData: setLibrary } = useLoad(
     useCallback(() => getDocumentLibrary(libraryId), [libraryId])
   );
-  // The list of all sets fills the add dialog. It is also the only place with the size of a set.
+  // The sets of the project fill the add dialog. Their list is also the only place with the size of a set.
   const sets = useLoad(useCallback(async () => {
-    const [members, all] = await Promise.all([getLibraryDocumentSets(libraryId), getAllDocumentSets()]);
-    return { members, all };
-  }, [libraryId]));
+    const [members, ofProject] = await Promise.all([getLibraryDocumentSets(libraryId), getProjectDocumentSets(projectId)]);
+    return { members, ofProject };
+  }, [libraryId, projectId]));
   const [editing, setEditing] = useState<'purpose' | 'description' | 'tags' | null>(null);
 
   const name = library?.name;
@@ -83,9 +88,11 @@ function LibraryPage({ libraryId }: { readonly libraryId: string }): React.JSX.E
 
   const members = sets.data?.members ?? [];
   const memberIds = new Set(members.map(({ id }) => id));
-  const totalSize = sets.data?.all
-    .filter(({ id }) => memberIds.has(id))
-    .reduce((sum, set) => sum + set.total_size_bytes, 0);
+  const sizedMembers = sets.data?.ofProject.filter(({ id }) => memberIds.has(id)) ?? [];
+  // A set that was added through the API can come from another project. Then its size, and so the total, is unknown.
+  const totalSize = sizedMembers.length === members.length
+    ? sizedMembers.reduce((sum, set) => sum + set.total_size_bytes, 0)
+    : undefined;
   const setName = (id: string): string => members.find((set) => set.id === id)?.name ?? id;
 
   const editReason = library ? getModifyReason(library.created_by) : null;
@@ -95,6 +102,7 @@ function LibraryPage({ libraryId }: { readonly libraryId: string }): React.JSX.E
 
   return (
     <AssetPage
+      projectTab="document-libraries"
       name={name}
       error={error}
       onRetry={() => { void reload(); }}
@@ -170,11 +178,11 @@ function LibraryPage({ libraryId }: { readonly libraryId: string }): React.JSX.E
                   tags: set.tags ?? [],
                   acl: intl.formatMessage(aclMessage(set.propagate_source_acls)),
                 }))}
-                renderCell={renderAssetCell(generateRoute.documentSet)}
+                renderCell={renderAssetCell((id) => generateRoute.documentSet(id, projectId))}
                 searchPlaceholder={intl.formatMessage(messages.findSet)}
                 emptyText={intl.formatMessage(messages.noSets)}
                 addLabel={intl.formatMessage(messages.addSets)}
-                addOptions={sets.data.all.filter(({ id }) => !memberIds.has(id))}
+                addOptions={sets.data.ofProject.filter(({ id }) => !memberIds.has(id))}
                 addDisabledReason={editReason}
                 getRemoveReason={() => editReason}
                 removeTitle={intl.formatMessage(messages.removeTitle)}

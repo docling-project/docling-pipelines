@@ -37,9 +37,11 @@ async function fetchAllPages<T>(fetchPage: (offset: number) => Promise<T[]>): Pr
   }
 }
 
-export const getAllDocumentLibraries = (): Promise<DocumentLibrary[]> =>
+export const getProjectDocumentLibraries = (projectId: string): Promise<DocumentLibrary[]> =>
   fetchAllPages(async (offset) => {
-    const { data } = await apiClient.get<DocumentLibrary[]>(LIBRARIES_URL, { params: { limit: PAGE_SIZE, offset } });
+    const { data } = await apiClient.get<DocumentLibrary[]>(LIBRARIES_URL, {
+      params: { container_id: projectId, limit: PAGE_SIZE, offset },
+    });
     return data;
   });
 
@@ -76,9 +78,12 @@ export const addSetsToLibrary = (libraryId: string, documentSetIds: string[]): P
 export const removeSetsFromLibrary = (libraryId: string, documentSetIds: string[]): Promise<void> =>
   changeLibrarySets('DELETE', libraryId, documentSetIds);
 
-export const getAllDocumentSets = (): Promise<DocumentSet[]> =>
+/** Document sets that a flow of the project wrote. */
+export const getProjectDocumentSets = (projectId: string): Promise<DocumentSet[]> =>
   fetchAllPages(async (offset) => {
-    const { data } = await apiClient.get<{ items: DocumentSet[] }>(SETS_URL, { params: { limit: PAGE_SIZE, offset } });
+    const { data } = await apiClient.get<{ items: DocumentSet[] }>(SETS_URL, {
+      params: { container_id: projectId, limit: PAGE_SIZE, offset },
+    });
     return data.items;
   });
 

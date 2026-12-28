@@ -209,6 +209,15 @@ describe('document library and agent routes', () => {
   };
   const upstreamUrl = () => (requestSpy.mock.calls[0]?.[0] as { url: string }).url;
 
+  it.each([
+    [documentLibraryRoutes, 'document-libraries'],
+    [documentSetRoutes, 'document-sets'],
+  ])('passes the project and the paging of a list on', async (register, name) => {
+    await call(register, `GET /${name}`, { query: { container_id: 'p1', limit: '100', offset: '0' } });
+
+    expect(upstreamUrl()).toBe(`http://backend.test/api/v1/${name}?container_id=p1&limit=100&offset=0`);
+  });
+
   it('passes the IDs of the document sets and an empty 204 on', async () => {
     requestSpy.mockResolvedValue({ status: 204, data: '' } as never);
 

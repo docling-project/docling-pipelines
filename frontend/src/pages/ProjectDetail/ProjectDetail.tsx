@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useIntl } from 'react-intl';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { go, isConflictError } from '@/utils';
-import { Tag } from '@carbon/react';
+import { Tab, TabList, TabPanel, TabPanels, Tabs, Tag } from '@carbon/react';
 import { Add, ChevronUp, ChevronDown } from '@carbon/icons-react';
 import { NoDataEmptyState } from '@carbon/ibm-products';
 import { PageLayout } from '@/components';
-import { CreateFlowTearsheet, FlowsTable } from '@/components/ProjectDetail';
+import { CreateFlowTearsheet, DocumentLibrariesTab, DocumentSetsTab, FlowsTable } from '@/components/ProjectDetail';
 import { buildFlowDefinition } from '@/lib/helpers';
 import { createFlow, patchFlow, deleteFlow, getProject, getFlowsByProjectId } from '@/services/api';
 import * as projectMapper from '@/services/api/mappers/project-mapper';
@@ -22,18 +22,20 @@ import {
 import { useAppDispatch, useAppSelector, useTheme, useNotify, usePermissionReason } from '@/hooks';
 import { useRecentlyVisited } from '@/hooks/useRecentlyVisited';
 import { PermissionButtonElement } from '@/components/common';
-import { ROUTES, generateRoute } from '@/config';
+import { PROJECT_TABS, ROUTES, generateRoute, type ProjectTab } from '@/config';
 import { messages } from './ProjectDetail.messages';
 import styles from './ProjectDetail.module.scss';
 
 /**
  * Project detail page — rendered at `/projects/:projectId`.
  *
- * Layout (two-zone, full-bleed):
+ * Layout (full-bleed):
  * - **White header zone** — project name, description + meta, tags + collapse chevron.
  *   Rendered as soon as `project` resolves from the store, even while flows are
  *   still loading — the project fetch and the flows fetch are independent.
- * - **Grey content zone** — {@link FlowsTable}, which renders its own
+ * - **Tabs** — flows, document sets and document libraries of the project. `?tab=` names
+ *   the open one. A tab loads its data when it is first opened, and then stays mounted.
+ * - **Grey content zone** — on the flows tab {@link FlowsTable}, which renders its own
  *   `DataTableSkeleton` (via its `isLoading` prop) whenever a flows fetch is
  *   in-flight (initial load or manual Refresh), or `NoDataEmptyState` once
  *   loaded with zero flows. This avoids a spinner flash, layout shift, and
@@ -59,6 +61,13 @@ export function ProjectDetail(): React.JSX.Element | null {
   // ── Flows from store ─────────────────────────────────────────────────────
   const flows = useAppSelector(selectFlowsArray);
   const flowsLoading = useAppSelector(selectFlowLoading);
+
+  const [searchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const tab = PROJECT_TABS.find((name) => name === tabParam) ?? 'flows';
+  const [openedTabs, setOpenedTabs] = useState<ProjectTab[]>([tab]);
+  if (!openedTabs.includes(tab)) { setOpenedTabs([...openedTabs, tab]); }
+  const flowsOpened = openedTabs.includes('flows');
 
   const [collapsed, setCollapsed] = useState(false);
   const [createFlowOpen, setCreateFlowOpen] = useState(false);
@@ -122,23 +131,24 @@ export function ProjectDetail(): React.JSX.Element | null {
   }, [dispatch, intl]);
 
   useEffect(() => {
-    if (project?.id) { fetchFlows(project.id); }
-  }, [project?.id, fetchFlows]);
+    if (project?.id && flowsOpened) { fetchFlows(project.id); }
+  }, [project?.id, flowsOpened, fetchFlows]);
 
   // Keep the project's flowCount in sync with the authoritative flows list
   // returned by fetchFlows — that list is always freshly re-fetched on mount,
   // including when navigating back from Canvas after creating/editing a flow
   // there. This corrects the header count in cases the optimistic increments
   // in handleFlowSubmit/handleDeleteFlow don't cover (e.g. flows created or
-  // removed from elsewhere). No-ops once the count already matches.
+  // removed from elsewhere). No-ops once the count already matches. Until the
+  // flows tab was opened, the store has no flows of this project to count.
   useEffect(() => {
-    if (!project || flowsLoading) { return; }
+    if (!project || !flowsOpened || flowsLoading) { return; }
     if (project.flowCount === flows.length) { return; }
     dispatch(setProject({
       projectId: project.id,
       project: { ...project, flowCount: flows.length },
     }));
-  }, [project, flows.length, flowsLoading, dispatch]);
+  }, [project, flows.length, flowsLoading, flowsOpened, dispatch]);
 
   // Record this project as recently visited once its name is available.
   // Runs only when the project ID changes — addEntry is stable (useCallback []).
@@ -156,6 +166,10 @@ export function ProjectDetail(): React.JSX.Element | null {
   const hasFlows = flows.length > 0;
 
   // ── Handlers ─────────────────────────────────────────────────────────────
+  const handleTabChange = (newTab: ProjectTab | undefined): void => {
+    go(navigate, generateRoute.projectDetail(projectId ?? '', newTab), { replace: true });
+  };
+
   const handleCreateFlow = (): void => {
     setCreateFlowError(null);
     setCreateFlowOpen(true);
@@ -298,37 +312,62 @@ export function ProjectDetail(): React.JSX.Element | null {
           </div>
         </div>
 
-        {/* ── Grey content zone ── */}
-        <div className={styles.contentZone}>
-          {hasFlows || flowsLoading ? (
-            <FlowsTable
-              rows={flows}
-              isLoading={flowsLoading}
-              onNewFlow={handleCreateFlow}
-              onOpenFlow={handleOpenFlow}
-              onOpenRuns={handleOpenRuns}
-              onRefresh={handleRefresh}
-              onEditFlow={handleEditFlow}
-              onDeleteFlow={handleDeleteFlow}
-            />
-          ) : (
-            <NoDataEmptyState
-              className={styles.emptyState}
-              illustrationTheme={isDarkMode ? 'dark' : 'light'}
-              illustrationPosition="top"
-              size="sm"
-              title={intl.formatMessage(messages.emptyTitle)}
-              action={{
-                text: intl.formatMessage(messages.createFlow),
-                onClick: handleCreateFlow,
-                renderIcon: Add,
-                kind: 'tertiary',
-                disabled: !canEdit,
-                ...(!canEdit && { as: PermissionButtonElement, permissionReason: createReason }),
-              }}
-            />
-          )}
-        </div>
+        <Tabs
+          defaultSelectedIndex={PROJECT_TABS.indexOf(tab)}
+          selectedIndex={PROJECT_TABS.indexOf(tab)}
+          onChange={({ selectedIndex }) => { handleTabChange(PROJECT_TABS[selectedIndex]); }}
+        >
+          {/* Manual activation: with the arrow keys a tab is focused, and only Enter opens it and loads its data. */}
+          <TabList
+            aria-label={intl.formatMessage(messages.tabsLabel)}
+            activation="manual"
+            className={styles.tabs}
+          >
+            <Tab>{intl.formatMessage(messages.flowsTab)}</Tab>
+            <Tab>{intl.formatMessage(messages.documentSetsTab)}</Tab>
+            <Tab>{intl.formatMessage(messages.documentLibrariesTab)}</Tab>
+          </TabList>
+
+          {/* ── Grey content zone ── */}
+          <TabPanels>
+            <TabPanel className={styles.contentZone}>
+              {hasFlows || flowsLoading ? (
+                <FlowsTable
+                  rows={flows}
+                  isLoading={flowsLoading}
+                  onNewFlow={handleCreateFlow}
+                  onOpenFlow={handleOpenFlow}
+                  onOpenRuns={handleOpenRuns}
+                  onRefresh={handleRefresh}
+                  onEditFlow={handleEditFlow}
+                  onDeleteFlow={handleDeleteFlow}
+                />
+              ) : (
+                <NoDataEmptyState
+                  className={styles.emptyState}
+                  illustrationTheme={isDarkMode ? 'dark' : 'light'}
+                  illustrationPosition="top"
+                  size="sm"
+                  title={intl.formatMessage(messages.emptyTitle)}
+                  action={{
+                    text: intl.formatMessage(messages.createFlow),
+                    onClick: handleCreateFlow,
+                    renderIcon: Add,
+                    kind: 'tertiary',
+                    disabled: !canEdit,
+                    ...(!canEdit && { as: PermissionButtonElement, permissionReason: createReason }),
+                  }}
+                />
+              )}
+            </TabPanel>
+            <TabPanel className={styles.contentZone}>
+              {openedTabs.includes('document-sets') && <DocumentSetsTab projectId={project.id} />}
+            </TabPanel>
+            <TabPanel className={styles.contentZone}>
+              {openedTabs.includes('document-libraries') && <DocumentLibrariesTab projectId={project.id} />}
+            </TabPanel>
+          </TabPanels>
+        </Tabs>
 
       </div>
 

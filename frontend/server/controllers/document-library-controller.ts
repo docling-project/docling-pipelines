@@ -14,7 +14,11 @@ const getDocumentLibraries = async (req: Request, res: Response): Promise<void> 
     logger,
     method: 'GET',
     path: BASE_PATH,
-    query: { limit: queryString(req.query.limit), offset: queryString(req.query.offset) },
+    query: {
+      container_id: queryString(req.query.container_id),
+      limit: queryString(req.query.limit),
+      offset: queryString(req.query.offset),
+    },
     fallbackMessage: 'Failed to list document libraries',
   });
 };

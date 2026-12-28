@@ -26,9 +26,9 @@ import { generateRoute } from '@/config';
 import { useAppDispatch, useLoad, usePermissionReason } from '@/hooks';
 import {
   addSetsToLibrary,
-  getAllDocumentLibraries,
   getDataCard,
   getDocumentSet,
+  getProjectDocumentLibraries,
   patchDataCard,
   patchDocumentSet,
   removeSetsFromLibrary,
@@ -65,12 +65,17 @@ const cardUpdate = (card: DataCard, field: CardField, text: string): DataCardPat
 
 /** Page of the document set in the address. */
 export function DocumentSet(): React.JSX.Element {
-  const { document_set_id: documentSetId = '' } = useParams();
+  const { project_id: projectId = '', document_set_id: documentSetId = '' } = useParams();
   // The key gives every set its own state, so nothing of the previous one stays on screen.
-  return <DocumentSetPage key={documentSetId} documentSetId={documentSetId} />;
+  return <DocumentSetPage key={documentSetId} projectId={projectId} documentSetId={documentSetId} />;
 }
 
-function DocumentSetPage({ documentSetId }: { readonly documentSetId: string }): React.JSX.Element {
+interface DocumentSetPageProps {
+  readonly projectId: string;
+  readonly documentSetId: string;
+}
+
+function DocumentSetPage({ projectId, documentSetId }: DocumentSetPageProps): React.JSX.Element {
   const intl = useIntl();
   const dispatch = useAppDispatch();
   const { createReason, getModifyReason } = usePermissionReason();
@@ -78,7 +83,7 @@ function DocumentSetPage({ documentSetId }: { readonly documentSetId: string }):
     useCallback(() => getDocumentSet(documentSetId), [documentSetId])
   );
   const card = useLoad(useCallback(() => getDataCard(documentSetId), [documentSetId]));
-  const libraries = useLoad(getAllDocumentLibraries);
+  const libraries = useLoad(useCallback(() => getProjectDocumentLibraries(projectId), [projectId]));
   const [editing, setEditing] = useState<CardField | 'description' | 'tags' | null>(null);
 
   const name = documentSet?.name;
@@ -99,10 +104,10 @@ function DocumentSetPage({ documentSetId }: { readonly documentSetId: string }):
     }
   };
 
-  const allLibraries = libraries.data ?? [];
+  const projectLibraries = libraries.data ?? [];
   const isMember = (ids: string[]): boolean => ids.includes(documentSetId);
-  const containing = allLibraries.filter((library) => isMember(library.document_set_ids));
-  const addable = allLibraries.filter((library) =>
+  const containing = projectLibraries.filter((library) => isMember(library.document_set_ids));
+  const addable = projectLibraries.filter((library) =>
     !isMember(library.document_set_ids) && getModifyReason(library.created_by) === null);
 
   const getRemoveReason = (ids: string[]): string | null =>
@@ -128,6 +133,7 @@ function DocumentSetPage({ documentSetId }: { readonly documentSetId: string }):
 
   return (
     <AssetPage
+      projectTab="document-sets"
       name={name}
       error={error}
       onRetry={() => { void reload(); }}
@@ -208,7 +214,7 @@ function DocumentSetPage({ documentSetId }: { readonly documentSetId: string }):
                 documentSets: library.document_set_ids.length,
                 tags: library.tags ?? [],
               }))}
-              renderCell={renderAssetCell(generateRoute.documentLibrary)}
+              renderCell={renderAssetCell((id) => generateRoute.documentLibrary(id, projectId))}
               searchPlaceholder={intl.formatMessage(messages.findLibrary)}
               emptyText={intl.formatMessage(messages.noLibraries)}
               addLabel={intl.formatMessage(messages.addLibraries)}

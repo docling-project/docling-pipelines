@@ -49,14 +49,14 @@ export {
 
 // Document libraries, document sets and data cards
 export {
-  getAllDocumentLibraries,
+  getProjectDocumentLibraries,
   getDocumentLibrary,
   createDocumentLibrary,
   patchDocumentLibrary,
   getLibraryDocumentSets,
   addSetsToLibrary,
   removeSetsFromLibrary,
-  getAllDocumentSets,
+  getProjectDocumentSets,
   getDocumentSet,
   patchDocumentSet,
   updateDocumentSetTags,

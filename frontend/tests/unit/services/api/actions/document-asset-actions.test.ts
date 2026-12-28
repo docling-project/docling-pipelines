@@ -3,14 +3,15 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../../../../mocks/server';
 import {
   addSetsToLibrary,
-  getAllDocumentLibraries,
-  getAllDocumentSets,
+  getProjectDocumentLibraries,
+  getProjectDocumentSets,
   updateDocumentSetTags,
 } from '@/services/api';
 
-/** Serves `total` items the way the list routes do: a page at a time and without a total. */
+/** Serves `total` items of project p1 the way the list routes do: a page at a time and without a total. */
 const pageOf = (request: Request, total: number): Array<{ id: string }> => {
   const { searchParams } = new URL(request.url);
+  if (searchParams.get('container_id') !== 'p1') { return []; }
   const offset = Number(searchParams.get('offset'));
   const count = Math.max(0, Math.min(Number(searchParams.get('limit')), total - offset));
   return Array.from({ length: count }, (_, index) => ({ id: String(offset + index) }));
@@ -22,8 +23,8 @@ describe('document asset actions', () => {
       http.get('*/api/document-libraries', ({ request }) => HttpResponse.json(pageOf(request, total))),
       http.get('*/api/document-sets', ({ request }) => HttpResponse.json({ items: pageOf(request, total) }))
     );
-    expect(await getAllDocumentLibraries()).toHaveLength(total);
-    expect(new Set((await getAllDocumentSets()).map(({ id }) => id)).size).toBe(total);
+    expect(await getProjectDocumentLibraries('p1')).toHaveLength(total);
+    expect(new Set((await getProjectDocumentSets('p1')).map(({ id }) => id)).size).toBe(total);
   });
 
   it('splits a long list of IDs so that each request stays within the limit of the API', async () => {

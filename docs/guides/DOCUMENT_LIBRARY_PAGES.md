@@ -5,27 +5,37 @@ For the REST API, see the [Document Libraries User Guide](USER_GUIDE_DOCUMENT_LI
 
 ## Find a library or a document set
 
-Open **Document libraries** in the header. The page has two tabs: **Document libraries** and **Document sets**.
+Open a project. Its page has three tabs:
 
-To create a library, select **New library** and enter a name. The name starts with a letter and has 3 to 128 letters, digits, spaces or underscores.
-A flow with the Document Set operator creates document sets. You cannot create them here.
+- **Flows** lists the flows of the project.
+- **Document sets** lists the sets that these flows wrote. A flow with a Document Set operator creates them. You cannot create them here.
+- **Document libraries** lists the libraries of the project.
+
+The address of the page names the open tab, so you can share a link to it.
+
+To create a library in the project, open **Document libraries**, select **New library** and enter a name. The name starts with a letter and has 3 to 128 letters, digits, spaces or underscores.
+
+On the page of a library or a set, select the project at the top left to go back to the list.
+
+A library that was created through the REST API without a project is not listed in the UI.
 
 ## Document library page
 
 The page shows the purpose and sizes of the library, a chart of its ten largest document sets, and a table of all its sets.
 
 - Select the plus or the pencil next to a value to add or change it.
-- Select **Add document sets** to add one or more sets.
+- Select **Add document sets** to add one or more sets of the project.
 - Select rows in the table and then **Remove** to take sets out of the library. The sets themselves are kept.
 
 The info button at the top right opens **About this asset**, with the description, size, tags and creator.
+The size is a dash when the library also holds a set that no flow of this project wrote.
 
 **Retrieval of access control list** is **Unknown** when nothing is recorded for the set. This does not mean that the set is open to everyone.
 
 ## Document set page
 
 - **Ingestion, transformation, and curation** shows where the documents came from, the flows that processed them, and where the results were stored. Each flow shows its latest run. A flow or run that was deleted is shown without a link.
-- **Document libraries** lists the libraries that contain the set.
+- **Document libraries** lists the libraries of the project that contain the set.
 - **Details** holds the data card, where you can record curator, purpose, summary, language and collection criteria. See [Document Set Data Card](DOCUMENT_SET_DATA_CARD.md).
 
 ## Ask questions about a library

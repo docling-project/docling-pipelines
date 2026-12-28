@@ -89,8 +89,17 @@
   }
 }
 
+// Lines the first tab up with the project name, because a tab has its own padding.
+.tabs {
+  flex-shrink: 0;
+  padding: 0 $spacing-05;
+  background-color: $layer-01;
+  border-bottom: 1px solid $border-subtle-01;
+}
+
 // ── Content zone — fills remaining viewport height and owns the scroll ──
-.contentZone {
+// Nested to outrank the padding of Carbon's tab panel.
+.page .contentZone {
   background-color: $background;
   flex: 1;
   min-height: 0;

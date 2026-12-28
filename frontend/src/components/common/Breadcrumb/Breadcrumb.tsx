@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { Breadcrumb as CarbonBreadcrumb, BreadcrumbItem } from '@carbon/react';
-import { buildBreadcrumbs, getRouteMetadata, ROUTES } from '@/config';
+import { buildBreadcrumbs, generateRoute, getRouteMetadata, ROUTES, type ProjectTab } from '@/config';
 import { useBreadcrumbActions } from '@/contexts';
 import { useAppSelector } from '@/hooks';
 import { makeSelectProject } from '@/selectors/projectsSelectors';
@@ -12,7 +12,7 @@ import styles from './Breadcrumb.module.scss';
 
 // Pages that are top-level roots — they own their own title and need no breadcrumb trail.
 // Every other route is reachable from Projects, so its trail starts with "Projects /..."
-const TOP_LEVEL_PAGES: string[] = [ROUTES.HOME, ROUTES.PROJECTS, ROUTES.DOCUMENT_LIBRARIES];
+const TOP_LEVEL_PAGES: string[] = [ROUTES.HOME, ROUTES.PROJECTS];
 
 /**
  * Matches a flow-scoped path, e.g. `/flows/<uuid>` or `/flows/<uuid>/canvas`.
@@ -32,8 +32,8 @@ const FLOW_SUBPAGE_RE = /^\/flows\/[^/]+\/.+/;
  */
 const PROJECT_PATH_RE = /^\/projects\/([^/]+)/;
 
-/** Matches a document library or document set page. Capture group 1 is the ID. */
-const DOCUMENT_ASSET_PATH_RE = /^\/document-(?:libraries|sets)\/([^/]+)/;
+/** Matches a document library or document set page. Group 1 is the project tab that lists the item, group 2 its ID. */
+const DOCUMENT_ASSET_PATH_RE = /^\/projects\/[^/]+\/(document-(?:libraries|sets))\/([^/]+)/;
 
 /**
  * Breadcrumb bar rendered in the shared layout row below the app header.
@@ -54,7 +54,7 @@ const DOCUMENT_ASSET_PATH_RE = /^\/document-(?:libraries|sets)\/([^/]+)/;
  *   query param and used to build the project breadcrumb; the flow name is resolved
  *   from the flow slice by `flow_id`.
  * - Document library and document set pages have no visible heading, so there the bar also shows
- *   the name of the current page: `Document libraries / <name>`.
+ *   the name of the current page: `Projects / <project-name> / <name>`. The project links to the tab that lists it.
  * - Custom actions (buttons, etc.) are rendered on the right side of the bar when present.
  */
 export function Breadcrumb(): React.JSX.Element | null {
@@ -78,7 +78,7 @@ export function Breadcrumb(): React.JSX.Element | null {
   const project = useAppSelector(makeSelectProject(effectiveProjectId));
   const flowName = useAppSelector(makeSelectFlowName(flowId));
 
-  const documentAssetId = DOCUMENT_ASSET_PATH_RE.exec(location.pathname)?.[1];
+  const [, assetTab, documentAssetId] = DOCUMENT_ASSET_PATH_RE.exec(location.pathname) ?? [];
   const documentAssetName = useAppSelector(makeSelectDocumentAssetName(documentAssetId));
 
   // ── Build breadcrumb trail ────────────────────────────────────────────────
@@ -87,7 +87,8 @@ export function Breadcrumb(): React.JSX.Element | null {
 
   if (documentAssetId) {
     breadcrumbs = [
-      { label: getRouteMetadata(ROUTES.DOCUMENT_LIBRARIES)?.title ?? '', path: ROUTES.DOCUMENT_LIBRARIES },
+      { label: 'Projects', path: ROUTES.PROJECTS },
+      ...(project ? [{ label: project.name, path: generateRoute.projectDetail(project.id, assetTab as ProjectTab) }] : []),
       { label: documentAssetName ?? '', path: location.pathname },
     ];
   } else if (flowId) {
