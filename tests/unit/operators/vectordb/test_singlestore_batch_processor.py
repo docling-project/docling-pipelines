@@ -5,16 +5,20 @@
 
 import json
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+import singlestoredb
 
 from docpipe.core.operators.vectordb.adapters.outbound.singlestore.batch_processor import (
     SingleStoreBatchProcessor,
 )
+from docpipe.core.operators.vectordb.adapters.outbound.singlestore.client import SingleStoreClient
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
+
+_CONNECT = "docpipe.core.operators.vectordb.adapters.outbound.singlestore.client.singlestoredb.connect"
 
 MAPPINGS = [
     {"feature_name": "doc_id_hash", "mapped_column_name": "pk"},
@@ -281,6 +285,18 @@ class TestProcessBatches:
         assert success == 0
         assert [item["index"]["_id"] for item in failed] == [f"pk-{i}" for i in range(10)]
         assert client.execute.call_count == 2  # the batch statement, then the first row
+
+    def test_connect_attempts_are_bounded_when_the_server_is_down(self) -> None:
+        """With a real client and an unreachable server, a 100-row batch makes 2 connect attempts, not 101."""
+        down = singlestoredb.exceptions.OperationalError(2003, "cannot connect")
+        client = SingleStoreClient(database="docs")
+        processor = _processor(client=client, batch_size=100)
+        batches, _ = processor.create_batches(documents=[(f"pk-{i}", ROW) for i in range(100)])
+        with patch(_CONNECT, side_effect=down) as connect:
+            success, failed = processor.process_batches(batches=batches)
+        assert success == 0
+        assert len(failed) == 100
+        assert connect.call_count == 2  # the batch statement, then the first row
 
     def test_failure_reasons_are_redacted(self) -> None:
         """Server errors echoing a secret are masked in failed items."""
