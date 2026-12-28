@@ -136,6 +136,68 @@ class TestLLMEntityAdapterInitialization:
             LiteLLMEntityAdapter(config=config)
 
 
+def _notes(mock_llm_adapter, config, schema) -> list[str]:
+    """Return the field notes of the prompt that the model gets for the schema."""
+    mock_llm_adapter.chat.return_value = "{}"
+    LiteLLMEntityAdapter(config=config).extract_entities_single(doc_id="1", doc_name="a", content="text", schema=schema)
+    prompt = mock_llm_adapter.chat.call_args.kwargs["messages"][1]["content"]
+    if "Field extraction notes:" not in prompt:
+        return []
+    notes = prompt.split("Field extraction notes:\n")[1].split("\n\nJSON TEMPLATE")[0]
+    return [line.removeprefix("  - ") for line in notes.splitlines()]
+
+
+_NUMBER = "number without unit, currency or thousands separator"
+
+
+class TestFieldNotes:
+    """The prompt tells the model what a schema says about its fields."""
+
+    def test_type_description_and_instructions_of_a_field(self, mock_llm_adapter, litellm_config):
+        fields = [
+            {
+                "name": "stars",
+                "type": "integer",
+                "description": "Number of stars.",
+                "extraction_instructions": "Count them.",
+            },
+            {"name": "name", "type": "string", "description": "Name of the hotel."},
+            {"name": "open", "type": "boolean", "description": None},
+            {"name": "city", "type": "string", "description": "", "extraction_instructions": ""},
+        ]
+
+        assert _notes(mock_llm_adapter, litellm_config, {"fields": fields}) == [
+            f"stars (whole {_NUMBER}): Number of stars. Count them.",
+            "name: Name of the hotel.",
+            "open (true or false)",
+        ]
+
+    def test_nested_fields(self, mock_llm_adapter, litellm_config):
+        amount = {"name": "amount", "type": "decimal(10,2)", "description": "Amount of the line."}
+        items = {"name": "items", "description": "Lines of the invoice.", "fields": [amount]}
+
+        assert _notes(mock_llm_adapter, litellm_config, {"fields": [items]}) == [
+            "items: Lines of the invoice.",
+            f"amount ({_NUMBER}): Amount of the line.",
+        ]
+
+    @pytest.mark.parametrize("wrap", [lambda columns: columns, lambda columns: {"columns": columns}])
+    def test_formats_with_only_a_type(self, mock_llm_adapter, litellm_config, wrap):
+        schema = wrap({"total": "Float", "due": "date", "vendor": "string", "code": "uuid"})
+
+        assert _notes(mock_llm_adapter, litellm_config, schema) == [f"total ({_NUMBER})", "due (date as YYYY-MM-DD)"]
+
+    def test_no_notes_without_anything_to_say(self, mock_llm_adapter, litellm_config):
+        assert _notes(mock_llm_adapter, litellm_config, {"vendor": "string"}) == []
+
+    def test_a_format_wins_over_copying_the_value(self, mock_llm_adapter, litellm_config):
+        _notes(mock_llm_adapter, litellm_config, {"total": "float"})
+
+        prompt = mock_llm_adapter.chat.call_args.kwargs["messages"][1]["content"]
+        assert "unless the notes below give a format" in prompt
+        assert "keep it as null" in prompt
+
+
 class TestLLMEntityAdapterSchemaBasedExtraction:
     """Tests for schema-based entity extraction."""
 

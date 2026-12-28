@@ -27,6 +27,24 @@ from docpipe.utils.llm import parse_llm_json_response
 
 logger = get_logger(__name__)
 
+_NUMBER = "number without unit, currency or thousands separator"
+_WHOLE_NUMBER = f"whole {_NUMBER}"
+_TRUE_OR_FALSE = "true or false"
+
+# Types without an entry here, such as string, are extracted as they appear in the document.
+_VALUE_FORMATS = {
+    "integer": _WHOLE_NUMBER,
+    "int": _WHOLE_NUMBER,
+    "long": _WHOLE_NUMBER,
+    "decimal": _NUMBER,
+    "double": _NUMBER,
+    "float": _NUMBER,
+    "number": _NUMBER,
+    "boolean": _TRUE_OR_FALSE,
+    "bool": _TRUE_OR_FALSE,
+    "date": "date as YYYY-MM-DD",
+}
+
 
 class LLMEntityAdapter(EntityExtractionPort):
     """Unified LLM-based entity extraction adapter (shared base).
@@ -274,7 +292,6 @@ class LLMEntityAdapter(EntityExtractionPort):
         schema_name = schema.get("document_type", "") or schema.get("table", "") or "document"
         json_template = self._build_json_template(schema=schema)
 
-        # Build per-field extraction hints from extraction_instructions (if present)
         hints = self._build_extraction_hints(schema=schema)
         hints_section = f"\nField extraction notes:\n{hints}\n" if hints else ""
 
@@ -291,9 +308,9 @@ class LLMEntityAdapter(EntityExtractionPort):
             f"  3. If a value is not present in the document, keep it as null.\n"
             f"  4. Match the template structure EXACTLY — do NOT add, rename, remove, or nest keys beyond what the template defines.\n"
             f"  5. Use key names EXACTLY as written in the template — do NOT copy key names from the document text.\n"
-            f"  6. The value type must match the template: if the template has null (a scalar), return a string or number — never an object or array.\n"
+            f"  6. The value type must match the template: if the template has null (a scalar), return a string, number or boolean — never an object or array.\n"
             f"  7. If the template has a list, return a list with one object per item found; use null for missing sub-fields within each object.\n"
-            f"  8. Preserve values exactly as they appear in the document (dates, amounts, names, identifiers).\n"
+            f"  8. Preserve values exactly as they appear in the document (dates, amounts, names, identifiers), unless the notes below give a format in brackets.\n"
             f"  9. Each field name describes its exact meaning — read the field name carefully and extract only the value that matches it.\n"
             f"{hints_section}\n"
             f"JSON TEMPLATE (fill in the nulls):\n"
@@ -301,29 +318,33 @@ class LLMEntityAdapter(EntityExtractionPort):
         )
 
     def _build_extraction_hints(self, *, schema: dict[str, Any]) -> str:
-        """Build per-field extraction hints from extraction_instructions in the schema.
+        """Build a note for each field with a format, a description or extraction instructions.
 
         Args:
             schema: Schema dictionary
         Returns:
-            Formatted hints string, empty string if no instructions exist
+            One line per field, empty string if no field has a note
         """
-        fields = schema.get("fields", [])
-        if not fields:
-            return ""
+        fields = schema.get("fields")
+        if fields is None:
+            fields = [{"name": name, "type": type_} for name, type_ in self._typed_columns(schema=schema).items()]
+        return "\n".join(self._field_notes(fields=fields))
 
-        lines: list[str] = []
+    @staticmethod
+    def _field_notes(*, fields: list[dict[str, Any]]) -> list[str]:
+        """Return the notes of the fields, each followed by those of its nested fields."""
+        notes: list[str] = []
         for field in fields:
-            instruction = field.get("extraction_instructions", "").strip()
-            if instruction:
-                lines.append(f"  - {field.get('name', '')}: {instruction}")
-            # Recurse into nested fields
-            for nested in field.get("fields", []):
-                nested_instruction = nested.get("extraction_instructions", "").strip()
-                if nested_instruction:
-                    lines.append(f"  - {nested.get('name', '')}: {nested_instruction}")
-
-        return "\n".join(lines)
+            # A type can have a size, such as decimal(10,2).
+            type_name = str(field.get("type") or "").split("(")[0].strip().lower()
+            value_format = _VALUE_FORMATS.get(type_name)
+            texts = [(field.get(key) or "").strip() for key in ("description", "extraction_instructions")]
+            note = " ".join(text for text in texts if text)
+            if value_format or note:
+                label = f"{field.get('name', '')} ({value_format})" if value_format else field.get("name", "")
+                notes.append(f"  - {label}: {note}" if note else f"  - {label}")
+            notes.extend(LLMEntityAdapter._field_notes(fields=field.get("fields") or []))
+        return notes
 
     def _build_json_template(self, *, schema: dict[str, Any]) -> dict[str, Any]:
         """Build JSON template from schema.
@@ -342,20 +363,20 @@ class LLMEntityAdapter(EntityExtractionPort):
         if "fields" in schema:
             return DocumentClassUtils.build_json_template_from_fields(schema["fields"])
 
+        return self._template_from_columns(self._typed_columns(schema=schema))
+
+    @staticmethod
+    def _typed_columns(*, schema: dict[str, Any]) -> dict[str, Any]:
+        """Return {column: type} of a schema in the 'columns' or the flat format."""
         # Format 2: explicit 'columns' dict
-        columns = schema.get("columns", {})
-        if columns:
-            return self._template_from_columns(columns)
+        if schema.get("columns"):
+            return schema["columns"]
 
         # Format 3: flat {field_name: type_str} — custom_schema from flow config
         # Detect by checking that all values are strings (type hints) and none are
         # reserved schema meta-keys.
         _meta_keys = {"document_type", "document_description", "table", "description"}
-        flat_fields = {k: v for k, v in schema.items() if k not in _meta_keys and isinstance(v, str)}
-        if flat_fields:
-            return self._template_from_columns(flat_fields)
-
-        return {}
+        return {k: v for k, v in schema.items() if k not in _meta_keys and isinstance(v, str)}
 
     def _template_from_columns(self, columns: dict[str, Any]) -> dict[str, Any]:
         """Build a null-placeholder template from a flat {col_name: type} dict.
