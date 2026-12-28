@@ -11,6 +11,7 @@ from docpipe.core.adapters.llm_adapter_factory import LLMAdapterFactory
 from docpipe.core.ports.llm_embedding_port import LLMEmbeddingPort
 from docpipe.core.retrieval.adapters.vector.client_logs import muted_client_logs
 from docpipe.core.retrieval.domain.models.targets import EmbeddingModel
+from docpipe.core.retrieval.domain.ports.query_embedder_port import QueryEmbedderPort
 from docpipe.core.retrieval.factories.config import EmbeddingsConfig
 
 
@@ -22,7 +23,7 @@ class _LoadedModel:
     slots: asyncio.Semaphore
 
 
-class EmbeddingBridge:
+class EmbeddingBridge(QueryEmbedderPort):
     """Keeps one adapter per provider and model, because creating one can load a local model.
 
     The caller checks the model against ``allowed_models`` first.

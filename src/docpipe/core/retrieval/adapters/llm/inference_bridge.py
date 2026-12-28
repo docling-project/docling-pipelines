@@ -7,10 +7,11 @@ import asyncio
 
 from docpipe.core.adapters.llm_adapter_factory import LLMAdapterFactory
 from docpipe.core.retrieval.adapters.vector.client_logs import muted_client_logs
+from docpipe.core.retrieval.domain.ports.inference_port import InferencePort
 from docpipe.core.retrieval.factories.config import LLMConfig
 
 
-class InferenceBridge:
+class InferenceBridge(InferencePort):
     """Calls the model from ``retrieval.llm`` without blocking the event loop."""
 
     def __init__(self, *, config: LLMConfig) -> None:
