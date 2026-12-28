@@ -169,12 +169,26 @@ describe('DocumentLibrary', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
   });
 
-  it('loads the chat only when its tab is opened', async () => {
+  it('loads the chat when its panel is opened, and keeps it while another panel is open', async () => {
     renderPage();
     await screen.findByRole('link', { name: 'logs' });
     expect(screen.queryByText('Chat of the library')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('tab', { name: 'Chat' }));
-    expect(await screen.findByText('Chat of the library')).toBeInTheDocument();
+
+    const chatButton = screen.getByRole('button', { name: 'Chat' });
+    await userEvent.click(chatButton);
+    const chat = await screen.findByText('Chat of the library');
+    expect(screen.queryByRole('complementary', { name: 'About this asset' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'About this asset' }));
+    expect(panel()).toBeVisible();
+    expect(chat).toBeInTheDocument();
+    expect(chat).not.toBeVisible();
+
+    await userEvent.click(chatButton);
+    expect(chat).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    expect(chat).not.toBeVisible();
+    expect(chatButton).toHaveFocus();
   });
 
   it('tells an unknown library from a failed request', async () => {

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Ask the library
-The Chat tab SHALL send a question with the ID of the library to the agent route and poll about once a second until the run ends. One question SHALL run at a time. A library without document sets SHALL show a hint to add one instead of an input that cannot work. The page SHALL say that each question is answered on its own.
+The chat panel SHALL send a question with the ID of the library to the agent route and poll about once a second until the run ends. One question SHALL run at a time. A library without document sets SHALL show a hint to add one instead of an input that cannot work. The page SHALL say that each question is answered on its own.
 
 #### Scenario: Question answered
 - **WHEN** a user sends a question and the run succeeds
@@ -14,7 +14,7 @@ The Chat tab SHALL send a question with the ID of the library to the agent route
 - **THEN** nothing is sent
 
 ### Requirement: Show what the agent does and why
-While a run is pending, the chat SHALL show each step in order with a plain title for its action, the reason that the agent gave, its state and, when it is done, the number of results. When no step is running it SHALL show that the agent is thinking. A step without a reason SHALL still have its title. Polling SHALL NOT close a step that the user opened or move the page while the user reads further up.
+While a run is pending, the chat SHALL show each step in order with a plain title for its action, the reason that the agent gave, its state and, when it is done, the number of results. When no step is running it SHALL show that the agent is thinking. A step without a reason SHALL still have its title. The newest step SHALL stay in view until the user scrolls, clicks or moves through the chat. Polling SHALL NOT close a step that the user opened.
 
 #### Scenario: Step running
 - **WHEN** a poll returns a running `query_tables` step with a reason
@@ -28,16 +28,24 @@ While a run is pending, the chat SHALL show each step in order with a plain titl
 - **WHEN** the run ends with an answer
 - **THEN** the steps collapse into a summary that the user can open again
 
+#### Scenario: User reads further up
+- **WHEN** the user scrolls up during a run
+- **THEN** new steps are added without moving the view
+
 #### Scenario: Unknown action
 - **WHEN** a step has an action that the page does not know
 - **THEN** it is shown with a general title and the chat keeps working
 
 ### Requirement: Answer and sources
-The chat SHALL render the answer as Markdown and list its sources below: passages with document name and text, and queried tables with their rows and SQL statement. A partial result SHALL be marked as incomplete with its notes in plain words. A finished run without an answer SHALL say so and still show the sources.
+The chat SHALL render the answer as Markdown and list its sources below: documents with name and text, and queried tables with their rows and SQL statement. Cited documents SHALL come first, numbered in the order in which the answer cites them. Documents that were found but not cited SHALL be grouped below. A partial result SHALL be marked as incomplete with its notes in plain words. A finished run without an answer SHALL say so and still show the sources.
 
 #### Scenario: Answer from a table
 - **WHEN** the result holds SQL rows
 - **THEN** the sources show the rows as a table and the statement as code
+
+#### Scenario: Document cited from a table
+- **WHEN** the answer cites a document that only a table row names
+- **THEN** the citation is a number and the source shows the values of that row
 
 #### Scenario: Partial result
 - **WHEN** the status is `partial`

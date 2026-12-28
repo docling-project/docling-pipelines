@@ -61,6 +61,12 @@ export function errorText(intl: IntlShape, error: unknown): string {
   return intl.formatMessage(errorMessages.general);
 }
 
+/** A table value as text. */
+export function cellText(value: unknown): string {
+  if (value === null || value === undefined) { return '–'; }
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
 export interface SourceDocument {
   id: string;
   name: string | null;
@@ -68,7 +74,7 @@ export interface SourceDocument {
 }
 
 /** The passages of a result, grouped by document in the order in which the documents first appear. */
-export function groupPassages(results: AgentResult['results']): SourceDocument[] {
+function groupPassages(results: AgentResult['results']): SourceDocument[] {
   const documents = new Map<string, SourceDocument>();
   const passages: AgentPassage[] = results.flatMap((result) => (result.source === 'vector' ? result.data : []));
   for (const { document_id, document_name, text } of passages) {
@@ -80,10 +86,42 @@ export function groupPassages(results: AgentResult['results']): SourceDocument[]
   return [...documents.values()];
 }
 
-/** Replaces `[doc:<id>]` in an answer by the number of that document in the list of sources. */
-export function numberCitations(answer: string, documents: SourceDocument[]): string {
-  return answer.replace(/\[doc:([^\]]+)\]/g, (citation, id: string) => {
-    const index = documents.findIndex((document) => document.id === id.trim());
-    return index === -1 ? citation : `[${index + 1}]`;
+/** A document that the answer knows only from the row of a queried table. The row stands in for a passage. */
+function findTableRow(results: AgentResult['results'], id: string): SourceDocument | undefined {
+  for (const result of results) {
+    if (result.source !== 'sql') { continue; }
+    const { columns, rows } = result.data;
+    const row = rows.find((cells) => cells.includes(id));
+    if (row) {
+      const name = row[columns.indexOf('document_name')];
+      const cells = columns.flatMap((column, index) => (row[index] === id ? [] : `${column}: ${cellText(row[index])}`));
+      return { id, name: typeof name === 'string' ? name : null, passages: [cells.join('\n')] };
+    }
+  }
+  return undefined;
+}
+
+/** `[doc:a]`, or several documents as in `[doc:a, doc:b]`. Some models write the brackets as 【】. */
+const CITATION = /[[【]doc:([^[\]【】]*)[\]】]/g;
+
+const citedIds = (ids: string): string[] => ids.split(',').map((id) => id.trim().replace(/^doc:\s*/, ''));
+
+/** The documents that the answer cites, in the order of their first citation, and the others that were found. */
+export function splitSources({ generated_text, results }: AgentResult): { cited: SourceDocument[]; others: SourceDocument[] } {
+  const found = groupPassages(results);
+  const ids = new Set([...(generated_text ?? '').matchAll(CITATION)].flatMap(([, inner]) => citedIds(inner ?? '')));
+  return {
+    cited: [...ids].flatMap((id) => found.find((document) => document.id === id) ?? findTableRow(results, id) ?? []),
+    others: found.filter(({ id }) => !ids.has(id)),
+  };
+}
+
+/** Replaces each citation in an answer by the numbers of its documents in the list of cited documents. */
+export function numberCitations(answer: string, cited: SourceDocument[]): string {
+  return answer.replace(CITATION, (citation, inner: string) => {
+    const numbers = citedIds(inner)
+      .map((id) => cited.findIndex((document) => document.id === id) + 1)
+      .filter((number) => number > 0);
+    return numbers.map((number) => `[${number}]`).join(' ') || citation;
   });
 }

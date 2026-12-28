@@ -12,10 +12,10 @@
 
 ## 3. Chat
 - [x] 3.1 Polling and mapping of steps, answer, sources and errors, with tests
-- [x] 3.2 Chat tab with Carbon AI Chat, loaded on demand
+- [x] 3.2 Chat panel with Carbon AI Chat, loaded on demand
 - [x] 3.3 Tests for untrusted text
 
 ## 4. Finish
-- [ ] 4.1 Lint, type check, tests and build
-- [ ] 4.2 Check in a browser against a running server, light and dark, narrow and wide, keyboard only
+- [x] 4.1 Lint, type check, tests and build
+- [x] 4.2 Check in a browser against a running server, light and dark, narrow and wide, keyboard only
 - [x] 4.3 User guide

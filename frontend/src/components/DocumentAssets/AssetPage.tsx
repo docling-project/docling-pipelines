@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconButton, Loading } from '@carbon/react';
-import { Information } from '@carbon/icons-react';
+import { Chat, Information } from '@carbon/icons-react';
 import { NotFoundEmptyState } from '@carbon/ibm-products';
 import { useIntl } from 'react-intl';
 import { useNavigate } from 'react-router-dom';
@@ -11,11 +11,19 @@ import { useBreadcrumbActions } from '@/contexts';
 import { useTheme } from '@/hooks';
 import { getApiError, go } from '@/utils';
 import { LoadError } from './LoadError';
+import { SidePanel } from './SidePanel';
 import { messages } from './documentAssets.messages';
 import styles from './AssetPage.module.scss';
 
 // Carbon's lg breakpoint. Below it the panel lies above the content, so it starts closed.
 const WIDE_SCREEN = '(min-width: 66rem)';
+
+const PANELS = {
+  info: { title: messages.panelTitle, Icon: Information },
+  chat: { title: messages.chatTitle, Icon: Chat },
+} as const;
+
+type PanelName = keyof typeof PANELS;
 
 interface AssetPageProps {
   /** Name of the asset, or `undefined` until it is loaded. */
@@ -24,42 +32,56 @@ interface AssetPageProps {
   readonly error: unknown;
   readonly onRetry: () => void;
   readonly renderPanel: (onClose: () => void) => React.ReactNode;
+  /** Content of the chat panel. Without it the page has no chat button. */
+  readonly chat?: React.ReactNode;
   readonly children: React.ReactNode;
 }
 
-/** Frame of the library and document set pages: content at the left, "About this asset" panel at the right. */
-export function AssetPage({ name, error, onRetry, renderPanel, children }: AssetPageProps): React.JSX.Element {
+/** Frame of the library and document set pages: content at the left, one panel at the right, opened by the icons above it. */
+export function AssetPage({ name, error, onRetry, renderPanel, chat, children }: AssetPageProps): React.JSX.Element {
   const intl = useIntl();
   const navigate = useNavigate();
   const { isDarkMode } = useTheme();
   const { setActions } = useBreadcrumbActions();
-  const [panelOpen, setPanelOpen] = useState(() => window.matchMedia(WIDE_SCREEN).matches);
-  const infoButtonRef = useRef<HTMLButtonElement>(null);
+  const [openPanel, setOpenPanel] = useState<PanelName | null>(() => (window.matchMedia(WIDE_SCREEN).matches ? 'info' : null));
+  // The chat keeps its transcript while another panel is open, so it stays mounted once it was opened.
+  const [chatStarted, setChatStarted] = useState(false);
+  const panelButtons = useRef<Partial<Record<PanelName, HTMLButtonElement | null>>>({});
+  const hasChat = chat !== undefined;
   const loaded = name !== undefined;
 
   useEffect(() => {
     if (!loaded) { return undefined; }
-    setActions(
-      <IconButton
-        ref={infoButtonRef}
-        kind="ghost"
-        size="lg"
-        align="bottom-end"
-        label={intl.formatMessage(messages.panelTitle)}
-        isSelected={panelOpen}
-        aria-expanded={panelOpen}
-        className={panelOpen ? styles.infoButtonOpen : undefined}
-        onClick={() => { setPanelOpen((open) => !open); }}
-      >
-        <Information size={20} />
-      </IconButton>
-    );
+    const names: PanelName[] = hasChat ? ['info', 'chat'] : ['info'];
+    setActions(names.map((panel) => {
+      const { title, Icon } = PANELS[panel];
+      const isOpen = openPanel === panel;
+      return (
+        <IconButton
+          key={panel}
+          ref={(button: HTMLButtonElement | null) => { panelButtons.current[panel] = button; }}
+          kind="ghost"
+          size="lg"
+          align="bottom-end"
+          label={intl.formatMessage(title)}
+          isSelected={isOpen}
+          aria-expanded={isOpen}
+          className={isOpen ? styles.openPanelButton : undefined}
+          onClick={() => {
+            setOpenPanel(isOpen ? null : panel);
+            if (panel === 'chat') { setChatStarted(true); }
+          }}
+        >
+          <Icon size={20} />
+        </IconButton>
+      );
+    }));
     return () => { setActions(null); };
-  }, [intl, loaded, panelOpen, setActions]);
+  }, [hasChat, intl, loaded, openPanel, setActions]);
 
-  const closePanel = useCallback((): void => {
-    setPanelOpen(false);
-    infoButtonRef.current?.focus();
+  const closePanel = useCallback((panel: PanelName): void => {
+    setOpenPanel(null);
+    panelButtons.current[panel]?.focus();
   }, []);
 
   if (loaded) {
@@ -68,7 +90,17 @@ export function AssetPage({ name, error, onRetry, renderPanel, children }: Asset
         <h1 className="cds--visually-hidden">{name}</h1>
         <div className={styles.columns}>
           <div className={styles.content}>{children}</div>
-          {panelOpen && renderPanel(closePanel)}
+          {openPanel === 'info' && renderPanel(() => { closePanel('info'); })}
+          {chatStarted && (
+            <SidePanel
+              title={intl.formatMessage(messages.chatTitle)}
+              wide
+              hidden={openPanel !== 'chat'}
+              onClose={() => { closePanel('chat'); }}
+            >
+              {chat}
+            </SidePanel>
+          )}
         </div>
       </PageLayout>
     );

@@ -1,20 +1,5 @@
 @use '@carbon/react/scss/spacing' as *;
-@use '@carbon/react/scss/theme' as *;
 
-.tabs {
-  position: sticky;
-  inset-block-start: 0;
-  // Above the table toolbar, which scrolls below it.
-  z-index: 1;
-  background-color: $layer-01;
-}
-
-.overview:global(.cds--tab-content) {
+.overview {
   padding: $spacing-05;
-}
-
-.chat:global(.cds--tab-content) {
-  // Fills the page below the tabs, so that only the chat scrolls and not the page.
-  height: calc(100% - #{$spacing-08});
-  padding: 0;
 }

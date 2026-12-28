@@ -1,5 +1,5 @@
 export { AddAssetsModal } from './AddAssetsModal';
-export { aclMessage, documentSetTags, LIBRARY_LIMITS, MISSING_VALUE } from './assetHelpers';
+export { aclMessage, documentSetTags, documentSize, LIBRARY_LIMITS, MISSING_VALUE } from './assetHelpers';
 export { AssetPage } from './AssetPage';
 export { AssetPanel, EntryList } from './AssetPanel';
 export { CollapsibleSection } from './CollapsibleSection';

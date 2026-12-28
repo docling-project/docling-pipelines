@@ -16,10 +16,15 @@ added when the API knows the project.
 
 `@carbon/ai-chat` is Carbon's chat component. Its reasoning steps open while the agent works and close when the answer
 arrives. It also brings Markdown tables, keyboard support, screen reader messages and automatic scrolling, which a chat of
-our own would have to repeat. It is loaded with the Chat tab only, so other pages do not grow.
+our own would have to repeat. It is loaded when the chat is first opened, so other pages do not grow.
 
 Alternative: Carbon's text area and tiles with `react-markdown`. That needs four dependencies and our own code for steps,
 scrolling and focus.
+
+### The chat is a side panel
+
+The chat opens at the right, next to the documents and sets it is about, from an icon beside the info button. The two panels
+share the place. The chat stays mounted while it is hidden, so that looking at the asset details does not end a question.
 
 ### Steps come from the poll
 

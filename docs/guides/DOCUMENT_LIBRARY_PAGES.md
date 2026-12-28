@@ -12,7 +12,7 @@ A flow with the Document Set operator creates document sets. You cannot create t
 
 ## Document library page
 
-The **Overview** tab shows the purpose and sizes of the library, a chart of its ten largest document sets, and a table of all its sets.
+The page shows the purpose and sizes of the library, a chart of its ten largest document sets, and a table of all its sets.
 
 - Select the plus or the pencil next to a value to add or change it.
 - Select **Add document sets** to add one or more sets.
@@ -30,10 +30,11 @@ The info button at the top right opens **About this asset**, with the descriptio
 
 ## Ask questions about a library
 
-Open the **Chat** tab of a library and enter a question. While the agent works, you see each step and why it was taken.
-The answer lists the passages it is based on and, if tables were queried, the rows and the SQL statement.
+Select the chat icon at the top right of a library and enter a question. While the agent works, you see each step and why it was taken.
+Below the answer you find its sources: the cited documents with their numbers, the rows and SQL statement of each queried table, and the documents that were found but not cited.
 
 - Each question is answered on its own. The agent does not know your earlier questions, so ask complete questions.
+- You can open **About this asset** or close the chat while the agent works. The chat goes on and is still there when you open it again.
 - **New session** clears the chat. The chat is not saved: it is also gone when you leave the page.
 - The stop button ends the wait for an answer. The agent may still finish its work on the server.
 - Images in an answer are not shown, because loading them could tell another server what you asked.

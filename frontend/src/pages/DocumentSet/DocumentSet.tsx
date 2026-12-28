@@ -10,6 +10,7 @@ import {
   CollapsibleSection,
   documentAssetMessages,
   documentSetTags,
+  documentSize,
   EditTagsModal,
   EditTextModal,
   EntryList,
@@ -35,7 +36,7 @@ import {
 } from '@/services/api';
 import { setAssetName } from '@/slices/documentAssetsSlice';
 import type { DataCard, DataCardPatchRequest } from '@/types';
-import { formatBytes, formatDateTime, formatNumber } from '@/utils';
+import { formatDateTime, formatNumber } from '@/utils';
 import { messages } from './DocumentSet.messages';
 import styles from './DocumentSet.module.scss';
 
@@ -137,7 +138,7 @@ function DocumentSetPage({ documentSetId }: { readonly documentSetId: string }):
           details={[
             {
               label: intl.formatMessage(documentAssetMessages.size),
-              value: formatBytes(documentSet.total_size_bytes),
+              value: documentSize(documentSet.total_size_bytes),
             },
             {
               label: intl.formatMessage(documentAssetMessages.columnDocuments),

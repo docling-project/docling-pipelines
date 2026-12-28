@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { ResultExpiredError } from '@/components/LibraryChat/agentRun';
 import {
   errorText,
-  groupPassages,
   noteTexts,
   numberCitations,
+  splitSources,
   stepTitle,
 } from '@/components/LibraryChat/agentTexts';
 import { escapeMarkdown } from '@/components/LibraryChat/safeMarkdown';
@@ -45,12 +45,36 @@ describe('agent texts', () => {
     ]);
   });
 
-  it('groups passages by document and numbers the citations', () => {
-    const documents = groupPassages([
-      { source: 'vector', data: [passage('a', 'a.pdf', 'one'), passage('b', null, 'two'), passage('a', 'a.pdf', 'three')] },
-    ] as never);
-    expect(documents.map(({ name, passages }) => [name, passages])).toEqual([['a.pdf', ['one', 'three']], [null, ['two']]]);
-    expect(numberCitations('See [doc:b] and [doc:a], not [doc:c].', documents)).toBe('See [2] and [1], not [doc:c].');
+  it('numbers the documents in the order in which the answer cites them, and keeps the others apart', () => {
+    const answer = 'See [doc:b], [doc:a] and [doc:b], not [doc:gone].';
+    const { cited, others } = splitSources({
+      generated_text: answer,
+      results: [{
+        source: 'vector',
+        data: [passage('a', 'a.pdf', 'one'), passage('unused', 'c.pdf', 'x'), passage('b', null, 'two'), passage('a', 'a.pdf', 'three')],
+      }],
+    } as never);
+    expect(cited.map(({ name, passages }) => [name, passages])).toEqual([[null, ['two']], ['a.pdf', ['one', 'three']]]);
+    expect(others.map(({ name }) => name)).toEqual(['c.pdf']);
+    expect(numberCitations(answer, cited)).toBe('See [1], [2] and [1], not [doc:gone].');
+  });
+
+  it('numbers combined citations and documents that only a table row names', () => {
+    const answer = 'Two [doc:a, doc:row] and 【doc:named】.';
+    const { cited } = splitSources({
+      generated_text: answer,
+      results: [
+        { source: 'sql', data: { columns: ['id', 'total', 'note'], rows: [['row', 12.5, null]] } },
+        { source: 'sql', data: { columns: ['id', 'document_name'], rows: [['named', 'n.pdf']] } },
+        { source: 'vector', data: [passage('a', 'a.pdf', 'one')] },
+      ],
+    } as never);
+    expect(cited).toEqual([
+      { id: 'a', name: 'a.pdf', passages: ['one'] },
+      { id: 'row', name: null, passages: ['total: 12.5\nnote: –'] },
+      { id: 'named', name: 'n.pdf', passages: ['document_name: n.pdf'] },
+    ]);
+    expect(numberCitations(answer, cited)).toBe('Two [1] [2] and [3].');
   });
 
   it('escapes every character that Markdown reads', () => {

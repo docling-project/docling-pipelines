@@ -1,8 +1,7 @@
 import type React from 'react';
-import { IconButton } from '@carbon/react';
-import { Close } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
 import { EditButton } from './EditButton';
+import { SidePanel } from './SidePanel';
 import { TagList } from './TagList';
 import { messages } from './documentAssets.messages';
 import styles from './AssetPanel.module.scss';
@@ -64,67 +63,62 @@ export function AssetPanel({
     intl.formatMessage(messages.emptyField, { field: field.toLowerCase() });
 
   return (
-    <aside className={styles.panel} aria-label={intl.formatMessage(messages.panelTitle)}>
-      <div className={styles.close}>
-        <IconButton kind="ghost" size="sm" align="left" label={intl.formatMessage(messages.closePanel)} onClick={onClose}>
-          <Close size={20} />
-        </IconButton>
-      </div>
-      <h2 className={styles.title}>{intl.formatMessage(messages.panelTitle)}</h2>
-
-      <section className={styles.section}>
-        <h3>{intl.formatMessage(messages.assetType)}</h3>
-        <p>{assetType}</p>
-      </section>
-
-      <section className={styles.section}>
-        <div className={styles.editableHeader}>
-          <h3>{descriptionLabel}</h3>
-          <EditButton
-            field={descriptionLabel}
-            hasValue={hasDescription}
-            disabledReason={editDisabledReason}
-            onClick={onEditDescription}
-          />
-        </div>
-        <p className={styles.description}>{hasDescription ? description : emptyText(descriptionLabel)}</p>
-      </section>
-
-      <section className={styles.section}>
-        <h3>{intl.formatMessage(messages.assetDetails)}</h3>
-        <EntryList entries={details} />
-      </section>
-
-      {sections.map(({ title, content }) => (
-        <section key={title} className={styles.section}>
-          <h3>{title}</h3>
-          {content}
+    <SidePanel title={intl.formatMessage(messages.panelTitle)} onClose={onClose}>
+      <div className={styles.content}>
+        <section className={styles.section}>
+          <h3>{intl.formatMessage(messages.assetType)}</h3>
+          <p>{assetType}</p>
         </section>
-      ))}
 
-      <hr className={styles.divider} />
-
-      <section className={styles.section}>
-        <div className={styles.editableHeader}>
-          <h3>{tagsLabel}</h3>
-          <EditButton
-            field={tagsLabel}
-            hasValue={tags.length > 0}
-            disabledReason={editDisabledReason}
-            onClick={onEditTags}
-          />
-        </div>
-        {tags.length > 0 ? <TagList tags={tags} /> : <p>{emptyText(tagsLabel)}</p>}
-      </section>
-
-      <dl className={styles.history}>
-        {history.map(({ label, value }) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
+        <section className={styles.section}>
+          <div className={styles.editableHeader}>
+            <h3>{descriptionLabel}</h3>
+            <EditButton
+              field={descriptionLabel}
+              hasValue={hasDescription}
+              disabledReason={editDisabledReason}
+              onClick={onEditDescription}
+            />
           </div>
+          <p className={styles.description}>{hasDescription ? description : emptyText(descriptionLabel)}</p>
+        </section>
+
+        <section className={styles.section}>
+          <h3>{intl.formatMessage(messages.assetDetails)}</h3>
+          <EntryList entries={details} />
+        </section>
+
+        {sections.map(({ title, content }) => (
+          <section key={title} className={styles.section}>
+            <h3>{title}</h3>
+            {content}
+          </section>
         ))}
-      </dl>
-    </aside>
+
+        <hr className={styles.divider} />
+
+        <section className={styles.section}>
+          <div className={styles.editableHeader}>
+            <h3>{tagsLabel}</h3>
+            <EditButton
+              field={tagsLabel}
+              hasValue={tags.length > 0}
+              disabledReason={editDisabledReason}
+              onClick={onEditTags}
+            />
+          </div>
+          {tags.length > 0 ? <TagList tags={tags} /> : <p>{emptyText(tagsLabel)}</p>}
+        </section>
+
+        <dl className={styles.history}>
+          {history.map(({ label, value }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </SidePanel>
   );
 }

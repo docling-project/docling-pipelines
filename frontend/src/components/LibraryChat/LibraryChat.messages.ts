@@ -91,7 +91,11 @@ export const messages = defineMessages({
   },
   unnamedDocument: {
     id: 'src.components.LibraryChat.unnamedDocument',
-    defaultMessage: 'Unnamed document',
+    defaultMessage: 'Document without a name',
+  },
+  otherDocuments: {
+    id: 'src.components.LibraryChat.otherDocuments',
+    defaultMessage: 'Found but not cited ({count, plural, one {# document} other {# documents}})',
   },
   tableRows: {
     id: 'src.components.LibraryChat.tableRows',

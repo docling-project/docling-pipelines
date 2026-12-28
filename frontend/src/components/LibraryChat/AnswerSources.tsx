@@ -12,14 +12,9 @@ import {
 } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import type { AgentResult, SqlResult } from '@/types';
-import { groupPassages, noteTexts } from './agentTexts';
+import { cellText, noteTexts, splitSources, type SourceDocument } from './agentTexts';
 import { messages } from './LibraryChat.messages';
 import styles from './AnswerSources.module.scss';
-
-const cellText = (value: unknown): string => {
-  if (value === null || value === undefined) { return '–'; }
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
-};
 
 function SqlSource({ data: { columns, rows }, metadata: { statement } }: SqlResult): React.JSX.Element {
   const intl = useIntl();
@@ -29,15 +24,15 @@ function SqlSource({ data: { columns, rows }, metadata: { statement } }: SqlResu
         <Table size="sm">
           <TableHead>
             <TableRow>
-              {columns.map((column) => <TableHeader key={column}>{column}</TableHeader>)}
+              {/* Rows have no ID, column names can repeat, and neither changes order. */}
+              {/* eslint-disable react/no-array-index-key */}
+              {columns.map((column, index) => <TableHeader key={index}>{column}</TableHeader>)}
             </TableRow>
           </TableHead>
           <TableBody>
-            {/* Rows have no ID and never change order, so the position is a safe key. */}
-            {/* eslint-disable react/no-array-index-key */}
             {rows.map((row, rowIndex) => (
               <TableRow key={rowIndex}>
-                {row.map((value, index) => <TableCell key={columns[index] ?? index}>{cellText(value)}</TableCell>)}
+                {row.map((value, index) => <TableCell key={index}>{cellText(value)}</TableCell>)}
               </TableRow>
             ))}
             {/* eslint-enable react/no-array-index-key */}
@@ -50,12 +45,17 @@ function SqlSource({ data: { columns, rows }, metadata: { statement } }: SqlResu
   );
 }
 
+function Passages({ passages }: Pick<SourceDocument, 'passages'>): React.JSX.Element[] {
+  return passages.map((text) => <blockquote key={text} className={styles.passage}>{text}</blockquote>);
+}
+
 /** What was left out of an answer, and the passages and tables behind it. All of it is plain text. */
 export function AnswerSources({ result }: { readonly result: AgentResult }): React.JSX.Element {
   const intl = useIntl();
-  const documents = groupPassages(result.results);
+  const { cited, others } = splitSources(result);
   const tables = result.results.filter((item) => item.source === 'sql');
   const notes = noteTexts(intl, result.additional_info.notes);
+  const documentName = ({ name }: SourceDocument): string => name ?? intl.formatMessage(messages.unnamedDocument);
 
   return (
     <div className={styles.details}>
@@ -68,27 +68,35 @@ export function AnswerSources({ result }: { readonly result: AgentResult }): Rea
           subtitle={notes.join(' ')}
         />
       )}
-      {documents.length + tables.length > 0 && (
+      {result.results.length > 0 && (
         <>
           <h3>{intl.formatMessage(messages.sources)}</h3>
           <Accordion>
-            {documents.map(({ id, name, passages }, index) => (
-              <AccordionItem
-                key={id}
-                title={`${index + 1}. ${name ?? intl.formatMessage(messages.unnamedDocument)}`}
-              >
-                {passages.map((text) => <blockquote key={text} className={styles.passage}>{text}</blockquote>)}
+            {cited.map((document, index) => (
+              <AccordionItem key={document.id} title={`${index + 1}. ${documentName(document)}`}>
+                <Passages passages={document.passages} />
               </AccordionItem>
             ))}
-            {tables.map((table) => (
+            {tables.map((table, index) => (
               <AccordionItem
-                key={table.metadata.statement}
+                // eslint-disable-next-line react/no-array-index-key -- the same statement can run twice
+                key={index}
                 title={intl.formatMessage(messages.tableRows, { count: table.data.rows.length })}
               >
                 {/* eslint-disable-next-line react/jsx-props-no-spreading */}
                 <SqlSource {...table} />
               </AccordionItem>
             ))}
+            {others.length > 0 && (
+              <AccordionItem title={intl.formatMessage(messages.otherDocuments, { count: others.length })}>
+                {others.map((document) => (
+                  <section key={document.id}>
+                    <h4>{documentName(document)}</h4>
+                    <Passages passages={document.passages} />
+                  </section>
+                ))}
+              </AccordionItem>
+            )}
           </Accordion>
         </>
       )}

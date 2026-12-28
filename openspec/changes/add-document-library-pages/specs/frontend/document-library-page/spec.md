@@ -3,18 +3,22 @@
 ## ADDED Requirements
 
 ### Requirement: Page layout
-The UI SHALL provide `/ui/document-libraries/:library_id` with the breadcrumb `Document libraries / <name>`, an Overview tab and a Chat tab, and an info button that opens and closes the About this asset panel at the right. An unknown library SHALL show a not-found page and any other error SHALL offer a retry.
+The UI SHALL provide `/ui/document-libraries/:library_id` with the breadcrumb `Document libraries / <name>`, and two icon buttons at the top right: one for the About this asset panel and one for the chat panel. Each button SHALL open and close its panel at the right, and one panel SHALL be open at a time. An unknown library SHALL show a not-found page and any other error SHALL offer a retry.
 
 #### Scenario: Deep link
 - **WHEN** a user opens the address of a library directly
-- **THEN** the library is loaded and Overview is selected
+- **THEN** the library is loaded and its details are shown
 
 #### Scenario: Close the panel
-- **WHEN** the user closes the panel
-- **THEN** the content uses the full width and focus returns to the info button
+- **WHEN** the user closes a panel
+- **THEN** the content uses the full width and focus returns to the button of that panel
+
+#### Scenario: Switch between panels
+- **WHEN** the user opens the About this asset panel during a chat and then the chat again
+- **THEN** the transcript is still there and a running question went on
 
 ### Requirement: Library details
-Overview SHALL have a collapsible Details section with cards for purpose, final size and original size. A value that is missing SHALL read "No … added yet." instead of being left out or guessed. Purpose SHALL be editable in place.
+The page SHALL have a collapsible Details section with cards for purpose, final size and original size. A value that is missing SHALL read "No … added yet." instead of being left out or guessed. Purpose SHALL be editable in place.
 
 #### Scenario: Purpose is added
 - **WHEN** a user adds a purpose and the API accepts it
@@ -25,7 +29,7 @@ Overview SHALL have a collapsible Details section with cards for purpose, final 
 - **THEN** the old value stays, the entry is kept in the dialog and the reason is shown
 
 ### Requirement: Document sets of the library
-Overview SHALL have a collapsible Document sets section with a chart of the ten sets with the most documents and a searchable table with name, description, documents, tags and retrieval of access control list. The access value SHALL read Enabled, Disabled or Unknown. The chart SHALL be left out when no set has documents.
+The page SHALL have a collapsible Document sets section with a chart of the ten sets with the most documents and a searchable table with name, description, documents, tags and retrieval of access control list. The access value SHALL read Enabled, Disabled or Unknown. The chart SHALL be left out when no set has documents.
 
 #### Scenario: Chart and table
 - **WHEN** a library has twelve sets with documents

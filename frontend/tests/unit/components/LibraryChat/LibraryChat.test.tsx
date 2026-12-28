@@ -1,6 +1,6 @@
 import type { ChatInstance } from '@carbon/ai-chat';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LibraryChat } from '@/components/LibraryChat';
 import type { AgentResult, AgentStep } from '@/types';
@@ -109,6 +109,23 @@ describe('LibraryChat', { timeout: 15000 }, () => {
     expect(api.startAgentRun).toHaveBeenCalledWith('lib-1', 'Why the noise?', expect.anything());
     expect(sessionStorage).toHaveLength(0);
     expect(JSON.stringify(localStorage)).not.toContain('noise');
+  });
+
+  it('keeps the newest step in sight until the user touches the chat', async () => {
+    api.pollAgentRun.mockResolvedValue(pending(step({ status: 'running' })));
+    const { unmount } = await renderChat();
+    const scroll = vi.spyOn(chat.instance as ChatInstance, 'doAutoScroll');
+    const followed = (): number => scroll.mock.calls.filter(([options]) => options?.scrollToBottom === 0).length;
+    ask('Question');
+    const inside = screen.getByRole('button', { name: 'New session' });
+    fireEvent.keyDown(inside, { key: 'Enter' });
+    await waitFor(() => { expect(followed()).toBeGreaterThan(0); }, { timeout: 5000 });
+    fireEvent.wheel(inside);
+    const before = followed();
+    const polls = api.pollAgentRun.mock.calls.length;
+    await waitFor(() => { expect(api.pollAgentRun.mock.calls.length).toBeGreaterThan(polls + 1); }, { timeout: 5000 });
+    expect(followed()).toBe(before);
+    unmount();
   });
 
   it('keeps an unknown action and thinks between two steps', async () => {

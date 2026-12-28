@@ -1,6 +1,6 @@
 import type React from 'react';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Loading, Tab, TabList, TabPanel, TabPanels, Tabs } from '@carbon/react';
+import { Loading } from '@carbon/react';
 import { useIntl } from 'react-intl';
 import { useParams } from 'react-router-dom';
 import {
@@ -10,6 +10,7 @@ import {
   CollapsibleSection,
   documentAssetMessages,
   DocumentSetsChart,
+  documentSize,
   EditTagsModal,
   EditTextModal,
   LIBRARY_LIMITS,
@@ -39,8 +40,6 @@ import styles from './DocumentLibrary.module.scss';
 
 const LibraryChat = lazy(() => import('@/components/LibraryChat').then((m) => ({ default: m.LibraryChat })));
 
-const CHAT_TAB = 1;
-
 /** Page of the library in the address. */
 export function DocumentLibrary(): React.JSX.Element {
   const { library_id: libraryId = '' } = useParams();
@@ -61,8 +60,6 @@ function LibraryPage({ libraryId }: { readonly libraryId: string }): React.JSX.E
     return { members, all };
   }, [libraryId]));
   const [editing, setEditing] = useState<'purpose' | 'description' | 'tags' | null>(null);
-  const [tab, setTab] = useState(0);
-  const [chatOpened, setChatOpened] = useState(false);
 
   const name = library?.name;
   useEffect(() => {
@@ -106,7 +103,7 @@ function LibraryPage({ libraryId }: { readonly libraryId: string }): React.JSX.E
           assetType={intl.formatMessage(messages.assetType)}
           description={library?.description}
           details={[
-            { label: intl.formatMessage(documentAssetMessages.size), value: sizeText(totalSize) ?? MISSING_VALUE },
+            { label: intl.formatMessage(documentAssetMessages.size), value: documentSize(totalSize) },
             {
               label: intl.formatMessage(messages.documentSets),
               value: sets.data ? formatNumber(members.length) : MISSING_VALUE,
@@ -120,88 +117,76 @@ function LibraryPage({ libraryId }: { readonly libraryId: string }): React.JSX.E
           onClose={onClose}
         />
       )}
+      chat={(
+        <>
+          {sets.error !== undefined && !sets.data && (
+            <LoadError error={sets.error} onRetry={() => { void sets.reload(); }} />
+          )}
+          {sets.data && (
+            <Suspense fallback={<Loading withOverlay={false} />}>
+              <LibraryChat libraryId={libraryId} hasDocumentSets={members.length > 0} />
+            </Suspense>
+          )}
+        </>
+      )}
     >
-      <Tabs
-        selectedIndex={tab}
-        onChange={({ selectedIndex }) => {
-          setTab(selectedIndex);
-          if (selectedIndex === CHAT_TAB) { setChatOpened(true); }
-        }}
-      >
-        <TabList aria-label={intl.formatMessage(messages.tabsLabel)} className={styles.tabs}>
-          <Tab>{intl.formatMessage(messages.overview)}</Tab>
-          <Tab>{intl.formatMessage(messages.chat)}</Tab>
-        </TabList>
-        <TabPanels>
-          <TabPanel className={styles.overview}>
-            <CollapsibleSection title={intl.formatMessage(documentAssetMessages.details)}>
-              <ValueCardGrid>
-                <ValueCard
-                  title={purposeLabel}
-                  value={library?.purpose}
-                  onEdit={() => { setEditing('purpose'); }}
-                  editDisabledReason={editReason}
-                />
-                <ValueCard title={intl.formatMessage(messages.finalSize)} value={sizeText(library?.final_size)} />
-                <ValueCard title={intl.formatMessage(messages.originalSize)} value={sizeText(library?.original_size)} />
-              </ValueCardGrid>
-            </CollapsibleSection>
+      <div className={styles.overview}>
+        <CollapsibleSection title={intl.formatMessage(documentAssetMessages.details)}>
+          <ValueCardGrid>
+            <ValueCard
+              title={purposeLabel}
+              value={library?.purpose}
+              onEdit={() => { setEditing('purpose'); }}
+              editDisabledReason={editReason}
+            />
+            <ValueCard title={intl.formatMessage(messages.finalSize)} value={sizeText(library?.final_size)} />
+            <ValueCard title={intl.formatMessage(messages.originalSize)} value={sizeText(library?.original_size)} />
+          </ValueCardGrid>
+        </CollapsibleSection>
 
-            <CollapsibleSection title={intl.formatMessage(messages.documentSets)}>
-              {sets.error !== undefined && <LoadError error={sets.error} onRetry={() => { void sets.reload(); }} />}
-              {sets.loading && <Loading withOverlay={false} small />}
-              {sets.data && (
-                <>
-                  <DocumentSetsChart
-                    title={intl.formatMessage(messages.topSets)}
-                    documentSets={sets.data.members}
-                  />
-                  <SectionTitle>{intl.formatMessage(messages.allSets)}</SectionTitle>
-                  <LinkedAssetsTable
-                    headers={[
-                      { key: 'name', header: intl.formatMessage(documentAssetMessages.columnName) },
-                      { key: 'description', header: intl.formatMessage(documentAssetMessages.description) },
-                      { key: 'documents', header: intl.formatMessage(documentAssetMessages.columnDocuments) },
-                      { key: 'tags', header: intl.formatMessage(documentAssetMessages.tags) },
-                      { key: 'acl', header: intl.formatMessage(documentAssetMessages.aclLabel) },
-                    ]}
-                    rows={members.map((set) => ({
-                      id: set.id,
-                      name: set.name ?? set.id,
-                      description: set.description ?? '',
-                      documents: set.documents?.count ?? MISSING_VALUE,
-                      tags: set.tags ?? [],
-                      acl: intl.formatMessage(aclMessage(set.propagate_source_acls)),
-                    }))}
-                    renderCell={renderAssetCell(generateRoute.documentSet)}
-                    searchPlaceholder={intl.formatMessage(messages.findSet)}
-                    emptyText={intl.formatMessage(messages.noSets)}
-                    addLabel={intl.formatMessage(messages.addSets)}
-                    addOptions={sets.data.all.filter(({ id }) => !memberIds.has(id))}
-                    addDisabledReason={editReason}
-                    getRemoveReason={() => editReason}
-                    removeTitle={intl.formatMessage(messages.removeTitle)}
-                    describeRemoval={(ids) =>
-                      intl.formatMessage(messages.removeBody, { count: ids.length, name: setName(ids[0] ?? '') })}
-                    onAdd={(ids) => changeSets(addSetsToLibrary(libraryId, ids))}
-                    onRemove={(ids) => changeSets(removeSetsFromLibrary(libraryId, ids))}
-                  />
-                </>
-              )}
-            </CollapsibleSection>
-          </TabPanel>
-          <TabPanel className={styles.chat}>
-            {chatOpened && sets.error !== undefined && !sets.data && (
-              <LoadError error={sets.error} onRetry={() => { void sets.reload(); }} />
-            )}
-            {chatOpened && sets.data && (
-              <Suspense fallback={<Loading withOverlay={false} />}>
-                <LibraryChat libraryId={libraryId} hasDocumentSets={members.length > 0} />
-              </Suspense>
-            )}
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
+        <CollapsibleSection title={intl.formatMessage(messages.documentSets)}>
+          {sets.error !== undefined && <LoadError error={sets.error} onRetry={() => { void sets.reload(); }} />}
+          {sets.loading && <Loading withOverlay={false} small />}
+          {sets.data && (
+            <>
+              <DocumentSetsChart
+                title={intl.formatMessage(messages.topSets)}
+                documentSets={sets.data.members}
+              />
+              <SectionTitle>{intl.formatMessage(messages.allSets)}</SectionTitle>
+              <LinkedAssetsTable
+                headers={[
+                  { key: 'name', header: intl.formatMessage(documentAssetMessages.columnName) },
+                  { key: 'description', header: intl.formatMessage(documentAssetMessages.description) },
+                  { key: 'documents', header: intl.formatMessage(documentAssetMessages.columnDocuments) },
+                  { key: 'tags', header: intl.formatMessage(documentAssetMessages.tags) },
+                  { key: 'acl', header: intl.formatMessage(documentAssetMessages.aclLabel) },
+                ]}
+                rows={members.map((set) => ({
+                  id: set.id,
+                  name: set.name ?? set.id,
+                  description: set.description ?? '',
+                  documents: set.documents?.count ?? MISSING_VALUE,
+                  tags: set.tags ?? [],
+                  acl: intl.formatMessage(aclMessage(set.propagate_source_acls)),
+                }))}
+                renderCell={renderAssetCell(generateRoute.documentSet)}
+                searchPlaceholder={intl.formatMessage(messages.findSet)}
+                emptyText={intl.formatMessage(messages.noSets)}
+                addLabel={intl.formatMessage(messages.addSets)}
+                addOptions={sets.data.all.filter(({ id }) => !memberIds.has(id))}
+                addDisabledReason={editReason}
+                getRemoveReason={() => editReason}
+                removeTitle={intl.formatMessage(messages.removeTitle)}
+                describeRemoval={(ids) =>
+                  intl.formatMessage(messages.removeBody, { count: ids.length, name: setName(ids[0] ?? '') })}
+                onAdd={(ids) => changeSets(addSetsToLibrary(libraryId, ids))}
+                onRemove={(ids) => changeSets(removeSetsFromLibrary(libraryId, ids))}
+              />
+            </>
+          )}
+        </CollapsibleSection>
+      </div>
 
       {(editing === 'purpose' || editing === 'description') && (
         <EditTextModal

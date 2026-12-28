@@ -1,17 +1,11 @@
-@use '@carbon/react/scss/breakpoint' as *;
 @use '@carbon/react/scss/spacing' as *;
 @use '@carbon/react/scss/type' as *;
 @use '@carbon/react/scss/theme' as *;
 
-.panel {
+.content {
   @include type-style('body-01');
 
-  position: relative;
-  flex: 0 0 20rem;
-  padding: $spacing-06 $spacing-05;
-  overflow-y: auto;
-  border-inline-start: 1px solid $border-subtle-01;
-  background-color: $layer-01;
+  padding: $spacing-03 $spacing-05 $spacing-06;
   overflow-wrap: anywhere;
 
   h3 {
@@ -32,28 +26,6 @@
 
     color: $text-secondary;
   }
-
-  // Too narrow for both: the panel lies above the content.
-  @include breakpoint-down('lg') {
-    position: absolute;
-    z-index: 1;
-    inset-block: 0;
-    inset-inline-end: 0;
-    width: 20rem;
-    max-width: 100%;
-  }
-}
-
-.close {
-  position: absolute;
-  inset-block-start: $spacing-03;
-  inset-inline-end: $spacing-03;
-}
-
-.title {
-  @include type-style('heading-03');
-
-  margin: 0 $spacing-07 $spacing-06 0;
 }
 
 .section {

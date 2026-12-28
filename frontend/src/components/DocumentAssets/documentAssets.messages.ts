@@ -61,6 +61,10 @@ export const messages = defineMessages({
     id: 'src.components.DocumentAssets.panelTitle',
     defaultMessage: 'About this asset',
   },
+  chatTitle: {
+    id: 'src.components.DocumentAssets.chatTitle',
+    defaultMessage: 'Chat',
+  },
   closePanel: {
     id: 'src.components.DocumentAssets.closePanel',
     defaultMessage: 'Close panel',

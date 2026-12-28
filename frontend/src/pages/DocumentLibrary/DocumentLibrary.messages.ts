@@ -5,18 +5,6 @@ export const messages = defineMessages({
     id: 'src.pages.DocumentLibrary.assetType',
     defaultMessage: 'Document library',
   },
-  tabsLabel: {
-    id: 'src.pages.DocumentLibrary.tabsLabel',
-    defaultMessage: 'Views of this library',
-  },
-  overview: {
-    id: 'src.pages.DocumentLibrary.overview',
-    defaultMessage: 'Overview',
-  },
-  chat: {
-    id: 'src.pages.DocumentLibrary.chat',
-    defaultMessage: 'Chat',
-  },
   finalSize: {
     id: 'src.pages.DocumentLibrary.finalSize',
     defaultMessage: 'Final size',

@@ -19,7 +19,7 @@ import { useIntl } from 'react-intl';
 import { useTheme } from '@/hooks';
 import type { AgentResult, AgentStep } from '@/types';
 import { runAgent } from './agentRun';
-import { errorText, groupPassages, numberCitations, stepTitle } from './agentTexts';
+import { errorText, numberCitations, splitSources, stepTitle } from './agentTexts';
 import { AnswerSources } from './AnswerSources';
 import { messages } from './LibraryChat.messages';
 import { escapeMarkdown, SAFE_MARKDOWN_PLUGINS } from './safeMarkdown';
@@ -55,6 +55,8 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
   const { isDarkMode, theme } = useTheme();
   const [chat, setChat] = useState<ChatInstance | null>(null);
   const activeRun = useRef<AbortController | null>(null);
+  /** Whether the view keeps the newest step in sight. Ends as soon as the user touches the chat. */
+  const followSteps = useRef(false);
 
   // The chat does not cancel a request when it is removed from the page.
   useEffect(() => () => { activeRun.current?.abort(); }, []);
@@ -66,6 +68,7 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
 
       const run = new AbortController();
       activeRun.current = run;
+      followSteps.current = true;
       signal.addEventListener('abort', () => { run.abort(signal.reason); }, { once: true });
 
       const responseId = crypto.randomUUID();
@@ -105,7 +108,9 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
           signal: run.signal,
           onSteps: (newSteps) => {
             steps = newSteps;
-            void show(MessageState.STREAMING, NO_ANSWER_YET);
+            void show(MessageState.STREAMING, NO_ANSWER_YET).then(() => {
+              if (followSteps.current) { instance.doAutoScroll({ scrollToBottom: 0 }); }
+            });
           },
         });
         steps = result.additional_info.agent_trace;
@@ -162,9 +167,19 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
     );
   }
 
+  const stopFollowing = (): void => { followSteps.current = false; };
+
   // Code blocks of the chat pick their colours by data-theme.
   return (
-    <div className={styles.chat} data-theme={theme}>
+    <div
+      className={styles.chat}
+      data-theme={theme}
+      onWheel={stopFollowing}
+      onTouchMove={stopFollowing}
+      onPointerDown={stopFollowing}
+      // The Enter that sends a question arrives here after its run has started.
+      onKeyDown={({ key }) => { if (key !== 'Enter') { stopFollowing(); } }}
+    >
       <div className={styles.bar}>
         <p>{intl.formatMessage(messages.scope)}</p>
         <Button
@@ -180,7 +195,6 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
       <ChatCustomElement
         className={styles.element ?? ''}
         openChatByDefault
-        shouldTakeFocusIfOpensAutomatically={false}
         disableCustomElementMobileEnhancements
         shouldSanitizeHTML
         aiEnabled={false}
@@ -203,10 +217,9 @@ export function LibraryChat({ libraryId, hasDocumentSets }: LibraryChatProps): R
 }
 
 function answerItems(intl: ReturnType<typeof useIntl>, result: AgentResult): GenericItem[] {
-  const documents = groupPassages(result.results);
   const hasSources = result.results.length > 0;
   const text = result.generated_text
-    ? numberCitations(result.generated_text, documents)
+    ? numberCitations(result.generated_text, splitSources(result).cited)
     : intl.formatMessage(hasSources ? messages.noAnswerWithSources : messages.noAnswer);
 
   return [

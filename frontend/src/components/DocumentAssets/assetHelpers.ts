@@ -1,8 +1,12 @@
 import type { DocumentSet } from '@/types';
+import { formatBytes } from '@/utils';
 import { messages } from './documentAssets.messages';
 
 /** Shown where the API has no value. */
 export const MISSING_VALUE = '–';
+
+/** Total size of the documents. The API counts 0 when a set has no size column. */
+export const documentSize = (bytes: number | undefined): string => (bytes ? formatBytes(bytes) : MISSING_VALUE);
 
 export const ACL_MESSAGES = {
   true: messages.aclEnabled,

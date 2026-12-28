@@ -10,13 +10,14 @@ import { PermissionButtonElement, SharedDataTable } from '@/components/common';
 import {
   documentAssetMessages,
   documentSetTags,
+  documentSize,
   LoadError,
   renderAssetCell,
 } from '@/components/DocumentAssets';
 import { generateRoute } from '@/config';
 import { useLoad, usePermissionReason, useTheme } from '@/hooks';
 import { getAllDocumentLibraries, getAllDocumentSets } from '@/services/api';
-import { formatBytes, go } from '@/utils';
+import { go } from '@/utils';
 import { CreateLibraryModal } from './CreateLibraryModal';
 import { messages } from './DocumentLibraries.messages';
 import styles from './DocumentLibraries.module.scss';
@@ -109,7 +110,7 @@ export function DocumentLibraries(): React.JSX.Element {
                     name: set.name,
                     description: set.description ?? '',
                     documents: set.total_documents,
-                    size: formatBytes(set.total_size_bytes),
+                    size: documentSize(set.total_size_bytes),
                     tags: documentSetTags(set),
                   }))}
                   renderCell={renderAssetCell(generateRoute.documentSet)}
