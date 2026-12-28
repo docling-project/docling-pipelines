@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""What a run of the agent did, in codes and numbers that hold nothing of the question or the documents."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class AgentAction(StrEnum):
+    """What a step does."""
+
+    SEARCH_TEXT = "search_text"
+    QUERY_TABLES = "query_tables"
+    # The name that the model made up is not repeated.
+    UNKNOWN_TOOL = "unknown_tool"
+    WRITE_ANSWER = "write_answer"
+
+
+class AgentStepStatus(StrEnum):
+    """State of a step."""
+
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+@dataclass(kw_only=True)
+class AgentStep:
+    """One step of a run. It changes while the step is running."""
+
+    action: AgentAction
+    status: AgentStepStatus = AgentStepStatus.RUNNING
+    result_count: int | None = None
+    document_count: int | None = None
+    duration_ms: int | None = None
+
+    def finish(self, *, result_count: int | None = None, document_count: int | None = None) -> None:
+        """Mark the step as done, with the number of passages or rows and of the documents they come from."""
+        self.status = AgentStepStatus.DONE
+        self.result_count = result_count
+        self.document_count = document_count
+
+
+@dataclass(frozen=True, kw_only=True)
+class AgentBudget:
+    """The calls that a run made, and its limits. The call that writes the answer of a stopped run is not counted."""
+
+    llm_calls: int
+    max_llm_calls: int
+    tool_calls: int
+    max_tool_calls: int

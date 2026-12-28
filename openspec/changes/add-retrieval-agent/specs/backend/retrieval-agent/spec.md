@@ -6,35 +6,53 @@ How the retrieval service answers a question in several steps: a language model 
 
 ## ADDED Requirements
 
-### Requirement: Agent mode is chosen per request
-`POST /v1/retrieval/search`, `POST /v2/retrieval/search`, and their aliases SHALL accept `mode`, either `search` or `agent`. Without it, the agent SHALL answer where it is available, and a search otherwise. In agent mode the roles, the background jobs, the result cache, and the shape of the response SHALL be those of a search. Responses of the two modes SHALL NOT share a cache entry.
+### Requirement: The agent has its own routes
+The service SHALL accept `POST /v2/retrieval/agent/search` with the body of a search and return `202` with `query_id` and `status` `pending`. `GET /v2/retrieval/agent/search/result/{query_id}` SHALL return `202` while the run goes on, `200` with the response, `404`, or `500`, as the polling route of a search does. Roles and the limits on background jobs SHALL be those of a search. The search routes SHALL NOT use the agent, and answers of the agent SHALL NOT be cached.
 
-#### Scenario: Default
-- **WHEN** a request has no `mode` and the agent is available
-- **THEN** it is answered by the agent
+#### Scenario: Run in the background
+- **WHEN** a viewer posts a question to `POST /v2/retrieval/agent/search`
+- **THEN** a `query_id` is returned, and only the same user can poll it
 
-#### Scenario: Default without an agent
-- **WHEN** a request has no `mode` and the agent is not available
-- **THEN** it is answered by a search
+#### Scenario: Search stays a search
+- **WHEN** the agent is available and a question is posted to a search route
+- **THEN** it is answered by one search
 
-#### Scenario: Unknown mode
-- **WHEN** `mode` has another value
-- **THEN** the response is 400
-
-#### Scenario: Agent in the background
-- **WHEN** an agent request is sent to `POST /v2/retrieval/search`
-- **THEN** a `query_id` is returned, and only the same user can poll the result
+#### Scenario: Same question again
+- **WHEN** a user asks the agent the same question twice
+- **THEN** the agent runs twice
 
 ### Requirement: When the agent is available
-The agent SHALL be available when retrieval is enabled, `retrieval.agent.enabled` is not false, and the provider of `retrieval.llm` can call tools. Otherwise a request with `mode: "agent"` SHALL get 503 with `retrieval_agent_disabled`, or with `retrieval_disabled` when retrieval is off, and searches SHALL work as before.
+The agent SHALL be off by default. It SHALL be available when retrieval is enabled, `retrieval.agent.enabled` is true, and the provider of `retrieval.llm` can call tools. Otherwise both agent routes SHALL return `501` with `retrieval_agent_disabled`, or `503` with `retrieval_disabled` when retrieval is off, and searches SHALL work as before.
 
 #### Scenario: Switched off
-- **WHEN** retrieval is enabled, `retrieval.agent.enabled` is false, and a request names the agent
-- **THEN** the response is 503 with `retrieval_agent_disabled` and no model is called
+- **WHEN** retrieval is enabled, `retrieval.agent.enabled` is not set, and an agent route is called
+- **THEN** the response is `501` with `retrieval_agent_disabled` and no model is called
 
 #### Scenario: Provider without tool calling
-- **WHEN** the provider cannot call tools
-- **THEN** the server logs this once at startup, requests that name the agent get 503, and searches still work
+- **WHEN** the agent is enabled and the provider cannot call tools
+- **THEN** the server logs this once at startup, the agent routes return `501`, and searches still work
+
+### Requirement: Steps can be followed
+Each tool call SHALL be recorded as a step when it starts, and so SHALL the writing of an answer after a stopped run. A step SHALL hold `action`, `status` (`running`, `done` or `failed`), `result_count`, `document_count` and `duration_ms`, and nothing of the question, the arguments, the statements, the results or the name of an unknown tool. A `202` of the polling route SHALL list the steps so far in `agent_trace`. The finished response SHALL list all of them in `additional_info.agent_trace`.
+
+#### Scenario: Poll during a run
+- **WHEN** the owner polls after one search has ended and while a statement is running
+- **THEN** the response is `202` with a `done` step that has its counts and a `running` step
+
+#### Scenario: Refused statement
+- **WHEN** the model sends a statement that is rejected
+- **THEN** the step is `failed`, and it holds neither the statement nor the reason
+
+#### Scenario: Tool out of time
+- **WHEN** a tool is stopped at the time limit
+- **THEN** its step is `failed` and does not stay `running`
+
+### Requirement: Used budget is reported
+`additional_info.agent_budget` SHALL hold `llm_calls`, `max_llm_calls`, `tool_calls` and `max_tool_calls`. The model call that writes the answer of a stopped run SHALL NOT be counted in `llm_calls`. The field SHALL be null when there was nothing to search and the agent did not run.
+
+#### Scenario: Two turns
+- **WHEN** the model calls one tool and then answers
+- **THEN** `llm_calls` is 2 and `tool_calls` is 1
 
 ### Requirement: Every run ends
 A run SHALL stay within `max_llm_calls`, `max_tool_calls`, `timeout_seconds`, and `max_context_characters` of `retrieval.agent`. Time SHALL count from the moment the request is accepted. A failed model call SHALL be repeated once and count as a call. When a limit or a second failure in a row ends exploration, an answer SHALL be written from what was found, as in a search and within `answer_reserve_seconds`, and the note `agent_stopped_early` SHALL be recorded.

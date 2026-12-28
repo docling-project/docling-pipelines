@@ -23,6 +23,7 @@ from docpipe.core.retrieval.application.sql_retriever import SqlRetriever, note_
 from docpipe.core.retrieval.application.sql_validator import SqlRejectedError
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
 from docpipe.core.retrieval.domain.exceptions import SqlQueryError
+from docpipe.core.retrieval.domain.models.agent import AgentStep
 from docpipe.core.retrieval.domain.models.query import MAX_QUERY_LENGTH, Hit, NoteCode, ResultItem, SqlResultItem
 from docpipe.core.retrieval.domain.models.sql import SqlErrorCategory, SqlTableTarget
 from docpipe.core.retrieval.domain.models.targets import VectorStoreTarget
@@ -118,15 +119,15 @@ class AgentTools:
         ]
         return [*self.evidence.tables, *passages]
 
-    async def call(self, *, call: ToolCall, max_characters: int) -> str:
-        """Run a call and return its result, or a fixed error code, as JSON."""
+    async def call(self, *, call: ToolCall, max_characters: int, step: AgentStep) -> str:
+        """Run a call and return its result, or a fixed error code, as JSON. Finish ``step`` when it worked."""
         try:
             if call.name == SEARCH_TEXT:
                 search = SearchTextArguments.model_validate_json(call.arguments)
-                return await self.search_text(arguments=search, max_characters=max_characters)
+                return await self.search_text(arguments=search, max_characters=max_characters, step=step)
             if call.name == QUERY_TABLES and self._tables:
                 query = QueryTablesArguments.model_validate_json(call.arguments)
-                return await self._query_tables(arguments=query, max_characters=max_characters)
+                return await self._query_tables(arguments=query, max_characters=max_characters, step=step)
         except ValidationError:
             return self._error("invalid_arguments")
         except SqlQueryError as error:
@@ -137,7 +138,7 @@ class AgentTools:
             return self._error("failed")
         return self._error("unknown_tool")
 
-    async def search_text(self, *, arguments: SearchTextArguments, max_characters: int) -> str:
+    async def search_text(self, *, arguments: SearchTextArguments, max_characters: int, step: AgentStep) -> str:
         """Search all stores, or one document in all of them, and show the best passages of each store in turn."""
         outcome = await self._retriever.search(
             targets=self._targets, query=arguments.query, limit=self._limit, document_id=arguments.document_id
@@ -176,6 +177,8 @@ class AgentTools:
             # Without this, a model that passes the name of a set believes that the set holds nothing.
             return self._error("unknown_document_id")
         self.evidence.has_searched = True
+        if shown or not outcome.failed_stores:
+            step.finish(result_count=len(shown), document_count=len({passage["document_id"] for passage in shown}))
         return json.dumps(reply, ensure_ascii=False)
 
     @staticmethod
@@ -197,7 +200,7 @@ class AgentTools:
         if hit.document_id:
             self.evidence.document_ids.add(hit.document_id)
 
-    async def _query_tables(self, *, arguments: QueryTablesArguments, max_characters: int) -> str:
+    async def _query_tables(self, *, arguments: QueryTablesArguments, max_characters: int, step: AgentStep) -> str:
         """Run a statement and show as many of its rows as fit."""
         if self._sql_retriever is None:
             return self._error("unknown_tool")
@@ -226,6 +229,7 @@ class AgentTools:
         id_columns = [index for index, column in enumerate(table.columns) if _ID_COLUMN.search(column)]
         self.evidence.document_ids.update(str(row[index]) for row in rows for index in id_columns)
         self.evidence.has_searched = True
+        step.finish(result_count=len(rows))
         return json.dumps(reply, ensure_ascii=False)
 
     def _sql_error(self, *, error: SqlQueryError) -> str:

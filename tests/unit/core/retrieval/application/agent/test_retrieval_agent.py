@@ -15,12 +15,12 @@ import pytest
 
 from docpipe.core.ports.llm_tool_calling_port import ToolCall, ToolChatReply
 from docpipe.core.retrieval.application.agent import loop
+from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentBudget, AgentStep, AgentStepStatus
 from docpipe.core.retrieval.domain.models.query import (
     NoteCode,
     QueryResponse,
     QueryStatus,
     ResultItem,
-    SearchMode,
     SqlResultItem,
 )
 from docpipe.utils.duckdb.connection_manager import DuckDBConnectionManager
@@ -86,20 +86,92 @@ class TestAnswer:
 
         assert _ask(library).generated_text == "One [doc:inv-2]."
 
-    def test_modes_do_not_share_a_cache_entry(self, tmp_path: Path) -> None:
-        library = Library(tmp_path, sql(_TOTAL), answer("14.5"))
-        # Only a complete response is cached.
+    def test_answers_are_not_cached(self, tmp_path: Path) -> None:
+        library = Library(tmp_path, sql(_TOTAL), answer("14.5"), answer("15"))
+        # Only a complete response could be cached.
         library.sets.pop()
-        library.model.chat.return_value = _TOTAL
 
-        async def _both() -> list[str | None]:
-            texts = []
-            for mode in (None, SearchMode.SEARCH, SearchMode.AGENT):
-                texts.append((await library.ask(mode=mode)).generated_text)
-            return texts
+        async def _ask_twice() -> list[str | None]:
+            return [(await library.ask()).generated_text for _ in range(2)]
 
-        assert asyncio.run(_both()) == ["14.5", _TOTAL, "14.5"]
-        assert len(library.model.requests) == 2
+        asyncio.run(_ask_twice())
+
+        assert len(library.model.requests) > 2
+
+
+class TestSteps:
+    def test_steps_can_be_followed_during_the_run(self, tmp_path: Path) -> None:
+        steps: list[AgentStep] = []
+        seen: list[list[tuple[AgentAction, AgentStepStatus]]] = []
+
+        def _look(then: ToolChatReply) -> Any:
+            def _turn(**_: Any) -> ToolChatReply:
+                seen.append([(step.action, step.status) for step in steps])
+                return then
+
+            return _turn
+
+        library = Library(tmp_path, _look(search()), _look(sql(_TOTAL)), _look(answer("14.5")))
+
+        def _look_while_searching(**arguments: Any) -> Any:
+            seen.append([(step.action, step.status) for step in steps])
+            return library._search(**arguments)
+
+        library.sets[1:] = []
+        library.store.search.side_effect = _look_while_searching
+
+        response = asyncio.run(library.ask(steps=steps))
+
+        searching = (AgentAction.SEARCH_TEXT, AgentStepStatus.RUNNING)
+        searched = (AgentAction.SEARCH_TEXT, AgentStepStatus.DONE)
+        queried = (AgentAction.QUERY_TABLES, AgentStepStatus.DONE)
+        assert seen == [[], [searching], [searched], [searched, queried]]
+        assert response.additional_info.agent_steps == steps
+        assert [(step.result_count, step.document_count) for step in steps] == [(1, 1), (1, None)]
+        assert all(step.duration_ms is not None for step in steps)
+
+    def test_budget_counts_the_calls(self, tmp_path: Path) -> None:
+        library = Library(tmp_path, search(), answer("In May."), max_llm_calls=5, max_tool_calls=7)
+
+        assert _ask(library).additional_info.agent_budget == AgentBudget(
+            llm_calls=2, max_llm_calls=5, tool_calls=1, max_tool_calls=7
+        )
+
+    def test_refused_and_invented_calls_are_failed_steps(self, tmp_path: Path) -> None:
+        library = Library(
+            tmp_path, sql("SELECT nope FROM invoices"), calls(call("delete_everything")), search(), answer("In May.")
+        )
+
+        steps = _ask(library).additional_info.agent_steps
+
+        assert [(step.action, step.status) for step in steps] == [
+            (AgentAction.QUERY_TABLES, AgentStepStatus.FAILED),
+            (AgentAction.UNKNOWN_TOOL, AgentStepStatus.FAILED),
+            (AgentAction.SEARCH_TEXT, AgentStepStatus.DONE),
+        ]
+
+    def test_stopped_run_shows_the_answer_as_a_step(self, tmp_path: Path) -> None:
+        library = Library(tmp_path, search(), max_llm_calls=2)
+
+        steps = _ask(library).additional_info.agent_steps
+
+        assert [step.action for step in steps] == [AgentAction.SEARCH_TEXT, AgentAction.WRITE_ANSWER]
+
+    def test_failed_store_is_a_failed_step(self, tmp_path: Path) -> None:
+        library = Library(tmp_path, search(), answer("Nothing."))
+        library.store.search.side_effect = RuntimeError("down")
+
+        [step] = _ask(library).additional_info.agent_steps
+
+        assert step.status is AgentStepStatus.FAILED
+
+    def test_tool_that_runs_out_of_time_does_not_stay_running(self, tmp_path: Path) -> None:
+        library = Library(tmp_path, search(), timeout_seconds=0.6, answer_reserve_seconds=0.3)
+        library.store.search.side_effect = lambda **_: time.sleep(0.5)
+
+        [searched, *_] = _ask(library).additional_info.agent_steps
+
+        assert searched.status is AgentStepStatus.FAILED
 
 
 class TestLibraryDescription:

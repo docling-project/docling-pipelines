@@ -12,7 +12,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -25,8 +25,8 @@ from docpipe.api.auth.models import User
 from docpipe.api.auth.roles import Role
 from docpipe.api.middleware import api_logging_middleware
 from docpipe.core.retrieval.application.job_queue import SearchJobQueue
-from docpipe.core.retrieval.domain.exceptions import AgentDisabledException
-from docpipe.core.retrieval.domain.models.query import QueryRequest, QueryResponse, QueryStatus
+from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentStep
+from docpipe.core.retrieval.domain.models.query import AdditionalInfo, QueryRequest, QueryResponse, QueryStatus
 from docpipe.core.retrieval.factories.config import AsyncQueueConfig
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
@@ -37,7 +37,13 @@ RESPONSE = QueryResponse(request_id="r1", status=QueryStatus.SUCCESS, execution_
 SYNC_PATHS = ["/v1/retrieval/search", "/v1/retrieval/advanced/search"]
 SUBMIT_PATHS = ["/v2/retrieval/search", "/v2/retrieval/advanced/search"]
 POLL_PATHS = [f"/v2/retrieval/search/result/{SET_ID}", f"/v2/retrieval/advanced/search/result/{SET_ID}"]
-PROTECTED_ROUTES = [("POST", path) for path in SYNC_PATHS + SUBMIT_PATHS] + [("GET", path) for path in POLL_PATHS]
+AGENT_PATH = "/v2/retrieval/agent/search"
+AGENT_ROUTES = [("POST", AGENT_PATH), ("GET", f"{AGENT_PATH}/result/{SET_ID}")]
+PROTECTED_ROUTES = [
+    *(("POST", path) for path in SYNC_PATHS + SUBMIT_PATHS),
+    *(("GET", path) for path in POLL_PATHS),
+    *AGENT_ROUTES,
+]
 
 
 @pytest.fixture
@@ -59,7 +65,7 @@ def search(client: TestClient) -> AsyncMock:
 def _enable(**queue_options: Any) -> AsyncMock:
     stub = AsyncMock(return_value=RESPONSE)
     api_main.app.state.retrieval = SimpleNamespace(
-        search=SimpleNamespace(search=stub, with_mode=MagicMock(side_effect=lambda *, request: request)),
+        search=SimpleNamespace(search=stub, ask_agent=stub, has_agent=True),
         jobs=SearchJobQueue(config=AsyncQueueConfig(**queue_options)),
     )
     return stub
@@ -76,9 +82,9 @@ def _submit(client: TestClient) -> str:
     return response.json()["query_id"]
 
 
-def _poll_until_finished(client: TestClient, query_id: str) -> Any:
+def _poll_until_finished(client: TestClient, query_id: str, *, path: str = SUBMIT_PATHS[0]) -> Any:
     deadline = time.monotonic() + 5
-    while (response := client.get(f"/v2/retrieval/search/result/{query_id}")).status_code == 202:
+    while (response := client.get(f"{path}/result/{query_id}")).status_code == 202:
         assert time.monotonic() < deadline, "the search did not finish"
         time.sleep(0.01)
     return response
@@ -105,7 +111,7 @@ def test_local_principal_is_the_caller_without_authentication(client: TestClient
     assert search.await_args.kwargs["caller"] == LOCAL_PRINCIPAL_USERNAME
 
 
-@pytest.mark.parametrize("path", SYNC_PATHS + SUBMIT_PATHS)
+@pytest.mark.parametrize("path", [*SYNC_PATHS, *SUBMIT_PATHS, AGENT_PATH])
 def test_invalid_request_is_not_searched_or_logged(
     client: TestClient, search: AsyncMock, caplog: pytest.LogCaptureFixture, path: str
 ) -> None:
@@ -118,14 +124,52 @@ def test_invalid_request_is_not_searched_or_logged(
     search.assert_not_called()
 
 
-@pytest.mark.parametrize("path", SYNC_PATHS + SUBMIT_PATHS)
-def test_disabled_agent_is_refused_before_anything_runs(client: TestClient, search: AsyncMock, path: str) -> None:
-    api_main.app.state.retrieval.search.with_mode.side_effect = AgentDisabledException
+@pytest.mark.parametrize(("method", "path"), AGENT_ROUTES)
+def test_disabled_agent_leaves_the_search_alone(client: TestClient, search: AsyncMock, method: str, path: str) -> None:
+    api_main.app.state.retrieval.search.has_agent = False
 
-    response = client.post(path, json={**BODY, "mode": "agent"})
+    response = client.request(method, path, json=BODY if method == "POST" else None)
 
-    assert (response.status_code, _error_code(response)) == (503, "retrieval_agent_disabled")
+    assert (response.status_code, _error_code(response)) == (501, "retrieval_agent_disabled")
     search.assert_not_called()
+    assert client.post(SYNC_PATHS[0], json=BODY).status_code == 200
+
+
+def test_agent_shows_its_steps_to_the_owner_while_it_works(
+    client: TestClient, search: AsyncMock, auth_enabled: None
+) -> None:
+    may_finish = asyncio.Event()
+
+    async def _work(*, steps: list[AgentStep], **_: Any) -> QueryResponse:
+        steps.append(AgentStep(action=AgentAction.SEARCH_TEXT))
+        steps[0].finish(result_count=12, document_count=5)
+        steps.append(AgentStep(action=AgentAction.QUERY_TABLES))
+        await may_finish.wait()
+        return replace(RESPONSE, additional_info=AdditionalInfo(agent_steps=steps))
+
+    search.side_effect = _work
+    _login("alice")
+
+    submitted = client.post(AGENT_PATH, json=BODY)
+    query_id = submitted.json()["query_id"]
+    pending = client.get(f"{AGENT_PATH}/result/{query_id}")
+    _login("bob")
+    foreign = client.get(f"{AGENT_PATH}/result/{query_id}")
+    _login("alice")
+    assert client.portal is not None
+    client.portal.call(may_finish.set)
+    finished = _poll_until_finished(client, query_id, path=AGENT_PATH)
+
+    assert (submitted.status_code, submitted.json()) == (202, {"query_id": query_id, "status": "pending"})
+    assert pending.status_code == 202
+    assert [(step["action"], step["status"], step["result_count"]) for step in pending.json()["agent_trace"]] == [
+        ("search_text", "done", 12),
+        ("query_tables", "running", None),
+    ]
+    assert foreign.status_code == 404
+    assert len(finished.json()["additional_info"]["agent_trace"]) == 2
+    assert search.await_args is not None
+    assert search.await_args.kwargs["caller"] == "alice"
 
 
 def test_unknown_target(client: TestClient, search: AsyncMock) -> None:

@@ -16,6 +16,7 @@ from docpipe.core.retrieval.application.agent.deadline import finish_by
 from docpipe.core.retrieval.application.agent.library_description import describe_library
 from docpipe.core.retrieval.application.agent.tools import AgentTools
 from docpipe.core.retrieval.application.vector_retriever import SearchOutcome
+from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentStep
 from docpipe.core.retrieval.domain.models.query import Hit, ResultItem, SqlResultItem
 from docpipe.core.retrieval.domain.models.sql import SqlColumn, SqlOutcome, SqlTable, SqlTableTarget
 from tests.unit.core.retrieval.application.agent.scripted_library import call
@@ -101,7 +102,8 @@ class TestTools:
 
     @staticmethod
     def _call(tools: AgentTools, name: str, *, max_characters: int = 1_000, **arguments: str) -> str:
-        return asyncio.run(tools.call(call=call(name, **arguments), max_characters=max_characters))
+        step = AgentStep(action=AgentAction.UNKNOWN_TOOL)
+        return asyncio.run(tools.call(call=call(name, **arguments), max_characters=max_characters, step=step))
 
     def test_cut_search_keeps_passages_of_each_set(self) -> None:
         tools = self._tools(hits=[Hit(document_id=str(n), text="x" * 200, score=1.0) for n in range(9)])

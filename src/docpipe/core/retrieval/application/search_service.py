@@ -8,8 +8,9 @@ import hashlib
 import json
 import time
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import replace
+from typing import Any
 
 from docpipe.core.assets.derivatives.domain.models.derivative import DocumentSetDerivative
 from docpipe.core.assets.derivatives.domain.ports.derivative_resolver import DerivativeResolverPort
@@ -19,6 +20,7 @@ from docpipe.core.retrieval.application.synthesizer import Synthesizer
 from docpipe.core.retrieval.application.target_planner import TargetPlan, TargetPlanner
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
 from docpipe.core.retrieval.domain.exceptions import AgentDisabledException
+from docpipe.core.retrieval.domain.models.agent import AgentStep
 from docpipe.core.retrieval.domain.models.query import (
     AdditionalInfo,
     NoteCode,
@@ -26,7 +28,6 @@ from docpipe.core.retrieval.domain.models.query import (
     QueryResponse,
     QueryStatus,
     ResultItem,
-    SearchMode,
     SqlResultItem,
 )
 from docpipe.core.retrieval.domain.models.sql import SqlOutcome
@@ -79,7 +80,7 @@ class SearchService:
         """
         sets = [(item.document_set_id, item.acl_protected, str(item.updated_at)) for item in derivatives]
         target = [request.document_library_id, request.document_set_id]
-        parts = [caller, request.mode, request.query.strip(), target, limit, sets]
+        parts = [caller, request.query.strip(), target, limit, sets]
         return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
     @staticmethod
@@ -108,31 +109,38 @@ class SearchService:
             additional_info=AdditionalInfo(notes=list(dict.fromkeys(notes))),
         )
 
-    def with_mode(self, *, request: QueryRequest) -> QueryRequest:
-        """Choose the mode of a request that names none: the agent where it is available, and a search otherwise.
-
-        Raises:
-            AgentDisabledException: If the request names the agent and it is not available.
-        """
-        if request.mode is SearchMode.AGENT and self._agent is None:
-            raise AgentDisabledException
-        default = SearchMode.SEARCH if self._agent is None else SearchMode.AGENT
-        return replace(request, mode=request.mode or default)
+    @property
+    def has_agent(self) -> bool:
+        """Whether ``ask_agent`` can be used."""
+        return self._agent is not None
 
     async def search(self, *, request: QueryRequest, caller: str) -> QueryResponse:
         """Search as ``caller``, who gets only the chunks of a protected document set that name them as a reader.
 
         Raises:
             DocpipeException: 404 when the document set or library does not exist.
-            AgentDisabledException: If the request names the agent and it is not available.
         """
-        request = self.with_mode(request=request)
+        return await self._measured(search=self._cached_or_new(request=request, caller=caller))
+
+    async def ask_agent(self, *, request: QueryRequest, caller: str, steps: list[AgentStep]) -> QueryResponse:
+        """Let the agent answer in several steps, with the access of a search by ``caller``.
+
+        Each step is added to ``steps`` when it starts, so the caller can follow the run. The response is not cached.
+
+        Raises:
+            DocpipeException: 404 when the document set or library does not exist.
+            AgentDisabledException: If the agent is not available.
+        """
+        return await self._measured(search=self._run_agent(request=request, caller=caller, steps=steps))
+
+    async def _measured(self, *, search: Coroutine[Any, Any, QueryResponse]) -> QueryResponse:
+        """Run a search, record its time and status, and give the response an ID."""
         started = time.monotonic()
         telemetry = get_telemetry_service()
         status = QueryStatus.ERROR
         try:
             with telemetry.span("retrieval.search") as span:
-                response = await self._cached_or_new(request=request, caller=caller, started=started)
+                response = await search
                 status = response.status
                 telemetry.set_span_attribute("retrieval.status", status.value, span=span)
                 telemetry.set_span_attribute("retrieval.result_count", len(response.results), span=span)
@@ -142,22 +150,18 @@ class SearchService:
         # A cached response answers a new request, so it gets an ID and a time of its own.
         return replace(response, request_id=str(uuid.uuid4()), execution_time_ms=round(duration_seconds * 1000))
 
-    async def _cached_or_new(self, *, request: QueryRequest, caller: str, started: float) -> QueryResponse:
+    async def _cached_or_new(self, *, request: QueryRequest, caller: str) -> QueryResponse:
         """Return the cached response, or search and cache the new one."""
         # The data cards are read even for a cached response, because the key holds their state.
         derivatives = await asyncio.to_thread(self._resolve, request=request)
         limit = request.limit or self._config.default_limit
         if self._cache is None or request.disable_cache:
-            return await self._search_stores(
-                request=request, limit=limit, caller=caller, derivatives=derivatives, started=started
-            )
+            return await self._search_stores(request=request, limit=limit, caller=caller, derivatives=derivatives)
 
         key = self._cache_key(request=request, limit=limit, caller=caller, derivatives=derivatives)
         response = self._cache.get(key=key)
         if response is None:
-            response = await self._search_stores(
-                request=request, limit=limit, caller=caller, derivatives=derivatives, started=started
-            )
+            response = await self._search_stores(request=request, limit=limit, caller=caller, derivatives=derivatives)
             self._cache.put(key=key, response=response)
         return response
 
@@ -175,32 +179,10 @@ class SearchService:
         limit: int,
         caller: str,
         derivatives: Sequence[DocumentSetDerivative],
-        started: float,
     ) -> QueryResponse:
         """Search the stores of the document sets and write the answer."""
-        searched_sets = derivatives[: self._config.max_document_sets]
-        plans = [
-            TargetPlanner.plan(derivative=item, config=self._config, adapters=self._adapters, caller=caller)
-            for item in searched_sets
-        ]
+        searched_sets, plans, notes = self._plan(derivatives=derivatives, caller=caller)
         targets = [target for plan in plans for target in plan.targets]
-        notes = [note for plan in plans for note in plan.notes]
-        if len(derivatives) > len(searched_sets):
-            notes.append(NoteCode.DOCUMENT_SET_LIMIT)
-        can_search = bool(targets) or any(plan.query_table for plan in plans)
-        if request.mode is SearchMode.AGENT and self._agent is not None and can_search:
-            answered = await self._agent.answer(
-                question=request.query, limit=limit, document_sets=searched_sets, plans=plans, started=started
-            )
-            notes += answered.notes
-            return self._response(
-                results=answered.results,
-                text=answered.text,
-                notes=notes,
-                has_failed=not (answered.text or answered.results),
-                is_partial=answered.text is None,
-            )
-
         outcome, sql_outcomes = await asyncio.gather(
             self._retriever.search(targets=targets, query=request.query, limit=limit),
             self._query_tables(document_sets=searched_sets, plans=plans, question=request.query),
@@ -228,6 +210,45 @@ class SearchService:
             has_failed=bool(attempted) and failed == attempted,
             is_partial=answer.failed,
         )
+
+    def _plan(
+        self, *, derivatives: Sequence[DocumentSetDerivative], caller: str
+    ) -> tuple[Sequence[DocumentSetDerivative], list[TargetPlan], list[NoteCode]]:
+        """Return the document sets within the limit, what to search in each, and notes on what is left out."""
+        searched_sets = derivatives[: self._config.max_document_sets]
+        plans = [
+            TargetPlanner.plan(derivative=item, config=self._config, adapters=self._adapters, caller=caller)
+            for item in searched_sets
+        ]
+        notes = [note for plan in plans for note in plan.notes]
+        if len(derivatives) > len(searched_sets):
+            notes.append(NoteCode.DOCUMENT_SET_LIMIT)
+        return searched_sets, plans, notes
+
+    async def _run_agent(self, *, request: QueryRequest, caller: str, steps: list[AgentStep]) -> QueryResponse:
+        """Give the agent the stores and tables that a search would use."""
+        if self._agent is None:
+            raise AgentDisabledException
+        started = time.monotonic()
+        derivatives = await asyncio.to_thread(self._resolve, request=request)
+        limit = request.limit or self._config.default_limit
+        document_sets, plans, notes = self._plan(derivatives=derivatives, caller=caller)
+        if not any(plan.targets or plan.query_table for plan in plans):
+            # There is nothing to call a tool for, and a search says why in its notes.
+            return await self._search_stores(request=request, limit=limit, caller=caller, derivatives=derivatives)
+
+        answered = await self._agent.answer(
+            question=request.query, limit=limit, document_sets=document_sets, plans=plans, started=started, steps=steps
+        )
+        response = self._response(
+            results=answered.results,
+            text=answered.text,
+            notes=[*notes, *answered.notes],
+            has_failed=not (answered.text or answered.results),
+            is_partial=answered.text is None,
+        )
+        info = replace(response.additional_info, agent_steps=steps, agent_budget=answered.budget)
+        return replace(response, additional_info=info)
 
     async def _query_tables(
         self, *, document_sets: Sequence[DocumentSetDerivative], plans: Sequence[TargetPlan], question: str

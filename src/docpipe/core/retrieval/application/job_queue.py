@@ -5,12 +5,13 @@
 
 import asyncio
 import uuid
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
 from docpipe.core.retrieval.domain.exceptions import QueryNotFoundException, QueueFullException, SearchFailedException
+from docpipe.core.retrieval.domain.models.agent import AgentStep
 from docpipe.core.retrieval.domain.models.query import QueryResponse
 from docpipe.core.retrieval.factories.config import AsyncQueueConfig
 from docpipe.utils.infrastructure.logging import get_logger
@@ -20,10 +21,11 @@ logger = get_logger()
 
 @dataclass(frozen=True, kw_only=True)
 class _Job:
-    """A search and the user who submitted it."""
+    """A search, the user who submitted it, and the list that its steps are added to."""
 
     owner: str
     task: asyncio.Task[QueryResponse]
+    steps: Sequence[AgentStep]
 
 
 class SearchJobQueue:
@@ -38,8 +40,14 @@ class SearchJobQueue:
         self._finished: dict[str, _Job] = {}
         self._expiry_timers: dict[str, asyncio.TimerHandle] = {}
 
-    def submit(self, *, owner: str, search: Callable[[], Coroutine[Any, Any, QueryResponse]]) -> str:
-        """Start a search and return the ID to poll for.
+    def submit(
+        self,
+        *,
+        owner: str,
+        search: Callable[[], Coroutine[Any, Any, QueryResponse]],
+        steps: Sequence[AgentStep] = (),
+    ) -> str:
+        """Start a search and return the ID to poll for. ``steps`` is the list that the search adds its steps to.
 
         Raises:
             QueueFullException: If too many searches are pending. The search is not started.
@@ -49,7 +57,7 @@ class SearchJobQueue:
 
         query_id = str(uuid.uuid4())
         task = asyncio.create_task(search())
-        self._pending[query_id] = _Job(owner=owner, task=task)
+        self._pending[query_id] = _Job(owner=owner, task=task, steps=steps)
         task.add_done_callback(partial(self._finish, query_id))
         return query_id
 
@@ -60,14 +68,20 @@ class SearchJobQueue:
             QueryNotFoundException: If the ID is unknown or expired, or belongs to another user.
             SearchFailedException: If the search failed.
         """
-        job = self._pending.get(query_id) or self._finished.get(query_id)
-        if job is None or job.owner != owner:
-            raise QueryNotFoundException
+        job = self._find(owner=owner, query_id=query_id)
         if not job.task.done():
             return None
         if job.task.cancelled() or job.task.exception():
             raise SearchFailedException
         return job.task.result()
+
+    def steps(self, *, owner: str, query_id: str) -> Sequence[AgentStep]:
+        """Return the steps that the search has started so far.
+
+        Raises:
+            QueryNotFoundException: If the ID is unknown or expired, or belongs to another user.
+        """
+        return self._find(owner=owner, query_id=query_id).steps
 
     async def shutdown(self) -> None:
         """Cancel the running searches and wait until they have stopped."""
@@ -75,6 +89,13 @@ class SearchJobQueue:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _find(self, *, owner: str, query_id: str) -> _Job:
+        """Return the job of this user. One of another user looks like an unknown one."""
+        job = self._pending.get(query_id) or self._finished.get(query_id)
+        if job is None or job.owner != owner:
+            raise QueryNotFoundException
+        return job
 
     def _finish(self, query_id: str, task: asyncio.Task[QueryResponse]) -> None:
         """Keep a finished job until it expires or newer ones push it out."""

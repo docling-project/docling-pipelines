@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from docpipe.core.retrieval.domain.models.agent import AgentBudget, AgentStep
+
 MAX_QUERY_LENGTH = 2048
 MAX_LIMIT = 100
 
@@ -39,13 +41,6 @@ class NoteCode(StrEnum):
     AGENT_CITATION_REMOVED = "agent_citation_removed"
 
 
-class SearchMode(StrEnum):
-    """How a question is answered: with one search, or by a model that searches in several steps."""
-
-    SEARCH = "search"
-    AGENT = "agent"
-
-
 class QueryStatus(StrEnum):
     """Outcome of a search."""
 
@@ -63,7 +58,6 @@ class QueryRequest:
     document_set_id: str | None = None
     limit: int | None = None
     disable_cache: bool = False
-    mode: SearchMode | None = None
 
     def __post_init__(self) -> None:
         if not self.query.strip() or len(self.query) > MAX_QUERY_LENGTH:
@@ -114,9 +108,11 @@ class SqlResultItem:
 
 @dataclass(frozen=True, kw_only=True)
 class AdditionalInfo:
-    """Notes about what the search left out."""
+    """Notes about what the search left out, and what the agent did if it ran."""
 
     notes: list[NoteCode] = field(default_factory=list)
+    agent_steps: list[AgentStep] = field(default_factory=list)
+    agent_budget: AgentBudget | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

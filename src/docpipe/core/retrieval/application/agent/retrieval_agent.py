@@ -16,11 +16,13 @@ from docpipe.core.retrieval.application.agent.deadline import finish_by
 from docpipe.core.retrieval.application.agent.library_description import describe_library
 from docpipe.core.retrieval.application.agent.loop import AgentLoop, LoopOutcome
 from docpipe.core.retrieval.application.agent.prompts import SYSTEM, SYSTEM_ANSWER, SYSTEM_TABLES
+from docpipe.core.retrieval.application.agent.steps import record_step
 from docpipe.core.retrieval.application.agent.tools import AgentTools, SearchTextArguments
 from docpipe.core.retrieval.application.sql_retriever import SqlRetriever
 from docpipe.core.retrieval.application.synthesizer import Synthesizer
 from docpipe.core.retrieval.application.target_planner import TargetPlan
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
+from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentBudget, AgentStep
 from docpipe.core.retrieval.domain.models.query import NoteCode, ResultItem, SqlResultItem
 from docpipe.core.retrieval.domain.models.sql import SqlTable
 from docpipe.core.retrieval.domain.ports.tool_calling_port import ToolCallingPort
@@ -33,11 +35,12 @@ logger = get_logger()
 
 @dataclass(frozen=True, kw_only=True)
 class AgentAnswer:
-    """The answer, or None when there is none, with what it was built on and what went wrong."""
+    """The answer, or None when there is none, with what it was built on, what went wrong and what it took."""
 
     text: str | None
     results: list[ResultItem | SqlResultItem]
     notes: list[NoteCode]
+    budget: AgentBudget
 
 
 class RetrievalAgent:
@@ -70,10 +73,12 @@ class RetrievalAgent:
         document_sets: Sequence[DocumentSetDerivative],
         plans: Sequence[TargetPlan],
         started: float,
+        steps: list[AgentStep],
     ) -> AgentAnswer:
         """Answer from the planned stores and tables of ``document_sets``.
 
-        The time limit counts from ``started``, a time of ``time.monotonic()``.
+        The time limit counts from ``started``, a time of ``time.monotonic()``. Each step is added to ``steps`` when it
+        starts, so the caller can follow the run.
         """
         deadline = started + self._config.timeout_seconds
         exploration_deadline = deadline - self._config.answer_reserve_seconds
@@ -82,7 +87,9 @@ class RetrievalAgent:
             async with asyncio.timeout(exploration_deadline - time.monotonic()):
                 await self._slots.acquire()
         except TimeoutError:
-            return AgentAnswer(text=None, results=[], notes=[NoteCode.AGENT_STOPPED_EARLY])
+            return AgentAnswer(
+                text=None, results=[], notes=[NoteCode.AGENT_STOPPED_EARLY], budget=self._budget(outcome=LoopOutcome())
+            )
         try:
             return await self._run(
                 question=question,
@@ -91,6 +98,7 @@ class RetrievalAgent:
                 plans=plans,
                 exploration_deadline=exploration_deadline,
                 deadline=deadline,
+                steps=steps,
             )
         finally:
             self._slots.release()
@@ -104,6 +112,7 @@ class RetrievalAgent:
         plans: Sequence[TargetPlan],
         exploration_deadline: float,
         deadline: float,
+        steps: list[AgentStep],
     ) -> AgentAnswer:
         """Describe the library, let the model work, and write the answer from its findings when it wrote none."""
         tables, notes = await self._describe_tables(
@@ -124,7 +133,9 @@ class RetrievalAgent:
             tables=tables,
             max_characters=self._config.max_context_characters // 4,
         )
-        loop = AgentLoop(model=self._model, tools=tools, config=self._config, deadline=exploration_deadline)
+        loop = AgentLoop(
+            model=self._model, tools=tools, config=self._config, deadline=exploration_deadline, steps=steps
+        )
         with get_telemetry_service().span("retrieval.agent") as span:
             outcome = await loop.run(
                 system=SYSTEM + (SYSTEM_TABLES if tables else "") + SYSTEM_ANSWER,
@@ -136,14 +147,14 @@ class RetrievalAgent:
         if text is None:
             notes.append(NoteCode.AGENT_STOPPED_EARLY)
             if not tools.evidence.has_searched and outcome.tool_calls < self._config.max_tool_calls:
-                await self._search_once(question=question, tools=tools, deadline=exploration_deadline)
-            text = await self._write_answer(question=question, tools=tools, deadline=deadline)
+                await self._search_once(question=question, tools=tools, deadline=exploration_deadline, steps=steps)
+            text = await self._write_answer(question=question, tools=tools, deadline=deadline, steps=steps)
         notes += tools.evidence.notes
         if text:
             text, is_removed = keep_known_citations(text=text, document_ids=tools.evidence.document_ids)
             if is_removed:
                 notes.append(NoteCode.AGENT_CITATION_REMOVED)
-        return AgentAnswer(text=text, results=tools.results, notes=notes)
+        return AgentAnswer(text=text, results=tools.results, notes=notes, budget=self._budget(outcome=outcome))
 
     async def _describe_tables(
         self, *, document_sets: Sequence[DocumentSetDerivative], plans: Sequence[TargetPlan], deadline: float
@@ -169,20 +180,35 @@ class RetrievalAgent:
                 notes.append(table if isinstance(table, NoteCode) else NoteCode.SQL_UNAVAILABLE)
         return tables, notes
 
-    async def _search_once(self, *, question: str, tools: AgentTools, deadline: float) -> None:
+    async def _search_once(self, *, question: str, tools: AgentTools, deadline: float, steps: list[AgentStep]) -> None:
         """Search for the question itself, for a model that found nothing because it cannot call tools well."""
         arguments = SearchTextArguments(query=question)
-        search = tools.search_text(arguments=arguments, max_characters=self._config.max_result_characters)
-        with suppress(TimeoutError):
+        with suppress(TimeoutError), record_step(steps=steps, action=AgentAction.SEARCH_TEXT) as step:
+            search = tools.search_text(
+                arguments=arguments, max_characters=self._config.max_result_characters, step=step
+            )
             await finish_by(search, deadline=deadline)
 
-    async def _write_answer(self, *, question: str, tools: AgentTools, deadline: float) -> str | None:
+    async def _write_answer(
+        self, *, question: str, tools: AgentTools, deadline: float, steps: list[AgentStep]
+    ) -> str | None:
         """Write the answer from the results, as a search does."""
-        try:
+        with suppress(TimeoutError), record_step(steps=steps, action=AgentAction.WRITE_ANSWER) as step:
             synthesis = self._synthesizer.answer(query=question, results=tools.results)
-            return (await finish_by(synthesis, deadline=deadline)).text
-        except TimeoutError:
-            return None
+            text = (await finish_by(synthesis, deadline=deadline)).text
+            if text:
+                step.finish()
+            return text
+        return None
+
+    def _budget(self, *, outcome: LoopOutcome) -> AgentBudget:
+        """Compare what the loop has spent with its limits."""
+        return AgentBudget(
+            llm_calls=outcome.model_calls,
+            max_llm_calls=self._config.max_llm_calls,
+            tool_calls=outcome.tool_calls,
+            max_tool_calls=self._config.max_tool_calls,
+        )
 
     @staticmethod
     def _record(*, outcome: LoopOutcome, span: object) -> None:

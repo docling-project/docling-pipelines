@@ -229,12 +229,20 @@ class TestAgent:
         services = _create(monkeypatch, {"enabled": True, "llm": _LLM, "agent": {"enabled": enabled}})
 
         assert services is not None
-        assert (services.search._agent is not None) == is_built
+        assert services.search.has_agent == is_built
         assert logged.info.call_count == messages
 
-    def test_agent_is_on_by_default_but_needs_a_model(self, monkeypatch: pytest.MonkeyPatch, logged: MagicMock) -> None:
-        services = _create(monkeypatch, {"enabled": True})
+    def test_agent_needs_a_model(self, monkeypatch: pytest.MonkeyPatch, logged: MagicMock) -> None:
+        services = _create(monkeypatch, {"enabled": True, "agent": {"enabled": True}})
 
         assert services is not None
-        assert services.search._agent is None
+        assert not services.search.has_agent
         logged.info.assert_called_once()
+
+    def test_agent_is_off_by_default(self, monkeypatch: pytest.MonkeyPatch, logged: MagicMock) -> None:
+        monkeypatch.setattr(retrieval_factory, "InferenceBridge", MagicMock())
+
+        services = _create(monkeypatch, {"enabled": True, "llm": _LLM})
+
+        assert services is not None
+        assert not services.search.has_agent

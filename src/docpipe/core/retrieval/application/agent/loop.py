@@ -14,7 +14,9 @@ from typing import Any
 from docpipe.core.ports.llm_tool_calling_port import ToolCall, ToolChatReply
 from docpipe.core.retrieval.application.agent.deadline import finish_by
 from docpipe.core.retrieval.application.agent.prompts import QUERY_TABLES, REMINDER, SEARCH_TEXT
+from docpipe.core.retrieval.application.agent.steps import record_step
 from docpipe.core.retrieval.application.agent.tools import AgentTools
+from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentStep
 from docpipe.core.retrieval.domain.ports.tool_calling_port import ToolCallingPort
 from docpipe.core.retrieval.factories.config import AgentConfig
 from docpipe.utils.infrastructure.logging import get_logger
@@ -43,12 +45,24 @@ class LoopOutcome:
 class AgentLoop:
     """Runs one conversation. Create it for each request."""
 
-    def __init__(self, *, model: ToolCallingPort, tools: AgentTools, config: AgentConfig, deadline: float) -> None:
-        """Set up a run that stops calling tools at ``deadline``, a time of ``time.monotonic()``."""
+    def __init__(
+        self,
+        *,
+        model: ToolCallingPort,
+        tools: AgentTools,
+        config: AgentConfig,
+        deadline: float,
+        steps: list[AgentStep],
+    ) -> None:
+        """Set up a run that stops calling tools at ``deadline``, a time of ``time.monotonic()``.
+
+        Each call of a tool is added to ``steps`` when it starts.
+        """
         self._model = model
         self._tools = tools
         self._config = config
         self._deadline = deadline
+        self._steps = steps
         # Kept free for the next turn of the model, which can list many calls.
         self._reserve = config.max_result_characters // 2
         self._useful_result = max(_MIN_RESULT_CHARACTERS, config.max_result_characters // 4)
@@ -144,11 +158,14 @@ class AgentLoop:
 
     async def _result(self, *, call: ToolCall, max_characters: int) -> str:
         """Run one call within the time that is left."""
-        try:
-            return await finish_by(self._tools.call(call=call, max_characters=max_characters), deadline=self._deadline)
-        except TimeoutError:
-            logger.warning("An agent tool did not finish in time")
-            return '{"error": "timeout"}'
+        action = AgentAction(call.name) if call.name in (SEARCH_TEXT, QUERY_TABLES) else AgentAction.UNKNOWN_TOOL
+        with record_step(steps=self._steps, action=action) as step:
+            work = self._tools.call(call=call, max_characters=max_characters, step=step)
+            try:
+                return await finish_by(work, deadline=self._deadline)
+            except TimeoutError:
+                logger.warning("An agent tool did not finish in time")
+                return '{"error": "timeout"}'
 
     def _make_room(self, *, turn: dict[str, Any], results: int) -> bool:
         """Remove the oldest results until a turn and its results fit, and return whether they do.

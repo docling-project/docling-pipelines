@@ -8,7 +8,8 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 
 from docpipe.api.dto.field_definitions import UUID_PATTERN
-from docpipe.core.retrieval.domain.models.query import MAX_LIMIT, MAX_QUERY_LENGTH, NoteCode, QueryStatus, SearchMode
+from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentStepStatus
+from docpipe.core.retrieval.domain.models.query import MAX_LIMIT, MAX_QUERY_LENGTH, NoteCode, QueryStatus
 
 
 class RetrievalSearchConfig(BaseModel):
@@ -42,13 +43,6 @@ class RetrievalSearchRequest(BaseModel):
         default=None, validation_alias=AliasChoices("search_config", "searchConfig"), description="Search options"
     )
     disable_cache: bool = Field(default=False, description="Search again even if the answer is cached")
-    mode: SearchMode | None = Field(
-        default=None,
-        description=(
-            "agent lets the model search in several steps; search answers from one search, which is faster. "
-            "The default is agent where it is available"
-        ),
-    )
 
     @field_validator("query")
     @classmethod
@@ -136,6 +130,46 @@ class RetrievalPendingResponse(BaseModel):
 
     query_id: str = Field(description="Identifier to poll with")
     status: Literal["pending"] = "pending"
+
+
+class RetrievalAgentStep(BaseModel):
+    """One step of the agent, in codes and numbers. It never holds an argument, a statement or text of a document."""
+
+    action: AgentAction = Field(description="What the step does")
+    status: AgentStepStatus = Field(description="State of the step")
+    result_count: int | None = Field(description="Passages or rows that were found")
+    document_count: int | None = Field(description="Documents that the passages come from")
+    duration_ms: int | None = Field(description="Duration in milliseconds, null while the step is running")
+
+
+class RetrievalAgentBudget(BaseModel):
+    """What the agent used of its limits."""
+
+    llm_calls: int = Field(description="Model calls, without the one that writes the answer of a stopped run")
+    max_llm_calls: int = Field(description="Limit on all model calls")
+    tool_calls: int = Field(description="Tool calls")
+    max_tool_calls: int = Field(description="Limit on tool calls")
+
+
+class RetrievalAgentInfo(RetrievalAdditionalInfo):
+    """What the agent left out and what it did."""
+
+    agent_trace: list[RetrievalAgentStep] = Field(description="Steps in the order they were started")
+    agent_budget: RetrievalAgentBudget | None = Field(description="null when there was nothing to search")
+
+
+class RetrievalAgentResponse(RetrievalSearchResponse):
+    """Result of a finished run of the agent."""
+
+    additional_info: RetrievalAgentInfo
+
+
+class RetrievalAgentPendingResponse(RetrievalPendingResponse):
+    """A run of the agent that is still going on."""
+
+    agent_trace: list[RetrievalAgentStep] = Field(
+        description="Steps so far; the model is thinking when none is running"
+    )
 
 
 class RetrievalProbeResponse(BaseModel):

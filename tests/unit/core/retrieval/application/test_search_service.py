@@ -33,7 +33,6 @@ from docpipe.core.retrieval.domain.models.query import (
     QueryResponse,
     QueryStatus,
     ResultItem,
-    SearchMode,
     SqlResultItem,
 )
 from docpipe.core.retrieval.domain.models.sql import SqlOutcome
@@ -506,7 +505,7 @@ def test_disabled_agent_is_refused_and_a_search_still_works() -> None:
     setup = _Setup(_set("one", _store("a")))
 
     with pytest.raises(AgentDisabledException):
-        setup.search(replace(_LIBRARY, mode=SearchMode.AGENT))
+        asyncio.run(setup.service.ask_agent(request=_LIBRARY, caller="alice", steps=[]))
 
     assert setup.searched == []
     assert setup.search().status is QueryStatus.SUCCESS

@@ -85,7 +85,7 @@ class SqlConfig(_ConfigBlock):
 class AgentConfig(_ConfigBlock):
     """Limits on a run of the agent. The last model call and the reserved time are kept for the answer."""
 
-    enabled: bool = True
+    enabled: bool = False
     max_llm_calls: int = Field(default=16, ge=2)
     max_tool_calls: int = Field(default=24, ge=1)
     timeout_seconds: float = Field(default=120, gt=0, le=3600)

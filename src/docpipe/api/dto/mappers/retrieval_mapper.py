@@ -3,8 +3,15 @@
 
 """Converts between the retrieval bodies and the domain models."""
 
+from collections.abc import Sequence
+from dataclasses import asdict
+
 from docpipe.api.dto.retrieval_dto import (
     RetrievalAdditionalInfo,
+    RetrievalAgentBudget,
+    RetrievalAgentInfo,
+    RetrievalAgentResponse,
+    RetrievalAgentStep,
     RetrievalHitResponse,
     RetrievalResultMetadata,
     RetrievalResultResponse,
@@ -14,6 +21,7 @@ from docpipe.api.dto.retrieval_dto import (
     RetrievalSqlResultMetadata,
     RetrievalSqlResultResponse,
 )
+from docpipe.core.retrieval.domain.models.agent import AgentStep
 from docpipe.core.retrieval.domain.models.query import QueryRequest, QueryResponse, ResultItem, SqlResultItem
 
 
@@ -34,7 +42,6 @@ class RetrievalMapper:
             document_set_id=document_set_id,
             limit=body.search_config.limit if body.search_config else None,
             disable_cache=body.disable_cache,
-            mode=body.mode,
         )
 
     @staticmethod
@@ -48,6 +55,23 @@ class RetrievalMapper:
             results=[RetrievalMapper._to_result(item=item) for item in response.results],
             additional_info=RetrievalAdditionalInfo(notes=response.additional_info.notes),
         )
+
+    @staticmethod
+    def to_agent_response(*, response: QueryResponse) -> RetrievalAgentResponse:
+        """Convert a finished run of the agent."""
+        info = response.additional_info
+        agent_info = RetrievalAgentInfo(
+            notes=info.notes,
+            agent_trace=RetrievalMapper.to_steps(steps=info.agent_steps),
+            agent_budget=RetrievalAgentBudget(**asdict(info.agent_budget)) if info.agent_budget else None,
+        )
+        fields = dict(RetrievalMapper.to_response(response=response))
+        return RetrievalAgentResponse(**fields | {"additional_info": agent_info})
+
+    @staticmethod
+    def to_steps(*, steps: Sequence[AgentStep]) -> list[RetrievalAgentStep]:
+        """Convert the steps of the agent as they are now."""
+        return [RetrievalAgentStep(**asdict(step)) for step in steps]
 
     @staticmethod
     def _to_result(*, item: ResultItem | SqlResultItem) -> RetrievalResultResponse | RetrievalSqlResultResponse:

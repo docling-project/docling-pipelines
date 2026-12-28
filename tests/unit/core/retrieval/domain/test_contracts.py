@@ -18,15 +18,15 @@ from docpipe.exceptions.error_codes import ErrorCode
 
 
 @pytest.mark.parametrize(
-    ("error", "error_code"),
+    ("error", "status_code", "error_code"),
     [
-        (RetrievalDisabledException(), ErrorCode.RETRIEVAL_DISABLED),
-        (AgentDisabledException(), ErrorCode.RETRIEVAL_AGENT_DISABLED),
-        (QueueFullException(), ErrorCode.RETRIEVAL_QUEUE_FULL),
+        (RetrievalDisabledException(), 503, ErrorCode.RETRIEVAL_DISABLED),
+        (AgentDisabledException(), 501, ErrorCode.RETRIEVAL_AGENT_DISABLED),
+        (QueueFullException(), 503, ErrorCode.RETRIEVAL_QUEUE_FULL),
     ],
 )
-def test_unavailable_retrieval_is_a_503(error: RetrievalException, error_code: ErrorCode) -> None:
-    assert (error.status_code, error.error_code) == (503, error_code)
+def test_unavailable_part_has_its_own_code(error: RetrievalException, status_code: int, error_code: ErrorCode) -> None:
+    assert (error.status_code, error.error_code) == (status_code, error_code)
 
 
 def test_a_new_provider_cannot_filter_by_user_until_it_says_so() -> None:

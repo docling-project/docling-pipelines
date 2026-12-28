@@ -22,8 +22,10 @@ Prerequisite: `add-retrieval-service` and `add-retrieval-text-to-sql` are implem
 
 ## 4. Service
 
-- [x] 4.1 [backend] Add `mode` to the request, wire the agent into the service and the factory, and add the notes, the error code and the cache key. Verify: route tests for both modes, both routes, a disabled agent and a provider without tool calling.
+- [x] 4.1 [backend] Add the two agent routes, wire the agent into the service and the factory, and add the notes and the error code. Verify: route tests for submit, poll, another user, a disabled agent and a provider without tool calling.
 - [x] 4.2 [backend] Add spans and counts. Verify: a log and span capture test with a tool that fails and quotes a document.
+
+- [x] 4.3 [backend] Record the steps of a run and return them while it goes on and at its end, with the used budget. Verify: tests that a poll during a run lists finished and running steps, that failed, invented and timed-out calls are `failed`, and that a search response is unchanged.
 
 ## 5. Security tests
 
@@ -36,6 +38,6 @@ Prerequisite: `add-retrieval-service` and `add-retrieval-text-to-sql` are implem
 
 ## 7. Validation
 
-- [x] 7.1 [backend] Ask questions with known answers from two unlike document collections with a real model, in both modes, and record the model, the number of questions and the results in the pull request.
+- [x] 7.1 [backend] Ask questions with known answers from two unlike document collections with a real model, with the search and with the agent, and record the model, the number of questions and the results in the pull request.
 - [x] 7.2 [backend] `ruff check`, `mypy`, the unit tests of the changed folders, and `pre-commit` on the branch.
 - [x] 7.3 [backend] `openspec validate add-retrieval-agent --strict`

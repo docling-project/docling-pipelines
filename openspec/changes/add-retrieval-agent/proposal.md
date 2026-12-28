@@ -14,8 +14,10 @@ belong in the pull request.
 
 ## What Changes
 
-- **`mode: "agent"` on the existing search routes.** The request, the response, the roles and the background jobs stay as
-  they are. A request without a mode gets the agent where it is available, and a search otherwise.
+- **Two routes for the agent.** `POST /v2/retrieval/agent/search` starts a run and
+  `GET /v2/retrieval/agent/search/result/{query_id}` returns it. The request, the roles and the background jobs are those of
+  a search. The search routes do not change. The agent is off by default.
+- **Steps that can be shown.** Each poll returns what the agent has done so far, as codes and numbers.
 - **A bounded loop.** The model gets two tools and may call them until it answers. Model calls, tool calls, time and
   text are limited, and a part of the time is kept for the answer.
 - **It knows the library before it starts.** The first message describes the document sets: purpose and summary from the
@@ -31,7 +33,7 @@ belong in the pull request.
 
 **Layers affected:** backend-only. No frontend, BFF, or Redux changes.
 
-**Affected REST routes:** `POST /v1/retrieval/search` and `POST /v2/retrieval/search` accept `mode`. No new route.
+**Affected REST routes:** new `POST /v2/retrieval/agent/search` and `GET /v2/retrieval/agent/search/result/{query_id}`.
 
 **Affected operators and storage adapters:** none.
 
@@ -39,7 +41,7 @@ belong in the pull request.
 
 ### New Capabilities
 
-- `backend/retrieval-agent`: agent mode, its limits, what the model is told, the tools and what they may reach, citations
+- `backend/retrieval-agent`: the agent routes, the steps, the limits, what the model is told, the tools and what they may reach, citations
   and failures.
 
 ### Modified Capabilities
@@ -62,12 +64,14 @@ offered to `query_tables` later.
 - **Conversations.** Each request is on its own.
 - **Tools of other servers, custom tools, and web access.**
 - **Knowledge graph.** Out of scope.
-- **Progress while it runs.** The answer comes at the end, as in a search.
+- **A plan mode** for models that cannot call tools.
+- **A stream of events or of the answer.** Steps come with each poll, and the answer comes at the end.
+- **A screen in the UI.** The steps are there for it.
 
 ## Impact
 
 - New: `core/ports/llm_tool_calling_port.py`, `core/retrieval/agent/`, and tests.
 - Changed: the LiteLLM and watsonx clients and adapters, `core/retrieval/application/{sql_validator,vector_retriever}.py`,
-  the DuckDB engine, the retrieval factory, request DTO and mapper, `docling-pipelines-config.yaml.example`
+  the DuckDB engine, the retrieval factory, routes, DTOs and mapper, `docling-pipelines-config.yaml.example`
   (`retrieval.agent`), and `RETRIEVAL_SERVICE_GUIDE.md`.
 - Operational: an answer takes several model calls, so it is slower and costs more than a search.

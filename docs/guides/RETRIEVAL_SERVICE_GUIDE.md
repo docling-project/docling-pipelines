@@ -315,20 +315,52 @@ description of the document sets, and calls two tools until it can answer:
 | `query_tables` | Runs one `SELECT` over the tables of the library, joins included. Only with `retrieval.sql.enabled: true` |
 
 ```bash
-curl -X POST http://localhost:8080/v2/retrieval/search \
+curl -X POST http://localhost:8080/v2/retrieval/agent/search \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d '{"query": "What did the supplier of contract CT-104 bill us last year?", "document_library_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7"}'
 ```
 
-The agent answers every request that names no `mode`, once `retrieval.llm` is set to a provider with tool calls. A run
-takes several model calls, so prefer the [background route](#search-in-the-background). Send `"mode": "search"` for a
-faster answer when one passage is enough. Without a suitable model, a request without `mode` is a search.
+The agent has its own route and always works in the background, because a run takes several model calls. The response is
+a `query_id`. Poll `/v2/retrieval/agent/search/result/{query_id}` with it, as in a
+[background search](#search-in-the-background). The search routes never use the agent, and are faster when one passage is
+enough.
 
-The response has the usual form. `results` holds every passage and every successful statement that the model saw, and the
+The response has the form of a search, with [two more fields](#show-what-the-agent-is-doing). `results` holds every passage and every successful statement that the model saw, and the
 answer names its documents as `[doc:<document_id>]`. The service removes a citation of a document that the model never
 read. It does not check that the document supports the sentence. The model chooses its steps, so two runs of the same
-question can differ.
+question can differ. Answers of the agent are not cached.
+
+### Show what the agent is doing
+
+While the agent works, each poll returns `202` with the steps so far. A client can show them, so that a user sees
+progress and not only a spinner:
+
+```json
+{
+  "query_id": "0b0f6b0e-7a37-4c1c-9d8b-0c7a8f1f5a51",
+  "status": "pending",
+  "agent_trace": [
+    {"action": "search_text", "status": "done", "result_count": 12, "document_count": 5, "duration_ms": 840},
+    {"action": "query_tables", "status": "running", "result_count": null, "document_count": null, "duration_ms": null}
+  ]
+}
+```
+
+| `action` | Text for a user, for example |
+|---|---|
+| `search_text` | "Searched the documents: 12 passages in 5 documents" |
+| `query_tables` | "Looked up the tables: 8 rows" |
+| `write_answer` | "Writing the answer". Appears only when a limit or a failed model call has ended the search |
+| `unknown_tool` | Nothing. The model called a tool that does not exist |
+
+`status` is `running`, `done` or `failed`. A failed step is common, for example a statement with a wrong column that the
+model corrects in the next step, so do not show it as an error. When no step is running, the model is reading the results
+and deciding what to do next, or the run is waiting for a free place. Polling once a second is enough.
+
+The finished response has the same list in `additional_info.agent_trace`, and the calls that were used in
+`additional_info.agent_budget`. The steps hold only codes and numbers: no question, SQL or text of a document. The
+statements and passages are in `results` when the run is done.
 
 ### Agent settings
 
@@ -340,16 +372,16 @@ retrieval:
   sql:
     enabled: true
   agent:
-    enabled: true   # The default; false turns every request without a mode into a search
+    enabled: true   # Off by default
 ```
 
 The model must support tool calls. Small models often write a call as text or answer from memory. The service reminds
 them once, and then falls back to one search. A provider that cannot call tools disables the agent with a line in the
-server log, and `"mode": "agent"` then gets `503`.
+server log, and its routes then return `501`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Offer the agent |
+| `enabled` | `false` | Offer the agent |
 | `max_llm_calls` | `16` | Model calls per run. The last one is kept for the answer |
 | `max_tool_calls` | `24` | Tool calls per run |
 | `timeout_seconds` | `120` | Time for a run, including the wait for a free one |
@@ -381,10 +413,12 @@ Two things remain for you:
 | `POST` | `/v1/retrieval/search` | Search and wait for the result |
 | `POST` | `/v2/retrieval/search` | Start a search and get a `query_id` |
 | `GET` | `/v2/retrieval/search/result/{query_id}` | Get the result of a started search |
+| `POST` | `/v2/retrieval/agent/search` | Start the [agent](#questions-that-need-several-steps) and get a `query_id` |
+| `GET` | `/v2/retrieval/agent/search/result/{query_id}` | Get its steps so far, or its answer |
 | `GET` | `/v2/retrieval/healthz` | Liveness probe, no login needed |
 | `GET` | `/v2/retrieval/readyz` | Readiness probe, no login needed |
 
-The three search routes need the `viewer` role. They also exist with `advanced/search` in place of `search`, for
+All routes except the probes need the `viewer` role. The three search routes also exist with `advanced/search` in place of `search`, for
 clients of the `retrieval-v2` API. The response has the same shape as that API, but is not guaranteed to be identical.
 
 ### Request body
@@ -396,8 +430,7 @@ clients of the `retrieval-v2` API. The response has the same shape as that API, 
 | `document_set_id` | string | Document set to search |
 | `asset_id` and `asset_type` | string | The same choice in another form; `asset_type` is `document_library` or `document_set` |
 | `search_config.limit` | integer | Hits per store, 1 to 100, before [more sections](#better-answers) of the best documents are added. Defaults to `retrieval.default_limit`. `searchConfig` works too |
-| `disable_cache` | boolean | Search again even if the answer is cached |
-| `mode` | string | `agent`, which works in [several steps](#questions-that-need-several-steps), or `search`. Defaults to `agent` where it is available |
+| `disable_cache` | boolean | Search again even if the answer is cached. The agent never uses the cache |
 
 Name exactly one target. Other fields are ignored, including `container_id`, `container_type`,
 `search_inference_config` and `evaluate`.
@@ -431,7 +464,8 @@ By default a result is kept for 15 minutes and up to 100 searches can be pending
 | `401` | No valid token |
 | `404` | The document set, library or `query_id` does not exist. An expired search and one started by another user look the same |
 | `500` | The search failed; the cause is in the server log. A background search for an unknown target ends here too |
-| `503` | Retrieval is disabled (`retrieval_disabled`), the agent is disabled (`retrieval_agent_disabled`), or too many searches are pending (`retrieval_queue_full`) |
+| `501` | Only on the agent routes: the agent is disabled, or the provider cannot call tools (`retrieval_agent_disabled`) |
+| `503` | Retrieval is disabled (`retrieval_disabled`), or too many searches are pending (`retrieval_queue_full`) |
 
 ## Reading the response
 

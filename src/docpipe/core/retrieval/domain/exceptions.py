@@ -24,7 +24,7 @@ class AgentDisabledException(RetrievalException):
 
     def __init__(self) -> None:
         super().__init__(
-            "The retrieval agent is disabled", status_code=503, error_code=ErrorCode.RETRIEVAL_AGENT_DISABLED
+            "The retrieval agent is disabled", status_code=501, error_code=ErrorCode.RETRIEVAL_AGENT_DISABLED
         )
 
 

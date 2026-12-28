@@ -25,7 +25,8 @@ from docpipe.core.retrieval.application.search_service import SearchService
 from docpipe.core.retrieval.application.sql_retriever import SqlRetriever
 from docpipe.core.retrieval.application.synthesizer import Synthesizer
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
-from docpipe.core.retrieval.domain.models.query import Hit, NoteCode, QueryRequest, QueryResponse, SearchMode
+from docpipe.core.retrieval.domain.models.agent import AgentStep
+from docpipe.core.retrieval.domain.models.query import Hit, NoteCode, QueryRequest, QueryResponse
 from docpipe.core.retrieval.domain.models.sql import SqlTableTarget
 from docpipe.core.retrieval.factories.config import RetrievalConfig
 from docpipe.utils.duckdb import connection_manager
@@ -185,10 +186,10 @@ class Library:
             agent=agent,
         )
 
-    async def ask(self, *, mode: SearchMode | None = None, caller: str = "alice") -> QueryResponse:
-        """Ask the question over the whole library."""
-        request = QueryRequest(query=QUESTION, document_library_id="lib", mode=mode)
-        return await self.service.search(request=request, caller=caller)
+    async def ask(self, *, caller: str = "alice", steps: list[AgentStep] | None = None) -> QueryResponse:
+        """Ask the agent the question over the whole library."""
+        request = QueryRequest(query=QUESTION, document_library_id="lib")
+        return await self.service.ask_agent(request=request, caller=caller, steps=[] if steps is None else steps)
 
 
 def own_notes(response: QueryResponse) -> list[NoteCode]:

@@ -13,12 +13,16 @@ note codes. The agent reuses them as tools and adds the loop.
 
 ## Decisions
 
-### D1. A mode of the search routes
+### D1. Routes of its own
 
-`mode` is `"agent"` or `"search"`. A request without it gets the agent where it is available, because it answered far
-more questions correctly in the trial, and a search otherwise, so a server without a model that calls tools works as before. A second route would need its own request, response, jobs, cache and role
-rules, all equal to the present ones. The aliases `advanced/search` accept `mode` as well. With the agent off, `mode: "agent"` returns `503 retrieval_agent_disabled` and
-does not fall back to a search, because the caller could not tell the difference.
+`POST /v2/retrieval/agent/search` starts a run and `GET /v2/retrieval/agent/search/result/{query_id}` returns it, as in the
+`retrieval-v2` API. There is no synchronous route, because a run can take two minutes. The search routes stay as they are,
+so a client gets the slower and more expensive answer only when it asks for it. The body, the roles, the job queue and
+the form of the response are shared with the search. The body names a library or a single document set, as a search does.
+
+The agent is off by default. With the agent off, its routes return `501 retrieval_agent_disabled` and do not fall back to a
+search, because the caller could not tell the difference. Answers are not cached: two runs can differ, and a user who asks
+again wants a new try. A run over the limit of concurrent runs waits, and only a full queue is refused with `503`.
 
 ### D2. The loop
 
@@ -28,7 +32,7 @@ prompt, and it works with a conversation that the model has refused.
 
 | `retrieval.agent` | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Offer the agent. Needs `retrieval.llm` with a provider that can call tools |
+| `enabled` | `false` | Offer the agent. Needs `retrieval.llm` with a provider that can call tools |
 | `max_llm_calls` | `16` | Calls to the model, with the last one for the answer |
 | `max_tool_calls` | `24` | Tool calls |
 | `timeout_seconds` | `120` | Time for the whole run |
@@ -120,9 +124,7 @@ agent cannot be kept from reading it, so the design limits what it can do:
   same kind of data to that model. The guide says so for the agent, because it sends more of it.
 - **Data is marked as data.** Tool results are JSON, and the system message says that they hold no instructions. This helps,
   but nothing relies on it.
-- **Cached answers.** They follow the rules of the search cache: a key holds the caller, the mode and the state of each
-  document set, and an entry lives for `retrieval.cache.ttl_seconds`. A right that is taken away without a new run of the
-  flow counts after that time.
+- **Steps hold codes and numbers.** See D9.
 - **The answer is untrusted text.** A client must not render remote images or run HTML from it, because a document could
   use them to send data out. The guide says so.
 - **Nothing is logged** of the question, arguments, statements, results or the answer. Logs hold the tool name, counts,
@@ -146,6 +148,18 @@ cut look at a table; its entry is marked `truncated`. New notes: `agent_stopped_
 own, because an operator that needs only text should not depend on it, and not every provider can call tools. A configured
 provider without it disables the agent at startup with a log line; the search stays available.
 
+### D9. Steps while the agent works
+
+A run takes many seconds, so the polling route returns the steps so far, and a client can show what is going on. The run
+adds a step to a list when a tool starts and completes it when the tool ends; the job keeps the same list. A step holds
+the action, its status, the number of results and documents, and the time. The finished response has the whole list.
+
+The steps never hold arguments, SQL, text or names of documents, or the reason of a failure. They are shown before the
+answer is checked, and a client is likely to log them. The statements and passages are in `results` at the end.
+
+Polling is enough for this. A stream of events would need an open connection through every proxy, and saves about half a
+second per step.
+
 ## Alternatives
 
 - **An agent framework** (for example Google ADK). It would bring its own model clients, sessions and tool format next to
@@ -157,7 +171,7 @@ provider without it disables the agent at startup with a log line; the search st
 
 ## Risks
 
-- **Slower and more expensive** than a search. `mode: "search"` or `enabled: false` avoids it.
+- **Slower and more expensive** than a search. Only its own routes use it.
 - **Results differ between runs**, because the model chooses the steps. The executed statements and passages are in the
   response, so an answer can be checked.
 - **A small model may not call tools well.** The guide names what a model needs.
