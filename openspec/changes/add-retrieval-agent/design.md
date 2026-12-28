@@ -167,7 +167,8 @@ alternative, but many models leave it empty.
 The reason is the only text in a step that the model has written, and it can repeat a document. It goes to the user who
 started the run and who gets the passages and rows as well. It is cut to 200 characters, it is not logged, and nothing in
 the code reads it. The guide says to show it as plain text, for the same reason as the answer. The other fields are codes
-and numbers. SQL and passages are not in a step; they are in `results` at the end.
+and numbers. SQL and passages are not in the list of steps, because it is sent with every poll. A route of its own returns
+what one step found, so a client loads it only when the user opens the step. The job keeps it as long as the answer.
 
 Polling is enough for this. A stream of events would need an open connection through every proxy, and saves about half a
 second per step.

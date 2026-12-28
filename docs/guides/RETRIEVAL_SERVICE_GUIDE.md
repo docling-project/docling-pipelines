@@ -378,6 +378,10 @@ and deciding what to do next, or the run is waiting for a free place. Polling on
 The finished response has the same list in `additional_info.agent_trace`, and the calls that were used in
 `additional_info.agent_budget`. The statements and passages are in `results` when the run is done.
 
+To show what a single step found, also while the agent is still working, get
+`/v2/retrieval/agent/search/result/{query_id}/steps/{step_index}`. The index is the position in `agent_trace`, starting
+at 0. The answer has the same `results` as a finished run.
+
 An answer cites documents as `[doc:<document_id>]`. Readers do not know the IDs, so replace each citation by the
 `document_name` from `additional_info.cited_documents`.
 
@@ -438,6 +442,7 @@ Two things remain for you:
 | `GET` | `/v2/retrieval/search/result/{query_id}` | Get the result of a started search |
 | `POST` | `/v2/retrieval/agent/search` | Start the [agent](#questions-that-need-several-steps) and get a `query_id` |
 | `GET` | `/v2/retrieval/agent/search/result/{query_id}` | Get its steps so far, or its answer |
+| `GET` | `/v2/retrieval/agent/search/result/{query_id}/steps/{step_index}` | Get what one step found |
 | `GET` | `/v2/retrieval/healthz` | Liveness probe, no login needed |
 | `GET` | `/v2/retrieval/readyz` | Readiness probe, no login needed |
 

@@ -12,6 +12,7 @@ from docpipe.api.dto.retrieval_dto import (
     RetrievalAgentInfo,
     RetrievalAgentResponse,
     RetrievalAgentStep,
+    RetrievalAgentStepResults,
     RetrievalCitedDocument,
     RetrievalHitResponse,
     RetrievalResultMetadata,
@@ -73,7 +74,12 @@ class RetrievalMapper:
     @staticmethod
     def to_steps(*, steps: Sequence[AgentStep]) -> list[RetrievalAgentStep]:
         """Convert the steps of the agent as they are now."""
-        return [RetrievalAgentStep(**asdict(step)) for step in steps]
+        return [RetrievalAgentStep.model_validate(step) for step in steps]
+
+    @staticmethod
+    def to_step_results(*, step: AgentStep) -> RetrievalAgentStepResults:
+        """Convert what a step found."""
+        return RetrievalAgentStepResults(results=[RetrievalMapper._to_result(item=item) for item in step.results])
 
     @staticmethod
     def _to_result(*, item: ResultItem | SqlResultItem) -> RetrievalResultResponse | RetrievalSqlResultResponse:

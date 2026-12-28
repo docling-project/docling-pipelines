@@ -26,7 +26,14 @@ from docpipe.api.auth.roles import Role
 from docpipe.api.middleware import api_logging_middleware
 from docpipe.core.retrieval.application.job_queue import SearchJobQueue
 from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentStep
-from docpipe.core.retrieval.domain.models.query import AdditionalInfo, QueryRequest, QueryResponse, QueryStatus
+from docpipe.core.retrieval.domain.models.query import (
+    AdditionalInfo,
+    Hit,
+    QueryRequest,
+    QueryResponse,
+    QueryStatus,
+    ResultItem,
+)
 from docpipe.core.retrieval.factories.config import AsyncQueueConfig
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
@@ -38,7 +45,11 @@ SYNC_PATHS = ["/v1/retrieval/search", "/v1/retrieval/advanced/search"]
 SUBMIT_PATHS = ["/v2/retrieval/search", "/v2/retrieval/advanced/search"]
 POLL_PATHS = [f"/v2/retrieval/search/result/{SET_ID}", f"/v2/retrieval/advanced/search/result/{SET_ID}"]
 AGENT_PATH = "/v2/retrieval/agent/search"
-AGENT_ROUTES = [("POST", AGENT_PATH), ("GET", f"{AGENT_PATH}/result/{SET_ID}")]
+AGENT_ROUTES = [
+    ("POST", AGENT_PATH),
+    ("GET", f"{AGENT_PATH}/result/{SET_ID}"),
+    ("GET", f"{AGENT_PATH}/result/{SET_ID}/steps/0"),
+]
 PROTECTED_ROUTES = [
     *(("POST", path) for path in SYNC_PATHS + SUBMIT_PATHS),
     *(("GET", path) for path in POLL_PATHS),
@@ -170,6 +181,44 @@ def test_agent_shows_its_steps_to_the_owner_while_it_works(
     assert len(finished.json()["additional_info"]["agent_trace"]) == 2
     assert search.await_args is not None
     assert search.await_args.kwargs["caller"] == "alice"
+
+
+def test_result_of_a_step_is_for_the_owner_during_and_after_the_run(
+    client: TestClient, search: AsyncMock, auth_enabled: None
+) -> None:
+    may_finish = asyncio.Event()
+    hit = Hit(document_id="d1", document_name="inv_1.pdf", text="Total 14.5", score=0.9)
+    found = ResultItem(document_set_id=SET_ID, data=[hit], correlatable=True)
+
+    async def _work(*, steps: list[AgentStep], **_: Any) -> QueryResponse:
+        steps.append(AgentStep(action=AgentAction.SEARCH_TEXT, results=[found]))
+        steps.append(AgentStep(action=AgentAction.QUERY_TABLES))
+        await may_finish.wait()
+        return replace(RESPONSE, additional_info=AdditionalInfo(agent_steps=steps))
+
+    search.side_effect = _work
+    _login("alice")
+    query_id = client.post(AGENT_PATH, json=BODY).json()["query_id"]
+    path = f"{AGENT_PATH}/result/{query_id}/steps"
+
+    during = client.get(f"{path}/0")
+    running = client.get(f"{path}/1")
+    missing = client.get(f"{path}/2")
+    negative = client.get(f"{path}/-1")
+    trace = client.get(f"{AGENT_PATH}/result/{query_id}").json()["agent_trace"]
+    _login("bob")
+    foreign = client.get(f"{path}/0")
+    _login("alice")
+    assert client.portal is not None
+    client.portal.call(may_finish.set)
+    _poll_until_finished(client, query_id, path=AGENT_PATH)
+
+    assert during.status_code == 200
+    assert [passage["text"] for passage in during.json()["results"][0]["data"]] == ["Total 14.5"]
+    assert client.get(f"{path}/0").json() == during.json()
+    assert running.json() == {"results": []}
+    assert [response.status_code for response in (missing, foreign, negative)] == [404, 404, 400]
+    assert "results" not in trace[0]
 
 
 def test_unknown_target(client: TestClient, search: AsyncMock) -> None:

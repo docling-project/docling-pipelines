@@ -5,6 +5,10 @@
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from docpipe.core.retrieval.domain.models.query import ResultItem, SqlResultItem
 
 
 class AgentAction(StrEnum):
@@ -29,7 +33,8 @@ class AgentStepStatus(StrEnum):
 class AgentStep:
     """One step of a run. It changes while the step is running.
 
-    ``reason`` is written by the model, so it can repeat the question or a document. Do not log it.
+    ``reason`` is written by the model, so it can repeat the question or a document. ``results`` holds the rows or the
+    passages that the model was shown, best first. Do not log either.
     """
 
     action: AgentAction
@@ -38,6 +43,7 @@ class AgentStep:
     result_count: int | None = None
     document_count: int | None = None
     duration_ms: int | None = None
+    results: "list[ResultItem | SqlResultItem]" = field(default_factory=list, repr=False)
 
     def finish(self, *, result_count: int | None = None, document_count: int | None = None) -> None:
         """Mark the step as done, with the number of passages or rows and of the documents they come from."""

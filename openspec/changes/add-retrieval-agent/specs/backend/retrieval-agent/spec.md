@@ -47,6 +47,21 @@ Each tool call SHALL be recorded as a step when it starts, and so SHALL the writ
 - **WHEN** a tool is stopped at the time limit
 - **THEN** its step is `failed` and does not stay `running`
 
+### Requirement: The result of a step can be opened
+`GET /v2/retrieval/agent/search/result/{query_id}/steps/{step_index}` SHALL return `results` with the rows or passages that the model was shown in that step, best first, in the form of the finished response. `step_index` is the position in `agent_trace`, starting at 0. The route SHALL work during the run and until the run expires. A running or failed step SHALL return an empty list. An unknown run or step, and a run of another user, SHALL return `404`.
+
+#### Scenario: Step of a run that goes on
+- **WHEN** the owner opens a finished search step while the agent works on the next one
+- **THEN** the passages of that step are returned
+
+#### Scenario: Passage found twice
+- **WHEN** two searches find the same passage
+- **THEN** both steps return it, and the finished response lists it once
+
+#### Scenario: Run of another user
+- **WHEN** another user opens a step of the run
+- **THEN** the response is `404`
+
 ### Requirement: Each step says why
 Each tool SHALL ask the model for a `reason`: one sentence for the user on what it looks up and what for. The step SHALL show it from its start, on one line and cut to 200 characters. A call without a reason SHALL run, with `reason` null. A reason SHALL have no effect on what a tool does, and SHALL NOT be logged.
 

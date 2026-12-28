@@ -10,7 +10,7 @@ from that router and every route except the probes declares the role it needs.
 from functools import partial
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Path, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from docpipe.api.auth.dependencies import get_current_user
@@ -28,6 +28,7 @@ from docpipe.api.dto.mappers.retrieval_mapper import RetrievalMapper
 from docpipe.api.dto.retrieval_dto import (
     RetrievalAgentPendingResponse,
     RetrievalAgentResponse,
+    RetrievalAgentStepResults,
     RetrievalPendingResponse,
     RetrievalProbeResponse,
     RetrievalSearchRequest,
@@ -35,7 +36,7 @@ from docpipe.api.dto.retrieval_dto import (
 )
 from docpipe.core.retrieval.application.job_queue import SearchJobQueue
 from docpipe.core.retrieval.application.search_service import SearchService
-from docpipe.core.retrieval.domain.exceptions import SearchFailedException
+from docpipe.core.retrieval.domain.exceptions import QueryNotFoundException, SearchFailedException
 from docpipe.core.retrieval.domain.models.agent import AgentStep
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.utils.infrastructure.logging import get_logger
@@ -169,6 +170,27 @@ async def get_agent_search_result(
         pending = RetrievalAgentPendingResponse(query_id=query_id, agent_trace=steps)
         return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=pending.model_dump(mode="json"))
     return RetrievalMapper.to_agent_response(response=response)
+
+
+@retrieval_v2_router.get(
+    "/agent/search/result/{query_id}/steps/{step_index}",
+    dependencies=_VIEWER_WITH_AGENT,
+    operation_id="get_retrieval_agent_step_results",
+    summary="Get what one step of the agent found",
+    responses={**_ERRORS, **_NOT_FOUND, **_NO_AGENT},
+)
+async def get_agent_step_results(
+    *,
+    query_id: str,
+    step_index: Annotated[int, Path(ge=0, description="Position in agent_trace, starting at 0")],
+    user: CurrentUser,
+    jobs: Jobs,
+) -> RetrievalAgentStepResults:
+    """Return the rows or passages of a step, during the run and until it expires. Only the owner finds them."""
+    steps = jobs.steps(owner=user.username, query_id=query_id)
+    if step_index >= len(steps):
+        raise QueryNotFoundException
+    return RetrievalMapper.to_step_results(step=steps[step_index])
 
 
 @retrieval_v2_router.get("/healthz", operation_id="check_retrieval_health", summary="Liveness probe")
