@@ -9,7 +9,16 @@ from typing import Generator
 
 import duckdb
 
+from docpipe.exceptions.docpipe_exceptions import DocpipeException
+
 logger = logging.getLogger(__name__)
+
+
+class DuckDBLockTimeoutError(DocpipeException):
+    """Another thread kept the database file locked for too long. The message leaves out the path."""
+
+    def __init__(self) -> None:
+        super().__init__("Timed out waiting for the database file lock", status_code=503)
 
 
 class DuckDBConnectionManager:
@@ -39,7 +48,10 @@ class DuckDBConnectionManager:
         Serializes connection creation and access per database path. DuckDB
         does not allow concurrent connections to the same database file with
         different configurations, so all access to a given file is serialized.
+        A relative and an absolute path to the same file share one lock.
         """
+        if database_path != ":memory:":
+            database_path = str(Path(database_path).resolve())
         with self._lock:
             return self._file_locks[database_path]
 
@@ -48,8 +60,21 @@ class DuckDBConnectionManager:
         self,
         database_path: str,
         read_only: bool = False,
+        *,
+        lock_timeout_seconds: float | None = None,
+        quiet: bool = False,
     ) -> Generator[duckdb.DuckDBPyConnection, None, None]:
-        """Yield a DuckDB connection."""
+        """Yield a DuckDB connection.
+
+        Args:
+            database_path: Path to the database file, or ``:memory:``.
+            read_only: Whether to open the file read-only.
+            lock_timeout_seconds: How long to wait for the file lock; None waits until it is free.
+            quiet: Log neither the path nor errors, because a DuckDB message can quote cell values.
+
+        Raises:
+            DuckDBLockTimeoutError: If the lock is not free within ``lock_timeout_seconds``.
+        """
         if database_path == ":memory:":
             with self._lock:
                 connection = self._connections.get(database_path)
@@ -61,7 +86,9 @@ class DuckDBConnectionManager:
             return
 
         lock = self._get_file_lock(database_path)
-        lock.acquire()
+        # -1 is how threading spells "no timeout".
+        if not lock.acquire(timeout=-1 if lock_timeout_seconds is None else lock_timeout_seconds):
+            raise DuckDBLockTimeoutError
 
         connection = None
         try:
@@ -69,18 +96,22 @@ class DuckDBConnectionManager:
                 Path(database_path).parent.mkdir(parents=True, exist_ok=True)
 
             connection = duckdb.connect(database=database_path, read_only=read_only)
-            logger.debug("Created DuckDB connection: %s (read_only=%s)", database_path, read_only)
+            if not quiet:
+                logger.debug("Created DuckDB connection: %s (read_only=%s)", database_path, read_only)
             yield connection
         except Exception:
-            logger.exception("Error with DuckDB connection %s", database_path)
+            if not quiet:
+                logger.exception("Error with DuckDB connection %s", database_path)
             raise
         finally:
             if connection is not None:
                 try:
                     connection.close()
-                    logger.debug("Closed DuckDB connection: %s", database_path)
+                    if not quiet:
+                        logger.debug("Closed DuckDB connection: %s", database_path)
                 except Exception:
-                    logger.exception("Error closing connection %s", database_path)
+                    if not quiet:
+                        logger.exception("Error closing connection %s", database_path)
             lock.release()
 
     def close_all(self) -> None:
