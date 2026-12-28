@@ -106,6 +106,10 @@ Responses SHALL NOT contain connection settings, store names, index or collectio
 - **WHEN** at least one store succeeded and at least one was skipped or failed
 - **THEN** `status` is `partial` and the successful results are returned
 
+#### Scenario: Notes that leave nothing out
+- **WHEN** every store that could be searched succeeded and the only notes are `no_vector_store` or `embedding_conflict`
+- **THEN** `status` is `success`
+
 #### Scenario: All stores failed
 - **WHEN** every attempted store failed
 - **THEN** `status` is `error`, `results` is empty, and the HTTP status is still `200` on the synchronous route

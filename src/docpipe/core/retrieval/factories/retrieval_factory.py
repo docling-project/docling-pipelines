@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""Builds the retrieval service from the ``retrieval`` configuration."""
+
+from dataclasses import dataclass
+
+from pydantic import ValidationError
+
+from docpipe.core.assets.derivatives.domain.ports.derivative_resolver import DerivativeResolverPort
+from docpipe.core.retrieval.adapters.cache.memory_cache import MemoryRetrievalCache
+from docpipe.core.retrieval.adapters.llm.embedding_bridge import EmbeddingBridge
+from docpipe.core.retrieval.adapters.llm.inference_bridge import InferenceBridge
+from docpipe.core.retrieval.adapters.vector.milvus_query_adapter import MilvusVectorQueryAdapter
+from docpipe.core.retrieval.adapters.vector.opensearch_query_adapter import OpenSearchVectorQueryAdapter
+from docpipe.core.retrieval.adapters.vector.weaviate_query_adapter import WeaviateVectorQueryAdapter
+from docpipe.core.retrieval.application.job_queue import SearchJobQueue
+from docpipe.core.retrieval.application.search_service import SearchService
+from docpipe.core.retrieval.application.synthesizer import Synthesizer
+from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
+from docpipe.core.retrieval.domain.ports.vector_store_port import VectorStoreQueryPort
+from docpipe.core.retrieval.factories.config import RetrievalConfig
+from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
+from docpipe.utils.infrastructure.logging import get_logger
+
+logger = get_logger()
+
+
+@dataclass(frozen=True, kw_only=True)
+class RetrievalServices:
+    """What the routes need: the search itself, and the queue for searches in the background."""
+
+    search: SearchService
+    jobs: SearchJobQueue
+
+
+class RetrievalServiceFactory:
+    """Wires the adapters to the search service. A new provider only needs its adapter added here."""
+
+    @staticmethod
+    def create(*, resolver: DerivativeResolverPort) -> RetrievalServices | None:
+        """Return the services, or None when retrieval is disabled or its configuration cannot be used.
+
+        Call it once per process, because all requests share the limit on concurrent searches.
+        """
+        try:
+            config = RetrievalConfig.load()
+            if not config.enabled:
+                return None
+            return RetrievalServiceFactory._build(config=config, resolver=resolver)
+        except ValidationError as error:
+            logger.error("Retrieval stays disabled: %s", sanitize_exception(exc=error, config_key="retrieval"))
+        except Exception as error:
+            # The text of a client error can hold a host or a credential.
+            logger.error("Retrieval stays disabled, building it failed with %s", type(error).__name__)
+        return None
+
+    @staticmethod
+    def _build(*, config: RetrievalConfig, resolver: DerivativeResolverPort) -> RetrievalServices:
+        """Create one instance of each part."""
+        vector_adapters: list[VectorStoreQueryPort] = [
+            OpenSearchVectorQueryAdapter(),
+            MilvusVectorQueryAdapter(),
+            WeaviateVectorQueryAdapter(),
+        ]
+        adapters = {adapter.provider: adapter for adapter in vector_adapters}
+        search = SearchService(
+            resolver=resolver,
+            adapters=adapters,
+            retriever=VectorRetriever(
+                embedder=EmbeddingBridge(config=config.embeddings), adapters=adapters, config=config
+            ),
+            synthesizer=Synthesizer(
+                model=InferenceBridge(config=config.llm) if config.llm else None, config=config.synthesis
+            ),
+            cache=MemoryRetrievalCache(config=config.cache) if config.cache.enabled else None,
+            config=config,
+        )
+        return RetrievalServices(search=search, jobs=SearchJobQueue(config=config.async_queue))

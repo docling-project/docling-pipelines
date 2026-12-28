@@ -828,3 +828,65 @@ def test_get_current_span_returns_none_when_lookup_fails():
     mock_trace.get_current_span.side_effect = RuntimeError("context broken")
     with patch.dict("sys.modules", modules):
         assert svc.get_current_span() is None
+
+
+# ---------------------------------------------------------------------------
+# span context manager — enabled path
+# ---------------------------------------------------------------------------
+
+
+def test_span_is_active_while_the_block_runs():
+    """Spans created inside the block become children, so the span has to be the active one."""
+    span = MagicMock()
+    svc, mock_trace, modules = _enabled_service_with_trace(current_span=None)
+    svc._tracer = MagicMock(**{"start_span.return_value": span})
+    with patch.dict("sys.modules", modules):
+        with svc.span("op") as yielded:
+            assert yielded is span
+            mock_trace.use_span.return_value.__enter__.assert_called_once()
+            span.end.assert_not_called()
+    mock_trace.use_span.assert_called_once_with(span, record_exception=False, set_status_on_exception=False)
+    span.end.assert_called_once()
+
+
+def test_span_records_an_exception_by_type_only():
+    """The text of an exception can hold a host or a credential."""
+    span = MagicMock()
+    svc, mock_trace, modules = _enabled_service_with_trace(current_span=None)
+    svc._tracer = MagicMock(**{"start_span.return_value": span})
+    mock_trace.use_span.return_value.__exit__.return_value = False
+    with patch.dict("sys.modules", modules), pytest.raises(ConnectionError), svc.span("op"):
+        raise ConnectionError("search.internal refused")
+    mock_trace.Status.assert_called_once_with(mock_trace.StatusCode.ERROR, "ConnectionError")
+    span.record_exception.assert_not_called()
+    span.end.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# record_retrieval_search
+# ---------------------------------------------------------------------------
+
+
+def test_record_retrieval_search_counts_and_times_by_status():
+    svc, _, _ = _enabled_service_with_trace(current_span=None)
+    svc._retrieval_search_counter = MagicMock()
+    svc._retrieval_search_duration = MagicMock()
+
+    svc.record_retrieval_search(duration_seconds=0.5, status="partial")
+
+    svc._retrieval_search_counter.add.assert_called_once_with(1, {"status": "partial"})
+    svc._retrieval_search_duration.record.assert_called_once_with(0.5, {"status": "partial"})
+
+
+def test_record_retrieval_search_is_noop_when_disabled():
+    svc = TelemetryService()
+    svc.initialize(config=TelemetryConfig(enabled=False))
+    svc._retrieval_search_counter = MagicMock()
+    svc.record_retrieval_search(duration_seconds=0.5, status="success")
+    svc._retrieval_search_counter.add.assert_not_called()
+
+
+def test_record_retrieval_search_swallows_exception():
+    svc, _, _ = _enabled_service_with_trace(current_span=None)
+    svc._retrieval_search_counter = MagicMock(**{"add.side_effect": RuntimeError("broken")})
+    svc.record_retrieval_search(duration_seconds=0.5, status="success")  # Must not raise

@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""Tests for building the retrieval service from the configuration."""
+
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+
+from docpipe.core.retrieval.factories import retrieval_factory
+from docpipe.core.retrieval.factories.retrieval_factory import RetrievalServiceFactory, RetrievalServices
+from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
+
+_LLM = {"provider": "litellm", "model_id": "m"}
+
+
+@pytest.fixture
+def logged(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    logger = MagicMock()
+    monkeypatch.setattr(retrieval_factory, "logger", logger)
+    return logger
+
+
+def _create(monkeypatch: pytest.MonkeyPatch, block: Any) -> RetrievalServices | None:
+    monkeypatch.setattr(DocpipeConfigLoader, "get", lambda **_: block)
+    return RetrievalServiceFactory.create(resolver=MagicMock())
+
+
+def test_enabled_service_knows_every_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    services = _create(monkeypatch, {"enabled": True})
+
+    assert services is not None
+    assert set(services.search._adapters) == {"opensearch", "milvus", "weaviate"}
+    assert services.search._cache is not None
+    assert services.search._synthesizer._model is None
+
+
+def test_optional_parts_follow_the_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    bridge = MagicMock()
+    monkeypatch.setattr(retrieval_factory, "InferenceBridge", bridge)
+
+    services = _create(monkeypatch, {"enabled": True, "llm": _LLM, "cache": {"enabled": False}})
+
+    assert services is not None
+    assert services.search._cache is None
+    assert services.search._synthesizer._model is bridge.return_value
+
+
+@pytest.mark.parametrize("block", [{}, {"enabled": False}])
+def test_disabled(monkeypatch: pytest.MonkeyPatch, logged: MagicMock, block: dict[str, Any]) -> None:
+    assert _create(monkeypatch, block) is None
+    logged.error.assert_not_called()
+
+
+def test_invalid_configuration_disables_retrieval_without_logging_values(
+    monkeypatch: pytest.MonkeyPatch, logged: MagicMock
+) -> None:
+    mixed_block = {"host": "search.internal", "eu": {"password": "hunter2"}}  # pragma: allowlist secret
+
+    assert _create(monkeypatch, {"enabled": True, "vector_stores": {"opensearch": mixed_block}}) is None
+
+    message = str(logged.error.call_args)
+    assert "vector_stores" in message
+    assert "hunter2" not in message
+    assert "search.internal" not in message
+
+
+def test_unusable_model_disables_retrieval_without_logging_the_error(
+    monkeypatch: pytest.MonkeyPatch, logged: MagicMock
+) -> None:
+    failing_bridge = MagicMock(side_effect=RuntimeError("no access to https://llm.internal"))
+    monkeypatch.setattr(retrieval_factory, "InferenceBridge", failing_bridge)
+
+    assert _create(monkeypatch, {"enabled": True, "llm": _LLM}) is None
+    assert "llm.internal" not in str(logged.error.call_args)

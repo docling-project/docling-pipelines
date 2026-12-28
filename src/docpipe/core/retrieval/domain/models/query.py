@@ -21,6 +21,7 @@ class NoteCode(StrEnum):
     PROVIDER_UNSUPPORTED = "provider_unsupported"
     CONNECTION_NOT_CONFIGURED = "connection_not_configured"
     ACL_PROTECTED_STORE_SKIPPED = "acl_protected_store_skipped"
+    STORE_FAILED = "store_failed"
     DOCUMENT_SET_LIMIT = "document_set_limit"
     NO_STORES_ATTEMPTED = "no_stores_attempted"
     NO_STORES_FOUND = "no_stores_found"

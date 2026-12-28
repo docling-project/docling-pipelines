@@ -14,6 +14,7 @@ from docpipe.core.retrieval.domain.ports.reranker_port import RerankerPort
 from docpipe.core.retrieval.domain.ports.vector_store_port import VectorStoreQueryPort
 from docpipe.core.retrieval.factories.config import RetrievalConfig
 from docpipe.utils.infrastructure.logging import get_logger
+from docpipe.utils.infrastructure.telemetry_service import get_telemetry_service
 
 logger = get_logger()
 
@@ -86,6 +87,17 @@ class VectorRetriever:
         if query_vector is None:
             return None
 
+        telemetry = get_telemetry_service()
+        with telemetry.span("retrieval.store_search") as span:
+            hits = await self._query_store(target=target, query=query, query_vector=query_vector, limit=limit)
+            telemetry.set_span_attribute("retrieval.status", "error" if hits is None else "success", span=span)
+            telemetry.set_span_attribute("retrieval.hit_count", len(hits or []), span=span)
+        return hits
+
+    async def _query_store(
+        self, *, target: VectorStoreTarget, query: str, query_vector: list[float], limit: int
+    ) -> list[Hit] | None:
+        """Query the store once a search slot is free, and rerank what it returns."""
         candidates = limit if self._reranker is None else max(limit, self._rerank_candidates)
         try:
             # The timeout starts once a slot is free, so a busy server does not fail searches that only waited.

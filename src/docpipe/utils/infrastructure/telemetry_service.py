@@ -153,6 +153,8 @@ class TelemetryService:
     _operator_execution_counter: Any
     _operator_execution_duration: Any
     _operator_error_counter: Any
+    _retrieval_search_counter: Any
+    _retrieval_search_duration: Any
 
     def __new__(cls) -> "TelemetryService":
         """Ensure singleton pattern."""
@@ -169,6 +171,8 @@ class TelemetryService:
             cls._instance._operator_execution_counter = None
             cls._instance._operator_execution_duration = None
             cls._instance._operator_error_counter = None
+            cls._instance._retrieval_search_counter = None
+            cls._instance._retrieval_search_duration = None
         return cls._instance
 
     def __init__(self):
@@ -323,6 +327,16 @@ class TelemetryService:
                 description="Total number of operator execution errors",
                 unit="1",
             )
+            self._retrieval_search_counter = self._meter.create_counter(
+                name="retrieval.search.count",
+                description="Total number of retrieval searches",
+                unit="1",
+            )
+            self._retrieval_search_duration = self._meter.create_histogram(
+                name="retrieval.search.duration",
+                description="Duration of retrieval searches in seconds",
+                unit="s",
+            )
 
             logger.debug("Metrics initialized successfully")
 
@@ -382,7 +396,9 @@ class TelemetryService:
 
     @contextmanager
     def span(self, name: str, *, attributes: dict[str, Any] | None = None):
-        """Context manager for creating and ending a span.
+        """Create a span and make it the active one, so spans created inside become its children.
+
+        An exception is recorded by its type only, because its text can hold a host or a credential.
 
         Args:
             name: Name of the span
@@ -392,10 +408,17 @@ class TelemetryService:
             Span object (may be None if telemetry is disabled)
         """
         s = self.start_span(name, attributes=attributes)
+        if s is None:
+            yield None
+            return
+
+        from opentelemetry import trace  # type: ignore[import-not-found]
+
         try:
-            yield s
+            with trace.use_span(s, record_exception=False, set_status_on_exception=False):
+                yield s
         except Exception as e:
-            self.record_exception(e, span=s)
+            s.set_status(trace.Status(trace.StatusCode.ERROR, type(e).__name__))
             raise
         finally:
             self.end_span(s)
@@ -562,6 +585,23 @@ class TelemetryService:
                 )
         except Exception as e:
             logger.debug("Failed to record operator execution metric: %s", e)
+
+    def record_retrieval_search(self, *, duration_seconds: float, status: str) -> None:
+        """Record a retrieval search metric (counter + duration histogram).
+
+        Args:
+            duration_seconds: Search duration in seconds
+            status: Outcome of the search (success, partial, error)
+        """
+        if not self._enabled or self._retrieval_search_counter is None:
+            return
+
+        try:
+            labels = {"status": status}
+            self._retrieval_search_counter.add(1, labels)
+            self._retrieval_search_duration.record(duration_seconds, labels)
+        except Exception as e:
+            logger.debug("Failed to record retrieval search metric: %s", e)
 
     # ------------------------------------------------------------------
     # Lifecycle

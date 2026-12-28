@@ -159,7 +159,8 @@ sets name the same store and only one is protected, a search on the other set ca
 written by the protected set. This is a rule for the flow author, not something the engine enforces. Tracking sets
 per store is deferred until a deployment needs it.
 
-No opt-out flag is provided. Every skip is a generic note, and `status` is `partial` when something was skipped.
+No opt-out flag is provided. Every skip is a generic note, and `status` is `partial` when a store or a document set was
+skipped. `no_vector_store` and `embedding_conflict` alone do not make it `partial`, because no store was left out.
 
 ### D5. Embedding and synthesis
 
@@ -195,8 +196,8 @@ A library query resolves all sets with `list_for_library` and searches their sto
 `retrieval.max_document_sets` (default 20, first N in library order, a generic `document_set_limit` note and
 `partial` if exceeded), `retrieval.max_concurrent_searches` (default 8, one process-wide semaphore over store searches,
 shared by all requests so that many concurrent callers cannot multiply it), and
-`retrieval.search_timeout_seconds` (default 20 per store). A store that fails or times out contributes a generic note
-and `partial`. If every attempted store fails the status is `error` and the response code stays `200` for the sync
+`retrieval.search_timeout_seconds` (default 20 per store). A store that fails or times out contributes the note
+`store_failed` and `partial`. If every attempted store fails the status is `error` and the response code stays `200` for the sync
 route, as `QueryResponse.status` carries the outcome.
 
 Results are one `ResultItem` per store with hits, ordered by best score then by the set's position in the library.
@@ -209,7 +210,8 @@ change ships no concrete reranker, so the only accepted value is `none`. The por
 
 `MemoryRetrievalCache` (`cachetools.TTLCache`, TTL and size configurable) stores successful responses. The key hashes
 the caller username, the normalized request, and for each target set its `acl_protected` state and `updated_at`. A
-re-ingest or ACL change therefore misses the cache at once. `disable_cache` skips the lookup and the write. Only
+re-ingest or ACL change therefore misses the cache at once. A cached response is returned with a new `request_id` and its own
+`execution_time`. `disable_cache` skips the lookup and the write. Only
 `success` responses are cached. The cache holds results of the caller's own queries, never shared across callers.
 
 ### D8. Routes, roles and placement
@@ -242,7 +244,8 @@ submit, so sticky routing is required and documented. A shared job store is on t
 
 ### D10. Telemetry
 
-Each search is one span `retrieval.search` through `TelemetryService.span()` with child spans per store search, using
+Each search is one span `retrieval.search` through `TelemetryService.span()` with a child span `retrieval.store_search` per
+store. `span()` makes the span active and records an exception by its type only. The spans use
 attributes that carry counts and a generic status only: no query text, no connection or store names, no user names. When
 `metrics_enabled` is true the service records a request counter and a latency histogram via `TelemetryService.record_retrieval_search()`.
 No new endpoint is added.
