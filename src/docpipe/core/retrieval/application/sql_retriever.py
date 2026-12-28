@@ -81,7 +81,8 @@ class SqlRetriever:
     async def query(self, *, document_set_id: str, question: str, correlatable: bool) -> SqlOutcome:
         """Return the rows that answer the question, or a note that says why there are none.
 
-        ``correlatable`` asks for the ``id`` column, which joins the rows to the hits of a vector store.
+        ``correlatable`` asks for the ``id`` column, which joins the rows to the hits of a vector store. A total has
+        none.
         """
         async with self._slots:
             try:

@@ -16,8 +16,9 @@ import pytest
 from docpipe.core.retrieval.adapters.sql.duckdb_sql_engine import DuckDBSqlEngine
 from docpipe.core.retrieval.application import sql_retriever
 from docpipe.core.retrieval.application.sql_retriever import SqlRetriever
+from docpipe.core.retrieval.application.synthesizer import Synthesizer
 from docpipe.core.retrieval.domain.exceptions import SqlQueryError
-from docpipe.core.retrieval.domain.models.query import NoteCode, SqlResultItem
+from docpipe.core.retrieval.domain.models.query import Hit, NoteCode, ResultItem, SqlResultItem
 from docpipe.core.retrieval.domain.models.sql import (
     SqlColumn,
     SqlErrorCategory,
@@ -25,7 +26,7 @@ from docpipe.core.retrieval.domain.models.sql import (
     SqlRows,
     SqlTableTarget,
 )
-from docpipe.core.retrieval.factories.config import RetrievalConfig
+from docpipe.core.retrieval.factories.config import RetrievalConfig, SynthesisConfig
 from docpipe.utils.duckdb import connection_manager
 
 _TARGET = SqlTableTarget(document_set_id="set", document_set_name="Invoices 2024", table_name="invoices")
@@ -290,6 +291,30 @@ class TestRealEngine:
         assert [record.getMessage() for record in caplog.records] == [
             "A document set query failed: type_mismatch (ConversionException)"
         ]
+
+    def test_total_over_a_correlatable_set_stands_beside_the_text(self, tmp_path: Path) -> None:
+        """A total belongs to no document, so it has no ``id`` and nothing to join."""
+        statement = "SELECT SUM(TRY_CAST(REPLACE(total, ',', '') AS DOUBLE)) AS total FROM invoices"
+        setup = self._setup(tmp_path / "private.duckdb", statement)
+
+        outcome = setup.query(correlatable=True)
+
+        assert outcome.note is None
+        assert outcome.result is not None
+        assert (outcome.result.columns, outcome.result.rows) == (["total"], [[1500.5]])
+
+        hits = ResultItem(
+            document_set_id="set", data=[Hit(document_id="a", text="text a", score=1.0)], correlatable=True
+        )
+        model = AsyncMock(**{"chat.return_value": "1500.5"})
+        synthesizer = Synthesizer(model=model, config=SynthesisConfig())
+        asyncio.run(synthesizer.answer(query=_QUESTION, results=[outcome.result, hits]))
+
+        assert json.loads(model.chat.call_args.kwargs["messages"][1]["content"]) == {
+            "question": _QUESTION,
+            "documents": ["text a"],
+            "tables": ["| total |\n| --- |\n| 1500.5 |"],
+        }
 
     def test_file_is_free_while_the_model_writes(self, tmp_path: Path) -> None:
         database = tmp_path / "private.duckdb"

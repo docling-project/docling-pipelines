@@ -70,7 +70,8 @@ and one statement per set.
 The model sees the set's name, the table's column names and types (from a trusted `DESCRIBE`, at most 200 columns, a
 note when truncated), the SQL dialect, and the rules. It sees no row values and no document text, so document content
 cannot steer SQL generation. When the set also has a correlatable vector store, the prompt adds one rule: include the
-`id` column. Document class enrichment is out of scope.
+`id` column, unless the statement combines rows, as `SUM` and `COUNT` do. A total belongs to no single document, so
+requiring its `id` would force one row per document instead of the total. Document class enrichment is out of scope.
 
 Extracted fields are stored as text (`entity_<key>` columns, with `expand_extracted_data=true`), so the rules also tell the
 model to remove thousands separators and use `TRY_CAST` before it calculates. A value that does not convert becomes `NULL`

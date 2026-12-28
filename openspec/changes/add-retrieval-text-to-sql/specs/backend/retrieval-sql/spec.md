@@ -29,7 +29,7 @@ A document set SHALL be queried by SQL only when its storage attachment is a Duc
 - **THEN** that file is never opened and `sql_target_invalid` is recorded
 
 ### Requirement: Generation inputs hold no row data
-The SQL prompt SHALL contain the set's name, the table's column names and types, and generation rules, and SHALL NOT contain row values or document text. It SHALL list at most 200 columns. When the set has a correlatable vector store, the prompt SHALL also require the `id` column in the result.
+The SQL prompt SHALL contain the set's name, the table's column names and types, and generation rules, and SHALL NOT contain row values or document text. It SHALL list at most 200 columns. When the set has a correlatable vector store, the prompt SHALL also require the `id` column in the result, except for a statement that combines rows.
 
 #### Scenario: Schema only
 - **WHEN** SQL is generated for a set
@@ -37,7 +37,7 @@ The SQL prompt SHALL contain the set's name, the table's column names and types,
 
 #### Scenario: Correlation key requested
 - **WHEN** the set also has a correlatable vector store
-- **THEN** the prompt requires the `id` column
+- **THEN** the prompt requires the `id` column, unless the statement combines rows
 
 ### Requirement: Validator accepts one read-only SELECT
 The validator SHALL accept exactly one statement, a `SELECT` optionally with CTEs and set operations, whose relations are unqualified references to the target table or to CTEs of the same statement. It SHALL reject `WITH RECURSIVE`, DDL, DML, `PRAGMA`, `SET`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `CALL`, `EXPORT`, multiple statements, catalog or schema qualified names, `information_schema`, other tables, and a CTE named like the target table.
@@ -222,6 +222,10 @@ For a set with both a SQL target and vector stores, SQL and vector searches SHAL
 #### Scenario: Joined context
 - **WHEN** an LLM is configured, the store is correlatable, and the SQL rows include `id`
 - **THEN** the context groups SQL rows and vector hits by document id
+
+#### Scenario: Total over a correlatable set
+- **WHEN** the question asks for a total and the set has a correlatable vector store
+- **THEN** the total is returned without an `id` column, and the SQL and vector results are given side by side without a join
 
 #### Scenario: Not correlatable
 - **WHEN** the vector store is not correlatable
