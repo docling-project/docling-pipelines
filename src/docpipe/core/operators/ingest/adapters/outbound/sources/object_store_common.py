@@ -95,7 +95,10 @@ class ObjectStoreFilter:
 
         if config.exclude_patterns:
             filename = PurePosixPath(name).name
-            if any(fnmatch.fnmatch(filename, pattern) or fnmatch.fnmatch(name, pattern) for pattern in config.exclude_patterns):
+            if any(
+                fnmatch.fnmatch(filename, pattern) or fnmatch.fnmatch(name, pattern)
+                for pattern in config.exclude_patterns
+            ):
                 return True
 
         return False

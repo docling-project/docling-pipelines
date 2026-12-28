@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for the Azure Blob Storage ingest source adapter.
 
 The Azure SDK is replaced by in-memory fakes - these tests never touch the network.
@@ -214,7 +217,9 @@ class TestClientCreation:
         return calls
 
     def test_connection_string(self, recorded):
-        config = AzureBlobSourceConfig(container="docs", connection_string="AccountName=acme;AccountKey=k")  # pragma: allowlist secret
+        config = AzureBlobSourceConfig(
+            container="docs", connection_string="AccountName=acme;AccountKey=k"
+        )  # pragma: allowlist secret
         AzureBlobSourceAdapter._create_service_client(config=config)
         assert recorded["connection_string"] == "AccountName=acme;AccountKey=k"  # pragma: allowlist secret
 
@@ -444,9 +449,7 @@ class TestFetchBinaryContent:
 
     def test_invalid_provider_config_returns_none(self):
         assert (
-            AzureBlobSourceAdapter().fetch_binary_content(
-                source_id="a.pdf", provider_config={"container": "docs"}
-            )
+            AzureBlobSourceAdapter().fetch_binary_content(source_id="a.pdf", provider_config={"container": "docs"})
             is None
         )
 

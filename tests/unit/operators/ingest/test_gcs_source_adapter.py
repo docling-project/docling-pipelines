@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for the Google Cloud Storage ingest source adapter.
 
 The Google SDK is replaced by in-memory fakes - these tests never touch the network.
@@ -75,9 +78,7 @@ class FakeClient:
         self.requested_objects: list[tuple[str, str]] = []
 
     def list_blobs(self, bucket, prefix=None, delimiter=None, max_results=None):
-        self.list_calls.append(
-            {"bucket": bucket, "prefix": prefix, "delimiter": delimiter, "max_results": max_results}
-        )
+        self.list_calls.append({"bucket": bucket, "prefix": prefix, "delimiter": delimiter, "max_results": max_results})
         if self.error is not None:
             raise self.error
         start = prefix or ""
@@ -394,8 +395,7 @@ class TestFetchBinaryContent:
     def test_source_for_another_bucket_or_malformed_downloads_nothing(self, install_client, source_id):
         client = install_client(FakeClient(data={"a.pdf": b"bytes"}))
         assert (
-            GcsSourceAdapter().fetch_binary_content(source_id=source_id, provider_config=make_provider_config())
-            is None
+            GcsSourceAdapter().fetch_binary_content(source_id=source_id, provider_config=make_provider_config()) is None
         )
         assert client.requested_objects == []
 

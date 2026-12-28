@@ -19,7 +19,7 @@ class _FakeAzureBlob:
         self.last_modified = modified
         self.etag = '"0x1"'
         self.blob_tier = "Hot"
-        self.metadata = {}
+        self.metadata: dict[str, str] = {}
 
 
 class _FakeGcsBlob:
@@ -99,9 +99,7 @@ def test_azure_blob_operator_produces_skips_unchanged_and_stops_at_max_files(tmp
 
         assert len(tables2[0]) == 2
         skipped = meta2[Metrics.External.SKIPPED_DOCS]
-        assert any(
-            entry["id"] == first_id and entry["reason"] == "Document already processed" for entry in skipped
-        )
+        assert any(entry["id"] == first_id and entry["reason"] == "Document already processed" for entry in skipped)
 
 
 def test_gcs_operator_produces_skips_unchanged_and_stops_at_max_files(tmp_path) -> None:
@@ -153,6 +151,4 @@ def test_gcs_operator_produces_skips_unchanged_and_stops_at_max_files(tmp_path) 
 
         assert len(tables2[0]) == 2
         skipped = meta2[Metrics.External.SKIPPED_DOCS]
-        assert any(
-            entry["id"] == first_id and entry["reason"] == "Document already processed" for entry in skipped
-        )
+        assert any(entry["id"] == first_id and entry["reason"] == "Document already processed" for entry in skipped)

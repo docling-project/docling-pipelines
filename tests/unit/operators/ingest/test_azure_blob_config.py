@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for AzureBlobSourceConfig.
 
 No Azure request is made: validation is pure.
@@ -12,9 +15,7 @@ from docpipe.core.operators.ingest.adapters.outbound.sources.azure_blob.config i
 from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 
 ACCOUNT_URL = "https://acme.blob.core.windows.net"
-CONNECTION_STRING = (
-    "DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=conn-secret-value;EndpointSuffix=core.windows.net"  # pragma: allowlist secret
-)
+CONNECTION_STRING = "DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=conn-secret-value;EndpointSuffix=core.windows.net"  # pragma: allowlist secret
 ACCOUNT_KEY = "account-key-secret-value"  # pragma: allowlist secret
 SAS_TOKEN = "sv=2024-01-01&sig=sas-secret-value"  # pragma: allowlist secret
 
@@ -100,7 +101,7 @@ class TestContainerAndUrl:
             f"{ACCOUNT_URL}/?sv=2024-01-01&sig=leaked-sas-value",
             f"{ACCOUNT_URL}?sig=leaked-sas-value",
             f"{ACCOUNT_URL}/#fragment",
-            "https://user:leaked-password@acme.blob.core.windows.net",
+            "https://user:leaked-password@acme.blob.core.windows.net",  # pragma: allowlist secret
         ],
     )
     def test_account_url_with_query_or_userinfo_is_rejected_without_echo(self, url):
