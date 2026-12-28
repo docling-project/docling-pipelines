@@ -17,6 +17,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from opensearchpy import OpenSearch
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 from pymilvus import MilvusException
 
@@ -403,6 +404,17 @@ def test_unreachable_host_is_not_logged(
 
     assert "secret-host" not in caplog.text
     assert "hunter2" not in caplog.text
+
+
+def test_unverified_opensearch_host_is_not_printed(
+    monkeypatch: pytest.MonkeyPatch, recwarn: pytest.WarningsRecorder
+) -> None:
+    monkeypatch.setattr(OpenSearch, "search", lambda *_, **__: {"hits": {"hits": []}})
+    connection = {"host": "search.internal", "use_ssl": True, "verify_certs": False}
+
+    _search(OpenSearchVectorQueryAdapter(), replace(_TARGET, connection=connection))
+
+    assert "search.internal" not in str([warning.message for warning in recwarn])
 
 
 def test_client_logs_come_back_after_a_search(caplog: pytest.LogCaptureFixture) -> None:

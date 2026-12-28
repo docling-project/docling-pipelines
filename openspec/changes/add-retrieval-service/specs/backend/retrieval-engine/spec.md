@@ -146,6 +146,10 @@ The engine SHALL search stores concurrently, at most `retrieval.max_concurrent_s
 - **WHEN** one of three stores exceeds the per-store timeout
 - **THEN** the other two return results and the response is `partial`
 
+#### Scenario: Timed-out call still running
+- **WHEN** `max_concurrent_searches` is 1 and a store call goes on after its timeout
+- **THEN** the next store is searched only after that call has ended
+
 #### Scenario: Large library
 - **WHEN** a library has 30 document sets and `max_document_sets` is 20
 - **THEN** the first 20 are searched and the note `document_set_limit` is recorded

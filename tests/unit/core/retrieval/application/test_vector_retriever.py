@@ -4,6 +4,7 @@
 """Tests for searching the planned vector stores."""
 
 import asyncio
+import gc
 import threading
 import time
 from collections.abc import Callable
@@ -117,6 +118,16 @@ def test_failed_store_does_not_stop_the_others_or_leak_its_error(logged: MagicMo
     assert "hunter2" not in str(logged.mock_calls)
 
 
+def test_store_with_malformed_text_fails_alone(logged: MagicMock) -> None:
+    def _list_as_text(*, target: VectorStoreTarget, **_: Any) -> list[Hit]:
+        return [Hit(document_id="a", text=["A"], score=1)] if target.path == "bad" else _HITS  # type: ignore[arg-type]
+
+    outcome = _search(_retriever(search=_list_as_text)[0], _target("bad"), _target("good"))
+
+    assert [result.document_set_id for result in outcome.results] == ["set-good"]
+    assert outcome.failed_stores == 1
+
+
 def test_slow_store_times_out(logged: MagicMock) -> None:
     def _slow(*, target: VectorStoreTarget, **_: Any) -> list[Hit]:
         if target.path == "slow":
@@ -127,6 +138,38 @@ def test_slow_store_times_out(logged: MagicMock) -> None:
 
     assert [result.document_set_id for result in outcome.results] == ["set-fast"]
     assert outcome.failed_stores == 1
+
+
+def test_timed_out_call_keeps_its_slot_until_it_ends(logged: MagicMock) -> None:
+    may_end = threading.Event()
+    slow_has_ended = []
+
+    def _slow_first(*, target: VectorStoreTarget, **_: Any) -> list[Hit]:
+        if target.path == "slow":
+            may_end.wait(5)
+            raise ConnectionError("search.internal refused")
+        slow_has_ended.append(may_end.is_set())
+        return _HITS
+
+    retriever, adapter = _retriever(search=_slow_first, max_concurrent_searches=1, search_timeout_seconds=0.1)
+    reported: list[dict[str, Any]] = []
+
+    async def _two_searches() -> tuple[SearchOutcome, SearchOutcome]:
+        loop = asyncio.get_running_loop()
+        loop.set_exception_handler(lambda _, context: reported.append(context))
+        first = await retriever.search(targets=[_target("slow")], query=_QUESTION, limit=1)
+        waiting = asyncio.create_task(retriever.search(targets=[_target("fast")], query=_QUESTION, limit=1))
+        await asyncio.sleep(0.2)
+        assert adapter.search.call_count == 1
+        may_end.set()
+        return first, await waiting
+
+    first, second = asyncio.run(_two_searches())
+    gc.collect()
+
+    assert (first.failed_stores, second.failed_stores) == (1, 0)
+    assert slow_has_ended == [True]
+    assert reported == []
 
 
 def test_two_requests_share_the_search_limit_and_waiting_does_not_time_out() -> None:

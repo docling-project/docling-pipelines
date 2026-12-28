@@ -65,7 +65,10 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
         settings = pick_settings(connection=target.connection, names=_CONNECTION_FIELDS)
         config = OpenSearchConfig(**settings, index_name=target.path)
         connection = OpenSearchClient(
-            **config.model_dump(include=_CONNECTION_FIELDS), timeout=math.ceil(timeout_seconds)
+            **config.model_dump(include=_CONNECTION_FIELDS),
+            timeout=math.ceil(timeout_seconds),
+            # The warning names the host, and as a Python warning it does not pass the muted log handlers.
+            ssl_show_warn=False,
         )
         with muted_client_logs():
             try:

@@ -87,17 +87,23 @@ class VectorRetriever:
             return None
 
         candidates = limit if self._reranker is None else max(limit, self._rerank_candidates)
+        await self._search_slots.acquire()
+        call = asyncio.create_task(
+            asyncio.to_thread(
+                self._adapters[target.provider].search,
+                target=target,
+                query_vector=query_vector,
+                query_text=query,
+                limit=candidates,
+                timeout_seconds=self._timeout_seconds,
+            )
+        )
+        call.add_done_callback(self._release_slot)
         try:
             # The timeout starts once a slot is free, so a busy server does not fail searches that only waited.
-            async with self._search_slots, asyncio.timeout(self._timeout_seconds):
-                hits = await asyncio.to_thread(
-                    self._adapters[target.provider].search,
-                    target=target,
-                    query_vector=query_vector,
-                    query_text=query,
-                    limit=candidates,
-                    timeout_seconds=self._timeout_seconds,
-                )
+            async with asyncio.timeout(self._timeout_seconds):
+                # A thread cannot be stopped, so the call goes on after a timeout and keeps its slot until it ends.
+                hits = await asyncio.shield(call)
         except Exception as error:
             logger.warning(
                 "Searching a %s store of document set %s failed with %s",
@@ -107,6 +113,13 @@ class VectorRetriever:
             )
             return None
         return await self._best_hits(query=query, hits=hits, limit=limit)
+
+    def _release_slot(self, call: asyncio.Task[list[Hit]]) -> None:
+        """Free the slot of a store call that has ended."""
+        self._search_slots.release()
+        if not call.cancelled():
+            # Reading the error of an abandoned call keeps asyncio from logging it, with the host it can hold.
+            call.exception()
 
     async def _best_hits(self, *, query: str, hits: list[Hit], limit: int) -> list[Hit]:
         """Rerank the hits when a reranker is set, and keep the store's order when it fails."""
