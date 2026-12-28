@@ -153,15 +153,19 @@ A recorded run's `operators` SHALL list every node in the flow definition from w
 - **THEN** operators of both branches and the merge node are listed
 
 #### Scenario: Unrelated node excluded
-- **WHEN** a node in the flow is neither an ancestor of the document set node nor a downstream `vectordb` node
+- **WHEN** a node in the flow is neither an ancestor of the document set node, nor a downstream `vectordb` node, nor an `embeddings` node on the way to one
 - **THEN** it is not listed
 
 ### Requirement: Downstream derivative sinks are listed
-A recorded run's `operators` SHALL also list every `vectordb` node of the flow definition that is reachable from the `document_set` node through the input edges of other nodes (a node downstream of it). No other downstream node SHALL be listed. The whole list SHALL be ordered from upstream to downstream, so that an `embeddings` entry that feeds a `vectordb` entry precedes it. The entry SHALL carry the same details as an upstream node of the same type.
+A recorded run's `operators` SHALL also list every `vectordb` node downstream of the `document_set` node, through any number of other nodes, and every `embeddings` node on the way to one. No other downstream node SHALL be listed. The whole list SHALL be ordered from upstream to downstream, so that an `embeddings` entry that feeds a `vectordb` entry precedes it. An entry SHALL carry the same details as an upstream node of the same type.
 
 #### Scenario: Vector index written after the document set
 - **WHEN** the flow is ingest, extract, chunker, embeddings, document set, then vectordb
 - **THEN** the run lists the ingest, extract, chunker, embeddings, and vectordb operators in that order, with the vectordb entry carrying its derivative store
+
+#### Scenario: Embeddings created after the document set
+- **WHEN** the flow is ingest, document set, chunker, embeddings, then vectordb
+- **THEN** the run lists the ingest, embeddings, and vectordb operators in that order
 
 #### Scenario: Other downstream node not listed
 - **WHEN** a `noop` node follows the document set node
@@ -272,6 +276,25 @@ The `derivative_store` of a listed `vectordb` node SHALL carry `add_sparse_vecto
 #### Scenario: Sparse vectors default
 - **WHEN** no sparse setting is present
 - **THEN** its derivative store shows `add_sparse_vector` false
+
+### Requirement: Vector database similarity
+The `derivative_store` of a listed `vectordb` node SHALL carry `similarity`: the similarity the node sets for its vectors, or the operator's default for that provider when it sets none. It is what the flow asks for, not what an existing index uses. The value SHALL be one of `cosine`, `inner_product`, `l2`, `manhattan`, `hamming`, or `jaccard`. Each `vectordb` adapter SHALL translate its own setting to these names. A provider or setting without a translation SHALL be recorded as null.
+
+#### Scenario: Similarity set on the node
+- **WHEN** a Milvus node sets `metric_type` to `COSINE`, or a Weaviate node sets `distance_metric` to `dot`
+- **THEN** its derivative store shows `similarity` `cosine`, or `inner_product`
+
+#### Scenario: Operator default
+- **WHEN** an OpenSearch node sets no `space_type`
+- **THEN** its derivative store shows `similarity` `l2`, the default of the OpenSearch adapter
+
+#### Scenario: Provider added later
+- **WHEN** an adapter for a new provider translates its setting
+- **THEN** the card records the similarity without a change to the card code
+
+#### Scenario: Card written before this field
+- **WHEN** a stored card has a derivative store without `similarity`
+- **THEN** it loads with a null `similarity`
 
 ### Requirement: Vector database feature mappings
 For a `vectordb` node that sets a non-empty `feature_mappings` parameter, the derivative store SHALL carry `feature_mappings` as the list of its items that have string `feature_name` and string `mapped_column_name`, in the configured order. When the node sets no mappings, `feature_mappings` SHALL be null and SHALL NOT be computed from defaults. The embedding `feature` of an `embeddings` entry SHALL remain the name of the source table column.

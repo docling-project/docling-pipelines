@@ -40,6 +40,7 @@ class ColumnMapping:
     """
 
     document_id: str | None = None
+    document_name: str | None = None
     text: str | None = None
     vector: str | None = None
     sparse: str | None = None
@@ -54,6 +55,7 @@ class VectorStoreDerivative:
     path: str
     connection: str | None = None
     add_sparse_vector: bool | None = None
+    similarity: str | None = None
     embedding: EmbeddingSpec | None = None
     column_mapping: ColumnMapping = field(default_factory=ColumnMapping)
     correlatable: bool = True

@@ -102,6 +102,7 @@ class TestFieldsAbsentFromEnterpriseCards:
         assert store is not None
         assert store.connection is None
         assert store.add_sparse_vector is None
+        assert store.similarity is None
 
     def test_derivative_store_with_oss_fields(self, enterprise_card: dict[str, Any]) -> None:
         store = _operators(card=DataCard.from_dict(data=enterprise_card))[4].derivative_store

@@ -108,7 +108,7 @@ For each `vectordb` entry the resolver SHALL select an `embeddings` entry of the
 - **THEN** the store has a null embedding
 
 ### Requirement: Column mapping from explicit feature mappings
-The resolver SHALL set the store's `column_mapping` keys `document_id`, `text`, `vector`, `sparse`, and `allowed_users` to the `mapped_column_name` of the explicit mapping item whose `feature_name` is respectively `id`, `content`, the paired embedding's `feature`, `sparse_embeddings`, and `allowed_users`. A key without such an item SHALL be null. The resolver SHALL NOT compute default column names or use an embedding's `feature` as an index column.
+The resolver SHALL set the store's `column_mapping` keys `document_id`, `document_name`, `text`, `vector`, `sparse`, and `allowed_users` to the `mapped_column_name` of the explicit mapping item whose `feature_name` is respectively `id`, `name`, `content`, the paired embedding's `feature`, `sparse_embeddings`, and `allowed_users`. A key without such an item SHALL be null. The resolver SHALL NOT compute default column names or use an embedding's `feature` as an index column.
 
 #### Scenario: Explicit mappings
 - **WHEN** a vectordb maps `id` to `doc_id`, `embeddings` to `vec`, and `allowed_users` to `acl`
@@ -130,15 +130,19 @@ A store SHALL be `correlatable` unless explicit feature mappings exist and none 
 - **THEN** the store is not correlatable
 
 ### Requirement: Sparse mode and provider from the card
-A resolved vector store SHALL carry `add_sparse_vector` from the card's derivative store, and its embedding SHALL carry `embedding_type`, `provider`, `model_id`, and `dimension_size` from the paired embeddings entry. A value the card holds as null SHALL stay null in the derivative and SHALL NOT be replaced by a default.
+A resolved vector store SHALL carry `add_sparse_vector` and `similarity` from the card's derivative store, and its embedding SHALL carry `embedding_type`, `provider`, `model_id`, and `dimension_size` from the paired embeddings entry. A value the card holds as null SHALL stay null in the derivative and SHALL NOT be replaced by a default.
 
 #### Scenario: Provider recorded
 - **WHEN** the paired embeddings entry has type `dense`, provider `watsonx`, model `m1`, and dimension 768
 - **THEN** the store's embedding shows type `dense`, provider `watsonx`, model `m1`, and dimension 768
 
 #### Scenario: Enterprise-shaped card
-- **WHEN** a card has embeddings without `provider` and a derivative store without `add_sparse_vector`
-- **THEN** both are null in the derivative
+- **WHEN** a card has embeddings without `provider` and a derivative store without `add_sparse_vector` and `similarity`
+- **THEN** all three are null in the derivative
+
+#### Scenario: Similarity recorded
+- **WHEN** the card records `similarity` `cosine` for a store
+- **THEN** the resolved vector store shows `similarity` `cosine`
 
 ### Requirement: ACL state fails closed
 The resolver SHALL set `acl_state` to `protected` when the card's `propagate_source_acls` is true, `unprotected` when it is false, and `unknown` when it is null or the set has no card. It SHALL set `acl_protected` to true for `protected` and `unknown`, and to false only for `unprotected`.

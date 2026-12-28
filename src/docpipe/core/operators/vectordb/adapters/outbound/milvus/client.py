@@ -7,6 +7,7 @@ Milvus Client
 Handles connection setup, authentication, and lifecycle management for Milvus.
 """
 
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,10 @@ logger = get_logger()
 # with GOAWAY "too_many_pings", so the next client opened in the same process after ~30s idle fails
 # to connect. Lite runs in-process, so idle keepalive pings are not needed.
 MILVUS_LITE_GRPC_OPTIONS: dict[str, bool] = {"grpc.keepalive_permit_without_calls": False}
+
+# Milvus Lite starts one server per file. Two threads that open a file for the first time would both start one, and
+# the second fails on the locked file.
+_MILVUS_LITE_OPEN_LOCK = threading.Lock()
 
 
 def init_torch_openmp_before_milvus_lite() -> None:
@@ -223,7 +228,8 @@ class MilvusClient:
                 db_path.parent.mkdir(parents=True, exist_ok=True)
                 logger.info("Connecting to Milvus Lite at %s", db_path)
                 init_torch_openmp_before_milvus_lite()
-                self._client = PyMilvusClient(str(db_path), grpc_options=MILVUS_LITE_GRPC_OPTIONS)
+                with _MILVUS_LITE_OPEN_LOCK:
+                    self._client = PyMilvusClient(str(db_path), grpc_options=MILVUS_LITE_GRPC_OPTIONS)
                 _ = self._client.list_collections()
                 logger.info("Successfully connected to Milvus Lite at %s", db_path)
                 return self._client

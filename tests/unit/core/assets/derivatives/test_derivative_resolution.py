@@ -227,10 +227,13 @@ class TestEmbeddingPairing:
 class TestColumnMapping:
     def test_columns_come_from_explicit_mappings(self) -> None:
         store = _single_store(
-            _embedding(), _vectordb(mappings={"id": "doc_id", "embeddings": "vec", "allowed_users": "acl"})
+            _embedding(),
+            _vectordb(mappings={"id": "doc_id", "name": "title", "embeddings": "vec", "allowed_users": "acl"}),
         )
 
-        assert store.column_mapping == ColumnMapping(document_id="doc_id", vector="vec", allowed_users="acl")
+        assert store.column_mapping == ColumnMapping(
+            document_id="doc_id", document_name="title", vector="vec", allowed_users="acl"
+        )
         assert store.correlatable is True
 
     def test_text_and_sparse_columns(self) -> None:

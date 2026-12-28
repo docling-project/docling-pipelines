@@ -50,6 +50,12 @@
 - [x] 7.1 [backend] Add `docs/guides/DOCUMENT_SET_DATA_CARD.md`: what the card is, example JSON, what is recorded and what is never recorded, how runs accumulate and the 50-run retention, curating descriptive fields (null clears one) and `propagate_source_acls` over REST (never lowered, so a set recorded as protected stays protected; and why sets written before the card exist read as unknown), the `connection` label, the same-process locking and the cross-process limitation, and the relation to the enterprise card (same field names, no CAMS concepts, plus the OSS additions `embeddings[].provider`, `derivative_store.add_sparse_vector`, and `derivative_store.connection`, and the modelled enterprise field `derivative_store.feature_mappings`; the three-state `propagate_source_acls`). Verify: every code fence has a language tag, links are relative, and the example shows the `flows` structure.
 - [x] 7.2 [backend] Update `docs/operators/storage/document_set_readme.md` (new output metadata keys `data_card_status` and `data_card_error`, a short "Data card" paragraph linking the guide) and `docs/reference/OPERATORS.md` for the `document_set` entry, without adding a parameter. Verify: the README keeps its required sections in order.
 
+## 7a. Similarity
+
+- [x] 7a.1 [backend] Let each `vectordb` adapter translate its similarity setting to the shared names, with the default from its own config schema. Verify: a test per provider for every value its schema accepts.
+- [x] 7a.2 [backend] Record `similarity` in the derivative store and return it from the data card API. Verify: builder tests for a set value, the default and an unknown provider; an old card loads with null.
+- [x] 7a.3 [backend] List the `embeddings` nodes between the document set and a `vectordb` node. Verify: a builder test with a used and an unused one.
+
 ## 8. Validation and hand-off
 
 - [x] 8.1 [backend] Run the static and test checks on everything touched: `uv run ruff check --fix .`, `uv run ruff format --check .`, `uv run mypy .`, and `uv run pytest tests/unit/core/assets/document_sets tests/unit/core/operators tests/unit/api -q`. Verify: all commands finish with no errors and no new warnings.

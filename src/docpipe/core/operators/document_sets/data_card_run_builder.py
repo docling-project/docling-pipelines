@@ -36,6 +36,8 @@ from docpipe.core.assets.document_sets.domain.models.data_card import (
 )
 from docpipe.core.constants.constants import DocpipeConstants
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.vectordb import VectorStoreFactory
+from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.integrations.secrets.secret_provider import is_vault_reference
 from docpipe.utils.operators.vectordb_utils import detect_vector_dimension, is_valid_connection_label
 
@@ -210,7 +212,8 @@ class DataCardRunBuilder:
         """Pick the nodes a run lists, upstream to downstream.
 
         Kept are every ancestor of the node (breadth-first over the input edges, each node once) and
-        every ``vectordb`` descendant of it. The node itself is not kept. The kept nodes are ordered
+        every ``vectordb`` descendant of it, with the ``embeddings`` nodes on the way, because a store
+        without its embedding cannot be searched. The node itself is not kept. The kept nodes are ordered
         by one topological sort (Kahn) over the whole definition, ties broken by definition order.
 
         Args:
@@ -241,7 +244,13 @@ class DataCardRunBuilder:
             for node_id in descendants
             if by_id[node_id].get(OperatorConstants.Misc.OPERATOR) == OperatorConstants.Operators.VECTORDB
         }
-        kept = (ancestors | sinks) - {self_id}
+        embeddings = {
+            node_id
+            for node_id in descendants
+            if by_id[node_id].get(OperatorConstants.Misc.OPERATOR) == OperatorConstants.Operators.EMBEDDINGS
+            and sinks & DataCardRunBuilder._reach(start=node_id, edges=children)
+        }
+        kept = (ancestors | sinks | embeddings) - {self_id}
 
         index = {node[OperatorConstants.Columns.ID]: position for position, node in enumerate(nodes)}
         indegree = {node_id: len(refs) for node_id, refs in parents.items()}
@@ -462,6 +471,7 @@ class DataCardRunBuilder:
             add_sparse_vector=DataCardRunBuilder._sparse_mode(
                 node_config=node_config, provider_config=provider_config, provider=provider
             ),
+            similarity=DataCardRunBuilder._similarity(provider_config=provider_config, provider=provider),
             feature_mappings=DataCardRunBuilder._feature_mappings(
                 value=node_config.get(OperatorConstants.Config.FEATURE_MAPPINGS)
             ),
@@ -479,6 +489,15 @@ class DataCardRunBuilder:
         if isinstance(provider_config.get(key), bool):
             return bool(provider_config[key])
         return False
+
+    @staticmethod
+    def _similarity(*, provider_config: dict[str, Any], provider: str | None) -> str | None:
+        """Return the similarity the node asks for, or None when the provider is unknown or cannot be loaded."""
+        try:
+            adapter = VectorStoreFactory.get_adapter_class(provider or "")
+        except DocpipeException:
+            return None
+        return adapter.configured_similarity(settings=provider_config)
 
     @staticmethod
     def _feature_mappings(*, value: Any) -> list[DataCardFeatureMapping] | None:
