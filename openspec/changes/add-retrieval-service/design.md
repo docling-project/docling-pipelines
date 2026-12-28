@@ -296,7 +296,8 @@ retrieval:
 ```
 
 `retrieval.vector_stores` ships empty in the example, and the guide shows one flat and one nested block. The factory
-validates the block at startup. An invalid block disables retrieval and readiness reports `503`.
+validates the block at startup, including the settings of each connection, but does not connect. An invalid block
+disables retrieval and readiness reports `503`.
 
 ## Risks / Trade-offs
 

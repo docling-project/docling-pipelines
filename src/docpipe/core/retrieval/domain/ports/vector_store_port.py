@@ -4,8 +4,8 @@
 """Port for searching one vector store provider."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
-from typing import ClassVar
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar
 
 from docpipe.core.retrieval.domain.models.query import Hit
 from docpipe.core.retrieval.domain.models.targets import VectorStoreTarget
@@ -20,6 +20,14 @@ class VectorStoreQueryPort(ABC):
 
     provider: ClassVar[str]
     supports_acl_filter: ClassVar[bool] = False
+
+    @abstractmethod
+    def check_connection(self, *, connection: Mapping[str, Any]) -> None:
+        """Check the settings of a configured connection without connecting.
+
+        Raises:
+            pydantic.ValidationError: If a setting is missing or has the wrong type.
+        """
 
     @abstractmethod
     def search(

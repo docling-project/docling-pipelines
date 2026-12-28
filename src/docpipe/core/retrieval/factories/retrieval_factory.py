@@ -3,7 +3,7 @@
 
 """Builds the retrieval service from the ``retrieval`` configuration."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from pydantic import ValidationError
@@ -49,7 +49,11 @@ class RetrievalServiceFactory:
             config = RetrievalConfig.load()
             if not config.enabled:
                 return None
-            return RetrievalServiceFactory._build(config=config, resolver=build_resolver())
+            adapters = RetrievalServiceFactory._adapters()
+            if problem := RetrievalServiceFactory._connection_problem(config=config, adapters=adapters):
+                logger.error("Retrieval stays disabled: %s", problem)
+                return None
+            return RetrievalServiceFactory._build(config=config, resolver=build_resolver(), adapters=adapters)
         except ValidationError as error:
             logger.error("Retrieval stays disabled: %s", sanitize_exception(exc=error, config_key="retrieval"))
         except Exception as error:
@@ -58,14 +62,31 @@ class RetrievalServiceFactory:
         return None
 
     @staticmethod
-    def _build(*, config: RetrievalConfig, resolver: DerivativeResolverPort) -> RetrievalServices:
-        """Create one instance of each part."""
-        vector_adapters: list[VectorStoreQueryPort] = [
+    def _adapters() -> dict[str, VectorStoreQueryPort]:
+        """Create the adapter of each provider."""
+        adapters: list[VectorStoreQueryPort] = [
             OpenSearchVectorQueryAdapter(),
             MilvusVectorQueryAdapter(),
             WeaviateVectorQueryAdapter(),
         ]
-        adapters = {adapter.provider: adapter for adapter in vector_adapters}
+        return {adapter.provider: adapter for adapter in adapters}
+
+    @staticmethod
+    def _connection_problem(*, config: RetrievalConfig, adapters: Mapping[str, VectorStoreQueryPort]) -> str | None:
+        """Name the first connection setting that no search could use, without its value."""
+        for provider, adapter in adapters.items():
+            for name, connection in config.vector_stores.get(provider, {}).items():
+                try:
+                    adapter.check_connection(connection=connection)
+                except ValidationError as error:
+                    return sanitize_exception(exc=error, config_key=f"retrieval.vector_stores.{provider}.{name}")
+        return None
+
+    @staticmethod
+    def _build(
+        *, config: RetrievalConfig, resolver: DerivativeResolverPort, adapters: Mapping[str, VectorStoreQueryPort]
+    ) -> RetrievalServices:
+        """Create one instance of each part."""
         search = SearchService(
             resolver=resolver,
             adapters=adapters,

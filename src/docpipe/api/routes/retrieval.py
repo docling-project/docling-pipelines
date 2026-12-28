@@ -66,13 +66,13 @@ async def search(*, body: RetrievalSearchRequest, user: CurrentUser, service: Se
     """Search and wait for the result. Also available as ``/v1/retrieval/advanced/search``."""
     try:
         response = await service.search(request=RetrievalMapper.to_query(body=body), caller=user.username)
+        return RetrievalMapper.to_response(response=response)
     except Exception as error:
         if isinstance(error, DocpipeException) and error.status_code == status.HTTP_404_NOT_FOUND:
             raise
         # The error text can hold a host or a credential, and the global handlers would return it.
         logger.error("A search failed with %s", type(error).__name__)
         raise SearchFailedException from None
-    return RetrievalMapper.to_response(response=response)
 
 
 @retrieval_v2_router.post(

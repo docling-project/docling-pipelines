@@ -4,7 +4,7 @@
 """Searches Weaviate collections."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 from weaviate.classes.query import MetadataQuery
@@ -12,7 +12,7 @@ from weaviate.classes.query import MetadataQuery
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import WeaviateClient
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import WeaviateConfig
 from docpipe.core.retrieval.adapters.vector.client_logs import muted_client_logs
-from docpipe.core.retrieval.adapters.vector.connection_settings import pick_settings
+from docpipe.core.retrieval.adapters.vector.connection_settings import ANY_PATH, pick_settings
 from docpipe.core.retrieval.domain.models.query import Hit
 from docpipe.core.retrieval.domain.models.targets import VectorStoreTarget
 from docpipe.core.retrieval.domain.ports.vector_store_port import VectorStoreQueryPort
@@ -39,6 +39,10 @@ class WeaviateVectorQueryAdapter(VectorStoreQueryPort):
     """
 
     provider: ClassVar[str] = "weaviate"
+
+    def check_connection(self, *, connection: Mapping[str, Any]) -> None:
+        """Check the network settings without connecting."""
+        self._config(connection=connection, path=ANY_PATH)
 
     def search(
         self,
@@ -80,12 +84,17 @@ class WeaviateVectorQueryAdapter(VectorStoreQueryPort):
         return [self._to_hit(row=row, target=target) for row in found.objects]
 
     @staticmethod
-    def _connection(*, target: VectorStoreTarget, timeout_seconds: float) -> WeaviateClient:
-        """Build a client whose timeouts follow the search."""
-        network = pick_settings(connection=target.connection, names=_NETWORK_FIELDS)
+    def _config(*, connection: Mapping[str, Any], path: str) -> WeaviateConfig:
+        """Read the network settings with the schema of the ``vectordb`` operator."""
+        network = pick_settings(connection=connection, names=_NETWORK_FIELDS)
         # The startup checks include a request to pypi.org, which would run on every search.
         network.setdefault("skip_init_checks", True)
-        config = WeaviateConfig(**network, collection_name=target.path)
+        return WeaviateConfig(**network, collection_name=path)
+
+    @classmethod
+    def _connection(cls, *, target: VectorStoreTarget, timeout_seconds: float) -> WeaviateClient:
+        """Build a client whose timeouts follow the search."""
+        config = cls._config(connection=target.connection, path=target.path)
         # The retrieval config has already read the environment. WeaviateConfig and the client would do it again and
         # take a password that starts with $ for a variable name.
         credentials = pick_settings(connection=target.connection, names=_CREDENTIAL_FIELDS)

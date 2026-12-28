@@ -6,6 +6,9 @@
 from collections.abc import Mapping, Set
 from typing import Any
 
+# The provider schemas require an index or collection name, which only a search has.
+ANY_PATH = "Any"
+
 
 def pick_settings(*, connection: Mapping[str, Any], names: Set[str]) -> dict[str, Any]:
     """Return the named settings that have a value.
