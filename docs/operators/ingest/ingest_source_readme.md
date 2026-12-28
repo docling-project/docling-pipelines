@@ -456,6 +456,7 @@ This operator produces a new table; it does not receive an input table.
 | `source_id` | `string` | Source identifier (from `metadata.source`) |
 | `path` | `string` | Source path/URL used for on-demand binary loading by `ExtractOperator` |
 | `modified_time` | `int64` | Document modification timestamp (Unix epoch) |
+| `size` | `int64` | File size in bytes. Null when the source does not report it |
 
 ---
 

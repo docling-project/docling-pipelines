@@ -489,6 +489,10 @@ class IngestSourceOperator(AbstractOperator):
         output_table: pa.Table
         if doc_data:
             output_table = pa.Table.from_pylist(doc_data)
+            # The column would have no type when no size is known.
+            size_index = output_table.schema.get_field_index(OperatorConstants.Misc.SIZE)
+            size_field = pa.field(OperatorConstants.Misc.SIZE, pa.int64())
+            output_table = output_table.cast(output_table.schema.set(size_index, size_field))
         else:
             # Create empty table with expected schema
             output_table = pa.Table.from_pydict(
@@ -500,6 +504,7 @@ class IngestSourceOperator(AbstractOperator):
                     "source_id": [],
                     "path": [],
                     "modified_time": [],
+                    OperatorConstants.Misc.SIZE: [],
                 },
                 schema=pa.schema(
                     [
@@ -510,6 +515,7 @@ class IngestSourceOperator(AbstractOperator):
                         ("source_id", pa.string()),
                         ("path", pa.string()),
                         ("modified_time", pa.int64()),
+                        (OperatorConstants.Misc.SIZE, pa.int64()),
                     ]
                 ),
             )
@@ -901,6 +907,7 @@ class IngestSourceOperator(AbstractOperator):
 
             document_format: str = file_extension if file_extension else doc.metadata.get("extension", "")
             source_id = doc.metadata.get("source_id", source)
+            size = doc.metadata.get("size")
 
             processed_doc: dict[str, Any] = {
                 "id": doc_id,
@@ -910,6 +917,8 @@ class IngestSourceOperator(AbstractOperator):
                 "source_id": source_id,
                 "path": source,
                 "modified_time": modified_time if isinstance(modified_time, int) else 0,
+                # Some sources report 0 when they do not know the size, and a size of 0 drops the document as empty.
+                OperatorConstants.Misc.SIZE: size if isinstance(size, int) and size > 0 else None,
             }
 
             logger.info(
@@ -1132,6 +1141,13 @@ class IngestSourceOperator(AbstractOperator):
             OperatorConstants.Metadata.MODIFIED_TIME: {
                 OperatorConstants.Columns.NAME: "Modified Time",
                 OperatorConstants.Config.DESCRIPTION: "Last modified timestamp of the source document (Unix epoch time)",
+                OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
+                OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: False,
+                OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_INT64,
+            },
+            OperatorConstants.Misc.SIZE: {
+                OperatorConstants.Columns.NAME: "File Size",
+                OperatorConstants.Config.DESCRIPTION: "Size of the source file in bytes, empty when the source does not report it",
                 OperatorConstants.Config.AVAILABLE_FOR_FILTER: True,
                 OperatorConstants.Config.AVAILABLE_FOR_VECTOR_DB: False,
                 OperatorConstants.Misc.TYPE: OperatorConstants.Types.TYPE_INT64,

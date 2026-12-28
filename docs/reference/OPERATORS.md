@@ -197,6 +197,7 @@ For full details on the priority system, override behaviour, and registering cus
 | `source_id`       | string | The source identifier                             |
 | `path`            | string | Source path/URL for on-demand binary loading      |
 | `modified_time`   | int64  | Document modification timestamp (Unix timestamp)  |
+| `size`            | int64  | File size in bytes, null when not reported        |
 
 **Exceptions**
 

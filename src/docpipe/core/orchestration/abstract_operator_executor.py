@@ -593,8 +593,8 @@ class AbstractOperatorExecutor:
         # Check for zero-byte files in SIZE column
         if has_size_column:
             size_col = table[OperatorConstants.Misc.SIZE]
-            # Create mask for zero-byte files
-            is_zero_byte = pc.equal(size_col, 0)  # type: ignore[attr-defined]
+            # Create mask for zero-byte files. An unknown size is not zero.
+            is_zero_byte = pc.fill_null(pc.equal(size_col, 0), False)  # type: ignore[attr-defined]
 
             # Combine masks: empty content OR zero-byte file
             if is_empty_mask is not None:
