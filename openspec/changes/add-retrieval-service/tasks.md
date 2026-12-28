@@ -10,7 +10,7 @@ Each task is at most 2 hours and ordered by dependency.
 - [x] 1.1 [backend] Add pinned `cachetools` to `[project.dependencies]`, run `uv lock`, then `uv pip install -e ".[dev]"`. Verify: `uv run python -c "import cachetools"` succeeds and `pyproject.toml` and `uv.lock` change together.
 - [x] 1.2 [backend] Add the `retrieval:` block (disabled, empty `vector_stores`, limits, `async_queue`, `cache`, `embeddings.default_provider`, `embeddings.allowed_models`, `embeddings.providers`, `llm.provider_config`, `synthesis`) to `docling-pipelines-config.yaml.example`. Verify: the file loads with `DocpipeConfigLoader` in a unit test.
 - [x] 1.3 [backend] Add the typed config accessor `core/retrieval/factories/config.py`: defaults, bounds, strict `${NAME}` expansion of whole values only (a small strict expander, not `resolve_env_var`; `$NAME`, `${NAME:-default}`, and upper-case literals stay literal), flat versus nested `vector_stores` normalization into `{provider: {connection: settings}}`, rejection of a mixed block, rejection of a connection name that does not match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, and validation of `embeddings.allowed_models` (a map of provider to a list of strings, `"*"` allowed, a missing block means nothing is allowed). Verify: unit tests for flat, nested, mixed, an unresolved variable (only that connection unusable, the others unchanged), a password starting with `$` and an upper-case literal both used as written, defaults, and a malformed `allowed_models`.
-- [ ] 1.4 [backend] Add `record_retrieval_search(*, duration_seconds, status)` to `TelemetryService` and extend `ACLQueryBuilder.build_acl_filter(*, username, field_name="allowed_users")` to accept custom field names. Verify: unit tests in `tests/unit/utils/infrastructure/test_telemetry_service.py` and `tests/unit/api/services/test_acl_query_builder.py`.
+- [x] 1.4 [backend] Add `record_retrieval_search(*, duration_seconds, status)` to `TelemetryService` and extend `ACLQueryBuilder.build_acl_filter(*, username, field_name="allowed_users")` to accept custom field names. Verify: unit tests in `tests/unit/utils/infrastructure/test_telemetry_service.py` and `tests/unit/api/services/test_acl_query_builder.py`.
 
 ## 2. Domain
 
@@ -35,24 +35,24 @@ Each task is at most 2 hours and ordered by dependency.
 
 - [x] 5.1 [backend] Implement `VectorRetriever`: embed once per distinct model, one process-wide semaphore shared by all requests (created at service start, not per request), per-store timeout, containment of failures, optional reranker with fallback, sanitized errors. Verify: unit tests for shared model, the semaphore limit holding across two concurrent requests, one failing store, timeout, reranker error, and a driver error containing a password.
 - [x] 5.2 [backend] Implement `Synthesizer` with the context bound and dedupe by document id. Only hits with text enter the context. Verify: unit tests for no LLM, LLM failure, the chunk limit, all hits without text (no LLM call, no `partial`), and mixed hits.
-- [ ] 5.3 [backend] Implement `SearchService`: scope resolution (set or library with `max_document_sets`), planner, retriever, merge and ordering, status rules, cache key with `acl_protected` and `updated_at`, telemetry spans and metrics. Verify: unit tests for status mapping, order, cache hit, invalidation by `updated_at`, per-caller isolation, and span attributes without query text.
+- [x] 5.3 [backend] Implement `SearchService`: scope resolution (set or library with `max_document_sets`), planner, retriever, merge and ordering, status rules, cache key with `acl_protected` and `updated_at`, telemetry spans and metrics. Verify: unit tests for status mapping, order, cache hit, invalidation by `updated_at`, per-caller isolation, and span attributes without query text.
 - [x] 5.4 [backend] Implement `SearchJobQueue`: depth 100, TTL 900 seconds, 2,048 results, owner scoping, cancel on shutdown. Verify: unit tests for each limit, expiry with a fake clock, and a cross-user poll returning not found.
-- [ ] 5.5 [backend] Implement `RetrievalServiceFactory` building the provider registry and the service from the config accessor; invalid config yields a disabled, not-ready service. Verify: unit tests for enabled, disabled, and invalid.
+- [x] 5.5 [backend] Implement `RetrievalServiceFactory` building the provider registry and the service from the config accessor; invalid config yields a disabled, not-ready service. Verify: unit tests for enabled, disabled, and invalid.
 
 ## 6. REST API
 
-- [ ] 6.1 [backend] Add `api/dto/retrieval_dto.py` (request with query length bounded to 2,048 chars, `searchConfig` alias, extra fields ignored, response, error) and mappers. Verify: DTO unit tests including ignored compatibility fields.
-- [ ] 6.2 [backend] Add the synchronous routes in `api/routes/retrieval.py` with `require_role(Role.VIEWER)` on each and the `503 retrieval_disabled` gate. Verify: route tests for 200, 400, 401, 404, 503, and a viewer-only caller.
-- [ ] 6.3 [backend] Add the asynchronous submit and poll routes (aliases included) and the two open probes. Verify: route tests for 202, 200, 404 (unknown, expired, other user), 500 generic body, queue-full 503, and probes without credentials.
-- [ ] 6.4 [backend] Mount the routers and wire lifespan startup and shutdown in `api/main.py`. Verify: a test that `/v1/retrieval/search` is not handled by the `/api/{path}` proxy or the `/ui` fallback.
+- [x] 6.1 [backend] Add `api/dto/retrieval_dto.py` (request with query length bounded to 2,048 chars, `searchConfig` alias, extra fields ignored, response, error) and mappers. Verify: DTO unit tests including ignored compatibility fields.
+- [x] 6.2 [backend] Add the synchronous routes in `api/routes/retrieval.py` with `require_role(Role.VIEWER)` on each and the `503 retrieval_disabled` gate. Verify: route tests for 200, 400, 401, 404, 503, and a viewer-only caller.
+- [x] 6.3 [backend] Add the asynchronous submit and poll routes (aliases included) and the two open probes. Verify: route tests for 202, 200, 404 (unknown, expired, other user), 500 generic body, queue-full 503, and probes without credentials.
+- [x] 6.4 [backend] Mount the routers and wire lifespan startup and shutdown in `api/main.py`. Verify: a test that `/v1/retrieval/search` is not handled by the `/api/{path}` proxy or the `/ui` fallback.
 
 ## 7. Docs
 
-- [ ] 7.1 [backend] Write `docs/guides/RETRIEVAL_SERVICE_GUIDE.md`: enabling, flat and nested `vector_stores` with environment variables for credentials, named connections and the no-fallback rule, the `embeddings.allowed_models` allowlist and its fail-closed default, ACL behaviour (unknown set, authentication disabled, per-provider filtering, and the shared-store rule: a protected derivative belongs to one set only, or every set sharing it has ACL enabled), the `${NAME}`-only placeholder form for connection values, no per-library authorization, ingress routing outside `/api/*`, sticky routing for polling, request and response examples, the roadmap link. Verify: links are relative and code fences have language tags.
+- [x] 7.1 [backend] Write `docs/guides/RETRIEVAL_SERVICE_GUIDE.md`: enabling, flat and nested `vector_stores` with environment variables for credentials, named connections and the no-fallback rule, the `embeddings.allowed_models` allowlist and its fail-closed default, ACL behaviour (unknown set, authentication disabled, per-provider filtering, and the shared-store rule: a protected derivative belongs to one set only, or every set sharing it has ACL enabled), the `${NAME}`-only placeholder form for connection values, no per-library authorization, ingress routing outside `/api/*`, sticky routing for polling, request and response examples, the roadmap link. Verify: links are relative and code fences have language tags.
 
 ## 8. Validation
 
-- [ ] 8.1 [backend] `uv run ruff check --fix .`
-- [ ] 8.2 [backend] `uv run mypy .`
-- [ ] 8.3 [backend] `uv run pytest tests/unit/core/retrieval tests/unit/api/routes/test_retrieval.py -q`
-- [ ] 8.4 [backend] `openspec validate add-retrieval-service --strict`
+- [x] 8.1 [backend] `uv run ruff check --fix .`
+- [x] 8.2 [backend] `uv run mypy .`
+- [x] 8.3 [backend] `uv run pytest tests/unit/core/retrieval tests/unit/api/routes/test_retrieval.py -q`
+- [x] 8.4 [backend] `openspec validate add-retrieval-service --strict`

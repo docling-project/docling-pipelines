@@ -140,11 +140,11 @@ The engine SHALL embed the query with the embedding provider and `model_id` reco
 - **THEN** the other store is searched and the response is `partial`
 
 ### Requirement: Concurrent bounded search
-The engine SHALL search stores concurrently, at most `retrieval.max_concurrent_searches` at a time, and SHALL give each store search at most `retrieval.search_timeout_seconds`. A failing or timed-out store SHALL add a generic note and SHALL NOT fail the others. A library query SHALL cover at most `retrieval.max_document_sets` document sets in the library's order, and a larger library SHALL record the note `document_set_limit`.
+The engine SHALL search stores concurrently, at most `retrieval.max_concurrent_searches` at a time, and SHALL give each store search at most `retrieval.search_timeout_seconds`. A failing or timed-out store SHALL add the note `store_failed` and SHALL NOT fail the others. A library query SHALL cover at most `retrieval.max_document_sets` document sets in the library's order, and a larger library SHALL record the note `document_set_limit`.
 
 #### Scenario: One store times out
 - **WHEN** one of three stores exceeds the per-store timeout
-- **THEN** the other two return results and the response is `partial`
+- **THEN** the other two return results and the response is `partial` with the note `store_failed`
 
 #### Scenario: Timed-out call still running
 - **WHEN** `max_concurrent_searches` is 1 and a store call goes on after its timeout
@@ -265,7 +265,7 @@ When caching is enabled and `disable_cache` is not true, the engine SHALL return
 - **THEN** stores are searched and the cache is neither read nor written
 
 ### Requirement: Telemetry carries no sensitive data
-Each search SHALL produce an active trace span via `start_as_current_span` and, when metrics are enabled, count and latency metrics. Span and metric attributes SHALL hold only counts, status, and generic codes, and SHALL NOT contain query text, user names, store names, or connection details. Exceptions recorded on spans SHALL be sanitized. No new endpoint SHALL be added.
+Each search SHALL produce an active trace span and, when metrics are enabled, count and latency metrics. Span and metric attributes SHALL hold only counts, status, and generic codes, and SHALL NOT contain query text, user names, store names, or connection details. Exceptions recorded on spans SHALL be sanitized. No new endpoint SHALL be added.
 
 #### Scenario: Span attributes
 - **WHEN** a search runs with telemetry enabled

@@ -5,7 +5,7 @@
 
 import math
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, ClassVar
 
@@ -16,7 +16,7 @@ from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import Milv
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.config import MilvusConfig
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.constants import MilvusMetricTypes
 from docpipe.core.retrieval.adapters.vector.client_logs import muted_client_logs
-from docpipe.core.retrieval.adapters.vector.connection_settings import pick_settings
+from docpipe.core.retrieval.adapters.vector.connection_settings import ANY_PATH, pick_settings
 from docpipe.core.retrieval.domain.models.query import Hit
 from docpipe.core.retrieval.domain.models.targets import VectorStoreTarget
 from docpipe.core.retrieval.domain.ports.vector_store_port import VectorStoreQueryPort
@@ -34,6 +34,10 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
     """
 
     provider: ClassVar[str] = "milvus"
+
+    def check_connection(self, *, connection: Mapping[str, Any]) -> None:
+        """Check the settings without connecting."""
+        self._config(connection=connection, path=ANY_PATH)
 
     def search(
         self,
@@ -89,6 +93,11 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
             )
         return [cls._to_hit(row=row, target=target, score=row["distance"]) for row in rows]
 
+    @staticmethod
+    def _config(*, connection: Mapping[str, Any], path: str) -> MilvusConfig:
+        """Read the connection settings with the schema of the ``vectordb`` operator."""
+        return MilvusConfig(**pick_settings(connection=connection, names=_CONNECTION_FIELDS), collection_name=path)
+
     @classmethod
     def _dense_search(
         cls, *, target: VectorStoreTarget, query_vector: Sequence[float], limit: int, deadline: float
@@ -125,8 +134,7 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
     @contextmanager
     def _loaded_collection(cls, *, target: VectorStoreTarget, deadline: float) -> Iterator[PyMilvusClient]:
         """Connect and load the collection, which a restarted server or a new process has not done yet."""
-        settings = pick_settings(connection=target.connection, names=_CONNECTION_FIELDS)
-        config = MilvusConfig(**settings, collection_name=target.path)
+        config = cls._config(connection=target.connection, path=target.path)
         # Connecting uses this timeout twice: to open the connection and to test it.
         timeout = math.ceil(cls._remaining(deadline=deadline) / 2)
         connection = MilvusClient(**config.model_dump(include=_CONNECTION_FIELDS), timeout=timeout)

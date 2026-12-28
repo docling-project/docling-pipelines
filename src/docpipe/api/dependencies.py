@@ -9,8 +9,9 @@ flow services, project services, and other application-level components.
 """
 
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
 from docpipe.core.assets.common.domain.ports import AttachmentRepository
 from docpipe.core.assets.common.domain.ports.asset_repository import AssetRepository
@@ -41,6 +42,12 @@ from docpipe.core.job_management.domain.ports import JobStatsService
 from docpipe.core.projects.application.services.project_service import ProjectService
 from docpipe.core.projects.domain.ports.project_repository import ProjectRepository
 from docpipe.core.projects.factories.project_repository_factory import ProjectRepositoryFactory
+from docpipe.core.retrieval.application.job_queue import SearchJobQueue
+from docpipe.core.retrieval.application.search_service import SearchService
+from docpipe.core.retrieval.domain.exceptions import RetrievalDisabledException
+
+if TYPE_CHECKING:
+    from docpipe.core.retrieval.factories.retrieval_factory import RetrievalServices
 
 
 @lru_cache(maxsize=1)
@@ -292,6 +299,54 @@ def get_derivative_resolver(
         document_library_service=document_library_service,
     )
     return DerivativeQueryService(source=source)
+
+
+def create_retrieval_services() -> "RetrievalServices | None":
+    """Build the retrieval services at startup, or return None when retrieval is disabled."""
+    # Loads the clients of every vector store, so it stays out of the import of the API.
+    from docpipe.core.retrieval.factories.retrieval_factory import RetrievalServiceFactory
+
+    return RetrievalServiceFactory.create(build_resolver=_build_derivative_resolver)
+
+
+def _build_derivative_resolver() -> DerivativeResolverPort:
+    """Build the resolver outside a request, where FastAPI injects nothing."""
+    document_sets = get_document_set_repository()
+    return get_derivative_resolver(
+        data_card_service=get_data_card_service(repository=document_sets),
+        document_set_service=get_document_set_service(
+            repository=document_sets,
+            data_store=get_document_set_data_store(),
+            attachment_repository=get_document_set_attachment_repository(),
+        ),
+        document_library_service=get_document_library_service(repository=get_document_library_repository()),
+    )
+
+
+def is_retrieval_ready(request: Request) -> bool:
+    """Return whether startup built the retrieval services."""
+    return getattr(request.app.state, "retrieval", None) is not None
+
+
+def _get_retrieval_services(request: Request) -> "RetrievalServices":
+    """Return the services built at startup.
+
+    Raises:
+        RetrievalDisabledException: If retrieval is disabled or its configuration is invalid.
+    """
+    if not is_retrieval_ready(request):
+        raise RetrievalDisabledException
+    return request.app.state.retrieval
+
+
+async def get_retrieval_search_service(request: Request) -> SearchService:
+    """Dependency provider for the search service."""
+    return _get_retrieval_services(request).search
+
+
+async def get_retrieval_job_queue(request: Request) -> SearchJobQueue:
+    """Dependency provider for the queue of searches in the background."""
+    return _get_retrieval_services(request).jobs
 
 
 def get_custom_operator_service() -> CustomOperatorService:

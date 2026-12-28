@@ -7,7 +7,7 @@ The HTTP contract of the retrieval service: synchronous and asynchronous search 
 ## ADDED Requirements
 
 ### Requirement: Synchronous search
-The service SHALL accept `POST /v1/retrieval/search` and `POST /v1/retrieval/advanced/search` with a JSON body holding a non-blank `query` (length bounded between 1 and 2,048 characters) and exactly one target: `document_library_id`, `document_set_id`, or `asset_id` with `asset_type` of `document_library` or `document_set`. It SHALL return `200` with a `QueryResponse`. Optional fields are `search_config` (alias `searchConfig`) with `limit`, and `disable_cache`.
+The service SHALL accept `POST /v1/retrieval/search` and `POST /v1/retrieval/advanced/search` with a JSON body holding a non-blank `query` (length bounded between 1 and 2,048 characters) and exactly one target: `document_library_id`, `document_set_id`, or `asset_id` with `asset_type` of `document_library` or `document_set`. It SHALL return `200` with a `QueryResponse`. Optional fields are `disable_cache`, and `search_config` (alias `searchConfig`), which holds `limit`.
 
 #### Scenario: Successful search
 - **WHEN** an authenticated viewer posts a valid query for an existing document library
@@ -102,9 +102,17 @@ Responses SHALL NOT contain connection settings, store names, index or collectio
 - **WHEN** a store is skipped or fails
 - **THEN** `additional_info` holds a note code such as `connection_not_configured` and no store, host, or path
 
+#### Scenario: Unexpected failure
+- **WHEN** a synchronous search fails for any reason other than an unknown target
+- **THEN** the service returns `500` with a generic message, and neither the response nor the log holds the error text
+
 #### Scenario: Partial status
 - **WHEN** at least one store succeeded and at least one was skipped or failed
 - **THEN** `status` is `partial` and the successful results are returned
+
+#### Scenario: Notes that leave nothing out
+- **WHEN** every store that could be searched succeeded and the only notes are `no_vector_store` or `embedding_conflict`
+- **THEN** `status` is `success`
 
 #### Scenario: All stores failed
 - **WHEN** every attempted store failed

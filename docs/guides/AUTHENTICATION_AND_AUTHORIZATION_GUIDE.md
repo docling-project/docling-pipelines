@@ -287,6 +287,7 @@ When auth is enabled these routes stay reachable without a session:
 | Route | Purpose |
 |-------|---------|
 | `GET /`, `GET /health` | Service root and health check |
+| `GET /v2/retrieval/healthz`, `GET /v2/retrieval/readyz` | Probes of the retrieval service |
 | `GET /auth/config` | Auth discovery for the login page |
 | `POST /auth/login`, `POST /auth/logout` | Login and logout |
 | `GET /auth/oauth2/authorize`, `GET /auth/oauth2/callback` | OIDC login round trip |
@@ -302,10 +303,11 @@ Be aware of what this exposes to unauthenticated callers:
 - `GET /auth/oauth2/providers` and `GET /auth/config` return only `name`, `display_name` and `authorize_url` for each
   provider, never client ids, tenant ids or secrets.
 
-`GET /auth/me`, every route under `/api/v1/` other than the documentation routes, and the `/api/*` BFF proxy require a
-session (including the `X-Requested-With` CSRF header on cookie-authenticated `POST`, `PUT`, `PATCH` and `DELETE`
-requests). Requests to `/api/v1/*` with an unsupported HTTP method or an unknown path return `405` or `404` directly
-from FastAPI and are never forwarded to the BFF.
+`GET /auth/me`, every route under `/api/v1/` other than the documentation routes, the retrieval search routes under
+`/v1/retrieval/` and `/v2/retrieval/`, and the `/api/*` BFF proxy require a session (including the `X-Requested-With`
+CSRF header on cookie-authenticated `POST`, `PUT`, `PATCH` and `DELETE` requests). Requests to `/api/v1/*` with an
+unsupported HTTP method or an unknown path return `405` or `404` directly from FastAPI and are never forwarded to the
+BFF.
 
 ## OIDC login
 
