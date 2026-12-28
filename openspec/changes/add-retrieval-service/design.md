@@ -35,6 +35,7 @@ src/docpipe/
       models/query.py                    QueryRequest, QueryResponse, ResultItem, AdditionalInfo
       models/targets.py                  VectorStoreTarget, RetrievalScope
       ports/vector_store_port.py         VectorStoreQueryPort (+ supports_acl_filter capability)
+      ports/query_embedder_port.py       QueryEmbedderPort
       ports/reranker_port.py             RerankerPort
       ports/cache_port.py                RetrievalCachePort
       exceptions.py                      RetrievalException subclasses (extend DocpipeException)
@@ -59,7 +60,7 @@ keyword-only; logging uses `get_logger()` with `%s` formatting; routes use DTOs 
 
 ### D1. Routing is a pure function of the data card
 
-`TargetPlanner.plan(*, derivative, connections, caller)` takes a resolved derivative and the connection config and
+`TargetPlanner.plan(*, derivative, config, adapters, caller)` takes a resolved derivative and the server config and
 returns routable `VectorStoreTarget`s plus a list of generic skip reasons. It reads no store, calls no LLM, and never
 reads `DocumentSet.metadata`. A store is skipped, with a generic note and no store name or path, when:
 
@@ -74,7 +75,7 @@ reads `DocumentSet.metadata`. A store is skipped, with a generic note and no sto
 | the set is ACL-protected and D4 says the store cannot be filtered | `acl_protected_store_skipped` |
 
 Index field names come only from `column_mapping`. A null entry takes the `vectordb` operator default (`document_id`,
-`text`, `vector_embeddings`, `sparse_embeddings`), except `allowed_users`, which has none. The card's embedding
+`text`, `vector_embeddings`, and `sparse_vector` for Milvus or `sparse_embeddings` elsewhere), except `allowed_users`, which has none. The card's embedding
 `feature` is a source table column and is never used as an index field. Cross-flow `conflicts` surface as one generic
 `embedding_conflict` note, and the resolver's newest value is used.
 
