@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pyarrow as pa
+import pytest
 
 from docpipe.core.constants.constants import DocpipeConstants, Metrics
 from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
@@ -152,3 +153,35 @@ def test_gcs_operator_produces_skips_unchanged_and_stops_at_max_files(tmp_path) 
         assert len(tables2[0]) == 2
         skipped = meta2[Metrics.External.SKIPPED_DOCS]
         assert any(entry["id"] == first_id and entry["reason"] == "Document already processed" for entry in skipped)
+
+
+def test_gcs_service_account_json_path_restricted_when_auth_enabled(tmp_path, monkeypatch) -> None:
+    allowed_root = tmp_path / "allowed"
+    allowed_root.mkdir()
+    outside_path = tmp_path / "outside-sa.json"
+    inside_path = allowed_root / "inside-sa.json"
+
+    monkeypatch.setenv("DOCPIPE_INGEST_ALLOWED_PATHS", str(allowed_root))
+
+    with patch("docpipe.core.operators.ingest.ingest_source.is_auth_enabled", return_value=True):
+        op_outside = IngestSourceOperator(
+            {
+                "provider": "gcs",
+                "provider_config": {"bucket": "docs-bucket", "service_account_json_path": str(outside_path)},
+                "job_id": "job-gcs-auth",
+                DocpipeConstants.DATA_STORAGE_TYPE: "local",
+            }
+        )
+        with pytest.raises(ValueError, match="outside the allowed root directories"):
+            op_outside._build_adapter_config(provider="gcs")
+
+        op_inside = IngestSourceOperator(
+            {
+                "provider": "gcs",
+                "provider_config": {"bucket": "docs-bucket", "service_account_json_path": str(inside_path)},
+                "job_id": "job-gcs-auth",
+                DocpipeConstants.DATA_STORAGE_TYPE: "local",
+            }
+        )
+        _adapter, cfg = op_inside._build_adapter_config(provider="gcs")
+        assert cfg.service_account_json_path == str(inside_path)

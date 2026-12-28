@@ -800,6 +800,10 @@ class IngestSourceOperator(AbstractOperator):
 
         if provider == "filesystem" and is_auth_enabled():
             self._validate_filesystem_paths(getattr(config, "paths", []))
+        elif provider == "gcs" and is_auth_enabled():
+            sa_path = getattr(config, "service_account_json_path", None)
+            if sa_path:
+                self._validate_filesystem_paths([sa_path])
 
         # Return both adapter and config to avoid creating adapter twice
         return adapter, config

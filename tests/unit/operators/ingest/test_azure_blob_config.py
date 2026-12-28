@@ -112,6 +112,23 @@ class TestContainerAndUrl:
         assert "leaked" not in rendered
         assert "sig=" not in rendered
 
+    def test_raw_validation_error_hides_credentials(self):
+        with pytest.raises(ValidationError) as url_exc:
+            make_config(
+                connection_string=None,
+                account_url=f"{ACCOUNT_URL}/?sv=2024-01-01&sig=leaked-sas-value",
+                sas_token=SAS_TOKEN,
+            )
+        raw_url_msg = str(url_exc.value)
+        assert "leaked-sas-value" not in raw_url_msg
+        assert "sig=" not in raw_url_msg
+
+        with pytest.raises(ValidationError) as mixed_exc:
+            make_config(connection_string=CONNECTION_STRING, account_url=ACCOUNT_URL, account_key=ACCOUNT_KEY)
+        raw_mixed_msg = str(mixed_exc.value)
+        assert "conn-secret-value" not in raw_mixed_msg
+        assert "account-key-secret-value" not in raw_mixed_msg
+
 
 class TestSecretHandling:
     """Credentials stay out of repr and the published schema."""

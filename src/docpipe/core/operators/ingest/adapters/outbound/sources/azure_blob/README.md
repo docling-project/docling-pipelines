@@ -24,7 +24,7 @@ Provide **exactly one** credential mode in `provider_config` together with `cont
 2. `account_url` + `account_key`
 3. `account_url` + `sas_token`
 
-`account_url` must start with `http://` or `https://` and must not carry a query string, fragment, or user information (pass a SAS token in `sas_token`).
+`connection_string` cannot be combined with `account_url`, `account_key`, or `sas_token`. `account_url` must start with `http://` or `https://` and must not carry a query string, fragment, or user information (pass a SAS token in `sas_token`).
 
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
@@ -69,5 +69,6 @@ File extensions come from the operator-level `include_filter`, and the document 
 
 ## Notes
 
+- **Non-recursive `prefix`:** When `recursive` is `false`, include a trailing slash on folder prefixes (for example, `"documents/"`); otherwise `walk_blobs` returns only the directory prefix itself.
 - **ADLS Gen2 (Hierarchical Namespace):** Accounts with hierarchical namespace enabled are read through the Blob endpoint; directory placeholder blobs marked with `hdi_isfolder=true` are automatically skipped.
 - **Large Containers with Selective `include_filter`:** Azure Blob Storage lists all blobs matching `prefix` on the server side; extension and exclude filters are applied client-side. Because the SDK pager is lazy, listing stops as soon as `max_files` newly processed documents are reached.

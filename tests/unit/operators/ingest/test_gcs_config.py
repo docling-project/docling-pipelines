@@ -103,3 +103,10 @@ class TestSecretHandling:
 
     def test_secret_fields_declare_secret_capable_keys(self):
         assert set(GcsSourceConfig.SECRET_FIELDS) == {"service_account_json", "service_account_json_path", "bucket"}
+
+    def test_raw_validation_error_hides_credentials(self):
+        with pytest.raises(ValidationError) as excinfo:
+            make_config(service_account_json_path="/tmp/sa.json")
+        raw_msg = str(excinfo.value)
+        assert PRIVATE_KEY not in raw_msg
+        assert "sa.json" not in raw_msg

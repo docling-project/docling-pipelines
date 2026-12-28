@@ -100,6 +100,7 @@ class GcsSourceConfig(ObjectStoreSourceConfig):
         return self
 
     model_config = ConfigDict(
+        hide_input_in_errors=True,
         json_schema_extra={
             "example": {
                 "bucket": "my-documents",
