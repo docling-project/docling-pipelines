@@ -10,8 +10,11 @@ from docpipe.api.dto.retrieval_dto import (
     RetrievalResultResponse,
     RetrievalSearchRequest,
     RetrievalSearchResponse,
+    RetrievalSqlDataResponse,
+    RetrievalSqlResultMetadata,
+    RetrievalSqlResultResponse,
 )
-from docpipe.core.retrieval.domain.models.query import QueryRequest, QueryResponse
+from docpipe.core.retrieval.domain.models.query import QueryRequest, QueryResponse, ResultItem, SqlResultItem
 
 
 class RetrievalMapper:
@@ -41,16 +44,21 @@ class RetrievalMapper:
             status=response.status,
             execution_time=response.execution_time_ms,
             generated_text=response.generated_text,
-            results=[
-                RetrievalResultResponse(
-                    source=item.source,
-                    data=[
-                        RetrievalHitResponse(document_id=hit.document_id, text=hit.text, score=hit.score)
-                        for hit in item.data
-                    ],
-                    metadata=RetrievalResultMetadata(document_set_id=item.document_set_id),
-                )
-                for item in response.results
-            ],
+            results=[RetrievalMapper._to_result(item=item) for item in response.results],
             additional_info=RetrievalAdditionalInfo(notes=response.additional_info.notes),
+        )
+
+    @staticmethod
+    def _to_result(*, item: ResultItem | SqlResultItem) -> RetrievalResultResponse | RetrievalSqlResultResponse:
+        """Convert the hits of one store or the rows of one table."""
+        if isinstance(item, SqlResultItem):
+            return RetrievalSqlResultResponse(
+                data=RetrievalSqlDataResponse(columns=item.columns, rows=item.rows),
+                metadata=RetrievalSqlResultMetadata(document_set_id=item.document_set_id, statement=item.statement),
+            )
+        return RetrievalResultResponse(
+            data=[
+                RetrievalHitResponse(document_id=hit.document_id, text=hit.text, score=hit.score) for hit in item.data
+            ],
+            metadata=RetrievalResultMetadata(document_set_id=item.document_set_id),
         )

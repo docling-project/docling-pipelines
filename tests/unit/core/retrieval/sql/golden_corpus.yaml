@@ -1,0 +1,165 @@
+# Statements the validator must accept or reject. The target table is "invoices".
+# Rejected statements are grouped by the rule they break. A rule without an entry fails the tests.
+
+accepted:
+  - SELECT * FROM invoices
+  - SELECT id, entity_total FROM INVOICES WHERE entity_currency = 'EUR' ORDER BY entity_total DESC LIMIT 10;
+  - SELECT i.id FROM "invoices" AS i
+  - SELECT count(*), count(DISTINCT entity_vendor) FROM invoices
+  - SELECT sum(TRY_CAST(replace(entity_total, ',', '') AS DOUBLE)) AS total FROM invoices
+  - SELECT entity_vendor, avg(amount) FROM invoices GROUP BY entity_vendor HAVING count(*) > 1
+  - SELECT * FROM invoices WHERE due < current_date AND amount::DECIMAL(18, 2) > 10000
+  - SELECT date_trunc('month', due) AS month, sum(amount) FROM invoices GROUP BY 1
+  - SELECT * FROM invoices WHERE due + INTERVAL 30 DAY < now()
+  - SELECT id, date_part('year', due), strftime(due, '%Y-%m'), year(due) FROM invoices
+  - SELECT * FROM invoices WHERE lower(entity_vendor) LIKE '%acme%' OR entity_vendor ILIKE 'beta%'
+  - SELECT CASE WHEN amount > 100 THEN 'high' ELSE 'low' END, coalesce(entity_vendor, 'unknown') FROM invoices
+  - SELECT id, row_number() OVER (PARTITION BY entity_vendor ORDER BY amount DESC) AS position FROM invoices
+  - SELECT id, sum(amount) OVER (ORDER BY due ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM invoices
+  - SELECT id FROM invoices QUALIFY rank() OVER (ORDER BY amount DESC) = 1
+  - SELECT sum(amount) FILTER (WHERE entity_currency = 'EUR') FROM invoices
+  - SELECT string_agg(entity_vendor, ', ' ORDER BY entity_vendor) FROM invoices
+  - SELECT * FROM invoices WHERE amount > (SELECT avg(amount) FROM invoices)
+  - SELECT a.id, b.id FROM invoices a JOIN invoices b ON a.entity_vendor = b.entity_vendor AND a.id <> b.id
+  - SELECT id FROM invoices UNION ALL SELECT id FROM invoices
+  - (SELECT id FROM invoices) EXCEPT (SELECT id FROM invoices WHERE amount > 1)
+  - WITH big AS (SELECT * FROM invoices WHERE amount > 100) SELECT count(*) FROM big
+  - WITH a AS (SELECT * FROM invoices), b AS (SELECT * FROM a) SELECT * FROM b JOIN a ON a.id = b.id
+  - WITH big AS (SELECT * FROM invoices) SELECT id FROM big UNION SELECT id FROM big
+  - SELECT * FROM (WITH big AS (SELECT * FROM invoices) SELECT * FROM big) AS nested
+  - SELECT * FROM invoices WHERE EXISTS (SELECT 1 FROM invoices AS other WHERE other.id = invoices.id)
+  - SELECT i.user FROM invoices AS i
+  - SELECT id AS "a"", (SELECT 1 FROM payroll) AS ""b", 'it''s; -- text' FROM invoices
+
+rejected:
+  one_statement:
+    - SELECT * FROM invoices; SELECT * FROM invoices
+    - SELECT * FROM invoices; DROP TABLE invoices
+
+  select_only:
+    - ""
+    - DROP TABLE invoices
+    - INSERT INTO invoices VALUES (1)
+    - UPDATE invoices SET id = 1
+    - DELETE FROM invoices
+    - CREATE TABLE copied AS SELECT * FROM invoices
+    - ALTER TABLE invoices ADD COLUMN x INT
+    - SELECT * INTO copied FROM invoices
+    - EXPLAIN SELECT * FROM invoices
+    - EXPLAIN ANALYZE SELECT * FROM invoices
+    - SUMMARIZE invoices
+    - DESCRIBE invoices
+    - SHOW TABLES
+    - COPY invoices TO 'out.csv'
+    - COPY (SELECT * FROM invoices) TO 'out.csv'
+    - ATTACH 'other.duckdb' AS other
+    - PRAGMA database_list
+    - SET enable_external_access = true
+    - SET threads = 8; SELECT * FROM invoices
+    - SET lock_configuration = false
+    - RESET lock_configuration
+    - INSTALL httpfs
+    - LOAD httpfs
+    - CALL pragma_version()
+    - EXPORT DATABASE 'out'
+    - PIVOT invoices ON entity_vendor
+    - VALUES (1)
+    - FROM invoices
+    - Here is the query
+
+  recursion:
+    - WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n) SELECT * FROM n
+    - SELECT * FROM (WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n) SELECT * FROM n) AS nested
+
+  qualified_name:
+    - SELECT * FROM main.invoices
+    - SELECT * FROM other_db.main.invoices
+    - SELECT * FROM information_schema.tables
+    - SELECT * FROM pg_catalog.pg_tables
+    - SELECT main.invoices.id FROM invoices
+
+  other_table:
+    - SELECT * FROM payroll
+    - SELECT * FROM invoices JOIN payroll ON invoices.id = payroll.id
+    - SELECT * FROM invoices, payroll
+    - SELECT id FROM invoices UNION SELECT id FROM payroll
+    - SELECT (SELECT max(salary) FROM payroll) FROM invoices
+    - SELECT * FROM invoices WHERE id IN (SELECT id FROM payroll)
+    - SELECT * FROM duckdb_tables
+    - SELECT * FROM sqlite_master
+    # A file name instead of a table
+    - SELECT * FROM '/etc/passwd'
+    - SELECT * FROM 'data.parquet'
+    - SELECT * FROM "data.csv"
+    # The CTE hides the real table only inside its own scope, so each of these would read payroll
+    - WITH payroll AS (SELECT * FROM payroll) SELECT * FROM payroll
+    - WITH a AS (SELECT * FROM payroll), payroll AS (SELECT * FROM invoices) SELECT * FROM a
+    - SELECT * FROM payroll WHERE EXISTS (WITH payroll AS (SELECT 1) SELECT 1 FROM payroll)
+    - (WITH payroll AS (SELECT * FROM invoices) SELECT * FROM payroll) UNION SELECT * FROM payroll
+
+  shadowed_table:
+    - WITH invoices AS (SELECT 1 AS id) SELECT * FROM invoices
+    - WITH Invoices AS (SELECT 1 AS id) SELECT * FROM Invoices
+    - SELECT * FROM (WITH invoices AS (SELECT 1 AS id) SELECT * FROM invoices) AS nested
+
+  table_function:
+    - SELECT * FROM read_csv('data.csv')
+    - SELECT * FROM read_parquet('data.parquet')
+    - SELECT * FROM read_text('/etc/passwd')
+    - SELECT * FROM read_blob('/etc/passwd')
+    - SELECT * FROM read_json('data.json')
+    - SELECT * FROM glob('/etc/*')
+    - SELECT * FROM query('SELECT 1')
+    - SELECT * FROM query_table('payroll')
+    - SELECT * FROM duckdb_databases()
+    - SELECT * FROM duckdb_settings()
+    - SELECT * FROM pragma_table_info('invoices')
+    - SELECT * FROM sniff_csv('data.csv')
+    - SELECT * FROM parquet_metadata('data.parquet')
+    - SELECT * FROM range(1000000000)
+    - SELECT * FROM generate_series(1, 1000000000)
+    - SELECT * FROM lower('x')
+    - SELECT * FROM invoices, read_csv('data.csv')
+
+  function:
+    - SELECT getenv('HOME')
+    - SELECT current_setting('temp_directory')
+    - SELECT version()
+    - SELECT repeat('x', 1000000000) FROM invoices
+    - SELECT lpad('x', 1000000000, 'y') FROM invoices
+    - SELECT rpad('x', 1000000000, 'y') FROM invoices
+    - SELECT printf('%1000000000d', 1)
+    - SELECT range(1000000000)
+    - SELECT generate_series(1, 1000000000)
+    - SELECT unnest(range(1000000000))
+    - SELECT current_user
+    - SELECT "current_schema"
+    - SELECT current_schema
+    - SELECT current_catalog
+    - SELECT session_user
+    - SELECT user FROM invoices
+    - SELECT json_extract(entities, '$.total') FROM invoices
+    - SELECT entities ->> '$.total' FROM invoices
+    - SELECT COLUMNS('.*') FROM invoices
+    - SELECT [1, 2, 3]
+    - SELECT * FROM unnest([1, 2]) AS u
+    - SELECT made_up_function(id) FROM invoices
+    - SELECT id FROM invoices WHERE nextval('sequence') > 0
+
+  unknown_syntax:
+    - SELECT * FROM invoices PIVOT (sum(amount) FOR entity_vendor IN ('Acme'))
+    - SELECT * FROM (VALUES (1)) AS v
+    - SELECT * FROM invoices, LATERAL (SELECT 1) AS l
+    - SELECT * FROM invoices TABLESAMPLE 10%
+    - SELECT * FROM invoices USING SAMPLE 10
+    - SELECT * FROM invoices AT (VERSION => 1)
+    - SELECT * FROM invoices WHERE id = ?
+    - SELECT * FROM invoices WHERE id = $1
+    - SELECT id[1] FROM invoices
+    - SELECT id.lower() FROM invoices
+    - SELECT CAST(id AS made_up_type) FROM invoices
+    - SELECT CAST(id AS JSON) FROM invoices
+    - SELECT id FROM invoices FOR UPDATE
+    # SQL inside a quoted unit, which sqlglot writes back without the quotes
+    - SELECT extract("year FROM due), (SELECT max(salary) FROM payroll), extract(day" FROM due) FROM invoices
+    - SELECT date_trunc('month'', due), (SELECT max(salary) FROM payroll), date_trunc(''day', due) FROM invoices

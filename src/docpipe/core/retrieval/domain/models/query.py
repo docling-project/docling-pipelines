@@ -5,6 +5,7 @@
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any
 
 MAX_QUERY_LENGTH = 2048
 MAX_LIMIT = 100
@@ -25,6 +26,14 @@ class NoteCode(StrEnum):
     DOCUMENT_SET_LIMIT = "document_set_limit"
     NO_STORES_ATTEMPTED = "no_stores_attempted"
     NO_STORES_FOUND = "no_stores_found"
+    SQL_DISABLED = "sql_disabled"
+    SQL_UNSUPPORTED_BACKEND = "sql_unsupported_backend"
+    SQL_TARGET_INVALID = "sql_target_invalid"
+    SQL_REJECTED = "sql_rejected"
+    SQL_TIMEOUT = "sql_timeout"
+    SQL_UNAVAILABLE = "sql_unavailable"
+    SQL_FAILED = "sql_failed"
+    SQL_ROWS_TRUNCATED = "sql_rows_truncated"
 
 
 class QueryStatus(StrEnum):
@@ -65,11 +74,25 @@ class Hit:
 
 @dataclass(frozen=True, kw_only=True)
 class ResultItem:
-    """The hits of one store, best first."""
+    """The hits of one store, best first.
+
+    ``correlatable`` tells whether the hits carry the ``id`` that the document set's table uses.
+    """
 
     document_set_id: str
     data: list[Hit]
-    source: str = "vector"
+    correlatable: bool = False
+
+
+@dataclass(frozen=True, kw_only=True)
+class SqlResultItem:
+    """The rows a generated query returned from the table of one document set, and whether it had more of them."""
+
+    document_set_id: str
+    statement: str
+    columns: list[str]
+    rows: list[list[Any]]
+    truncated: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -87,5 +110,5 @@ class QueryResponse:
     status: QueryStatus
     execution_time_ms: int
     generated_text: str | None = None
-    results: list[ResultItem] = field(default_factory=list)
+    results: list[ResultItem | SqlResultItem] = field(default_factory=list)
     additional_info: AdditionalInfo = field(default_factory=AdditionalInfo)

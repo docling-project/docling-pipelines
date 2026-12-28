@@ -3,6 +3,7 @@
 
 """Errors raised by retrieval."""
 
+from docpipe.core.retrieval.domain.models.sql import SqlErrorCategory
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 
@@ -39,3 +40,12 @@ class SearchFailedException(RetrievalException):
 
     def __init__(self) -> None:
         super().__init__("The search failed", status_code=500)
+
+
+class SqlQueryError(RetrievalException):
+    """A query failed. Of the engine's exception it keeps the class name only: the text can quote a path or a cell."""
+
+    def __init__(self, *, category: SqlErrorCategory, error_type: str | None = None) -> None:
+        super().__init__(f"SQL query failed: {category}")
+        self.category = category
+        self.error_type = error_type

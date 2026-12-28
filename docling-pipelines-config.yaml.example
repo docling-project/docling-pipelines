@@ -161,6 +161,19 @@ retrieval:
   #     api_key: "${LITELLM_API_KEY}"
   synthesis:
     max_context_chunks: 8
+    max_sql_rows: 50            # Rows of query results in the context
+
+  # Lets the model above write one read-only query for the DuckDB table of each document set.
+  # A query locks the database file while it runs, which can delay the asset API and ingestion.
+  sql:
+    enabled: false
+    timeout_seconds: 15         # Per query
+    interrupt_grace_seconds: 5  # How long to wait for a query to stop after its timeout
+    lock_timeout_seconds: 5     # How long to wait for the database file
+    max_retries: 2              # Corrections after a failed query, so at most 3 attempts
+    max_rows: 1000              # Rows returned per query
+    max_memory: "512MB"         # A query that needs more fails; nothing is written to disk
+    threads: 2
 
   cache:
     enabled: true

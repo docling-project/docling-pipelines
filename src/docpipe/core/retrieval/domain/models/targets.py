@@ -21,7 +21,8 @@ class VectorStoreTarget:
     """One vector store to search for one document set.
 
     ``connection`` holds credentials, so it stays out of ``repr``. ``acl_user`` and ``allowed_users_field`` are
-    set only for a protected document set, and then every hit must be readable by that user.
+    set only for a protected document set, and then every hit must be readable by that user. ``correlatable`` tells
+    whether the hits carry the ``id`` that the document set's table uses.
     """
 
     document_set_id: str
@@ -33,6 +34,7 @@ class VectorStoreTarget:
     text_field: str
     vector_field: str
     sparse_field: str | None = None
+    correlatable: bool = False
     allowed_users_field: str | None = None
     acl_user: str | None = field(default=None, repr=False)
 

@@ -14,6 +14,7 @@ from docpipe.core.retrieval.factories.config import RetrievalConfig
 from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
 
 _EXAMPLE_FILE = Path(__file__).parents[5] / "docling-pipelines-config.yaml.example"
+_LLM = {"provider": "litellm", "model_id": "m"}
 
 
 def _stores(vector_stores: Any) -> dict[str, dict[str, dict[str, Any]]]:
@@ -55,6 +56,19 @@ class TestLoad:
         {"cache": {"ttl_seconds": 0}},
         {"async_queue": {"max_depth": 0}},
         {"llm": {"provider": "litellm"}},
+        {"synthesis": {"max_sql_rows": 0}},
+        {"sql": {"timeout_seconds": 0}},
+        {"sql": {"timeout_seconds": float("inf")}},
+        {"sql": {"interrupt_grace_seconds": 0}},
+        {"sql": {"lock_timeout_seconds": -1}},
+        {"sql": {"max_retries": -1}},
+        {"sql": {"max_rows": 0}},
+        {"sql": {"threads": 0}},
+        {"sql": {"threads": "2; SET lock_configuration = false"}},
+        {"sql": {"max_memory": "512"}},
+        {"sql": {"max_memory": "0MB"}},
+        {"sql": {"max_memory": "512MB\n"}},
+        {"sql": {"max_memory": "1GB'; SET threads = 64; --"}},
     ],
 )
 def test_out_of_range_values_are_rejected(block: dict[str, Any]) -> None:
@@ -66,6 +80,31 @@ def test_out_of_range_values_are_rejected(block: dict[str, Any]) -> None:
 def test_malformed_allowed_models_is_rejected(allowed_models: Any) -> None:
     with pytest.raises(ValidationError):
         RetrievalConfig.model_validate({"embeddings": {"allowed_models": allowed_models}})
+
+
+def test_sql_defaults() -> None:
+    config = RetrievalConfig()
+
+    assert config.sql.model_dump() == {
+        "enabled": False,
+        "timeout_seconds": 15,
+        "interrupt_grace_seconds": 5,
+        "lock_timeout_seconds": 5,
+        "max_retries": 2,
+        "max_rows": 1000,
+        "max_memory": "512MB",
+        "threads": 2,
+    }
+    assert config.synthesis.max_sql_rows == 50
+
+
+@pytest.mark.parametrize(
+    ("sql_enabled", "llm", "expected"),
+    [(True, _LLM, True), (True, None, False), (False, _LLM, False)],
+)
+def test_sql_needs_the_switch_and_a_model(sql_enabled: bool, llm: dict[str, str] | None, expected: bool) -> None:
+    config = RetrievalConfig.model_validate({"sql": {"enabled": sql_enabled}, "llm": llm})
+    assert config.sql_enabled is expected
 
 
 class TestConnections:
