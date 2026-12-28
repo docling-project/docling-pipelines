@@ -1,8 +1,8 @@
 # Tasks
 
 ## 1. Data
-- [ ] 1.1 BFF routes for libraries, sets, data cards and the agent, with tests
-- [ ] 1.2 Types, API actions and state for libraries and sets, with tests
+- [x] 1.1 BFF routes for libraries, sets, data cards and the agent, with tests
+- [x] 1.2 Types, API actions and state for libraries and sets, with tests
 
 ## 2. Pages
 - [ ] 2.1 Shared parts: collapsible section, value card with edit dialog, About this asset panel

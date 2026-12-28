@@ -8,6 +8,10 @@ import { routes as projectsRoutes } from '../../../server/controllers/projects-c
 import { routes as validationRoutes } from '../../../server/controllers/validation-controller';
 import { routes as operatorRoutes } from '../../../server/controllers/operator-controller';
 import { routes as documentClassRoutes } from '../../../server/controllers/document-class-controller';
+import { routes as documentLibraryRoutes } from '../../../server/controllers/document-library-controller';
+import { routes as documentSetRoutes } from '../../../server/controllers/document-set-controller';
+import { routes as retrievalAgentRoutes } from '../../../server/controllers/retrieval-agent-controller';
+import { logUtil } from '../../../src/utils/logger';
 
 
 type Handler = (req: unknown, res: unknown) => Promise<unknown> | unknown;
@@ -58,7 +62,9 @@ const BROWSER_HEADERS = {
 
 const makeReq = (overrides: Record<string, unknown> = {}) => ({
   headers: BROWSER_HEADERS,
-  params: { flowId: 'f1', projectId: 'p1', jobRunId: 'r1', provider: 'ollama' },
+  params: {
+    flowId: 'f1', projectId: 'p1', jobRunId: 'r1', provider: 'ollama', libraryId: 'l1', documentSetId: 's1', queryId: 'q1',
+  },
   query: { flow_ids: 'f1,f2', name: 'x' },
   body: { name: 'new-name' },
   ...overrides,
@@ -106,6 +112,20 @@ const CASES: Array<{ name: string; register: (router: never) => void; key: strin
   { name: 'operator enrich', register: operatorRoutes, key: 'POST /enrichFlowFeatures', method: 'post' },
   { name: 'provider models (inline Accept)', register: operatorRoutes, key: 'GET /providers/:provider/models', method: 'get' },
   { name: 'document classes (inline Accept)', register: documentClassRoutes, key: 'GET /documentClasses', method: 'get' },
+  { name: 'libraries list', register: documentLibraryRoutes, key: 'GET /document-libraries', method: 'get' },
+  { name: 'libraries create', register: documentLibraryRoutes, key: 'POST /document-libraries', method: 'post' },
+  { name: 'libraries get', register: documentLibraryRoutes, key: 'GET /document-libraries/:libraryId', method: 'get' },
+  { name: 'libraries patch', register: documentLibraryRoutes, key: 'PATCH /document-libraries/:libraryId', method: 'patch' },
+  { name: 'library sets list', register: documentLibraryRoutes, key: 'GET /document-libraries/:libraryId/document-sets', method: 'get' },
+  { name: 'library sets add', register: documentLibraryRoutes, key: 'PUT /document-libraries/:libraryId/document-sets', method: 'put' },
+  { name: 'library sets remove', register: documentLibraryRoutes, key: 'DELETE /document-libraries/:libraryId/document-sets', method: 'delete' },
+  { name: 'sets list', register: documentSetRoutes, key: 'GET /document-sets', method: 'get' },
+  { name: 'sets get', register: documentSetRoutes, key: 'GET /document-sets/:documentSetId', method: 'get' },
+  { name: 'sets patch', register: documentSetRoutes, key: 'PATCH /document-sets/:documentSetId', method: 'patch' },
+  { name: 'data card get', register: documentSetRoutes, key: 'GET /document-sets/:documentSetId/data-card', method: 'get' },
+  { name: 'data card patch', register: documentSetRoutes, key: 'PATCH /document-sets/:documentSetId/data-card', method: 'patch' },
+  { name: 'agent start', register: retrievalAgentRoutes, key: 'POST /retrieval/agent/search', method: 'post' },
+  { name: 'agent result', register: retrievalAgentRoutes, key: 'GET /retrieval/agent/search/result/:queryId', method: 'get' },
 ];
 
 describe('BFF header forwarding', () => {
@@ -169,6 +189,59 @@ describe('BFF header forwarding', () => {
     const headers = upstreamHeaders(requestSpy as never);
     expect(headers).not.toHaveProperty('Cookie');
     expect(headers).not.toHaveProperty('Authorization');
+  });
+});
+
+describe('document library and agent routes', () => {
+  let requestSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    process.env.BACKEND_API_URL = 'http://backend.test';
+    requestSpy = vi.spyOn(axios, 'request').mockResolvedValue(okResponse as never);
+  });
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  const call = async (register: (router: never) => void, key: string, overrides = {}) => {
+    const res = makeRes();
+    await collectHandlers(register).get(key)!(makeReq(overrides), res);
+    return res;
+  };
+  const upstreamUrl = () => (requestSpy.mock.calls[0]?.[0] as { url: string }).url;
+
+  it('passes the IDs of the document sets and an empty 204 on', async () => {
+    requestSpy.mockResolvedValue({ status: 204, data: '' } as never);
+
+    const res = await call(documentLibraryRoutes, 'PUT /document-libraries/:libraryId/document-sets', {
+      query: { document_sets_ids: 'a,b' },
+    });
+
+    expect(decodeURIComponent(JSON.stringify(requestSpy.mock.calls[0]?.[0]))).toContain('a,b');
+    expect(res.statusCode).toBe(204);
+    expect(res.json).not.toHaveBeenCalled();
+  });
+
+  it('keeps status 202 of a pending run and calls the route outside /api/v1', async () => {
+    requestSpy.mockResolvedValue({ status: 202, data: { status: 'pending' } } as never);
+
+    const res = await call(retrievalAgentRoutes, 'GET /retrieval/agent/search/result/:queryId');
+
+    expect(upstreamUrl()).toBe('http://backend.test/v2/retrieval/agent/search/result/q1');
+    expect(res.statusCode).toBe(202);
+    expect(res.body).toEqual({ status: 'pending' });
+  });
+
+  it('returns the error of the agent to the client but keeps its text out of the log', async () => {
+    const errorLog = vi.spyOn(logUtil, 'error');
+    const body = { errors: [{ code: 'validation_error', message: 'secret question' }] };
+    requestSpy.mockRejectedValue(new AxiosError('failed', 'ERR', undefined, undefined, { status: 400, data: body } as never));
+
+    const res = await call(retrievalAgentRoutes, 'POST /retrieval/agent/search', { body: { query: 'secret question' } });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toEqual(body);
+    expect(errorLog).toHaveBeenCalled();
+    expect(JSON.stringify(errorLog.mock.calls.map(([entry]) => entry.data))).not.toContain('secret');
   });
 });
 

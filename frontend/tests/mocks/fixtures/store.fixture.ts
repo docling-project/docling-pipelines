@@ -5,6 +5,7 @@ import jobRunReducer from '@/slices/jobRunSlice';
 import assetsReducer from '@/slices/assetsSlice';
 import projectsReducer from '@/slices/projectsSlice';
 import notificationsReducer from '@/slices/notificationsSlice';
+import documentAssetsReducer from '@/slices/documentAssetsSlice';
 import authReducer, { LOCAL_ADMIN_USER } from '@/slices/authSlice';
 import type { AuthRole, AuthState } from '@/types';
 import type { RootState } from '@/store';
@@ -18,6 +19,7 @@ export const rootReducer = combineReducers({
   assets: assetsReducer,
   projects: projectsReducer,
   notifications: notificationsReducer,
+  documentAssets: documentAssetsReducer,
   auth: authReducer,
 });
 

@@ -13,6 +13,9 @@ import { DEFAULT_LOCALE } from '@/i18n';
 import { addNotification } from '@/slices/notificationsSlice';
 import { messages } from './client.messages';
 
+/** Routes of the agent, whose error bodies stay out of the log. */
+const AGENT_URL = '/api/retrieval/agent/';
+
 const logger = log4js.getLogger('api.client');
 
 /** Minimal store interface needed by the HTTP client interceptors. */
@@ -226,7 +229,8 @@ apiClient.interceptors.response.use(
           url: error.config?.url,
           status: error.response.status,
           statusText: error.response.statusText,
-          data: error.response.data,
+          // An error of the agent can repeat the question or a passage.
+          ...(!cleanUrl.startsWith(AGENT_URL) && { data: error.response.data }),
         },
       });
     } else if (error.request) {
