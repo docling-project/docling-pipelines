@@ -1,0 +1,46 @@
+# Document set page
+
+## ADDED Requirements
+
+### Requirement: Set page layout
+The UI SHALL provide `/ui/document-sets/:document_set_id` with the breadcrumb `Document libraries / <name>` and the About this asset panel, showing asset type, description, size, number of documents and pages, storage, retrieval of access control list, tags and the dates of creation and change. Description and tags SHALL be editable.
+
+#### Scenario: Tags keep other metadata
+- **WHEN** a user changes the tags of a set whose metadata has other entries
+- **THEN** the other entries are still there after the update
+
+### Requirement: Ingestion, transformation and curation
+The page SHALL show, per flow on the data card, the sources, the flow, the job and the latest run with its operators in order. A flow or run that still exists SHALL be a link. A deleted flow SHALL keep its recorded name without a link. Runs without a valid time SHALL never be shown as the latest while another run has one.
+
+#### Scenario: Recorded flow
+- **WHEN** the data card names a flow that exists
+- **THEN** its name links to the flow page and the operators of the latest run are listed in recorded order
+
+#### Scenario: Two flows wrote to the set
+- **WHEN** the data card has two flows
+- **THEN** both are shown with their own source, run and operators
+
+#### Scenario: No recorded runs
+- **WHEN** the data card has no flows
+- **THEN** the section says that nothing was recorded
+
+### Requirement: Output table
+The page SHALL list each store that the operators of the latest runs wrote to with derivative name, connection and path. The same store SHALL appear once. A missing value SHALL read as a dash.
+
+#### Scenario: Vector store output
+- **WHEN** an operator of the latest run has a derivative store with name, connection and path
+- **THEN** one row shows the three values
+
+### Requirement: Data card
+The page SHALL show curator, purpose, summary, language and collection criteria as cards and SHALL let a user edit each of them. Changing one value SHALL not change the others. A missing value SHALL read "No … added yet."
+
+#### Scenario: Summary added
+- **WHEN** a user adds a summary and the API accepts it
+- **THEN** the card shows it and all other cards keep their values
+
+### Requirement: Containing libraries
+The page SHALL list the libraries that contain the set, with name, description, number of sets and tags, and SHALL let a user add the set to further libraries and remove it from selected ones.
+
+#### Scenario: Set in two libraries
+- **WHEN** two libraries contain the set
+- **THEN** both are listed and link to their pages

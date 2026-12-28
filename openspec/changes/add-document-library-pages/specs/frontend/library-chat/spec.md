@@ -1,0 +1,70 @@
+# Library chat
+
+## ADDED Requirements
+
+### Requirement: Ask the library
+The Chat tab SHALL send a question with the ID of the library to the agent route and poll about once a second until the run ends. One question SHALL run at a time. A library without document sets SHALL show a hint to add one instead of an input that cannot work. The page SHALL say that each question is answered on its own.
+
+#### Scenario: Question answered
+- **WHEN** a user sends a question and the run succeeds
+- **THEN** the question, the steps and the answer appear in the chat
+
+#### Scenario: Blank question
+- **WHEN** the input holds only spaces
+- **THEN** nothing is sent
+
+### Requirement: Show what the agent does and why
+While a run is pending, the chat SHALL show each step in order with a plain title for its action, the reason that the agent gave, its state and, when it is done, the number of results. When no step is running it SHALL show that the agent is thinking. A step without a reason SHALL still have its title. Polling SHALL NOT close a step that the user opened or move the page while the user reads further up.
+
+#### Scenario: Step running
+- **WHEN** a poll returns a running `query_tables` step with a reason
+- **THEN** the chat shows that tables are being queried and the reason below it
+
+#### Scenario: Between two steps
+- **WHEN** all returned steps are done and the run is pending
+- **THEN** the chat shows that the agent is thinking
+
+#### Scenario: Answer arrives
+- **WHEN** the run ends with an answer
+- **THEN** the steps collapse into a summary that the user can open again
+
+#### Scenario: Unknown action
+- **WHEN** a step has an action that the page does not know
+- **THEN** it is shown with a general title and the chat keeps working
+
+### Requirement: Answer and sources
+The chat SHALL render the answer as Markdown and list its sources below: passages with document name and text, and queried tables with their rows and SQL statement. A partial result SHALL be marked as incomplete with its notes in plain words. A finished run without an answer SHALL say so and still show the sources.
+
+#### Scenario: Answer from a table
+- **WHEN** the result holds SQL rows
+- **THEN** the sources show the rows as a table and the statement as code
+
+#### Scenario: Partial result
+- **WHEN** the status is `partial`
+- **THEN** the answer appears with a notice that names what was left out
+
+### Requirement: Untrusted text
+Reasons, passages, document names and table values SHALL be shown as plain text. HTML in an answer SHALL not run, remote images SHALL not be loaded, and only `http` and `https` links SHALL work.
+
+#### Scenario: Markup in a reason
+- **WHEN** a reason contains an image tag, a script tag or a Markdown link
+- **THEN** the characters are shown and nothing is loaded or run
+
+#### Scenario: Remote image in an answer
+- **WHEN** an answer contains a Markdown image with a remote address
+- **THEN** the browser sends no request to that address
+
+### Requirement: Errors and end of a session
+The chat SHALL explain in plain words when the agent is turned off, when too many questions are running, when access is missing and when a result has expired, and SHALL let the user ask again. Leaving the page, a new session and a sign-out SHALL stop polling and clear the transcript. The transcript SHALL NOT be written to browser storage.
+
+#### Scenario: Agent turned off
+- **WHEN** the API answers `retrieval_agent_disabled`
+- **THEN** the chat says that an administrator has to turn the agent on
+
+#### Scenario: Late answer
+- **WHEN** a result arrives after a new session was started
+- **THEN** it does not appear in the new session
+
+#### Scenario: Stop
+- **WHEN** the user stops a running question
+- **THEN** polling ends, the chat says that the question was stopped and a new one can be asked
