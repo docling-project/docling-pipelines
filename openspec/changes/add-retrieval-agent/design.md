@@ -142,6 +142,11 @@ with its rows. `status` is `partial` when the run stopped early, a store or the 
 `error` when there is neither an answer nor a result. A wrong column that the model corrected is no loss, and neither is a
 cut look at a table; its entry is marked `truncated`. New notes: `agent_stopped_early` and `agent_citation_removed`.
 
+A greeting asks for nothing, but the rule that an answer needs a tool result made the agent search for it. The model now
+replies to such a message with a fixed marker, and the response holds the note `agent_no_question` instead of text. In a trial
+with a real model, 2 of 80 short questions were taken for greetings, so the model has to confirm the marker once. The model
+cannot use this to answer from memory, because its own words are never returned. A client shows a reply in its own language.
+
 ### D8. Tool calling port
 
 `LLMToolCallingPort.chat_with_tools(messages, tools, timeout)` returns text, tool calls and token counts. It is a port of its

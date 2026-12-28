@@ -43,6 +43,7 @@ _INFORMATIONAL_NOTES = {
     NoteCode.EMBEDDING_CONFLICT,
     NoteCode.SQL_DISABLED,
     NoteCode.SQL_NOT_APPLICABLE,
+    NoteCode.AGENT_NO_QUESTION,
 }
 
 
@@ -240,12 +241,13 @@ class SearchService:
         answered = await self._agent.answer(
             question=request.query, limit=limit, document_sets=document_sets, plans=plans, started=started, steps=steps
         )
+        asks_nothing = NoteCode.AGENT_NO_QUESTION in answered.notes
         response = self._response(
             results=answered.results,
             text=answered.text,
             notes=[*notes, *answered.notes],
-            has_failed=not (answered.text or answered.results),
-            is_partial=answered.text is None,
+            has_failed=not (answered.text or answered.results or asks_nothing),
+            is_partial=answered.text is None and not asks_nothing,
         )
         info = replace(response.additional_info, agent_steps=steps, agent_budget=answered.budget)
         return replace(response, additional_info=info)

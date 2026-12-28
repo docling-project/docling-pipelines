@@ -39,6 +39,7 @@ class NoteCode(StrEnum):
     SQL_ROWS_TRUNCATED = "sql_rows_truncated"
     AGENT_STOPPED_EARLY = "agent_stopped_early"
     AGENT_CITATION_REMOVED = "agent_citation_removed"
+    AGENT_NO_QUESTION = "agent_no_question"
 
 
 class QueryStatus(StrEnum):

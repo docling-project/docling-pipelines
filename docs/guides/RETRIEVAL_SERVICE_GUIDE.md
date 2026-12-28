@@ -554,6 +554,7 @@ elements, and binary values are replaced by their length.
 | `sql_rows_truncated` | There were more than `retrieval.sql.max_rows` rows |
 | `agent_stopped_early` | A limit or a failed model call ended the run before the model had finished; the answer was written from what it had found |
 | `agent_citation_removed` | The answer cited a document that the model had not read, and the citation was removed |
+| `agent_no_question` | The message asked for nothing, such as a greeting. Nothing was searched and `generated_text` is null. Does not affect `status` |
 | `document_set_limit` | The library has more sets than `retrieval.max_document_sets`; only the first ones were searched |
 
 Notes never name a store, host or model. Those details are not returned to callers.

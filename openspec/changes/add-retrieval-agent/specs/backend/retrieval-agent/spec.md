@@ -128,6 +128,21 @@ A text reply before any tool has run, or a reply that writes a tool call as text
 - **WHEN** the model never calls a tool
 - **THEN** its reply is discarded and the answer is written from one search
 
+### Requirement: Message without a question
+When the message asks for nothing, such as a greeting or a thank-you, the run SHALL end without a search. The model SHALL confirm this once before the run ends. `status` SHALL be `success`, `generated_text` SHALL be null, `results` SHALL be empty, and the note `agent_no_question` SHALL be recorded. Text that the model adds SHALL NOT be returned, because nothing supports it.
+
+#### Scenario: Greeting
+- **WHEN** the message is "hi"
+- **THEN** no tool is called and the response holds the note `agent_no_question` and no text
+
+#### Scenario: Greeting with a question
+- **WHEN** the message is "hi, how many invoices are in EUR?"
+- **THEN** the agent works on the question
+
+#### Scenario: Short question taken for a greeting
+- **WHEN** the model takes "PO-70023" for a greeting and calls a tool when it is asked to confirm
+- **THEN** the agent works on the question
+
 ### Requirement: The model knows the library
 The first message SHALL describe the document sets that a search would cover: name, purpose and summary from the data card, whether the text can be searched, and for each table that can be queried its visible columns with type and description. It SHALL hold no values from the tables, and no path, host, connection name, or model name. The text SHALL be marked as data. A set over `max_document_sets` SHALL be left out with the note `document_set_limit`.
 

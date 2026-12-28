@@ -245,6 +245,26 @@ class TestEvidence:
 
         assert _ask(library).generated_text == "14.5"
 
+    @pytest.mark.parametrize("text", ["NO_QUESTION", "NO_QUESTION. The total is 42."])
+    def test_greeting_ends_the_run_without_a_search_or_words_of_the_model(self, tmp_path: Path, text: str) -> None:
+        library = Library(tmp_path, answer(text))
+        library.sets.pop()
+
+        response = _ask(library)
+
+        assert (response.status, response.generated_text, response.results) == (QueryStatus.SUCCESS, None, [])
+        assert own_notes(response) == [NoteCode.AGENT_NO_QUESTION]
+        library.store.search.assert_not_called()
+        library.model.chat.assert_not_called()
+
+    def test_question_taken_for_a_greeting_gets_a_second_look(self, tmp_path: Path) -> None:
+        library = Library(tmp_path, answer("NO_QUESTION"), sql(_TOTAL), answer("14.5"))
+
+        response = _ask(library)
+
+        assert response.generated_text == "14.5"
+        assert own_notes(response) == []
+
     def test_model_without_a_call_gets_one_search(self, tmp_path: Path) -> None:
         library = Library(tmp_path, answer("42"))
 

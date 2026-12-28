@@ -13,7 +13,13 @@ from typing import Any
 
 from docpipe.core.ports.llm_tool_calling_port import ToolCall, ToolChatReply
 from docpipe.core.retrieval.application.agent.deadline import finish_by
-from docpipe.core.retrieval.application.agent.prompts import QUERY_TABLES, REMINDER, SEARCH_TEXT
+from docpipe.core.retrieval.application.agent.prompts import (
+    CHECK_NO_QUESTION,
+    NO_QUESTION,
+    QUERY_TABLES,
+    REMINDER,
+    SEARCH_TEXT,
+)
 from docpipe.core.retrieval.application.agent.steps import record_step
 from docpipe.core.retrieval.application.agent.tools import AgentTools
 from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentStep
@@ -36,6 +42,7 @@ class LoopOutcome:
     """The answer of the model, or None when it did not finish, and what the loop has spent."""
 
     answer: str | None = None
+    asks_nothing: bool = False
     model_calls: int = 0
     tool_calls: int = 0
     input_tokens: int = 0
@@ -90,10 +97,16 @@ class AgentLoop:
             text = (reply.content or "").strip()
             if reply.truncated:
                 break
-            if text and self._tools.evidence.has_searched and not _CALL_AS_TEXT.search(text):
+            reminder = REMINDER
+            if text.startswith(NO_QUESTION):
+                # The model can take a short question for a greeting, so it has to say this twice.
+                if is_reminded:
+                    return self._outcome(asks_nothing=True)
+                reminder = CHECK_NO_QUESTION
+            elif text and self._tools.evidence.has_searched and not _CALL_AS_TEXT.search(text):
                 return self._outcome(answer=text)
             if is_reminded or not self._add(
-                {"role": "assistant", "content": text}, {"role": "user", "content": REMINDER}
+                {"role": "assistant", "content": text}, {"role": "user", "content": reminder}
             ):
                 break
             is_reminded = True
@@ -186,10 +199,11 @@ class AgentLoop:
         used = sum(_size(message) for message in self._messages)
         return self._config.max_context_characters - used - len(json.dumps(self._tools.schemas))
 
-    def _outcome(self, *, answer: str | None = None) -> LoopOutcome:
+    def _outcome(self, *, answer: str | None = None, asks_nothing: bool = False) -> LoopOutcome:
         """Return the answer with what the run has spent."""
         return LoopOutcome(
             answer=answer,
+            asks_nothing=asks_nothing,
             model_calls=self._model_calls,
             tool_calls=self._tool_calls,
             input_tokens=self._input_tokens,

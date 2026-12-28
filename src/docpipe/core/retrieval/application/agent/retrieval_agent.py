@@ -143,6 +143,11 @@ class RetrievalAgent:
             )
             self._record(outcome=outcome, span=span)
 
+        if outcome.asks_nothing:
+            # The words of the model are left out, because nothing supports them.
+            notes.append(NoteCode.AGENT_NO_QUESTION)
+            return AgentAnswer(text=None, results=[], notes=notes, budget=self._budget(outcome=outcome))
+
         text = outcome.answer
         if text is None:
             notes.append(NoteCode.AGENT_STOPPED_EARLY)
@@ -218,4 +223,6 @@ class RetrievalAgent:
         telemetry.set_span_attribute("retrieval.agent.tool_calls", outcome.tool_calls, span=span)
         telemetry.set_span_attribute("retrieval.agent.input_tokens", outcome.input_tokens, span=span)
         telemetry.set_span_attribute("retrieval.agent.output_tokens", outcome.output_tokens, span=span)
-        telemetry.set_span_attribute("retrieval.agent.stopped_early", outcome.answer is None, span=span)
+        telemetry.set_span_attribute(
+            "retrieval.agent.stopped_early", outcome.answer is None and not outcome.asks_nothing, span=span
+        )
