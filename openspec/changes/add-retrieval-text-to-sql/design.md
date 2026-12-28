@@ -23,7 +23,7 @@ core/retrieval/
   domain/
     models/sql.py                    SqlTableTarget, SqlOutcome, SqlErrorCategory
     ports/sql_engine_port.py         SQLEnginePort: describe(), execute(); CancelHandle
-    ports/sql_target_source_port.py  SqlTargetSourcePort: target_for(document_set_id)
+    ports/sql_target_source_port.py  SqlTargetSourcePort: target_for(document_set_id), none without a table of its own
   application/
     sql_validator.py                 SqlValidator (pure, staticmethods, module-constant allowlists)
     sql_retriever.py                 prompt -> validate -> execute -> bounded repair loop
@@ -67,7 +67,7 @@ and one statement per set.
 
 ### D3. Prompt inputs
 
-The model sees the set's name, the table's column names and types (from a trusted `DESCRIBE`, at most 200 columns, a
+The model sees the set's name, the visible columns with their types (from a trusted `DESCRIBE`, at most 200 columns, a
 note when truncated), the SQL dialect, and the rules. It sees no row values and no document text, so document content
 cannot steer SQL generation. When the set also has a correlatable vector store, the prompt adds one rule: include the
 `id` column, unless the statement combines rows, as `SUM` and `COUNT` do. A total belongs to no single document, so
@@ -77,6 +77,19 @@ Extracted fields are stored as text (`entity_<key>` columns, with `expand_extrac
 model to remove thousands separators and use `TRY_CAST` before it calculates. A value that does not convert becomes `NULL`
 and is left out of an aggregate, which the guide states. Without `expand_extracted_data` the fields are in one JSON column,
 which SQL cannot read because the function list has no JSON functions.
+
+Not every stored column is for a reader. `path`, `source_id`, `metadata` and `doc_id_hash` record how the flow handled a
+file, `entities` repeats the extracted fields, and `name` is the file name, which models take for the name of a company.
+The engine therefore puts a temporary view with the visible columns in front of the table. Leaving the others out of the
+prompt only would not stop `SELECT *`. The view needs no change to the validated statement, because DuckDB finds temporary
+objects first and the validator accepts no name with a schema. The few columns that describe the file carry a fixed
+description. The meaning of an extracted field is only in its name, because the table does not store more.
+
+Two things keep the model from inventing SQL. It does not see columns of nested types, such as chunks and embeddings,
+because the validator accepts no function that reads them. And it may answer `NONE`: in a library every table gets the
+same question, and most questions are about one set. Declining is recorded as `sql_not_applicable` and is not a failure.
+The rules also ask for a match on the distinctive words of a name, because documents spell the same company in several
+ways, and for the columns a reader knows a row by, because the `id` alone means nothing to the model that writes the answer.
 
 ### D4. The validator (gate 1)
 
@@ -189,6 +202,11 @@ runs at most `max_retries` correction attempts, that is `max_retries + 1` attemp
 triggers a correction, so a model cannot probe the validator by trial. Raw exception text is never returned in
 responses, and tracebacks are not logged either: the SQL path opens connections in quiet mode (D6) and logs one record per
 failure with the category and the exception class name only.
+
+An empty result gets one second look. The model does not know the values, so it can look for a company among the buyers
+although it is a vendor, and an answer built on that says that nothing exists. The second statement goes through the same
+validator, and it replaces the first only when it finds rows. The risk is a loosened filter that turns a true "none" into a
+wrong hit, so the prompt asks to keep every condition of the question, and the executed statement is in the result.
 
 ### D10. ACL
 

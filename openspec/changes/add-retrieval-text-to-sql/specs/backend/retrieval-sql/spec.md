@@ -18,7 +18,7 @@ SQL retrieval SHALL run only when `retrieval.sql.enabled` is true and an inferen
 - **THEN** no SQL is generated, the informational note `sql_disabled` is recorded, and `status` is not degraded
 
 ### Requirement: Eligible tables only
-A document set SHALL be queried by SQL only when its storage attachment is a DuckDB table, its `database_path` equals the DuckDB path the document set data store is configured with, and its table name is a valid identifier of an existing table. Any other set SHALL be skipped with the note `sql_unsupported_backend` or `sql_target_invalid`.
+A document set SHALL be queried by SQL only when its storage attachment is a DuckDB table, its `database_path` equals the DuckDB path the document set data store is configured with, its table name is a valid identifier of an existing table, and no other document set writes to this table. Any other set SHALL be skipped with the note `sql_unsupported_backend` or `sql_target_invalid`.
 
 #### Scenario: Other backend
 - **WHEN** a set's attachment names a backend other than DuckDB
@@ -28,16 +28,42 @@ A document set SHALL be queried by SQL only when its storage attachment is a Duc
 - **WHEN** an attachment names a database path other than the configured one
 - **THEN** that file is never opened and `sql_target_invalid` is recorded
 
+#### Scenario: Set without its own table
+- **WHEN** a document set does not have a table of its own
+- **THEN** it is not queried and `sql_target_invalid` is recorded
+
 ### Requirement: Generation inputs hold no row data
-The SQL prompt SHALL contain the set's name, the table's column names and types, and generation rules, and SHALL NOT contain row values or document text. It SHALL list at most 200 columns. When the set has a correlatable vector store, the prompt SHALL also require the `id` column in the result, except for a statement that combines rows.
+The SQL prompt SHALL contain the set's name, the visible columns with their types and fixed descriptions, and generation rules, and SHALL NOT contain row values or document text. It SHALL list at most 200 columns. When the set has a correlatable vector store, the prompt SHALL also require the `id` column in the result, except for a statement that combines rows.
 
 #### Scenario: Schema only
 - **WHEN** SQL is generated for a set
-- **THEN** the prompt holds column names and types and no cell values
+- **THEN** the prompt holds column names, types, and descriptions and no cell values
 
 #### Scenario: Correlation key requested
 - **WHEN** the set also has a correlatable vector store
 - **THEN** the prompt requires the `id` column, unless the statement combines rows
+
+### Requirement: Visible columns
+A statement SHALL read only the visible columns of the table, through a temporary view that the engine creates before it runs. Not visible are columns of nested types, `path`, `source_id`, `metadata`, and `doc_id_hash`, and `entities` when the extracted fields have their own columns. The column `name` SHALL be shown as `document_name`, unless the table has a column of that name.
+
+#### Scenario: Every column selected
+- **WHEN** a statement selects `*`
+- **THEN** the result has the visible columns and neither chunks, embeddings, nor paths
+
+#### Scenario: Hidden column requested
+- **WHEN** a statement names `path`, also with the table's name or in a CTE
+- **THEN** it fails as a missing column and can be corrected
+
+#### Scenario: Fields in one JSON column
+- **WHEN** the extracted fields have no columns of their own
+- **THEN** `entities` stays visible
+
+### Requirement: Questions the table cannot answer
+The model SHALL be told that it may decline when the columns hold nothing that answers the question or a part of it. Then no statement SHALL run, and the informational note `sql_not_applicable` SHALL be recorded, which SHALL NOT degrade `status` or prevent caching.
+
+#### Scenario: Question about another document set
+- **WHEN** a library holds invoices and contracts, and the question asks for an invoice total
+- **THEN** the contracts table can be declined, `status` stays `success`, and the rows of the invoices are returned
 
 ### Requirement: Validator accepts one read-only SELECT
 The validator SHALL accept exactly one statement, a `SELECT` optionally with CTEs and set operations, whose relations are unqualified references to the target table or to CTEs of the same statement. It SHALL reject `WITH RECURSIVE`, DDL, DML, `PRAGMA`, `SET`, `COPY`, `ATTACH`, `INSTALL`, `LOAD`, `CALL`, `EXPORT`, multiple statements, catalog or schema qualified names, `information_schema`, other tables, and a CTE named like the target table.
@@ -173,6 +199,17 @@ On a repairable error (syntax, missing column, type mismatch) the engine SHALL a
 - **WHEN** the validator rejects a statement
 - **THEN** no correction call is made and `sql_rejected` is recorded
 
+### Requirement: Second look at an empty result
+When a statement runs and no row matches, or its only row holds nothing but NULL or 0, the engine SHALL ask the LLM once to check the filters, unless `retrieval.sql.max_retries` is 0. The prompt SHALL hold the question, the statement, and the visible columns, and SHALL ask to keep every condition of the question. The empty result SHALL stand unless the second statement passes the validator, runs, and finds rows.
+
+#### Scenario: Name in another column
+- **WHEN** a statement looks for a company in the buyer column and finds nothing, and the corrected one finds rows in the vendor column
+- **THEN** the rows and the statement of the second query are returned
+
+#### Scenario: Nothing to find
+- **WHEN** the second statement is the same, is rejected, fails, or finds nothing either
+- **THEN** the first statement is returned with its empty rows and `status` is not degraded
+
 ### Requirement: Errors disclose nothing
 Responses, notes, telemetry attributes, the correction prompt, and server logs SHALL NOT contain file paths, host names, driver tracebacks, raw engine messages, or cell values. A failing statement SHALL be logged as one record holding the error category and the exception class name only.
 
@@ -185,7 +222,7 @@ Responses, notes, telemetry attributes, the correction prompt, and server logs S
 - **THEN** no log record contains the database path, the engine message, a traceback, or the cell value, and one record names the category and the exception class
 
 ### Requirement: Generic note codes
-Responses SHALL carry only the generic note codes `acl_protected_store_skipped` (defined by `backend/retrieval-engine`), `sql_disabled`, `sql_unsupported_backend`, `sql_target_invalid`, `sql_rejected`, `sql_timeout`, `sql_unavailable`, `sql_failed`, and `sql_rows_truncated`.
+Responses SHALL carry only the generic note codes `acl_protected_store_skipped` (defined by `backend/retrieval-engine`), `sql_disabled`, `sql_not_applicable`, `sql_unsupported_backend`, `sql_target_invalid`, `sql_rejected`, `sql_timeout`, `sql_unavailable`, `sql_failed`, and `sql_rows_truncated`.
 
 #### Scenario: Failure note
 - **WHEN** a generated statement fails with an error that is not repairable
@@ -206,7 +243,7 @@ SQL SHALL NOT be run for an ACL-protected document set, whatever `retrieval.sql.
 - **THEN** the set is treated as protected, no SQL is generated, and `acl_protected_store_skipped` is recorded
 
 ### Requirement: SQL result item
-A successful statement SHALL produce one result with `source` `sql`, `data` holding `columns` and `rows`, and `metadata` holding the `document_set_id` and the executed statement. Values SHALL be JSON-safe, binary values SHALL be replaced by their length, long strings SHALL be truncated with a marker, and array elements SHALL be bounded.
+A successful statement SHALL produce one result with `source` `sql`, `data` holding `columns` and `rows`, and `metadata` holding `document_set_ids`, a list, and the executed statement. Values SHALL be JSON-safe, binary values SHALL be replaced by their length, long strings SHALL be truncated with a marker, and array elements SHALL be bounded.
 
 #### Scenario: Rows returned
 - **WHEN** a statement returns rows

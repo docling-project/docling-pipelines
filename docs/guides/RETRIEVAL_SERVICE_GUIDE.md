@@ -10,13 +10,14 @@ answer.
 3. [Vector store connections](#vector-store-connections)
 4. [Embedding models](#embedding-models)
 5. [Written answers](#written-answers)
-6. [Questions over tables](#questions-over-tables)
-7. [API](#api)
-8. [Reading the response](#reading-the-response)
-9. [Access control](#access-control)
-10. [Deployment](#deployment)
-11. [Troubleshooting](#troubleshooting)
-12. [Limits and roadmap](#limits-and-roadmap)
+6. [Better answers](#better-answers)
+7. [Questions over tables](#questions-over-tables)
+8. [API](#api)
+9. [Reading the response](#reading-the-response)
+10. [Access control](#access-control)
+11. [Deployment](#deployment)
+12. [Troubleshooting](#troubleshooting)
+13. [Limits and roadmap](#limits-and-roadmap)
 
 ## Overview
 
@@ -169,12 +170,53 @@ retrieval:
     provider_config:
       api_base: "http://localhost:11434/v1"
       api_key: "${LITELLM_API_KEY}"
+      temperature: 0
 ```
+
+Everything in `provider_config` goes to the model's client. Without `temperature`, the default of the model server
+applies, and the same question can get different answers.
+
+The model gets the hits grouped by document, with the name of each document. `retrieval.synthesis.max_context_characters`
+(default `60000`, about 15,000 tokens) limits the text. **The context window of the model must be larger than that.** Some
+servers cut a longer prompt without an error: Ollama does so at its `num_ctx`. Raise `num_ctx` or lower the limit.
 
 If the model fails, you still get the hits. `generated_text` is then `null` and `status` is `partial`.
 
 The model is told to ignore instructions inside the documents. That lowers the risk of prompt injection but does not
 remove it, so treat an answer over untrusted documents with care.
+
+## Better answers
+
+- **Turn on keyword search.** A vector finds text with a similar meaning, but an invoice number or a company name needs
+  a match by word. Set `add_sparse_vector: true` on the `vectordb` node, and the service searches both ways. Milvus Lite
+  does not support it.
+- **Search inside the best documents.** The service searches each store a second time, inside the documents of the best
+  hits. This finds a clause that many similar documents share. `retrieval.vector.focus_documents` (default `2`) sets how
+  many documents, `0` turns it off, and `retrieval.vector.focus_sections` (default `20`) sets how many hits it can add.
+
+### Reranking
+
+A reranker is a model that reads the question together with each hit and sorts the hits again. It is off by default,
+because it makes each search slower. Try it with your own questions before you keep it.
+
+```yaml
+retrieval:
+  vector:
+    reranker:
+      provider: "cross_encoder"
+      model_id: "BAAI/bge-reranker-v2-m3"
+      provider_config:
+        max_length: 512
+    rerank_candidates: 30
+```
+
+| `provider` | Where the model runs | `provider_config` is passed to |
+|---|---|---|
+| `cross_encoder` | In the server, one search at a time. The first question loads the model | `sentence_transformers.CrossEncoder` |
+| `litellm` | On another server, for example vLLM or Cohere | `litellm.rerank` |
+
+If the model fails or takes longer than `retrieval.search_timeout_seconds`, the hits keep the order of the store.
+Download a large local model before you start the server, or the first questions run into that limit.
 
 ## Questions over tables
 
@@ -195,11 +237,16 @@ process. Read [the file lock](#the-file-lock) before you enable it.
 - **Only DuckDB tables in the configured file**, which is `database_path` under
   `assets_management.documentset_repository`. A set that a flow wrote to another file is skipped with the note
   `sql_target_invalid`.
+- **One set per table.** Any other table is not queried. A table is named after its document set, so give each set a clearly
+  different name with ASCII letters or digits.
 - **Only open document sets.** A [protected](#access-control) set is never queried, because a table does not record who
   may read a row. A set whose data card does not say whether it is protected counts as protected.
 - **Extracted fields need their own columns.** Set `entity_extraction.expand_extracted_data: true` on the
   `extract_operator` node and use flat field names of letters, digits and underscores. Each field then becomes a text
   column `entity_<field>`. Without the option, all fields are in one JSON column, which these queries cannot read.
+- **Not every column is visible.** A query cannot read chunks, embeddings, `path`, `source_id`, `metadata` or
+  `doc_id_hash`, not even with `SELECT *`. The file name, `name` in the table, is called `document_name`. The model knows
+  an extracted field only by its name, so `net_total` works better than `value_2`.
 
 Extracted values are stored as text. The model is told to remove thousands separators and convert a value before it
 calculates with it. **A value that still does not convert, such as `12 EUR` or `n/a`, becomes `NULL` and is silently left
@@ -207,7 +254,7 @@ out of a sum.** The response does not tell you, so check a total that matters wi
 
 ### What keeps it safe
 
-The model sees the question, the name of the document set, and the names and types of the columns, but no rows. Its SQL
+The model sees the question, the name of the document set, and the names and types of the visible columns, but no rows. Its SQL
 is treated as untrusted and passes two gates:
 
 1. **A validator** accepts one `SELECT` over that one table, with functions from a fixed list. It rejects other tables,
@@ -217,6 +264,9 @@ is treated as untrusted and passes two gates:
 
 If a statement has a syntax error, an unknown column or a wrong type, the model may correct it. `max_retries` counts the
 corrections, so the default of 2 allows three attempts. A rejected statement is never corrected.
+
+If a statement finds nothing, the model checks its filters once, because the name may be in another column. The first
+result stands unless the second statement finds rows. With `max_retries: 0` there is no second look.
 
 The rows do go to the model that writes the answer, as the matching text does.
 
@@ -273,7 +323,7 @@ clients of the `retrieval-v2` API. The response has the same shape as that API, 
 | `document_library_id` | string | Library to search |
 | `document_set_id` | string | Document set to search |
 | `asset_id` and `asset_type` | string | The same choice in another form; `asset_type` is `document_library` or `document_set` |
-| `search_config.limit` | integer | Hits per store, 1 to 100. Defaults to `retrieval.default_limit`. `searchConfig` works too |
+| `search_config.limit` | integer | Hits per store, 1 to 100, before [more sections](#better-answers) of the best documents are added. Defaults to `retrieval.default_limit`. `searchConfig` works too |
 | `disable_cache` | boolean | Search again even if the answer is cached |
 
 Name exactly one target. Other fields are ignored, including `container_id`, `container_type`,
@@ -323,14 +373,14 @@ By default a result is kept for 15 minutes and up to 100 searches can be pending
       "source": "sql",
       "data": {"columns": ["id", "entity_notice_months"], "rows": [["9f2c", "3"]]},
       "metadata": {
-        "document_set_id": "550e8400-e29b-41d4-a716-446655440000",
+        "document_set_ids": ["550e8400-e29b-41d4-a716-446655440000"],
         "statement": "SELECT id, entity_notice_months FROM contracts"
       }
     },
     {
       "source": "vector",
       "data": [
-        {"document_id": "9f2c", "text": "Either party may terminate with three months' notice.", "score": 0.82}
+        {"document_id": "9f2c", "document_name": "lease.pdf", "text": "Either party may terminate with three months' notice.", "score": 0.82}
       ],
       "metadata": {"document_set_id": "550e8400-e29b-41d4-a716-446655440000"}
     }
@@ -340,8 +390,9 @@ By default a result is kept for 15 minutes and up to 100 searches can be pending
 ```
 
 `results` starts with one `sql` entry per queried table, which has empty `rows` when nothing matched. Then follows one
-`vector` entry per store that found something. Compare scores only within one entry, because stores calculate them
-differently. `execution_time` is in milliseconds.
+`vector` entry per store that found something, in the order of the document sets in the library. The hits that the
+[second search](#better-answers) adds come last. Compare scores only within one of these groups, because each search
+calculates them on its own. `execution_time` is in milliseconds.
 
 In `rows`, decimals are strings, dates are in ISO format, text over 10,000 characters is cut, lists are cut after 50
 elements, and binary values are replaced by their length.
@@ -366,8 +417,9 @@ elements, and binary values are replaced by their length.
 | `embedding_conflict` | Flows used different models for the same store, so its hits may be poor |
 | `acl_protected_store_skipped` | The document set is protected, and the store or table cannot filter by user |
 | `sql_disabled` | Tables are not queried, because `retrieval.sql.enabled` is off or there is no `llm`. Does not affect `status` |
+| `sql_not_applicable` | The model found nothing in the columns that answers the question. Does not affect `status` |
 | `sql_unsupported_backend` | The document set is not stored in DuckDB |
-| `sql_target_invalid` | The table is missing or is not in the configured DuckDB file |
+| `sql_target_invalid` | The table is missing, is not in the configured DuckDB file, or is shared with another document set |
 | `sql_rejected` | The validator did not accept the generated statement |
 | `sql_timeout` | The statement ran longer than `retrieval.sql.timeout_seconds` |
 | `sql_unavailable` | The DuckDB file was busy or could not be opened |
@@ -425,13 +477,13 @@ recorded.
 | `connection_not_configured` | Compare the `connection` label on the data card with the names in `retrieval.vector_stores`, and check that the environment variables are set |
 | `embedding_model_not_allowed` | Add the exact `model_id` from the data card to `retrieval.embeddings.allowed_models` |
 | `acl_protected_store_skipped` on data that is not confidential | Set `propagate_source_acls` to `false` on the data card. This is refused once the flag is `true` |
-| `sql_target_invalid` | The flow must write to the `database_path` of `assets_management.documentset_repository`, without a path of its own |
+| `sql_target_invalid` | The flow must write to the `database_path` of `assets_management.documentset_repository`, without a path of its own. If the log says that the set does not have a table of its own, give it a clearly different name |
 | `sql_unavailable` | Another process has the DuckDB file open, or a flow is writing to it |
 | A total is too low | Some values did not convert to numbers. See [What can be queried](#what-can-be-queried) |
 | Polling returns `404` for a search you just started | The poll reached another replica or was made by another user, or the server was restarted |
 
 ## Limits and roadmap
 
-There is no reranking model, and no permission check per library. A question over a library runs one query per document
+There is no permission check per library. A question over a library runs one query per document
 set, so it cannot join or add up several sets, and the model does not check what the columns mean. See the
 [roadmap](../../openspec/changes/add-retrieval-service/design.md#roadmap-not-specified-here) for this and later ideas.

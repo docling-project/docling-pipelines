@@ -32,6 +32,9 @@ Each task is at most 2 hours and ordered by dependency.
 - [x] 4.3 [backend] Wire SQL into `SearchService` and `TargetPlanner`: opt-in gating, ACL skip (including an unknown ACL state, meaning no card or a card without `propagate_source_acls`, which counts as protected), concurrent SQL and vector, result ordering, status rules. Verify: unit tests for disabled, protected, unknown ACL state, hybrid order, SQL failure with vector success, and all-failed `error`.
 - [x] 4.4 [backend] Extend `Synthesizer` with the SQL Markdown table, `max_sql_rows`, grouping by document id, and delimited data wording. Verify: unit tests for joined, not correlatable, no `id` column, and the row bound.
 - [x] 4.5 [backend] Add the startup shared-file warning to `RetrievalServiceFactory`, inspecting both `documentset_repository` and `documentlibrary_repository` when type is `duckdb`. Verify: a log capture test for shared and separate files.
+- [x] 4.6 [backend] Leave nested columns out of the prompt, let the model decline a question the table cannot answer (`sql_not_applicable`), and add rules for names and for readable columns. Verify: unit tests for a declined question, its status, and a table with JSON columns.
+- [x] 4.7 [backend] Show statements only the visible columns through a temporary view, with `name` as `document_name` and descriptions for the columns of the file. Verify: engine tests with `SELECT *`, hidden columns, quoted names and a CTE named like the table.
+- [x] 4.8 [backend] Let the model check its filters once when a statement finds nothing. Verify: unit tests for a corrected filter, an unchanged statement, a failing second statement, and `max_retries: 0`.
 
 ## 5. Docs
 
