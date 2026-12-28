@@ -36,7 +36,7 @@ Prerequisite: `add-document-set-data-card` is implemented, so the card records `
 
 ## 6. Validation
 
-- [ ] 6.1 [backend] `uv run ruff check --fix .`
-- [ ] 6.2 [backend] `uv run mypy .`
-- [ ] 6.3 [backend] `uv run pytest tests/unit -m "unit and not integration"`
-- [ ] 6.4 [backend] `openspec validate add-document-library-derivatives --strict`
+- [x] 6.1 [backend] `uv run ruff check --fix .`
+- [x] 6.2 [backend] `uv run mypy .`
+- [x] 6.3 [backend] `uv run pytest tests/unit -m "unit and not integration"`
+- [x] 6.4 [backend] `openspec validate add-document-library-derivatives --strict`
