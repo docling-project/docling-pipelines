@@ -183,6 +183,18 @@ retrieval:
     max_memory: "512MB"         # A query that needs more fails; nothing is written to disk
     threads: 2
 
+  # Lets the model above answer a question in several steps, unless a request has mode: "search".
+  # A run is slower than a search and sends more text to the model. The provider must support tool calls.
+  agent:
+    enabled: true
+    max_llm_calls: 16           # The last one is kept for the answer
+    max_tool_calls: 24
+    timeout_seconds: 120        # For the whole run, including the wait for a free one
+    answer_reserve_seconds: 15  # Part of it that is kept for the answer
+    max_result_characters: 8000 # Text of one tool result
+    max_context_characters: 60000 # Whole conversation, about 15,000 tokens
+    max_concurrent_runs: 4
+
   cache:
     enabled: true
     ttl_seconds: 300
