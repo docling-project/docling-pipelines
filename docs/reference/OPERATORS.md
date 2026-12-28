@@ -920,7 +920,7 @@ Uses a hexagonal (ports and adapters) architecture:
 
 - **Operator Layer**: `DocumentClassifierOperator` handles PyArrow table processing and orchestration, and depends only on `ClassificationPort`
 - **Port**: `ClassificationPort` defines `classify_document()`; `ClassificationAdapterFactory` resolves the `provider` to a concrete adapter
-- **Adapter**: `StandardLLMClassificationAdapter` performs prompt building, the LLM call and response parsing. It also extracts text with Docling when only binary content is available, and reports it back for reuse by the Extract operator
+- **Adapter**: `StandardLLMClassificationAdapter` performs prompt building, the LLM call and response parsing. It also extracts text with Docling when only binary content is available, and returns it as `extracted_content` / `extraction_metadata`
 - **Domain Layer**: Pure domain models (`ClassificationRequest`, `ClassificationResponse`) and prompt building
 - **Infrastructure Layer**: Leverages shared `LLMAdapterFactory` for multi-provider LLM support (LiteLLM, Watsonx)
 

@@ -70,9 +70,11 @@ duplicated the card, needed a composite lifecycle observer and its own flow walk
    provider and path.
 3. **De-duplicate.** Order the collected stores by their run's `executed_at`, newest first. Vector stores are keyed by
    `(provider, connection, path)`, with a null connection as its own value. The first (newest) occurrence wins.
-4. **Report conflicts.** If a later occurrence of a vector store key has a different embedding `model_id` or
-   `dimension_size` than the winner, add a `DerivativeConflict(provider, kind)` where `kind` is `embedding_model` or
-   `embedding_dimension`. The conflict carries no model names, index, or path.
+4. **Report conflicts.** If the occurrences of a vector store key hold more than one known embedding `model_id` or
+   `dimension_size`, add a `DerivativeConflict(provider, kind)` where `kind` is `embedding_model` or
+   `embedding_dimension`. The conflict carries no model names, index, or path. Null values are left out: a null means
+   "not recorded", so null against 768 is a gap in one card entry, not a disagreement. All occurrences are compared, not
+   only each one with the winner, so a null in the newest run does not hide a disagreement between older flows.
 
 Only the latest run per flow is used because earlier runs of the same flow describe the same flow definition at an
 earlier time. Using all runs would resurrect stores that were later renamed or removed.
@@ -133,6 +135,15 @@ itself (see `add-retrieval-service`). A paged variant can be added if a REST vie
 existing `DocpipeException` with status 404 and `ErrorCode.DOCUMENT_SET_NOT_FOUND` / `ErrorCode.DOCUMENT_LIBRARY_NOT_FOUND`.
 Each `DocumentSetDerivative` carries `document_set_id` and `updated_at` (populated via `DataCardSourcePort`) so downstream
 consumers (e.g. retrieval result cache) remain strictly behind `DerivativeResolverPort`.
+
+`updated_at` is read before the card (or with it, in one read). The retrieval cache key contains `updated_at`. Reading the
+card first could pair an old card with a new timestamp, and that entry would be served until its TTL expires. The opposite
+mismatch, a new card with an old timestamp, only costs one cache miss.
+
+Deleting a document set does not remove its id from the libraries that list it. `list_for_library` therefore omits ids
+that no longer resolve and logs them, so one deleted set does not make a whole library unsearchable.
+`get_for_document_set` still raises 404. The library listing route is not changed here: it already returns 404 for such a
+library today, and unlinking on delete is a separate fix.
 
 ### D7. Library listing
 

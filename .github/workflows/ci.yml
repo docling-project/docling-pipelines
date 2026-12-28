@@ -578,3 +578,12 @@ jobs:
 
       - name: Validate Event Streaming Compose File
         run: docker compose -f deployments/docker/event-streaming/docker-compose.yml config --quiet
+
+      - name: Validate OpenSearch Compose File
+        run: docker compose -f deployments/docker/services/docker-compose.opensearch.yml config --quiet
+
+      - name: Validate Weaviate Compose File
+        run: docker compose -f deployments/docker/services/docker-compose.weaviate.yml config --quiet
+
+      - name: Validate Milvus Compose File
+        run: docker compose -f deployments/docker/services/milvus/docker-compose.milvus.yml config --quiet

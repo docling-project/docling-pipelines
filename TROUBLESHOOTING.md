@@ -885,7 +885,7 @@ OPENSEARCH_PASSWORD=<new-password> podman-compose -f deployments/docker/services
 
 2. **Start Milvus if not running:**
    ```bash
-   docker-compose -f deployments/docker/docker-compose.milvus.yml up -d
+   docker compose -f deployments/docker/services/milvus/docker-compose.milvus.yml up -d
    ```
 
 3. **Verify connection:**
@@ -1050,7 +1050,8 @@ OPENSEARCH_PASSWORD=<new-password> podman-compose -f deployments/docker/services
 
 3. **Check Milvus memory:**
    ```bash
-   docker stats milvus-standalone
+   docker ps --filter name=milvus
+   docker stats <milvus-container>
    ```
 #### Issue: Unable to Access Watsonx.data Milvus from macOS
 
@@ -2395,7 +2396,8 @@ print(f'Index: {collection.index().params}')
 **High memory usage:**
 ```bash
 # Check Milvus container stats
-docker stats milvus-standalone
+docker ps --filter name=milvus
+docker stats <milvus-container>
 
 # Reduce index parameters in flow config:
 # "M": 8,  # Lower value = less memory

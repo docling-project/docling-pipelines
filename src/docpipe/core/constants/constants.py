@@ -129,8 +129,6 @@ class DocpipeConstants:
     TMP = "tmp"
     DATA_STORAGE_TYPE = "data_storage_type"
     DISABLE_VALIDATION = "disable_validation"
-    TEMP_CONTENT_COLUMN = "_temp_content_for_extract"
-    TEMP_PAGES_PROCESSED_COLUMN = "_temp_pages_processed"
 
     # Custom Operator Control
     ENABLE_CUSTOM_OPERATORS = "enable_custom_operators"

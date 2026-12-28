@@ -611,13 +611,13 @@ podman-compose -f deployments/docker/services/docker-compose.opensearch.yml logs
 
 Weaviate is an alternative vector store for the `vectordb` operator (`"provider": "weaviate"`). Skip this section if you use OpenSearch.
 
-> **Note:** `deployments/docker/docker-compose.weaviate.yml` is a **test-only** setup. It enables anonymous access, binds ports to `127.0.0.1`, and pulls the image from the upstream registry. Do not use it to deploy Weaviate.
+> **Note:** `deployments/docker/services/docker-compose.weaviate.yml` is a **test-only** setup. It enables anonymous access, binds ports to `127.0.0.1`, and pulls the image from the upstream registry. Do not use it to deploy Weaviate.
 
 **Start Weaviate:**
 
 ```bash
 # From project root
-docker compose -f deployments/docker/docker-compose.weaviate.yml up -d
+docker compose -f deployments/docker/services/docker-compose.weaviate.yml up -d
 ```
 
 Weaviate listens on HTTP port `8080` and gRPC port `50051`. The Python client needs both ports.
@@ -641,7 +641,7 @@ See the [VectorDB operator README](docs/operators/vectordb/vectordb_readme.md) f
 **Stop Weaviate (add `-v` to delete the data):**
 
 ```bash
-docker compose -f deployments/docker/docker-compose.weaviate.yml down
+docker compose -f deployments/docker/services/docker-compose.weaviate.yml down
 ```
 
 ---

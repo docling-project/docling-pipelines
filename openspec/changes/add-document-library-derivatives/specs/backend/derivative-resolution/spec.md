@@ -54,15 +54,34 @@ The resolver SHALL skip a `vectordb` entry that has no `derivative_store`, and S
 - **WHEN** a run lists a `vectordb` entry with no `derivative_store`
 - **THEN** no vector store is returned for that entry and no error is raised
 
-### Requirement: Cross-flow conflicts are reported
-When a vector store recorded by several flows has different embedding `model_id` values or different `dimension_size` values, the resolver SHALL return the newest occurrence and SHALL add one conflict per differing property to `conflicts`, naming the provider and the kind (`embedding_model` or `embedding_dimension`) and not the model, index, or path.
+### Requirement: Embedding conflicts are reported
+When a vector store is recorded more than once in the latest runs, by several flows or by one, with different embedding `model_id` values or different `dimension_size` values, the resolver SHALL return the newest occurrence and SHALL add one conflict per differing property to `conflicts`, naming the provider and the kind (`embedding_model` or `embedding_dimension`) and not the model, index, or path.
 
 #### Scenario: Model differs across flows
 - **WHEN** two flows write the same index with embedding models `a` and `b`
 - **THEN** the newest model is returned and one `embedding_model` conflict is reported
 
+#### Scenario: Model differs inside one flow
+- **WHEN** one flow has two `vectordb` nodes that write the same index with embedding models `a` and `b`
+- **THEN** one `embedding_model` conflict is reported, because the index holds vectors of both models
+
 #### Scenario: Identical across flows
 - **WHEN** two flows write the same index with the same model and dimension
+- **THEN** no conflict is reported
+
+### Requirement: Unknown embedding values are not conflicts
+The resolver SHALL compare a `model_id` or `dimension_size` only when both occurrences hold a value. A null value, or an occurrence with no embedding, SHALL NOT produce a conflict.
+
+#### Scenario: Dimension recorded by one flow only
+- **WHEN** two flows write the same index with the same model, one with dimension 768 and one with a null dimension
+- **THEN** no conflict is reported and the newest occurrence is returned unchanged
+
+#### Scenario: Newest value unknown and older values differ
+- **WHEN** three flows write the same index, the newest with a null dimension and the others with 768 and 1024
+- **THEN** one `embedding_dimension` conflict is reported
+
+#### Scenario: Embedding recorded by one flow only
+- **WHEN** two flows write the same index and only one of them records an embedding
 - **THEN** no conflict is reported
 
 ### Requirement: Vector store is paired with its embedding model
@@ -142,6 +161,20 @@ The resolver SHALL return the card's `purpose`, `summary`, and `language` unchan
 #### Scenario: Hints available
 - **WHEN** the card has a `purpose` and a `summary`
 - **THEN** the derivative carries both
+
+### Requirement: Timestamp is never newer than the card
+Each derivative SHALL carry the document set's `updated_at`. That value SHALL NOT be newer than the card the derivative was resolved from, so a consumer that caches by `updated_at` cannot keep an old card under a new timestamp.
+
+#### Scenario: Card written during resolution
+- **WHEN** a run is recorded on the card while the derivatives are being resolved
+- **THEN** the derivative does not combine the earlier card with the later `updated_at`
+
+### Requirement: Deleted document sets are omitted from a library
+`list_for_library` SHALL omit an associated document set that no longer exists and SHALL return the derivatives of the others in library order. Any other error SHALL be raised.
+
+#### Scenario: One associated set was deleted
+- **WHEN** a library lists three document sets and the second one was deleted
+- **THEN** the derivatives of the first and third are returned, in that order, and no error is raised
 
 ### Requirement: Derivative resolver port
 The domain SHALL define `DerivativeResolverPort` with `list_for_library(*, library_id)` and `get_for_document_set(*, document_set_id)`. The library call SHALL return the derivatives of the library's document sets in the library's `document_set_ids` order. Consumers MUST depend on the port and MUST NOT depend on the data card service, document set repositories, or adapters. The port SHALL NOT be exposed over REST by this capability.

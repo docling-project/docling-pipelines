@@ -409,12 +409,11 @@ class EmbeddingsOperator(AbstractOperator):  # type: ignore[misc]
 
     @staticmethod
     def _get_embedding_provider_names() -> list[str]:
-        """Return registered embedding provider names from the local adapter factory."""
-        from docpipe.core.operators.functional.embeddings.adapters.outbound.factories.llm_adapter_factory import (
-            LLMAdapterFactory as LocalLLMAdapterFactory,
-        )
+        """Return the embedding provider names supported by the core LLMAdapterFactory.
 
-        return LocalLLMAdapterFactory.list_adapters()
+        Metadata, validation and adapter creation all share this one source.
+        """
+        return sorted(LLMAdapterFactory.get_supported_providers(capability="embedding"))
 
     @staticmethod
     def _get_secret_fields_by_provider() -> dict[str, dict[str, list[str]]]:
