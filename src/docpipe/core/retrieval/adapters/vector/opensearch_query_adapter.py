@@ -4,7 +4,7 @@
 """Searches OpenSearch indexes."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 from opensearchpy import OpenSearch
@@ -13,7 +13,7 @@ from docpipe.api.services.acl_query_builder import ACLQueryBuilder
 from docpipe.core.operators.vectordb.adapters.outbound.opensearch.client import OpenSearchClient
 from docpipe.core.operators.vectordb.adapters.outbound.opensearch.config import OpenSearchConfig
 from docpipe.core.retrieval.adapters.vector.client_logs import muted_client_logs
-from docpipe.core.retrieval.adapters.vector.connection_settings import pick_settings
+from docpipe.core.retrieval.adapters.vector.connection_settings import ANY_PATH, pick_settings
 from docpipe.core.retrieval.domain.models.query import Hit
 from docpipe.core.retrieval.domain.models.targets import VectorStoreTarget
 from docpipe.core.retrieval.domain.ports.vector_store_port import VectorStoreQueryPort
@@ -52,6 +52,10 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
     provider: ClassVar[str] = "opensearch"
     supports_acl_filter: ClassVar[bool] = True
 
+    def check_connection(self, *, connection: Mapping[str, Any]) -> None:
+        """Check the settings without connecting."""
+        self._config(connection=connection, path=ANY_PATH)
+
     def search(
         self,
         *,
@@ -62,10 +66,12 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
         timeout_seconds: float,
     ) -> list[Hit]:
         """Return the best hits that ``target.acl_user`` may read, or that anyone may when it is not set."""
-        settings = pick_settings(connection=target.connection, names=_CONNECTION_FIELDS)
-        config = OpenSearchConfig(**settings, index_name=target.path)
+        config = self._config(connection=target.connection, path=target.path)
         connection = OpenSearchClient(
-            **config.model_dump(include=_CONNECTION_FIELDS), timeout=math.ceil(timeout_seconds)
+            **config.model_dump(include=_CONNECTION_FIELDS),
+            timeout=math.ceil(timeout_seconds),
+            # The warning names the host, and as a Python warning it does not pass the muted log handlers.
+            ssl_show_warn=False,
         )
         with muted_client_logs():
             try:
@@ -82,6 +88,11 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
             finally:
                 connection.close()
         return [self._to_hit(row=row, target=target) for row in response["hits"]["hits"]]
+
+    @staticmethod
+    def _config(*, connection: Mapping[str, Any], path: str) -> OpenSearchConfig:
+        """Read the connection settings with the schema of the ``vectordb`` operator."""
+        return OpenSearchConfig(**pick_settings(connection=connection, names=_CONNECTION_FIELDS), index_name=path)
 
     @classmethod
     def _acl_filter(cls, *, client: OpenSearch, target: VectorStoreTarget) -> dict[str, Any] | None:

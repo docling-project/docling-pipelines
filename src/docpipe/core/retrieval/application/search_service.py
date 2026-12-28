@@ -83,15 +83,18 @@ class SearchService:
         """
         started = time.monotonic()
         telemetry = get_telemetry_service()
-        with telemetry.span("retrieval.search") as span:
-            response = await self._cached_or_new(request=request, caller=caller)
+        status = QueryStatus.ERROR
+        try:
+            with telemetry.span("retrieval.search") as span:
+                response = await self._cached_or_new(request=request, caller=caller)
+                status = response.status
+                telemetry.set_span_attribute("retrieval.status", status.value, span=span)
+                telemetry.set_span_attribute("retrieval.result_count", len(response.results), span=span)
+        finally:
             duration_seconds = time.monotonic() - started
-            # A cached response answers a new request, so it gets an ID and a time of its own.
-            response = replace(response, request_id=str(uuid.uuid4()), execution_time_ms=round(duration_seconds * 1000))
-            telemetry.set_span_attribute("retrieval.status", response.status.value, span=span)
-            telemetry.set_span_attribute("retrieval.result_count", len(response.results), span=span)
-        telemetry.record_retrieval_search(duration_seconds=duration_seconds, status=response.status.value)
-        return response
+            telemetry.record_retrieval_search(duration_seconds=duration_seconds, status=status.value)
+        # A cached response answers a new request, so it gets an ID and a time of its own.
+        return replace(response, request_id=str(uuid.uuid4()), execution_time_ms=round(duration_seconds * 1000))
 
     async def _cached_or_new(self, *, request: QueryRequest, caller: str) -> QueryResponse:
         """Return the cached response, or search and cache the new one."""

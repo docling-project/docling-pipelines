@@ -44,6 +44,7 @@ class OpenSearchClient:
         aws_region: str | None = None,
         jwt_token: str | None = None,
         timeout: int = 60,
+        ssl_show_warn: bool = True,
     ) -> None:
         """
         Initialize OpenSearch client with connection parameters.
@@ -59,6 +60,7 @@ class OpenSearchClient:
             aws_region: AWS region for authentication
             jwt_token: JWT token for Bearer authentication
             timeout: Connection timeout in seconds
+            ssl_show_warn: Print a warning that names the host when certificates are not verified
         """
         self.host = host
         self.port = port
@@ -70,6 +72,7 @@ class OpenSearchClient:
         self.aws_region = aws_region
         self.jwt_token = jwt_token
         self.timeout = timeout
+        self.ssl_show_warn = ssl_show_warn
 
         self._client: OpenSearch | None = None
         self._version: tuple[int, int, int] | None = None
@@ -146,6 +149,7 @@ class OpenSearchClient:
                 "hosts": [{"host": self.host, "port": self.port}],
                 "use_ssl": self.use_ssl,
                 "verify_certs": self.verify_certs,
+                "ssl_show_warn": self.ssl_show_warn,
                 "connection_class": RequestsHttpConnection,
                 "timeout": self.timeout,
             }

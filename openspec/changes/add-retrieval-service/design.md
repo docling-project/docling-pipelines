@@ -195,7 +195,8 @@ With no LLM configured the service is a pure retriever.
 A library query resolves all sets with `list_for_library` and searches their stores concurrently. Bounds:
 `retrieval.max_document_sets` (default 20, first N in library order, a generic `document_set_limit` note and
 `partial` if exceeded), `retrieval.max_concurrent_searches` (default 8, one process-wide semaphore over store searches,
-shared by all requests so that many concurrent callers cannot multiply it), and
+shared by all requests so that many concurrent callers cannot multiply it; a call that outlives its timeout keeps its
+slot until it ends, because its thread cannot be stopped), and
 `retrieval.search_timeout_seconds` (default 20 per store). A store that fails or times out contributes the note
 `store_failed` and `partial`. If every attempted store fails the status is `error` and the response code stays `200` for the sync
 route, as `QueryResponse.status` carries the outcome.
@@ -295,7 +296,8 @@ retrieval:
 ```
 
 `retrieval.vector_stores` ships empty in the example, and the guide shows one flat and one nested block. The factory
-validates the block at startup. An invalid block disables retrieval and readiness reports `503`.
+validates the block at startup, including the settings of each connection, but does not connect. An invalid block
+disables retrieval and readiness reports `503`.
 
 ## Risks / Trade-offs
 

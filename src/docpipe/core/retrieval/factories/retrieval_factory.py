@@ -3,7 +3,7 @@
 
 """Builds the retrieval service from the ``retrieval`` configuration."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -65,8 +65,12 @@ class RetrievalServiceFactory:
             config = RetrievalConfig.load()
             if not config.enabled:
                 return None
+            adapters = RetrievalServiceFactory._adapters()
+            if problem := RetrievalServiceFactory._connection_problem(config=config, adapters=adapters):
+                logger.error("Retrieval stays disabled: %s", problem)
+                return None
             return RetrievalServiceFactory._build(
-                config=config, resolver=build_resolver(), build_document_sets=build_document_sets
+                config=config, resolver=build_resolver(), adapters=adapters, build_document_sets=build_document_sets
             )
         except ValidationError as error:
             logger.error("Retrieval stays disabled: %s", sanitize_exception(exc=error, config_key="retrieval"))
@@ -76,10 +80,32 @@ class RetrievalServiceFactory:
         return None
 
     @staticmethod
+    def _adapters() -> dict[str, VectorStoreQueryPort]:
+        """Create the adapter of each provider."""
+        adapters: list[VectorStoreQueryPort] = [
+            OpenSearchVectorQueryAdapter(),
+            MilvusVectorQueryAdapter(),
+            WeaviateVectorQueryAdapter(),
+        ]
+        return {adapter.provider: adapter for adapter in adapters}
+
+    @staticmethod
+    def _connection_problem(*, config: RetrievalConfig, adapters: Mapping[str, VectorStoreQueryPort]) -> str | None:
+        """Name the first connection setting that no search could use, without its value."""
+        for provider, adapter in adapters.items():
+            for name, connection in config.vector_stores.get(provider, {}).items():
+                try:
+                    adapter.check_connection(connection=connection)
+                except ValidationError as error:
+                    return sanitize_exception(exc=error, config_key=f"retrieval.vector_stores.{provider}.{name}")
+        return None
+
+    @staticmethod
     def _build(
         *,
         config: RetrievalConfig,
         resolver: DerivativeResolverPort,
+        adapters: Mapping[str, VectorStoreQueryPort],
         build_document_sets: Callable[[], DocumentSetService],
     ) -> RetrievalServices:
         """Create one instance of each part."""
@@ -89,12 +115,6 @@ class RetrievalServiceFactory:
             sql_retriever = RetrievalServiceFactory._build_sql(
                 config=config, model=model, document_sets=build_document_sets()
             )
-        vector_adapters: list[VectorStoreQueryPort] = [
-            OpenSearchVectorQueryAdapter(),
-            MilvusVectorQueryAdapter(),
-            WeaviateVectorQueryAdapter(),
-        ]
-        adapters = {adapter.provider: adapter for adapter in vector_adapters}
         search = SearchService(
             resolver=resolver,
             adapters=adapters,

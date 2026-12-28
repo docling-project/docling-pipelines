@@ -203,7 +203,7 @@ All operator executions are automatically traced and measured:
 
 - **Spans:** `retrieval.search` for each search, with one `retrieval.store_search` child per vector store
 - **Metrics:** `retrieval.search.count` (counter) and `retrieval.search.duration` (histogram in seconds), labelled by
-  status
+  status. A search that ends in an error, such as one for an unknown document set, counts as `error`
 
 ### Log-Trace Correlation (Automatic)
 

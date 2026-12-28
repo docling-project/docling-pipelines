@@ -473,3 +473,16 @@ def test_telemetry_holds_only_counts_and_statuses(monkeypatch: pytest.MonkeyPatc
     metric = telemetry.record_retrieval_search.call_args.kwargs
     assert metric["status"] == "partial"
     assert metric["duration_seconds"] >= 0
+
+
+def test_search_that_raises_is_counted_as_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    telemetry = MagicMock()
+    monkeypatch.setattr(search_service, "get_telemetry_service", lambda: telemetry)
+    setup = _Setup()
+    setup.resolver.list_for_library.side_effect = DocpipeException("not found", status_code=404)
+
+    with pytest.raises(DocpipeException):
+        setup.search()
+
+    telemetry.record_retrieval_search.assert_called_once()
+    assert telemetry.record_retrieval_search.call_args.kwargs["status"] == "error"

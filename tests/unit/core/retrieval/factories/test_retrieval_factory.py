@@ -81,6 +81,26 @@ def test_invalid_configuration_disables_retrieval_without_logging_values(
     assert "search.internal" not in message
 
 
+@pytest.mark.parametrize("provider", ["opensearch", "milvus", "weaviate"])
+def test_unusable_connection_setting_disables_retrieval_without_logging_the_value(
+    monkeypatch: pytest.MonkeyPatch, logged: MagicMock, provider: str
+) -> None:
+    stores = {provider: {"eu": {"host": "search.internal"}, "us": {"host": ["search.internal"]}}}
+
+    assert _create(monkeypatch, {"enabled": True, "vector_stores": stores}) is None
+
+    message = logged.error.call_args.args[1]
+    assert f"retrieval.vector_stores.{provider}.us.host" in message
+    assert "search.internal" not in message
+
+
+def test_usable_connections_are_accepted_without_connecting(monkeypatch: pytest.MonkeyPatch) -> None:
+    connection = {"host": "unreachable.invalid", "port": "1234"}
+    stores = dict.fromkeys(("opensearch", "milvus", "weaviate", "another"), connection)
+
+    assert _create(monkeypatch, {"enabled": True, "vector_stores": stores}) is not None
+
+
 def test_unusable_model_disables_retrieval_without_logging_the_error(
     monkeypatch: pytest.MonkeyPatch, logged: MagicMock
 ) -> None:

@@ -9,6 +9,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -133,6 +134,15 @@ def test_unexpected_error_is_generic(
 
     assert response.status_code == 500
     assert "db.internal" not in response.text + caplog.text
+
+
+def test_response_that_cannot_be_converted_is_generic(client: TestClient, search: AsyncMock) -> None:
+    search.return_value = replace(RESPONSE, generated_text=["my secret answer"])  # type: ignore[arg-type]
+
+    response = client.post(SYNC_PATHS[0], json=BODY)
+
+    assert response.status_code == 500
+    assert "secret answer" not in response.text
 
 
 @pytest.mark.parametrize(("method", "path"), PROTECTED_ROUTES)
