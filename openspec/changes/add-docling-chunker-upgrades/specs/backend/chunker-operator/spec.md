@@ -32,11 +32,15 @@ The `chunker` operator SHALL support five `chunk_type` strategies: `"simple"`, `
 
 ### Requirement: Docling Chunk Contextualization
 
-The `chunker` operator SHALL support boolean `contextualize` (default `false`) for `"hybrid"`, `"hierarchical"`, and `"page"`. When enabled, local text MUST use the selected chunker's `contextualize(chunk)` method; remote text MUST use the provider's contextualized representation. Added context SHALL depend on available chunk metadata.
+The `chunker` operator SHALL support boolean `contextualize` for `"hybrid"`, `"hierarchical"`, and `"page"`. It SHALL default to `false` for local chunking and to `true` with `provider: "docling_serve"`. When enabled, local text MUST use the selected chunker's `contextualize(chunk)` method; remote text MUST use the provider's contextualized representation. Added context SHALL depend on available chunk metadata.
 
 #### Scenario: Contextualization disabled by default
-- **WHEN** the `chunker` operator runs with `chunk_type` set to `"hybrid"`, `"hierarchical"`, or `"page"` and `contextualize` omitted or `false`
+- **WHEN** the `chunker` operator runs locally with `chunk_type` set to `"hybrid"`, `"hierarchical"`, or `"page"` and `contextualize` omitted, or with any provider and `contextualize: false`
 - **THEN** each chunk dictionary's `"chunk"` field SHALL contain the raw chunk text without additional contextualization; headings already serialized in the raw text SHALL be preserved
+
+#### Scenario: Remote chunks keep their headings by default
+- **WHEN** the `chunker` operator runs with `provider: "docling_serve"` and `contextualize` omitted
+- **THEN** each chunk dictionary's `"chunk"` field SHALL contain the contextualized text that the server returns, as it did before this option existed
 
 #### Scenario: Contextualization enabled prepends headings
 - **WHEN** the `chunker` operator runs with `chunk_type` set to `"hybrid"` or `"hierarchical"` and `contextualize: true` on a chunk with heading metadata

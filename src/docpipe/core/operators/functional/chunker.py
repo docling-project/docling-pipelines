@@ -78,6 +78,7 @@ DOCLING_TOKENIZER_KEY: str = "docling_tokenizer"
 DOCLING_TOKENIZER_DEFAULT: str = "sentence-transformers/all-MiniLM-L6-v2"
 DOCLING_CHUNK_SIZE_MIN: int = 100  # Minimum chunk size in tokens for Docling
 DOCLING_CHUNK_SIZE_MAX: int = 2048  # Maximum chunk size in tokens for Docling
+CONTEXTUALIZE_KEY: str = "contextualize"
 
 # Summarization Constants
 ENABLE_SUMMARIZATION_DEFAULT: bool = False
@@ -164,6 +165,8 @@ class ChunkerOperator(AbstractOperator):
             chunk_size (int): Size of each chunk in tokens (100-2048)
             chunk_overlap (int): Overlap between consecutive chunks (0-512)
             docling_tokenizer (str): HuggingFace tokenizer model (default: "sentence-transformers/all-MiniLM-L6-v2")
+            contextualize (bool): Put the section headings in front of each chunk
+                (default: False for docling_library, True for docling_serve)
 
     Example Configurations:
         Simple chunking:
@@ -193,6 +196,7 @@ class ChunkerOperator(AbstractOperator):
         breakpoint_threshold_type (str): Method for detecting semantic boundaries
         breakpoint_threshold_amount (float): Threshold value for boundary detection
         docling_tokenizer (str): HuggingFace tokenizer for docling chunking
+        contextualize (bool): Whether docling chunks start with their section headings
         retain_original_content (bool): Whether to keep original content column
         summarization (dict): Summarization configuration
             - provider (str): LLM provider for summarization (litellm or watsonx)
@@ -219,6 +223,7 @@ class ChunkerOperator(AbstractOperator):
                 - breakpoint_threshold_type (str): Boundary detection method (default: "percentile")
                 - breakpoint_threshold_amount (float): Threshold value (default: None)
                 - docling_tokenizer (str): Tokenizer for docling chunking (default: "sentence-transformers/all-MiniLM-L6-v2")
+                - contextualize (bool): Put section headings in front of docling chunks
                 - retain_original_content (bool): Keep original content (default: False)
         """
         super().__init__(config)
@@ -308,6 +313,11 @@ class ChunkerOperator(AbstractOperator):
         # Provider-based configuration for remote chunking
         self.provider = config.get(OperatorConstants.Config.PROVIDER)
         self.provider_config = config.get(OperatorConstants.Config.PROVIDER_CONFIG, {})
+
+        # docling-serve has always returned headings, so leaving the option out must not remove them there.
+        self.contextualize: bool = config.get(
+            CONTEXTUALIZE_KEY, self.provider == OperatorConstants.Processing.PROVIDER_DOCLING_SERVE
+        )
 
         # HTTP client for remote chunking (lazy initialization)
         self._remote_chunking_client = None
@@ -454,6 +464,13 @@ class ChunkerOperator(AbstractOperator):
                     OperatorConstants.Config.DEFAULT: DOCLING_TOKENIZER_DEFAULT,
                     OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                 },
+                # No default here: it depends on the provider, and a saved default would override that.
+                CONTEXTUALIZE_KEY: {
+                    OperatorConstants.Misc.NAME: "Contextualize Chunks",
+                    OperatorConstants.Config.DESCRIPTION: "Put the section headings in front of each Docling chunk. If not set, 'docling_serve' adds them and 'docling_library' does not",
+                    OperatorConstants.Config.REQUIRED: False,
+                    OperatorConstants.Misc.TYPE: AttributeDataTypes.BOOLEAN,
+                },
                 RETAIN_ORIGINAL_CONTENT_KEY: {
                     OperatorConstants.Misc.NAME: "Retain Original Content",
                     OperatorConstants.Config.DESCRIPTION: "Whether to keep the original content column after chunking",
@@ -581,6 +598,14 @@ class ChunkerOperator(AbstractOperator):
                         message_code="CHUNKER_INVALID_RETAIN_ORIGINAL_CONTENT_TYPE",
                     )
                 )
+
+        if self.should_validate_field(field_value=self.contextualize) and not isinstance(self.contextualize, bool):
+            errors.append(
+                ValidationMessage.create(
+                    message=f"Invalid type for contextualize: expected bool, got {type(self.contextualize).__name__}",
+                    message_code="CHUNKER_INVALID_CONTEXTUALIZE_TYPE",
+                )
+            )
 
         # Validate simple chunker parameters (always validate these base parameters)
         ChunkerValidator.validate_simple_chunker(
@@ -766,7 +791,7 @@ class ChunkerOperator(AbstractOperator):
                     "max_tokens": self.chunk_size,
                     "merge_peers": True,
                     "use_markdown_tables": False,
-                    "include_raw_text": False,
+                    "include_raw_text": not self.contextualize,
                 },
             }
 
@@ -815,7 +840,10 @@ class ChunkerOperator(AbstractOperator):
             documents = []
             for idx, chunk in enumerate(chunks_data):
                 if isinstance(chunk, dict):
+                    # "text" already has the headings; "raw_text" is only sent when asked for.
                     chunk_text = chunk.get("text", "")
+                    if not self.contextualize:
+                        chunk_text = chunk.get("raw_text") or chunk_text
                 else:
                     chunk_text = str(chunk)
 
@@ -1178,13 +1206,14 @@ class ChunkerOperator(AbstractOperator):
             # Convert chunks to LangChain Document format
             docs: list[Document] = []
             for idx, chunk in enumerate(chunk_iter):
+                chunk_text = chunker.contextualize(chunk) if self.contextualize else chunk.text
                 doc = Document(
-                    page_content=chunk.text,
+                    page_content=chunk_text,
                     metadata={
                         "start_index": getattr(chunk, "start_index", idx * self.chunk_size),
                         "chunk_id": idx,
                         "doc_name": doc_name,
-                        "token_count": len(chunk.text.split()),  # Approximate token count
+                        "token_count": len(chunk_text.split()),  # Approximate token count
                     },
                 )
                 docs.append(doc)
