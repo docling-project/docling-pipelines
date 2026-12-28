@@ -35,5 +35,5 @@
 ## 6. Final verification [backend]
 
 - [x] 6.1 Run `source .venv/bin/activate && pytest tests/unit/operators/ingest tests/unit/core tests/unit/utils -v` and verify all pass, including the existing S3, Dropbox and Google Drive tests
-- [ ] 6.2 Run `ruff check` on every changed Python file and `pre-commit run --from-ref origin/main --to-ref HEAD`; verify both pass, including `detect-secrets` on the example credentials
+- [x] 6.2 Run `ruff check` on every changed Python file and `pre-commit run --from-ref origin/main --to-ref HEAD`; verify both pass, including `detect-secrets` on the example credentials
 - [x] 6.3 Run `openspec validate add-azure-blob-and-gcs-ingest-sources --strict`; verify it passes
