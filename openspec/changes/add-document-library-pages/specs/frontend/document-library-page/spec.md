@@ -3,11 +3,15 @@
 ## ADDED Requirements
 
 ### Requirement: Page layout
-The UI SHALL provide `/ui/document-libraries/:library_id` with the breadcrumb `Document libraries / <name>`, and two icon buttons at the top right: one for the About this asset panel and one for the chat panel. Each button SHALL open and close its panel at the right, and one panel SHALL be open at a time. An unknown library SHALL show a not-found page and any other error SHALL offer a retry.
+The UI SHALL provide `/ui/projects/:project_id/document-libraries/:library_id` with the breadcrumb `Projects / <project> / <name>`, and two icon buttons at the top right: one for the About this asset panel and one for the chat panel. Each button SHALL open and close its panel at the right, and one panel SHALL be open at a time. An unknown library SHALL show a not-found page and any other error SHALL offer a retry.
 
 #### Scenario: Deep link
 - **WHEN** a user opens the address of a library directly
 - **THEN** the library is loaded and its details are shown
+
+#### Scenario: Back to the project
+- **WHEN** the user selects the project in the breadcrumb
+- **THEN** the project page opens with the Document libraries tab
 
 #### Scenario: Close the panel
 - **WHEN** the user closes a panel
@@ -44,7 +48,7 @@ The page SHALL have a collapsible Document sets section with a chart of the ten 
 - **THEN** the table reads Unknown and not Disabled
 
 ### Requirement: Add and remove document sets
-A user SHALL be able to add sets from a dialog that lists only sets outside the library, and to remove selected sets after a confirmation. Removing SHALL state that the set itself is kept. The table SHALL change only after the API confirmed.
+A user SHALL be able to add sets from a dialog that lists only sets of the project outside the library, and to remove selected sets after a confirmation. Removing SHALL state that the set itself is kept. The table SHALL change only after the API confirmed.
 
 #### Scenario: Add two sets
 - **WHEN** a user selects two sets and confirms
@@ -55,7 +59,11 @@ A user SHALL be able to add sets from a dialog that lists only sets outside the 
 - **THEN** the sets stay in the table and an error is shown
 
 ### Requirement: About this asset panel of a library
-The panel SHALL show the asset type, description, total size, number of document sets, tags and creator. Description and tags SHALL be editable. The total size SHALL be the sum over the sets of the library.
+The panel SHALL show the asset type, description, total size, number of document sets, tags and creator. Description and tags SHALL be editable. The total size SHALL be the sum over the sets of the library, and a dash when the size of a set is not known.
+
+#### Scenario: Set of another project
+- **WHEN** the library holds a set that no flow of the project wrote
+- **THEN** the table lists the set and the total size reads as a dash
 
 #### Scenario: Tag added
 - **WHEN** a user adds a tag and the API accepts it

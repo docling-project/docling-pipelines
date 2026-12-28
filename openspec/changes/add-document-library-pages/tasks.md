@@ -6,9 +6,12 @@
 
 ## 2. Pages
 - [x] 2.1 Shared parts: collapsible section, value card with edit dialog, About this asset panel
-- [x] 2.2 Document libraries page with both lists and the create dialog, header link
+- [x] 2.2 Lists of libraries and sets and the create dialog
 - [x] 2.3 Document library page: details, chart, table, add and remove
 - [x] 2.4 Document set page: provenance, output, data card, libraries
+- [ ] 2.5 Project page with the tabs Flows, Document sets and Document libraries; remove the global page and the header link
+- [ ] 2.6 Library and set pages in the project, with breadcrumb and links
+- [ ] 2.7 Lists, picker and new library use the ID of the project, through the BFF
 
 ## 3. Chat
 - [x] 3.1 Polling and mapping of steps, answer, sources and errors, with tests
@@ -19,3 +22,4 @@
 - [x] 4.1 Lint, type check, tests and build
 - [x] 4.2 Check in a browser against a running server, light and dark, narrow and wide, keyboard only
 - [x] 4.3 User guide
+- [ ] 4.4 Checks of 4.1 and 4.2 and the user guide again for the pages in the project

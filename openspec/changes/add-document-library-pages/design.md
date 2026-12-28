@@ -3,14 +3,36 @@
 ## Context
 
 The REST API already returns what the pages need: libraries with their set IDs, sets with totals, and the data card with
-sources, flows, jobs, runs, operators and stores. Libraries and sets do not belong to a project.
+sources, flows, jobs, runs, operators and stores. A library names its project in `container_id`. A set has no project of its
+own: the API finds the sets of a project through the flows that wrote them.
 
 ## Decisions
 
-### Libraries get their own place in the navigation
+### Libraries and sets live in the project
 
-Neither a library nor a set has a project ID, so the breadcrumb is `Document libraries / <name>`. A project level can be
-added when the API knows the project.
+They are results of the flows of a project, so the project page lists them in tabs next to the flows. The pages of a library
+and a set are at `/projects/:project_id/document-libraries/:library_id` and
+`/projects/:project_id/document-sets/:document_set_id`, with the breadcrumb `Projects / <project> / <name>`. The project in the
+breadcrumb leads back to the tab that lists the item. There is no global list and no link in the header.
+
+The project ID is in the path and not in the query, as it is for flows, because a set does not know its project. The same set
+can be opened in each project that wrote to it.
+
+### The open tab is in the address
+
+`?tab=document-sets` and `?tab=document-libraries` name the tab, and without the parameter Flows is open. Switching a tab
+replaces the history entry, so that Back leaves the project page in one step and returns to the same tab from a library or set.
+
+A tab loads its data when it is first opened and stays mounted after that, so switching back is immediate and keeps the search.
+Arrow keys only move the focus and Enter opens a tab, because otherwise passing a tab would load it.
+
+### Everything on a page comes from its project
+
+The dialog that adds sets to a library offers the sets of the project, and the page of a set lists the libraries of the
+project. A library can still hold a set of another project when it was filled through the API. The library page lists that set
+but does not know its size, so the total size is then a dash instead of a sum that is too small.
+
+A flow on the data card links to the flow in its own project, because another project can write to the same set.
 
 ### Carbon AI Chat instead of a chat of our own
 
@@ -48,11 +70,12 @@ earlier questions, and the page says so.
 
 ### Containing libraries are found in the library list
 
-There is no route from a set to its libraries, but every library lists its set IDs. The page filters that list.
+There is no route from a set to its libraries, but every library lists its set IDs. The page filters the list of the project.
 
 ## Risks
 
 - The metadata of a set is replaced as a whole when it is updated. The page reads the set again right before it changes the
   tags. Two people who edit at the same moment can still overwrite each other.
+- A library that was created through the API without a project is not listed anywhere in the UI.
 - Business terms, classifications and lineage are not shown, because the product does not store them.
 - The dates of a library are not shown, because the API does not return them.

@@ -3,7 +3,11 @@
 ## ADDED Requirements
 
 ### Requirement: Set page layout
-The UI SHALL provide `/ui/document-sets/:document_set_id` with the breadcrumb `Document libraries / <name>` and the About this asset panel, showing asset type, description, size, number of documents and pages, storage, retrieval of access control list, tags and the dates of creation and change. Description and tags SHALL be editable.
+The UI SHALL provide `/ui/projects/:project_id/document-sets/:document_set_id` with the breadcrumb `Projects / <project> / <name>` and the About this asset panel, showing asset type, description, size, number of documents and pages, storage, retrieval of access control list, tags and the dates of creation and change. Description and tags SHALL be editable.
+
+#### Scenario: Back to the project
+- **WHEN** the user selects the project in the breadcrumb
+- **THEN** the project page opens with the Document sets tab
 
 #### Scenario: Tags keep other metadata
 - **WHEN** a user changes the tags of a set whose metadata has other entries
@@ -39,7 +43,7 @@ The page SHALL show curator, purpose, summary, language and collection criteria 
 - **THEN** the card shows it and all other cards keep their values
 
 ### Requirement: Containing libraries
-The page SHALL list the libraries that contain the set, with name, description, number of sets and tags, and SHALL let a user add the set to further libraries and remove it from selected ones.
+The page SHALL list the libraries of the project that contain the set, with name, description, number of sets and tags, and SHALL let a user add the set to further libraries of the project and remove it from selected ones.
 
 #### Scenario: Set in two libraries
 - **WHEN** two libraries contain the set
