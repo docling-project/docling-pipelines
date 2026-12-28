@@ -87,7 +87,7 @@ describe('DocumentSet', () => {
 
     const [operators] = screen.getAllByRole('table');
     expect(within(operators!).getAllByRole('cell').map((cell) => cell.textContent))
-      .toEqual(['Ingest data', 'Extract Content', 'entity_store', 'Store in Vector Database']);
+      .toEqual(['Ingest data', 'Extract Content', 'Entity store', 'Store in Vector Database']);
     expect(screen.getByRole('row', { name: 'live_index Vector index milvus – live_index' })).toBeInTheDocument();
     expect(screen.getByRole('row', { name: 'gone_index Vector index milvus – gone_index' })).toBeInTheDocument();
     expect(screen.getAllByRole('row', { name: 'entity_part Entity table duckdb – entity_part' })).toHaveLength(1);

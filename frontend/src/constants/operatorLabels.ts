@@ -80,6 +80,11 @@ export const OPERATOR_LABELS: Record<string, OperatorLabel> = {
     description:
       'Transform extracted entities into structured, curated data using document class schemas.',
   },
+  [NodeOperator.ENTITY_STORE]: {
+    label: 'Entity store',
+    description:
+      'Store curated entities in DuckDB or PostgreSQL.',
+  },
   [NodeOperator.ML_ENRICHMENT]: {
     label: 'ML Text Enrichment',
     description:
