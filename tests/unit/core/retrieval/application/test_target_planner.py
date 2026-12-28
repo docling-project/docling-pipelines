@@ -62,6 +62,7 @@ def test_unmapped_columns_use_the_operator_defaults() -> None:
             connection={"host": "main"},
             embedding=EmbeddingModel(provider="litellm", model_id="e5"),
             document_id_field="document_id",
+            document_name_field="document_name",
             text_field="text",
             vector_field="vector_embeddings",
             correlatable=True,
@@ -70,22 +71,24 @@ def test_unmapped_columns_use_the_operator_defaults() -> None:
 
 
 def test_mapped_columns_are_used() -> None:
-    columns = ColumnMapping(document_id="doc", text="body", vector="vec_v2", sparse="words")
+    columns = ColumnMapping(document_id="doc", document_name="title", text="body", vector="vec_v2", sparse="words")
 
     [target] = _plan(replace(_STORE, column_mapping=columns, add_sparse_vector=True)).targets
 
-    fields = (target.document_id_field, target.text_field, target.vector_field, target.sparse_field)
-    assert fields == ("doc", "body", "vec_v2", "words")
+    fields = (
+        target.document_id_field,
+        target.document_name_field,
+        target.text_field,
+        target.vector_field,
+        target.sparse_field,
+    )
+    assert fields == ("doc", "title", "body", "vec_v2", "words")
 
 
-@pytest.mark.parametrize(
-    ("provider", "field"),
-    [("milvus", "sparse_vector"), ("opensearch", "sparse_embeddings"), ("weaviate", "sparse_embeddings")],
-)
-def test_unmapped_sparse_field_uses_the_default_of_its_provider(provider: str, field: str) -> None:
-    [target] = _plan(replace(_STORE, provider=provider, add_sparse_vector=True)).targets
+def test_unmapped_sparse_field_uses_the_operator_default() -> None:
+    [target] = _plan(replace(_STORE, add_sparse_vector=True)).targets
 
-    assert target.sparse_field == field
+    assert target.sparse_field == "sparse_embeddings"
 
 
 @pytest.mark.parametrize("add_sparse_vector", [None, False])

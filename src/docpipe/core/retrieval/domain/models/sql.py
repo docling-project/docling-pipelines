@@ -46,6 +46,7 @@ class SqlColumn:
 
     name: str
     type: str
+    description: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -75,3 +76,18 @@ class SqlOutcome:
     def attempted(self) -> bool:
         """Whether the document set has a table to query."""
         return self.note not in _SKIPPED_NOTES
+
+    @property
+    def found_nothing(self) -> bool:
+        """Whether the query ran and no document matched. A total over no rows is one row of NULL, and a count is 0."""
+        if self.result is None:
+            return False
+        rows = self.result.rows
+        return not rows or (
+            len(rows) == 1 and all(cell is None or (type(cell) is int and cell == 0) for cell in rows[0])
+        )
+
+    @property
+    def failed(self) -> bool:
+        """Whether rows are missing that the table could have given."""
+        return self.attempted and self.result is None and self.note is not NoteCode.SQL_NOT_APPLICABLE

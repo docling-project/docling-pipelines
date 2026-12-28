@@ -115,8 +115,15 @@ retrieval:
   max_concurrent_searches: 8    # Store searches running at once, shared by all requests
   search_timeout_seconds: 20    # Per store
   vector:
-    reranker: "none"            # Only "none" is available
-    rerank_candidates: 30
+    reranker: "none"
+    # reranker:                 # Or a model that sorts the hits of each search, which takes extra time
+    #   provider: "cross_encoder" # Runs in this server; "litellm" calls a hosted model
+    #   model_id: "BAAI/bge-reranker-v2-m3"
+    #   provider_config:        # Passed to sentence_transformers.CrossEncoder or litellm.rerank
+    #     max_length: 512
+    rerank_candidates: 30       # Hits a reranker chooses from
+    focus_documents: 2          # Search again inside the best documents of each store; 0 turns it off
+    focus_sections: 20          # Hits this adds at most, per store
 
   # Where each vector store runs: one block of settings per provider, or several named connections.
   # The keys are the connection keys of the vectordb operator's provider_config.
@@ -159,8 +166,9 @@ retrieval:
   #   provider_config:
   #     api_base: "http://localhost:11434/v1"
   #     api_key: "${LITELLM_API_KEY}"
+  #     temperature: 0          # Keeps answers and SQL as stable as the model allows
   synthesis:
-    max_context_chunks: 8
+    max_context_characters: 60000 # About 15,000 tokens. Lower it for a model with a small context window
     max_sql_rows: 50            # Rows of query results in the context
 
   # Lets the model above write one read-only query for the DuckDB table of each document set.

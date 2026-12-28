@@ -12,5 +12,5 @@ class RerankerPort(ABC):
     """Reorders hits by how well they answer the question."""
 
     @abstractmethod
-    def rerank(self, *, query: str, hits: list[Hit], limit: int) -> list[Hit]:
+    async def rerank(self, *, query: str, hits: list[Hit], limit: int) -> list[Hit]:
         """Return at most ``limit`` of the hits, best first."""

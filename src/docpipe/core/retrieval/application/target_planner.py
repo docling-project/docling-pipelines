@@ -99,6 +99,9 @@ class TargetPlanner:
             return NoteCode.CONNECTION_NOT_CONFIGURED
 
         columns = store.column_mapping
+        sparse_field = None
+        if store.add_sparse_vector:
+            sparse_field = columns.sparse or OperatorConstants.VectorDB.SPARSE_EMBEDDINGS_COLUMN_DEFAULT
         protected = derivative.acl_protected
         if protected and not (adapter.supports_acl_filter and columns.allowed_users):
             return NoteCode.ACL_PROTECTED_STORE_SKIPPED
@@ -110,9 +113,10 @@ class TargetPlanner:
             connection=connection,
             embedding=embedding,
             document_id_field=columns.document_id or OperatorConstants.VectorDB.DEFAULT_DOCUMENT_ID_FIELD,
+            document_name_field=columns.document_name or OperatorConstants.VectorDB.DEFAULT_DOCUMENT_NAME_FIELD,
             text_field=columns.text or OperatorConstants.VectorDB.DEFAULT_TEXT_FIELD_NAME,
             vector_field=columns.vector or OperatorConstants.Columns.DENSE_EMBEDDINGS_COLUMN_DEFAULT,
-            sparse_field=TargetPlanner._sparse_field(store=store),
+            sparse_field=sparse_field,
             correlatable=store.correlatable,
             allowed_users_field=columns.allowed_users if protected else None,
             acl_user=caller if protected else None,
@@ -128,15 +132,3 @@ class TargetPlanner:
         if model_id not in allowed and "*" not in allowed:
             return None
         return EmbeddingModel(provider=provider, model_id=model_id)
-
-    @staticmethod
-    def _sparse_field(*, store: VectorStoreDerivative) -> str | None:
-        """Return the keyword search field, or None for a dense-only store."""
-        if not store.add_sparse_vector:
-            return None
-        if store.column_mapping.sparse:
-            return store.column_mapping.sparse
-        # The vectordb operator names an unmapped sparse field differently in Milvus.
-        if store.provider == OperatorConstants.VectorDB.MILVUS:
-            return OperatorConstants.VectorDB.SPARSE_VECTOR_FIELD_NAME
-        return OperatorConstants.VectorDB.SPARSE_EMBEDDINGS_COLUMN_DEFAULT

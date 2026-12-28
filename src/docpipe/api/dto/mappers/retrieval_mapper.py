@@ -54,11 +54,14 @@ class RetrievalMapper:
         if isinstance(item, SqlResultItem):
             return RetrievalSqlResultResponse(
                 data=RetrievalSqlDataResponse(columns=item.columns, rows=item.rows),
-                metadata=RetrievalSqlResultMetadata(document_set_id=item.document_set_id, statement=item.statement),
+                metadata=RetrievalSqlResultMetadata(document_set_ids=item.document_set_ids, statement=item.statement),
             )
         return RetrievalResultResponse(
             data=[
-                RetrievalHitResponse(document_id=hit.document_id, text=hit.text, score=hit.score) for hit in item.data
+                RetrievalHitResponse(
+                    document_id=hit.document_id, document_name=hit.document_name, text=hit.text, score=hit.score
+                )
+                for hit in item.data
             ],
             metadata=RetrievalResultMetadata(document_set_id=item.document_set_id),
         )

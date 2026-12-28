@@ -38,6 +38,7 @@ _INFORMATIONAL_NOTES = {
     NoteCode.NO_STORES_FOUND,
     NoteCode.EMBEDDING_CONFLICT,
     NoteCode.SQL_DISABLED,
+    NoteCode.SQL_NOT_APPLICABLE,
 }
 
 
@@ -144,14 +145,13 @@ class SearchService:
         if outcome.failed_stores:
             notes.append(NoteCode.STORE_FAILED)
 
-        # Rows have no score to compare with, so they come first, in library order.
+        # Stay in library order: every store scores in its own way, and a hybrid score only ranks hits inside its store.
         results: list[ResultItem | SqlResultItem] = [item.result for item in queried_tables if item.result]
-        # The sort is stable, so results with equal scores stay in library order.
-        results += sorted(outcome.results, key=lambda result: result.data[0].score, reverse=True)
+        results += outcome.results
         answer = await self._synthesizer.answer(query=request.query, results=results)
 
         attempted = len(targets) + len(queried_tables)
-        failed = outcome.failed_stores + sum(item.result is None for item in queried_tables)
+        failed = outcome.failed_stores + sum(item.failed for item in queried_tables)
         if attempted and failed == attempted:
             status = QueryStatus.ERROR
         elif answer.failed or not _INFORMATIONAL_NOTES.issuperset(notes):

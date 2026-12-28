@@ -6,9 +6,10 @@
 import asyncio
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from docpipe.core.retrieval.application.sql_validator import SqlValidator
+from docpipe.core.retrieval.domain.document_table import FIELD_PREFIX
 from docpipe.core.retrieval.domain.exceptions import SqlQueryError
 from docpipe.core.retrieval.domain.models.query import NoteCode, SqlResultItem
 from docpipe.core.retrieval.domain.models.sql import SqlColumn, SqlErrorCategory, SqlOutcome, SqlTableTarget
@@ -22,20 +23,36 @@ logger = get_logger()
 
 _MAX_COLUMNS = 200
 
-_RULES = (
-    "Write one DuckDB SELECT statement. CTEs and subqueries are allowed, but read no table except the given one, "
-    "and write its name without a schema. "
+SQL_RULES = (
+    f"Columns named {FIELD_PREFIX}... hold what was extracted from the text of the document; the others describe its file. "
     "Use only the listed columns, and common aggregate, window, text, number and date functions. "
     "Do not use JSON operators, table functions, PIVOT or recursive CTEs. "
     "A VARCHAR column can hold numbers or dates as text. Before you calculate with one or compare it as a number, "
     "remove the thousands separators and convert it, as in TRY_CAST(REPLACE(total, ',', '') AS DOUBLE). "
-    "Compare names and other text without regard to case. "
-    "Reply with the SQL only."
+    "Compare text without regard to case. Documents spell the same name in different ways, so find a name by its most "
+    "distinctive words with ILIKE, without punctuation and legal forms. "
+    "When you list rows, also select the columns that a reader knows them by, such as a number or a name, and those "
+    "the question asks about."
+)
+_RULES = (
+    "Write one DuckDB SELECT statement. CTEs and subqueries are allowed, but read no table except the given one, "
+    f"and write its name without a schema. {SQL_RULES} Reply with the SQL only."
+)
+_NO_STATEMENT = "NONE"
+# Without a way out, a model invents columns for a question that is about another document set.
+_DECLINE_RULE = (
+    " The table describes the documents of one document set, and the question can be about others. If the listed "
+    f"columns hold nothing that answers the question or a part of it, reply {_NO_STATEMENT} instead of SQL."
 )
 # A total has no single document, so requiring its id would force a wrong query.
 _ID_RULE = " The result must include the id column, unless the statement combines rows, as SUM and COUNT do."
-_WRITE_INSTRUCTIONS = "Write a query that answers the question. " + _RULES
+_WRITE_INSTRUCTIONS = "Write a query that answers the question. " + _RULES + _DECLINE_RULE
 _CORRECT_INSTRUCTIONS = "The statement failed with the given error. Correct it. " + _RULES
+_RECHECK_INSTRUCTIONS = (
+    "The statement ran and no row matched, which can be right. Check its filters: a name can be in another column, and "
+    "a word can be spelled in another way. Correct a filter that does not fit, but keep every condition of the "
+    "question. If all of them fit, reply with the same statement. "
+) + _RULES
 
 _FENCED_SQL = re.compile(r"```(?:\w+\n)?(.*?)```", re.DOTALL)
 
@@ -70,9 +87,13 @@ class SqlRetriever:
 
     @staticmethod
     def _schema(*, columns: Sequence[SqlColumn]) -> dict[str, object]:
-        """Describe the table to the model by its column names and types, never by its rows."""
+        """Describe the table to the model by its columns, never by its rows."""
         schema: dict[str, object] = {
-            "columns": [{"name": column.name, "type": column.type} for column in columns[:_MAX_COLUMNS]]
+            "columns": [
+                {"name": column.name, "type": column.type}
+                | ({"description": column.description} if column.description else {})
+                for column in columns[:_MAX_COLUMNS]
+            ]
         }
         if len(columns) > _MAX_COLUMNS:
             schema["columns_left_out"] = len(columns) - _MAX_COLUMNS
@@ -97,7 +118,7 @@ class SqlRetriever:
                 return SqlOutcome(note=NoteCode.SQL_FAILED)
 
     async def _query(self, *, document_set_id: str, question: str, correlatable: bool) -> SqlOutcome:
-        """Write, check and run a query, and let the model correct one that fails."""
+        """Write, check and run a query, and let the model look again at one that finds nothing."""
         target = await asyncio.to_thread(self._source.target_for, document_set_id=document_set_id)
         if isinstance(target, NoteCode):
             return SqlOutcome(note=target)
@@ -114,6 +135,37 @@ class SqlRetriever:
             **schema,
         }
         statement = await self._ask(instructions=_WRITE_INSTRUCTIONS + id_rule, content=request)
+        if statement.upper() == _NO_STATEMENT:
+            return SqlOutcome(note=NoteCode.SQL_NOT_APPLICABLE)
+        outcome = await self._run_corrected(target=target, statement=statement, schema=schema, id_rule=id_rule)
+        if not outcome.found_nothing or not self._max_retries:
+            return outcome
+        return await self._recheck(target=target, question=question, outcome=outcome, schema=schema, id_rule=id_rule)
+
+    async def _recheck(
+        self,
+        *,
+        target: SqlTableTarget,
+        question: str,
+        outcome: SqlOutcome,
+        schema: Mapping[str, object],
+        id_rule: str,
+    ) -> SqlOutcome:
+        """Ask once whether the filters are right. The empty result stands unless another statement finds rows."""
+        statement = outcome.result.statement if outcome.result else ""
+        content = {"question": question, "statement": statement, **schema}
+        try:
+            reply = await self._ask(instructions=_RECHECK_INSTRUCTIONS + id_rule, content=content)
+            second = await self._run(target=target, statement=reply)
+        except Exception as error:
+            logger.warning("Looking again at an empty result failed with %s", type(error).__name__)
+            return outcome
+        return outcome if second.found_nothing else second
+
+    async def _run_corrected(
+        self, *, target: SqlTableTarget, statement: str, schema: Mapping[str, object], id_rule: str
+    ) -> SqlOutcome:
+        """Run a statement, and let the model correct one that fails."""
         for _ in range(self._max_retries):
             try:
                 return await self._run(target=target, statement=statement)
@@ -132,10 +184,10 @@ class SqlRetriever:
         except SqlQueryError as error:
             logger.warning("A generated statement was not run: %s (%s)", error.category, type(error).__name__)
             raise
-        rows = await self._engine.execute(sql=sql)
+        rows = await self._engine.execute(target=target, sql=sql)
         return SqlOutcome(
             result=SqlResultItem(
-                document_set_id=target.document_set_id,
+                document_set_ids=[target.document_set_id],
                 statement=sql.text,
                 columns=rows.columns,
                 rows=rows.rows,

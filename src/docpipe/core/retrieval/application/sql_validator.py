@@ -85,6 +85,11 @@ _ALLOWED_TYPES = {
 }
 
 
+def _fold(*, name: str) -> str:
+    """Lower a name as DuckDB does. ``str.lower`` also turns the Kelvin sign into a k, which is another name there."""
+    return name.lower() if name.isascii() else name
+
+
 class SqlRule(StrEnum):
     """The rules a statement can break."""
 
@@ -126,9 +131,9 @@ class SqlValidator:
             SqlQueryError: If the text is not valid SQL.
         """
         try:
-            text = SqlValidator._checked_text(sql=sql, allowed_table=allowed_table.lower())
+            text = SqlValidator._checked_text(sql=sql, allowed_table=_fold(name=allowed_table))
             # sqlglot can write a quoted word back without its quotes, so the text that runs must pass as well.
-            SqlValidator._checked_text(sql=text, allowed_table=allowed_table.lower())
+            SqlValidator._checked_text(sql=text, allowed_table=_fold(name=allowed_table))
         except (UnsupportedError, RecursionError):
             raise SqlRejectedError(rule=SqlRule.UNKNOWN_SYNTAX) from None
         except SqlglotError:
@@ -167,7 +172,7 @@ class SqlValidator:
             return SqlValidator._broken_table_rule(table=node, allowed_table=allowed_table)
         if isinstance(node, exp.With) and node.args.get("recursive"):
             return SqlRule.RECURSION
-        if isinstance(node, exp.CTE) and node.alias.lower() == allowed_table:
+        if isinstance(node, exp.CTE) and _fold(name=node.alias) == allowed_table:
             return SqlRule.SHADOWED_TABLE
 
         if isinstance(node, exp.Column):
@@ -195,7 +200,7 @@ class SqlValidator:
             return SqlRule.QUALIFIED_NAME
         if not isinstance(table.this, exp.Identifier):
             return SqlRule.TABLE_FUNCTION
-        name = table.name.lower()
+        name = _fold(name=table.name)
         if name == allowed_table or name in SqlValidator._visible_ctes(table=table):
             return None
         return SqlRule.OTHER_TABLE
@@ -213,8 +218,8 @@ class SqlValidator:
                 for cte in parent.expressions:
                     if cte is node:
                         break
-                    yield cte.alias.lower()
+                    yield _fold(name=cte.alias)
             elif not isinstance(node, exp.With) and (with_clause := parent.args.get("with_")):
                 for cte in with_clause.expressions:
-                    yield cte.alias.lower()
+                    yield _fold(name=cte.alias)
             node = parent

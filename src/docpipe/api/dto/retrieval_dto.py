@@ -64,6 +64,7 @@ class RetrievalHitResponse(BaseModel):
     """One chunk that matched the question."""
 
     document_id: str | None = Field(description="Document the chunk belongs to")
+    document_name: str | None = Field(description="Name of that document, when the store holds it")
     text: str | None = Field(description="Text of the chunk")
     score: float = Field(description="Similarity score; only comparable within one result")
 
@@ -92,7 +93,7 @@ class RetrievalSqlDataResponse(BaseModel):
 class RetrievalSqlResultMetadata(BaseModel):
     """Where the rows came from."""
 
-    document_set_id: str = Field(description="Document set whose table was queried")
+    document_set_ids: list[str] = Field(description="Document sets whose tables were queried")
     statement: str = Field(description="SQL statement that was run")
 
 

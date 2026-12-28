@@ -31,6 +31,7 @@ def _target(path: str, *, model_id: str = "e5") -> VectorStoreTarget:
         connection={"host": "h"},
         embedding=EmbeddingModel(provider="litellm", model_id=model_id),
         document_id_field="document_id",
+        document_name_field="document_name",
         text_field="text",
         vector_field="vector_embeddings",
     )
@@ -40,7 +41,9 @@ def _retriever(
     *,
     search: Callable[..., list[Hit]] = lambda **_: _HITS,
     embedder: AsyncMock | None = None,
-    reranker: MagicMock | None = None,
+    reranker: AsyncMock | None = None,
+    focus_documents: int = 0,
+    focus_sections: int = 20,
     **settings: Any,
 ) -> tuple[VectorRetriever, MagicMock]:
     adapter = MagicMock()
@@ -48,7 +51,9 @@ def _retriever(
     retriever = VectorRetriever(
         embedder=embedder or AsyncMock(**{"embed.return_value": [0.1]}),
         adapters={"opensearch": adapter},
-        config=RetrievalConfig.model_validate(settings),
+        config=RetrievalConfig.model_validate(
+            {"vector": {"focus_documents": focus_documents, "focus_sections": focus_sections}, **settings}
+        ),
         reranker=reranker,
     )
     return retriever, adapter
@@ -72,7 +77,12 @@ def test_each_store_gets_the_question_and_its_vector() -> None:
 
     assert outcome == SearchOutcome(results=[ResultItem(document_set_id="set-docs", data=_HITS)], failed_stores=0)
     adapter.search.assert_called_once_with(
-        target=_target("docs"), query_vector=[0.1], query_text=_QUESTION, limit=5, timeout_seconds=7
+        target=_target("docs"),
+        query_vector=[0.1],
+        query_text=_QUESTION,
+        limit=5,
+        timeout_seconds=7,
+        document_ids=(),
     )
 
 
@@ -205,7 +215,7 @@ def test_store_without_hits_has_no_result_and_did_not_fail() -> None:
 
 @pytest.mark.parametrize(("limit", "candidates"), [(1, 30), (50, 50)])
 def test_reranker_chooses_from_more_candidates(limit: int, candidates: int) -> None:
-    reranker = MagicMock()
+    reranker = AsyncMock()
     reranker.rerank.return_value = [_HITS[1]]
     retriever, adapter = _retriever(reranker=reranker)
 
@@ -221,7 +231,7 @@ def test_failed_reranker_keeps_the_original_order(logged: MagicMock) -> None:
         hits.reverse()
         raise RuntimeError(_QUESTION)
 
-    reranker = MagicMock()
+    reranker = AsyncMock()
     reranker.rerank.side_effect = _sort_and_fail
     retriever, _ = _retriever(search=lambda **_: list(_HITS), reranker=reranker)
 
@@ -229,6 +239,84 @@ def test_failed_reranker_keeps_the_original_order(logged: MagicMock) -> None:
 
     assert outcome == SearchOutcome(results=[ResultItem(document_set_id="set-docs", data=_HITS[:1])], failed_stores=0)
     assert _QUESTION not in str(logged.warning.call_args)
+
+
+def test_slow_reranker_keeps_the_original_order() -> None:
+    async def _hang(**_: Any) -> None:
+        await asyncio.sleep(60)
+
+    reranker = AsyncMock(**{"rerank.side_effect": _hang})
+    retriever, _ = _retriever(reranker=reranker, search_timeout_seconds=0.05)
+
+    assert _search(retriever, _target("docs")).results[0].data == _HITS
+
+
+class TestMoreSections:
+    """The second search, inside the documents of the best hits."""
+
+    @staticmethod
+    def _hits(*ids_and_texts: str) -> list[Hit]:
+        return [Hit(document_id=item[0], text=item, score=1.0) for item in ids_and_texts]
+
+    def test_best_documents_are_searched_again_for_sections_that_are_new(self) -> None:
+        def _find(*, document_ids: list[str], **_: Any) -> list[Hit]:
+            return self._hits("a2", "a1", "b2", "a3") if document_ids else self._hits("a1", "b1", "a9", "c1")
+
+        retriever, adapter = _retriever(search=_find, focus_documents=2, focus_sections=2)
+
+        [result] = _search(retriever, _target("docs"), limit=4).results
+
+        assert [hit.text for hit in result.data] == ["a1", "b1", "a9", "c1", "a2", "b2"]
+        second_search = adapter.search.call_args.kwargs
+        assert (second_search["document_ids"], second_search["limit"]) == (["a", "b"], 6)
+
+    def test_failed_second_search_keeps_the_first_hits(self, logged: MagicMock) -> None:
+        def _fail_second(*, document_ids: list[str], **_: Any) -> list[Hit]:
+            if document_ids:
+                raise ConnectionError("search.internal")
+            return _HITS
+
+        outcome = _search(_retriever(search=_fail_second, focus_documents=2)[0], _target("docs"))
+
+        assert outcome == SearchOutcome(results=[ResultItem(document_set_id="set-docs", data=_HITS)], failed_stores=0)
+        assert "search.internal" not in str(logged.mock_calls)
+
+    def test_repeats_and_other_documents_take_no_place(self) -> None:
+        """A store that compares IDs word by word also returns documents that only share a word."""
+
+        def _find(*, document_ids: list[str], **_: Any) -> list[Hit]:
+            return self._hits("b1", "a2", "a2", "a3") if document_ids else self._hits("a1")
+
+        [result] = _search(_retriever(search=_find, focus_documents=1, focus_sections=3)[0], _target("docs")).results
+
+        assert [hit.text for hit in result.data] == ["a1", "a2", "a3"]
+
+    def test_both_searches_share_the_time_limit(self) -> None:
+        def _slow(**_: Any) -> list[Hit]:
+            time.sleep(0.15)
+            return _HITS
+
+        retriever, adapter = _retriever(search=_slow, focus_documents=2, search_timeout_seconds=0.2)
+
+        async def _timed_search() -> tuple[SearchOutcome, float]:
+            started = time.monotonic()
+            found = await retriever.search(targets=[_target("docs")], query=_QUESTION, limit=10)
+            return found, time.monotonic() - started
+
+        # Timed inside the loop, because asyncio.run also waits for the abandoned thread.
+        outcome, seconds = asyncio.run(_timed_search())
+
+        assert outcome.results[0].data == _HITS
+        assert seconds < 0.25
+        assert adapter.search.call_args.kwargs["timeout_seconds"] < 0.06
+
+    @pytest.mark.parametrize("hits", [[], [Hit(document_id=None, text="A", score=1.0)]], ids=["no hits", "no ids"])
+    def test_nothing_to_search_in(self, hits: list[Hit]) -> None:
+        retriever, adapter = _retriever(search=lambda **_: hits, focus_documents=2)
+
+        _search(retriever, _target("docs"))
+
+        adapter.search.assert_called_once()
 
 
 def test_no_targets() -> None:

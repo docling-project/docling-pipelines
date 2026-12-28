@@ -24,6 +24,7 @@ _SECRETS = r"'Acme Ltd' in /srv/data/sets.duckdb and C:\data\sets.duckdb"
         ("SELECT id, name FROM t GROUP BY id", SqlErrorCategory.SYNTAX_ERROR),
         ("SELECT nope FROM t", SqlErrorCategory.MISSING_COLUMN),
         ("SELECT x.id FROM t", SqlErrorCategory.MISSING_COLUMN),
+        ("SELECT t.nope FROM t", SqlErrorCategory.MISSING_COLUMN),
         ("SELECT sum(name) FROM t", SqlErrorCategory.TYPE_MISMATCH),
         ("SELECT name + 1 FROM t", SqlErrorCategory.TYPE_MISMATCH),
         ("SELECT name::INT FROM t", SqlErrorCategory.TYPE_MISMATCH),

@@ -31,6 +31,7 @@ class VectorStoreTarget:
     connection: Mapping[str, Any] = field(repr=False)
     embedding: EmbeddingModel
     document_id_field: str
+    document_name_field: str
     text_field: str
     vector_field: str
     sparse_field: str | None = None

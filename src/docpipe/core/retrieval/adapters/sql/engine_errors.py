@@ -39,7 +39,8 @@ def log_failure(*, error: SqlQueryError, level: int = logging.WARNING) -> None:
 
 def _binder_category(*, message: str) -> SqlErrorCategory:
     """Tell apart the errors that DuckDB raises as one class; the message is read here and then dropped."""
-    if message.startswith("Binder Error: Referenced "):
+    # The second text is for a column that is written with its table, as in "invoices.total".
+    if message.startswith("Binder Error: Referenced ") or "does not have a column named" in message:
         return SqlErrorCategory.MISSING_COLUMN
     if "explicit type cast" in message:
         return SqlErrorCategory.TYPE_MISMATCH

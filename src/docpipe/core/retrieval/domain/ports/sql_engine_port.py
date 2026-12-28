@@ -59,8 +59,8 @@ class SQLEnginePort(ABC):
 
     @abstractmethod
     async def describe(self, *, target: SqlTableTarget) -> list[SqlColumn]:
-        """Return the columns of the table, or an empty list when it does not exist."""
+        """Return the columns that a statement can read, or an empty list when the table does not exist."""
 
     @abstractmethod
-    async def execute(self, *, sql: ValidatedSql) -> SqlRows:
-        """Run a validated statement and return a bounded number of rows."""
+    async def execute(self, *, target: SqlTableTarget, sql: ValidatedSql) -> SqlRows:
+        """Run a validated statement, which reads only the columns of ``describe``, and return a bounded number of rows."""

@@ -65,9 +65,12 @@ def test_rows_are_returned_with_the_statement_that_ran() -> None:
     setup = _Setup("select ID from Invoices -- comment")
 
     assert setup.query() == SqlOutcome(
-        result=SqlResultItem(document_set_id="set", statement="SELECT ID FROM Invoices", columns=["id"], rows=[["a"]])
+        result=SqlResultItem(
+            document_set_ids=["set"], statement="SELECT ID FROM Invoices", columns=["id"], rows=[["a"]]
+        )
     )
     assert setup.engine.execute.call_args.kwargs["sql"].text == "SELECT ID FROM Invoices"
+    assert setup.engine.execute.call_args.kwargs["target"] == _TARGET
 
 
 @pytest.mark.parametrize(
@@ -103,6 +106,13 @@ class TestPrompt:
             "table": "invoices",
             "columns": [{"name": "id", "type": "VARCHAR"}, {"name": "total", "type": "VARCHAR"}],
         }
+
+    def test_gives_the_description_of_a_column(self) -> None:
+        setup = _Setup(_SQL)
+        setup.engine.describe.return_value = [SqlColumn(name="id", type="VARCHAR", description="Identifies it.")]
+        setup.query()
+
+        assert setup.prompt()[1]["columns"] == [{"name": "id", "type": "VARCHAR", "description": "Identifies it."}]
 
     def test_lists_at_most_200_columns(self) -> None:
         setup = _Setup(_SQL)
@@ -190,6 +200,73 @@ class TestCorrection:
         assert setup.model.chat.await_count == 1
 
 
+class TestEmptyResult:
+    _EMPTY = SqlRows(columns=["id"], rows=[], truncated=False)
+    _WRONG = "SELECT id FROM invoices WHERE buyer = 'Acme'"
+
+    @pytest.mark.parametrize("rows", [[], [[None]], [[0]], [[None, 0]]])
+    def test_corrected_filter_replaces_the_empty_result(self, rows: list[list[Any]]) -> None:
+        empty = SqlRows(columns=["id"], rows=rows, truncated=False)
+        setup = _Setup(self._WRONG, _SQL, outcomes=[empty, _ROWS])
+
+        outcome = setup.query()
+
+        assert outcome.result is not None
+        assert (outcome.result.statement, outcome.result.rows) == (_SQL, _ROWS.rows)
+        instructions, content = setup.prompt(1)
+        assert "keep every condition" in instructions
+        assert (content["question"], content["statement"]) == (_QUESTION, self._WRONG)
+
+    @pytest.mark.parametrize(
+        ("reply", "second"),
+        [
+            (_WRONG, _EMPTY),
+            (_SQL, _EMPTY),
+            (_SQL, _error(SqlErrorCategory.TIMEOUT)),
+            ("SELECT * FROM payroll", _EMPTY),
+            ("NONE", _EMPTY),
+        ],
+    )
+    def test_empty_result_stands(self, reply: str, second: Any) -> None:
+        setup = _Setup(self._WRONG, reply, outcomes=[self._EMPTY, second])
+
+        outcome = setup.query()
+
+        assert outcome.note is None
+        assert outcome.result is not None
+        assert (outcome.result.statement, outcome.result.rows) == (self._WRONG, [])
+        assert setup.model.chat.await_count == 2
+
+    @pytest.mark.parametrize("cell", [False, "", "0", 0.0])
+    def test_a_stored_value_is_a_result(self, cell: Any) -> None:
+        """A document with this value was found, unlike a count of 0."""
+        setup = _Setup(self._WRONG, outcomes=[SqlRows(columns=["paid"], rows=[[cell]], truncated=False)])
+
+        setup.query()
+
+        assert setup.model.chat.await_count == 1
+
+    def test_failure_of_the_model_keeps_the_result(self) -> None:
+        setup = _Setup(self._WRONG, outcomes=[self._EMPTY])
+        setup.model.chat.side_effect = [self._WRONG, ConnectionError("db.internal")]
+
+        assert setup.query().result is not None
+
+    def test_no_second_look_without_corrections(self) -> None:
+        setup = _Setup(self._WRONG, _SQL, outcomes=[self._EMPTY, _ROWS], max_retries=0)
+
+        setup.query()
+
+        assert setup.model.chat.await_count == 1
+
+    def test_rows_with_one_empty_cell_are_a_result(self) -> None:
+        setup = _Setup(_SQL, _SQL, outcomes=[SqlRows(columns=["id", "total"], rows=[["a", None]], truncated=False)])
+
+        setup.query()
+
+        assert setup.model.chat.await_count == 1
+
+
 @pytest.mark.parametrize("note", [NoteCode.SQL_UNSUPPORTED_BACKEND, NoteCode.SQL_TARGET_INVALID])
 def test_unusable_attachment_stops_before_the_engine_and_the_model(note: NoteCode) -> None:
     setup = _Setup(_SQL)
@@ -201,6 +278,17 @@ def test_unusable_attachment_stops_before_the_engine_and_the_model(note: NoteCod
     assert not outcome.attempted
     setup.engine.describe.assert_not_called()
     setup.model.chat.assert_not_called()
+
+
+@pytest.mark.parametrize("reply", ["NONE", "none", "```\nNONE\n```"])
+def test_model_can_decline_a_question_about_other_documents(reply: str) -> None:
+    setup = _Setup(reply)
+
+    outcome = setup.query()
+
+    assert outcome == SqlOutcome(note=NoteCode.SQL_NOT_APPLICABLE)
+    assert (outcome.attempted, outcome.failed) == (True, False)
+    setup.engine.execute.assert_not_called()
 
 
 def test_missing_table_is_an_invalid_target() -> None:
@@ -312,7 +400,7 @@ class TestRealEngine:
 
         assert json.loads(model.chat.call_args.kwargs["messages"][1]["content"]) == {
             "question": _QUESTION,
-            "documents": ["text a"],
+            "documents": [{"sections": ["text a"]}],
             "tables": ["| total |\n| --- |\n| 1500.5 |"],
         }
 

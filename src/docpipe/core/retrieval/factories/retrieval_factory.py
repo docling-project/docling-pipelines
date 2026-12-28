@@ -19,6 +19,7 @@ from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.retrieval.adapters.cache.memory_cache import MemoryRetrievalCache
 from docpipe.core.retrieval.adapters.llm.embedding_bridge import EmbeddingBridge
 from docpipe.core.retrieval.adapters.llm.inference_bridge import InferenceBridge
+from docpipe.core.retrieval.adapters.llm.rerankers import CrossEncoderReranker, LiteLLMReranker
 from docpipe.core.retrieval.adapters.sql.attachment_target_source import AttachmentTargetSource
 from docpipe.core.retrieval.adapters.sql.duckdb_sql_engine import DuckDBSqlEngine
 from docpipe.core.retrieval.adapters.vector.milvus_query_adapter import MilvusVectorQueryAdapter
@@ -30,8 +31,9 @@ from docpipe.core.retrieval.application.sql_retriever import SqlRetriever
 from docpipe.core.retrieval.application.synthesizer import Synthesizer
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
 from docpipe.core.retrieval.domain.ports.inference_port import InferencePort
+from docpipe.core.retrieval.domain.ports.reranker_port import RerankerPort
 from docpipe.core.retrieval.domain.ports.vector_store_port import VectorStoreQueryPort
-from docpipe.core.retrieval.factories.config import RetrievalConfig
+from docpipe.core.retrieval.factories.config import RetrievalConfig, VectorConfig
 from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
@@ -119,7 +121,10 @@ class RetrievalServiceFactory:
             resolver=resolver,
             adapters=adapters,
             retriever=VectorRetriever(
-                embedder=EmbeddingBridge(config=config.embeddings), adapters=adapters, config=config
+                embedder=EmbeddingBridge(config=config.embeddings),
+                adapters=adapters,
+                config=config,
+                reranker=RetrievalServiceFactory._reranker(config=config.vector),
             ),
             synthesizer=Synthesizer(model=model, config=config.synthesis),
             cache=MemoryRetrievalCache(config=config.cache) if config.cache.enabled else None,
@@ -127,6 +132,15 @@ class RetrievalServiceFactory:
             sql_retriever=sql_retriever,
         )
         return RetrievalServices(search=search, jobs=SearchJobQueue(config=config.async_queue))
+
+    @staticmethod
+    def _reranker(*, config: VectorConfig) -> RerankerPort | None:
+        """Create the configured reranker, which loads no model yet."""
+        if config.reranker == "none":
+            return None
+        if config.reranker.provider == "litellm":
+            return LiteLLMReranker(config=config.reranker)
+        return CrossEncoderReranker(config=config.reranker)
 
     @staticmethod
     def _build_sql(*, config: RetrievalConfig, model: InferencePort, document_sets: DocumentSetService) -> SqlRetriever:

@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from docpipe.core.constants.constants import DocpipeConstants
+from docpipe.core.retrieval.adapters.llm.rerankers import CrossEncoderReranker, LiteLLMReranker
 from docpipe.core.retrieval.factories import retrieval_factory
 from docpipe.core.retrieval.factories.retrieval_factory import RetrievalServiceFactory, RetrievalServices
 from docpipe.utils.infrastructure.config_utils import DocpipeConfigLoader
@@ -46,6 +47,23 @@ def test_optional_parts_follow_the_configuration(monkeypatch: pytest.MonkeyPatch
     assert services is not None
     assert services.search._cache is None
     assert services.search._synthesizer._model is bridge.return_value
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"),
+    [
+        ("none", type(None)),
+        ({"provider": "cross_encoder", "model_id": "m"}, CrossEncoderReranker),
+        ({"provider": "litellm", "model_id": "m"}, LiteLLMReranker),
+    ],
+)
+def test_reranker_follows_the_configuration(
+    monkeypatch: pytest.MonkeyPatch, setting: str | dict[str, str], expected: type
+) -> None:
+    services = _create(monkeypatch, {"enabled": True, "vector": {"reranker": setting}})
+
+    assert services is not None
+    assert type(services.search._retriever._reranker) is expected
 
 
 @pytest.mark.parametrize("block", [{}, {"enabled": False}])

@@ -4,19 +4,24 @@
 """Tests for finding the table of a document set."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
 from docpipe.core.assets.common.domain.models.attachment_ref import AttachmentRef
+from docpipe.core.retrieval.adapters.sql import attachment_target_source
 from docpipe.core.retrieval.adapters.sql.attachment_target_source import AttachmentTargetSource
 from docpipe.core.retrieval.domain.models.query import NoteCode
 from docpipe.core.retrieval.domain.models.sql import SqlTableTarget
 
 
-def _target(attachment: AttachmentRef | None, *, database_path: str) -> SqlTableTarget | NoteCode:
+def _target(
+    attachment: AttachmentRef | None, *, database_path: str, set_names: tuple[str, ...] = ("Invoices",)
+) -> SqlTableTarget | NoteCode:
     document_sets = MagicMock()
+    document_sets.list_document_sets.return_value = [SimpleNamespace(name=name) for name in set_names]
     document_sets.get_attachment_ref.return_value = attachment
     # "name" is a parameter of MagicMock itself.
     document_sets.get_document_set.return_value.name = "Invoices 2024"
@@ -54,6 +59,7 @@ def test_other_backend() -> None:
         {"database_path": "sets.duckdb", "table_name": 'invoices"; DROP TABLE x'},
         {"database_path": "sets.duckdb", "table_name": "main.invoices"},
         {"database_path": "sets.duckdb", "table_name": "invoices\n"},
+        {"database_path": "sets.duckdb", "table_name": "請求書"},
     ],
     ids=[
         "forged-path",
@@ -65,6 +71,7 @@ def test_other_backend() -> None:
         "quoted-table",
         "qualified-table",
         "line-break",
+        "not-ascii",
     ],
 )
 def test_altered_attachment_is_refused(details: dict[str, Any]) -> None:
@@ -77,6 +84,17 @@ def test_symlink_to_another_file_is_refused(tmp_path: Path) -> None:
     attachment = _attachment(database_path=str(tmp_path / "link.duckdb"), table_name="invoices")
 
     assert _target(attachment, database_path=str(tmp_path / "sets.duckdb")) is NoteCode.SQL_TARGET_INVALID
+
+
+def test_table_must_belong_to_the_set_alone(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    """Its rows do not say which set they belong to."""
+    monkeypatch.setattr(attachment_target_source, "sanitize_table_name", lambda name: "invoices")
+    attachment = _attachment(database_path="sets.duckdb", table_name="invoices")
+
+    target = _target(attachment, database_path="sets.duckdb", set_names=("first", "second"))
+
+    assert target is NoteCode.SQL_TARGET_INVALID
+    assert "has no table of its own" in caplog.text
 
 
 def test_document_set_without_data() -> None:

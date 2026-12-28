@@ -31,6 +31,7 @@ from docpipe.core.retrieval.domain.models.query import (
     QueryRequest,
     QueryResponse,
     QueryStatus,
+    ResultItem,
     SqlResultItem,
 )
 from docpipe.core.retrieval.domain.models.sql import SqlOutcome
@@ -59,7 +60,7 @@ def _rows(name: str, *, truncated: bool = False, rows: list[list[Any]] | None = 
     """Return the outcome of a query on the table of a document set."""
     return SqlOutcome(
         result=SqlResultItem(
-            document_set_id=name,
+            document_set_ids=[name],
             statement="SELECT id FROM t",
             columns=["id"],
             rows=[["a"]] if rows is None else rows,
@@ -104,6 +105,7 @@ class _Setup:
         config = RetrievalConfig.model_validate(
             {
                 "vector_stores": {"opensearch": {"host": "h"}},
+                "vector": {"focus_documents": 0},
                 "embeddings": {"allowed_models": {"litellm": ["e5"]}},
                 **settings,
             }
@@ -148,9 +150,10 @@ def test_default_limit_applies_when_none_is_given() -> None:
     assert setup.store.search.call_args.kwargs["limit"] == 7
 
 
-def test_results_are_ordered_by_best_score_then_library_position() -> None:
+def test_results_stay_in_library_order() -> None:
+    """Set two has the best score, but scores of two stores do not mean the same."""
     setup = _Setup(_set("one", _store("a")), _set("two", _store("b")), _set("three", _store("c")))
-    assert [result.document_set_id for result in setup.search().results] == ["two", "one", "three"]
+    assert [result.document_set_id for result in setup.search().results] == ["one", "two", "three"]
 
 
 def test_only_the_first_sets_of_a_large_library_are_searched() -> None:
@@ -234,13 +237,13 @@ def test_notes_that_leave_nothing_out_keep_the_success_status() -> None:
     ]
 
 
-def test_answer_is_written_from_the_best_results_first() -> None:
+def test_answer_is_written_from_the_results_of_all_sets() -> None:
     model = AsyncMock(**{"chat.return_value": "Because."})
     response = _Setup(_set("one", _store("a")), _set("two", _store("b")), model=model).search()
 
     assert response.generated_text == "Because."
     prompt = model.chat.call_args.kwargs["messages"][-1]["content"]
-    assert prompt.index("text of b") < prompt.index("text of a")
+    assert prompt.index("text of a") < prompt.index("text of b")
 
 
 def test_failed_answer_keeps_the_results() -> None:
@@ -348,12 +351,11 @@ class TestTables:
 
         assert response.status is QueryStatus.SUCCESS
         assert response.additional_info.notes == []
-        assert [(type(item).__name__, item.document_set_id) for item in response.results] == [
-            ("SqlResultItem", "one"),
-            ("SqlResultItem", "two"),
-            ("ResultItem", "two"),
-            ("ResultItem", "one"),
-        ]
+        first, second, *hits = response.results
+        assert isinstance(first, SqlResultItem)
+        assert isinstance(second, SqlResultItem)
+        assert (first.document_set_ids, second.document_set_ids) == (["one"], ["two"])
+        assert [item.document_set_id for item in hits if isinstance(item, ResultItem)] == ["one", "two"]
 
     def test_table_and_store_are_searched_at_the_same_time(self) -> None:
         setup = _Setup(_set("one", _store("a")), tables={})
@@ -404,6 +406,16 @@ class TestTables:
         setup.search()
 
         assert setup.searched == ["a"]
+
+    @pytest.mark.parametrize("stores", [[], [_store("a")]])
+    def test_declined_question_is_no_failure_and_the_response_is_cached(self, stores: list[Any]) -> None:
+        setup = _Setup(_set("one", *stores), tables={"one": SqlOutcome(note=NoteCode.SQL_NOT_APPLICABLE)})
+
+        assert setup.search().status is QueryStatus.SUCCESS
+        response = setup.search()
+
+        assert NoteCode.SQL_NOT_APPLICABLE in response.additional_info.notes
+        assert len(setup.searched) == len(stores)
 
     def test_failed_query_keeps_the_hits(self) -> None:
         setup = _Setup(_set("one", _store("a")), tables={"one": SqlOutcome(note=NoteCode.SQL_FAILED)})

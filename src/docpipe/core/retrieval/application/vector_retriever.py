@@ -4,6 +4,7 @@
 """Searches the planned vector stores for a question."""
 
 import asyncio
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
@@ -45,11 +46,13 @@ class VectorRetriever:
         self._adapters = adapters
         self._reranker = reranker
         self._rerank_candidates = config.vector.rerank_candidates
+        self._focus_documents = config.vector.focus_documents
+        self._focus_sections = config.vector.focus_sections
         self._timeout_seconds = config.search_timeout_seconds
         self._search_slots = asyncio.Semaphore(config.max_concurrent_searches)
 
     async def search(self, *, targets: Sequence[VectorStoreTarget], query: str, limit: int) -> SearchOutcome:
-        """Return at most ``limit`` hits from each store, best first."""
+        """Return at most ``limit`` hits from each store, best first, then more sections of the best documents."""
         models = list({target.embedding for target in targets})
         vectors = await asyncio.gather(*(self._embed(model=model, query=query) for model in models))
         vector_by_model = dict(zip(models, vectors, strict=True))
@@ -88,14 +91,70 @@ class VectorRetriever:
             return None
 
         telemetry = get_telemetry_service()
+        deadline = time.monotonic() + self._timeout_seconds
         with telemetry.span("retrieval.store_search") as span:
-            hits = await self._query_store(target=target, query=query, query_vector=query_vector, limit=limit)
+            hits = await self._query_store(
+                target=target,
+                query=query,
+                query_vector=query_vector,
+                limit=limit,
+                timeout_seconds=self._timeout_seconds,
+            )
+            if hits:
+                hits = hits + await self._more_sections(
+                    target=target, query=query, query_vector=query_vector, hits=hits, deadline=deadline
+                )
             telemetry.set_span_attribute("retrieval.status", "error" if hits is None else "success", span=span)
             telemetry.set_span_attribute("retrieval.hit_count", len(hits or []), span=span)
         return hits
 
+    async def _more_sections(
+        self, *, target: VectorStoreTarget, query: str, query_vector: list[float], hits: list[Hit], deadline: float
+    ) -> list[Hit]:
+        """Search again inside the documents of the best hits, in the time that the first search has left.
+
+        Documents of one kind share their wording, so the section with the answer can rank below similar sections of
+        other documents, even when its own document was found.
+        """
+        ranked_ids = dict.fromkeys(hit.document_id for hit in hits if hit.document_id)
+        document_ids = list(ranked_ids)[: self._focus_documents]
+        seconds_left = deadline - time.monotonic()
+        if not document_ids or seconds_left <= 0:
+            return []
+        try:
+            # This limits the wait for a search slot as well.
+            async with asyncio.timeout(seconds_left):
+                found = await self._query_store(
+                    target=target,
+                    query=query,
+                    query_vector=query_vector,
+                    # The sections that are already known come back as well.
+                    limit=self._focus_sections + len(hits),
+                    timeout_seconds=seconds_left,
+                    document_ids=document_ids,
+                )
+        except TimeoutError:
+            return []
+
+        known = {(hit.document_id, hit.text) for hit in hits}
+        new_hits = []
+        for hit in found or []:
+            section = (hit.document_id, hit.text)
+            # A store can compare IDs loosely, for example word by word or without regard to case.
+            if hit.document_id in document_ids and section not in known:
+                known.add(section)
+                new_hits.append(hit)
+        return new_hits[: self._focus_sections]
+
     async def _query_store(
-        self, *, target: VectorStoreTarget, query: str, query_vector: list[float], limit: int
+        self,
+        *,
+        target: VectorStoreTarget,
+        query: str,
+        query_vector: list[float],
+        limit: int,
+        timeout_seconds: float,
+        document_ids: Sequence[str] = (),
     ) -> list[Hit] | None:
         """Query the store once a search slot is free, and rerank what it returns."""
         candidates = limit if self._reranker is None else max(limit, self._rerank_candidates)
@@ -107,13 +166,14 @@ class VectorRetriever:
                 query_vector=query_vector,
                 query_text=query,
                 limit=candidates,
-                timeout_seconds=self._timeout_seconds,
+                timeout_seconds=timeout_seconds,
+                document_ids=document_ids,
             )
         )
         call.add_done_callback(self._release_slot)
         try:
             # The timeout starts once a slot is free, so a busy server does not fail searches that only waited.
-            async with asyncio.timeout(self._timeout_seconds):
+            async with asyncio.timeout(timeout_seconds):
                 # A thread cannot be stopped, so the call goes on after a timeout and keeps its slot until it ends.
                 hits = await asyncio.shield(call)
         except Exception as error:
@@ -134,12 +194,13 @@ class VectorRetriever:
             call.exception()
 
     async def _best_hits(self, *, query: str, hits: list[Hit], limit: int) -> list[Hit]:
-        """Rerank the hits when a reranker is set, and keep the store's order when it fails."""
-        if self._reranker is None:
+        """Rerank the hits when a reranker is set, and keep the store's order when it fails or takes too long."""
+        if self._reranker is None or not hits:
             return hits[:limit]
         try:
-            # A copy, because a reranker may sort the list before it fails.
-            return await asyncio.to_thread(self._reranker.rerank, query=query, hits=list(hits), limit=limit)
+            async with asyncio.timeout(self._timeout_seconds):
+                # A copy, because a reranker may sort the list before it fails.
+                return await self._reranker.rerank(query=query, hits=list(hits), limit=limit)
         except Exception as error:
             logger.warning("Reranking failed with %s, keeping the original order", type(error).__name__)
             return hits[:limit]

@@ -64,6 +64,7 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
         query_text: str,
         limit: int,
         timeout_seconds: float,
+        document_ids: Sequence[str] = (),
     ) -> list[Hit]:
         """Return the best hits that ``target.acl_user`` may read, or that anyone may when it is not set."""
         config = self._config(connection=target.connection, path=target.path)
@@ -81,7 +82,7 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
                     query_vector=query_vector,
                     query_text=query_text,
                     limit=limit,
-                    acl_filter=self._acl_filter(client=client, target=target),
+                    filters=self._filters(client=client, target=target, document_ids=document_ids),
                 )
                 # By default OpenSearch leaves out the hits of a failed shard and still reports success.
                 response = client.search(index=target.path, body=body, allow_partial_search_results=False)
@@ -95,16 +96,22 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
         return OpenSearchConfig(**pick_settings(connection=connection, names=_CONNECTION_FIELDS), index_name=path)
 
     @classmethod
-    def _acl_filter(cls, *, client: OpenSearch, target: VectorStoreTarget) -> dict[str, Any] | None:
-        """Build the filter for ``target.acl_user``, or None for an unprotected store."""
-        if target.acl_user is None or target.allowed_users_field is None:
-            return None
-        field_name = cls._exact_field(client=client, index=target.path, field_name=target.allowed_users_field)
-        return ACLQueryBuilder.build_acl_filter(username=target.acl_user, field_name=field_name)
+    def _filters(
+        cls, *, client: OpenSearch, target: VectorStoreTarget, document_ids: Sequence[str]
+    ) -> list[dict[str, Any]]:
+        """Build the filters that every hit must pass: what ``target.acl_user`` may read, and the wanted documents."""
+        filters: list[dict[str, Any]] = []
+        if target.acl_user is not None and target.allowed_users_field is not None:
+            field_name = cls._exact_field(client=client, index=target.path, field_name=target.allowed_users_field)
+            filters.append(ACLQueryBuilder.build_acl_filter(username=target.acl_user, field_name=field_name))
+        if document_ids:
+            field_name = cls._exact_field(client=client, index=target.path, field_name=target.document_id_field)
+            filters.append({"terms": {field_name: list(document_ids)}})
+        return filters
 
     @staticmethod
     def _exact_field(*, client: OpenSearch, index: str, field_name: str) -> str:
-        """Return the field that holds whole user names: the field itself or its ``keyword`` part.
+        """Return the field that holds whole values: the field itself or its ``keyword`` part.
 
         The ``vectordb`` operator indexes a string as text, which is split into words, with a ``keyword`` part that
         keeps the whole value.
@@ -117,7 +124,7 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
             types = {settings["type"] for definition in definitions for settings in definition.values()}
             if all(definitions) and types == {"keyword"}:
                 return candidate
-        raise ValueError("The allowed users field has no keyword mapping, so it cannot be filtered exactly")
+        raise ValueError("The field has no keyword mapping, so it cannot be filtered exactly")
 
     @staticmethod
     def _search_body(
@@ -126,17 +133,18 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
         query_vector: Sequence[float],
         query_text: str,
         limit: int,
-        acl_filter: dict[str, Any] | None,
+        filters: list[dict[str, Any]],
     ) -> dict[str, Any]:
         """Build a k-NN query, or a hybrid one when the store has a sparse field."""
         knn: dict[str, Any] = {"vector": list(query_vector), "k": limit}
         text_match: dict[str, Any] = {"must": {"match": {target.text_field: query_text}}}
-        if acl_filter is not None:
-            # Inside the k-NN clause, so that k counts only the chunks this user may read.
-            knn["filter"] = acl_filter
-            text_match["filter"] = acl_filter
+        if filters:
+            # Inside the k-NN clause, so that k counts only the chunks that pass.
+            knn["filter"] = {"bool": {"filter": filters}}
+            text_match["filter"] = filters
 
-        body: dict[str, Any] = {"size": limit, "_source": [target.document_id_field, target.text_field]}
+        source_fields = [target.document_id_field, target.document_name_field, target.text_field]
+        body: dict[str, Any] = {"size": limit, "_source": source_fields}
         dense_query = {"knn": {target.vector_field: knn}}
         if target.sparse_field is None:
             return body | {"query": dense_query}
@@ -150,5 +158,8 @@ class OpenSearchVectorQueryAdapter(VectorStoreQueryPort):
         """Read a result row; an index without a text field gives a hit without text."""
         source = row["_source"]
         return Hit(
-            document_id=source.get(target.document_id_field), text=source.get(target.text_field), score=row["_score"]
+            document_id=source.get(target.document_id_field),
+            document_name=source.get(target.document_name_field),
+            text=source.get(target.text_field),
+            score=row["_score"],
         )

@@ -27,17 +27,9 @@ class _ConfigBlock(BaseModel):
     model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
 
 
-class VectorConfig(_ConfigBlock):
-    """Settings for ordering the hits of a store."""
+class _ModelConfig(_ConfigBlock):
+    """A model and the settings for reaching or loading it."""
 
-    reranker: Literal["none"] = "none"
-    rerank_candidates: int = Field(default=30, ge=1)
-
-
-class LLMConfig(_ConfigBlock):
-    """The model that writes answers."""
-
-    provider: str
     model_id: str
     provider_config: dict[str, Any] = Field(default_factory=dict, repr=False)
 
@@ -48,10 +40,31 @@ class LLMConfig(_ConfigBlock):
         return _expand_placeholders(settings=value)
 
 
+class LLMConfig(_ModelConfig):
+    """The model that writes answers."""
+
+    provider: str
+
+
+class RerankerConfig(_ModelConfig):
+    """The model that sorts hits by how well they answer the question."""
+
+    provider: Literal["cross_encoder", "litellm"]
+
+
+class VectorConfig(_ConfigBlock):
+    """Settings for choosing the hits of a store."""
+
+    reranker: Literal["none"] | RerankerConfig = "none"
+    rerank_candidates: int = Field(default=30, ge=1)
+    focus_documents: int = Field(default=2, ge=0)
+    focus_sections: int = Field(default=20, ge=1)
+
+
 class SynthesisConfig(_ConfigBlock):
     """Bounds on the context an answer is written from."""
 
-    max_context_chunks: int = Field(default=8, ge=1)
+    max_context_characters: int = Field(default=60_000, ge=1)
     max_sql_rows: int = Field(default=50, ge=1)
 
 

@@ -38,9 +38,11 @@ class VectorStoreQueryPort(ABC):
         query_text: str,
         limit: int,
         timeout_seconds: float,
+        document_ids: Sequence[str] = (),
     ) -> list[Hit]:
-        """Return at most ``limit`` hits, best first.
+        """Return at most ``limit`` hits, best first, and only from ``document_ids`` when they are given.
 
+        A store that compares IDs loosely can add hits of other documents, so callers check the ID of each hit.
         This call blocks, so callers run it in a thread. The adapter passes ``timeout_seconds`` to its client,
         because a caller that stops waiting cannot stop the thread.
         """

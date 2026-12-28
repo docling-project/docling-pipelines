@@ -13,7 +13,7 @@ A store without its variables is skipped.
 
 import os
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -34,7 +34,6 @@ _ADAPTERS: dict[str, VectorStoreQueryPort] = {
     adapter.provider: adapter
     for adapter in (OpenSearchVectorQueryAdapter(), MilvusVectorQueryAdapter(), WeaviateVectorQueryAdapter())
 }
-_SPARSE_FIELDS = {"opensearch": "sparse_embeddings", "milvus": "sparse_vector", "weaviate": "sparse_embeddings"}
 
 _CHUNKS = pa.table(
     {
@@ -62,9 +61,17 @@ def _connection(*, provider: str, tmp_path: Path) -> dict[str, Any]:
 
 
 def _write_chunks(
-    *, provider: str, connection: dict[str, Any], sparse: bool = False, settings: dict[str, Any] | None = None
+    *,
+    provider: str,
+    connection: dict[str, Any],
+    sparse: bool = False,
+    mapped: bool = True,
+    settings: dict[str, Any] | None = None,
 ) -> VectorStoreTarget:
-    """Index the chunks with the operator and return the target that describes the store."""
+    """Index the chunks with the operator and return the target that describes the store.
+
+    A flow without feature mappings leaves the names to the operator, like most flows do.
+    """
     path = f"Retrieval{uuid.uuid4().hex[:12]}"
     resource_key = "collection_name"
     if provider == "opensearch":
@@ -81,6 +88,9 @@ def _write_chunks(
         mappings["allowed_users"] = "readers"
         # The type the ACL operator declares.
         features["allowed_users"] = {"type": "string"}
+    if not mapped:
+        mappings = {}
+        features["sparse_embeddings"] = {"type": "vector_sparse"}
     operator = VectorDBOperator(
         {
             "provider": provider,
@@ -101,15 +111,23 @@ def _write_chunks(
         connection=connection,
         embedding=EmbeddingModel(provider="litellm", model_id="m"),
         document_id_field="document_id",
+        document_name_field="document_name",
         text_field="text",
         vector_field="vector_embeddings",
-        sparse_field=_SPARSE_FIELDS[provider] if sparse else None,
+        sparse_field="sparse_embeddings" if sparse else None,
     )
 
 
-def _search(*, target: VectorStoreTarget, query_text: str = "bill", limit: int = 3) -> list[Hit]:
+def _search(
+    *, target: VectorStoreTarget, query_text: str = "bill", limit: int = 3, document_ids: Sequence[str] = ()
+) -> list[Hit]:
     return _ADAPTERS[target.provider].search(
-        target=target, query_vector=_NEAR_INVOICE, query_text=query_text, limit=limit, timeout_seconds=20
+        target=target,
+        query_vector=_NEAR_INVOICE,
+        query_text=query_text,
+        limit=limit,
+        timeout_seconds=20,
+        document_ids=document_ids,
     )
 
 
@@ -127,8 +145,11 @@ def write_chunks(tmp_path: Path) -> Callable[..., VectorStoreTarget]:
         ("opensearch", {"space_type": "l2"}),
         ("milvus", {"index_type": "FLAT", "metric_type": "L2"}),
         ("milvus", {"index_type": "FLAT", "metric_type": "COSINE"}),
+        ("milvus", {"index_type": "FLAT", "metric_type": "IP"}),
         ("weaviate", {"distance_metric": "cosine"}),
         ("weaviate", {"distance_metric": "l2-squared"}),
+        ("weaviate", {"distance_metric": "dot"}),
+        ("weaviate", {"distance_metric": "manhattan"}),
     ],
 )
 def test_dense_search_returns_the_closest_first(
@@ -144,16 +165,29 @@ def test_dense_search_returns_the_closest_first(
     assert hits[0].score > hits[1].score > hits[2].score
 
 
+@pytest.mark.parametrize("mapped", [True, False], ids=["mapped", "unmapped"])
 @pytest.mark.parametrize("provider", ["opensearch", "milvus", "weaviate"])
 def test_hybrid_search_also_finds_the_matching_words(
-    write_chunks: Callable[..., VectorStoreTarget], provider: str
+    write_chunks: Callable[..., VectorStoreTarget], provider: str, mapped: bool
 ) -> None:
     """By vector alone ``map`` comes last, so the text match has to lift it over ``holiday``."""
-    hits = _search(target=write_chunks(provider=provider, sparse=True), query_text="office map", limit=3)
+    hits = _search(target=write_chunks(provider=provider, sparse=True, mapped=mapped), query_text="office map", limit=3)
 
     ranking = [hit.document_id for hit in hits]
     assert ranking.index("map") < ranking.index("holiday")
     assert [hit.score for hit in hits] == sorted((hit.score for hit in hits), reverse=True)
+
+
+@pytest.mark.parametrize("sparse", [False, True], ids=["dense", "hybrid"])
+@pytest.mark.parametrize("provider", ["opensearch", "milvus", "weaviate"])
+def test_search_inside_given_documents(
+    write_chunks: Callable[..., VectorStoreTarget], provider: str, sparse: bool
+) -> None:
+    target = write_chunks(provider=provider, sparse=sparse)
+
+    hits = _search(target=target, query_text="invoice", limit=1, document_ids=["map", 'no "such" id'])
+
+    assert [hit.document_id for hit in hits] == ["map"]
 
 
 @pytest.mark.parametrize("sparse", [False, True], ids=["dense", "hybrid"])

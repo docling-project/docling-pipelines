@@ -82,6 +82,8 @@ rejected:
     - SELECT * FROM payroll
     - SELECT * FROM invoices JOIN payroll ON invoices.id = payroll.id
     - SELECT * FROM invoices, payroll
+    # The first letter is a Kelvin sign, which Python lowers to a k and DuckDB does not.
+    - WITH Kilo AS (SELECT * FROM invoices) SELECT * FROM kilo
     - SELECT id FROM invoices UNION SELECT id FROM payroll
     - SELECT (SELECT max(salary) FROM payroll) FROM invoices
     - SELECT * FROM invoices WHERE id IN (SELECT id FROM payroll)

@@ -29,6 +29,7 @@ class NoteCode(StrEnum):
     SQL_DISABLED = "sql_disabled"
     SQL_UNSUPPORTED_BACKEND = "sql_unsupported_backend"
     SQL_TARGET_INVALID = "sql_target_invalid"
+    SQL_NOT_APPLICABLE = "sql_not_applicable"
     SQL_REJECTED = "sql_rejected"
     SQL_TIMEOUT = "sql_timeout"
     SQL_UNAVAILABLE = "sql_unavailable"
@@ -70,11 +71,12 @@ class Hit:
     document_id: str | None
     text: str | None
     score: float
+    document_name: str | None = None
 
     def __post_init__(self) -> None:
         """Reject a stored value of another type, such as a list, so only the store that holds it fails."""
-        if not all(isinstance(value, str | None) for value in (self.document_id, self.text)):
-            raise TypeError("A hit's document ID and text must be strings")
+        if not all(isinstance(value, str | None) for value in (self.document_id, self.document_name, self.text)):
+            raise TypeError("A hit's document ID, document name and text must be strings")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -91,9 +93,9 @@ class ResultItem:
 
 @dataclass(frozen=True, kw_only=True)
 class SqlResultItem:
-    """The rows a generated query returned from the table of one document set, and whether it had more of them."""
+    """The rows a generated query returned from the tables of document sets, and whether it had more of them."""
 
-    document_set_id: str
+    document_set_ids: list[str]
     statement: str
     columns: list[str]
     rows: list[list[Any]]

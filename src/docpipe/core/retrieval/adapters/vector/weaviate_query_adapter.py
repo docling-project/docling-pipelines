@@ -7,7 +7,7 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
-from weaviate.classes.query import MetadataQuery
+from weaviate.classes.query import Filter, MetadataQuery
 
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.client import WeaviateClient
 from docpipe.core.operators.vectordb.adapters.outbound.weaviate.config import WeaviateConfig
@@ -52,11 +52,15 @@ class WeaviateVectorQueryAdapter(VectorStoreQueryPort):
         query_text: str,
         limit: int,
         timeout_seconds: float,
+        document_ids: Sequence[str] = (),
     ) -> list[Hit]:
         """Return the best hits. All properties are fetched, because Weaviate rejects one it does not have."""
         if target.acl_user is not None:
             raise ValueError("Weaviate search cannot filter by user")
 
+        only_documents = (
+            Filter.by_property(target.document_id_field).contains_any(list(document_ids)) if document_ids else None
+        )
         connection = self._connection(target=target, timeout_seconds=timeout_seconds)
         with muted_client_logs():
             try:
@@ -66,6 +70,7 @@ class WeaviateVectorQueryAdapter(VectorStoreQueryPort):
                         near_vector=list(query_vector),
                         target_vector=target.vector_field,
                         limit=limit,
+                        filters=only_documents,
                         return_metadata=MetadataQuery(distance=True),
                     )
                 else:
@@ -77,6 +82,7 @@ class WeaviateVectorQueryAdapter(VectorStoreQueryPort):
                         # Vector and words count the same, as in the other adapters. The default favours the vector.
                         alpha=0.5,
                         limit=limit,
+                        filters=only_documents,
                         return_metadata=MetadataQuery(score=True),
                     )
             finally:
@@ -114,6 +120,7 @@ class WeaviateVectorQueryAdapter(VectorStoreQueryPort):
         score = row.metadata.score if target.sparse_field else 1 - row.metadata.distance
         return Hit(
             document_id=row.properties.get(target.document_id_field),
+            document_name=row.properties.get(target.document_name_field),
             text=row.properties.get(target.text_field),
             score=score,
         )

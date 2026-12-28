@@ -48,6 +48,7 @@ def _target(**overrides: Any) -> VectorStoreTarget:
         "connection": {"password": "hunter2"},  # pragma: allowlist secret
         "embedding": EmbeddingModel(provider="litellm", model_id="m"),
         "document_id_field": "document_id",
+        "document_name_field": "document_name",
         "text_field": "text",
         "vector_field": "vector_embeddings",
     }
@@ -64,7 +65,14 @@ def test_target_with_half_an_acl_filter_is_rejected(half_filter: dict[str, str])
         _target(**half_filter)
 
 
-@pytest.mark.parametrize("fields", [{"document_id": "d", "text": ["secret"]}, {"document_id": 7, "text": "secret"}])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"document_id": "d", "text": ["secret"]},
+        {"document_id": 7, "text": "secret"},
+        {"document_id": "d", "document_name": ["secret"], "text": "t"},
+    ],
+)
 def test_hit_rejects_other_types_without_repeating_the_value(fields: dict[str, Any]) -> None:
     with pytest.raises(TypeError) as error:
         Hit(**fields, score=1)

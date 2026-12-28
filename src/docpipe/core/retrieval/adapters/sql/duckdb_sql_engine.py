@@ -6,6 +6,7 @@
 import asyncio
 import logging
 import math
+import re
 from collections.abc import Callable
 from datetime import date, datetime, time
 from functools import partial
@@ -14,6 +15,7 @@ from typing import Any
 import duckdb
 
 from docpipe.core.retrieval.adapters.sql.engine_errors import classify, log_failure
+from docpipe.core.retrieval.domain.document_table import visible_columns
 from docpipe.core.retrieval.domain.exceptions import SqlQueryError
 from docpipe.core.retrieval.domain.models.sql import (
     SqlColumn,
@@ -31,6 +33,8 @@ _MAX_TEXT_LENGTH = 10_000
 _MAX_ELEMENTS = 50
 _INTERRUPT_INTERVAL_SECONDS = 0.1
 
+_NESTED_TYPE = re.compile(r"JSON$|STRUCT|MAP|UNION|.*\]$")
+
 
 class DuckDBSqlEngine(SQLEnginePort):
     """Opens only the database file it was created with."""
@@ -40,13 +44,45 @@ class DuckDBSqlEngine(SQLEnginePort):
         self._config = config
 
     @staticmethod
-    def _describe(*, connection: duckdb.DuckDBPyConnection, table_name: str) -> list[SqlColumn]:
-        """Read the column names and types."""
+    def _quote(name: str) -> str:
+        """Quote an identifier. The name of an extracted field can hold any character."""
+        return '"' + name.replace('"', '""') + '"'
+
+    @staticmethod
+    def _columns(*, connection: duckdb.DuckDBPyConnection, table_name: str) -> dict[str, SqlColumn]:
+        """Map each stored column that a statement can use to what it is shown as.
+
+        The validator allows no function that reads nested data, such as chunks and embeddings.
+        """
         try:
-            described = connection.execute(f'DESCRIBE "{table_name}"').fetchall()
+            described = connection.execute(f"DESCRIBE {DuckDBSqlEngine._quote(table_name)}").fetchall()
         except duckdb.CatalogException:
-            return []
-        return [SqlColumn(name=name, type=type_) for name, type_, *_ in described]
+            return {}
+        stored = [SqlColumn(name=name, type=type_) for name, type_, *_ in described if not _NESTED_TYPE.match(type_)]
+        return visible_columns(stored=stored)
+
+    @staticmethod
+    def _describe(*, connection: duckdb.DuckDBPyConnection, table_name: str) -> list[SqlColumn]:
+        """List the columns as a statement sees them."""
+        return list(DuckDBSqlEngine._columns(connection=connection, table_name=table_name).values())
+
+    @staticmethod
+    def _cover_table(*, connection: duckdb.DuckDBPyConnection, table_name: str) -> None:
+        """Put a temporary view with the visible columns in front of the table.
+
+        DuckDB finds temporary objects first, and the validator accepts no name with a schema, so a statement cannot
+        reach the table behind the view, not even with ``SELECT *``.
+        """
+        columns = DuckDBSqlEngine._columns(connection=connection, table_name=table_name)
+        if not columns:
+            # Without the view, a statement would read the table itself.
+            raise SqlQueryError(category=SqlErrorCategory.UNAVAILABLE)
+        quote = DuckDBSqlEngine._quote
+        shown = ", ".join(f"{quote(stored)} AS {quote(column.name)}" for stored, column in columns.items())
+        [(database,)] = connection.execute("SELECT current_database()").fetchall()
+        table = f"{quote(database)}.main.{quote(table_name)}"
+        # Every name in it is quoted by DuckDB's own rules.
+        connection.execute(f"CREATE TEMP VIEW {quote(table_name)} AS SELECT {shown} FROM {table}")  # nosec B608
 
     @staticmethod
     def _json_safe(value: Any) -> Any:
@@ -71,12 +107,12 @@ class DuckDBSqlEngine(SQLEnginePort):
         return text if len(text) <= _MAX_TEXT_LENGTH else f"{text[:_MAX_TEXT_LENGTH]}... [truncated]"
 
     async def describe(self, *, target: SqlTableTarget) -> list[SqlColumn]:
-        """Return the columns of the table, or an empty list when it does not exist."""
+        """Return the columns that a statement can read, or an empty list when the table does not exist."""
         return await self._run(query=partial(self._describe, table_name=target.table_name))
 
-    async def execute(self, *, sql: ValidatedSql) -> SqlRows:
+    async def execute(self, *, target: SqlTableTarget, sql: ValidatedSql) -> SqlRows:
         """Run a validated statement and return at most ``max_rows`` rows."""
-        return await self._run(query=partial(self._fetch, sql=sql))
+        return await self._run(query=partial(self._fetch, table_name=target.table_name, sql=sql))
 
     async def _run[T](self, *, query: Callable[..., T]) -> T:
         """Run a query in a thread and stop it at the deadline, or when the caller is cancelled."""
@@ -154,8 +190,9 @@ class DuckDBSqlEngine(SQLEnginePort):
         ):
             connection.execute(f"SET {setting}")
 
-    def _fetch(self, *, connection: duckdb.DuckDBPyConnection, sql: ValidatedSql) -> SqlRows:
+    def _fetch(self, *, connection: duckdb.DuckDBPyConnection, table_name: str, sql: ValidatedSql) -> SqlRows:
         """Read in chunks and shorten each one, so that large cells do not pile up in memory."""
+        self._cover_table(connection=connection, table_name=table_name)
         max_rows = self._config.max_rows
         result = connection.execute(sql.text)
         columns = [column[0] for column in result.description or []]

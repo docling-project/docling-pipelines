@@ -106,8 +106,12 @@ def test_response_body() -> None:
         status=QueryStatus.PARTIAL,
         execution_time_ms=12,
         results=[
-            SqlResultItem(document_set_id=ID, statement="SELECT id, n FROM t", columns=["id", "n"], rows=[["d1", 2]]),
-            ResultItem(document_set_id=ID, data=[Hit(document_id="d1", text="chunk", score=0.5)]),
+            SqlResultItem(
+                document_set_ids=[ID], statement="SELECT id, n FROM t", columns=["id", "n"], rows=[["d1", 2]]
+            ),
+            ResultItem(
+                document_set_id=ID, data=[Hit(document_id="d1", document_name="a.pdf", text="chunk", score=0.5)]
+            ),
         ],
         additional_info=AdditionalInfo(notes=[NoteCode.CONNECTION_NOT_CONFIGURED]),
     )
@@ -121,11 +125,11 @@ def test_response_body() -> None:
             {
                 "source": "sql",
                 "data": {"columns": ["id", "n"], "rows": [["d1", 2]]},
-                "metadata": {"document_set_id": ID, "statement": "SELECT id, n FROM t"},
+                "metadata": {"document_set_ids": [ID], "statement": "SELECT id, n FROM t"},
             },
             {
                 "source": "vector",
-                "data": [{"document_id": "d1", "text": "chunk", "score": 0.5}],
+                "data": [{"document_id": "d1", "document_name": "a.pdf", "text": "chunk", "score": 0.5}],
                 "metadata": {"document_set_id": ID},
             },
         ],
