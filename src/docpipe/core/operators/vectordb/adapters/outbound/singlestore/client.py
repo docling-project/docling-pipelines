@@ -86,13 +86,18 @@ def _is_unreachable(exc: BaseException) -> bool:
 
 
 def _is_connection_lost(exc: BaseException) -> bool:
-    """True when exc means the open connection is no longer usable and must be re-established."""
+    """True when exc means the open connection is no longer usable and must be re-established.
+
+    An unwrapped socket-level ``OSError`` (timeout, broken pipe, connection reset, TLS EOF) leaves the cached socket
+    desynced, so it counts as lost, except for the local TLS and file errors that ``_is_unreachable`` also excludes.
+    """
     return any(
         isinstance(current, singlestoredb.exceptions.InterfaceError)
         or (
             isinstance(current, singlestoredb.exceptions.OperationalError)
             and _error_code(current) in _LOST_CONNECTION_ERRNOS
         )
+        or (isinstance(current, OSError) and not isinstance(current, _NOT_UNREACHABLE_ERRORS))
         for current in _exception_chain(exc)
     )
 

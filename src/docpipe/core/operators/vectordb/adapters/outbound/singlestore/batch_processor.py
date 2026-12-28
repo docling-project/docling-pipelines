@@ -237,7 +237,7 @@ class SingleStoreBatchProcessor:
         if not doc_names:
             return []
         vector_columns = self._vector_columns()
-        selected = fields if fields is not None else [c for c in self._columns if c not in vector_columns]
+        selected = fields if fields else [c for c in self._columns if c not in vector_columns]
         for field in selected:
             if len(field) > MAX_IDENTIFIER_LENGTH or not IDENTIFIER_REGEX.match(field):
                 raise DocpipeException(

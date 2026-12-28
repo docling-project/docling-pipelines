@@ -305,6 +305,15 @@ class TestQueries:
         assert "`text`" in sql
         assert "vector_embeddings" not in sql
 
+    def test_query_by_doc_names_empty_fields_defaults_to_scalar_columns(self) -> None:
+        """An explicit empty fields list falls back to the default columns instead of producing invalid SQL."""
+        client = MagicMock()
+        client.fetch_all.return_value = []
+        _processor(client=client).query_by_doc_names(doc_names=["a.pdf"], fields=[])
+        sql = client.fetch_all.call_args.kwargs["sql"]
+        assert sql.startswith("SELECT `")
+        assert "`text`" in sql
+
     def test_query_by_doc_names_rejects_unsafe_field(self) -> None:
         """Field names are quoted into SQL, so only identifiers are accepted."""
         with pytest.raises(DocpipeException):

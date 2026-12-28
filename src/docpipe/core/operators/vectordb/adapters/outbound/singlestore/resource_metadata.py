@@ -398,7 +398,11 @@ class SingleStoreResourceMetadata:
             if operator_config.get(OperatorConstants.VectorDB.ADD_SPARSE_VECTOR, False):
                 doc_col = SingleStoreResourceMetadata._content_feature_name(operator_config=operator_config)
                 content_names = (*CONTENT_NAMES, doc_col)
-                content_column = next((n for n in content_names if n in selected_resource_schema), None)
+                schema_by_folded = {name.casefold(): name for name in selected_resource_schema}
+                content_column = next(
+                    (schema_by_folded[n.casefold()] for n in content_names if n.casefold() in schema_by_folded),
+                    None,
+                )
                 if content_column is not None:
                     _map(
                         feature=doc_col,

@@ -295,6 +295,20 @@ class TestExecution:
             assert client.execute(sql="DELETE FROM t") == 1
         assert connect.call_count == 2
 
+    @pytest.mark.parametrize("exc", [TimeoutError("timed out"), BrokenPipeError(), ConnectionResetError()])
+    def test_raw_socket_error_is_dropped_and_reestablished(self, exc: OSError) -> None:
+        """An unwrapped socket error discards the desynced connection so the next statement reconnects."""
+        first, second = _mock_connection(), _mock_connection(rowcount=1)
+        with patch(_CONNECT, side_effect=[first, second]) as connect:
+            client = SingleStoreClient(database="docs")
+            client.connect()
+            first.mock_cursor.execute.side_effect = exc
+            with pytest.raises(DocpipeException):
+                client.execute(sql="DELETE FROM t")
+            first.close.assert_called_once()
+            assert client.execute(sql="DELETE FROM t") == 1
+        assert connect.call_count == 2
+
     def test_ordinary_error_keeps_the_connection(self) -> None:
         """A syntax error does not discard a healthy connection."""
         connection = _mock_connection()

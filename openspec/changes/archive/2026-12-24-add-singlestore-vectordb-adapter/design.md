@@ -2,7 +2,7 @@
 
 ## Context
 
-See [proposal.md](proposal.md) for background, scope, and rollout. The requirements are detailed in [specs/backend/vectordb-operator/spec.md](specs/backend/vectordb-operator/spec.md), [specs/backend/vectordb-singlestore/spec.md](specs/backend/vectordb-singlestore/spec.md), and [specs/frontend/properties-panel/spec.md](specs/frontend/properties-panel/spec.md).
+See [proposal.md](proposal.md) for background, scope, and rollout. The requirements are detailed in [specs/backend/vectordb-operator/spec.md](specs/backend/vectordb-operator/spec.md) and [specs/backend/vectordb-singlestore/spec.md](specs/backend/vectordb-singlestore/spec.md). The frontend requirements moved to [add-singlestore-vectordb-frontend](../../add-singlestore-vectordb-frontend/specs/frontend/properties-panel/spec.md).
 
 The `vectordb` operator uses hexagonal architecture:
 - **Application:** `VectorDBOperator` (`core/operators/vectordb/vectordb_operator.py`) orchestrates table/resource validation, dimension discovery, batching, upserts, stale-chunk cleanup, and error recording.

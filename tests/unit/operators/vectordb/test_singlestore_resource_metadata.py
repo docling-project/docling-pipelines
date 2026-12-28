@@ -262,6 +262,14 @@ class TestFeatureMappingResolution:
         )
         assert {"feature_name": "content", "mapped_column_name": "text"} in result[VB.FEATURE_MAPPINGS_RESPONSE]
 
+    def test_live_schema_maps_content_column_case_insensitively(self):
+        columns = [(name.upper() if name == "text" else name, kind) for name, kind in GOOD_COLUMNS]
+        result, _ = _fetch(
+            columns=columns,
+            operator_config={OperatorConstants.Config.FEATURE_MAPPINGS: None, VB.ADD_SPARSE_VECTOR: True},
+        )
+        assert {"feature_name": "content", "mapped_column_name": "TEXT"} in result[VB.FEATURE_MAPPINGS_RESPONSE]
+
     def test_defaults_for_new_table(self):
         result, _ = _fetch(table_name="fresh", operator_config={OperatorConstants.Config.FEATURE_MAPPINGS: None})
         assert {"feature_name": "doc_id_hash", "mapped_column_name": "pk"} in result[VB.FEATURE_MAPPINGS_RESPONSE]
