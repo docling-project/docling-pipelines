@@ -48,6 +48,7 @@ from docpipe.api.auth.oauth2_routes import router as oauth2_router
 from docpipe.api.auth.ports import AuthenticatorPort
 from docpipe.api.auth.session_cookie import clear_session_cookie, set_session_cookie
 from docpipe.api.auth.startup_validation import validate_auth_startup
+from docpipe.api.dependencies import create_retrieval_services
 from docpipe.api.middleware.api_logging_middleware import ApiLoggingMiddleware
 from docpipe.api.middleware.error_handler import (
     docpipe_exception_handler,
@@ -65,6 +66,7 @@ from docpipe.api.middleware.rate_limit import (
 from docpipe.api.middleware.security_headers import SecurityHeadersMiddleware
 from docpipe.api.middleware.transaction_middleware import TransactionMiddleware
 from docpipe.api.openapi import build_custom_openapi
+from docpipe.api.routes.retrieval import retrieval_v1_router, retrieval_v2_router
 from docpipe.core.constants.constants import EnvironmentVariables
 from docpipe.core.event_streaming.factory import EventStreamingFactory
 from docpipe.core.job_management.adapters.config.job_management_factory import get_default_factory
@@ -244,6 +246,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         Control to the running application.
     """
     app.state.bff_client = None
+    app.state.retrieval = None
     async with AsyncExitStack() as cleanup:
         cleanup.callback(_reset_auth_on_shutdown)
         _initialize_auth_at_startup()
@@ -256,6 +259,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if app.state.bff_client is not None:
             cleanup.push_async_callback(app.state.bff_client.aclose)
         _register_custom_operators_path()
+        app.state.retrieval = create_retrieval_services()
+        if app.state.retrieval is not None:
+            cleanup.push_async_callback(app.state.retrieval.jobs.shutdown)
         if event_listener is not None:
             event_listener.start()
             cleanup.push_async_callback(event_listener.stop)
@@ -293,6 +299,10 @@ app = FastAPI(
         {
             "name": "job-runs",
             "description": "Job run operations for creating, listing, monitoring, canceling, and deleting executions",
+        },
+        {
+            "name": "Retrieval",
+            "description": "Questions answered from the vector stores of a document library or a document set",
         },
         {
             "name": "System",
@@ -584,6 +594,8 @@ async def get_current_user_info(current_user: Annotated[User, Depends(get_curren
 app.include_router(oauth2_router)
 app.add_middleware(PayloadValidationMiddleware)
 app.include_router(api_router)
+app.include_router(retrieval_v1_router)
+app.include_router(retrieval_v2_router)
 
 
 def _raise_for_unmatched_api_v1_request(*, request: Request) -> NoReturn:

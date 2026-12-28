@@ -56,6 +56,8 @@ PUBLIC_APP_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/auth/oauth2/callback"),
         ("GET", "/auth/oauth2/providers"),
         ("GET", "/auth/oauth2/discovery/{provider}"),
+        ("GET", "/v2/retrieval/healthz"),
+        ("GET", "/v2/retrieval/readyz"),
         ("GET", "/ui"),
         ("GET", "/ui/{full_path:path}"),
     }

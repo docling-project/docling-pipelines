@@ -199,6 +199,12 @@ All operator executions are automatically traced and measured:
 - `operator.execution.duration` — histogram in milliseconds
 - `operator.error.count` — counter, labelled by operator name / category
 
+### Retrieval Searches (Automatic)
+
+- **Spans:** `retrieval.search` for each search, with one `retrieval.store_search` child per vector store
+- **Metrics:** `retrieval.search.count` (counter) and `retrieval.search.duration` (histogram in seconds), labelled by
+  status
+
 ### Log-Trace Correlation (Automatic)
 
 When JSON logging is enabled (`DS_LOG_JSON=True`) and telemetry is active, every log record includes:

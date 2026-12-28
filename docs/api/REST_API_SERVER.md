@@ -64,7 +64,7 @@ See [OAuth2 Authentication](OAUTH2_AUTHENTICATION.md) for full OAuth2/OIDC setup
 
 ## API Endpoints
 
-All data endpoints are prefixed with `/api/v1`.
+All data endpoints are prefixed with `/api/v1`, except the [retrieval routes](#retrieval--v1retrieval-and-v2retrieval).
 
 ### Projects — `/api/v1/projects`
 
@@ -232,6 +232,21 @@ ACL-filtered document retrieval backed by OpenSearch.
 | `POST` | `/api/v1/documents/search` | Search documents (ACL-filtered) |
 
 See [ACL Document Retrieval](ACL_DOCUMENT_RETRIEVAL.md) for full details on ACL enforcement and query options.
+
+### Retrieval — `/v1/retrieval` and `/v2/retrieval`
+
+Questions answered from the vector stores of a document set or a library. These routes are outside `/api/v1` and are
+disabled by default.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/v1/retrieval/search` | Search and wait for the result |
+| `POST` | `/v2/retrieval/search` | Start a search in the background |
+| `GET` | `/v2/retrieval/search/result/{query_id}` | Get the result of a search in the background |
+| `GET` | `/v2/retrieval/healthz`, `/v2/retrieval/readyz` | Liveness and readiness probes, no login needed |
+
+See the [Retrieval Service Guide](../guides/RETRIEVAL_SERVICE_GUIDE.md) for configuration, request fields and access
+control.
 
 ## Environment Variables
 

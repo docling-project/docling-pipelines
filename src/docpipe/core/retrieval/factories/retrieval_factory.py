@@ -3,6 +3,7 @@
 
 """Builds the retrieval service from the ``retrieval`` configuration."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from pydantic import ValidationError
@@ -38,16 +39,17 @@ class RetrievalServiceFactory:
     """Wires the adapters to the search service. A new provider only needs its adapter added here."""
 
     @staticmethod
-    def create(*, resolver: DerivativeResolverPort) -> RetrievalServices | None:
+    def create(*, build_resolver: Callable[[], DerivativeResolverPort]) -> RetrievalServices | None:
         """Return the services, or None when retrieval is disabled or its configuration cannot be used.
 
-        Call it once per process, because all requests share the limit on concurrent searches.
+        Call it once per process, because all requests share the limit on concurrent searches. The resolver is built
+        only when retrieval is enabled, so a server without retrieval opens no document set storage for it.
         """
         try:
             config = RetrievalConfig.load()
             if not config.enabled:
                 return None
-            return RetrievalServiceFactory._build(config=config, resolver=resolver)
+            return RetrievalServiceFactory._build(config=config, resolver=build_resolver())
         except ValidationError as error:
             logger.error("Retrieval stays disabled: %s", sanitize_exception(exc=error, config_key="retrieval"))
         except Exception as error:

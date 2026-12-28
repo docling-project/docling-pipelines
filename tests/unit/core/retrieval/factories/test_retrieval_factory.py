@@ -24,7 +24,7 @@ def logged(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 def _create(monkeypatch: pytest.MonkeyPatch, block: Any) -> RetrievalServices | None:
     monkeypatch.setattr(DocpipeConfigLoader, "get", lambda **_: block)
-    return RetrievalServiceFactory.create(resolver=MagicMock())
+    return RetrievalServiceFactory.create(build_resolver=MagicMock())
 
 
 def test_enabled_service_knows_every_provider(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -48,9 +48,23 @@ def test_optional_parts_follow_the_configuration(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.parametrize("block", [{}, {"enabled": False}])
-def test_disabled(monkeypatch: pytest.MonkeyPatch, logged: MagicMock, block: dict[str, Any]) -> None:
-    assert _create(monkeypatch, block) is None
+def test_disabled_opens_no_storage(monkeypatch: pytest.MonkeyPatch, logged: MagicMock, block: dict[str, Any]) -> None:
+    monkeypatch.setattr(DocpipeConfigLoader, "get", lambda **_: block)
+    build_resolver = MagicMock()
+
+    assert RetrievalServiceFactory.create(build_resolver=build_resolver) is None
+    build_resolver.assert_not_called()
     logged.error.assert_not_called()
+
+
+def test_unreachable_storage_disables_retrieval_instead_of_stopping_the_server(
+    monkeypatch: pytest.MonkeyPatch, logged: MagicMock
+) -> None:
+    monkeypatch.setattr(DocpipeConfigLoader, "get", lambda **_: {"enabled": True})
+    build_resolver = MagicMock(side_effect=ConnectionError("db.internal refused"))
+
+    assert RetrievalServiceFactory.create(build_resolver=build_resolver) is None
+    assert "db.internal" not in str(logged.error.call_args)
 
 
 def test_invalid_configuration_disables_retrieval_without_logging_values(

@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+"""Converts between the retrieval bodies and the domain models."""
+
+from docpipe.api.dto.retrieval_dto import (
+    RetrievalAdditionalInfo,
+    RetrievalHitResponse,
+    RetrievalResultMetadata,
+    RetrievalResultResponse,
+    RetrievalSearchRequest,
+    RetrievalSearchResponse,
+)
+from docpipe.core.retrieval.domain.models.query import QueryRequest, QueryResponse
+
+
+class RetrievalMapper:
+    """Static mapper for the retrieval routes."""
+
+    @staticmethod
+    def to_query(*, body: RetrievalSearchRequest) -> QueryRequest:
+        """Convert a request body, reading ``asset_id`` as the kind of target that ``asset_type`` names."""
+        library_id, document_set_id = body.document_library_id, body.document_set_id
+        if body.asset_id and body.asset_type == "document_library":
+            library_id = body.asset_id
+        elif body.asset_id:
+            document_set_id = body.asset_id
+        return QueryRequest(
+            query=body.query,
+            document_library_id=library_id,
+            document_set_id=document_set_id,
+            limit=body.search_config.limit if body.search_config else None,
+            disable_cache=body.disable_cache,
+        )
+
+    @staticmethod
+    def to_response(*, response: QueryResponse) -> RetrievalSearchResponse:
+        """Convert a finished search."""
+        return RetrievalSearchResponse(
+            request_id=response.request_id,
+            status=response.status,
+            execution_time=response.execution_time_ms,
+            generated_text=response.generated_text,
+            results=[
+                RetrievalResultResponse(
+                    source=item.source,
+                    data=[
+                        RetrievalHitResponse(document_id=hit.document_id, text=hit.text, score=hit.score)
+                        for hit in item.data
+                    ],
+                    metadata=RetrievalResultMetadata(document_set_id=item.document_set_id),
+                )
+                for item in response.results
+            ],
+            additional_info=RetrievalAdditionalInfo(notes=response.additional_info.notes),
+        )

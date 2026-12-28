@@ -50,6 +50,7 @@ Micro-batching default behavior: CLI, REST job runs, and `DocpipeFlowManager` de
 | `src/docpipe/core/ports/` | Port interfaces: `LLMInferencePort`, `LLMEmbeddingPort`, `TextDetectionPort` |
 | `src/docpipe/core/incremental_metadata/` | Tracks previously processed docs for incremental/delta runs |
 | `src/docpipe/core/lineage/` | Optional OpenLineage support (hexagonal): `domain/` (models, ports), `application/` (`LineageService`, `lineage_factory`), `adapters/` (`openlineage/` observer + publisher, `noop/`), `dataset_naming.py` (provider config to dataset namespace/name); disabled unless `DOCPIPE_LINEAGE_ENABLED=true` |
+| `src/docpipe/core/retrieval/` | Retrieval service: answers questions from the vector stores recorded on data cards. `domain/`, `application/`, `adapters/`, `factories/`; routes in `src/docpipe/api/routes/retrieval.py`; disabled unless `retrieval.enabled: true` |
 | `src/docpipe/core/models/session_info.py` | `SessionInfo` — thread-local context: `job_id`, `job_run_id`; use `get_session_info()` / `set_session_info()` |
 | `src/docpipe/core/data_access/` | Wraps `data_processing.DataAccess` — parquet-based document table IO |
 | `src/docpipe/core/document_classes/` | YAML schema definitions for document column structures |

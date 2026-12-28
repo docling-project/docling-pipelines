@@ -41,18 +41,18 @@ Each task is at most 2 hours and ordered by dependency.
 
 ## 6. REST API
 
-- [ ] 6.1 [backend] Add `api/dto/retrieval_dto.py` (request with query length bounded to 2,048 chars, `searchConfig` alias, extra fields ignored, response, error) and mappers. Verify: DTO unit tests including ignored compatibility fields.
-- [ ] 6.2 [backend] Add the synchronous routes in `api/routes/retrieval.py` with `require_role(Role.VIEWER)` on each and the `503 retrieval_disabled` gate. Verify: route tests for 200, 400, 401, 404, 503, and a viewer-only caller.
-- [ ] 6.3 [backend] Add the asynchronous submit and poll routes (aliases included) and the two open probes. Verify: route tests for 202, 200, 404 (unknown, expired, other user), 500 generic body, queue-full 503, and probes without credentials.
-- [ ] 6.4 [backend] Mount the routers and wire lifespan startup and shutdown in `api/main.py`. Verify: a test that `/v1/retrieval/search` is not handled by the `/api/{path}` proxy or the `/ui` fallback.
+- [x] 6.1 [backend] Add `api/dto/retrieval_dto.py` (request with query length bounded to 2,048 chars, `searchConfig` alias, extra fields ignored, response, error) and mappers. Verify: DTO unit tests including ignored compatibility fields.
+- [x] 6.2 [backend] Add the synchronous routes in `api/routes/retrieval.py` with `require_role(Role.VIEWER)` on each and the `503 retrieval_disabled` gate. Verify: route tests for 200, 400, 401, 404, 503, and a viewer-only caller.
+- [x] 6.3 [backend] Add the asynchronous submit and poll routes (aliases included) and the two open probes. Verify: route tests for 202, 200, 404 (unknown, expired, other user), 500 generic body, queue-full 503, and probes without credentials.
+- [x] 6.4 [backend] Mount the routers and wire lifespan startup and shutdown in `api/main.py`. Verify: a test that `/v1/retrieval/search` is not handled by the `/api/{path}` proxy or the `/ui` fallback.
 
 ## 7. Docs
 
-- [ ] 7.1 [backend] Write `docs/guides/RETRIEVAL_SERVICE_GUIDE.md`: enabling, flat and nested `vector_stores` with environment variables for credentials, named connections and the no-fallback rule, the `embeddings.allowed_models` allowlist and its fail-closed default, ACL behaviour (unknown set, authentication disabled, per-provider filtering, and the shared-store rule: a protected derivative belongs to one set only, or every set sharing it has ACL enabled), the `${NAME}`-only placeholder form for connection values, no per-library authorization, ingress routing outside `/api/*`, sticky routing for polling, request and response examples, the roadmap link. Verify: links are relative and code fences have language tags.
+- [x] 7.1 [backend] Write `docs/guides/RETRIEVAL_SERVICE_GUIDE.md`: enabling, flat and nested `vector_stores` with environment variables for credentials, named connections and the no-fallback rule, the `embeddings.allowed_models` allowlist and its fail-closed default, ACL behaviour (unknown set, authentication disabled, per-provider filtering, and the shared-store rule: a protected derivative belongs to one set only, or every set sharing it has ACL enabled), the `${NAME}`-only placeholder form for connection values, no per-library authorization, ingress routing outside `/api/*`, sticky routing for polling, request and response examples, the roadmap link. Verify: links are relative and code fences have language tags.
 
 ## 8. Validation
 
-- [ ] 8.1 [backend] `uv run ruff check --fix .`
-- [ ] 8.2 [backend] `uv run mypy .`
-- [ ] 8.3 [backend] `uv run pytest tests/unit/core/retrieval tests/unit/api/routes/test_retrieval.py -q`
-- [ ] 8.4 [backend] `openspec validate add-retrieval-service --strict`
+- [x] 8.1 [backend] `uv run ruff check --fix .`
+- [x] 8.2 [backend] `uv run mypy .`
+- [x] 8.3 [backend] `uv run pytest tests/unit/core/retrieval tests/unit/api/routes/test_retrieval.py -q`
+- [x] 8.4 [backend] `openspec validate add-retrieval-service --strict`
