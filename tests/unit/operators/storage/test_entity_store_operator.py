@@ -5,6 +5,7 @@
 
 from unittest.mock import MagicMock, patch
 
+import duckdb
 import pyarrow as pa
 import pytest
 
@@ -223,6 +224,36 @@ class TestOperatorTransform:
         assert metadata[Metrics.External.TOTAL_DOCS] == 0
         assert metadata[Metrics.External.PROCESSED_DOCS] == 0
         assert metadata[Metrics.External.NODE_STATUS] == ExecutionStatus.COMPLETED.value
+
+
+class TestTableNames:
+    """The names for the data card must be the tables that transform() creates."""
+
+    def test_names_match_the_tables_that_transform_creates(self, tmp_path):
+        config = {"data_backend": "duckdb", "database_path": str(tmp_path / "entities.duckdb"), "table_prefix": "e_"}
+        table = pa.table(
+            {
+                "id": ["1", "2", "3", "4", "5"],
+                "name": ["a", "b", "c", "d", "e"],
+                "transformed_entities": [
+                    '{"Invoice": {"total": 1}, "Invoice_line_items": [{"item": "x"}]}',
+                    '{"Contract": {"party": "y"}, "Contract_clauses": []}',
+                    '{"bad name": {"total": 1}, "Never_stored": {"total": 1}}',
+                    "not json",
+                    None,
+                ],
+            }
+        )
+
+        EntityStoreOperator(config).transform(table)
+        with duckdb.connect(config["database_path"], read_only=True) as connection:
+            created = sorted(name for (name,) in connection.execute("SHOW TABLES").fetchall())
+
+        assert created == ["e_Contract", "e_Invoice", "e_Invoice_line_items"]
+        assert EntityStoreOperator.table_names(config=config, table=table) == created
+
+    def test_no_entities_column(self):
+        assert EntityStoreOperator.table_names(config={}, table=pa.table({"id": ["1"]})) == []
 
 
 class TestPostgresConfiguration:

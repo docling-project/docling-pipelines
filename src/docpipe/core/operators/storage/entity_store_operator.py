@@ -98,6 +98,39 @@ class EntityStoreOperator(AbstractOperator):
             **storage_settings,
         )
 
+    @staticmethod
+    def table_names(*, config: dict[str, Any], table: pa.Table) -> list[str]:
+        """Return the names of the entity tables that a node with this config writes for these documents.
+
+        Documents that ``transform()`` rejects are left out.
+
+        Args:
+            config: Configuration of the ``entity_store`` node.
+            table: Documents with their curated entities.
+
+        Returns:
+            Sorted table names, empty when the documents have no entities column.
+        """
+        column = config.get(ENTITIES_COLUMN, OperatorConstants.Columns.TRANSFORMED_ENTITIES_COLUMN_NAME)
+        if column not in table.column_names:
+            return []
+
+        prefix = config.get(OperatorConstants.Storage.TABLE_PREFIX, DEFAULT_ENTITY_TABLE_PREFIX)
+        names: set[str] = set()
+        for value in table.column(column).to_pylist():
+            if not value:
+                continue
+            try:
+                entities = EntityStoreOperator._load_entities(value=value)
+                names |= {
+                    EntityStoreOperator._entity_table_name(table_prefix=prefix, table_name=key)
+                    for key, data in entities.items()
+                    if EntityStoreOperator._entity_rows(doc_id="", table_name=key, entity_data=data)
+                }
+            except ValueError:
+                continue
+        return sorted(names)
+
     def transform(self, table: pa.Table) -> TransformResult:
         """Store curated entities and return the input table unchanged."""
         metadata: OperatorOutputMetadata = self.create_base_metadata(
@@ -127,9 +160,7 @@ class EntityStoreOperator(AbstractOperator):
                     )
                     continue
 
-                entities = json.loads(entities_value) if isinstance(entities_value, str) else entities_value
-                if not isinstance(entities, dict):
-                    raise ValueError("Curated entities must be a JSON object")
+                entities = self._load_entities(value=entities_value)
 
                 # Collect the rows of this document first, so a document that fails adds none.
                 document_rows: dict[str, list[dict[str, Any]]] = {}
@@ -211,6 +242,14 @@ class EntityStoreOperator(AbstractOperator):
         finally:
             self.storage.close()
         return errors
+
+    @staticmethod
+    def _load_entities(*, value: Any) -> dict[str, Any]:
+        """Return the curated entities of a document, given as JSON text or as an object."""
+        entities = json.loads(value) if isinstance(value, str) else value
+        if not isinstance(entities, dict):
+            raise ValueError("Curated entities must be a JSON object")
+        return entities
 
     @staticmethod
     def _entity_table_name(*, table_prefix: str, table_name: str) -> str:

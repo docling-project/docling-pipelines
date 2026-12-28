@@ -131,7 +131,8 @@ The `flows` section nests flow, job and run:
 ## What is recorded
 
 For each run the operator lists the nodes upstream of the `document_set` node, plus any `vectordb` node downstream of
-it and the `embeddings` nodes on the way there, in flow order. A `vectordb` node on a sibling branch is not listed.
+it with the `embeddings` nodes on the way there, and any `entity_store` node downstream of it, in flow order. A
+`vectordb` or `entity_store` node on a sibling branch is not listed.
 
 | Operator | What the card holds |
 |---|---|
@@ -139,6 +140,7 @@ it and the `embeddings` nodes on the way there, in flow order. A `vectordb` node
 | `chunker` | Chunk type and size |
 | `embeddings` | Provider (default `litellm`), model ID, source column, vector dimension, and `dense` or `binary` |
 | `vectordb` | Store provider, index or collection name, the `connection` label, `add_sparse_vector`, `similarity`, and `feature_mappings` when the node sets them |
+| `entity_store` | In `derivative_store`: the backend as `name`, and `entities` with the name and path of every entity table that the documents are written to. The list is empty when `entity_curation` runs after the `document_set` node |
 | other operators | Type, node ID and name only |
 
 `similarity` is what the flow asks for: `cosine`, `inner_product`, `l2`, `manhattan`, `hamming` or `jaccard`, or the

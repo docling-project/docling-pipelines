@@ -299,6 +299,7 @@ class DataCardService:
         for index, existing in enumerate(job.runs):
             if existing.id == run.run.id:
                 replacement = replace(run.run, executed_at=existing.executed_at or run.run.executed_at)
+                DataCardService._keep_entity_tables(existing=existing, replacement=replacement)
                 job.runs[index] = replacement
                 documents = job.documents or DataCardDocuments()
                 job.documents = DataCardDocuments(
@@ -309,6 +310,21 @@ class DataCardService:
         job.runs.append(run.run)
         job.documents = DataCardDocuments(input_count=run.documents_received, processed_count=run.documents_stored)
         return run.run
+
+    @staticmethod
+    def _keep_entity_tables(*, existing: DataCardRun, replacement: DataCardRun) -> None:
+        """Add the entity tables of earlier batches, because each batch only knows its own document types."""
+        earlier = {
+            operator.node_id: operator.derivative_store.entities
+            for operator in existing.operators
+            if operator.derivative_store and operator.derivative_store.entities
+        }
+        for operator in replacement.operators:
+            store = operator.derivative_store
+            if store is None or store.entities is None:
+                continue
+            missing = [table for table in earlier.get(operator.node_id, []) if table not in store.entities]
+            store.entities = sorted(missing + store.entities, key=lambda table: table.path or "")
 
     @staticmethod
     def _apply_retention(*, flow: DataCardFlow, keep: DataCardRun) -> None:

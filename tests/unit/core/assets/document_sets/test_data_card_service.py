@@ -21,6 +21,8 @@ from docpipe.core.assets.document_sets.application.services.data_card_service im
 from docpipe.core.assets.document_sets.domain.models.data_card import (
     DataCard,
     DataCardCurator,
+    DataCardDerivativeStore,
+    DataCardEntityTable,
     DataCardOperator,
     DataCardRun,
 )
@@ -170,6 +172,22 @@ class TestDocumentCounts:
         assert (documents.input_count, documents.processed_count) == (10, 9)
         assert (documents.input_size, documents.processed_size) == (None, None)
         assert len(_runs(card=card)) == 1
+
+    def test_entity_tables_of_every_batch_are_kept(self, service: DataCardService) -> None:
+        def batch(*tables: str) -> DataCardRunRecord:
+            record = _record(operator_type="entity_store")
+            record.run.operators[0].node_id = "store"
+            record.run.operators[0].derivative_store = DataCardDerivativeStore(
+                name="duckdb", entities=[DataCardEntityTable(name=table, path=table) for table in tables]
+            )
+            return record
+
+        service.record_run(document_set_id=SET_ID, run=batch("entity_Invoice"))
+        service.record_run(document_set_id=SET_ID, run=batch("entity_Contract", "entity_Invoice"))
+        card = service.record_run(document_set_id=SET_ID, run=batch())
+
+        store = _runs(card=card)[0].operators[0].derivative_store
+        assert [entity.name for entity in store.entities] == ["entity_Contract", "entity_Invoice"]
 
     def test_sizes_of_an_imported_card_do_not_survive_a_recording(self, service: DataCardService, repository) -> None:
         service.record_run(document_set_id=SET_ID, run=_record(received=2, stored=2))

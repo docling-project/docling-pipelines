@@ -146,6 +146,21 @@ class TestFeatureMappings:
         assert store is not None
         assert store.feature_mappings == []
 
+    def test_entity_tables_round_trip_and_junk_is_dropped(self) -> None:
+        tables = [{"name": "entity_Invoice", "path": "docpipe_entities.entity_Invoice"}]
+
+        store = DataCardDerivativeStore.from_dict(data={"name": "postgres", "entities": ["x", *tables]})
+
+        assert store is not None
+        assert store.to_dict()["entities"] == tables
+
+    @pytest.mark.parametrize("data", [{}, {"entities": "bad"}])
+    def test_store_without_entity_tables(self, data: dict) -> None:
+        store = DataCardDerivativeStore.from_dict(data=data)
+
+        assert store is not None
+        assert store.entities is None
+
 
 class TestLenientLoading:
     def test_input_is_not_mutated(self, enterprise_card: dict[str, Any]) -> None:

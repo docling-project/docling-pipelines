@@ -29,6 +29,7 @@ from docpipe.core.assets.document_sets.domain.models.data_card import (
     DataCardChunkDetails,
     DataCardDerivativeStore,
     DataCardEmbedding,
+    DataCardEntityTable,
     DataCardFeatureMapping,
     DataCardOperator,
     DataCardRun,
@@ -36,6 +37,7 @@ from docpipe.core.assets.document_sets.domain.models.data_card import (
 )
 from docpipe.core.constants.constants import DocpipeConstants
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.storage.entity_store_operator import DEFAULT_ENTITY_SCHEMA, EntityStoreOperator
 from docpipe.core.operators.vectordb import VectorStoreFactory
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.integrations.secrets.secret_provider import is_vault_reference
@@ -213,7 +215,7 @@ class DataCardRunBuilder:
 
         Kept are every ancestor of the node (breadth-first over the input edges, each node once) and
         every ``vectordb`` descendant of it, with the ``embeddings`` nodes on the way, because a store
-        without its embedding cannot be searched. The node itself is not kept. The kept nodes are ordered
+        without its embedding cannot be searched, and every ``entity_store`` descendant. The node itself is not kept. The kept nodes are ordered
         by one topological sort (Kahn) over the whole definition, ties broken by definition order.
 
         Args:
@@ -244,13 +246,18 @@ class DataCardRunBuilder:
             for node_id in descendants
             if by_id[node_id].get(OperatorConstants.Misc.OPERATOR) == OperatorConstants.Operators.VECTORDB
         }
+        entity_stores = {
+            node_id
+            for node_id in descendants
+            if by_id[node_id].get(OperatorConstants.Misc.OPERATOR) == OperatorConstants.Operators.ENTITY_STORE_OPERATOR
+        }
         embeddings = {
             node_id
             for node_id in descendants
             if by_id[node_id].get(OperatorConstants.Misc.OPERATOR) == OperatorConstants.Operators.EMBEDDINGS
             and sinks & DataCardRunBuilder._reach(start=node_id, edges=children)
         }
-        kept = (ancestors | sinks | embeddings) - {self_id}
+        kept = (ancestors | sinks | embeddings | entity_stores) - {self_id}
 
         index = {node[OperatorConstants.Columns.ID]: position for position, node in enumerate(nodes)}
         indegree = {node_id: len(refs) for node_id, refs in parents.items()}
@@ -303,6 +310,8 @@ class DataCardRunBuilder:
             entry.embeddings = [DataCardRunBuilder._build_embedding(node_config=node_config, table=table)]
         elif operator_type == OperatorConstants.Operators.VECTORDB:
             entry.derivative_store = DataCardRunBuilder._build_derivative_store(node_config=node_config)
+        elif operator_type == OperatorConstants.Operators.ENTITY_STORE_OPERATOR:
+            entry.derivative_store = DataCardRunBuilder._build_entity_store(node_config=node_config, table=table)
         return entry
 
     @staticmethod
@@ -447,6 +456,21 @@ class DataCardRunBuilder:
                     return DataCardRunBuilder.EMBEDDING_TYPE_BINARY
                 break
         return DataCardRunBuilder.EMBEDDING_TYPE_DENSE
+
+    @staticmethod
+    def _build_entity_store(*, node_config: dict[str, Any], table: pa.Table) -> DataCardDerivativeStore:
+        """Build the derivative store of an ``entity_store`` node from the documents that the set received."""
+        backend = (
+            DataCardRunBuilder._name(value=node_config.get(OperatorConstants.Storage.DATA_BACKEND))
+            or OperatorConstants.Storage.DEFAULT_DATA_BACKEND
+        )
+        schema = ""
+        if backend == OperatorConstants.Storage.BACKEND_POSTGRES:
+            schema = f"{node_config.get(OperatorConstants.Storage.SCHEMA, DEFAULT_ENTITY_SCHEMA)}."
+        names = EntityStoreOperator.table_names(config=node_config, table=table)
+        return DataCardDerivativeStore(
+            name=backend, entities=[DataCardEntityTable(name=name, path=f"{schema}{name}") for name in names]
+        )
 
     @staticmethod
     def _build_derivative_store(*, node_config: dict[str, Any]) -> DataCardDerivativeStore | None:
