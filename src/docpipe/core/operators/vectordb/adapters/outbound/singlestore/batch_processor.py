@@ -31,6 +31,9 @@ DEFAULT_BATCH_SIZE: int = 100
 MAX_BATCH_SIZE_MB: int = 3
 # Keys per IN (...) list, so a statement stays below the server's statement size limits.
 IN_LIST_CHUNK_SIZE: int = 500
+# Length of the VARCHAR columns that hold the chunk key, the document id and the document name.
+MAX_KEY_LENGTH: int = 255
+SERVER_UNAVAILABLE_STATUS: int = 503
 NAME_FEATURES: tuple[str, ...] = ("name", "doc_name")
 _JSON_FEATURE_TYPES = frozenset({"object", "nested", "json", "list", "array"})
 
@@ -72,9 +75,19 @@ class SingleStoreBatchProcessor:
         return [items[i : i + IN_LIST_CHUNK_SIZE] for i in range(0, len(items), IN_LIST_CHUNK_SIZE)]
 
     @staticmethod
+    def _fit_key(value: str) -> str:
+        """Cut value to the VARCHAR length of the document id and document name columns."""
+        return value[:MAX_KEY_LENGTH]
+
+    @staticmethod
     def _failed_item(*, chunk_pk: str, reason: str) -> dict[str, Any]:
         """Build a failed item in the shape the operator reads for every provider."""
         return {"index": {"_id": chunk_pk, "error": {"reason": reason}}}
+
+    @staticmethod
+    def _reject_constant(constant: str) -> None:
+        """Reject NaN and Infinity, which Python parses but a JSON column does not accept."""
+        raise ValueError(f"'{constant}' is not valid JSON")
 
     @staticmethod
     def _to_sql_value(*, value: Any, feature_type: str, feature_name: str) -> Any:
@@ -83,18 +96,18 @@ class SingleStoreBatchProcessor:
             value = value.tolist()
         if feature_type == "vector":
             if isinstance(value, list | tuple):
-                return json.dumps([float(x) for x in value])
+                return json.dumps([float(x) for x in value], allow_nan=False)
             raise TypeError(f"Feature '{feature_name}' must be a list of numbers to be stored as a vector")
         if feature_type in _JSON_FEATURE_TYPES:
             if isinstance(value, str):
                 try:
-                    json.loads(value)
+                    json.loads(value, parse_constant=SingleStoreBatchProcessor._reject_constant)
                 except ValueError:
                     return json.dumps(value)
                 return value
-            return json.dumps(value, default=str)
+            return json.dumps(value, default=str, allow_nan=False)
         if isinstance(value, dict | list | tuple):
-            return json.dumps(value, default=str)
+            return json.dumps(value, default=str, allow_nan=False)
         if feature_type in ("text", "string", "keyword") and not isinstance(value, str):
             return str(value)
         return value
@@ -125,6 +138,9 @@ class SingleStoreBatchProcessor:
                 continue
             values[column_name] = self._to_sql_value(value=value, feature_type=feature_type, feature_name=feature_name)
         values[_PK] = chunk_pk
+        for column in (DOCUMENT_ID_COLUMN, DOCUMENT_NAME_COLUMN):
+            if isinstance(values[column], str):
+                values[column] = self._fit_key(values[column])
         return values
 
     def create_batches(
@@ -182,12 +198,20 @@ class SingleStoreBatchProcessor:
                     len(batches),
                     self._redact(str(exc)),
                 )
-            for row in batch:
+            for position, row in enumerate(batch):
                 try:
                     self.client.execute(sql=self._upsert_sql(row_count=1), params=self._flatten(rows=[row]))
                     total_success += 1
                 except DocpipeException as exc:
-                    all_failed.append(self._failed_item(chunk_pk=row[_PK], reason=self._redact(str(exc))))
+                    reason = self._redact(str(exc))
+                    all_failed.append(self._failed_item(chunk_pk=row[_PK], reason=reason))
+                    if exc.status_code == SERVER_UNAVAILABLE_STATUS:
+                        # The server is unreachable: every further row would repeat a failing connect attempt.
+                        all_failed.extend(
+                            self._failed_item(chunk_pk=remaining[_PK], reason=reason)
+                            for remaining in batch[position + 1 :]
+                        )
+                        break
         logger.info("SingleStore insert completed: %d succeeded, %d failed", total_success, len(all_failed))
         return total_success, all_failed
 
@@ -219,7 +243,11 @@ class SingleStoreBatchProcessor:
     def get_chunk_ids_for_documents(self, *, file_ids: list[str]) -> dict[str, list[str]]:
         """Return the chunk primary keys stored for each file id, looked up in batches of 500 ids."""
         chunk_ids: dict[str, list[str]] = {file_id: [] for file_id in file_ids}
-        for chunk in self._chunks(items=file_ids):
+        # Document ids are stored cut to the column length, so they are looked up cut and mapped back.
+        stored_to_requested: dict[str, list[str]] = {}
+        for file_id in file_ids:
+            stored_to_requested.setdefault(self._fit_key(file_id), []).append(file_id)
+        for chunk in self._chunks(items=list(stored_to_requested)):
             rows = self.client.fetch_all(
                 sql=(
                     f"SELECT {quote_identifier(DOCUMENT_ID_COLUMN)}, {quote_identifier(_PK)} "  # nosec B608 - identifiers are quoted via quote_identifier; values are bound parameters
@@ -229,7 +257,8 @@ class SingleStoreBatchProcessor:
                 params=chunk,
             )
             for document_id, chunk_pk in rows:
-                chunk_ids.setdefault(str(document_id), []).append(str(chunk_pk))
+                for file_id in stored_to_requested.get(str(document_id), [str(document_id)]):
+                    chunk_ids.setdefault(file_id, []).append(str(chunk_pk))
         return chunk_ids
 
     def query_by_doc_names(self, *, doc_names: list[str], fields: list[str] | None = None) -> list[dict[str, Any]]:
@@ -248,7 +277,7 @@ class SingleStoreBatchProcessor:
         name_column = quote_identifier(self._name_column())
         select_list = ", ".join(quote_identifier(field) for field in selected)
         results: list[dict[str, Any]] = []
-        for chunk in self._chunks(items=doc_names):
+        for chunk in self._chunks(items=[self._fit_key(name) for name in doc_names]):
             rows = self.client.fetch_all(
                 sql=(
                     f"SELECT {select_list} FROM {quote_identifier(self.table_name)} "  # nosec B608 - identifiers are quoted via quote_identifier; values are bound parameters

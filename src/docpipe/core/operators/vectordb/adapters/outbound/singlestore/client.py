@@ -7,6 +7,8 @@ import contextlib
 import re
 import ssl
 from collections.abc import Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from typing import Any
 
 import singlestoredb
@@ -231,7 +233,7 @@ class SingleStoreClient:
         logger.info("Connecting to SingleStore at %s (ssl_mode=%s)", target, self.ssl_mode)
 
         try:
-            connection = singlestoredb.connect(
+            connection = self._connect_with_deadline(
                 host=self.host,
                 port=self.port,
                 user=self.user,
@@ -310,6 +312,31 @@ class SingleStoreClient:
             ) from None
         self._resolved_secrets.append(resolved)
         return resolved
+
+    def _connect_with_deadline(self, **connect_kwargs: Any) -> Any:
+        """Open a connection, giving up when the server accepts the TCP connection but never completes the handshake.
+
+        ``connect_timeout`` only bounds the TCP connect: the driver reads the handshake from a socket without a
+        timeout and ``read_timeout`` is not forwarded by ``singlestoredb.connect``. The connect therefore runs in a
+        worker thread; one that finishes after the deadline closes its own connection.
+        """
+        deadline = self.timeout_connect + _READ_TIMEOUT_GRACE_SECONDS
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="singlestore-connect")
+        future = executor.submit(singlestoredb.connect, **connect_kwargs)
+        executor.shutdown(wait=False)
+        try:
+            return future.result(timeout=deadline)
+        except FutureTimeoutError:
+            future.add_done_callback(self._close_abandoned_connection)
+            raise TimeoutError(f"SingleStore handshake did not complete within {deadline} seconds") from None
+
+    @staticmethod
+    def _close_abandoned_connection(future: "Future[Any]") -> None:
+        """Close a connection that was opened after its connect attempt had already timed out."""
+        if future.cancelled() or future.exception() is not None:
+            return
+        with contextlib.suppress(Exception):
+            future.result().close()
 
     def _discard_if_lost(self, exc: BaseException) -> None:
         """Drop the connection when exc shows it was lost, so the next statement reconnects."""

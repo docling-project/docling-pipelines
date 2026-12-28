@@ -4,6 +4,8 @@
 """Unit tests for SingleStoreClient with the driver mocked."""
 
 import ssl
+import threading
+import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -18,7 +20,8 @@ from docpipe.core.operators.vectordb.adapters.outbound.singlestore.client import
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 
-_CONNECT = "docpipe.core.operators.vectordb.adapters.outbound.singlestore.client.singlestoredb.connect"
+_CLIENT = "docpipe.core.operators.vectordb.adapters.outbound.singlestore.client"
+_CONNECT = f"{_CLIENT}.singlestoredb.connect"
 
 
 def _mock_connection(*, rows: list[tuple] | None = None, rowcount: int = 0) -> MagicMock:
@@ -185,6 +188,28 @@ class TestConnect:
             SingleStoreClient(database="docs", timeout_query=30).connect()
         assert connection._read_timeout == 40
         assert connection._write_timeout == 30
+
+    def test_connect_gives_up_when_the_handshake_never_completes(self) -> None:
+        """A server that accepts the TCP connection but never answers fails as unavailable instead of hanging."""
+        release = threading.Event()
+        connection = _mock_connection()
+
+        def hang(**_: object) -> MagicMock:
+            release.wait(timeout=5)
+            return connection
+
+        with patch(_CONNECT, side_effect=hang), patch(f"{_CLIENT}._READ_TIMEOUT_GRACE_SECONDS", 0):
+            client = SingleStoreClient(database="docs", timeout_connect=0)
+            with pytest.raises(DocpipeException) as exc_info:
+                client.connect()
+            release.set()
+        assert exc_info.value.status_code == 503
+        assert client._connection is None
+        for _ in range(100):
+            if connection.close.called:
+                break
+            time.sleep(0.02)
+        connection.close.assert_called_once()
 
     def test_connect_is_cached(self) -> None:
         """A second connect reuses the open connection."""

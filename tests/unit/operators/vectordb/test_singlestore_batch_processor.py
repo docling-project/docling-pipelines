@@ -165,6 +165,51 @@ class TestPrepareRow:
             _processor().prepare_row(chunk_pk="p", row_data={"id": "f", "embeddings": 1.0})
 
 
+class TestValueSafety:
+    """Values that the database would reject or silently alter."""
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+    def test_non_finite_vector_value_is_rejected(self, bad: float) -> None:
+        """NaN and Infinity are not valid JSON, so a vector holding them cannot be stored."""
+        with pytest.raises(ValueError):
+            _processor().prepare_row(chunk_pk="p", row_data={"id": "f", "embeddings": [0.5, bad]})
+
+    def test_non_finite_json_value_is_rejected(self) -> None:
+        """NaN inside a JSON feature is rejected rather than serialized as invalid JSON."""
+        with pytest.raises(ValueError):
+            _processor().prepare_row(chunk_pk="p", row_data={"id": "f", "meta": {"score": float("nan")}})
+
+    def test_json_string_with_nan_is_stored_as_a_json_string(self) -> None:
+        """A string that only Python parses as JSON ("NaN") is quoted into a valid JSON string."""
+        row = _processor().prepare_row(chunk_pk="p", row_data={"id": "f", "meta": "NaN"})
+        assert json.loads(row["metadata"]) == "NaN"
+
+    def test_non_finite_row_is_reported_without_failing_others(self) -> None:
+        """A row with NaN becomes a failed item and the other rows are kept."""
+        bad = {**ROW, "embeddings": [float("nan")]}
+        batches, failed = _processor().create_batches(documents=[("pk-1", ROW), ("pk-nan", bad)])
+        assert sum(len(b) for b in batches) == 1
+        assert [item["index"]["_id"] for item in failed] == ["pk-nan"]
+
+    def test_document_id_and_name_are_cut_to_the_column_length(self) -> None:
+        """Values longer than the VARCHAR(255) identity columns are truncated."""
+        row = _processor().prepare_row(chunk_pk="p", row_data={"id": "i" * 300, "name": "n" * 300})
+        assert row["document_id"] == "i" * 255
+        assert row["document_name"] == "n" * 255
+
+    def test_lookups_use_the_cut_values(self) -> None:
+        """Stale-chunk and name lookups match what prepare_row stored, and results map back to the requested id."""
+        long_id = "i" * 300
+        client = MagicMock()
+        client.fetch_all.return_value = [("i" * 255, "pk-1")]
+        processor = _processor(client=client)
+        assert processor.get_chunk_ids_for_documents(file_ids=[long_id]) == {long_id: ["pk-1"]}
+        assert client.fetch_all.call_args.kwargs["params"] == ["i" * 255]
+        client.fetch_all.return_value = [("n" * 255,)]
+        processor.query_by_doc_names(doc_names=["n" * 300], fields=["document_name"])
+        assert client.fetch_all.call_args.kwargs["params"] == ["n" * 255]
+
+
 class TestCreateBatches:
     """Batching and preparation failures."""
 
@@ -223,6 +268,19 @@ class TestProcessBatches:
         success, failed = processor.process_batches(batches=batches)
         assert success == 1
         assert [item["index"]["_id"] for item in failed] == ["pk-bad"]
+
+    def test_unreachable_server_stops_the_row_by_row_retry(self) -> None:
+        """A 503 on a row fails the rest of the batch without a connect attempt per row."""
+        client = MagicMock()
+        client.execute.side_effect = DocpipeException(
+            message="down", status_code=503, error_code=ErrorCode.OPERATOR_EXECUTION_FAILED
+        )
+        processor = _processor(client=client, batch_size=100)
+        batches, _ = processor.create_batches(documents=[(f"pk-{i}", ROW) for i in range(10)])
+        success, failed = processor.process_batches(batches=batches)
+        assert success == 0
+        assert [item["index"]["_id"] for item in failed] == [f"pk-{i}" for i in range(10)]
+        assert client.execute.call_count == 2  # the batch statement, then the first row
 
     def test_failure_reasons_are_redacted(self) -> None:
         """Server errors echoing a secret are masked in failed items."""
