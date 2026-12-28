@@ -51,7 +51,7 @@ dependencies = [
     "litellm==1.110.3",
     "lxml==6.2.1",
     "mako==1.4.3",
-    "mlx==0.32.4; sys_platform == 'darwin'",
+    "mlx==0.33.0; sys_platform == 'darwin'",
     "msal==1.39.0",
     "nltk==3.10.4",
     "o365==2.1.11",
