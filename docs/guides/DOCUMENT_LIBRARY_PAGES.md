@@ -1,0 +1,46 @@
+# Document Library Pages
+
+In the web UI you can browse document libraries and document sets, describe them, and ask questions about the documents in a library.
+For the REST API, see the [Document Libraries User Guide](USER_GUIDE_DOCUMENT_LIBRARIES.md).
+
+## Find a library or a document set
+
+Open **Document libraries** in the header. The page has two tabs: **Document libraries** and **Document sets**.
+
+To create a library, select **New library** and enter a name. The name starts with a letter and has 3 to 128 letters, digits, spaces or underscores.
+A flow with the Document Set operator creates document sets. You cannot create them here.
+
+## Document library page
+
+The **Overview** tab shows the purpose and sizes of the library, a chart of its ten largest document sets, and a table of all its sets.
+
+- Select the plus or the pencil next to a value to add or change it.
+- Select **Add document sets** to add one or more sets.
+- Select rows in the table and then **Remove** to take sets out of the library. The sets themselves are kept.
+
+The info button at the top right opens **About this asset**, with the description, size, tags and creator.
+
+**Retrieval of access control list** is **Unknown** when nothing is recorded for the set. This does not mean that the set is open to everyone.
+
+## Document set page
+
+- **Ingestion, transformation, and curation** shows where the documents came from, the flows that processed them, and where the results were stored. Each flow shows its latest run. A flow or run that was deleted is shown without a link.
+- **Document libraries** lists the libraries that contain the set.
+- **Details** holds the data card, where you can record curator, purpose, summary, language and collection criteria. See [Document Set Data Card](DOCUMENT_SET_DATA_CARD.md).
+
+## Ask questions about a library
+
+Open the **Chat** tab of a library and enter a question. While the agent works, you see each step and why it was taken.
+The answer lists the passages it is based on and, if tables were queried, the rows and the SQL statement.
+
+- Each question is answered on its own. The agent does not know your earlier questions, so ask complete questions.
+- **New session** clears the chat. The chat is not saved: it is also gone when you leave the page.
+- The stop button ends the wait for an answer. The agent may still finish its work on the server.
+- Images in an answer are not shown, because loading them could tell another server what you asked.
+
+The chat works only when an administrator has turned on the retrieval service and its agent. See [Retrieval Service Guide](RETRIEVAL_SERVICE_GUIDE.md).
+
+## Who can change what
+
+Viewers can read everything here but change nothing. Editors can change document sets and the libraries that they created.
+A button that you may not use is disabled, and its tooltip says why. See [Roles](UI_USER_GUIDE.md#roles).

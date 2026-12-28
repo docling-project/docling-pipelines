@@ -18,4 +18,4 @@
 ## 4. Finish
 - [ ] 4.1 Lint, type check, tests and build
 - [ ] 4.2 Check in a browser against a running server, light and dark, narrow and wide, keyboard only
-- [ ] 4.3 User guide
+- [x] 4.3 User guide

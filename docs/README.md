@@ -45,6 +45,7 @@ Task-oriented guides to help you accomplish specific goals:
 - **[Secrets Guide](guides/SECRETS_GUIDE.md)** - Reference grammar, path policy, audit records, and custom operator rules
 - **[Vault Integration](guides/VAULT_INTEGRATION_GUIDE.md)** - HashiCorp Vault secret resolution via `vault://` URIs
 - **[UI User Guide](guides/UI_USER_GUIDE.md)** - Using the React frontend: signing in, roles, and permission-gated actions
+- **[Document Library Pages](guides/DOCUMENT_LIBRARY_PAGES.md)** - Browsing document libraries and sets in the UI, and asking questions about them
 - **[Frontend README](../frontend/README.md)** - Frontend development setup, BFF and `/auth` proxy topology, and testing role-gated components
 
 ### Best Practices

@@ -11,7 +11,7 @@ It is served by the FastAPI backend and is accessible at `/ui` on whichever host
 
 ## Navigation
 
-The application header contains four primary navigation items:
+The application header contains these primary navigation items:
 
 | Item | URL pattern | Purpose |
 |------|-------------|---------|
@@ -19,6 +19,7 @@ The application header contains four primary navigation items:
 | **Projects** | `/ui/projects` | Manage projects and their flows |
 | **Canvas** | `/ui/canvas/:flowId` | Visual pipeline editor (opened from a flow) |
 | **Runs** | (accessible from a project) | Job run history and status |
+| **Document libraries** | `/ui/document-libraries` | Browse libraries and document sets, and ask questions about them (see [Document Library Pages](DOCUMENT_LIBRARY_PAGES.md)) |
 
 ---
 
