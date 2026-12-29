@@ -263,7 +263,16 @@ class TestEvidence:
         assert _ask(library).generated_text == "14.5"
         assert library.model.requests[1]["messages"][-1]["role"] == "user"
 
-    @pytest.mark.parametrize("text", ['<tool_call>{"x": 1}', '{"name": "query_tables", "arguments": {}}', ""])
+    @pytest.mark.parametrize(
+        "text",
+        [
+            '<tool_call>{"x": 1}',
+            '{"name": "query_tables", "arguments": {}}',
+            "function_calls>\n<query_tables>\n<sql>SELECT 1</sql>",
+            "SELECT 1\n</tool_call>",
+            "",
+        ],
+    )
     def test_call_written_as_text_is_not_an_answer(self, tmp_path: Path, text: str) -> None:
         library = Library(tmp_path, sql(_TOTAL), answer(text), answer("14.5"))
 

@@ -34,7 +34,9 @@ _MIN_RESULT_CHARACTERS = 500
 _RETRY_DELAY_SECONDS = 1.0
 _REMOVED_RESULT = '{"removed": "This older result was removed to make room. Call the tool again if you need it."}'
 # Some models write a call as text instead of making it.
-_CALL_AS_TEXT = re.compile(rf"<tool_call>|<function=|\"name\"\s*:\s*\"(?:{SEARCH_TEXT}|{QUERY_TABLES})\"")
+_CALL_AS_TEXT = re.compile(
+    rf"</?tool_call>|<function=|<(?:{SEARCH_TEXT}|{QUERY_TABLES})>|\"name\"\s*:\s*\"(?:{SEARCH_TEXT}|{QUERY_TABLES})\""
+)
 
 
 @dataclass(frozen=True, kw_only=True)
