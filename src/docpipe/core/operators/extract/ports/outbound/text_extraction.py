@@ -73,6 +73,7 @@ class TextExtractionPort(ABC):
                 - doc_column: Column name for extracted content (default: "doc_content")
                 - additional_formats: List of additional output formats (default: [])
                   Options: 'html', 'json', 'text', 'doctags', 'doclang'
+                - keep_page_headers_footers: Keep page headers and footers in the content (default: False)
                 - ingest_source: Ingest source configuration for on-demand binary fetching (optional)
                 - job_run_id: Job run identifier for progress tracking (optional)
                 - node_id: Node identifier for progress tracking (optional)
@@ -85,6 +86,7 @@ class TextExtractionPort(ABC):
         self.doc_column = config.get("doc_column", OperatorConstants.Columns.DOC_COLUMN_DEFAULT)
         self.common_log_arguments = config.get("common_log_arguments", {})
         self.additional_formats = config.get(OperatorConstants.Extraction.ADDITIONAL_FORMATS, [])
+        self.keep_page_headers_footers = config.get(OperatorConstants.Extraction.KEEP_PAGE_HEADERS_FOOTERS, False)
 
         # Store full config for on-demand binary fetching (includes ingest_source if present)
         self.global_config = config

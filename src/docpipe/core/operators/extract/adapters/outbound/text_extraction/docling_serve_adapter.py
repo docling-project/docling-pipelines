@@ -65,6 +65,7 @@ class DoclingServeAdapter(TextExtractionPort):
             - pdf_backend: PDF backend to use (default: "dlparse_v2")
             - table_mode: Table extraction mode (optional)
             - image_export_mode: Image export mode (optional)
+            - keep_page_headers_footers: Keep page headers and footers in the content (default: False)
             - vlm_pipeline: Optional VLM pipeline configuration (preset and/or remote API)
 
     Attributes:
@@ -143,7 +144,7 @@ class DoclingServeAdapter(TextExtractionPort):
         # Include doclang if doc_format is doclang.
         # Read from self.global_config (set by the base class from the same config dict) so
         # that doc_format injected by ExtractOperator into global_config is always visible here.
-        formats_to_request = list(self.additional_formats)
+        formats_to_request = self._formats_to_read()
         doc_format = self.global_config.get(OperatorConstants.DOC_FORMAT_KEY)
         if doc_format == OperatorConstants.DocFormat.DOCLANG and "doclang" not in formats_to_request:
             formats_to_request.append("doclang")
@@ -259,6 +260,9 @@ class DoclingServeAdapter(TextExtractionPort):
                     result=result, file_path=file_path
                 )
 
+            if self.keep_page_headers_footers and result_dict[OperatorConstants.Extraction.SUCCESS]:
+                formats_generated = self._export_with_page_headers_footers(result_dict=result_dict, file_path=file_path)
+
             # Build metadata, merging any extra fields from the response (e.g. page_count)
             markdown_text = result_dict.get(OperatorConstants.Columns.DOC_COLUMN_DEFAULT, "")
             metadata = {
@@ -329,7 +333,7 @@ class DoclingServeAdapter(TextExtractionPort):
         formats_generated = [OperatorConstants.Extraction.OUTPUT_FORMAT_MARKDOWN]
         extra_metadata: dict[str, Any] = {}
 
-        for fmt in self.additional_formats:
+        for fmt in self._formats_to_read():
             if fmt in self.FORMAT_API_FIELD_MAPPING and fmt in OperatorConstants.Extraction.FORMAT_COLUMN_MAPPING:
                 api_field = self.FORMAT_API_FIELD_MAPPING[fmt]
                 output_column = OperatorConstants.Extraction.FORMAT_COLUMN_MAPPING[fmt]
@@ -387,7 +391,7 @@ class DoclingServeAdapter(TextExtractionPort):
         logger.debug("v2 response - artifact types: %s", [a.get("artifact_type") for a in artifacts])
 
         # Determine which formats to fetch: primary format + any requested additional formats
-        requested_formats = {primary_format} | set(self.additional_formats)
+        requested_formats = {primary_format} | set(self._formats_to_read())
         # Why the primary artifact could not be used, for the error message.
         primary_error: str | None = None
 
@@ -443,6 +447,53 @@ class DoclingServeAdapter(TextExtractionPort):
             )
 
         return result_dict, formats_generated
+
+    def _formats_to_read(self) -> list[str]:
+        """Return the additional formats, plus JSON when the content has to be exported from it."""
+        json_format = OperatorConstants.Extraction.OUTPUT_FORMAT_JSON
+        if self.keep_page_headers_footers and json_format not in self.additional_formats:
+            return [*self.additional_formats, json_format]
+        return list(self.additional_formats)
+
+    def _export_with_page_headers_footers(self, *, result_dict: dict[str, Any], file_path: str) -> list[str]:
+        """Replace the server's exports, which never have page headers and footers, by our own from its JSON.
+
+        Returns:
+            Names of the generated formats, the primary format first.
+
+        Raises:
+            ValueError: If the server sent no JSON document or one that cannot be read.
+        """
+        from docling_core.types.doc import DoclingDocument, ImageRefMode
+
+        json_column = OperatorConstants.Extraction.FORMAT_COLUMN_MAPPING[
+            OperatorConstants.Extraction.OUTPUT_FORMAT_JSON
+        ]
+        try:
+            doc = DoclingDocument.model_validate_json(result_dict.pop(json_column, ""))
+        except ValueError:
+            # The original message quotes the document, which must not end up in the logs.
+            raise ValueError(
+                "keep_page_headers_footers needs the JSON result of docling-serve, but it is missing or cannot be read"
+            ) from None
+
+        OperatorUtils.move_page_headers_footers_to_body(doc=doc)
+
+        doc_format = self.global_config.get(OperatorConstants.DOC_FORMAT_KEY, OperatorConstants.DOC_FORMAT_DEFAULT)
+        if doc_format == OperatorConstants.DocFormat.DOCLANG:
+            primary_format = OperatorConstants.Extraction.OUTPUT_FORMAT_DOCLANG
+            content = doc.export_to_doclang()
+        else:
+            primary_format = OperatorConstants.Extraction.OUTPUT_FORMAT_MARKDOWN
+            image_mode = ImageRefMode(self.processing_options.get("image_export_mode", "placeholder"))
+            content = doc.export_to_markdown(image_mode=image_mode)
+        result_dict[OperatorConstants.Columns.DOC_COLUMN_DEFAULT] = content
+
+        additional_formats = [fmt for fmt in self.additional_formats if fmt != primary_format]
+        result_dict.update(
+            OperatorUtils._export_docling_formats(doc=doc, additional_formats=additional_formats, file_path=file_path)
+        )
+        return [primary_format, *additional_formats]
 
     def _apply_vlm_options(self, *, vlm_raw: dict[str, Any], docling_serve_config: dict[str, Any]) -> None:
         """Apply VLM pipeline options and warn if conflicting OCR options were provided."""

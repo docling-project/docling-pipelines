@@ -3,6 +3,7 @@
 
 """Tests for text extraction adapter configuration."""
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -159,3 +160,13 @@ def test_docling_serve_vlm_pipeline_preset_and_api_forwarded() -> None:
 def test_docling_serve_vlm_pipeline_invalid_raises(invalid_vlm: object) -> None:
     with pytest.raises(ValueError):
         _build_docling_serve_config({OperatorConstants.Config.VLM_PIPELINE: invalid_vlm})
+
+
+@pytest.mark.parametrize("build", [_build_config, _build_docling_serve_config])
+def test_keep_page_headers_footers_reaches_the_adapter(build: Callable) -> None:
+    key = OperatorConstants.Extraction.KEEP_PAGE_HEADERS_FOOTERS
+
+    assert build({key: True})[key] is True
+    assert build({})[key] is False
+    with pytest.raises(ValueError, match="must be true or false"):
+        build({key: "false"})

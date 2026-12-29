@@ -5,6 +5,7 @@
 Unit tests for DoclingServeAdapter.
 """
 
+import json
 from unittest.mock import MagicMock, patch
 
 import pyarrow as pa
@@ -1857,3 +1858,74 @@ class TestDoclingServeAdapterVlmPipeline:
         )
         assert "text_extraction.provider_config.vlm_pipeline.api.api_key" in effective
         assert "text_extraction.provider_config.vlm_pipeline.api.url" in effective
+
+
+class TestKeepPageHeadersFooters:
+    """keep_page_headers_footers exports the content from the JSON document of the server."""
+
+    @staticmethod
+    def _adapter(**config):
+        serve_config = {"base_url": "http://localhost:5001", "image_export_mode": "placeholder"}
+        return DoclingServeAdapter(
+            config={"docling_serve_config": serve_config, "keep_page_headers_footers": True, **config}
+        )
+
+    @staticmethod
+    def _document():
+        from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument
+
+        doc = DoclingDocument(name="invoice")
+        doc.add_text(label=DocItemLabel.TEXT, text="Total: 10 EUR")
+        doc.add_text(label=DocItemLabel.PAGE_FOOTER, text="PAID on 2026-04-18", content_layer=ContentLayer.FURNITURE)
+        return doc.export_to_dict()
+
+    def _extract(self, *, adapter, response):
+        with patch(f"{DoclingServeAdapter.__module__}.DoclingServeClient") as client_class:
+            client_class.return_value.process_document.return_value = response
+            return adapter.extract_single_document(file_path="invoice.pdf", binary_content=b"%PDF")
+
+    def test_page_headers_footers_are_kept_from_a_v1_response(self):
+        adapter = self._adapter(additional_formats=["text"])
+        response = {"document": {"md_content": "Total: 10 EUR", "json_content": self._document()}}
+
+        result = self._extract(adapter=adapter, response=response)
+
+        assert adapter.processing_options["additional_formats"] == ["text", "json"]
+        assert result["content"] == "Total: 10 EUR\n\nPAID on 2026-04-18"
+        assert "PAID on 2026-04-18" in result["content_text"]
+        assert "content_json" not in result
+        assert result["metadata"]["formats"] == ["markdown", "text"]
+
+    @pytest.mark.parametrize("doc_format", ["markdown", "doclang"])
+    def test_page_headers_footers_are_kept_from_a_v2_response(self, doc_format):
+        adapter = self._adapter(additional_formats=["json"], doc_format=doc_format)
+        bodies = {"http://s/primary": "Total: 10 EUR", "http://s/json": json.dumps(self._document())}
+        artifacts = [
+            {"artifact_type": doc_format, "uri": "http://s/primary"},
+            {"artifact_type": "json", "uri": "http://s/json"},
+        ]
+
+        with patch("requests.get", side_effect=lambda uri, **_: MagicMock(text=bodies[uri])):
+            result = self._extract(adapter=adapter, response={"documents": [{"artifacts": artifacts}]})
+
+        assert "PAID on 2026-04-18" in result["content"]
+        assert "PAID on 2026-04-18" in result["content_json"]
+
+    @pytest.mark.parametrize("json_content", [None, {"texts": "PAID on 2026-04-18"}])
+    def test_page_headers_footers_need_a_readable_json_document(self, json_content, caplog):
+        document = {"md_content": "Total: 10 EUR", "json_content": json_content}
+
+        result = self._extract(adapter=self._adapter(), response={"document": document})
+
+        assert result["success"] is False
+        assert result["content"] is None
+        assert "keep_page_headers_footers" in result["error"]
+        assert "PAID" not in result["error"] + caplog.text
+
+    def test_page_headers_footers_setting_is_off_by_default(self):
+        adapter = self._adapter(keep_page_headers_footers=False)
+
+        result = self._extract(adapter=adapter, response={"document": {"md_content": "Total: 10 EUR"}})
+
+        assert "additional_formats" not in adapter.processing_options
+        assert result["content"] == "Total: 10 EUR"

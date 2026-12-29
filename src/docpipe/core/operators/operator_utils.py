@@ -3,7 +3,7 @@
 
 """Utility functions and helpers shared across docpipe operators."""
 
-import datetime
+import datetime as dt
 import hashlib
 import importlib.util
 import io
@@ -575,8 +575,8 @@ class OperatorUtils:
         if not epoch_ms:
             return None
         try:
-            dt = datetime.datetime.fromtimestamp(epoch_ms / 1000, tz=datetime.UTC)
-            return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+            timestamp = dt.datetime.fromtimestamp(epoch_ms / 1000, tz=dt.UTC)
+            return timestamp.strftime("%Y-%m-%dT%H:%M:%SZ")
         except (ValueError, TypeError, OverflowError) as e:
             logger.error("Failed to convert epoch milliseconds to ISO8601: %s", e)
             return None
@@ -1807,6 +1807,24 @@ class OperatorUtils:
             }
 
     @staticmethod
+    def move_page_headers_footers_to_body(*, doc: Any) -> None:
+        """Make page headers and footers part of the body, because Docling exports only the body."""
+        from docling_core.types.doc import ContentLayer
+
+        outside_body = doc.iterate_items(included_content_layers={ContentLayer.FURNITURE}, with_groups=True)
+        for item, _level in list(outside_body):
+            item.content_layer = ContentLayer.BODY
+
+    @staticmethod
+    def _log_left_out_lines(*, doc: Any, file_path: str) -> None:
+        from docling_core.types.doc import ContentLayer
+
+        outside_body = doc.iterate_items(included_content_layers={ContentLayer.FURNITURE})
+        count = sum(1 for item, _level in outside_body if getattr(item, "text", ""))
+        if count:
+            logger.info("Left out %s lines outside the body (page headers and footers) of %s", count, file_path)
+
+    @staticmethod
     def extract_content(
         *,
         file_path: str,
@@ -1816,6 +1834,7 @@ class OperatorUtils:
         converter: Any = None,
         doc_format: str = OperatorConstants.DocFormat.MARKDOWN,
         file_extension: str | None = None,
+        keep_page_headers_footers: bool = False,
     ) -> dict[str, Any]:
         """
         Common method for document extraction using Docling's DocumentConverter.
@@ -1844,6 +1863,7 @@ class OperatorUtils:
             doc_format: Target format for the primary content column (default: "markdown").
             file_extension: Optional effective extension, taking precedence over the file path's suffix.
                             Used to select media routing and construct the conversion filename.
+            keep_page_headers_footers: Whether page headers and footers are part of the content.
 
         Returns:
             Dictionary containing:
@@ -1916,6 +1936,11 @@ class OperatorUtils:
                     doc_stream = DocumentStream(name=doc_name, stream=io.BytesIO(binary_content))
                     # Convert document directly from stream
                     result = active_converter.convert(doc_stream)
+
+            if keep_page_headers_footers:
+                OperatorUtils.move_page_headers_footers_to_body(doc=result.document)
+            else:
+                OperatorUtils._log_left_out_lines(doc=result.document, file_path=file_path)
 
             # Generate content in all requested formats
             content_dict: dict[str, str | None] = {}
