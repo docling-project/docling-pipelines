@@ -111,8 +111,9 @@ class TestProcessBatchesInParallel:
 
         assert sorted(results) == [1, 3]
 
-    def test_process_handles_worker_exceptions(self, caplog):
+    def test_process_handles_worker_exceptions(self, caplog, monkeypatch):
         """Test that worker exceptions are caught and logged."""
+        monkeypatch.setattr(logging.getLogger("docpipe"), "propagate", True)
 
         def worker_fn(batch):
             if batch == 2:
