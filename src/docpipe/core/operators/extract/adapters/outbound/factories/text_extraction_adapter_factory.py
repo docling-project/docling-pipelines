@@ -166,6 +166,15 @@ class TextExtractionAdapterFactory:
                 )
                 raise ValueError(msg)
 
+        # The text "false" would otherwise turn the setting on.
+        keep_page_headers_footers = provider_config.get(OperatorConstants.Extraction.KEEP_PAGE_HEADERS_FOOTERS, False)
+        if not isinstance(keep_page_headers_footers, bool):
+            msg = (
+                "provider_config.keep_page_headers_footers must be true or false, "
+                f"got {type(keep_page_headers_footers).__name__}"
+            )
+            raise ValueError(msg)
+
         # Common configuration for all text providers
         adapter_config: dict[str, Any] = {
             OperatorConstants.Config.DOC_COLUMN: text_extraction_config.get(
@@ -174,6 +183,7 @@ class TextExtractionAdapterFactory:
             OperatorConstants.Extraction.ADDITIONAL_FORMATS: provider_config.get(
                 OperatorConstants.Extraction.ADDITIONAL_FORMATS, []
             ),
+            OperatorConstants.Extraction.KEEP_PAGE_HEADERS_FOOTERS: keep_page_headers_footers,
             OperatorConstants.Config.COMMON_LOG_ARGUMENTS: text_extraction_config.get(
                 OperatorConstants.Config.COMMON_LOG_ARGUMENTS, {}
             ),

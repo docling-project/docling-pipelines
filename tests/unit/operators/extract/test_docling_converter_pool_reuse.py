@@ -35,6 +35,10 @@ class _StubDocument:
     def export_to_markdown() -> str:
         return "# stub"
 
+    @staticmethod
+    def iterate_items(**_) -> list:
+        return []
+
 
 class _StubConverter:
     """Counts constructions/live instances and flags any concurrent use of one instance."""

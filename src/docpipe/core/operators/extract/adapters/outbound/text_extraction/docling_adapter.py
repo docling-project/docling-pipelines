@@ -539,6 +539,7 @@ class DoclingAdapter(TextExtractionPort):
                     binary_content=binary_content,
                     converter_config=gpu_config or None,
                     additional_formats=self.additional_formats,
+                    keep_page_headers_footers=self.keep_page_headers_footers,
                     file_extension=file_extension,
                     doc_format=self.global_config.get(
                         OperatorConstants.DOC_FORMAT_KEY, OperatorConstants.DOC_FORMAT_DEFAULT
@@ -551,6 +552,7 @@ class DoclingAdapter(TextExtractionPort):
                     binary_content=binary_content,
                     converter_config=converter_config,
                     additional_formats=self.additional_formats,
+                    keep_page_headers_footers=self.keep_page_headers_footers,
                     file_extension=file_extension,
                     doc_format=self.global_config.get(
                         OperatorConstants.DOC_FORMAT_KEY, OperatorConstants.DOC_FORMAT_DEFAULT

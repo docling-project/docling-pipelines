@@ -199,3 +199,11 @@ class DoclingServeConfig(BaseModel):
             "markdown column alongside the primary DocLang content column."
         ),
     )
+    keep_page_headers_footers: bool = Field(
+        default=False,
+        description=(
+            "Keep page headers and footers in the extracted content. Turn it on for invoices, receipts and forms, "
+            "where the last line of a page can matter. Leave it off for long documents, where every page repeats "
+            "them. For HTML input it also keeps menus and the text before the first heading."
+        ),
+    )

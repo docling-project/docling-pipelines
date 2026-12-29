@@ -833,6 +833,7 @@ class OperatorConstants:
 
         # Multi-format extraction configuration
         ADDITIONAL_FORMATS: Final[str] = "additional_formats"
+        KEEP_PAGE_HEADERS_FOOTERS: Final[str] = "keep_page_headers_footers"
 
         # Output format values
         OUTPUT_FORMAT_MARKDOWN: Final[str] = "markdown"

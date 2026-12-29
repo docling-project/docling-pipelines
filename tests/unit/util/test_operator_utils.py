@@ -2394,3 +2394,39 @@ def test_document_format_is_carried_to_extraction_task():
     )
     tasks = OperatorUtils.prepare_document_content_fetch(table=table)
     assert [task["file_extension"] for task in tasks] == [".csv", ".mp4"]
+
+
+def _extract_page_with_footer(**options):
+    from unittest.mock import MagicMock
+
+    from docling_core.types.doc import ContentLayer, DocItemLabel, DoclingDocument
+
+    doc = DoclingDocument(name="invoice")
+    doc.add_text(label=DocItemLabel.TEXT, text="Total: 10 EUR")
+    doc.add_text(label=DocItemLabel.PAGE_FOOTER, text="PAID on 2026-04-18", content_layer=ContentLayer.FURNITURE)
+    doc.add_text(label=DocItemLabel.PAGE_FOOTER, text="Page 1 of 1", content_layer=ContentLayer.FURNITURE)
+    converter = MagicMock()
+    converter.convert.return_value = MagicMock(document=doc)
+    return OperatorUtils.extract_content(
+        file_path="invoice.pdf", binary_content=b"%PDFdata", converter=converter, **options
+    )
+
+
+@pytest.mark.parametrize("doc_format", ["markdown", "doclang"])
+def test_keep_page_headers_footers_applies_to_every_format(doc_format):
+    formats = [f for f in OperatorConstants.Extraction.VALID_OUTPUT_FORMATS if f != doc_format]
+
+    result = _extract_page_with_footer(
+        additional_formats=formats, doc_format=doc_format, keep_page_headers_footers=True
+    )
+
+    columns = ["content", *(OperatorConstants.Extraction.FORMAT_COLUMN_MAPPING[f] for f in formats)]
+    assert [c for c in columns if "PAID on 2026-04-18" not in result[c]] == []
+
+
+def test_page_headers_footers_are_left_out_by_default_and_counted(caplog):
+    result = _extract_page_with_footer()
+
+    assert result["content"] == "Total: 10 EUR"
+    assert "Left out 2 lines" in caplog.text
+    assert "PAID" not in caplog.text

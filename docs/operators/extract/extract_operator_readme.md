@@ -671,6 +671,7 @@ IBM WatsonX.ai LLM-based entity extraction for enterprise deployments.
 | `text_extraction.provider` | string | `"docling_library"` | Text extraction strategy: `"docling_library"` or `"docling_serve"` |
 | `text_extraction.doc_column` | string | `"doc_content"` | Column name for storing extracted content |
 | `text_extraction.provider_config.additional_formats` | array | `[]` | Additional output formats (e.g., `["html", "markdown"]`) |
+| `text_extraction.provider_config.keep_page_headers_footers` | boolean | `false` | Keep page headers and footers in the content. See [Page headers and footers](#page-headers-and-footers) |
 | `max_workers` | integer | auto | Maximum number of parallel workers (auto-detected based on CPU) |
 | `use_processes` | boolean | `false` | Use ProcessPoolExecutor instead of ThreadPoolExecutor (top-level parameter) |
 | `entity_extraction.provider` | string | `"none"` | Entity extraction strategy: `"litellm"` (includes Ollama via openai/ prefix), `"docling"`, `"watsonx"`, or `"none"` |
@@ -710,6 +711,27 @@ IBM WatsonX.ai LLM-based entity extraction for enterprise deployments.
 | `text_extraction.provider_config.vlm_pipeline.preset`  | string   | `"granite_docling"`       | Server-side VLM preset name. When `api` is set, `preset` is not forwarded and only selects the default `response_format`. |
 | `text_extraction.provider_config.vlm_pipeline.api`     | object   | `null`                    | Remote OpenAI-compatible VLM API config (`url`, `model`, `api_key`, `headers`, `params`, `timeout`, `prompt`, `response_format`, `concurrency`). Requires `DOCLING_SERVE_ENABLE_REMOTE_SERVICES=true` on `docling-serve`; `api_key`/`headers` are forwarded to the VLM endpoint. | <!-- pragma: allowlist secret -->
 
+
+### Page headers and footers
+
+Docling marks some lines as page headers or footers, and they are left out of the extracted content. The layout model decides this, so it can also happen to a line that matters, such as `PAID - Paid date: 2026-04-18` at the bottom of an invoice.
+
+Set `keep_page_headers_footers` to `true` in `text_extraction.provider_config` to keep these lines:
+
+```json
+{
+  "text_extraction": {
+    "provider": "docling_library",
+    "provider_config": { "keep_page_headers_footers": true }
+  }
+}
+```
+
+- Use it for invoices, receipts and forms. Leave it off for long documents, where every page repeats its title and page number.
+- For HTML input it also keeps menus and the text before the first heading.
+- With `docling_library`, the log states how many lines were left out of a document while the setting is off.
+- With `docling_serve`, the content is built from the JSON result of the server. A document fails if the server returns no JSON. `image_export_mode` then applies only to the Markdown content.
+- Run the flow again with `force_ingest: true` to change documents that are already ingested.
 
 ### OCR Configuration
 
