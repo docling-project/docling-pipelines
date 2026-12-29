@@ -16,6 +16,7 @@ import ipaddress
 import json
 import logging
 import socket
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -564,7 +565,7 @@ class DoclingServeAdapter(TextExtractionPort):
 
         resp = requests.get(uri, timeout=60, verify=verify_ssl, auth=_NoCredentials(), allow_redirects=False)
         resp.raise_for_status()
-        if resp.status_code >= requests.codes.multiple_choices:
+        if resp.status_code >= HTTPStatus.MULTIPLE_CHOICES:
             raise ValueError(f"the storage host answered with HTTP {resp.status_code}; redirects are not followed")
         return resp.text
 
