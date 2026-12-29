@@ -24,7 +24,7 @@ FROM registry.access.redhat.com/ubi9/python-312 AS backend-builder
 USER root
 WORKDIR /opt/app-root
 
-RUN pip install --no-cache-dir uv
+RUN pip install --no-cache-dir uv==0.13.15
 
 # Cache dependencies separately from backend source changes.
 COPY pyproject.toml uv.lock ./

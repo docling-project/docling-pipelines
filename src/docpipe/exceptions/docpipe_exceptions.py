@@ -341,6 +341,21 @@ class AssetAlreadyExistsException(DocpipeException):
         self.asset_type = asset_type
 
 
+class DataCardAclLoweringException(DocpipeException):
+    """Raised when an update would lower a document set's recorded ``propagate_source_acls`` from true to false.
+
+    A recorded run never lowers the flag, so an update must not either: it would expose an ACL-protected
+    document set to every reader. The route maps this exception to 409.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "propagate_source_acls is true and cannot be changed to false",
+            status_code=409,
+            error_code=ErrorCode.DOCUMENT_SET_CONSTRAINT_VIOLATION,
+        )
+
+
 class AssetInvalidDataException(DocpipeException):
     """
     Generic exception raised when asset data is invalid.
@@ -988,6 +1003,7 @@ __all__ = [
     "CustomOperatorNotFoundException",
     "CustomOperatorUploadForbiddenException",
     "CustomOperatorsDisabledException",
+    "DataCardAclLoweringException",
     "DatabaseMigrationException",
     "DependencyError",
     "DocpipeException",

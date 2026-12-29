@@ -599,6 +599,26 @@ class TestVaultInitializerWiring:
         mock_init.assert_called_once()
 
 
+class TestDeclaredFlowId:
+    """Only a flow_id stored in the flow file identifies the flow to the operators."""
+
+    @pytest.mark.parametrize(
+        ("original", "expected"), [({"flow_id": "file-flow-id"}, "file-flow-id"), ({}, None), (None, None)]
+    )
+    @patch("docpipe.integrations.secrets.vault_initializer.initialize_secret_providers")
+    @patch("docpipe.core.orchestration.flow_executor.FlowExecutor")
+    def test_flow_id_param_follows_the_flow_file(self, mock_executor, mock_init, original, expected):
+        """The random flow_id minted by the compiler is not passed as a param."""
+        from docpipe.cli.docpipe_cli import run_command_line_executor
+
+        flow_def = {"name": "test", "flow_id": "random-compiler-uuid", "global_config": {}, "dag": []}
+
+        run_command_line_executor(flow_def=flow_def, original_flow_json=original)
+
+        params = mock_executor.return_value.execute.call_args.kwargs["params"]
+        assert params.get("flow_id") == expected
+
+
 class TestLoadFlowOrExit:
     """Unit tests for _load_flow_or_exit helper."""
 

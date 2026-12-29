@@ -295,11 +295,15 @@ Each record SHALL carry `key.semantic_label`, the value text, a `bbox` (`x`, `y`
 - **THEN** the records hold `"5"` and `"true"`
 
 ### Requirement: Null values in key-value records
-Null or empty scalars outside tables, and empty lists, SHALL have no record. In a table, a cell that is null or missing SHALL have a record with null value text and status `not_found`, so that every row has the same columns.
+Null or empty scalars outside tables, and empty lists, SHALL have no record. In a table, a cell that is null, an empty string or missing SHALL have a record with null value text and status `not_found`, so that every row has the same columns.
 
 #### Scenario: Missing table cell
 - **WHEN** the first line item has `description` and `amount` and the second has only `amount`
 - **THEN** the second row has a `line_items.description` record with null value text and a null box
+
+#### Scenario: Empty table cell
+- **WHEN** the LLM returns `""` for the description of a line item
+- **THEN** its record has null value text, not an empty string, and status `not_found`
 
 ### Requirement: Opt-in page images
 The operator SHALL accept `text_extraction.page_images` (boolean, default false) for `docling_library` and `docling_serve`. When true, it SHALL store one PNG per rendered page under `results/{job_run_id}/{doc_uuid}/page_images/{page_no}.png`, with Docling's 1-based page numbers. Outside a job run, a generated identifier SHALL replace `job_run_id`. When false, requests, output columns and storage SHALL be unaffected.
@@ -315,6 +319,10 @@ The operator SHALL accept `text_extraction.page_images` (boolean, default false)
 #### Scenario: Feature is off
 - **WHEN** `page_images` is false or absent
 - **THEN** the Docling Serve request, the converter options and the output schema are the same as without this feature
+
+#### Scenario: Job run with worker processes
+- **WHEN** a job run converts documents with `use_processes: true`
+- **THEN** all images are stored under the `job_run_id` of that run
 
 #### Scenario: No job run
 - **WHEN** the operator is used as a library without a job run
@@ -342,9 +350,24 @@ When page images are on, the operator SHALL add a string column `image_path` hol
 - **WHEN** any of the four options is 0, negative, a boolean or a string, `scale` is `NaN` or infinite, or one of the other three is a fraction
 - **THEN** configuration validation fails and names the option
 
+#### Scenario: Scale with Docling Serve
+- **WHEN** `scale` is 1.5 and the provider is `docling_serve`
+- **THEN** the request asks for `images_scale` 1.5
+
 #### Scenario: Page limit above the document limit
 - **WHEN** `max_page_mb` is greater than `max_document_mb`
 - **THEN** configuration validation fails and names both options
+
+### Requirement: Strict page image options
+`page_images` and `page_images_options.allow_insecure_http` SHALL accept only booleans. `page_images_options.source` SHALL accept only its documented values. Unknown keys in `page_images_options` SHALL be rejected. Each error SHALL name the option.
+
+#### Scenario: Boolean given as text
+- **WHEN** `page_images` or `allow_insecure_http` is the string `"false"`
+- **THEN** configuration validation fails and names the option
+
+#### Scenario: Misspelled option
+- **WHEN** `page_images_options` has the key `scal`
+- **THEN** configuration validation fails and names the key
 
 ### Requirement: Page images require a conversion
 With page images on, the operator SHALL convert the documents and SHALL NOT reuse existing content.
@@ -463,6 +486,17 @@ Artifact locations from Docling Serve SHALL be treated as untrusted. The operato
 #### Scenario: Download failure
 - **WHEN** a presigned URL has expired
 - **THEN** the document fails with an error that contains the HTTP status and not the URL
+
+### Requirement: Allowed download hosts
+For page images and text results, the operator SHALL NOT connect to a location whose host is, or resolves to, a link-local address or the instance metadata address `fd00:ec2::254`. Other private addresses SHALL stay allowed. Proxy and CA settings from the environment SHALL apply to these downloads.
+
+#### Scenario: Link-local location
+- **WHEN** an artifact location points to `169.254.169.254`, or to a name that resolves to it
+- **THEN** no request is sent, and the document fails with an "unsupported artifact location" error
+
+#### Scenario: Proxy with a netrc file
+- **WHEN** `HTTPS_PROXY` is set and a netrc file has an entry for the storage host
+- **THEN** the download goes through the proxy and carries no `Authorization` header
 
 ### Requirement: Download of text results
 Downloads of Docling Serve text results SHALL enforce a time limit and a size limit of 512 MB while reading. Presigned URLs SHALL NOT appear in their logs or error messages. Only `https:` and `http:` locations SHALL be accepted; `http:` stays accepted so that existing deployments keep working. The operator SHALL NOT follow redirects, and SHALL NOT send credentials, including the API key of Docling Serve and credentials from the environment or a netrc file.

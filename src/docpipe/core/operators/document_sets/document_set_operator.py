@@ -14,15 +14,18 @@ from typing import Any
 import pyarrow as pa
 
 from docpipe.core.assets.common import adapters as common_adapters  # noqa: F401
+from docpipe.core.assets.common.domain.ports.asset_repository import AssetRepository
 from docpipe.core.assets.common.factories.asset_repository_factory import AssetRepositoryFactory
 from docpipe.core.assets.common.factories.attachment_repository_factory import AttachmentRepositoryFactory
 from docpipe.core.assets.document_sets import adapters  # noqa: F401
+from docpipe.core.assets.document_sets.application.services.data_card_service import DataCardService
 from docpipe.core.assets.document_sets.application.services.document_set_service import DocumentSetService
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.core.assets.document_sets.factories import DataStoreFactory
 from docpipe.core.constants.constants import AttributeDataTypes, DocpipeConstants, ExecutionStatus, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.abstract_operator import AbstractOperator, OperatorCategory
+from docpipe.core.operators.document_sets.data_card_run_builder import DataCardRunBuilder
 from docpipe.exceptions.docpipe_exceptions import (
     DocpipeException,
     FlowExecutionFailedException,
@@ -284,6 +287,11 @@ class DocumentSetOperator(AbstractOperator):
                 "Using document set: %s (ID: %s)", self.document_set_name, doc_set_id, extra=self.common_log_arguments
             )
 
+            # A flow with an ACL operator must record the protection before its rows become visible.
+            # This is not best effort: a failure fails the node and no row is written.
+            if DataCardRunBuilder.flow_has_acl_operator(config=self.config):
+                DataCardService(repository=metadata_repository).raise_acl_flag(document_set_id=doc_set_id)
+
             # Store data
             logger.info("Storing %d rows in document set", table.num_rows, extra=self.common_log_arguments)
 
@@ -307,6 +315,13 @@ class DocumentSetOperator(AbstractOperator):
                 extra=self.common_log_arguments,
             )
 
+            self._record_data_card(
+                table=table,
+                document_set_id=doc_set_id,
+                metadata=metadata,
+                metadata_repository=metadata_repository,
+            )
+
         except DocpipeException as e:
             metadata[Metrics.External.NODE_STATUS] = ExecutionStatus.FAILED.value
             metadata[OperatorConstants.DocumentSet.META_ERROR] = str(e)
@@ -318,6 +333,74 @@ class DocumentSetOperator(AbstractOperator):
 
         # Return original table unchanged (pass-through)
         return [table], metadata
+
+    def _record_data_card(
+        self,
+        *,
+        table: pa.Table,
+        document_set_id: str,
+        metadata: dict[str, Any],
+        metadata_repository: AssetRepository[DocumentSet],
+    ) -> None:
+        """Record this run in the document set's data card, never failing the node.
+
+        Any exception is reduced to its class name in the node metadata and the log, so no
+        message text (which could hold paths or values) is propagated.
+
+        Args:
+            table: Table the node received and stored
+            document_set_id: ID of the document set the data was stored in
+            metadata: Node metadata dictionary, updated with the card status
+            metadata_repository: Document set repository already built by ``transform()``
+        """
+        try:
+            # job_id and job_run_id fall back to the session when the config lacks them (see AbstractOperator).
+            build_config = {
+                **self.config,
+                **{
+                    key: value
+                    for key, value in (
+                        (DocpipeConstants.JOB_ID, self.job_id),
+                        (DocpipeConstants.JOB_RUN_ID, self.job_run_id),
+                    )
+                    if value
+                },
+            }
+            record = DataCardRunBuilder.build(
+                config=build_config,
+                table=table,
+                start_time=self._read_job_start_time(),
+            )
+            DataCardService(repository=metadata_repository).record_run(document_set_id=document_set_id, run=record)
+            metadata[OperatorConstants.DocumentSet.META_DATA_CARD_STATUS] = (
+                OperatorConstants.DocumentSet.DATA_CARD_STATUS_RECORDED
+            )
+        except Exception as exc:
+            # The card is best effort and must never fail the node.
+            logger.warning(
+                "Data card recording failed for document set %s: %s",
+                document_set_id,
+                type(exc).__name__,
+                extra=self.common_log_arguments,
+            )
+            metadata[OperatorConstants.DocumentSet.META_DATA_CARD_STATUS] = (
+                OperatorConstants.DocumentSet.DATA_CARD_STATUS_FAILED
+            )
+            metadata[OperatorConstants.DocumentSet.META_DATA_CARD_ERROR] = type(exc).__name__
+
+    def _read_job_start_time(self) -> int | None:
+        """Return the job run start time in epoch seconds, or None when it cannot be read."""
+        if not self.job_run_id:
+            return None
+        try:
+            from docpipe.core.job_management.adapters.config.job_management_factory import get_default_factory
+
+            stats = get_default_factory().create_job_stats_service().get_job_run_stats(job_run_id=self.job_run_id)
+            return stats.start_time if stats else None
+        except Exception as exc:
+            # The start time is optional.
+            logger.debug("Job start time unavailable: %s", type(exc).__name__, extra=self.common_log_arguments)
+            return None
 
     def _get_or_create_document_set(self, *, service: DocumentSetService) -> str:
         """Get existing document set or create a new one.

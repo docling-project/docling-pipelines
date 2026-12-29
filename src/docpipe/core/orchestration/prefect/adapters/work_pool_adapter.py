@@ -871,7 +871,9 @@ class WorkPoolAdapter(BatchExecutionPort):
             raise ValueError(
                 f"Cannot connect to Prefect Server: {e}. "
                 f"Ensure Prefect Server is running and PREFECT_API_URL is set correctly. "
-                f"For local setup, run: docker-compose -f deployments/docker/docker-compose.distributed.yml up -d"
+                f"For local setup, run: docker compose "
+                f"-f deployments/docker/all-in-one-deployment/docker-compose.yml "
+                f"-f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml up -d"
             ) from e
 
     @staticmethod
