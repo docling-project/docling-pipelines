@@ -11,6 +11,7 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pyarrow as pa
 import pytest
@@ -208,6 +209,18 @@ class TestProcessWithSchema:
                 {"amount": 20, "weight_kg": 0.5, **common},
             ]
         }
+
+    @pytest.mark.parametrize("path", [("secret",), ("items", "secret")], ids=["single table", "array table"])
+    def test_failed_transformation_does_not_log_values(self, path):
+        source = _transform("currency_to_numeric", amount=_field(*path), locale="xx")
+        entities = {"secret": "$98765", "items": [{"secret": "$98765"}]}
+
+        with patch("docpipe.core.operators.functional.entity_curation.schema_processor.logger") as logger:
+            _process(_schema(("payment", [{"name": "amount", "source": source}])), entities)
+
+        messages = [str(call) for call in logger.mock_calls]
+        assert any("currency_to_numeric" in message and "failed" in message for message in messages)
+        assert not any("98765" in message for message in messages)
 
     def test_columns_referencing_two_arrays_fall_back_to_a_single_table(self):
         schema = _schema(

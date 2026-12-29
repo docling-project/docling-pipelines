@@ -30,7 +30,7 @@ for the old format.
 { "invoice_number": "INV-102", "line_items": [ { "description": "Cement", "amount": "175" } ] }
 ```
 
-**After (v2.3)**, with some fields left out:
+**After (v3.0)**, with some fields left out:
 
 ```json
 [

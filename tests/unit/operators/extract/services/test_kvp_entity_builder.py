@@ -85,6 +85,14 @@ def test_rows_have_all_columns_in_first_seen_order():
     ]
 
 
+def test_empty_text_in_a_cell_is_null():
+    records = build_kvp_entities(extracted={"t": [{"a": "1", "b": "x"}, {"a": "", "b": "y"}]})
+
+    [empty] = [r for r in records if r["key"]["semantic_label"] == "t.a" and r["table_row_index"] == 1]
+    assert empty["value"]["raw_text"] is None
+    assert empty["status"] == "not_found"
+
+
 def test_table_in_a_nested_object():
     records = build_kvp_entities(extracted={"vendor": {"contacts": [{"email": "a"}, {"email": "b"}]}})
 
