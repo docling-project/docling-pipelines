@@ -65,6 +65,8 @@ distributed workloads.
 | `docling_tokenizer` | string | No | `"sentence-transformers/all-MiniLM-L6-v2"` | HuggingFace tokenizer for `hybrid` chunking only |
 | `contextualize` | boolean | No | `false` with `docling_library`, `true` with `docling_serve` | `hybrid` only. Puts the section headings in front of each chunk, so that they are embedded and searchable |
 
+A heading that has no text below it, such as `Balance due` on the last line of an invoice, is joined to the next chunk, or to the last chunk at the end of the document. That chunk then also starts with its own section headings, even if `contextualize` is `false`. If the joined text would exceed `chunk_size`, the heading goes to the end of the previous chunk or, if it does not fit there either, becomes a chunk of its own. This applies to `hybrid` chunking with `docling_library`. The chunking API of docling-serve leaves such headings out.
+
 ### Semantic chunking parameters
 
 | Parameter | Type | Required | Default | Description |

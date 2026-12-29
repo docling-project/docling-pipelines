@@ -5,6 +5,7 @@
 - [ ] 1.1 [backend] Extend `ChunkType` with `HIERARCHICAL = "hierarchical"` and `PAGE = "page"` and add configuration attributes (`contextualize`, `merge_peers`, `repeat_table_header`, `always_emit_headings`, `omit_header_on_overflow`, `merge_list_items`) to `ChunkerOperator.__init__` in `src/docpipe/core/operators/functional/chunker.py`; verify initialization defaults via `pytest tests/unit/operators/chunker/test_chunker.py`.
 - [ ] 1.2 [backend] Update `ChunkerOperator._get_docling_chunker()`, `_docling_split_text()`, and `_docling_serve_split_text()` in `src/docpipe/core/operators/functional/chunker.py` to instantiate `HybridChunker`, `HierarchicalChunker`, and `PageChunker`, apply `chunker.contextualize(chunk)` when `contextualize=True`, and route remote `hierarchical` chunking to `/v1/chunk/hierarchical/source`; verify with unit tests in `tests/unit/operators/chunker/test_chunker.py` covering `hierarchical`, `page`, `contextualize`, and `HybridChunker`/`HierarchicalChunker` flags.
 - [x] 1.3 [backend] Add `contextualize` for the existing `"hybrid"` strategy, local and `docling_serve`, with its boolean validation, metadata and documentation; the `contextualize` parts of 1.1, 1.2, 2.1 and 2.2 then remain only for `"hierarchical"` and `"page"`. Verify with `pytest tests/unit/operators/chunker/test_chunker.py -k Contextualize`.
+- [x] 1.4 [backend] Keep headings without text in local `"hybrid"` chunking. Verify with `pytest tests/unit/operators/chunker/test_chunker.py -k headings_without_text`.
 
 ## 2. Strategy-Scoped Validation & Operator Metadata
 

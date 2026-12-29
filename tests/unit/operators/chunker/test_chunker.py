@@ -3,6 +3,7 @@
 
 import sys
 import unittest
+from collections.abc import Callable
 from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
@@ -2222,6 +2223,59 @@ class TestContextualize:
         [result], _ = op.transform(table)
 
         assert tuple(chunk["chunk"] for chunk in result["chunked_content"][0].as_py()) == expected
+
+    @pytest.fixture
+    def chunk_texts(self, monkeypatch: pytest.MonkeyPatch) -> Callable:
+        """Split Markdown with the chunker that the operator builds itself, but count words."""
+        monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained", MagicMock())
+        monkeypatch.setattr(
+            "docling_core.transforms.chunker.tokenizer.huggingface.HuggingFaceTokenizer", lambda **_: _WordTokenizer()
+        )
+
+        def split(markdown: str, **config: object) -> list[str]:
+            op = ChunkerOperator({"chunk_type": "hybrid", "chunk_size": 100, **config})
+            return [chunk.page_content for chunk in op._docling_split_text(content=markdown, doc_name="invoice.md")]
+
+        return split
+
+    @pytest.mark.parametrize("contextualize", [False, True])
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            pytest.param(
+                "## INVOICE\n\n# Acme Ltd\n\nInvoice number: 7\n\n## Balance due\n",
+                ["INVOICE\nAcme Ltd\nInvoice number: 7\nBalance due"],
+                id="first and last line",
+            ),
+            pytest.param(
+                "## Schedule 1\n\n### Fees\n\n## Notices\n\nSend by post.\n",
+                ["Schedule 1\nFees\nNotices\nSend by post."],
+                id="next section has another parent",
+            ),
+            pytest.param(
+                "# Supply\n\n## Fees\n\n## Notices\n\n- by post\n", ["Supply\nFees\nNotices\n- by post"], id="siblings"
+            ),
+            pytest.param("## Fees\n\n## Fees\n\nPay in cash.\n", ["Fees\nFees\nPay in cash."], id="same name twice"),
+            pytest.param(
+                "## One\n\n## Fees\n\nIn cash.\n\n## Two\n\n## Fees\n\nBy card.\n",
+                ["One\nFees\nTwo\nFees\nIn cash.\nBy card."],
+                id="merged sections",
+            ),
+            pytest.param("## **Fees** and *costs*\n", ["Fees and costs"], id="formatted heading only"),
+            pytest.param("## " + "Fee " * 120, [("Fee " * 120).strip()], id="longer than the chunk size"),
+        ],
+    )
+    def test_headings_without_text_are_kept(
+        self, chunk_texts: Callable, markdown: str, expected: list[str], contextualize: bool
+    ) -> None:
+        assert chunk_texts(markdown, contextualize=contextualize) == expected
+
+    def test_headings_without_text_do_not_exceed_the_chunk_size(self, chunk_texts: Callable) -> None:
+        contents = "".join(f"## {'word ' * 40}\n\n" for _ in range(3))
+
+        chunks = chunk_texts(contents + "## Scope\n\n" + "text " * 70 + "\n\n## " + "end " * 40)
+
+        assert [len(chunk.split()) for chunk in chunks] == [80, 40, 70, 40]
 
     def test_headings_do_not_move_the_start_index(self) -> None:
         positions = []

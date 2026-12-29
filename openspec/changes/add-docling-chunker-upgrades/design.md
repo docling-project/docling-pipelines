@@ -36,6 +36,12 @@ On `HEAD`, `ChunkerOperator` has three technical limitations:
 - **Alternatives Considered**:
   - *Adding a separate `headings` field inside `chunked_content` dicts and leaving `chunk` uncontextualized*: Rejected as primary mechanism because `EmbeddingsOperator` embeds `item["chunk"]` directly; prepending headings via Docling's native `chunker.contextualize(chunk)` immediately improves embedding and retrieval quality with zero changes to downstream operators.
 
+### 2a. Headings Without Text Are Kept
+- **Decision**: The operator walks through the document, finds the headings that are in no chunk and writes them in front of the next chunk. A heading without text is printed content: on a one-page invoice, Docling can label the last line `Balance due` as a heading.
+- **Rationale**: Docling gives every PDF heading level 1 by default, so `Article 1` followed by `1.1 Scope` also looks like a heading without text. Correct levels alone are not enough, because the last line of an invoice has no text below it at any level.
+- **Alternatives Considered**: With `always_emit_headings`, Docling returns these headings as chunks with empty text. Its peer merge then joins two headings of the same name into an empty chunk, and it drops a heading that is longer than `chunk_size`. A separate chunk for each heading also gives many tiny chunks.
+- **Limit**: This covers local `"hybrid"` chunking. The chunking API of docling-serve still leaves these headings out. A single heading that is longer than `chunk_size` is written whole.
+
 ### 3. Strategy-Scoped Validation in `ChunkerValidator`
 - **Decision**: Refactor `ChunkerOperator.validate()` and `ChunkerValidator` so that:
   - Common string parameters (`doc_column`, `output_column`, `chunk_type`) are validated for all strategies via `validate_common_chunk_parameters()`.

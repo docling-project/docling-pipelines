@@ -50,6 +50,21 @@ The `chunker` operator SHALL support boolean `contextualize` for `"hybrid"`, `"h
 - **WHEN** the `chunker` operator runs with `chunk_type: "page"` and `contextualize: true` and the page chunk has no heading metadata
 - **THEN** the operator SHALL use Docling's contextualized text without synthesizing missing parent headings, and the result MAY equal the raw page text
 
+### Requirement: Headings Without Text Are Kept
+Local `"hybrid"` chunking SHALL keep every heading that has no text below it, for any value of `contextualize`. The operator SHALL join such headings to the next chunk in document order, together with the headings of that chunk, or to the last chunk at the end of the document. If the joined text would exceed `chunk_size`, the headings SHALL be added to the previous chunk or, if they do not fit there either, become a chunk of their own.
+
+#### Scenario: Last line is a heading
+- **WHEN** a document ends with the heading `Balance due`
+- **THEN** the last chunk's `"chunk"` field SHALL end with `Balance due`
+
+#### Scenario: Next section belongs to another parent
+- **WHEN** the heading `Schedule 1` contains only the subheading `Fees` without text, and the next section `Notices` has the text `Send by post.`
+- **THEN** one chunk SHALL contain `Schedule 1`, `Fees`, `Notices` and `Send by post.` in this order, also when `contextualize` is `false`
+
+#### Scenario: Joined text would be too long
+- **WHEN** the headings and the next chunk together exceed `chunk_size`
+- **THEN** the headings SHALL be written before it, at the end of the previous chunk if they fit there, and otherwise as a separate chunk
+
 ### Requirement: Configurable Hybrid and Hierarchical Chunker Options
 
 The `chunker` operator SHALL expose configuration parameters for Docling chunker behavior: `merge_peers` (boolean, default `true`), `repeat_table_header` (boolean, default `true`), `always_emit_headings` (boolean, default `false`), and `omit_header_on_overflow` (boolean, default `false`) for `"hybrid"`, and `merge_list_items` (boolean, default `true`) and `always_emit_headings` (boolean, default `false`) for `"hierarchical"`.
