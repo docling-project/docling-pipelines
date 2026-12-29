@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for DocumentSet domain models.
 
 Tests cover:
@@ -11,7 +14,18 @@ from datetime import datetime
 
 import pytest
 
-from docpipe.core.assets.document_sets.domain.models.data_card import DataCard
+from docpipe.core.assets.document_sets.domain.models.data_card import (
+    DataCard,
+    DataCardCurator,
+    DataCardDerivativeStore,
+    DataCardDocuments,
+    DataCardFeatureMapping,
+    DataCardFlow,
+    DataCardFlowDetails,
+    DataCardJob,
+    DataCardOperator,
+    DataCardRun,
+)
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
@@ -162,58 +176,134 @@ class TestDocumentSetValidation:
 
 
 class TestDataCardSerialization:
-    """Test DataCard serialization and deserialization."""
+    """Test the nested DataCard serialization and deserialization."""
 
-    def test_data_card_to_dict(self):
-        """Test DataCard to_dict method."""
-        data_card = DataCard(
-            flow_id="flow-123",
-            flow_name="Test Flow",
-            job_id="job-456",
-            job_run_id="run-789",
-            operators=["IngestOperator", "ExtractOperator"],
-            lineage_metadata={"source": "test"},
+    def test_empty_card_has_null_fields_and_no_flows(self):
+        card = DataCard()
+
+        assert card.to_dict() == {
+            "purpose": None,
+            "summary": None,
+            "curator": None,
+            "language": None,
+            "collection_criteria": None,
+            "propagate_source_acls": None,
+            "flows": [],
+        }
+
+    def test_nested_access_to_run_operators(self):
+        card = DataCard(
+            purpose="Support knowledge base",
+            curator=DataCardCurator(id="alice", type="user"),
+            flows=[
+                DataCardFlow(
+                    type="docpipe_flow",
+                    details=DataCardFlowDetails(
+                        id="flow-1",
+                        name="Ingest",
+                        jobs=[
+                            DataCardJob(
+                                id="job-1",
+                                runs=[DataCardRun(id="run-1", operators=[DataCardOperator(type="ingest_source")])],
+                            )
+                        ],
+                    ),
+                )
+            ],
         )
 
-        result = data_card.to_dict()
+        assert card.flows[0].details.jobs[0].runs[0].operators[0].type == "ingest_source"
+        assert card.flows[0].details.jobs[0].name is None
 
-        assert result["flow_id"] == "flow-123"
-        assert result["flow_name"] == "Test Flow"
-        assert result["job_id"] == "job-456"
-        assert result["job_run_id"] == "run-789"
-        assert result["operators"] == ["IngestOperator", "ExtractOperator"]
-        assert result["lineage_metadata"] == {"source": "test"}
+    def test_roundtrip_through_dict(self):
+        original = DataCard(
+            purpose="p",
+            summary="s",
+            curator=DataCardCurator(id="alice", type="user"),
+            language="en",
+            collection_criteria="c",
+            propagate_source_acls=False,
+            flows=[
+                DataCardFlow(
+                    type="docpipe_flow",
+                    details=DataCardFlowDetails(
+                        id="flow-1",
+                        name="Ingest",
+                        jobs=[
+                            DataCardJob(
+                                id="job-1",
+                                documents=DataCardDocuments(input_count=10, processed_count=8),
+                                runs=[
+                                    DataCardRun(
+                                        id="run-1",
+                                        executed_at="2026-01-01T00:00:00Z",
+                                        duration=5,
+                                        operators=[
+                                            DataCardOperator(
+                                                type="vectordb",
+                                                node_id="n1",
+                                                name="Index",
+                                                derivative_store=DataCardDerivativeStore(
+                                                    name="opensearch",
+                                                    path="docs_v1",
+                                                    connection="opensearch-prod",
+                                                    add_sparse_vector=True,
+                                                    feature_mappings=[
+                                                        DataCardFeatureMapping(
+                                                            feature_name="embeddings",
+                                                            mapped_column_name="vector_embeddings",
+                                                        )
+                                                    ],
+                                                ),
+                                            )
+                                        ],
+                                    )
+                                ],
+                            )
+                        ],
+                    ),
+                )
+            ],
+        )
 
-    def test_data_card_from_dict(self):
-        """Test DataCard from_dict method."""
-        data = {
+        assert DataCard.from_dict(data=original.to_dict()) == original
+
+    def test_legacy_flat_card_loads_as_empty(self):
+        legacy = {
             "flow_id": "flow-123",
             "flow_name": "Test Flow",
             "job_id": "job-456",
             "job_run_id": "run-789",
-            "operators": ["IngestOperator", "ExtractOperator"],
+            "operators": ["IngestOperator"],
             "lineage_metadata": {"source": "test"},
         }
 
-        data_card = DataCard.from_dict(data)
+        card = DataCard.from_dict(data=legacy)
 
-        assert data_card.flow_id == "flow-123"
-        assert data_card.flow_name == "Test Flow"
-        assert data_card.job_id == "job-456"
-        assert data_card.job_run_id == "run-789"
-        assert data_card.operators == ["IngestOperator", "ExtractOperator"]
-        assert data_card.lineage_metadata == {"source": "test"}
+        assert card == DataCard()
 
-    def test_data_card_roundtrip(self):
-        """Test DataCard serialization roundtrip."""
-        original = DataCard(flow_id="flow-123", flow_name="Test Flow", operators=["Op1", "Op2"])
+    def test_wrong_container_types_are_tolerated(self):
+        card = DataCard.from_dict(
+            data={"flows": "nope", "curator": ["x"], "purpose": 5, "propagate_source_acls": "yes"}
+        )
 
-        data = original.to_dict()
-        restored = DataCard.from_dict(data)
+        assert card.flows == []
+        assert card.curator is None
+        assert card.purpose is None
+        assert card.propagate_source_acls is None
 
-        assert restored.flow_id == original.flow_id
-        assert restored.flow_name == original.flow_name
-        assert restored.operators == original.operators
+    def test_non_dict_flow_items_are_dropped(self):
+        card = DataCard.from_dict(data={"flows": ["x", {"type": "docpipe_flow", "details": "bad"}]})
+
+        assert len(card.flows) == 1
+        assert card.flows[0].details == DataCardFlowDetails()
+
+    def test_bool_is_not_an_int(self):
+        documents = DataCardDocuments.from_dict(data={"input_count": True, "processed_count": 3})
+
+        assert documents is not None
+        assert documents.input_count is None
+        assert documents.processed_count == 3
 
 
 class TestDocumentSetUpdateStatistics:
@@ -348,9 +438,32 @@ class TestDocumentSetAccessors:
         assert (doc_set.total_documents, doc_set.total_size_bytes) == (5, 2048)
 
     def test_from_dict_restores_data_card(self):
-        card = DataCard(flow_id="flow-1", flow_name="Ingest", operators=["ingest_source", "document_set"])
+        card = DataCard(
+            purpose="Support knowledge base",
+            flows=[DataCardFlow(type="docpipe_flow", details=DataCardFlowDetails(id="flow-1", name="Ingest"))],
+        )
         data = DocumentSet(name="Carded Set", data_card=card).to_dict()
 
         restored = DocumentSet.from_dict(data=data)
 
         assert restored.data_card == card
+
+    def test_null_data_card_round_trips_as_none(self):
+        data = DocumentSet(name="Plain Set").to_dict()
+
+        assert data["data_card"] is None
+        assert DocumentSet.from_dict(data=data).data_card is None
+
+    def test_empty_data_card_dictionary_loads_as_an_empty_card(self):
+        data = DocumentSet(name="Empty Card Set").to_dict()
+        data["data_card"] = {}
+
+        assert DocumentSet.from_dict(data=data).data_card == DataCard()
+
+    def test_legacy_flat_data_card_loads_as_empty_card(self):
+        data = DocumentSet(name="Legacy Set").to_dict()
+        data["data_card"] = {"flow_id": "flow-1", "flow_name": "Ingest", "operators": ["x"]}
+
+        restored = DocumentSet.from_dict(data=data)
+
+        assert restored.data_card == DataCard()

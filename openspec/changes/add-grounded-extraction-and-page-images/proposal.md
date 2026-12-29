@@ -19,9 +19,9 @@ These are one capability. A value is verifiable when a consumer has the value, i
 - **BREAKING: curation reads only the new format.** `EntityCurationOperator` accepts the list of records and no longer accepts an object.
 - **Optional page images.** `text_extraction.page_images: true` saves one PNG per page through a pluggable storage port and adds an `image_path` column. It works with `docling_library` and `docling_serve`.
 - **Entity-only nodes reuse upstream text.** An Extract node with LLM entity extraction whose input already has the content column no longer converts the document again.
-- **Extract converts documents after a classifier.** `DocumentClassifierOperator` no longer passes its extracted text to `ExtractOperator`, because that text has no layout. Such flows convert each document twice.
+- **Extract converts documents after a classifier.** `DocumentClassifierOperator` no longer passes its extracted text to `ExtractOperator`, because that text has no layout. Such flows convert each document twice. This part is already merged with #1030.
 - **Deprecated: `entity_extraction.max_doc_chars`.** `max_input_tokens` replaces it. The old parameter keeps working, with a warning, for at least two minor releases as `docs/guides/DEPRECATION_POLICY.md` requires, and is removed in a later change.
-- **Bounded downloads.** Downloads of Docling Serve results get time and size limits, do not follow redirects and send no credentials.
+- **Bounded downloads.** Downloads of Docling Serve results get time and size limits, do not follow redirects, send no credentials and do not contact link-local addresses.
 
 Backward compatibility for the `entities` format is deliberately not provided. "Behaviour Changes" in `design.md` has the before and after structure, the migration steps, and the text for the "Breaking Changes" section of each PR.
 
@@ -57,4 +57,5 @@ Backward compatibility for the `entities` format is deliberately not provided. "
 - **REST:** no route or DTO changes. `GET /api/v1/operators/metadata` lists the new attributes and columns and marks `max_doc_chars` as deprecated.
 - **Frontend:** the Extract custom panel (Carbon `NumberInput` and `Toggle`, existing layout). No `/ui` route, BFF proxy or Redux slice changes.
 - **Dependencies:** none added.
-- **Related open PRs:** #994 (GPU OCR configuration in `docling_adapter.py`) and #981 (OCR settings in the Extract panel) touch the same files. Land or rebase on them before the affected stages.
+- **Release:** v3.0.0, because of the two breaking changes.
+- **Related PRs:** #994 (GPU OCR configuration in `docling_adapter.py`) is merged. #981 (OCR settings in the Extract panel) touches the same files as Stage 8. Land or rebase on it before that stage.

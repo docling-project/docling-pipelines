@@ -527,7 +527,7 @@ export PREFECT_SERVER_API_MAX_PARAMETER_SIZE=2097152
 # Restart Prefect Server
 ```
 
-In `docker-compose.distributed.yml`, set `PREFECT_SERVER_API_MAX_PARAMETER_SIZE` under `environment` of both `prefect-server` and `docpipe`.
+In `deployments/docker/all-in-one-deployment/docker-compose.distributed.yml`, set `PREFECT_SERVER_API_MAX_PARAMETER_SIZE` under `environment` of both `prefect-server` and `docpipe`.
 
 **Use cases:**
 - Development and testing

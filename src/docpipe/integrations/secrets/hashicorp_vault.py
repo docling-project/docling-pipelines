@@ -44,11 +44,13 @@ secrets using the _FILE suffix convention:
 """
 
 import ipaddress
+import json
 import os
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 import requests
@@ -86,6 +88,21 @@ def _read_env_or_file(env_var: str, *, default: str = "") -> str:
             return f.read().strip()
 
     return os.environ.get(env_var, default)
+
+
+def _secret_value_to_str(*, value: Any) -> str:
+    """Convert a Vault KV value to a string.
+
+    KV values can be any JSON type. Strings are returned unchanged; everything
+    else is JSON-encoded so callers never see a Python repr.
+
+    Args:
+        value: Value read from the secret data.
+
+    Returns:
+        The string value, or its JSON encoding if it is not a string.
+    """
+    return value if isinstance(value, str) else json.dumps(value)
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -355,7 +372,7 @@ class HashiCorpVaultProvider(SecretProvider):
             # JSONDecodeError text can embed a snippet of the response body.
             msg = "Vault AppRole login failed: invalid JSON response"
             raise ExternalServiceError(msg) from None
-        auth_data = data.get("auth", {}) if isinstance(data, dict) else {}
+        auth_data = (data.get("auth") or {}) if isinstance(data, dict) else {}
         self._token = auth_data.get("client_token")
         lease_duration = auth_data.get("lease_duration", 3600)
         self._token_expiry = time.time() + lease_duration
@@ -403,11 +420,11 @@ class HashiCorpVaultProvider(SecretProvider):
             if key not in data:
                 msg = f"Key '{key}' not found at vault path '{self._config.mount_point}/{path}'."
                 raise ExternalServiceError(msg)
-            return str(data[key])
+            return _secret_value_to_str(value=data[key])
 
         # No key specified - return the single value or raise if ambiguous
         if len(data) == 1:
-            return str(next(iter(data.values())))
+            return _secret_value_to_str(value=next(iter(data.values())))
 
         msg = f"Multiple keys at vault path '{self._config.mount_point}/{path}'. Specify a key using #key_name."
         raise ConfigurationError(msg)

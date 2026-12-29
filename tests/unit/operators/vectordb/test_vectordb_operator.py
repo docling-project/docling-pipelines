@@ -631,6 +631,90 @@ def _make_operator_with_mock_adapter(extra_config: dict | None = None) -> tuple[
 # ---------------------------------------------------------------------------
 
 
+class TestConnectionLabel:
+    """The optional ``connection`` label is validated and has no effect on the write path."""
+
+    @staticmethod
+    def _config(*, connection: Any = None, with_connection: bool = True) -> dict:
+        config: dict[str, Any] = {
+            OperatorConstants.Config.PROVIDER: "opensearch",
+            OperatorConstants.Config.PROVIDER_CONFIG: {"index_name": "test_index", "host": "localhost"},
+        }
+        if with_connection:
+            config[OperatorConstants.VectorDB.CONNECTION] = connection
+        return config
+
+    @staticmethod
+    def _validate(*, config: dict) -> list[str]:
+        with patch("docpipe.core.operators.vectordb.adapters.outbound.opensearch.client.OpenSearch"):
+            operator = VectorDBOperator(config)
+        errors: list[str] = []
+        operator.validate(errors=errors, warnings=[], available_features=[])
+        return [error for error in errors if OperatorConstants.VectorDB.CONNECTION in error]
+
+    @pytest.mark.parametrize("label", ["opensearch-prod", "a", "OS_1.eu-west", "9cluster", "x" * 64])
+    def test_valid_label_is_accepted(self, label):
+        assert self._validate(config=self._config(connection=label)) == []
+
+    def test_node_without_label_is_unchanged(self):
+        assert self._validate(config=self._config(with_connection=False)) == []
+
+    def test_null_label_counts_as_absent(self):
+        assert self._validate(config=self._config(connection=None)) == []
+
+    @pytest.mark.parametrize(
+        "label",
+        [
+            "https://user:pass@host:9200",  # pragma: allowlist secret
+            "${SECRET_HOST}",
+            "$SECRET_HOST",
+            "",
+            "-leading-dash",
+            "has space",
+            "x" * 65,
+            12,
+            True,
+            ["opensearch-prod"],
+            "opensearch-prod\n",
+            ".leading-dot",
+            "_leading_underscore",
+        ],
+    )
+    def test_unusable_label_is_rejected_without_echo(self, label):
+        errors = self._validate(config=self._config(connection=label))
+
+        assert len(errors) == 1
+        assert str(label) not in errors[0] or str(label) == ""
+
+    def test_reference_in_label_is_refused_naming_the_key(self):
+        from docpipe.integrations.secrets.resolver import SecretResolutionError
+
+        with pytest.raises(SecretResolutionError) as excinfo:
+            self._validate(config=self._config(connection="vault://hashicorp/opensearch/prod#host"))
+
+        assert OperatorConstants.VectorDB.CONNECTION in str(excinfo.value)
+        assert "opensearch/prod" not in str(excinfo.value)
+
+    def test_label_does_not_reach_the_adapter(self):
+        with patch.object(VectorStoreFactory, "create") as create:
+            create.return_value = MagicMock()
+            VectorDBOperator(self._config(connection="opensearch-prod"))
+            with_label = create.call_args
+            create.reset_mock()
+            VectorDBOperator(self._config(with_connection=False))
+            without_label = create.call_args
+
+        assert with_label == without_label
+        assert OperatorConstants.VectorDB.CONNECTION not in with_label.kwargs
+
+    def test_metadata_lists_the_label_as_optional_string(self):
+        attribute = VectorDBOperator.get_metadata()["attributes"][OperatorConstants.VectorDB.CONNECTION]
+
+        assert attribute[OperatorConstants.Config.REQUIRED] is False
+        assert attribute[OperatorConstants.Misc.TYPE] == "string"
+        assert attribute[OperatorConstants.Config.DESCRIPTION]
+
+
 class TestVectorDBOperatorInitConfig:
     """__init__ config extraction paths added/changed in this branch."""
 

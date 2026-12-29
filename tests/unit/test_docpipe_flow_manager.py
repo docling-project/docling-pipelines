@@ -1114,3 +1114,36 @@ class TestIntegration:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+    @patch("docpipe.lib.docpipe_flow_manager.OrchestratorFactory.create_orchestrator")
+    @patch("docpipe.lib.docpipe_flow_manager.create_session_info")
+    @patch("docpipe.lib.docpipe_flow_manager.FlowExecutor")
+    @pytest.mark.parametrize(
+        ("ctor_flow_id", "file_flow_id", "expected"),
+        [
+            (None, None, None),
+            (None, "file-flow-id", "file-flow-id"),
+            ("param-flow-id", "file-flow-id", "param-flow-id"),
+            ("param-flow-id", None, "param-flow-id"),
+        ],
+    )
+    def test_execution_passes_only_a_declared_flow_id(
+        self,
+        mock_executor_class,
+        mock_create_session,
+        mock_factory,
+        simple_flow,
+        ctor_flow_id,
+        file_flow_id,
+        expected,
+    ):
+        """The compiler's random flow_id must not reach the operators as the flow identity."""
+        mock_create_session.return_value = Mock(job_id="test-flow-123", job_run_id="run-123")
+        mock_flow_executor = Mock()
+        mock_executor_class.return_value = mock_flow_executor
+        flow_def = simple_flow | ({DocpipeConstants.FLOW_ID: file_flow_id} if file_flow_id else {})
+
+        DocpipeFlowManager(flow_def=flow_def, flow_id=ctor_flow_id).execute()
+
+        params = mock_flow_executor.execute.call_args.kwargs["params"]
+        assert params.get(DocpipeConstants.FLOW_ID) == expected

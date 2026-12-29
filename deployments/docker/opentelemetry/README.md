@@ -10,6 +10,7 @@ Run all commands from repository root.
 
 ```bash
 cp -n deployments/docker/opentelemetry/.env.example deployments/docker/opentelemetry/.env
+# Edit deployments/docker/opentelemetry/.env to set OPENSEARCH_PASSWORD
 docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml up --build -d
 ```
 
@@ -20,17 +21,7 @@ curl -fs http://localhost:8080/health
 
 ---
 
-## 2. Pull Embedding Model
-
-Pull required embeddings model in Ollama container:
-```bash
-docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml \
-  exec ollama ollama pull nomic-embed-text
-```
-
----
-
-## 3. Create & Run Flow
+## 2. Create & Run Flow
 
 Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow.json`):
 `ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`.
@@ -65,9 +56,11 @@ source deployments/docker/opentelemetry/.env
 curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-full-flow/_count
 ```
 
+OpenSearch Dashboards is available at `http://localhost:5601` (log in with `admin` and `$OPENSEARCH_PASSWORD`).
+
 ---
 
-## 4. View Traces in Jaeger UI
+## 3. View Traces in Jaeger UI
 
 1. Open `http://localhost:16686` in browser.
 2. Under **Service**, select `docling-pipelines`.
@@ -76,7 +69,7 @@ curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/
 
 ---
 
-## 5. View Metrics in Prometheus UI
+## 4. View Metrics in Prometheus UI
 
 1. Open `http://localhost:9090` in browser.
 2. In expression bar, enter:
@@ -90,7 +83,7 @@ curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/
 
 ---
 
-## 6. View in Grafana
+## 5. View in Grafana
 
 > [!IMPORTANT]
 > **Do not upgrade Jaeger beyond `2.20.0` until Grafana supports `/api/v3`.**  
@@ -109,7 +102,7 @@ curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/
 
 ---
 
-## 7. Stop Stack
+## 6. Stop Stack
 
 ```bash
 docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml down

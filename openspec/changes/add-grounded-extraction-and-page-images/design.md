@@ -138,7 +138,7 @@ The last five fields appear only on table cells. A plain field has the same stru
 | List of objects in a nested object | A table named by its dotted path: `table_name` `vendor.contacts`, label `vendor.contacts.email` |
 | List inside a table cell | Belongs to the cell's row. Label with an index: `line_items.codes[0]`, or `line_items.taxes[0].rate` for objects |
 | List that mixes objects and plain values | Not a table. One record per value: `<list>[<index>]` or `<list>[<index>].<field>` |
-| Null or missing table cell | Record with null value text, `status` `not_found` |
+| Null, empty (`""`) or missing table cell | Record with null value text, never `""`, and `status` `not_found` |
 | Null or empty field outside a table, or empty list | No record |
 | Number or boolean | Text in JSON spelling: `"5"`, `"true"` |
 
@@ -249,7 +249,7 @@ Trying the bundle first would convert a document twice whenever the guess is wro
 **D14. Page limits are independent.** `entity_extraction.max_pages` limits what the LLM reads. `page_images_options.max_pages` limits what is stored. Sharing one value would make a cost setting for one feature truncate the other.
 
 **D15. The classifier no longer passes its text to Extract.**
-Today `DocumentClassifierOperator` adds the text it extracted as temporary columns, and an Extract node with `docling_library` and no `provider_config` uses that text instead of converting the document. This text is markdown without layout, so a flow of classifier and Extract would get no boxes, although the same Extract node alone would. Both the columns and the check in Extract are removed. Extract then behaves the same after any node, and `page_images` needs no special case. The cost is a second conversion in such flows, about one second per page in a local measurement of short PDFs without OCR.
+Done in #1030. Before it, `DocumentClassifierOperator` added the text it extracted as temporary columns, and an Extract node with `docling_library` and no `provider_config` used that text instead of converting the document. This text is markdown without layout, so a flow of classifier and Extract would have got no boxes, although the same Extract node alone would. Both the columns and the check in Extract are removed. Extract now behaves the same after any node, and `page_images` needs no special case. The cost is a second conversion in such flows, about one second per page in a local measurement of short PDFs without OCR.
 *Alternatives:* skip the reuse only when layout is needed (the shortcut stays for text-only nodes, but the result still depends on the node before); let the classifier collect layout too (large data in the table, or a hand-off between nodes that does not work with distributed workers).
 
 ## 6. Behaviour Changes
@@ -272,7 +272,7 @@ Today `DocumentClassifierOperator` adds the text it extracted as temporary colum
 | B12 | Page images | None | Files and `image_path` with `page_images: true` | Opt-in only |
 | B13 | `image_export_mode` | Schema rejects `referenced`; README allows `referenced` and `none` | `referenced` accepted; README lists the three real values. Overridden, with a log line, when page images are on | Docling Serve flows |
 | B14 | Download of Docling Serve text results | No size limit; redirects are followed; netrc credentials are sent | Limit of 512 MB; no redirects; no credentials; failure messages give the HTTP status only | Docling Serve flows with artifact storage, if the storage host redirects or needs credentials beyond the presigned URL |
-| B15 | Classifier followed by Extract | Extract takes over the markdown of the classifier when it uses `docling_library` without `provider_config` | Extract converts the documents itself. The columns `_temp_content_for_extract` and `_temp_pages_processed` are gone | Such flows: one more conversion per document, and the native page count in `pages_processed` |
+| B15 | Classifier followed by Extract (#1030, merged) | Extract took over the markdown of the classifier when it used `docling_library` without `provider_config` | Extract converts the documents itself. The columns `_temp_content_for_extract` and `_temp_pages_processed` are gone | Such flows: one more conversion per document, and the native page count in `pages_processed` |
 
 Unchanged: text-only flows that use the Docling library, how the `docling` entity provider reads documents, the columns of `expand_extracted_data` for LLM providers, REST routes and DTOs, the CLI, and the Python API signatures.
 
@@ -353,7 +353,7 @@ The entity format is breaking (B4, B10, B11). These consumers must act:
 **Spec PR**
 
 > - **Planned breaking change (Stage 2):** `entities` becomes a JSON list of key-value records for all entity providers, and `EntityCurationOperator` accepts only that list. There is no compatibility setting.
-> - **Release:** all stages ship together in one release. This is planned as a minor release, not a major one. `RELEASE_PROCESS.md` ties breaking changes to a major release. Its checklist also mentions a "breaking MINOR", which needs a migration guide, and Stage 2 includes one. This is an exception that needs the maintainers' agreement. The alternative is v3.0.0 for all stages. Please decide on this PR, before Stage 2 is merged.
+> - **Release:** all stages ship together in v3.0.0, because `RELEASE_PROCESS.md` ties breaking changes to a major release. Stage 2 includes the migration guide.
 > - `max_doc_chars` is deprecated, not removed. It follows the normal deprecation window.
 
 **Stage 1**: no breaking change. Under "Description":
@@ -363,7 +363,7 @@ The entity format is breaking (B4, B10, B11). These consumers must act:
 
 **Stage 2**
 
-> - **This PR contains the breaking change announced in the spec PR (link). It ships in a minor release.**
+> - **This PR contains the breaking change announced in the spec PR (link). It ships in v3.0.0.**
 > - The `entities` column is now a JSON list of key-value records instead of an object (LLM providers) or a list of pages (`docling` provider). See the structure and examples in the migration guide.
 > - Values in the records are always text, including booleans. Empty fields outside tables have no record.
 > - In `transformed_entities`, booleans that a document class copies without a transformation are now text.
@@ -373,7 +373,7 @@ The entity format is breaking (B4, B10, B11). These consumers must act:
 
 Other stages: "None". The Stage 3 description should mention the `pages_processed` change (B6) and content reuse (B7), the Stage 4 description `max_pages`, and the Stage 7 description the download limit (B14).
 
-Commits for Stage 2 carry a `BREAKING CHANGE:` footer, as `CONTRIBUTING.md` asks. If it ships in a minor release, the breaking change is the first item of the release notes, with a link to the migration guide.
+Commits for Stage 2 carry a `BREAKING CHANGE:` footer, as `CONTRIBUTING.md` asks. The breaking change is the first item of the release notes, with a link to the migration guide.
 
 ### 6.6 Regression risks
 
@@ -406,13 +406,13 @@ Documentation ships in the same PR as the behaviour it describes.
 | `ARCHITECTURE.md` | Extract section: layout hand-off and services | 3 |
 | | Binary storage port | 5 |
 | `docs/operators/functional/entity_curation_readme.md` | List input only, text values, `raw_kvp` example | 2 |
-| `docs/operators/quality/document_classifier_readme.md` | Remove the content reuse section and columns | Preparation (0.3) |
+| `docs/operators/quality/document_classifier_readme.md` | Remove the content reuse section and columns | Preparation (0.3), done in #1030 |
 | `docs/guides/EXTERNAL_OPERATOR_INTEGRATION.md` | New section "Reusing grounded extraction": import surface, callbacks, boundary table | 3 |
 | | Registering a storage backend | 5 |
 | `docs/guides/ADVANCED_CONFIGURATION.md` | `page_image_storage`, fallback rules, shared storage for distributed workers | 5 |
 | `docs/guides/SECURITY_BEST_PRACTICES.md` | Page images hold unredacted content and outlive the job run | 5 |
 | | Artifact download rules | 7 |
-| **New:** `docs/guides/MIGRATION_GUIDE_<version>.md` | From the template: sections 6.1, 6.2 and 6.4, with before and after examples for the entity format and the size limit. Curation's format error links to it. For Stage 2 it includes a DuckDB query that reads a field from the records, because a JSON path query on the old object returns null without an error | Started in 1, extended by each stage |
+| **New:** `docs/guides/MIGRATION_GUIDE_v3_0.md` | From the template: sections 6.1, 6.2 and 6.4, with before and after examples for the entity format and the size limit. Curation's format error links to it. For Stage 2 it includes a DuckDB query that reads a field from the records, because a JSON path query on the old object returns null without an error | Started in 1, extended by each stage |
 | **New:** `docs/guides/GROUNDED_EXTRACTION_GUIDE.md` | End-to-end: extract, ground, save pages, draw the box | 3, completed in 5 |
 
 Samples and examples:
@@ -430,7 +430,7 @@ Samples and examples:
 
 ## 8. Implementation Stages
 
-Each stage is one PR. All stages ship together in one release.
+Each stage is one PR. All stages ship together in v3.0.0.
 
 ```mermaid
 graph LR
@@ -496,7 +496,6 @@ Decided on 2026-12-21:
 | `max_doc_chars` | Replaced by `max_input_tokens`, default 4096. Kept as a deprecated alias for at least two minor releases, then removed (D3) |
 | Oversized page | Split on line boundaries (D4) |
 | `pages_processed` | Native page count accepted (B6) |
-| Release of the entity format | Planned as a minor release, not a major one. The spec PR and the Stage 2 PR both say so. Needs the maintainers' agreement, see below |
 | Documents without layout | Status stays `not_found`, with one warning per run. No separate status |
 | UI | All UI work is one last stage, including a switch for `page_images` |
 | Downloads of Docling Serve text results | Included in Stage 7 (B14) |
@@ -505,13 +504,14 @@ Decided on 2026-12-23, after review:
 
 | Topic | Decision |
 |---|---|
-| Text passed from the classifier to Extract | Removed (D15) |
+| Text passed from the classifier to Extract | Removed (D15), merged with #1030 |
 
-Open:
+Decided on 2026-12-29, after review:
 
-| Topic | Options |
+| Topic | Decision |
 |---|---|
-| Version of the release | All stages ship together in one release. The maintainers decide its version before Stage 2 is merged: v2.3.0, as the exception of a breaking minor release, or v3.0.0. The stages and their content are the same in both cases |
+| Version of the release | v3.0.0 for all stages, because the entity format is a breaking change |
+| Downloads from Docling Serve locations | No credentials, no redirects and no link-local addresses, in a separate PR into `main` before Stage 7 (12.7) |
 
 ## 12. Implementation Reference
 
@@ -560,6 +560,7 @@ class PageChunk:
 - **Early stop:** decided from the JSON template that the prompt shows, plus the values returned so far. The template shows every nested field of the `fields` format as a list, so schemas with nested fields always process the whole document. The `columns` and flat formats have no list in the template, so any returned list also prevents the stop, even under a key that is not in the template. An empty template, which is what extraction without a schema has, never stops early.
 - **Merging lists:** rows in which every value is empty are dropped at every level, because a model often returns the empty row of the template for a part without rows.
 - **Retries:** the LLM clients already retry each call with a growing delay. A chunk counts as failed only after that.
+- **Unreadable answers:** before Stage 1, `LLMEntityAdapter._parse_json_response()` returns `{}` when an answer is not valid JSON. With several calls that would look like a chunk without values. Stage 1 therefore makes this parser raise, and the extractor records the chunk as failed. For a document that fits one call the extractor catches the error, logs a warning and returns no entities, so that case behaves as before.
 - **Deprecation warning:** operators are created again for each batch, so the warning is limited per node and job run. Without a job run, for example with `--validate`, each instance warns.
 - **Packing:** pages are added to a chunk in order until the next page would exceed the budget. Pages are joined with `--- page break ---`.
 - **Prompt addition:** only paged calls get an extra instruction that explains the `=== PAGE n ===` markers and table rows that continue across pages.
@@ -598,9 +599,10 @@ Page hints limit the search to the pages of the chunk that produced the value. M
 
 | Source | Request options |
 |---|---|
-| `inline` | `include_page_images=true`, `image_export_mode=embedded`, `to_formats` includes `json` |
-| `bundle` | `include_page_images=true`, `image_export_mode=referenced`, `to_formats` includes `json` |
+| `inline` | `include_page_images=true`, `images_scale=<page_images_options.scale>`, `image_export_mode=embedded`, `to_formats` includes `json` |
+| `bundle` | `include_page_images=true`, `images_scale=<page_images_options.scale>`, `image_export_mode=referenced`, `to_formats` includes `json` |
 
+- `DoclingServeClient._build_options()` sends a fixed `images_scale` of 2.0 unless the caller sets it. With page images on, the adapter always sends `page_images_options.scale`, so that `pixel = point * scale` holds for both providers. With page images off, the request is unchanged.
 - The server turns page images off when `image_export_mode` is `placeholder`, which is this client's default. The mode must therefore be set.
 - `include_images` defaults to true in this client. Unless the user set it, it becomes false when page images are on. With `true` the markdown changes and the payload grows.
 - `GET /v1/capabilities` returns `targets.default`, `targets.allowed`, `image_export_modes` and `features.artifact_storage`. The endpoint can be disabled or missing. The client method uses a short timeout, returns `None` on any failure and never raises. The adapter reads it once, under a lock.
@@ -628,6 +630,7 @@ Page hints limit the search to the pages of the chunk that produced the value. M
 
 - Images are stored inside `extract_single_document`. Only `image_path` and a page count are returned, because results cross thread and process boundaries.
 - With `use_processes: true`, the worker builds the storage adapter from picklable configuration. A live client is never pickled.
+- `SessionInfo` is thread-local. `transform()` reads `job_run_id` in the calling thread, decides once whether an `adhoc-<uuid>` is needed, and passes the result to the workers as a plain string. Workers never read `SessionInfo`, because in another process or thread it would be empty and each document would get its own `adhoc-<uuid>`.
 - `doc_uuid` is a new UUID for each attempt, so a retry never overwrites earlier output. It is never read from input. `job_run_id` must match `^[A-Za-z0-9._-]+$` and must not be `.` or `..`.
 - A page must start with the PNG signature `\x89PNG\r\n\x1a\n`.
 - `delete_prefix` of the storage adapter checks generic path safety: not empty, relative, no `..`, and resolved strictly inside `base_dir`, never `base_dir` itself. It does not know about page images.
@@ -645,8 +648,11 @@ Page hints limit the search to the pages of the chunk that produced the value. M
 | Entries in a bundle | 5,000 |
 | Text result download | 512 MB |
 
-- The options are validated like `max_input_tokens`. `bool` is a subclass of `int` in Python, so reject it first. Check `scale` with `math.isfinite`. Reject `max_page_mb` above `max_document_mb`.
-- `artifact_fetcher.py` is used for images and for text results. The only difference is that text results accept `http:` without a setting. Turn off environment credentials (`trust_env`) without losing the proxy and CA settings of the environment.
+- The options are validated like `max_input_tokens`. `bool` is a subclass of `int` in Python, so reject it first. Check `scale` with `math.isfinite`. Reject `max_page_mb` above `max_document_mb`. `page_images` and `allow_insecure_http` must be real booleans, because the text `"false"` is true in Python. `source` must be one of its listed values. Unknown keys in `page_images_options` are errors, so that a typing mistake is not ignored.
+- `artifact_fetcher.py` is used for images and for text results. The only difference is that text results accept `http:` without a setting. Both take over the rules below from the PR of task 0.5.
+- **No credentials:** pass an `auth` object that returns the request unchanged. `requests` then does not read a netrc file. Do not set `trust_env = False`: it also drops `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and `REQUESTS_CA_BUNDLE`, which many networks need.
+- **No redirects:** pass `allow_redirects=False` and treat a 3xx answer as a failure. `requests` looks for netrc credentials again for the target of a redirect, even with the `auth` object.
+- **No link-local addresses:** resolve the host and reject it when an address is link-local (`169.254.0.0/16`, `fe80::/10`) or `fd00:ec2::254`, where cloud machines offer credentials. Other private addresses stay allowed, because object stores often run inside the network. A name that does not resolve locally is left to the proxy. The check does not cover a name whose address changes between the check and the request, so production setups should reach Docling Serve over HTTPS.
 - Check the declared entry size first, and enforce the limit again while reading, because the declared size can be wrong.
 - Downloads go to a spooled temporary file that is closed in a `finally` block. TLS verification follows `verify_ssl`.
 - HTTP client exceptions contain the URL in their text. Catch them in `artifact_fetcher.py` and raise a new error with the status or error class only, `from None`, so that the URL is not in the traceback either.

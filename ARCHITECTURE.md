@@ -3746,7 +3746,11 @@ prefect work-pool create docpipe-docker-pool --type docker
 
 ```bash
 # Using Docker Compose
-docker-compose -f deployments/docker/docker-compose.distributed.yml up -d
+docker compose \
+  --env-file deployments/docker/all-in-one-deployment/.env \
+  -f deployments/docker/all-in-one-deployment/docker-compose.yml \
+  -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml \
+  up -d
 
 # Or manually
 docker run -d \
