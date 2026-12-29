@@ -599,7 +599,8 @@ class ChunkerOperator(AbstractOperator):
                     )
                 )
 
-        if self.should_validate_field(field_value=self.contextualize) and not isinstance(self.contextualize, bool):
+        # Not deferred like the check above: nothing validates again at run time, and the text "false" would mean true.
+        if not isinstance(self.contextualize, bool):
             errors.append(
                 ValidationMessage.create(
                     message=f"Invalid type for contextualize: expected bool, got {type(self.contextualize).__name__}",

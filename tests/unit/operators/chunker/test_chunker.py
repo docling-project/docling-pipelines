@@ -2252,9 +2252,12 @@ class TestContextualize:
 
         assert tuple(chunk.page_content for chunk in chunks) == expected
 
-    @pytest.mark.parametrize(("value", "is_valid"), [(True, True), (False, True), ("true", False), (1, False)])
-    def test_validation_accepts_only_booleans(self, value: object, is_valid: bool) -> None:
-        op = ChunkerOperator({"chunk_type": "hybrid", "chunk_size": 512, "contextualize": value})
+    @pytest.mark.parametrize("validating_flow", [False, True])
+    @pytest.mark.parametrize(("value", "is_valid"), [(True, True), (False, True), ("false", False), (1, False)])
+    def test_validation_accepts_only_booleans(self, value: object, is_valid: bool, validating_flow: bool) -> None:
+        op = ChunkerOperator(
+            {"chunk_type": "hybrid", "chunk_size": 512, "contextualize": value, "validating_flow": validating_flow}
+        )
         errors: list = []
 
         op.validate(errors, [], ["content"])
