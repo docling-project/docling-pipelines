@@ -12,13 +12,16 @@ Supports two docling-serve response formats:
 - v2 (artifacts): {"documents": [{"artifacts": [{"artifact_type": "markdown", "uri": "..."}]}], ...}
 """
 
+import ipaddress
 import json
 import logging
+import socket
 from pathlib import Path
 from typing import Any, ClassVar
 
 import requests
 from pydantic import BaseModel
+from urllib3.util import parse_url
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.extract.adapters.outbound.factories.text_extraction_adapter_factory import (
@@ -35,6 +38,21 @@ from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger: logging.Logger = get_logger()
+
+# IPv6 address of the AWS instance metadata service. It is not link-local, unlike the IPv4 one.
+_AWS_METADATA_IPV6 = ipaddress.ip_address("fd00:ec2::254")
+
+
+class _NoCredentials(requests.auth.AuthBase):
+    """Send a request without credentials.
+
+    Without an ``auth`` value, ``requests`` looks for credentials in a netrc file. ``trust_env = False``
+    would prevent that too, but it also drops the proxy and CA settings of the environment.
+    """
+
+    def __call__(self, r: requests.PreparedRequest) -> requests.PreparedRequest:
+        """Return the request unchanged."""
+        return r
 
 
 @register_text_extraction_adapter
@@ -406,9 +424,7 @@ class DoclingServeAdapter(TextExtractionPort):
 
             logger.info("Fetching v2 artifact '%s' for %s", artifact_type, file_path)
             try:
-                resp = requests.get(uri, timeout=60, verify=self.verify_ssl)
-                resp.raise_for_status()
-                content: str = resp.text
+                content: str = self._fetch_artifact(uri=uri, verify_ssl=self.verify_ssl)
             except Exception as fetch_err:
                 logger.warning("Failed to fetch v2 artifact '%s' for %s: %s", artifact_type, file_path, fetch_err)
                 if fmt == primary_format:
@@ -524,6 +540,57 @@ class DoclingServeAdapter(TextExtractionPort):
             model_api["concurrency"] = api.concurrency
 
         return model_api
+
+    @staticmethod
+    def _fetch_artifact(*, uri: str, verify_ssl: bool) -> str:
+        """Download a text artifact from the location that Docling Serve returned.
+
+        The location is presigned, so the request needs no credentials. Redirects are not followed,
+        because the target would not be checked and ``requests`` would look for credentials again.
+
+        Args:
+            uri: Location of the artifact
+            verify_ssl: Whether to verify the TLS certificate
+
+        Returns:
+            Text of the artifact
+
+        Raises:
+            ValueError: If the location is not allowed or answers with a redirect
+            requests.RequestException: If the download fails
+        """
+        if DoclingServeAdapter._is_link_local(host=parse_url(uri).host):
+            raise ValueError("unsupported artifact location: link-local address")
+
+        resp = requests.get(uri, timeout=60, verify=verify_ssl, auth=_NoCredentials(), allow_redirects=False)
+        resp.raise_for_status()
+        if resp.status_code >= requests.codes.multiple_choices:
+            raise ValueError(f"the storage host answered with HTTP {resp.status_code}; redirects are not followed")
+        return resp.text
+
+    @staticmethod
+    def _is_link_local(*, host: str | None) -> bool:
+        """Tell whether a host is, or resolves to, a link-local or instance metadata address.
+
+        Args:
+            host: Host name or IP address
+
+        Returns:
+            True if one of the addresses must not be contacted. False if the name cannot be resolved
+            here, because a proxy may still be able to resolve it.
+        """
+        if not host:
+            return False
+        try:
+            infos = socket.getaddrinfo(host.strip("[]"), None, type=socket.SOCK_STREAM)
+        except (OSError, UnicodeError):
+            return False
+        for info in infos:
+            address = ipaddress.ip_address(info[4][0])
+            address = getattr(address, "ipv4_mapped", None) or address
+            if address.is_link_local or address == _AWS_METADATA_IPV6:
+                return True
+        return False
 
     @staticmethod
     def _v2_failure(*, error: str) -> dict[str, Any]:
