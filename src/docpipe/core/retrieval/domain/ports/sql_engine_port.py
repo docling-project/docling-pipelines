@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""Port for querying the table of a document set."""
+"""Port for querying the tables of document sets."""
 
 import threading
 from abc import ABC, abstractmethod
@@ -52,7 +52,7 @@ class CancelHandle:
 
 
 class SQLEnginePort(ABC):
-    """Reads one table. It holds the file lock only during a call, so never while a model writes SQL.
+    """Reads tables. It holds the file lock only during a call, so never while a model writes SQL.
 
     Both methods raise ``SqlQueryError``, which carries a category and no engine message.
     """
@@ -62,5 +62,8 @@ class SQLEnginePort(ABC):
         """Return the columns that a statement can read, or an empty list when the table does not exist."""
 
     @abstractmethod
-    async def execute(self, *, target: SqlTableTarget, sql: ValidatedSql) -> SqlRows:
-        """Run a validated statement, which reads only the columns of ``describe``, and return a bounded number of rows."""
+    async def execute(self, *, sql: ValidatedSql) -> SqlRows:
+        """Run a validated statement and return a bounded number of rows.
+
+        It reads only the columns that ``describe`` returns for each table.
+        """

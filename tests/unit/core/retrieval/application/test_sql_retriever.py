@@ -70,7 +70,7 @@ def test_rows_are_returned_with_the_statement_that_ran() -> None:
         )
     )
     assert setup.engine.execute.call_args.kwargs["sql"].text == "SELECT ID FROM Invoices"
-    assert setup.engine.execute.call_args.kwargs["target"] == _TARGET
+    assert setup.engine.execute.call_args.kwargs["sql"].tables == {"invoices"}
 
 
 @pytest.mark.parametrize(

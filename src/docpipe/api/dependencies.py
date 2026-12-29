@@ -44,7 +44,7 @@ from docpipe.core.projects.domain.ports.project_repository import ProjectReposit
 from docpipe.core.projects.factories.project_repository_factory import ProjectRepositoryFactory
 from docpipe.core.retrieval.application.job_queue import SearchJobQueue
 from docpipe.core.retrieval.application.search_service import SearchService
-from docpipe.core.retrieval.domain.exceptions import RetrievalDisabledException
+from docpipe.core.retrieval.domain.exceptions import AgentDisabledException, RetrievalDisabledException
 
 if TYPE_CHECKING:
     from docpipe.core.retrieval.factories.retrieval_factory import RetrievalServices
@@ -348,6 +348,17 @@ def _get_retrieval_services(request: Request) -> "RetrievalServices":
 async def get_retrieval_search_service(request: Request) -> SearchService:
     """Dependency provider for the search service."""
     return _get_retrieval_services(request).search
+
+
+async def require_retrieval_agent(request: Request) -> None:
+    """Dependency that refuses a request when the agent is not available.
+
+    Raises:
+        RetrievalDisabledException: If retrieval is disabled or its configuration is invalid.
+        AgentDisabledException: If the agent is switched off, or the model provider cannot call tools.
+    """
+    if not _get_retrieval_services(request).search.has_agent:
+        raise AgentDisabledException
 
 
 async def get_retrieval_job_queue(request: Request) -> SearchJobQueue:

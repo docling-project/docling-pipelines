@@ -7,7 +7,8 @@ Everything that is not listed here is rejected, so a construct that ``sqlglot`` 
 someone adds it.
 """
 
-from collections.abc import Iterator
+import string
+from collections.abc import Collection, Iterator
 from enum import StrEnum
 
 from sqlglot import exp
@@ -84,10 +85,12 @@ _ALLOWED_TYPES = {
     *(exp.DType.DATE, exp.DType.TIME, exp.DType.TIMESTAMP, exp.DType.TIMESTAMPTZ, exp.DType.INTERVAL),
 }
 
+_ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+
 
 def _fold(*, name: str) -> str:
     """Lower a name as DuckDB does. ``str.lower`` also turns the Kelvin sign into a k, which is another name there."""
-    return name.lower() if name.isascii() else name
+    return name.translate(_ASCII_LOWER)
 
 
 class SqlRule(StrEnum):
@@ -120,35 +123,42 @@ class _StrictParser(DuckDBParser):
 
 
 class SqlValidator:
-    """Accepts one SELECT over one table."""
+    """Accepts one SELECT over the allowed tables."""
 
     @staticmethod
-    def validate(*, sql: str, allowed_table: str) -> ValidatedSql:
+    def validate(*, sql: str, allowed_tables: Collection[str]) -> ValidatedSql:
         """Check a statement, and return it as written from the checked tree.
 
         Raises:
             SqlRejectedError: If the statement breaks a rule.
             SqlQueryError: If the text is not valid SQL.
         """
+        allowed = frozenset(_fold(name=table) for table in allowed_tables)
         try:
-            text = SqlValidator._checked_text(sql=sql, allowed_table=_fold(name=allowed_table))
+            checked = SqlValidator._checked(sql=sql, allowed_tables=allowed)
             # sqlglot can write a quoted word back without its quotes, so the text that runs must pass as well.
-            SqlValidator._checked_text(sql=text, allowed_table=_fold(name=allowed_table))
+            return ValidatedSql(
+                text=checked.text, tables=SqlValidator._checked(sql=checked.text, allowed_tables=allowed).tables
+            )
         except (UnsupportedError, RecursionError):
             raise SqlRejectedError(rule=SqlRule.UNKNOWN_SYNTAX) from None
         except SqlglotError:
             raise SqlQueryError(category=SqlErrorCategory.SYNTAX_ERROR) from None
-        return ValidatedSql(text=text)
 
     @staticmethod
-    def _checked_text(*, sql: str, allowed_table: str) -> str:
+    def _checked(*, sql: str, allowed_tables: frozenset[str]) -> ValidatedSql:
         """Check every node of a statement and write the statement from its tree."""
         tree = SqlValidator._parse(sql=sql)
+        names = set()
         for node in tree.walk():
-            rule = SqlValidator._broken_rule(node=node, allowed_table=allowed_table)
+            rule = SqlValidator._broken_rule(node=node, allowed_tables=allowed_tables)
             if rule is not None:
                 raise SqlRejectedError(rule=rule)
-        return tree.sql(dialect=DuckDB, comments=False, unsupported_level=ErrorLevel.RAISE)
+            if isinstance(node, exp.Table):
+                names.add(_fold(name=node.name))
+        text = tree.sql(dialect=DuckDB, comments=False, unsupported_level=ErrorLevel.RAISE)
+        # No CTE has the name of an allowed table, so the other names are CTEs.
+        return ValidatedSql(text=text, tables=allowed_tables & names)
 
     @staticmethod
     def _parse(*, sql: str) -> exp.Expr:
@@ -166,13 +176,13 @@ class SqlValidator:
         return tree
 
     @staticmethod
-    def _broken_rule(*, node: exp.Expr, allowed_table: str) -> SqlRule | None:
+    def _broken_rule(*, node: exp.Expr, allowed_tables: frozenset[str]) -> SqlRule | None:
         """Return the rule that a node breaks by itself; its children are checked on their own."""
         if isinstance(node, exp.Table):
-            return SqlValidator._broken_table_rule(table=node, allowed_table=allowed_table)
+            return SqlValidator._broken_table_rule(table=node, allowed_tables=allowed_tables)
         if isinstance(node, exp.With) and node.args.get("recursive"):
             return SqlRule.RECURSION
-        if isinstance(node, exp.CTE) and _fold(name=node.alias) == allowed_table:
+        if isinstance(node, exp.CTE) and _fold(name=node.alias) in allowed_tables:
             return SqlRule.SHADOWED_TABLE
 
         if isinstance(node, exp.Column):
@@ -194,14 +204,14 @@ class SqlValidator:
         return SqlRule.FUNCTION if isinstance(node, exp.Func) else SqlRule.UNKNOWN_SYNTAX
 
     @staticmethod
-    def _broken_table_rule(*, table: exp.Table, allowed_table: str) -> SqlRule | None:
-        """Allow the target table and the CTEs that DuckDB would find under this name."""
+    def _broken_table_rule(*, table: exp.Table, allowed_tables: frozenset[str]) -> SqlRule | None:
+        """Allow the given tables and the CTEs that DuckDB would find under this name."""
         if table.args.get("db") or table.args.get("catalog"):
             return SqlRule.QUALIFIED_NAME
         if not isinstance(table.this, exp.Identifier):
             return SqlRule.TABLE_FUNCTION
         name = _fold(name=table.name)
-        if name == allowed_table or name in SqlValidator._visible_ctes(table=table):
+        if name in allowed_tables or name in SqlValidator._visible_ctes(table=table):
             return None
         return SqlRule.OTHER_TABLE
 

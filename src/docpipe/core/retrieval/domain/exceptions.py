@@ -19,6 +19,15 @@ class RetrievalDisabledException(RetrievalException):
         super().__init__("Retrieval is disabled", status_code=503, error_code=ErrorCode.RETRIEVAL_DISABLED)
 
 
+class AgentDisabledException(RetrievalException):
+    """The agent is switched off, or the configured model provider cannot call tools."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The retrieval agent is disabled", status_code=501, error_code=ErrorCode.RETRIEVAL_AGENT_DISABLED
+        )
+
+
 class QueueFullException(RetrievalException):
     """Too many asynchronous searches are pending."""
 

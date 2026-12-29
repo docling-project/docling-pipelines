@@ -4,12 +4,12 @@
 """Writes an answer from the hits and query results of a search."""
 
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from itertools import zip_longest
 from typing import Any
 
-from docpipe.core.retrieval.domain.models.query import Hit, ResultItem, SqlResultItem
+from docpipe.core.retrieval.application.passages import take_turns
+from docpipe.core.retrieval.domain.models.query import ResultItem, SqlResultItem
 from docpipe.core.retrieval.domain.ports.inference_port import InferencePort
 from docpipe.core.retrieval.factories.config import SynthesisConfig
 from docpipe.utils.infrastructure.logging import get_logger
@@ -47,7 +47,7 @@ class _Document:
     correlatable: bool
     name: str | None = None
     sections: list[str] = field(default_factory=list)
-    rows: str | None = None
+    rows: list[str] = field(default_factory=list)
 
 
 class Synthesizer:
@@ -88,7 +88,7 @@ class Synthesizer:
     @staticmethod
     def _documents(*, results: Sequence[ResultItem], max_characters: int) -> list[_Document]:
         """Group the sections by document, until their texts together reach the limit."""
-        sections = list(Synthesizer._take_turns(results=results))
+        sections = list(take_turns(results=results))
         max_section_characters = max_characters
         if sum(len(hit.text or "") for _, _, hit in sections) > max_characters:
             # Without a chunker a section is a whole document, which must leave room for the other stores.
@@ -117,23 +117,6 @@ class Synthesizer:
         return documents
 
     @staticmethod
-    def _take_turns(*, results: Sequence[ResultItem]) -> Iterator[tuple[str | int, ResultItem, Hit]]:
-        """Yield the next new section of each store in turn, because scores of different stores are not comparable.
-
-        Each comes with the scope of its document ID: the document set, or only the store when the ID is its own.
-        """
-        seen: set[tuple[str | int, str | None, str | None]] = set()
-        scopes = [result.document_set_id if result.correlatable else index for index, result in enumerate(results)]
-        hits_by_store = [[hit for hit in result.data if hit.text] for result in results]
-        for turn in zip_longest(*hits_by_store):
-            for scope, result, hit in zip(scopes, results, turn, strict=True):
-                if hit is None or (scope, hit.document_id, hit.text) in seen:
-                    continue
-                if hit.document_id:
-                    seen.add((scope, hit.document_id, hit.text))
-                yield scope, result, hit
-
-    @staticmethod
     def _context(
         *, documents: Sequence[_Document], tables: Sequence[SqlResultItem], max_rows: int
     ) -> dict[str, list[Any]]:
@@ -150,7 +133,7 @@ class Synthesizer:
                 same_set = document.correlatable and document.document_set_id in table.document_set_ids
                 if document.document_id is None or not same_set or not own_rows:
                     continue
-                document.rows = Synthesizer._markdown(columns=table.columns, rows=own_rows)
+                document.rows.append(Synthesizer._markdown(columns=table.columns, rows=own_rows))
                 matched_ids.add(document.document_id)
 
             other_rows = [row for row, row_id in zip(rows, row_ids, strict=True) if row_id not in matched_ids]
@@ -167,7 +150,11 @@ class Synthesizer:
     @staticmethod
     def _shown(*, document: _Document) -> dict[str, Any]:
         """Return what the model sees of a document."""
-        shown: dict[str, Any] = {"name": document.name, "sections": document.sections, "rows": document.rows}
+        shown: dict[str, Any] = {
+            "name": document.name,
+            "sections": document.sections,
+            "rows": "\n\n".join(document.rows),
+        }
         return {key: value for key, value in shown.items() if value}
 
     @staticmethod

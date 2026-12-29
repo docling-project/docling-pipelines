@@ -124,6 +124,7 @@ class ErrorCode(StrEnum):
 
     # Retrieval operations
     RETRIEVAL_DISABLED = "retrieval_disabled"
+    RETRIEVAL_AGENT_DISABLED = "retrieval_agent_disabled"
     RETRIEVAL_QUEUE_FULL = "retrieval_queue_full"
     QUERY_TIMEOUT = "query_timeout"
     QUERY_NOT_FOUND = "query_not_found"

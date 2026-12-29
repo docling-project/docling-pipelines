@@ -20,7 +20,7 @@ _REJECTED = [(rule, sql) for rule, statements in _CORPUS["rejected"].items() for
 
 
 def _validate(sql: str, *, allowed_table: str = "invoices") -> str:
-    return SqlValidator.validate(sql=sql, allowed_table=allowed_table).text
+    return SqlValidator.validate(sql=sql, allowed_tables=[allowed_table]).text
 
 
 @pytest.fixture(scope="module")
@@ -86,3 +86,39 @@ def test_parser_logs_no_statement(caplog: pytest.LogCaptureFixture) -> None:
         _validate("SELECT 1; CALL purple_giraffe()")
 
     assert caplog.records == []
+
+
+class TestSeveralTables:
+    _TABLES = ("invoices", "Contracts", "payroll")
+
+    def _read(self, sql: str) -> frozenset[str]:
+        return SqlValidator.validate(sql=sql, allowed_tables=self._TABLES).tables
+
+    @pytest.mark.parametrize(
+        ("sql", "tables"),
+        [
+            ("SELECT * FROM invoices", {"invoices"}),
+            ("SELECT * FROM Invoices i JOIN CONTRACTS c ON i.ref = c.id", {"invoices", "contracts"}),
+            ("SELECT id FROM invoices WHERE id IN (SELECT id FROM payroll)", {"invoices", "payroll"}),
+            ("WITH c AS (SELECT * FROM contracts) SELECT * FROM c", {"contracts"}),
+            ("SELECT id FROM invoices UNION SELECT id FROM contracts", {"invoices", "contracts"}),
+            ("SELECT 1", set()),
+            ('WITH "ÄRZTe" AS (SELECT * FROM invoices) SELECT * FROM "ÄrztE"', {"invoices"}),
+        ],
+    )
+    def test_names_the_tables_that_are_read(self, sql: str, tables: set[str]) -> None:
+        assert self._read(sql) == tables
+
+    @pytest.mark.parametrize(
+        ("sql", "rule"),
+        [
+            ("SELECT * FROM invoices JOIN salaries ON true", SqlRule.OTHER_TABLE),
+            ("WITH contracts AS (SELECT * FROM invoices) SELECT * FROM contracts", SqlRule.SHADOWED_TABLE),
+            ("SELECT * FROM invoices, main.contracts", SqlRule.QUALIFIED_NAME),
+        ],
+    )
+    def test_rules_hold_for_each_table(self, sql: str, rule: SqlRule) -> None:
+        with pytest.raises(SqlRejectedError) as error:
+            self._read(sql)
+
+        assert error.value.rule is rule

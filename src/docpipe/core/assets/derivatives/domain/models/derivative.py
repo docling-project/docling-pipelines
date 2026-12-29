@@ -77,6 +77,7 @@ class DocumentSetDerivative:
     """Everything resolved from one document set's card."""
 
     document_set_id: str | None = None
+    name: str | None = None
     updated_at: datetime | None = None
     vector_stores: list[VectorStoreDerivative] = field(default_factory=list)
     acl_state: AclState = AclState.UNKNOWN

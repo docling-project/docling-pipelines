@@ -18,6 +18,7 @@ from docpipe.core.constants.constants import LLMConstants, ServiceConstants
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.ports.llm_embedding_port import LLMEmbeddingPort
 from docpipe.core.ports.llm_inference_port import LLMInferencePort
+from docpipe.core.ports.llm_tool_calling_port import LLMToolCallingPort, ToolChatReply
 from docpipe.core.ports.text_detection_port import TextDetectionPort
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.integrations.watsonx.client import WatsonXClient
@@ -27,7 +28,7 @@ from docpipe.integrations.watsonx.rest_client import WatsonxRestEmbeddingClient
 logger = logging.getLogger(__name__)
 
 
-class WatsonXAdapter(LLMInferencePort, LLMEmbeddingPort, TextDetectionPort):
+class WatsonXAdapter(LLMInferencePort, LLMToolCallingPort, LLMEmbeddingPort, TextDetectionPort):
     """Unified WatsonX adapter for all LLM capabilities.
 
     This adapter provides a single interface for WatsonX operations including
@@ -140,6 +141,12 @@ class WatsonXAdapter(LLMInferencePort, LLMEmbeddingPort, TextDetectionPort):
             self.client.model_name = effective_model
 
         return self.client.chat(messages=messages, **kwargs)
+
+    def chat_with_tools(
+        self, *, messages: list[dict[str, Any]], tools: list[dict[str, Any]], timeout_seconds: float
+    ) -> ToolChatReply:
+        """Send one request to a model that can call tools."""
+        return self.client.chat_with_tools(messages=messages, tools=tools, timeout_seconds=timeout_seconds)
 
     def generate(
         self,

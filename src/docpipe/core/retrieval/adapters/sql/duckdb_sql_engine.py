@@ -110,9 +110,9 @@ class DuckDBSqlEngine(SQLEnginePort):
         """Return the columns that a statement can read, or an empty list when the table does not exist."""
         return await self._run(query=partial(self._describe, table_name=target.table_name))
 
-    async def execute(self, *, target: SqlTableTarget, sql: ValidatedSql) -> SqlRows:
+    async def execute(self, *, sql: ValidatedSql) -> SqlRows:
         """Run a validated statement and return at most ``max_rows`` rows."""
-        return await self._run(query=partial(self._fetch, table_name=target.table_name, sql=sql))
+        return await self._run(query=partial(self._fetch, sql=sql))
 
     async def _run[T](self, *, query: Callable[..., T]) -> T:
         """Run a query in a thread and stop it at the deadline, or when the caller is cancelled."""
@@ -190,9 +190,10 @@ class DuckDBSqlEngine(SQLEnginePort):
         ):
             connection.execute(f"SET {setting}")
 
-    def _fetch(self, *, connection: duckdb.DuckDBPyConnection, table_name: str, sql: ValidatedSql) -> SqlRows:
+    def _fetch(self, *, connection: duckdb.DuckDBPyConnection, sql: ValidatedSql) -> SqlRows:
         """Read in chunks and shorten each one, so that large cells do not pile up in memory."""
-        self._cover_table(connection=connection, table_name=table_name)
+        for table_name in sorted(sql.tables):
+            self._cover_table(connection=connection, table_name=table_name)
         max_rows = self._config.max_rows
         result = connection.execute(sql.text)
         columns = [column[0] for column in result.description or []]

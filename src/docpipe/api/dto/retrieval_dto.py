@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, Self
 from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 
 from docpipe.api.dto.field_definitions import UUID_PATTERN
+from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentStepStatus
 from docpipe.core.retrieval.domain.models.query import MAX_LIMIT, MAX_QUERY_LENGTH, NoteCode, QueryStatus
 
 
@@ -129,6 +130,57 @@ class RetrievalPendingResponse(BaseModel):
 
     query_id: str = Field(description="Identifier to poll with")
     status: Literal["pending"] = "pending"
+
+
+class RetrievalAgentStep(BaseModel):
+    """One step of the agent."""
+
+    action: AgentAction = Field(description="What the step does")
+    reason: str | None = Field(
+        description="Why the agent does it, in the words of the model. Show it as plain text. null when it gave none"
+    )
+    status: AgentStepStatus = Field(description="State of the step")
+    result_count: int | None = Field(description="Passages or rows that were found")
+    document_count: int | None = Field(description="Documents that the passages come from")
+    duration_ms: int | None = Field(description="Duration in milliseconds, null while the step is running")
+
+
+class RetrievalAgentBudget(BaseModel):
+    """What the agent used of its limits."""
+
+    llm_calls: int = Field(description="Model calls, without the one that writes the answer of a stopped run")
+    max_llm_calls: int = Field(description="Limit on all model calls")
+    tool_calls: int = Field(description="Tool calls")
+    max_tool_calls: int = Field(description="Limit on tool calls")
+
+
+class RetrievalCitedDocument(BaseModel):
+    """A document that the answer cites as [doc:<document_id>]."""
+
+    document_id: str = Field(description="Identifier in the citation. Not known to readers")
+    document_name: str | None = Field(description="Name to show instead of the citation, null when there is none")
+
+
+class RetrievalAgentInfo(RetrievalAdditionalInfo):
+    """What the agent left out and what it did."""
+
+    agent_trace: list[RetrievalAgentStep] = Field(description="Steps in the order they were started")
+    agent_budget: RetrievalAgentBudget | None = Field(description="null when there was nothing to search")
+    cited_documents: list[RetrievalCitedDocument] = Field(description="In the order in which the answer cites them")
+
+
+class RetrievalAgentResponse(RetrievalSearchResponse):
+    """Result of a finished run of the agent."""
+
+    additional_info: RetrievalAgentInfo
+
+
+class RetrievalAgentPendingResponse(RetrievalPendingResponse):
+    """A run of the agent that is still going on."""
+
+    agent_trace: list[RetrievalAgentStep] = Field(
+        description="Steps so far; the model is thinking when none is running"
+    )
 
 
 class RetrievalProbeResponse(BaseModel):

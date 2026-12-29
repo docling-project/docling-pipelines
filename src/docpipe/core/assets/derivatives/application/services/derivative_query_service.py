@@ -23,13 +23,14 @@ class DerivativeQueryService(DerivativeResolverPort):
         self._source = source
 
     def get_for_document_set(self, *, document_set_id: str) -> DocumentSetDerivative:
-        """Resolve one document set and attach its ID and ``updated_at``."""
+        """Resolve one document set and attach its ID, name and ``updated_at``."""
         # Timestamp first: if the card changes in between, a consumer caching by updated_at just misses once.
         # The other way round it would keep the old card under the new timestamp.
         updated_at = self._source.get_updated_at(document_set_id=document_set_id)
         card = self._source.get_card(document_set_id=document_set_id)
         derivative = DerivativeResolution.resolve(card=card)
-        return replace(derivative, document_set_id=document_set_id, updated_at=updated_at)
+        name = self._source.get_name(document_set_id=document_set_id)
+        return replace(derivative, document_set_id=document_set_id, name=name, updated_at=updated_at)
 
     def list_for_library(self, *, library_id: str) -> list[DocumentSetDerivative]:
         """Resolve every existing document set of a library, in library order."""

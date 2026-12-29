@@ -123,6 +123,7 @@ ErrorCode = Literal[
     "document_class_list_failed",
     # Retrieval error codes
     "retrieval_disabled",
+    "retrieval_agent_disabled",
     "retrieval_queue_full",
     "query_timeout",
     "query_not_found",

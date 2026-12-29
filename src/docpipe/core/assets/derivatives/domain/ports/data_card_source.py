@@ -21,6 +21,14 @@ class DataCardSourcePort(ABC):
         """
 
     @abstractmethod
+    def get_name(self, *, document_set_id: str) -> str:
+        """Return the document set's name.
+
+        Raises:
+            DocpipeException: 404 with ``DOCUMENT_SET_NOT_FOUND`` when the ID does not exist.
+        """
+
+    @abstractmethod
     def get_updated_at(self, *, document_set_id: str) -> datetime | None:
         """Return when the document set was last updated, or None when unset.
 

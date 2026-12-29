@@ -192,6 +192,15 @@ class TestRows:
             "tables": ["| ID | total |\n| --- | --- |\n| c | 30 |"],
         }
 
+    def test_rows_of_two_queries_about_one_document_are_kept(self) -> None:
+        model = _model()
+
+        _answer(model, _table(["id", "total"], ["a", 1]), _table(["id", "due"], ["a", "May"]), _result(("a", "text")))
+
+        [document] = _sent(model)["documents"]
+        assert "| a | 1 |" in document["rows"]
+        assert "| a | May |" in document["rows"]
+
     def test_an_id_that_belongs_to_a_store_is_not_mixed_with_a_document_id(self) -> None:
         model = _model()
         own_ids = ResultItem(

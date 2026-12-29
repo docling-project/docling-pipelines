@@ -207,3 +207,42 @@ class TestSql:
         warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
         assert ["shares its DuckDB file" in warning for warning in warnings] == [True] * shared
         assert "a.duckdb" not in caplog.text
+
+
+class TestAgent:
+    @pytest.mark.parametrize(
+        ("enabled", "can_call_tools", "is_built", "messages"),
+        [(True, True, True, 0), (True, False, False, 1), (False, True, False, 0)],
+    )
+    def test_agent_needs_the_setting_and_a_model_with_tools(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        logged: MagicMock,
+        enabled: bool,
+        can_call_tools: bool,
+        is_built: bool,
+        messages: int,
+    ) -> None:
+        bridge = MagicMock(can_call_tools=can_call_tools)
+        monkeypatch.setattr(retrieval_factory, "InferenceBridge", MagicMock(return_value=bridge))
+
+        services = _create(monkeypatch, {"enabled": True, "llm": _LLM, "agent": {"enabled": enabled}})
+
+        assert services is not None
+        assert services.search.has_agent == is_built
+        assert logged.info.call_count == messages
+
+    def test_agent_needs_a_model(self, monkeypatch: pytest.MonkeyPatch, logged: MagicMock) -> None:
+        services = _create(monkeypatch, {"enabled": True, "agent": {"enabled": True}})
+
+        assert services is not None
+        assert not services.search.has_agent
+        logged.info.assert_called_once()
+
+    def test_agent_is_off_by_default(self, monkeypatch: pytest.MonkeyPatch, logged: MagicMock) -> None:
+        monkeypatch.setattr(retrieval_factory, "InferenceBridge", MagicMock())
+
+        services = _create(monkeypatch, {"enabled": True, "llm": _LLM})
+
+        assert services is not None
+        assert not services.search.has_agent

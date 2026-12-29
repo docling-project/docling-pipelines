@@ -25,6 +25,7 @@ from docpipe.core.retrieval.application import search_service, vector_retriever
 from docpipe.core.retrieval.application.search_service import SearchService
 from docpipe.core.retrieval.application.synthesizer import Synthesizer
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
+from docpipe.core.retrieval.domain.exceptions import AgentDisabledException
 from docpipe.core.retrieval.domain.models.query import (
     Hit,
     NoteCode,
@@ -498,3 +499,13 @@ def test_search_that_raises_is_counted_as_an_error(monkeypatch: pytest.MonkeyPat
 
     telemetry.record_retrieval_search.assert_called_once()
     assert telemetry.record_retrieval_search.call_args.kwargs["status"] == "error"
+
+
+def test_disabled_agent_is_refused_and_a_search_still_works() -> None:
+    setup = _Setup(_set("one", _store("a")))
+
+    with pytest.raises(AgentDisabledException):
+        asyncio.run(setup.service.ask_agent(request=_LIBRARY, caller="alice", steps=[]))
+
+    assert setup.searched == []
+    assert setup.search().status is QueryStatus.SUCCESS

@@ -50,10 +50,22 @@ class SqlColumn:
 
 
 @dataclass(frozen=True, kw_only=True)
+class SqlTable:
+    """The table of one document set with the columns that a statement can read."""
+
+    target: SqlTableTarget
+    columns: list[SqlColumn]
+
+
+@dataclass(frozen=True, kw_only=True)
 class ValidatedSql:
-    """A statement that the validator wrote from the tree it checked, never the text of the model."""
+    """A statement that the validator wrote from the tree it checked, never the text of the model.
+
+    ``tables`` are the names of the tables it reads, in lower case.
+    """
 
     text: str
+    tables: frozenset[str]
 
 
 @dataclass(frozen=True, kw_only=True)

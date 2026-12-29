@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from docpipe.core.retrieval.domain.models.agent import AgentBudget, AgentStep, CitedDocument
+
 MAX_QUERY_LENGTH = 2048
 MAX_LIMIT = 100
 
@@ -35,6 +37,9 @@ class NoteCode(StrEnum):
     SQL_UNAVAILABLE = "sql_unavailable"
     SQL_FAILED = "sql_failed"
     SQL_ROWS_TRUNCATED = "sql_rows_truncated"
+    AGENT_STOPPED_EARLY = "agent_stopped_early"
+    AGENT_CITATION_REMOVED = "agent_citation_removed"
+    AGENT_NO_QUESTION = "agent_no_question"
 
 
 class QueryStatus(StrEnum):
@@ -104,9 +109,12 @@ class SqlResultItem:
 
 @dataclass(frozen=True, kw_only=True)
 class AdditionalInfo:
-    """Notes about what the search left out."""
+    """Notes about what the search left out, and what the agent did if it ran."""
 
     notes: list[NoteCode] = field(default_factory=list)
+    agent_steps: list[AgentStep] = field(default_factory=list)
+    agent_budget: AgentBudget | None = None
+    cited_documents: list[CitedDocument] = field(default_factory=list)
 
 
 @dataclass(frozen=True, kw_only=True)
