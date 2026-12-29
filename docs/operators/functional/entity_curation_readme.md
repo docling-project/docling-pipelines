@@ -143,7 +143,7 @@ No error is raised; a warning is logged.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `ValidationError: Required column 'entities' not found` | Input table is missing the entities column | Set `entities_column` to the correct column name, or ensure the Extract operator runs first |
-| `Entities must be a JSON list of key-value records` | The column holds an object, for example from a table written before v2.3 | Extract the documents again, or convert the column as described in the [migration guide](../../guides/MIGRATION_GUIDE_v2_3.md) |
+| `Entities must be a JSON list of key-value records` | The column holds an object, for example from a table written before v3.0 | Extract the documents again, or convert the column as described in the [migration guide](../../guides/MIGRATION_GUIDE_v3_0.md) |
 | `transformed_entities` is always `"{}"` | `document_type` does not match any bundled schema | Check the value in `document_type_column` against the list of supported document classes below |
 | `Error: Failed to apply transformation … to field …` | Input value is in an unexpected format (e.g. currency string in a date field) | Review the schema mapping; the error is non-fatal and the original value is preserved |
 | Dates not normalised to `YYYY-MM-DD` | Date string is in an unusual locale or format that `datefinder` cannot parse | Pre-process dates with a dedicated normalisation step before this operator |

@@ -233,8 +233,8 @@ class EntityCurationOperator(AbstractOperator):
         if not isinstance(records, list):
             raise ValueError(
                 f"Entities must be a JSON list of key-value records, got {type(records).__name__}. "
-                "Tables from before v2.3 hold an object: extract them again or convert them as described in "
-                "docs/guides/MIGRATION_GUIDE_v2_3.md"
+                "Tables from before v3.0 hold an object: extract them again or convert them as described in "
+                "docs/guides/MIGRATION_GUIDE_v3_0.md"
             )
         return kvp_entities_to_dict(kvps=records)
 
