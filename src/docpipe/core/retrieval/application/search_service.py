@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""Answers a question from the vector stores of a document set or a library."""
+"""Answers a question from the vector stores and tables of a document set or a library."""
 
 import asyncio
 import hashlib
@@ -13,8 +13,9 @@ from dataclasses import replace
 
 from docpipe.core.assets.derivatives.domain.models.derivative import DocumentSetDerivative
 from docpipe.core.assets.derivatives.domain.ports.derivative_resolver import DerivativeResolverPort
+from docpipe.core.retrieval.application.sql_retriever import SqlRetriever
 from docpipe.core.retrieval.application.synthesizer import Synthesizer
-from docpipe.core.retrieval.application.target_planner import TargetPlanner
+from docpipe.core.retrieval.application.target_planner import TargetPlan, TargetPlanner
 from docpipe.core.retrieval.application.vector_retriever import VectorRetriever
 from docpipe.core.retrieval.domain.models.query import (
     AdditionalInfo,
@@ -22,14 +23,23 @@ from docpipe.core.retrieval.domain.models.query import (
     QueryRequest,
     QueryResponse,
     QueryStatus,
+    ResultItem,
+    SqlResultItem,
 )
+from docpipe.core.retrieval.domain.models.sql import SqlOutcome
 from docpipe.core.retrieval.domain.ports.cache_port import RetrievalCachePort
 from docpipe.core.retrieval.domain.ports.vector_store_port import VectorStoreQueryPort
 from docpipe.core.retrieval.factories.config import RetrievalConfig
 from docpipe.utils.infrastructure.telemetry_service import get_telemetry_service
 
 # These say something about a document set, but nothing that could be searched was left out.
-_INFORMATIONAL_NOTES = {NoteCode.NO_VECTOR_STORE, NoteCode.NO_STORES_FOUND, NoteCode.EMBEDDING_CONFLICT}
+_INFORMATIONAL_NOTES = {
+    NoteCode.NO_VECTOR_STORE,
+    NoteCode.NO_STORES_FOUND,
+    NoteCode.EMBEDDING_CONFLICT,
+    NoteCode.SQL_DISABLED,
+    NoteCode.SQL_NOT_APPLICABLE,
+}
 
 
 class SearchService:
@@ -44,6 +54,7 @@ class SearchService:
         synthesizer: Synthesizer,
         cache: RetrievalCachePort | None,
         config: RetrievalConfig,
+        sql_retriever: SqlRetriever | None = None,
     ) -> None:
         self._resolver = resolver
         self._adapters = adapters
@@ -51,6 +62,7 @@ class SearchService:
         self._synthesizer = synthesizer
         self._cache = cache
         self._config = config
+        self._sql_retriever = sql_retriever
 
     @staticmethod
     def _cache_key(
@@ -117,21 +129,30 @@ class SearchService:
             for item in searched_sets
         ]
         targets = [target for plan in plans for target in plan.targets]
+        outcome, sql_outcomes = await asyncio.gather(
+            self._retriever.search(targets=targets, query=request.query, limit=limit),
+            self._query_tables(document_sets=searched_sets, plans=plans, question=request.query),
+        )
+        queried_tables = [sql_outcome for sql_outcome in sql_outcomes if sql_outcome.attempted]
+
         notes = [note for plan in plans for note in plan.notes]
+        notes.extend(sql_outcome.note for sql_outcome in sql_outcomes if sql_outcome.note)
         if len(derivatives) > len(searched_sets):
             notes.append(NoteCode.DOCUMENT_SET_LIMIT)
-        if not targets:
+        if not targets and not queried_tables:
             has_stores = any(item.vector_stores for item in searched_sets)
             notes.append(NoteCode.NO_STORES_ATTEMPTED if has_stores else NoteCode.NO_STORES_FOUND)
-
-        outcome = await self._retriever.search(targets=targets, query=request.query, limit=limit)
         if outcome.failed_stores:
             notes.append(NoteCode.STORE_FAILED)
-        # The sort is stable, so results with equal scores stay in library order.
-        results = sorted(outcome.results, key=lambda result: result.data[0].score, reverse=True)
+
+        # Stay in library order: every store scores in its own way, and a hybrid score only ranks hits inside its store.
+        results: list[ResultItem | SqlResultItem] = [item.result for item in queried_tables if item.result]
+        results += outcome.results
         answer = await self._synthesizer.answer(query=request.query, results=results)
 
-        if targets and outcome.failed_stores == len(targets):
+        attempted = len(targets) + len(queried_tables)
+        failed = outcome.failed_stores + sum(item.failed for item in queried_tables)
+        if attempted and failed == attempted:
             status = QueryStatus.ERROR
         elif answer.failed or not _INFORMATIONAL_NOTES.issuperset(notes):
             status = QueryStatus.PARTIAL
@@ -145,4 +166,22 @@ class SearchService:
             generated_text=answer.text,
             results=results,
             additional_info=AdditionalInfo(notes=list(dict.fromkeys(notes))),
+        )
+
+    async def _query_tables(
+        self, *, document_sets: Sequence[DocumentSetDerivative], plans: Sequence[TargetPlan], question: str
+    ) -> list[SqlOutcome]:
+        """Query the table of each document set whose plan allows it, all at the same time."""
+        if self._sql_retriever is None:
+            return []
+        return await asyncio.gather(
+            *(
+                self._sql_retriever.query(
+                    document_set_id=document_set.document_set_id or "",
+                    question=question,
+                    correlatable=any(target.correlatable for target in plan.targets),
+                )
+                for document_set, plan in zip(document_sets, plans, strict=True)
+                if plan.query_table
+            )
         )

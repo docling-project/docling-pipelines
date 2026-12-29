@@ -58,6 +58,14 @@ class MilvusAdapter(VectorStorePort):
 
     ADAPTER_NAME = "milvus"
     ADAPTER_DISPLAY_NAME = "Milvus"
+    SIMILARITY_SETTING = "metric_type"
+    SIMILARITY_NAMES = {  # noqa: RUF012
+        "COSINE": "cosine",
+        "IP": "inner_product",
+        "L2": "l2",
+        "HAMMING": "hamming",
+        "JACCARD": "jaccard",
+    }
 
     def __init__(self, **adapter_config: Any) -> None:
         """Initialize Milvus adapter.

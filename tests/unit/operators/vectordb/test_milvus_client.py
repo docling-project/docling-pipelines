@@ -3,6 +3,7 @@
 
 """Unit tests for Milvus client."""
 
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock, patch
 
 import pytest
@@ -95,6 +96,15 @@ class TestMilvusClient:
         ):
             MilvusClient(uri=str(tmp_path / "demo.db"), auth_type="lite").connect()
         assert order == ["torch", "milvus"]
+
+    def test_connect_lite_opens_a_new_file_from_several_threads(self, tmp_path):
+        """Searches that arrive together open the same file for the first time."""
+        clients = [MilvusClient(uri=str(tmp_path / "demo.db"), auth_type="lite") for _ in range(8)]
+
+        with ThreadPoolExecutor(len(clients)) as pool:
+            connected = list(pool.map(lambda client: client.connect().list_collections(), clients))
+
+        assert connected == [[]] * len(clients)
 
     def test_init_torch_openmp_is_a_no_op_without_torch(self):
         from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import (

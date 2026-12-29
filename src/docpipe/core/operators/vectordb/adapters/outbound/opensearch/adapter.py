@@ -54,6 +54,8 @@ class OpenSearchAdapter(VectorStorePort):
 
     ADAPTER_NAME = "opensearch"
     ADAPTER_DISPLAY_NAME = "OpenSearch"
+    SIMILARITY_SETTING = "space_type"
+    SIMILARITY_NAMES = {"cosine": "cosine", "inner_product": "inner_product", "l2": "l2"}  # noqa: RUF012
 
     def __init__(self, **adapter_config: Any) -> None:
         """Initialize OpenSearch adapter.

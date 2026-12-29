@@ -234,6 +234,8 @@ class DataCardDerivativeStore:
         path: Index or collection name
         connection: Non-secret label of the named cluster (an OSS addition); None means the default connection
         add_sparse_vector: Whether the index also holds a sparse or text field (an OSS addition)
+        similarity: Similarity the flow asks for, for example ``cosine`` (an OSS addition). An index that
+            already existed can use another one
         feature_mappings: Mappings as written on the operator, or None when none were set
     """
 
@@ -241,6 +243,7 @@ class DataCardDerivativeStore:
     path: str | None = None
     connection: str | None = None
     add_sparse_vector: bool | None = None
+    similarity: str | None = None
     feature_mappings: list[DataCardFeatureMapping] | None = None
 
     @classmethod
@@ -263,6 +266,7 @@ class DataCardDerivativeStore:
             path=_str_or_none(data.get("path")),
             connection=_str_or_none(data.get("connection")),
             add_sparse_vector=_bool_or_none(data.get("add_sparse_vector")),
+            similarity=_str_or_none(data.get("similarity")),
             feature_mappings=mappings,
         )
 
@@ -273,6 +277,7 @@ class DataCardDerivativeStore:
             "path": self.path,
             "connection": self.connection,
             "add_sparse_vector": self.add_sparse_vector,
+            "similarity": self.similarity,
             "feature_mappings": (
                 [mapping.to_dict() for mapping in self.feature_mappings] if self.feature_mappings is not None else None
             ),

@@ -22,7 +22,7 @@ The engine SHALL take the vector stores of each target document set from the der
 - **THEN** routing and ACL handling are the same as without them
 
 ### Requirement: Stores that cannot be routed are skipped with a generic note
-The engine SHALL skip a store, record one generic note code, and mark the response `partial` when the store has no embedding model, has an embedding without `model_id`, has an embedding whose `embedding_type` is set and is not `dense`, uses an embedding model that is not allowed, names a provider with no adapter, or names a connection that is not configured. A null `embedding_type` SHALL remain routable. Notes SHALL NOT contain store, host, path, or model names.
+The engine SHALL skip a store, record one generic note code, and mark the response `partial` when its embedding is missing, has no `model_id`, a set type other than `dense`, or a model that is not allowed, and when its provider has no adapter or its connection is not configured. A null `embedding_type` SHALL remain routable. Notes SHALL NOT contain store, host, path, or model names.
 
 #### Scenario: No embedding model
 - **WHEN** a resolved store has a null embedding
@@ -61,7 +61,7 @@ The engine SHALL skip a store, record one generic note code, and mark the respon
 - **THEN** the newest value is used and the note `embedding_conflict` is recorded
 
 ### Requirement: Index fields come from the column mapping
-The engine SHALL use the store's `column_mapping` for the id, text, vector, and sparse field names. A null entry SHALL use the `vectordb` operator default (`document_id`, `text`, `vector_embeddings`, and `sparse_vector` for Milvus or `sparse_embeddings` for OpenSearch and Weaviate), except `allowed_users`, which has no default. It SHALL NOT use the embedding's source `feature` as an index field. A sparse field SHALL be used only when the store's `add_sparse_vector` is true.
+The engine SHALL use the store's `column_mapping` for the id, text, vector, and sparse field names. A null entry SHALL use the `vectordb` operator default (`document_id`, `text`, `vector_embeddings`, `sparse_embeddings`), except `allowed_users`, which has no default. It SHALL NOT use the embedding's source `feature` as an index field. A sparse field SHALL be used only when the store's `add_sparse_vector` is true.
 
 #### Scenario: Mapped vector column
 - **WHEN** `column_mapping.vector` is `vec_v2` while the card records the feature `embeddings`
@@ -70,6 +70,10 @@ The engine SHALL use the store's `column_mapping` for the id, text, vector, and 
 #### Scenario: Null mapping uses defaults
 - **WHEN** `column_mapping.vector` and `column_mapping.text` are null
 - **THEN** the search targets `vector_embeddings` and `text`
+
+#### Scenario: Sparse field with another name in Milvus
+- **WHEN** the BM25 function of a Milvus collection writes the words of the text field to another field than the planned one
+- **THEN** the hybrid search uses the field of that function
 
 #### Scenario: Unknown sparse mode
 - **WHEN** `add_sparse_vector` is null
@@ -156,10 +160,28 @@ The engine SHALL search stores concurrently, at most `retrieval.max_concurrent_s
 
 #### Scenario: Result order
 - **WHEN** several stores return hits
-- **THEN** there is one result per store with hits, hits are never interleaved across stores, and results are ordered by best hit score and then by the set's position in the library
+- **THEN** there is one result per store with hits, hits are never interleaved across stores, and results are in library order
+
+### Requirement: Order of results from several stores
+Results of vector stores SHALL be in the order of the document sets in the library. The engine SHALL NOT order or merge them by score, because every store scores in its own way and a hybrid score only ranks hits inside its store.
+
+#### Scenario: Better score in a later set
+- **WHEN** the second document set of a library has a hit with a higher score than every hit of the first
+- **THEN** the result of the first set still comes first
+
+### Requirement: Higher scores are better
+Within one result, a hit with a higher `score` SHALL be the better one for every similarity the `vectordb` operator can create for dense vectors. An adapter SHALL NOT send the card's `similarity` to the store, because the operator accepts an existing index with another one.
+
+#### Scenario: Distance and similarity
+- **WHEN** an index uses `l2` or `manhattan`, where smaller is closer, or `inner_product` or `cosine`, where larger is closer
+- **THEN** the closest chunk has the highest score in each of them
+
+#### Scenario: Card and index disagree
+- **WHEN** the card records `cosine` and the index was created with `l2`
+- **THEN** the search succeeds and ranks by `l2`
 
 ### Requirement: Dense and hybrid search by provider
-The engine SHALL search each store through the adapter registered for its provider. A store with a sparse field SHALL be searched with a hybrid dense and sparse query, and a hybrid failure on a provider that supports a dense fallback SHALL fall back to dense only. A provider added later SHALL need only an adapter and a registration.
+The engine SHALL search each store through the adapter registered for its provider. A store with a sparse field SHALL be searched with a hybrid dense and sparse query, and a hybrid failure on a provider with a dense fallback SHALL fall back to dense only. To query a provider added later, the engine SHALL need only an adapter, which declares whether it filters by user, and a registration.
 
 #### Scenario: Hybrid with fallback
 - **WHEN** a Milvus store has a sparse field and the hybrid query fails
@@ -169,15 +191,42 @@ The engine SHALL search each store through the adapter registered for its provid
 - **WHEN** an adapter is registered for a new provider name
 - **THEN** stores of that provider are searched without any other change
 
+### Requirement: More sections of the best documents
+After a store returns hits, the engine SHALL search the same store once more, only inside the documents of its best hits: at most `retrieval.vector.focus_documents` documents, in the order of their best hit. It SHALL append at most `retrieval.vector.focus_sections` hits that are not in the first result, after the first ones. It SHALL use the same access filter as the first search and the time that search left. `focus_documents` 0 SHALL turn it off.
+
+#### Scenario: Answer in another section
+- **WHEN** a document is among the best hits, but its section with the answer is not among the first `limit` hits
+- **THEN** that section is searched for inside the document and appended to the hits
+
+#### Scenario: Protected set
+- **WHEN** the set is protected and a chunk of a found document does not list the caller
+- **THEN** the second search does not return that chunk
+
+#### Scenario: Second search fails
+- **WHEN** the second search fails or takes too long
+- **THEN** the first hits are returned and the store does not count as failed
+
+#### Scenario: Hits without a document ID
+- **WHEN** no hit has a document ID
+- **THEN** there is no second search
+
 ### Requirement: Optional reranking
-When a reranker is configured, the engine SHALL fetch `max(limit, rerank_candidates)` hits from a store, rerank them, and return at most `limit`. On a reranker error it SHALL return the first `limit` hits in their original order. With none configured, hits SHALL be returned in store order truncated to `limit`.
+When a reranker is configured, the engine SHALL fetch `max(limit, rerank_candidates)` hits from a store, rerank them, and return at most `limit`. On a reranker error or timeout it SHALL return the first `limit` hits in their original order. With none configured, hits SHALL be returned in store order truncated to `limit`. The same SHALL apply to the second search with its own limit.
+
+#### Scenario: Off by default
+- **WHEN** `retrieval.vector.reranker` is not set
+- **THEN** no reranking model is loaded or called
+
+#### Scenario: Scores
+- **WHEN** hits were reranked
+- **THEN** their `score` is the score of the reranking model
 
 #### Scenario: Reranker error
 - **WHEN** the reranker fails
 - **THEN** the original order truncated to `limit` is returned
 
 ### Requirement: Optional answer synthesis
-When an inference LLM is configured and at least one hit has text, the engine SHALL populate `generated_text` from a bounded context of at most `retrieval.synthesis.max_context_chunks` hits that have text, deduplicated by document id. The hits SHALL always be returned. A synthesis failure SHALL leave `generated_text` null and mark the response `partial`. With no LLM configured or no hit with text, `generated_text` SHALL be null and no LLM call SHALL be made.
+When an inference LLM is configured and at least one hit has text, the engine SHALL populate `generated_text` from the hits that have text, up to `retrieval.synthesis.max_context_characters` of text. The hits SHALL always be returned. A synthesis failure SHALL leave `generated_text` null and mark the response `partial`. With no LLM configured or no hit with text, `generated_text` SHALL be null and no LLM call SHALL be made.
 
 #### Scenario: Answer from hits
 - **WHEN** an LLM is configured and a search returns hits
@@ -195,6 +244,10 @@ When an inference LLM is configured and at least one hit has text, the engine SH
 - **WHEN** a search returns more hits from one store than fit into the context, and hits from a second store
 - **THEN** the context holds hits from both stores
 
+#### Scenario: Very long section
+- **WHEN** a hit holds more text than the context allows
+- **THEN** its text is cut, and the context still holds text of the other stores
+
 #### Scenario: No LLM
 - **WHEN** no LLM is configured
 - **THEN** `generated_text` is null and the hits are returned
@@ -202,6 +255,17 @@ When an inference LLM is configured and at least one hit has text, the engine SH
 #### Scenario: Synthesis failure
 - **WHEN** the LLM call fails
 - **THEN** the hits are returned, `generated_text` is null, and the response is `partial`
+
+### Requirement: Context by document
+The synthesis context SHALL group the sections of a document under the document's name, in the order they were found, and SHALL hold each section of a document once. A hit without a document ID SHALL stand alone, and an ID of a store that is not correlatable SHALL count only inside that store. The model SHALL be told that sections and documents can be missing.
+
+#### Scenario: Two sections of one document
+- **WHEN** two hits come from the same document
+- **THEN** the context has one entry with the document's name and both sections
+
+#### Scenario: One document refers to another
+- **WHEN** an invoice names a contract by its document name and sections of both were found
+- **THEN** the context shows which sections belong to that contract
 
 ### Requirement: Fail-closed handling of access-controlled document sets
 A document set SHALL be treated as ACL-protected whenever the resolver reports `acl_protected` true, that is, unless its data card records `propagate_source_acls` false. A set with no card, or whose card holds a null `propagate_source_acls`, is therefore protected.

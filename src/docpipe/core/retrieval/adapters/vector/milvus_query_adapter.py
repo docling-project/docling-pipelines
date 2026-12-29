@@ -3,13 +3,14 @@
 
 """Searches Milvus collections."""
 
+import json
 import math
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, ClassVar
 
-from pymilvus import AnnSearchRequest, MilvusException, RRFRanker
+from pymilvus import AnnSearchRequest, FunctionType, MilvusException, RRFRanker
 from pymilvus import MilvusClient as PyMilvusClient
 
 from docpipe.core.operators.vectordb.adapters.outbound.milvus.client import MilvusClient
@@ -47,48 +48,69 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
         query_text: str,
         limit: int,
         timeout_seconds: float,
+        document_ids: Sequence[str] = (),
     ) -> list[Hit]:
         """Return the best hits; a failed hybrid search is repeated as a dense one in the time that is left."""
         if target.acl_user is not None:
             raise ValueError("Milvus search cannot filter by user")
 
         deadline = time.monotonic() + timeout_seconds
+        document_filter = self._document_filter(target=target, document_ids=document_ids)
         if target.sparse_field is not None:
             try:
                 return self._hybrid_search(
                     target=target,
-                    sparse_field=target.sparse_field,
                     query_vector=query_vector,
                     query_text=query_text,
                     limit=limit,
+                    document_filter=document_filter,
                     deadline=deadline,
                 )
             except MilvusException as error:
                 # The error text can hold the server address.
                 logger.warning("Milvus hybrid search failed with %s, using dense search", type(error).__name__)
-        return self._dense_search(target=target, query_vector=query_vector, limit=limit, deadline=deadline)
+        return self._dense_search(
+            target=target,
+            query_vector=query_vector,
+            limit=limit,
+            document_filter=document_filter,
+            deadline=deadline,
+        )
 
     @classmethod
     def _hybrid_search(
         cls,
         *,
         target: VectorStoreTarget,
-        sparse_field: str,
         query_vector: Sequence[float],
         query_text: str,
         limit: int,
+        document_filter: str,
         deadline: float,
     ) -> list[Hit]:
         """Search by vector and by words, and merge the two rankings."""
-        dense = AnnSearchRequest(data=[list(query_vector)], anns_field=target.vector_field, param={}, limit=limit)
-        keywords = AnnSearchRequest(data=[query_text], anns_field=sparse_field, param={}, limit=limit)
+        dense = AnnSearchRequest(
+            data=[list(query_vector)],
+            anns_field=target.vector_field,
+            param={},
+            limit=limit,
+            filter=document_filter,
+        )
         with cls._loaded_collection(target=target, deadline=deadline) as client:
+            description = cls._describe(client=client, target=target, deadline=deadline)
+            keywords = AnnSearchRequest(
+                data=[query_text],
+                anns_field=cls._keyword_field(description=description, target=target),
+                param={},
+                limit=limit,
+                filter=document_filter,
+            )
             [rows] = client.hybrid_search(
                 target.path,
                 reqs=[dense, keywords],
                 ranker=RRFRanker(),
                 limit=limit,
-                output_fields=cls._output_fields(client=client, target=target, deadline=deadline),
+                output_fields=cls._output_fields(description=description, target=target),
                 timeout=cls._remaining(deadline=deadline),
             )
         return [cls._to_hit(row=row, target=target, score=row["distance"]) for row in rows]
@@ -100,16 +122,24 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
 
     @classmethod
     def _dense_search(
-        cls, *, target: VectorStoreTarget, query_vector: Sequence[float], limit: int, deadline: float
+        cls,
+        *,
+        target: VectorStoreTarget,
+        query_vector: Sequence[float],
+        limit: int,
+        document_filter: str,
+        deadline: float,
     ) -> list[Hit]:
         """Search by vector only."""
         with cls._loaded_collection(target=target, deadline=deadline) as client:
+            description = cls._describe(client=client, target=target, deadline=deadline)
             [rows] = client.search(
                 target.path,
                 data=[list(query_vector)],
                 anns_field=target.vector_field,
                 limit=limit,
-                output_fields=cls._output_fields(client=client, target=target, deadline=deadline),
+                filter=document_filter,
+                output_fields=cls._output_fields(description=description, target=target),
                 timeout=cls._remaining(deadline=deadline),
             )
             if not rows:
@@ -130,6 +160,15 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
             hits.append(cls._to_hit(row=row, target=target, score=score))
         return hits
 
+    @staticmethod
+    def _document_filter(*, target: VectorStoreTarget, document_ids: Sequence[str]) -> str:
+        """Build the expression that keeps only these documents, or an empty one for all of them."""
+        if not document_ids:
+            return ""
+        # A JSON list is a valid Milvus list, and its quoting keeps an ID from ending the expression. Milvus Lite does
+        # not support filter parameters.
+        return f"{target.document_id_field} in {json.dumps(list(document_ids), ensure_ascii=False)}"
+
     @classmethod
     @contextmanager
     def _loaded_collection(cls, *, target: VectorStoreTarget, deadline: float) -> Iterator[PyMilvusClient]:
@@ -147,13 +186,30 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
                 connection.close()
 
     @classmethod
-    def _output_fields(cls, *, client: PyMilvusClient, target: VectorStoreTarget, deadline: float) -> list[str]:
-        """Return the wanted fields the collection has; Milvus rejects a search that asks for any other."""
-        description: dict[str, Any] = client.describe_collection(  # type: ignore[assignment]
+    def _describe(cls, *, client: PyMilvusClient, target: VectorStoreTarget, deadline: float) -> dict[str, Any]:
+        """Return the fields and functions of the collection."""
+        return client.describe_collection(  # type: ignore[return-value]
             target.path, timeout=cls._remaining(deadline=deadline)
         )
+
+    @staticmethod
+    def _keyword_field(*, description: Mapping[str, Any], target: VectorStoreTarget) -> str:
+        """Return the field that BM25 fills from the text.
+
+        The planned name can be wrong: the vectordb operator names an unmapped field ``sparse_embeddings`` or
+        ``sparse_vector``, depending on whether the flow maps any other field, and the data card does not say which.
+        """
+        for function in description.get("functions", []):
+            if function["type"] == FunctionType.BM25 and target.text_field in function["input_field_names"]:
+                return str(function["output_field_names"][0])
+        raise MilvusException(message="The collection has no keyword field for its text")
+
+    @staticmethod
+    def _output_fields(*, description: Mapping[str, Any], target: VectorStoreTarget) -> list[str]:
+        """Return the wanted fields the collection has; Milvus rejects a search that asks for any other."""
         existing = {field["name"] for field in description["fields"]}
-        return [name for name in (target.document_id_field, target.text_field) if name in existing]
+        wanted = (target.document_id_field, target.document_name_field, target.text_field)
+        return [name for name in wanted if name in existing]
 
     @staticmethod
     def _remaining(*, deadline: float) -> float:
@@ -167,4 +223,9 @@ class MilvusVectorQueryAdapter(VectorStoreQueryPort):
     def _to_hit(*, row: dict[str, Any], target: VectorStoreTarget, score: float) -> Hit:
         """Read a result row; a field the collection does not have is None."""
         fields = row["entity"]
-        return Hit(document_id=fields.get(target.document_id_field), text=fields.get(target.text_field), score=score)
+        return Hit(
+            document_id=fields.get(target.document_id_field),
+            document_name=fields.get(target.document_name_field),
+            text=fields.get(target.text_field),
+            score=score,
+        )

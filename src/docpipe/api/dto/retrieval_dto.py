@@ -3,7 +3,7 @@
 
 """Request and response bodies of the retrieval routes."""
 
-from typing import Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 
@@ -64,6 +64,7 @@ class RetrievalHitResponse(BaseModel):
     """One chunk that matched the question."""
 
     document_id: str | None = Field(description="Document the chunk belongs to")
+    document_name: str | None = Field(description="Name of that document, when the store holds it")
     text: str | None = Field(description="Text of the chunk")
     score: float = Field(description="Similarity score; only comparable within one result")
 
@@ -77,9 +78,31 @@ class RetrievalResultMetadata(BaseModel):
 class RetrievalResultResponse(BaseModel):
     """The hits of one store, best first."""
 
-    source: str = Field(description="Kind of store that was searched", examples=["vector"])
+    source: Literal["vector"] = Field(default="vector", description="A vector store was searched")
     data: list[RetrievalHitResponse] = Field(description="Matching chunks")
     metadata: RetrievalResultMetadata
+
+
+class RetrievalSqlDataResponse(BaseModel):
+    """Rows of a query."""
+
+    columns: list[str] = Field(description="Names of the selected columns")
+    rows: list[list[Any]] = Field(description="Values in the order of the columns; long ones are shortened")
+
+
+class RetrievalSqlResultMetadata(BaseModel):
+    """Where the rows came from."""
+
+    document_set_ids: list[str] = Field(description="Document sets whose tables were queried")
+    statement: str = Field(description="SQL statement that was run")
+
+
+class RetrievalSqlResultResponse(BaseModel):
+    """The rows a generated query returned from the table of a document set."""
+
+    source: Literal["sql"] = Field(default="sql", description="The table of a document set was queried")
+    data: RetrievalSqlDataResponse
+    metadata: RetrievalSqlResultMetadata
 
 
 class RetrievalAdditionalInfo(BaseModel):
@@ -95,7 +118,9 @@ class RetrievalSearchResponse(BaseModel):
     status: QueryStatus = Field(description="partial when some stores were left out, error when all of them failed")
     execution_time: int = Field(ge=0, description="Duration in milliseconds")
     generated_text: str | None = Field(description="Written answer, null when none was produced")
-    results: list[RetrievalResultResponse] = Field(description="Hits per store")
+    results: list[Annotated[RetrievalResultResponse | RetrievalSqlResultResponse, Field(discriminator="source")]] = (
+        Field(description="Rows per queried table, then hits per vector store")
+    )
     additional_info: RetrievalAdditionalInfo
 
 

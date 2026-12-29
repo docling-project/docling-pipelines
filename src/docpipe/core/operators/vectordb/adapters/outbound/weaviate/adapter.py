@@ -53,6 +53,14 @@ class WeaviateAdapter(VectorStorePort):
 
     ADAPTER_NAME = ADAPTER_NAME
     ADAPTER_DISPLAY_NAME = "Weaviate"
+    SIMILARITY_SETTING = "distance_metric"
+    SIMILARITY_NAMES = {  # noqa: RUF012
+        "cosine": "cosine",
+        "dot": "inner_product",
+        "l2-squared": "l2",
+        "manhattan": "manhattan",
+        "hamming": "hamming",
+    }
 
     def __init__(self, **adapter_config: Any) -> None:
         # Light construction (same as the OpenSearch and Milvus adapters): read keys, parse provider_config,

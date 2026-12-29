@@ -7,7 +7,8 @@ This port defines the contract that all vector database adapters must implement.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 import pyarrow as pa
 from pydantic import BaseModel
@@ -23,10 +24,25 @@ class VectorStorePort(ABC):
     Attributes:
         ADAPTER_NAME: Unique identifier for the adapter (e.g., 'opensearch')
         ADAPTER_DISPLAY_NAME: Human-readable name for UI display
+        SIMILARITY_SETTING: Name of the setting that chooses the vector similarity
+        SIMILARITY_NAMES: Shared name of each value of that setting: ``cosine``, ``inner_product``, ``l2``,
+            ``manhattan``, ``hamming`` or ``jaccard``
     """
 
     ADAPTER_NAME: str
     ADAPTER_DISPLAY_NAME: str
+    SIMILARITY_SETTING: ClassVar[str | None] = None
+    SIMILARITY_NAMES: ClassVar[Mapping[str, str]] = {}
+
+    @classmethod
+    def configured_similarity(cls, *, settings: Mapping[str, Any]) -> str | None:
+        """Return the shared name of the similarity these settings ask for, or None when it is unknown."""
+        if cls.SIMILARITY_SETTING is None:
+            return None
+        value = settings.get(cls.SIMILARITY_SETTING)
+        if value is None:
+            value = cls.get_config_schema().model_fields[cls.SIMILARITY_SETTING].default
+        return cls.SIMILARITY_NAMES.get(value) if isinstance(value, str) else None
 
     @staticmethod
     @abstractmethod

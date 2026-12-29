@@ -89,7 +89,7 @@ Retrieval SHALL be disabled by default. While `retrieval.enabled` is false, ever
 - **THEN** `/v2/retrieval/readyz` returns `503`
 
 ### Requirement: Query response
-A `QueryResponse` SHALL contain `request_id`, `generated_text` (null when no answer was produced), `results`, `additional_info`, `status` (`success`, `partial`, or `error`), and `execution_time` in whole milliseconds. Each vector result SHALL have `source` `vector`, a `data` list of hits with `document_id`, `text`, and `score`, and `metadata` with the `document_set_id`. Other result sources are defined by later capabilities.
+A `QueryResponse` SHALL contain `request_id`, `generated_text` (null when no answer was produced), `results`, `additional_info`, `status` (`success`, `partial`, or `error`), and `execution_time` in whole milliseconds. Each vector result SHALL have `source` `vector`, a `data` list of hits with `document_id`, `document_name`, `text`, and `score`, and `metadata` with the `document_set_id`. Other result sources are defined by later capabilities.
 
 #### Scenario: Required fields
 - **WHEN** any search completes

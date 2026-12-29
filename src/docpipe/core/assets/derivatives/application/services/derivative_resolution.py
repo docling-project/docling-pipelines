@@ -101,6 +101,7 @@ class DerivativeResolution:
             path=card_store.path,
             connection=card_store.connection,
             add_sparse_vector=card_store.add_sparse_vector,
+            similarity=card_store.similarity,
             embedding=DerivativeResolution._embedding_spec(embedding=embedding),
             column_mapping=columns,
             # Without mappings the vectordb operator still writes id to its default document_id column.
@@ -155,6 +156,7 @@ class DerivativeResolution:
         vector_feature = embedding.feature if embedding else None
         return ColumnMapping(
             document_id=column_by_feature.get(columns.ID),
+            document_name=column_by_feature.get(columns.NAME),
             text=column_by_feature.get(columns.DOC_COLUMN_DEFAULT),
             vector=column_by_feature.get(vector_feature) if vector_feature else None,
             sparse=column_by_feature.get(columns.SPARSE_EMBEDDINGS_COLUMN_DEFAULT),

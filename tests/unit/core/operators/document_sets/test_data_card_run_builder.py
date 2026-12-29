@@ -115,6 +115,17 @@ class TestDag:
         assert _types(record) == ["ingest_source", "chunker", "embeddings", "vectordb"]
         assert record.run.operators[-1].derivative_store.name == "opensearch"
 
+    def test_embeddings_between_the_document_set_and_vectordb_are_listed(self):
+        dag = [
+            _node("a", "ingest_source"),
+            _node(DOC_SET, "document_set", parents=("a",)),
+            _node("c", "chunker", parents=(DOC_SET,)),
+            _node("e", "embeddings", parents=("c",), config={"embeddings_model_id": "m1"}),
+            _node("unused", "embeddings", parents=("c",)),
+            _node("v", "vectordb", parents=("e",)),
+        ]
+        assert [op.node_id for op in _build(_config(dag)).run.operators] == ["a", "e", "v"]
+
     def test_two_embedding_branches_are_both_listed(self):
         dag = [
             _node("a", "ingest_source"),
@@ -503,6 +514,20 @@ class TestVectorDB:
 
     def test_sparse_default(self):
         assert self._store({}).add_sparse_vector is False
+
+    @pytest.mark.parametrize(
+        ("provider", "settings", "similarity"),
+        [
+            ("milvus", {"metric_type": "COSINE"}, "cosine"),
+            ("weaviate", {"distance_metric": "dot"}, "inner_product"),
+            ("opensearch", {}, "l2"),
+            ("weaviate", {}, "cosine"),
+            ("milvus", {"metric_type": "${METRIC}"}, None),
+            ("a-new-store", {}, None),
+        ],
+    )
+    def test_similarity_uses_the_shared_names(self, provider, settings, similarity):
+        assert self._store({"provider": provider, "provider_config": settings}).similarity == similarity
 
     def test_feature_mappings_recorded_as_written(self):
         mappings = [

@@ -110,6 +110,7 @@ The resolver never invents index column names. Consumers apply the `vectordb` op
 | Key | Taken from the mapping item whose `feature_name` is |
 |---|---|
 | `document_id` | `id` |
+| `document_name` | `name` |
 | `text` | `content` |
 | `vector` | the paired embedding's `feature` |
 | `sparse` | `sparse_embeddings` |

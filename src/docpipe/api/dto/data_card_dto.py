@@ -85,6 +85,9 @@ class DataCardDerivativeStoreResponse(BaseModel):
     path: str | None = Field(default=None, description="Index or collection name", examples=["support_v1"])
     connection: str | None = Field(default=None, description="Connection label", examples=["opensearch-prod"])
     add_sparse_vector: bool | None = Field(default=None, description="Whether a sparse vector is also written")
+    similarity: str | None = Field(
+        default=None, description="Vector similarity the flow asks for", examples=["cosine", "inner_product", "l2"]
+    )
     feature_mappings: list[DataCardFeatureMappingResponse] | None = Field(
         default=None, description="Feature to column mappings, null when not set"
     )

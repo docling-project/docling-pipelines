@@ -10,6 +10,7 @@ import io
 import itertools
 import logging
 import uuid
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
@@ -19,7 +20,7 @@ from unittest.mock import MagicMock
 import pytest
 from opensearchpy import OpenSearch
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
-from pymilvus import MilvusException
+from pymilvus import FunctionType, MilvusException
 
 from docpipe.api.auth.dependencies import LOCAL_PRINCIPAL_USERNAME
 from docpipe.core.retrieval.adapters.vector import (
@@ -43,14 +44,22 @@ _TARGET = VectorStoreTarget(
     connection={"host": "localhost"},
     embedding=EmbeddingModel(provider="litellm", model_id="m"),
     document_id_field="my_id",
+    document_name_field="my_name",
     text_field="my_text",
     vector_field="my_vector",
 )
 _HYBRID_TARGET = replace(_TARGET, sparse_field="my_sparse")
 
 
-def _search(adapter: VectorStoreQueryPort, target: VectorStoreTarget) -> list[Hit]:
-    return adapter.search(target=target, query_vector=[0.1, 0.2], query_text="question", limit=5, timeout_seconds=1.5)
+def _search(adapter: VectorStoreQueryPort, target: VectorStoreTarget, *, document_ids: Sequence[str] = ()) -> list[Hit]:
+    return adapter.search(
+        target=target,
+        query_vector=[0.1, 0.2],
+        query_text="question",
+        limit=5,
+        timeout_seconds=1.5,
+        document_ids=document_ids,
+    )
 
 
 @pytest.fixture
@@ -137,7 +146,9 @@ class TestOpenSearch:
     def client(self, connection_class: dict[str, MagicMock]) -> MagicMock:
         client = connection_class["opensearch"].return_value.connect.return_value
         client.indices.get_field_mapping.return_value = {"docs": _field_mapping(readers="keyword")}
-        client.search.return_value = {"hits": {"hits": [{"_score": 0.9, "_source": {"my_id": "doc"}}]}}
+        client.search.return_value = {
+            "hits": {"hits": [{"_score": 0.9, "_source": {"my_id": "doc", "my_name": "a.pdf"}}]}
+        }
         return client
 
     def _sent_body(self, *, client: MagicMock, target: VectorStoreTarget) -> dict[str, Any]:
@@ -145,7 +156,9 @@ class TestOpenSearch:
         return client.search.call_args.kwargs["body"]
 
     def test_missing_text_gives_a_hit_without_text(self, client: MagicMock) -> None:
-        assert _search(OpenSearchVectorQueryAdapter(), _TARGET) == [Hit(document_id="doc", text=None, score=0.9)]
+        assert _search(OpenSearchVectorQueryAdapter(), _TARGET) == [
+            Hit(document_id="doc", document_name="a.pdf", text=None, score=0.9)
+        ]
 
     def test_incomplete_result_is_an_error(self, client: MagicMock) -> None:
         _search(OpenSearchVectorQueryAdapter(), _TARGET)
@@ -155,7 +168,7 @@ class TestOpenSearch:
     def test_unprotected_store_has_no_filter(self, client: MagicMock) -> None:
         assert self._sent_body(client=client, target=_TARGET) == {
             "size": 5,
-            "_source": ["my_id", "my_text"],
+            "_source": ["my_id", "my_name", "my_text"],
             "query": {"knn": {"my_vector": {"vector": [0.1, 0.2], "k": 5}}},
         }
 
@@ -164,10 +177,22 @@ class TestOpenSearch:
 
         knn, keywords = self._sent_body(client=client, target=target)["query"]["hybrid"]["queries"]
 
-        assert knn["knn"]["my_vector"]["filter"] == {"term": {"readers": "alice"}}
-        assert keywords["bool"] == {
-            "must": {"match": {"my_text": "question"}},
-            "filter": {"term": {"readers": "alice"}},
+        readable = [{"term": {"readers": "alice"}}]
+        assert knn["knn"]["my_vector"]["filter"] == {"bool": {"filter": readable}}
+        assert keywords["bool"] == {"must": {"match": {"my_text": "question"}}, "filter": readable}
+
+    def test_search_inside_documents_keeps_the_user_filter(self, client: MagicMock) -> None:
+        client.indices.get_field_mapping.side_effect = [
+            {"docs": _field_mapping(readers="keyword")},
+            {"docs": {"mappings": {"my_id.keyword": {"mapping": {"keyword": {"type": "keyword"}}}}}},
+        ]
+        target = replace(_TARGET, acl_user="alice", allowed_users_field="readers")
+
+        _search(OpenSearchVectorQueryAdapter(), target, document_ids=["a", "b"])
+
+        body = client.search.call_args.kwargs["body"]
+        assert body["query"]["knn"]["my_vector"]["filter"] == {
+            "bool": {"filter": [{"term": {"readers": "alice"}}, {"terms": {"my_id.keyword": ["a", "b"]}}]}
         }
 
     def test_analyzed_text_is_filtered_on_its_keyword_part(self, client: MagicMock) -> None:
@@ -177,7 +202,9 @@ class TestOpenSearch:
 
         body = self._sent_body(client=client, target=replace(_TARGET, acl_user="bob", allowed_users_field="readers"))
 
-        assert body["query"]["knn"]["my_vector"]["filter"] == {"term": {"readers.keyword": "bob"}}
+        assert body["query"]["knn"]["my_vector"]["filter"] == {
+            "bool": {"filter": [{"term": {"readers.keyword": "bob"}}]}
+        }
 
     @pytest.mark.parametrize(
         "mapping",
@@ -205,7 +232,9 @@ class TestOpenSearch:
 
         body = self._sent_body(client=client, target=target)
 
-        assert body["query"]["knn"]["my_vector"]["filter"] == {"bool": {"must_not": [{"match_all": {}}]}}
+        assert body["query"]["knn"]["my_vector"]["filter"] == {
+            "bool": {"filter": [{"bool": {"must_not": [{"match_all": {}}]}}]}
+        }
 
     def test_settings_from_the_environment_are_converted(
         self, client: MagicMock, connection_class: dict[str, MagicMock]
@@ -227,16 +256,34 @@ class TestMilvus:
     @pytest.fixture
     def client(self, connection_class: dict[str, MagicMock]) -> MagicMock:
         client = connection_class["milvus"].return_value.connect.return_value
-        client.describe_collection.return_value = {"fields": [{"name": "my_text"}, {"name": "my_vector"}]}
+        client.describe_collection.return_value = {
+            "fields": [{"name": "my_name"}, {"name": "my_text"}, {"name": "my_vector"}],
+            "functions": [
+                self._bm25(text_field="my_title", output_field="title_words"),
+                self._bm25(text_field="my_text", output_field="my_sparse"),
+            ],
+        }
         client.list_indexes.return_value = ["index"]
         client.describe_index.return_value = {"metric_type": "COSINE"}
-        client.search.return_value = [[{"distance": 0.25, "entity": {"my_text": "text"}}]]
+        client.search.return_value = [[{"distance": 0.25, "entity": {"my_name": "a.pdf", "my_text": "text"}}]]
         client.hybrid_search.return_value = [[{"distance": 0.03, "entity": {"my_text": "text"}}]]
         return client
 
+    @staticmethod
+    def _bm25(*, text_field: str, output_field: str) -> dict[str, Any]:
+        return {"type": FunctionType.BM25, "input_field_names": [text_field], "output_field_names": [output_field]}
+
     def test_only_existing_fields_are_requested(self, client: MagicMock) -> None:
-        assert _search(MilvusVectorQueryAdapter(), _TARGET) == [Hit(document_id=None, text="text", score=0.25)]
-        assert client.search.call_args.kwargs["output_fields"] == ["my_text"]
+        assert _search(MilvusVectorQueryAdapter(), _TARGET) == [
+            Hit(document_id=None, document_name="a.pdf", text="text", score=0.25)
+        ]
+        assert client.search.call_args.kwargs["output_fields"] == ["my_name", "my_text"]
+
+    def test_document_id_cannot_leave_the_filter(self, client: MagicMock) -> None:
+        _search(MilvusVectorQueryAdapter(), _HYBRID_TARGET, document_ids=["a", 'b"] or my_id != "'])
+
+        expected = r"""my_id in ["a", "b\"] or my_id != \""]"""
+        assert [request.expr for request in client.hybrid_search.call_args.kwargs["reqs"]] == [expected, expected]
 
     def test_l2_distance_becomes_a_score(self, client: MagicMock) -> None:
         client.describe_index.return_value = {"metric_type": "L2"}
@@ -318,6 +365,21 @@ class TestMilvus:
         assert hit.score == 0.03
         client.search.assert_not_called()
 
+    @pytest.mark.parametrize("planned", ["not_in_the_collection", "my_name", "title_words"])
+    def test_hybrid_search_uses_the_keyword_field_of_the_text(self, client: MagicMock, planned: str) -> None:
+        _search(MilvusVectorQueryAdapter(), replace(_TARGET, sparse_field=planned))
+
+        requests = client.hybrid_search.call_args.kwargs["reqs"]
+        assert [request.anns_field for request in requests] == ["my_vector", "my_sparse"]
+
+    def test_collection_without_keyword_field_is_searched_by_vector(self, client: MagicMock) -> None:
+        client.describe_collection.return_value["functions"] = []
+
+        [hit] = _search(MilvusVectorQueryAdapter(), _HYBRID_TARGET)
+
+        assert hit.score == 0.25
+        client.hybrid_search.assert_not_called()
+
     def test_failed_hybrid_search_falls_back_to_dense(
         self, client: MagicMock, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -334,13 +396,16 @@ class TestWeaviate:
     @pytest.fixture
     def query(self, connection_class: dict[str, MagicMock]) -> MagicMock:
         query = connection_class["weaviate"].return_value.connect.return_value.collections.get.return_value.query
-        row = SimpleNamespace(properties={"my_text": "text"}, metadata=SimpleNamespace(distance=0.25, score=0.7))
+        properties = {"my_name": "a.pdf", "my_text": "text"}
+        row = SimpleNamespace(properties=properties, metadata=SimpleNamespace(distance=0.25, score=0.7))
         query.near_vector.return_value.objects = [row]
         query.hybrid.return_value.objects = [row]
         return query
 
     def test_dense_search_uses_the_named_vector(self, query: MagicMock) -> None:
-        assert _search(WeaviateVectorQueryAdapter(), _TARGET) == [Hit(document_id=None, text="text", score=0.75)]
+        assert _search(WeaviateVectorQueryAdapter(), _TARGET) == [
+            Hit(document_id=None, document_name="a.pdf", text="text", score=0.75)
+        ]
         assert query.near_vector.call_args.kwargs["target_vector"] == "my_vector"
         query.hybrid.assert_not_called()
 
@@ -448,3 +513,12 @@ def test_handler_on_any_logger_is_muted(handler_owner: str, client: str) -> None
         logging.getLogger(handler_owner).removeHandler(handler)
 
     assert output.getvalue() == "after\n"
+
+    @pytest.mark.parametrize("target", [_TARGET, _HYBRID_TARGET], ids=["dense", "hybrid"])
+    def test_search_inside_documents_filters_by_their_ids(self, query: MagicMock, target: VectorStoreTarget) -> None:
+        query.near_vector.return_value.objects = query.hybrid.return_value.objects = []
+
+        _search(WeaviateVectorQueryAdapter(), target, document_ids=["a-1"])
+
+        [sent] = [call.kwargs["filters"] for call in (*query.near_vector.mock_calls, *query.hybrid.mock_calls)]
+        assert (sent.target, sent.value) == ("my_id", ["a-1"])

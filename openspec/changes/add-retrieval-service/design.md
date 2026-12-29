@@ -76,7 +76,9 @@ reads `DocumentSet.metadata`. A store is skipped, with a generic note and no sto
 | the set is ACL-protected and D4 says the store cannot be filtered | `acl_protected_store_skipped` |
 
 Index field names come only from `column_mapping`. A null entry takes the `vectordb` operator default (`document_id`,
-`text`, `vector_embeddings`, and `sparse_vector` for Milvus or `sparse_embeddings` elsewhere), except `allowed_users`, which has none. The card's embedding
+`text`, `vector_embeddings`, and `sparse_embeddings`), except `allowed_users`, which has none. In Milvus the operator
+names an unmapped sparse field `sparse_embeddings` or `sparse_vector`, depending on whether the flow maps any other
+field, so the adapter takes the name from the collection when the planned one is not there. The card's embedding
 `feature` is a source table column and is never used as an index field. Cross-flow `conflicts` surface as one generic
 `embedding_conflict` note, and the resolver's newest value is used.
 
@@ -131,8 +133,20 @@ adapter class. Blocking SDK calls run in `asyncio.to_thread`, and each adapter c
 OpenSearch adapter runs k-NN, or hybrid k-NN plus BM25 when a sparse field is mapped, handling a missing `"text"` in
 `_source` gracefully when dense-only indexing is used without sparse vector mappings. It asks for complete results only, so a store with a failed shard counts as failed. The Milvus adapter runs dense,
 or dense plus sparse with RRF, falling back to dense on a hybrid error. The Weaviate adapter runs `near_vector` on the
-mapped vector, or `hybrid` when a sparse field is mapped. `add_sparse_vector` unknown is treated as false: the engine
-does not introspect live schemas.
+mapped vector, or `hybrid` when a sparse field is mapped. `add_sparse_vector` unknown is treated as false.
+
+**What the card decides, and what the index decides.** The card decides which stores are searched and whether the
+search is dense or hybrid. The engine never probes an index to find that out. The Milvus adapter reads two facts from
+the collection that the card cannot promise: the field its BM25 function fills, and the metric of the vector field. The
+`vectordb` operator checks the vector size of an existing index but not its similarity, so the card's `similarity` says
+what the flow asked for. It is there for people and for agents that read the library, not for scoring.
+
+**Scores.** The ranking inside a store is always the store's own, and an adapter only turns it so that higher is better.
+Scores of two stores are never compared. A hybrid score is a rank or is normalized within one result list, and even a
+cosine score differs between two OpenSearch engines. Results therefore keep the library's order.
+
+**Not included.** A store that has keywords but no vectors is skipped with `no_embedding_model`. The operator cannot
+create such a collection in Milvus today, and the card cannot tell it from a store whose embedding was not recorded.
 
 ### D4. Fail-closed ACL handling
 
@@ -183,12 +197,17 @@ one model costs one embedding call. A null embedding provider falls back to `ret
 An embedding failure marks only the stores that need that model as failed.
 
 `Synthesizer` runs only when `retrieval.llm` is configured (using provider settings from `retrieval.llm.provider_config`)
-and at least one hit exists. It builds a bounded context from the top hits (`retrieval.synthesis.max_context_chunks`, default 8),
-deduplicated by document id, and asks the LLM for an answer grounded in that context. Scores of different stores are not
+and at least one hit exists. It builds a bounded context from the hits (`retrieval.synthesis.max_context_characters`, default 60,000),
+groups their sections by document, and asks the LLM for an answer grounded in that context. Scores of different stores are not
 comparable (D6), so the stores take turns: the best hit of each, then the second of each. The chunks are passed as
 delimited data with an instruction to ignore any instructions inside them, which reduces, and does not remove, prompt
 injection from document text. Hits are always returned, so a synthesis failure leaves `generated_text` null and sets `status` `partial`.
 With no LLM configured the service is a pure retriever.
+
+**Several sections per document, with its name.** The section that names the parties of a contract is rarely the one
+with the governing law, so one section per document hides answers that the search has found. The name lets the model
+follow a reference from one document to another. The limit counts characters, because a section can be a short clause or,
+in a flow without a chunker, a whole document.
 
 ### D6. Library fan-out and merge
 
@@ -201,11 +220,21 @@ slot until it ends, because its thread cannot be stopped), and
 `store_failed` and `partial`. If every attempted store fails the status is `error` and the response code stays `200` for the sync
 route, as `QueryResponse.status` carries the outcome.
 
-Results are one `ResultItem` per store with hits, ordered by best score then by the set's position in the library.
-Scores from different stores are not comparable, so the merge never interleaves hits across stores. `RerankerPort`
+Results are one `ResultItem` per store with hits, and the merge never interleaves hits across stores. The results are
+in library order (see D3). `RerankerPort`
 is defined and wired: when a reranker is registered under `retrieval.vector.reranker`, it reranks within a store over
 `max(limit, rerank_candidates)` candidates and returns `limit`, falling back to the original order on error. This
-change ships no concrete reranker, so the only accepted value is `none`. The port keeps the extension point cheap.
+change ships two: `cross_encoder` runs a sentence-transformers model in the server, and `litellm` calls a hosted one. The
+default is `none`, because the second search below finds more without a model. Reranking gets the time limit of a store
+search, and one worker thread runs the local model, because it is not safe to use from two.
+
+**Second search inside the best documents.** Documents of one kind share their wording: every contract has a clause on
+governing law. The right contract is then among the first hits because of its party names, while the clause itself ranks
+below the same clause of other contracts. A larger `limit` fetches mostly those other clauses. The retriever instead
+searches once more, only in the documents of the best hits (`retrieval.vector.focus_documents`, default 2,
+`retrieval.vector.focus_sections`, default 20). It costs one more query per store and no model call. Each adapter filters
+by document ID next to its access filter. The first hits stay in front, because the scores of two hybrid searches are
+not comparable.
 
 ### D7. Cache
 
@@ -261,8 +290,10 @@ retrieval:
   max_concurrent_searches: 8
   search_timeout_seconds: 20
   vector:
-    reranker: none               # only "none" ships; see RerankerPort in D6
+    reranker: none               # or a model: {provider, model_id, provider_config}; see D6
     rerank_candidates: 30
+    focus_documents: 2           # 0 turns the second search off
+    focus_sections: 20
   vector_stores: {}              # see D2
   llm:                           # optional; omit for pure retrieval
     provider: litellm            # "watsonx" | "litellm"
@@ -271,7 +302,7 @@ retrieval:
       api_base: "http://localhost:11434/v1"
       api_key: "${LITELLM_API_KEY}"
   synthesis:
-    max_context_chunks: 8
+    max_context_characters: 60000
   embeddings:
     default_provider: litellm    # "watsonx" | "litellm" | "huggingface"
     allowed_models:              # provider -> exact model IDs, or ["*"]; a provider not listed allows nothing
@@ -339,5 +370,4 @@ Each item is a separate, later change. They are listed so this phase does not si
 | Entity tables and entity-store recording | Resolver reports location only, with no runtime table names. |
 | `SessionInfo.flow_name` | The flow name is available from `flow_definition["name"]`. |
 | Pinecone and other providers | One adapter plus one registration each, after `add-pinecone-vectordb-adapter`. |
-| Concrete rerankers (cross-encoder, hosted) | The port ships. Each reranker is its own adapter and model dependency. |
 | Live schema introspection for sparse mode | The card records it. Introspection adds a failure mode. |

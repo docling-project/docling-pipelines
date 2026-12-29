@@ -113,6 +113,7 @@ The `flows` section nests flow, job and run:
                       "path": "support_v1",
                       "connection": "opensearch-prod",
                       "add_sparse_vector": false,
+                      "similarity": "cosine",
                       "feature_mappings": null
                     }
                   }
@@ -130,15 +131,18 @@ The `flows` section nests flow, job and run:
 ## What is recorded
 
 For each run the operator lists the nodes upstream of the `document_set` node, plus any `vectordb` node downstream of
-it, in flow order. A `vectordb` node on a sibling branch is not listed.
+it and the `embeddings` nodes on the way there, in flow order. A `vectordb` node on a sibling branch is not listed.
 
 | Operator | What the card holds |
 |---|---|
 | `ingest_source` | Provider name and location: bucket, drive, host, folder or path. URLs are reduced to scheme, host, port and path |
 | `chunker` | Chunk type and size |
 | `embeddings` | Provider (default `litellm`), model ID, source column, vector dimension, and `dense` or `binary` |
-| `vectordb` | Store provider, index or collection name, the `connection` label, `add_sparse_vector`, and `feature_mappings` when the node sets them |
+| `vectordb` | Store provider, index or collection name, the `connection` label, `add_sparse_vector`, `similarity`, and `feature_mappings` when the node sets them |
 | other operators | Type, node ID and name only |
+
+`similarity` is what the flow asks for: `cosine`, `inner_product`, `l2`, `manhattan`, `hamming` or `jaccard`, or the
+default of the store when the node sets none. An index that existed before the run can use another one.
 
 The run header holds the start time (`executed_at`, UTC), the duration in whole seconds, and the job's document counts
 (the rows the `document_set` node received and stored).
@@ -296,6 +300,7 @@ OSS adds these fields, which an enterprise card loads as null:
 - `embeddings[].provider`
 - `derivative_store.add_sparse_vector`
 - `derivative_store.connection`
+- `derivative_store.similarity`
 
 `derivative_store.feature_mappings` is modelled as the enterprise card has it: a list of `{feature_name,
 mapped_column_name}` items, recorded as written on the `vectordb` node and null when the node sets none. The

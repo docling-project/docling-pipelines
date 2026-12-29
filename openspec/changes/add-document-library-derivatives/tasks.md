@@ -34,6 +34,10 @@ Prerequisite: `add-document-set-data-card` is implemented, so the card records `
 - [x] 5.1 [backend] Update the two `is_derivative_available` examples in `docs/guides/USER_GUIDE_DOCUMENT_LIBRARIES.md` and add a short note on the listing behaviour change. Verify: links are relative and code fences have language tags.
 - [x] 5.2 [backend] Add a section to `docs/guides/DOCUMENT_SET_DATA_CARD.md` on how the card is resolved into derivatives (latest run, connection label, ACL state). Verify: the section links to nothing outside `docs/`.
 
+## 5a. Similarity
+
+- [x] 5a.1 [backend] Carry `similarity` from the card to `VectorStoreDerivative`. Verify: resolver tests for a recorded and a null value.
+
 ## 6. Validation
 
 - [x] 6.1 [backend] `uv run ruff check --fix .`

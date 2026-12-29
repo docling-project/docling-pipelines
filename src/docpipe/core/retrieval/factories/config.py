@@ -27,17 +27,9 @@ class _ConfigBlock(BaseModel):
     model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
 
 
-class VectorConfig(_ConfigBlock):
-    """Settings for ordering the hits of a store."""
+class _ModelConfig(_ConfigBlock):
+    """A model and the settings for reaching or loading it."""
 
-    reranker: Literal["none"] = "none"
-    rerank_candidates: int = Field(default=30, ge=1)
-
-
-class LLMConfig(_ConfigBlock):
-    """The model that writes answers."""
-
-    provider: str
     model_id: str
     provider_config: dict[str, Any] = Field(default_factory=dict, repr=False)
 
@@ -48,10 +40,46 @@ class LLMConfig(_ConfigBlock):
         return _expand_placeholders(settings=value)
 
 
+class LLMConfig(_ModelConfig):
+    """The model that writes answers."""
+
+    provider: str
+
+
+class RerankerConfig(_ModelConfig):
+    """The model that sorts hits by how well they answer the question."""
+
+    provider: Literal["cross_encoder", "litellm"]
+
+
+class VectorConfig(_ConfigBlock):
+    """Settings for choosing the hits of a store."""
+
+    reranker: Literal["none"] | RerankerConfig = "none"
+    rerank_candidates: int = Field(default=30, ge=1)
+    focus_documents: int = Field(default=2, ge=0)
+    focus_sections: int = Field(default=20, ge=1)
+
+
 class SynthesisConfig(_ConfigBlock):
     """Bounds on the context an answer is written from."""
 
-    max_context_chunks: int = Field(default=8, ge=1)
+    max_context_characters: int = Field(default=60_000, ge=1)
+    max_sql_rows: int = Field(default=50, ge=1)
+
+
+class SqlConfig(_ConfigBlock):
+    """Limits on generated queries. Each one locks the document set database file while it runs."""
+
+    enabled: bool = False
+    timeout_seconds: float = Field(default=15, gt=0, le=3600)
+    interrupt_grace_seconds: float = Field(default=5, gt=0, le=3600)
+    lock_timeout_seconds: float = Field(default=5, gt=0, le=3600)
+    max_retries: int = Field(default=2, ge=0)
+    max_rows: int = Field(default=1000, ge=1)
+    # Written into a SET statement, which takes no parameters, so nothing but a size may pass.
+    max_memory: str = Field(default="512MB", pattern=r"^[1-9][0-9]*(KB|MB|GB|TB|KiB|MiB|GiB|TiB)$")
+    threads: int = Field(default=2, ge=1)
 
 
 class EmbeddingsConfig(_ConfigBlock):
@@ -102,6 +130,7 @@ class RetrievalConfig(_ConfigBlock):
     vector_stores: dict[str, dict[str, dict[str, Any]]] = Field(default_factory=dict, repr=False)
     llm: LLMConfig | None = None
     synthesis: SynthesisConfig = Field(default_factory=SynthesisConfig)
+    sql: SqlConfig = Field(default_factory=SqlConfig)
     embeddings: EmbeddingsConfig = Field(default_factory=EmbeddingsConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
     async_queue: AsyncQueueConfig = Field(default_factory=AsyncQueueConfig)
@@ -122,6 +151,11 @@ class RetrievalConfig(_ConfigBlock):
         if not isinstance(value, Mapping):
             raise ValueError("must map each provider to its connection settings")
         return {provider: _usable_connections(provider=provider, block=block) for provider, block in value.items()}
+
+    @property
+    def sql_enabled(self) -> bool:
+        """Whether document set tables are queried, which needs a model to write the SQL."""
+        return self.sql.enabled and self.llm is not None
 
 
 def _usable_connections(*, provider: str, block: Any) -> dict[str, dict[str, Any]]:
