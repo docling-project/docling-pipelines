@@ -259,6 +259,8 @@ class TestRows:
             ("NULL", None),
             ("true", True),
             ("1.5::DOUBLE", 1.5),
+            ("0.1::DOUBLE + 0.2::DOUBLE", 0.3),
+            ("1e300::DOUBLE", 1e300),
             ("'nan'::DOUBLE", "nan"),
             ("1.10::DECIMAL(5, 2)", "1.10"),
             ("DATE '2024-01-31'", "2024-01-31"),

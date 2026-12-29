@@ -91,8 +91,8 @@ class DuckDBSqlEngine(SQLEnginePort):
             case None | bool() | int():
                 return value
             case float():
-                # JSON has no NaN and no infinity.
-                return value if math.isfinite(value) else str(value)
+                # JSON has no NaN and no infinity. A sum such as 415772.07999999996 is rounded, or a model cuts it to .07.
+                return float(f"{value:.15g}") if math.isfinite(value) else str(value)
             case datetime() | date() | time():
                 return value.isoformat()
             case bytes() | bytearray() | memoryview():
