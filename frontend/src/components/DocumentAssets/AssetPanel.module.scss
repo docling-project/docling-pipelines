@@ -1,0 +1,70 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type' as *;
+@use '@carbon/react/scss/theme' as *;
+
+.content {
+  @include type-style('body-01');
+
+  padding: $spacing-03 $spacing-05 $spacing-06;
+  overflow-wrap: anywhere;
+
+  h3 {
+    @include type-style('heading-compact-01');
+
+    margin: 0;
+    line-height: $spacing-07;
+  }
+
+  p,
+  dl,
+  dd {
+    margin: 0;
+  }
+
+  p {
+    @include type-style('body-01');
+
+    color: $text-secondary;
+  }
+}
+
+.section {
+  margin-bottom: $spacing-06;
+}
+
+.editableHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.description {
+  white-space: pre-wrap;
+}
+
+.entries > div {
+  display: flex;
+  gap: $spacing-02;
+  margin-bottom: $spacing-02;
+
+  dt {
+    flex-shrink: 0;
+    color: $text-secondary;
+  }
+}
+
+.divider {
+  margin: 0 0 $spacing-06;
+  border: 0;
+  border-top: 1px solid $border-subtle-01;
+}
+
+.history > div {
+  margin-bottom: $spacing-04;
+
+  dt {
+    @include type-style('label-01');
+
+    color: $text-secondary;
+  }
+}

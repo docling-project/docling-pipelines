@@ -47,6 +47,7 @@ _BASE = "/document-libraries"
 _SET_1 = "11111111-1111-4111-8111-111111111111"
 _SET_2 = "22222222-2222-4222-8222-222222222222"
 _UNKNOWN = "99999999-9999-4999-8999-999999999999"
+_PROJECT = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 _PROJECT = "33333333-3333-4333-8333-333333333333"
 
 
@@ -169,6 +170,35 @@ class TestList:
     @pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 1001}, {"offset": -1}])
     def test_out_of_range_pagination_returns_400(self, client: TestClient, params: dict) -> None:
         assert client.get(_BASE, params=params).status_code == 400
+
+
+class TestProject:
+    """A library belongs to a project through its container_id."""
+
+    def test_list_returns_only_the_libraries_of_the_project(self, client: TestClient) -> None:
+        for name in ("Alpha", "Beta"):
+            _create(client, name=name, container_id=_PROJECT)
+        _create(client, name="Other project", container_id=_UNKNOWN)
+        _create(client, name="No project")
+
+        libraries = client.get(_BASE, params={"container_id": _PROJECT}).json()
+        page = client.get(_BASE, params={"container_id": _PROJECT, "limit": 1, "offset": 1}).json()
+
+        assert sorted(library["name"] for library in libraries) == ["Alpha", "Beta"]
+        assert {library["container_id"] for library in libraries} == {_PROJECT}
+        assert page == libraries[1:2]
+
+    def test_library_without_project_can_be_moved_into_one(self, client: TestClient) -> None:
+        created = _create(client)
+        assert created["container_id"] is None
+
+        client.patch(f"{_BASE}/{created['library_id']}", json={"container_id": _PROJECT})
+
+        assert client.get(f"{_BASE}/{created['library_id']}").json()["container_id"] == _PROJECT
+
+    def test_malformed_project_returns_400(self, client: TestClient) -> None:
+        assert client.get(_BASE, params={"container_id": "not-a-uuid"}).status_code == 400
+        assert client.post(_BASE, json={"name": "Alpha", "container_id": "not-a-uuid"}).status_code == 400
 
 
 class TestUpdate:

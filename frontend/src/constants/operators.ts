@@ -86,6 +86,9 @@ export const NodeOperator = {
   /** Entity curation using document class schemas */
   ENTITY_CURATION: 'entity_curation',
 
+  /** Curated entities as tables in DuckDB or PostgreSQL */
+  ENTITY_STORE: 'entity_store',
+
   /** ML text enrichment */
   ML_ENRICHMENT: 'ml_enrichment',
 

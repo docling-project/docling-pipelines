@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Document Library API DTOs.
 
 Request DTOs:
@@ -92,6 +95,15 @@ final_size_field = Field(
 
 tags_field: list[str] = Field(default_factory=list, title="Tags", description="Tags assigned to the document library")
 
+library_container_id_field = Field(
+    default=None,
+    title="Container ID",
+    description="Identifier of the project that the document library belongs to",
+    min_length=36,
+    max_length=36,
+    pattern=UUID_PATTERN,
+)
+
 # ============================================================================
 # EXAMPLE PAYLOADS
 # ============================================================================
@@ -122,6 +134,7 @@ document_library_example = {
     "original_size": 1073741824,
     "final_size": 1073741824,
     "tags": ["invoice", "billing"],
+    "container_id": "fc25ac1b-b603-4011-a11c-1be0f41d7b51",
     "created_by": "userA",
     "href": "https://cloud.ibm.com/data_quality/v3/projects/c19cde3a-5940-4c7a-ad0f-ee18f5f29c00/rules?limit=10",
 }
@@ -204,6 +217,7 @@ class DocumentLibraryPrototype(BaseModel):
         original_size: Optional input size in bytes
         final_size: Optional processed size in bytes
         tags: Optional list of tags
+        container_id: Optional ID of the project
     """
 
     library_id: str | None = Field(
@@ -220,6 +234,7 @@ class DocumentLibraryPrototype(BaseModel):
     original_size: int | None = original_size_field
     final_size: int | None = final_size_field
     tags: list[str] | None = tags_field
+    container_id: str | None = library_container_id_field
 
     @field_validator("name")
     @classmethod
@@ -253,6 +268,7 @@ class DocumentLibraryPatch(BaseModel):
         original_size: Optional new original size
         final_size: Optional new final size
         tags: Optional new tags list
+        container_id: Optional ID of the project
     """
 
     name: str | None = patch_name_field
@@ -261,6 +277,7 @@ class DocumentLibraryPatch(BaseModel):
     original_size: int | None = original_size_field
     final_size: int | None = final_size_field
     tags: list[str] | None = tags_field
+    container_id: str | None = library_container_id_field
 
     @field_validator("name")
     @classmethod
@@ -302,6 +319,7 @@ class DocumentLibrary(BaseModel):
         created_by: Optional creator username
         href: Optional hyperlink reference
         document_set_ids: List of document set IDs associated with this library
+        container_id: Optional ID of the project
     """
 
     library_id: str | None = Field(
@@ -318,6 +336,7 @@ class DocumentLibrary(BaseModel):
     original_size: int | None = original_size_field
     final_size: int | None = final_size_field
     tags: list[str] | None = tags_field
+    container_id: str | None = library_container_id_field
     created_by: str | None = Field(
         default=None,
         title="Created By",

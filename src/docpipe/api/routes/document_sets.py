@@ -3,6 +3,8 @@
 
 """Document set management API routes."""
 
+import sys
+
 # Import to trigger adapter registration
 from typing import Annotated
 
@@ -25,6 +27,7 @@ from docpipe.api.dto.error_dto import ErrorResponse
 from docpipe.api.dto.field_definitions import (
     OFFSET_MAX,
     OFFSET_MIN,
+    PROJECT_FILTER_DESC,
     UUID_LENGTH,
     UUID_PATTERN,
 )
@@ -78,6 +81,17 @@ OffsetQuery = Annotated[
         le=OFFSET_MAX,
         examples=[0],
         json_schema_extra={"format": "int32"},
+    ),
+]
+
+ContainerIdQuery = Annotated[
+    str | None,
+    Query(
+        description=PROJECT_FILTER_DESC,
+        min_length=UUID_LENGTH,
+        max_length=UUID_LENGTH,
+        pattern=UUID_PATTERN,
+        examples=["550e8400-e29b-41d4-a716-446655440000"],
     ),
 ]
 
@@ -278,11 +292,17 @@ async def list_document_sets(
     request: Request,
     service: DocumentSetServiceDep,
     pagination: PaginationDep,
+    flow_service: FlowServiceDep,
+    container_id: ContainerIdQuery = None,
 ) -> DocumentSetListResponse:
-    """List document sets with offset-based pagination."""
+    """List document sets with offset-based pagination, optionally only those that a project's flows wrote."""
     limit, offset = pagination
     logger.debug("Listing document sets: offset=%s limit=%s", offset, limit)
-    items = service.list_document_sets(limit=limit, offset=offset)
+    flow_ids = None
+    if container_id is not None:
+        flows = flow_service.list_flows(container_id=container_id, limit=sys.maxsize)
+        flow_ids = {flow.flow_id for flow in flows if flow.flow_id}
+    items = service.list_document_sets(limit=limit, offset=offset, flow_ids=flow_ids)
     logger.info("Successfully retrieved %s document sets", len(items))
     return DocumentSetListResponse(
         items=[

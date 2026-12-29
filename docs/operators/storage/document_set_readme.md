@@ -68,7 +68,7 @@ This operator does not add or remove columns. The original input table is return
 | `id` | string | Unique document identifier — used as the upsert key |
 
 **Data card.** After the rows are stored, the operator records the run (flow, job, upstream operators, source
-locations, embedding and chunking details, derivative store) in the document set's data card. It records names and
+locations, embedding and chunking details, vector index, entity tables) in the document set's data card. It records names and
 locations only, never credentials. The card is best effort after the rows are stored: a failure never fails the node.
 The one exception is a flow with an `acl_operator`. For it the operator first raises `propagate_source_acls` to `true`
 and saves it, and if that fails the node fails before any row is written. Two output metadata keys report the outcome:

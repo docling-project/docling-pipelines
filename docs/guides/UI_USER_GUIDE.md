@@ -11,7 +11,7 @@ It is served by the FastAPI backend and is accessible at `/ui` on whichever host
 
 ## Navigation
 
-The application header contains four primary navigation items:
+The application header contains these primary navigation items:
 
 | Item | URL pattern | Purpose |
 |------|-------------|---------|

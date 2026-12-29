@@ -5,7 +5,7 @@
 
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from docpipe.api.dto.field_definitions import UUID_PATTERN
 from docpipe.core.retrieval.domain.models.agent import AgentAction, AgentStepStatus
@@ -106,6 +106,9 @@ class RetrievalSqlResultResponse(BaseModel):
     metadata: RetrievalSqlResultMetadata
 
 
+_AnyResult = Annotated[RetrievalResultResponse | RetrievalSqlResultResponse, Field(discriminator="source")]
+
+
 class RetrievalAdditionalInfo(BaseModel):
     """What the search left out."""
 
@@ -119,9 +122,7 @@ class RetrievalSearchResponse(BaseModel):
     status: QueryStatus = Field(description="partial when some stores were left out, error when all of them failed")
     execution_time: int = Field(ge=0, description="Duration in milliseconds")
     generated_text: str | None = Field(description="Written answer, null when none was produced")
-    results: list[Annotated[RetrievalResultResponse | RetrievalSqlResultResponse, Field(discriminator="source")]] = (
-        Field(description="Rows per queried table, then hits per vector store")
-    )
+    results: list[_AnyResult] = Field(description="Rows per queried table, then hits per vector store")
     additional_info: RetrievalAdditionalInfo
 
 
@@ -135,6 +136,8 @@ class RetrievalPendingResponse(BaseModel):
 class RetrievalAgentStep(BaseModel):
     """One step of the agent."""
 
+    model_config = ConfigDict(from_attributes=True)
+
     action: AgentAction = Field(description="What the step does")
     reason: str | None = Field(
         description="Why the agent does it, in the words of the model. Show it as plain text. null when it gave none"
@@ -143,6 +146,14 @@ class RetrievalAgentStep(BaseModel):
     result_count: int | None = Field(description="Passages or rows that were found")
     document_count: int | None = Field(description="Documents that the passages come from")
     duration_ms: int | None = Field(description="Duration in milliseconds, null while the step is running")
+
+
+class RetrievalAgentStepResults(BaseModel):
+    """What one step of the agent found."""
+
+    results: list[_AnyResult] = Field(
+        description="Rows, or passages with the best first. Empty while the step is running, and when it failed"
+    )
 
 
 class RetrievalAgentBudget(BaseModel):

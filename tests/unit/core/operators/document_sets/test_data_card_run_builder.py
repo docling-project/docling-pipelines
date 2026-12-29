@@ -224,6 +224,49 @@ class TestDag:
         assert _build(_config(dag)).run.operators == []
 
 
+class TestEntityStore:
+    ENTITIES = ('{"Invoice": {"total": 1}, "Invoice_line_items": [{"item": "x"}]}',)
+
+    def _store(self, config: dict, table: pa.Table):
+        dag = [
+            _node("a", "ingest_source"),
+            _node("store", "entity_store", parents=("a",), config=config),
+            _node(DOC_SET, "document_set", parents=("store",)),
+        ]
+        return _build(_config(dag), table).run.operators[-1].derivative_store
+
+    def test_duckdb_tables(self):
+        store = self._store({"database_path": "/data/e.duckdb"}, _table(1, transformed_entities=self.ENTITIES))
+
+        assert store.name == "duckdb"
+        assert [(entity.name, entity.path) for entity in store.entities] == [
+            ("entity_Invoice", "entity_Invoice"),
+            ("entity_Invoice_line_items", "entity_Invoice_line_items"),
+        ]
+        assert "/data" not in json.dumps(store.to_dict())
+
+    def test_postgres_path_has_the_schema(self):
+        store = self._store({"data_backend": "postgres"}, _table(1, transformed_entities=['{"Invoice": {"total": 1}}']))
+
+        assert store.name == "postgres"
+        assert store.entities[0].path == "docpipe_entities.entity_Invoice"
+
+    def test_set_without_entities_column(self):
+        assert self._store({}, _table()).entities == []
+
+    def test_entity_store_after_the_document_set_is_listed(self):
+        dag = [
+            _node("a", "ingest_source"),
+            _node(DOC_SET, "document_set", parents=("a",)),
+            _node("noop", "noop", parents=(DOC_SET,)),
+            _node("store", "entity_store", parents=("noop",)),
+        ]
+        record = _build(_config(dag), _table(1, transformed_entities=self.ENTITIES))
+
+        assert _types(record) == ["ingest_source", "entity_store"]
+        assert len(record.run.operators[1].derivative_store.entities) == 2
+
+
 class TestFlowIdentity:
     def test_name_from_definition_and_id_from_config(self):
         record = _build(_config([_node(DOC_SET, "document_set")], flow_id="flow-1"))

@@ -1,0 +1,39 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type' as *;
+@use '@carbon/react/scss/theme' as *;
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $spacing-05;
+  padding: 0 $spacing-03 $spacing-03 $spacing-05;
+  border-block-end: 1px solid $border-subtle-01;
+  color: $text-secondary;
+
+  p {
+    @include type-style('body-compact-01');
+
+    margin: 0;
+  }
+
+  button {
+    flex-shrink: 0;
+  }
+}
+
+.element {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.empty {
+  padding: $spacing-09 $spacing-05;
+}

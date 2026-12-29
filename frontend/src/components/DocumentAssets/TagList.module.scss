@@ -1,0 +1,7 @@
+@use '@carbon/react/scss/spacing' as *;
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-02;
+}

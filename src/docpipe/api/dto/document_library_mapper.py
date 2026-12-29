@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Document Library DTO to Domain model mapper.
 
 This module provides conversion between DTOs (Data Transfer Objects) and domain models
@@ -51,6 +54,7 @@ class DocumentLibraryMapper:
             final_size=dto.final_size,
             tags=dto.tags or [],
             library_id=dto.library_id,
+            container_id=dto.container_id,
         )
 
     @staticmethod
@@ -79,6 +83,7 @@ class DocumentLibraryMapper:
             tags=domain.tags,
             created_by=domain.created_by,
             href=domain.href,
+            container_id=domain.container_id,
             document_set_ids=domain.document_set_ids or [],
         )
 
@@ -109,6 +114,7 @@ class DocumentLibraryMapper:
             tags=domain.tags,
             created_by=domain.created_by,
             href=domain.href,
+            container_id=domain.container_id,
             document_sets=domain.document_set_ids,
         )
 

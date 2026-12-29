@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Document Library domain model.
 
 This module contains the core domain model for Document Library,
@@ -39,6 +42,7 @@ class DocumentLibrary(Asset):
         created_by: Optional username of creator
         href: Optional hyperlink reference
         document_set_ids: List of document set IDs in this library
+        container_id: Optional ID of the project that the library belongs to
 
     Backward Compatibility:
         The library_id property aliases asset_id to maintain compatibility
@@ -54,6 +58,7 @@ class DocumentLibrary(Asset):
     created_by: str | None = None
     href: str | None = None
     document_set_ids: list[str] = field(default_factory=list)
+    container_id: str | None = None
 
     def __init__(
         self,
@@ -69,6 +74,7 @@ class DocumentLibrary(Asset):
         created_by: str | None = None,
         href: str | None = None,
         document_set_ids: list[str] | None = None,
+        container_id: str | None = None,
     ) -> None:
         """Initialize DocumentLibrary with backward compatibility for library_id parameter.
 
@@ -84,6 +90,7 @@ class DocumentLibrary(Asset):
             created_by: Optional username of creator
             href: Optional hyperlink reference
             document_set_ids: List of document set IDs in this library
+            container_id: Optional ID of the project that the library belongs to
         """
         # Handle backward compatibility: library_id parameter aliases asset_id
         if library_id is not None and asset_id is None:
@@ -106,6 +113,7 @@ class DocumentLibrary(Asset):
         self.created_by = created_by
         self.href = href
         self.document_set_ids = document_set_ids if document_set_ids is not None else []
+        self.container_id = container_id
 
     # ── Backward-compatibility property ─────────────────────────────────────
 
@@ -163,6 +171,7 @@ class DocumentLibrary(Asset):
             "created_by": self.created_by,
             "href": self.href,
             "document_set_ids": self.document_set_ids or [],
+            "container_id": self.container_id,
         }
 
     @classmethod
@@ -185,6 +194,7 @@ class DocumentLibrary(Asset):
             created_by=data.get("created_by"),
             href=data.get("href"),
             document_set_ids=data.get("document_set_ids", []),
+            container_id=data.get("container_id"),
         )
 
     @classmethod
@@ -200,6 +210,7 @@ class DocumentLibrary(Asset):
         library_id: str | None = None,
         created_by: str | None = None,
         href: str | None = None,
+        container_id: str | None = None,
     ) -> "DocumentLibrary":
         """Create a new DocumentLibrary instance.
 
@@ -213,6 +224,7 @@ class DocumentLibrary(Asset):
             library_id: Optional custom ID (generates UUID if not provided)
             created_by: Optional username of creator
             href: Optional hyperlink reference
+            container_id: Optional ID of the project that the library belongs to
 
         Returns:
             New DocumentLibrary instance
@@ -231,6 +243,7 @@ class DocumentLibrary(Asset):
             created_by=created_by,
             href=href,
             document_set_ids=[],
+            container_id=container_id,
         )
         library.validate()
         return library

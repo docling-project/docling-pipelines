@@ -226,6 +226,7 @@ curl -X DELETE "http://localhost:8000/api/v1/document-libraries/550e8400-e29b-41
 **Query Parameters**:
 - `offset`: Number of records to skip (default: 0)
 - `limit`: Maximum number of records to return (default: 100)
+- `container_id`: Return only the libraries of this project
 
 **Response** (200 OK):
 ```json

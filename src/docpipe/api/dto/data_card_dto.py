@@ -78,6 +78,17 @@ class DataCardFeatureMappingResponse(BaseModel):
     mapped_column_name: str | None = Field(default=None, description="Column name in the store")
 
 
+class DataCardEntityTableResponse(BaseModel):
+    """An entity table that an entity_store operator writes to."""
+
+    name: str | None = Field(default=None, description="Table name", examples=["entity_Invoice"])
+    path: str | None = Field(
+        default=None,
+        description="Table name, with the schema for PostgreSQL",
+        examples=["entity_Invoice", "docpipe_entities.entity_Invoice"],
+    )
+
+
 class DataCardDerivativeStoreResponse(BaseModel):
     """A store a flow writes derived data to. Holds no connection parameters."""
 
@@ -90,6 +101,9 @@ class DataCardDerivativeStoreResponse(BaseModel):
     )
     feature_mappings: list[DataCardFeatureMappingResponse] | None = Field(
         default=None, description="Feature to column mappings, null when not set"
+    )
+    entities: list[DataCardEntityTableResponse] | None = Field(
+        default=None, description="Tables of an entity_store operator, null for a vector index"
     )
 
 

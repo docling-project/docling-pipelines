@@ -149,6 +149,22 @@ class TestSteps:
         assert [(step.result_count, step.document_count) for step in steps] == [(1, 1), (1, None)]
         assert all(step.duration_ms is not None for step in steps)
 
+    def test_each_step_keeps_what_it_found(self, tmp_path: Path) -> None:
+        steps: list[AgentStep] = []
+        library = Library(
+            tmp_path, search(), search(), sql(_TOTAL), sql("SELECT nothing FROM invoices"), answer("14.5")
+        )
+
+        response = asyncio.run(library.ask(steps=steps))
+
+        first, second, total, refused = steps
+        assert first.results
+        assert first.results == second.results, "a passage found twice is in both steps"
+        assert first.result_count == sum(len(item.data) for item in first.results if isinstance(item, ResultItem))
+        assert total.results == [item for item in response.results if isinstance(item, SqlResultItem)]
+        assert refused.results == []
+        assert "Acme" not in repr(first)
+
     def test_running_step_says_why(self, tmp_path: Path) -> None:
         steps: list[AgentStep] = []
         seen: list[str | None] = []

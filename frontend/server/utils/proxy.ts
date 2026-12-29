@@ -52,6 +52,8 @@ interface ProxyErrorOptions {
   logger: ReturnType<typeof log4js.getLogger>;
   /** Message sent to the client (and logged) when the backend gave no response body. */
   fallbackMessage: string;
+  /** Set to `false` for routes whose error bodies can repeat confidential text. The client still gets the body. */
+  logUpstreamBody?: boolean;
 }
 
 const encodePathSegment = (segment: string): string => {
@@ -147,6 +149,7 @@ export const handleProxyError = async ({
   err,
   logger: controllerLogger,
   fallbackMessage,
+  logUpstreamBody = true,
 }: ProxyErrorOptions): Promise<void> => {
   if (err instanceof InvalidPathSegmentError) {
     logUtil.warn({ logger: controllerLogger, message: fallbackMessage, data: err.message });
@@ -166,8 +169,35 @@ export const handleProxyError = async ({
   logUtil.error({
     logger: controllerLogger,
     message: fallbackMessage,
-    data: { error: errorMessage, status: upstreamStatus, upstream: upstreamData ?? upstreamText },
+    data: {
+      error: errorMessage,
+      status: upstreamStatus,
+      ...(logUpstreamBody && { upstream: upstreamData ?? upstreamText }),
+    },
   });
 
   res.status(upstreamStatus ?? 500).json(upstreamData ?? { error: fallbackMessage });
+};
+
+type ForwardOptions = Omit<ProxyRequestOptions, 'responseType'> & Omit<ProxyErrorOptions, 'err'>;
+
+/** Proxies one JSON request and replies with the status and body of the backend, for success and failure alike. */
+export const forwardRequest = async ({
+  res,
+  logger: controllerLogger,
+  fallbackMessage,
+  logUpstreamBody,
+  ...request
+}: ForwardOptions): Promise<void> => {
+  try {
+    const response = await proxyRequest(request);
+    res.status(response.status);
+    if (response.status === 204) {
+      res.send();
+      return;
+    }
+    res.json(response.data);
+  } catch (err) {
+    await handleProxyError({ res, err, logger: controllerLogger, fallbackMessage, logUpstreamBody });
+  }
 };

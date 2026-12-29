@@ -183,9 +183,9 @@ class AgentTools:
                 if room > 0:
                     shortened = replace(hit, text=(hit.text or "")[:room])
                     shown.append(passage | {"text": shortened.text})
-                    self._keep(result=result, hit=shortened)
+                    self._keep(result=result, hit=shortened, step=step)
                 break
-            self._keep(result=result, hit=hit)
+            self._keep(result=result, hit=hit, step=step)
         is_known = arguments.document_id is None or arguments.document_id in self.evidence.document_ids
         if not (shown or is_known or outcome.failed_stores):
             # Without this, a model that passes the name of a set believes that the set holds nothing.
@@ -232,8 +232,9 @@ class AgentTools:
             CitedDocument(document_id=document_id, document_name=names.get(document_id)) for document_id in document_ids
         ]
 
-    def _keep(self, *, result: ResultItem, hit: Hit) -> None:
-        """Remember a passage that the model was shown, once."""
+    def _keep(self, *, result: ResultItem, hit: Hit, step: AgentStep) -> None:
+        """Remember a passage that the model was shown: for this step, and once for the whole run."""
+        step.results.append(replace(result, data=[hit]))
         hits = self.evidence.hits_by_store.setdefault((result.document_set_id, result.correlatable), [])
         if all((known.document_id, known.text) != (hit.document_id, hit.text) for known in hits):
             hits.append(hit)
@@ -265,7 +266,9 @@ class AgentTools:
         if rows or not is_cut:
             del reply["hint"]
 
-        self.evidence.tables.append(replace(table, rows=rows, truncated=is_cut))
+        shown_table = replace(table, rows=rows, truncated=is_cut)
+        self.evidence.tables.append(shown_table)
+        step.results.append(shown_table)
         id_columns = [index for index, column in enumerate(table.columns) if _ID_COLUMN.search(column)]
         self.evidence.document_ids.update(str(row[index]) for row in rows for index in id_columns)
         self.evidence.has_searched = True

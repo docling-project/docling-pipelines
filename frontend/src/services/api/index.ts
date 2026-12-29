@@ -47,6 +47,26 @@ export {
   deleteProject,
 } from './actions/project-actions';
 
+// Document libraries, document sets and data cards
+export {
+  getProjectDocumentLibraries,
+  getDocumentLibrary,
+  createDocumentLibrary,
+  patchDocumentLibrary,
+  getLibraryDocumentSets,
+  addSetsToLibrary,
+  removeSetsFromLibrary,
+  getProjectDocumentSets,
+  getDocumentSet,
+  patchDocumentSet,
+  updateDocumentSetTags,
+  getDataCard,
+  patchDataCard,
+} from './actions/document-asset-actions';
+
+// Retrieval agent
+export { startAgentRun, pollAgentRun, getAgentStepResults } from './actions/retrieval-agent-actions';
+
 // Flow mapper (full namespace — same usage pattern as projectMapper)
 export * as flowMapper from './mappers/flow-mapper';
 // Deprecated alias kept for any callers not yet migrated

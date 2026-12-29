@@ -1,0 +1,53 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type' as *;
+@use '@carbon/react/scss/theme' as *;
+
+.card {
+  @include type-style('body-01');
+
+  margin-bottom: $spacing-03;
+  padding: $spacing-06 $spacing-05;
+  background-color: $layer-01;
+
+  h3 {
+    @include type-style('heading-compact-01');
+
+    margin: 0 0 $spacing-05;
+  }
+
+  p {
+    margin: 0;
+    color: $text-secondary;
+  }
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: $spacing-05;
+  margin: 0;
+  overflow-wrap: anywhere;
+
+  & + & {
+    margin-top: $spacing-05;
+  }
+
+  & + h3 {
+    margin-top: $spacing-08;
+  }
+
+  dt {
+    @include type-style('label-01');
+
+    color: $text-secondary;
+  }
+
+  dd {
+    margin: 0;
+  }
+}
+
+// The table reaches the edges of its card.
+.table {
+  margin: 0 (-$spacing-05);
+}

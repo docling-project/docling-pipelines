@@ -55,11 +55,19 @@ export const ROUTES = {
   CANVAS: '/flows/:flow_id/canvas',
   /** `/flows/:flow_id/runs/:run_id` — Run details; `?project_id=…` carries back-nav context. */
   FLOW_RUN_DETAILS: '/flows/:flow_id/runs/:run_id',
+  /** `/projects/:project_id/document-libraries/:library_id` — Document library page (parameterised). */
+  DOCUMENT_LIBRARY: '/projects/:project_id/document-libraries/:library_id',
+  /** `/projects/:project_id/document-sets/:document_set_id` — Document set page (parameterised). */
+  DOCUMENT_SET: '/projects/:project_id/document-sets/:document_set_id',
   /** `/error` — Generic error page. */
   ERROR: '/error',
   /** `/login` — Login page. */
   LOGIN: '/login',
 } as const;
+
+/** Tabs of the project page in display order, as named in `?tab=…`. Without the parameter the flows are open. */
+export const PROJECT_TABS = ['flows', 'document-sets', 'document-libraries'] as const;
+export type ProjectTab = (typeof PROJECT_TABS)[number];
 
 /**
  * Helpers that produce concrete URL strings from route parameters.
@@ -68,8 +76,9 @@ export const ROUTES = {
  * that is appended as `?project_id=…` for back-navigation context only.
  */
 export const generateRoute = {
-  /** `/projects/${projectId}` */
-  projectDetail: (projectId: string) => `/projects/${projectId}`,
+  /** `/projects/${projectId}`, with `?tab=${tab}` for every tab but the flows */
+  projectDetail: (projectId: string, tab: ProjectTab = 'flows') =>
+    `/projects/${projectId}${tab === 'flows' ? '' : `?tab=${tab}`}`,
   /** `/flows/${flowId}?project_id=${projectId}` */
   flowDetail: (flowId: string, projectId: string) =>
     `/flows/${flowId}?project_id=${projectId}`,
@@ -79,6 +88,12 @@ export const generateRoute = {
   /** `/flows/${flowId}/runs/${runId}?project_id=${projectId}` */
   runDetails: (flowId: string, runId: string, projectId: string) =>
     `/flows/${flowId}/runs/${runId}?project_id=${projectId}`,
+  /** `/projects/${projectId}/document-libraries/${libraryId}` */
+  documentLibrary: (libraryId: string, projectId: string) =>
+    `/projects/${projectId}/document-libraries/${libraryId}`,
+  /** `/projects/${projectId}/document-sets/${documentSetId}` */
+  documentSet: (documentSetId: string, projectId: string) =>
+    `/projects/${projectId}/document-sets/${documentSetId}`,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -157,6 +172,24 @@ export const routeConfig: RouteConfig[] = [
         },
       },
     ],
+  },
+  {
+    path: '/projects/:project_id/document-libraries/:library_id',
+    component: () => import('@/pages/DocumentLibrary').then((m) => ({ default: m.DocumentLibrary })),
+    meta: {
+      title: 'Document library',
+      description: 'Details, document sets and chat of a document library',
+      breadcrumbLabel: 'Document library',
+    },
+  },
+  {
+    path: '/projects/:project_id/document-sets/:document_set_id',
+    component: () => import('@/pages/DocumentSet').then((m) => ({ default: m.DocumentSet })),
+    meta: {
+      title: 'Document set',
+      description: 'Provenance, output and data card of a document set',
+      breadcrumbLabel: 'Document set',
+    },
   },
   {
     path: '/error',

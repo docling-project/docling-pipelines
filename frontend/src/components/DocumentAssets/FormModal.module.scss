@@ -1,0 +1,7 @@
+@use '@carbon/react/scss/spacing' as *;
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-06;
+}

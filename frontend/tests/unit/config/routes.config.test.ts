@@ -40,6 +40,11 @@ describe('generateRoute', () => {
     expect(generateRoute.projectDetail('proj-1')).toBe('/projects/proj-1');
   });
 
+  it('projectDetail names every tab but the flows', () => {
+    expect(generateRoute.projectDetail('proj-1', 'flows')).toBe('/projects/proj-1');
+    expect(generateRoute.projectDetail('proj-1', 'document-sets')).toBe('/projects/proj-1?tab=document-sets');
+  });
+
   it('flowDetail appends project_id query param', () => {
     const url = generateRoute.flowDetail('flow-1', 'proj-1');
     expect(url).toBe('/flows/flow-1?project_id=proj-1');

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for DocumentSetService.
 
 All external dependencies (metadata repository, data store, attachment repository)
@@ -13,6 +16,7 @@ from docpipe.core.assets.common.domain.models.attachment_ref import AttachmentRe
 from docpipe.core.assets.document_sets.application.services.document_set_service import (
     DocumentSetService,
 )
+from docpipe.core.assets.document_sets.domain.models.data_card import DataCard, DataCardFlow, DataCardFlowDetails
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
@@ -144,6 +148,27 @@ class TestGetDocumentSet:
 # ---------------------------------------------------------------------------
 # store_data
 # ---------------------------------------------------------------------------
+
+
+class TestListDocumentSets:
+    def test_flow_filter_keeps_the_sets_that_these_flows_wrote(self, service, mock_repo):
+        def written_by(name: str, *flow_ids: str) -> DocumentSet:
+            flows = [DataCardFlow(details=DataCardFlowDetails(id=flow_id)) for flow_id in flow_ids]
+            return DocumentSet(name=name, data_card=DataCard(flows=flows))
+
+        mock_repo.list_all.return_value = [
+            written_by("both", "flow-1", "flow-2"),
+            written_by("other", "flow-3"),
+            DocumentSet(name="no card"),
+            written_by("second", "flow-2"),
+        ]
+
+        sets = service.list_document_sets(flow_ids={"flow-1", "flow-2"})
+        page = service.list_document_sets(flow_ids={"flow-1", "flow-2"}, limit=1, offset=1)
+
+        assert [document_set.name for document_set in sets] == ["both", "second"]
+        assert [document_set.name for document_set in page] == ["second"]
+        assert service.list_document_sets(flow_ids=set()) == []
 
 
 class TestStoreData:

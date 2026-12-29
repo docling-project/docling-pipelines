@@ -226,8 +226,30 @@ class DataCardFeatureMapping:
 
 
 @dataclass
+class DataCardEntityTable:
+    """An entity table that an entity_store operator writes to.
+
+    Attributes:
+        name: Table name
+        path: Where the table is in its store: the table name, with the schema for PostgreSQL
+    """
+
+    name: str | None = None
+    path: str | None = None
+
+    @classmethod
+    def from_dict(cls, *, data: dict[str, Any]) -> "DataCardEntityTable":
+        """Create an entity table from its dictionary representation."""
+        return cls(name=_str_or_none(data.get("name")), path=_str_or_none(data.get("path")))
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert the entity table to its dictionary representation."""
+        return {"name": self.name, "path": self.path}
+
+
+@dataclass
 class DataCardDerivativeStore:
-    """The vector index a vectordb operator writes to. Holds no connection parameters.
+    """The vector index or the entity tables that an operator writes to. Holds no connection parameters.
 
     Attributes:
         name: Provider name, for example ``opensearch``
@@ -237,6 +259,7 @@ class DataCardDerivativeStore:
         similarity: Similarity the flow asks for, for example ``cosine`` (an OSS addition). An index that
             already existed can use another one
         feature_mappings: Mappings as written on the operator, or None when none were set
+        entities: Tables of an entity_store operator, or None for a vector index
     """
 
     name: str | None = None
@@ -245,13 +268,14 @@ class DataCardDerivativeStore:
     add_sparse_vector: bool | None = None
     similarity: str | None = None
     feature_mappings: list[DataCardFeatureMapping] | None = None
+    entities: list[DataCardEntityTable] | None = None
 
     @classmethod
     def from_dict(cls, *, data: Any) -> "DataCardDerivativeStore | None":
         """Create a derivative store from a dictionary, or None when the value is not a dictionary.
 
-        A ``feature_mappings`` value that is not a list loads as None, and list items that are
-        not objects are dropped.
+        A ``feature_mappings`` or ``entities`` value that is not a list loads as None, and list items
+        that are not objects are dropped.
         """
         if not isinstance(data, dict):
             return None
@@ -261,6 +285,12 @@ class DataCardDerivativeStore:
             if isinstance(raw_mappings, list)
             else None
         )
+        raw_entities = data.get("entities")
+        entities = (
+            [DataCardEntityTable.from_dict(data=item) for item in _dict_items(raw_entities)]
+            if isinstance(raw_entities, list)
+            else None
+        )
         return cls(
             name=_str_or_none(data.get("name")),
             path=_str_or_none(data.get("path")),
@@ -268,6 +298,7 @@ class DataCardDerivativeStore:
             add_sparse_vector=_bool_or_none(data.get("add_sparse_vector")),
             similarity=_str_or_none(data.get("similarity")),
             feature_mappings=mappings,
+            entities=entities,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -281,6 +312,7 @@ class DataCardDerivativeStore:
             "feature_mappings": (
                 [mapping.to_dict() for mapping in self.feature_mappings] if self.feature_mappings is not None else None
             ),
+            "entities": [entity.to_dict() for entity in self.entities] if self.entities is not None else None,
         }
 
 
@@ -295,7 +327,7 @@ class DataCardOperator:
         sources: Data sources (ingest operators)
         embeddings: Embeddings produced (embeddings operators)
         chunk_details: Chunking details (chunker operators)
-        derivative_store: Vector index written (vectordb operators)
+        derivative_store: Vector index or entity tables written (vectordb and entity_store operators)
     """
 
     type: str | None = None

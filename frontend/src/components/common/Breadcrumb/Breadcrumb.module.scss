@@ -6,18 +6,31 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 $spacing-03 0 $spacing-07;
-  height: $spacing-08;
+  min-height: $spacing-08;
   background: $layer-01; // white in g10 — sits between the dark header and the gray canvas
   border-bottom: 1px solid $border-subtle-01;
   // overflow: visible so that icon-button tooltips (rendered in a popover layer)
   // are not clipped by the bar boundary.
   overflow: visible;
+  overflow-wrap: anywhere;
+
+  // On narrow screens Carbon puts each crumb on its own line. Here they wrap, and so does a long name.
+  :global(.cds--breadcrumb) {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  :global(.cds--breadcrumb .cds--link) {
+    white-space: normal;
+  }
 }
 
 .actions {
   display: flex;
   align-items: center;
   gap: $spacing-02;
+  /* icon buttons are taller than the bar and must not stretch it */
+  margin-block: -$spacing-02;
   /* pull actions right without forcing breadcrumb to shrink */
   margin-left: auto;
   padding-left: $spacing-05;

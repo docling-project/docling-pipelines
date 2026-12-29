@@ -4,6 +4,8 @@ export { Projects } from './Projects';
 export { ProjectDetail } from './ProjectDetail';
 export { FlowDetail } from './FlowDetail';
 export { RunDetails } from './RunDetails';
+export { DocumentLibrary } from './DocumentLibrary';
+export { DocumentSet } from './DocumentSet';
 export { NotFound } from './NotFound';
 export { Error } from './Error';
 export { Login } from './Login';

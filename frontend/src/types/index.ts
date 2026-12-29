@@ -45,3 +45,29 @@ export type {
   AuthErrorPayload,
   AuthState,
 } from './auth';
+export type {
+  DocumentLibrary,
+  DocumentLibraryCreateRequest,
+  DocumentLibraryPatchRequest,
+  LibraryDocumentSet,
+  DocumentSet,
+  DocumentSetPatchRequest,
+  DataCard,
+  DataCardFlow,
+  DataCardJob,
+  DataCardOperator,
+  DataCardPatchRequest,
+  DataCardRun,
+  DataCardSource,
+  DataCardStore,
+  DocumentAssetsState,
+} from './documentAssets';
+export type {
+  AgentPassage,
+  AgentPending,
+  AgentResult,
+  AgentStep,
+  CitedDocument,
+  SqlResult,
+  VectorResult,
+} from './retrievalAgent';

@@ -1,0 +1,9 @@
+@use '@carbon/react/scss/spacing' as *;
+@use '@carbon/react/scss/type' as *;
+
+.title {
+  @include type-style('heading-compact-01');
+
+  margin: 0;
+  padding: $spacing-05 $spacing-05 $spacing-04;
+}

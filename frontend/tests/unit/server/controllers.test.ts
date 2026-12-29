@@ -389,7 +389,7 @@ describe('controller rules', () => {
   const source = (file: string) => readFileSync(path.join(controllersDir, file), 'utf8');
 
   it('finds the controllers to check', () => {
-    expect(files).toHaveLength(6);
+    expect(files).toHaveLength(9);
   });
 
   it.each(files)('%s does not import axios', (file) => {

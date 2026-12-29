@@ -203,12 +203,15 @@ class DocumentSetService(AssetService[DocumentSet]):
         logger.info("Successfully retrieved document set %s", document_set_id)
         return document_set
 
-    def list_document_sets(self, *, limit: int | None = None, offset: int | None = None) -> list[DocumentSet]:
+    def list_document_sets(
+        self, *, limit: int | None = None, offset: int | None = None, flow_ids: set[str] | None = None
+    ) -> list[DocumentSet]:
         """List document sets with optional pagination.
 
         Args:
             limit: Maximum number of document sets to return (None for all).
             offset: Number of document sets to skip (None for 0).
+            flow_ids: Return only the sets that one of these flows wrote, according to their data cards.
 
         Returns:
             List of DocumentSet objects ordered by creation date (newest first).
@@ -223,7 +226,15 @@ class DocumentSetService(AssetService[DocumentSet]):
                 "offset must be >= 0", status_code=400, error_code=ErrorCode.DOCUMENT_SET_INVALID_DATA
             )
 
-        document_sets = self._repository.list_all(limit=limit, offset=offset)
+        if flow_ids is None:
+            document_sets = self._repository.list_all(limit=limit, offset=offset)
+        else:
+            written = [
+                document_set
+                for document_set in self._repository.list_all()
+                if document_set.data_card and any(flow.details.id in flow_ids for flow in document_set.data_card.flows)
+            ]
+            document_sets = written[offset or 0 :][:limit]
 
         logger.info("Listed %d document sets (limit=%s, offset=%s)", len(document_sets), limit, offset)
         return document_sets
