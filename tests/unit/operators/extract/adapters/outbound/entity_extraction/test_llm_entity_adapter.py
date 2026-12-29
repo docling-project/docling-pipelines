@@ -4,6 +4,7 @@
 """Tests for LLM entity extraction adapters (LLMEntityAdapter base and its subclasses)."""
 
 import json
+from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -363,23 +364,53 @@ class TestLLMEntityAdapterJSONParsing:
         entities = result[OperatorConstants.Misc.ENTITIES]
         assert entities["key"] == "value"
 
-    def test_parse_invalid_json_returns_empty_dict(self, mock_llm_adapter, litellm_config):
-        """Test that invalid JSON returns empty dict instead of failing."""
-        adapter = LiteLLMEntityAdapter(config=litellm_config)
+    @pytest.mark.parametrize("reply", ["Total for Jane Roe", '{"total": "Jane Roe', '["Jane Roe"]', ""])
+    def test_document_fails_when_no_reply_is_a_json_object(self, mock_llm_adapter, litellm_config, caplog, reply):
+        mock_llm_adapter.chat.return_value = reply
 
-        mock_response = "This is not JSON at all!"
-        mock_llm_adapter.chat.return_value = mock_response
+        result = self._extract(litellm_config)
 
-        result = adapter.extract_entities_single(
-            doc_id="doc12",
-            doc_name="doc.txt",
-            content="Content",
-            schema=None,
-        )
+        assert result[OperatorConstants.Extraction.SUCCESS] is False
+        assert result[OperatorConstants.Misc.ENTITIES] == {}
+        assert mock_llm_adapter.chat.call_count == 2
+        # The reply holds values from the document.
+        assert "Jane Roe" not in caplog.text + result[OperatorConstants.Extraction.ERROR]
+
+    def test_model_is_asked_once_more(self, mock_llm_adapter, litellm_config):
+        mock_llm_adapter.chat.side_effect = ["Sure, here it is", '{"total": "5"}']
+
+        result = self._extract(litellm_config)
 
         assert result[OperatorConstants.Extraction.SUCCESS] is True
-        entities = result[OperatorConstants.Misc.ENTITIES]
-        assert entities == {}
+        assert result[OperatorConstants.Misc.ENTITIES] == {"total": "5"}
+        [first, second] = [call.kwargs["messages"] for call in mock_llm_adapter.chat.call_args_list]
+        assert second[: len(first)] == first
+        assert second[-2] == {"role": "assistant", "content": "Sure, here it is"}
+
+    def test_empty_reply_is_not_sent_back(self, mock_llm_adapter, litellm_config):
+        mock_llm_adapter.chat.side_effect = ["", '{"total": "5"}']
+
+        assert self._extract(litellm_config)[OperatorConstants.Misc.ENTITIES] == {"total": "5"}
+        [first, second] = [call.kwargs["messages"] for call in mock_llm_adapter.chat.call_args_list]
+        assert first == second
+
+    @pytest.mark.parametrize("reply", ["{}", '{"code": "A1", "amount": "5"}'])
+    def test_reply_without_a_requested_field_is_not_an_empty_document(self, mock_llm_adapter, litellm_config, reply):
+        mock_llm_adapter.chat.side_effect = [reply, '{"total": null, "lines": []}']
+        assert self._extract(litellm_config, schema=self._SCHEMA)[OperatorConstants.Misc.ENTITIES] == {
+            "total": None,
+            "lines": [],
+        }
+
+        mock_llm_adapter.chat.side_effect = [reply, reply]
+        assert self._extract(litellm_config, schema=self._SCHEMA)[OperatorConstants.Extraction.SUCCESS] is False
+
+    _SCHEMA: ClassVar = {"fields": [{"name": "total"}, {"name": "lines", "fields": [{"name": "code"}]}]}
+
+    @staticmethod
+    def _extract(config, schema=None):
+        adapter = LiteLLMEntityAdapter(config=config)
+        return adapter.extract_entities_single(doc_id="doc12", doc_name="doc.txt", content="Content", schema=schema)
 
 
 class TestLLMEntityAdapterErrorHandling:

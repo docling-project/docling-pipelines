@@ -11,6 +11,7 @@ registered directly.
 """
 
 import json
+from collections.abc import Collection
 from typing import Any
 
 import pyarrow as pa
@@ -21,6 +22,8 @@ from docpipe.core.constants import OperatorConstants
 from docpipe.core.operators.extract.ports.outbound.entity_extraction import EntityExtractionPort
 from docpipe.core.operators.extract.services.entity_extraction_service import EntityExtractionService
 from docpipe.core.ports.llm_inference_port import LLMInferencePort
+from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.utils.document_class_utils import DocumentClassUtils
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.llm import parse_llm_json_response
@@ -44,6 +47,8 @@ _VALUE_FORMATS = {
     "bool": _TRUE_OR_FALSE,
     "date": "date as YYYY-MM-DD",
 }
+
+_NOT_AN_OBJECT = "Your reply is not the complete JSON object that was asked for. Reply with that JSON object only."
 
 
 class LLMEntityAdapter(EntityExtractionPort):
@@ -218,8 +223,6 @@ class LLMEntityAdapter(EntityExtractionPort):
         Raises:
             DocpipeException: If adapter validation fails
         """
-        from docpipe.exceptions.docpipe_exceptions import DocpipeException
-
         result = self.llm_adapter.validate()
 
         # Log warnings
@@ -458,10 +461,12 @@ class LLMEntityAdapter(EntityExtractionPort):
         if schema:
             system_prompt = OperatorConstants.ExtractionModes.ENTITY_EXTRACTION_SYSTEM_PROMPT
             user_prompt = self._build_schema_prompt(content=content, schema=schema)
+            fields: Collection[str] = self._build_json_template(schema=schema).keys()
         else:
             # Schema-free extraction
             system_prompt = OperatorConstants.ExtractionModes.ENTITY_EXTRACTION_SCHEMA_FREE_SYSTEM_PROMPT
             user_prompt = self._build_schema_free_prompt(content=content)
+            fields = ()
 
         # Call LLM using chat interface for better provider compatibility
         try:
@@ -470,14 +475,7 @@ class LLMEntityAdapter(EntityExtractionPort):
                 {"role": "user", "content": user_prompt},
             ]
 
-            response = self.llm_adapter.chat(
-                messages=messages,
-                temperature=self.temperature,
-                max_tokens=self.max_tokens,
-            )
-
-            # Parse JSON response
-            entities = self._parse_json_response(response)
+            entities = self._ask_for_entities(messages=messages, fields=fields)
             logger.debug("Extracted %d entities from document %s", len(entities), doc_id)
 
             return {
@@ -495,27 +493,60 @@ class LLMEntityAdapter(EntityExtractionPort):
                 OperatorConstants.Extraction.ERROR: error_msg,
             }
 
-    def _parse_json_response(self, response: str) -> dict[str, Any]:
-        """Parse JSON response from LLM, handling markdown fences and errors.
+    def _ask_for_entities(self, *, messages: list[dict[str, str]], fields: Collection[str]) -> dict[str, Any]:
+        """Return the entities in the model's reply, and ask once more when it holds no JSON object with ``fields``.
+
+        Raises:
+            DocpipeException: If the second reply does not hold one either
+        """
+        reply = self._chat(messages=messages)
+        try:
+            return self._parse_json_response(reply, fields=fields)
+        except DocpipeException:
+            logger.warning("The model did not reply with the JSON object it was asked for, asking once more")
+        # Some providers refuse an empty message.
+        if reply:
+            messages = [
+                *messages,
+                {"role": "assistant", "content": reply},
+                {"role": "user", "content": _NOT_AN_OBJECT},
+            ]
+        return self._parse_json_response(self._chat(messages=messages), fields=fields)
+
+    def _chat(self, *, messages: list[dict[str, str]]) -> str:
+        """Send the messages with the configured limits."""
+        return self.llm_adapter.chat(messages=messages, temperature=self.temperature, max_tokens=self.max_tokens)
+
+    def _parse_json_response(self, response: str, *, fields: Collection[str] = ()) -> dict[str, Any]:
+        """Parse JSON response from LLM, handling markdown fences.
 
         Args:
             response: Raw LLM response string
+            fields: Top-level names of the template, or nothing when the model chooses the names
 
         Returns:
-            Parsed JSON dictionary, or empty dict if parsing fails
-        """
-        from docpipe.exceptions.docpipe_exceptions import DocpipeException
+            Parsed JSON dictionary
 
-        try:
-            parsed = parse_llm_json_response(
-                response,
-                log_on_error=True,
-                log_level="warning",
+        Raises:
+            DocpipeException: If the response holds no JSON object, or one with none of ``fields``
+        """
+        # Not logged: the reply holds values from the document.
+        parsed = parse_llm_json_response(response, log_on_error=False)
+        if not isinstance(parsed, dict):
+            raise DocpipeException(
+                message=f"Expected a JSON object from the model, got {type(parsed).__name__}",
+                status_code=500,
+                error_code=ErrorCode.INVALID_RESPONSE,
             )
-            return self._normalise_response(parsed)
-        except DocpipeException:
-            # Return empty dict on parsing failure (maintains backward compatibility)
-            return {}
+        entities = self._normalise_response(parsed)
+        # A field without a value is null in the template. With no field at all, the document would look empty.
+        if fields and entities.keys().isdisjoint(fields):
+            raise DocpipeException(
+                message="The JSON object from the model holds none of the requested fields",
+                status_code=500,
+                error_code=ErrorCode.INVALID_RESPONSE,
+            )
+        return entities
 
     def _normalise_response(self, obj: Any) -> Any:
         """Recursively normalise a parsed LLM response.

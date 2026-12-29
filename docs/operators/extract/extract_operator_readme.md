@@ -1382,6 +1382,11 @@ Complete sample flows are available in [`sample_flows/`](../../../sample_flows/)
 - For schema-based extraction, ensure the schema matches the document structure
 - Review LLM model capabilities for the extraction task
 
+**Issue: A document fails with "Failed to parse JSON from model" or "holds none of the requested fields"**
+- The LiteLLM and WatsonX providers ask once more when a reply is not a JSON object, or has none of the fields of the schema. The document is then counted as failed and its entities stay empty
+- Raise `max_tokens` if the document has many entities, because a reply that is cut off is not valid JSON
+- Try a model that follows instructions better
+
 **Issue: "Audio/video processing fails with codec errors"**
 - Ensure ffmpeg is installed: `ffmpeg -version`
 - Verify ffmpeg is in your PATH: `which ffmpeg` (macOS/Linux) or `where ffmpeg` (Windows)

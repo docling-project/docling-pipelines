@@ -14,6 +14,7 @@ The model has to guess, so a field `star_rating` of type `integer` can come back
 - The prompt lists the description of each field, next to its instructions.
 - For number, boolean and date types, the prompt says how to write the value: a number without unit or currency, `true` or `false`, `YYYY-MM-DD`.
 - This works for all schema formats that the LLM providers accept: `fields`, `columns` and the short form.
+- A reply without a JSON object, or with none of the requested fields, is asked for once more. Then the document fails. Until now it was stored as a document without values, and the run reported no error.
 
 ## Capabilities
 
