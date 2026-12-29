@@ -1,8 +1,8 @@
-# Migration Guide: v2.2 to v2.3
+# Migration Guide: v2.2 to v3.0
 
 ## Overview
 
-This guide describes how to upgrade from `docling-pipelines` **v2.2** to **v2.3**.
+This guide describes how to upgrade from `docling-pipelines` **v2.2** to **v3.0**.
 
 **Upgrade complexity**: Low
 
@@ -48,7 +48,7 @@ instructions, schema and document text.
 }
 ```
 
-**After (v2.3):**
+**After (v3.0):**
 
 ```json
 {
