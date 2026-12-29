@@ -498,6 +498,7 @@ class OperatorConstants:
         OPENSEARCH: Final[str] = "opensearch"
         MILVUS: Final[str] = "milvus"
         WEAVIATE: Final[str] = "weaviate"
+        PINECONE: Final[str] = "pinecone"
         VECTOR_DB_NAME: Final[str] = "vector_db_name"
 
         # Weaviate-specific Configuration
@@ -516,6 +517,16 @@ class OperatorConstants:
         SKIP_INIT_CHECKS: Final[str] = "skip_init_checks"
         TRUST_ENV: Final[str] = "trust_env"
         TRUST_ENV_DEFAULT: Final[bool] = False
+
+        # Pinecone-specific Configuration
+        CLOUD: Final[str] = "cloud"
+        REGION: Final[str] = "region"
+        SPEC_TYPE: Final[str] = "spec_type"
+        ENVIRONMENT: Final[str] = "environment"
+        POD_TYPE: Final[str] = "pod_type"
+        REPLICAS: Final[str] = "replicas"
+        PODS: Final[str] = "pods"
+        INDEX_READY_TIMEOUT: Final[str] = "index_ready_timeout"
 
         # Default target field names — adapter-agnostic names used in feature mappings
         DEFAULT_PRIMARY_KEY_FIELD: Final[str] = "pk"

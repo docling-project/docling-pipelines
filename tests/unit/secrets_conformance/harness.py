@@ -139,6 +139,10 @@ def library_exception(*, family: str, text: str) -> BaseException:
         from opensearchpy.exceptions import AuthenticationException
 
         return AuthenticationException(401, text, {})
+    if family == "pinecone":
+        from pinecone.exceptions import PineconeException
+
+        return PineconeException(text)
     if family == "litellm":
         from litellm.exceptions import AuthenticationError
 
@@ -276,6 +280,7 @@ CLIENT_TARGETS: tuple[tuple[str, str, str], ...] = (
     ("docpipe.core.operators.vectordb.adapters.outbound.milvus.index_manager", "MilvusClient", "milvus"),
     ("weaviate", "connect_to_custom", "weaviate"),
     ("weaviate", "connect_to_weaviate_cloud", "weaviate"),
+    ("pinecone", "Pinecone", "pinecone"),
     ("opensearchpy", "OpenSearch", "opensearch"),
     ("docpipe.core.operators.vectordb.adapters.outbound.opensearch.client", "OpenSearch", "opensearch"),
     ("docpipe.core.operators.vectordb.adapters.outbound.opensearch.index_manager", "OpenSearch", "opensearch"),
