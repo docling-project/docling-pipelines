@@ -85,6 +85,7 @@ dependencies = [
     "pyyaml==6.0.4",
     "requests==2.34.2",
     "setuptools==84.2.1",
+    "slack-sdk==3.48.0",
     "spacy>=3.7.4",
     "sqlalchemy==2.1.10",
     "sqlglot==30.36.0",
@@ -193,11 +194,19 @@ Source = "https://github.com/docling-project/docling-pipelines"
 docling-pipelines-api = "docpipe.api.main:run"
 docling-pipelines = "docpipe.cli.docpipe_cli:main"
 
+# The whole ``src/docpipe`` tree is force-included, which picks up the
+# compiled frontend under ``docpipe/api/static`` and ``docpipe/api/bff``
+# once the hatch build hook (slim/hatch_build.py) has built and verified
+# them. Separate per-directory entries for those subdirectories cannot
+# be added here: overlapping force-include mappings make hatchling
+# fail with a duplicate-file error.
 [tool.hatch.build.targets.wheel.force-include]
 "../src/docpipe" = "docpipe"
 
 [tool.hatch.build.targets.sdist.force-include]
 "../src/docpipe" = "docpipe"
+
+[tool.hatch.build.hooks.custom]
 
 [tool.hatch.build]
 directory = "dist"
