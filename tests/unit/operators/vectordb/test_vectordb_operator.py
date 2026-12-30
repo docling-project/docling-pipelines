@@ -296,6 +296,19 @@ class TestBatchProcessing:
         mock_adapter.index_documents.assert_called_once()
         assert metadata["processed_docs"] == 3
 
+    def test_doc_column_and_doc_id_column_are_forwarded_to_the_adapter(self, basic_config):
+        """The operator-level column names reach the adapter configuration."""
+        config = {**basic_config, "doc_column": "body", "doc_id_column": "my_hash"}
+        with patch(
+            "docpipe.core.operators.vectordb.vectordb_operator.VectorStoreFactory.create",
+            return_value=Mock(),
+        ) as mock_create:
+            VectorDBOperator(config)
+
+        kwargs = mock_create.call_args.kwargs
+        assert kwargs["doc_column"] == "body"
+        assert kwargs["doc_id_column"] == "my_hash"
+
     @pytest.mark.parametrize("legacy_value", [True, False])
     def test_legacy_create_index_logs_deprecation_and_is_ignored(self, basic_config, sample_table, legacy_value):
         """A legacy create_index value logs a deprecation warning and never skips index handling."""
@@ -1074,6 +1087,47 @@ class TestVectorDBOperatorWeaviateMetadata:
     def test_weaviate_credentials_are_sensitive(self, metadata, field_name):
         props = metadata["attributes"]["provider_config"]["providers"]["weaviate"]["properties"]
         assert props[field_name]["sensitive"] is True
+
+
+class TestVectorDBOperatorSingleStoreMetadata:
+    """SingleStore is published in operator metadata."""
+
+    @pytest.fixture
+    def metadata(self):
+        return VectorDBOperator.get_metadata()
+
+    def test_provider_valid_values_include_singlestore(self, metadata):
+        provider = metadata["attributes"]["provider"]
+        assert {"opensearch", "milvus", "weaviate", "singlestore"} <= set(provider["valid_values"])
+        assert "singlestore" in provider["description"].lower()
+
+    def test_operator_description_mentions_singlestore(self, metadata):
+        assert "SingleStore" in metadata["description"]
+
+    def test_singlestore_provider_config_schema(self, metadata):
+        props = metadata["attributes"]["provider_config"]["providers"]["singlestore"]["properties"]
+        assert props["database"]["required"] is True
+        assert props["table_name"]["required"] is True
+        assert props["host"]["default"] == "localhost"
+        assert props["port"]["default"] == 3306
+        assert props["user"]["default"] == "root"
+        assert set(props["ssl_mode"]["valid_values"]) == {"disable", "require", "verify_ca", "verify_identity"}
+        assert set(props["distance_metric"]["valid_values"]) == {"dot_product", "euclidean_distance"}
+        assert set(props["index_type"]["valid_values"]) == {"hnsw_flat", "ivf_flat", "flat"}
+
+    def test_singlestore_password_is_sensitive(self, metadata):
+        props = metadata["attributes"]["provider_config"]["providers"]["singlestore"]["properties"]
+        assert props["password"]["sensitive"] is True
+        assert props["user"].get("sensitive") is not True
+
+    def test_singlestore_secret_fields_are_declared(self, metadata):
+        assert metadata["secret_fields_by_provider"]["provider"]["singlestore"] == ["provider_config.password"]
+
+    def test_other_providers_are_unchanged(self, metadata):
+        providers = metadata["attributes"]["provider_config"]["providers"]
+        assert "collection_name" in providers["weaviate"]["properties"]
+        assert "table_name" not in providers["weaviate"]["properties"]
+        assert "table_name" not in providers["opensearch"]["properties"]
 
 
 class TestVectorDBOperatorChunkFailureAttribution:
@@ -2269,7 +2323,7 @@ class TestProviderAgnosticContract:
 
         message = str(exc_info.value)
         assert "nosuchdb" in message
-        for provider in ("opensearch", "milvus", "weaviate"):
+        for provider in ("opensearch", "milvus", "weaviate", "singlestore"):
             assert provider in message
 
     def test_missing_document_id_column_returns_input_unchanged_and_fails(self):

@@ -1417,6 +1417,7 @@ dependencies = [
     { name = "requests" },
     { name = "sentence-transformers" },
     { name = "setuptools" },
+    { name = "singlestoredb" },
     { name = "slack-sdk" },
     { name = "spacy" },
     { name = "sqlalchemy" },
@@ -1573,7 +1574,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'notebooks'", specifier = "==3.11.2" },
     { name = "mcp", specifier = ">=1.0,<2.0" },
     { name = "milvus-lite", specifier = "==3.2.2" },
-    { name = "mlx", marker = "sys_platform == 'darwin'", specifier = "==0.32.4" },
+    { name = "mlx", marker = "sys_platform == 'darwin'", specifier = "==0.33.0" },
     { name = "msal", specifier = "==1.39.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = "==2.4.1" },
     { name = "nbconvert", marker = "extra == 'notebooks'", specifier = "==7.18.0" },
@@ -1629,6 +1630,7 @@ requires-dist = [
     { name = "seaborn", marker = "extra == 'notebooks'", specifier = "==0.13.2" },
     { name = "sentence-transformers", specifier = "==6.3.0" },
     { name = "setuptools", specifier = "==84.2.1" },
+    { name = "singlestoredb", specifier = "==1.20.4" },
     { name = "slack-sdk", specifier = "==3.48.0" },
     { name = "spacy", specifier = ">=3.7.4" },
     { name = "sqlalchemy", specifier = "==2.1.10" },
@@ -3801,15 +3803,15 @@ wheels = [
 
 [[package]]
 name = "mlx"
-version = "0.32.4"
+version = "0.33.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "mlx-metal" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/69/b0/e726ce51e1b445e4ed08c2d0e036a01c7532f4d1a856328da546a6f883bd/mlx-0.32.4-cp312-cp312-macosx_14_0_arm64.whl", hash = "sha256:ff1d7be54758ea3a875b8fe54eff13bed17ad9566505e301f5d7851bf869680f", size = 667597, upload-time = "2026-10-14T21:16:00.688Z" },
-    { url = "https://files.pythonhosted.org/packages/6d/92/7a999dcf6460525a31e555905cdca2f835ec0d786c528e969e04cd00d158/mlx-0.32.4-cp312-cp312-macosx_15_0_arm64.whl", hash = "sha256:f0604cb3015091f285c79c7b7dbfcabcfa9948248728c7bab6e0263513c3d3fe", size = 667599, upload-time = "2026-10-14T21:16:02.467Z" },
-    { url = "https://files.pythonhosted.org/packages/af/44/90bbdc3cdd120e1181f7c4f617ff996530159f2ea3ba3c08b83b08314d21/mlx-0.32.4-cp312-cp312-macosx_26_0_arm64.whl", hash = "sha256:7928869076db6267ab3ebdb253b2c80be1e738b3032c783170bd1d59d460c578", size = 667622, upload-time = "2026-10-14T21:16:04.219Z" },
+    { url = "https://files.pythonhosted.org/packages/8a/c0/3a36d97dac560ffd1fb7d36d4ffd702c1808881fb0a2b9dedeede2f2aadb/mlx-0.33.0-cp312-cp312-macosx_15_0_arm64.whl", hash = "sha256:974ab0b9e187299e15bae3d12faf7978d6980e062e4df0bceb66fdb7981144ce", size = 688576, upload-time = "2026-12-18T07:27:23.401Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/1d/07fa0b9571a0514e7894c35db0ee01c5ff86bad408fa923d9b962e2258d5/mlx-0.33.0-cp312-cp312-macosx_26_0_arm64.whl", hash = "sha256:ee09bb5d64c33fac8fbd19dbe3ce5af2f97eedd9bf1402ad0fda36cf6dc887f5", size = 688611, upload-time = "2026-12-18T07:27:24.964Z" },
+    { url = "https://files.pythonhosted.org/packages/b5/6e/ecc57f56a3fa9f0426c63aaa1def2e02d27a26fb43c24fec349ea479f48e/mlx-0.33.0-cp312-cp312-macosx_27_0_arm64.whl", hash = "sha256:a5bfc218a80489e212fbb80759775671f40faf520176df9369ee72070ef03b6f", size = 688610, upload-time = "2026-12-18T07:27:26.681Z" },
 ]
 
 [[package]]
@@ -3841,12 +3843,12 @@ wheels = [
 
 [[package]]
 name = "mlx-metal"
-version = "0.32.4"
+version = "0.33.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/77/24/7e5b7ed5d28abacab4577c7a8dd1fca6e9058504f5f95ae4333c09420e2e/mlx_metal-0.32.4-py3-none-macosx_14_0_arm64.whl", hash = "sha256:8019b2db622599267d66cc168b2f0dbf5af929790a6c3b3913e00eabc42a7947", size = 44958619, upload-time = "2026-10-14T21:14:45.727Z" },
-    { url = "https://files.pythonhosted.org/packages/54/8c/9754dd6c4db485037f59cc8be6495738e14cdeb8bf19d5bddb5e96da890f/mlx_metal-0.32.4-py3-none-macosx_15_0_arm64.whl", hash = "sha256:9f0a3cc26d89724434d9684932fc6f3e4e83669d2a895d858ed2c8a55eb84e8b", size = 44942974, upload-time = "2026-10-14T21:14:50.012Z" },
-    { url = "https://files.pythonhosted.org/packages/2a/d6/4340ed6e184f71693d7f531c9ae55d677451351245760d71f8dd714dcbe5/mlx_metal-0.32.4-py3-none-macosx_26_0_arm64.whl", hash = "sha256:514df92d41a286895d2564b4b18f4da45096bd7a4a0c47e1042f345ad5a7f936", size = 78106861, upload-time = "2026-10-14T21:14:56.184Z" },
+    { url = "https://files.pythonhosted.org/packages/40/38/cf323af2368b4475c7d61fec941e39c7d70f5c0f1d2908abbb3ee32209a7/mlx_metal-0.33.0-py3-none-macosx_15_0_arm64.whl", hash = "sha256:fa23fed91f314ab5582aafc3aef731d16b4f0ac311322363fa604817cdbaa193", size = 46719870, upload-time = "2026-12-18T07:26:58.334Z" },
+    { url = "https://files.pythonhosted.org/packages/ca/61/cf1053951a27d0026b634f4ad46b860ff082404c44836e24a6af7ea80d0e/mlx_metal-0.33.0-py3-none-macosx_26_0_arm64.whl", hash = "sha256:a9d7fdb8586e99280ab25e3d9b978a00951f8147e8f23e2cec54c85bbd299fb7", size = 82398488, upload-time = "2026-12-18T07:27:01.706Z" },
+    { url = "https://files.pythonhosted.org/packages/e6/a0/07d860dc4c2a7502c8620a454975095e5423c3fa5686d9cbf69cb9698a11/mlx_metal-0.33.0-py3-none-macosx_27_0_arm64.whl", hash = "sha256:badd3decd5bbd9ddd905a6f35e5ac6111a72a43294acd0679b5414ab9dafc6e0", size = 83275527, upload-time = "2026-12-18T07:27:05.074Z" },
 ]
 
 [[package]]
@@ -4892,6 +4894,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/70/6f/3dd4940bbe001c06a65f88e36bad298bc7a0de5036115639926b0c5c0458/pandocfilters-1.5.1.tar.gz", hash = "sha256:002b4a555ee4ebc03f8b66307e287fa492e4a77b4ea14d3f934328297bb4939e", size = 8454, upload-time = "2024-01-18T20:08:13.726Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ef/af/4fbc8cab944db5d21b7e2a5b8e9211a03a79852b1157e2c102fcc61ac440/pandocfilters-1.5.1-py2.py3-none-any.whl", hash = "sha256:93be382804a9cdb0a7267585f157e5d1731bbe5545a85b268d6f5fe6232de2bc", size = 8663, upload-time = "2024-01-18T20:08:11.28Z" },
+]
+
+[[package]]
+name = "parsimonious"
+version = "0.11.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "regex" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3c/0b/8a3b9f4a4943b56e67247c65e1b0564ec9bf0718b85f3fd9502d70afaf32/parsimonious-0.11.0.tar.gz", hash = "sha256:e080377d98957beec053580d38ae54fcdf7c470fb78670ba4bf8b5f9d5cad2a9", size = 54238, upload-time = "2025-11-12T01:33:48.172Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f1/a9/a10a10f12e50993b5a3568a1a90fd70b85f83edc451875d312bf60cd39b8/parsimonious-0.11.0-py3-none-any.whl", hash = "sha256:32e3818abf9f05b3b9f3b6d87d128645e30177e91f614d2277d88a0aea98fae2", size = 54351, upload-time = "2025-11-12T01:33:46.652Z" },
 ]
 
 [[package]]
@@ -6666,6 +6680,31 @@ wheels = [
 ]
 
 [[package]]
+name = "singlestoredb"
+version = "1.20.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "parsimonious" },
+    { name = "pyjwt" },
+    { name = "requests" },
+    { name = "sqlparams" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/af/ad/ad6cd36d6782a7f78a2d647e8cd75a2bcea011ecf8012d24b9a2503aaf58/singlestoredb-1.20.4.tar.gz", hash = "sha256:501981957b05fb45810347586961b166d2ba17f9a16370dd526b42f301fd3bc7", size = 641306, upload-time = "2026-12-14T15:34:50.284Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f0/3c/62d2fe1f5ca72b487ffb7ac2ac80113693ecd767fdfe5cdbae1bd6973a9c/singlestoredb-1.20.4-cp315-abi3t-macosx_10_15_universal2.whl", hash = "sha256:16aa51a70846cf848b43a22985dd200d0110346e19e0a9beecebeef9395ac335", size = 768180, upload-time = "2026-12-14T15:34:35.368Z" },
+    { url = "https://files.pythonhosted.org/packages/21/d6/0322c14b73ce7649a4e991879e08363da602a5f5b35d61965c8f72e8fcb7/singlestoredb-1.20.4-cp315-abi3t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:747d07607dd91d6ce86a62b7d3b1a8de47da3ea76f584f38516b94b05d2d9939", size = 840056, upload-time = "2026-12-14T15:34:37.086Z" },
+    { url = "https://files.pythonhosted.org/packages/18/9f/29e2545f196aebd45aee0ca3c8d91bfa817a8b9f883cb2203e48032c1583/singlestoredb-1.20.4-cp315-abi3t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:d11bdb80baae9ca609ef98003551c04a519932616069b7dae6547af572b5ecf7", size = 848202, upload-time = "2026-12-14T15:34:38.379Z" },
+    { url = "https://files.pythonhosted.org/packages/a5/e1/f9c1de7d3f93383e013f851fbf5862b81303c1750ce86b5e3bfea62c9138/singlestoredb-1.20.4-cp315-abi3t-win32.whl", hash = "sha256:7311714e70beb035e37d52b35b659350c08d7d1a09676a1b4aca19f9c24d78a7", size = 743073, upload-time = "2026-12-14T15:34:39.667Z" },
+    { url = "https://files.pythonhosted.org/packages/44/25/5929b3fb62062b888ccd54b2df77cf42c34f04c16e40b4e53c8459f2bc07/singlestoredb-1.20.4-cp315-abi3t-win_amd64.whl", hash = "sha256:9d428da714703abe7b504fad4adebb5aa8e6e89532cade84e4634e58d86e9137", size = 739821, upload-time = "2026-12-14T15:34:40.942Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/bb/884ac56d046da6738f92a9424990542f521c93f3d61b032fb3e72e1fb613/singlestoredb-1.20.4-cp38-abi3-macosx_10_9_universal2.whl", hash = "sha256:fbe182b446c51aac4e775deeed31f2e6843886a2d4764af889a102bd0ba052ea", size = 769825, upload-time = "2026-12-14T15:34:42.181Z" },
+    { url = "https://files.pythonhosted.org/packages/91/b6/9293d2575f790a3f6eca6e1a303e851054a69e1e114c883e7a098ac00fc4/singlestoredb-1.20.4-cp38-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:178f34b3c0b6690d53ebd41e0bf40feec2d7084fa737fbeee16fd31941868bfd", size = 843613, upload-time = "2026-12-14T15:34:43.41Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/a1/c2eaaba440e8e68dfe8a5a921559f51b9b78c14344384e3d59de91172387/singlestoredb-1.20.4-cp38-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:1d481a369b63749ae254a8dd1c642d62168564927c2b28878aa7f255ed2fa34d", size = 849308, upload-time = "2026-12-14T15:34:44.878Z" },
+    { url = "https://files.pythonhosted.org/packages/85/82/93a9cce86d72fcd0c7100da9b29e8618b35c07c6a42c71850f6f6fa1f964/singlestoredb-1.20.4-cp38-abi3-win32.whl", hash = "sha256:5a5568daa7a201b9b3c38c00de1daf3da88330d2c58a6baac5a509762ecfad10", size = 741912, upload-time = "2026-12-14T15:34:46.182Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/d7/a98887fdd3a1c2168ea102a52ade328baf910172c80575e92eb25c5e61af/singlestoredb-1.20.4-cp38-abi3-win_amd64.whl", hash = "sha256:0ff4a959ef92e098f7afed5097a48d5bc6f26a9f1f122758c7ed150fe5f4637f", size = 739406, upload-time = "2026-12-14T15:34:47.463Z" },
+    { url = "https://files.pythonhosted.org/packages/28/50/aba34821f1bb85a40495d97f6155c7350e71d4c8bfbdc9bbe4051558dc14/singlestoredb-1.20.4-py3-none-any.whl", hash = "sha256:5b40bcb3289600d3496204556b4895c80c70b6ad59122b6119501465678ea5c1", size = 699136, upload-time = "2026-12-14T15:34:48.867Z" },
+]
+
+[[package]]
 name = "six"
 version = "1.17.0"
 source = { registry = "https://pypi.org/simple" }
@@ -6872,6 +6911,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/04/6b/56dac6d06bd15f046f76edfa14eca057dc20c8781cde3df7864f744295d8/sqlmodel-0.0.50.tar.gz", hash = "sha256:8828720c5b6c397df72cdd055286846a352b614da80c1ba05ab7a57b2bb90821", size = 99272, upload-time = "2026-11-13T17:00:38.387Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5c/ad/f3f627bd500cd88f20db43693a20f7316490bfa193e1c05761a32344737f/sqlmodel-0.0.50-py3-none-any.whl", hash = "sha256:df518bc74287e1da0b0d7833cd00f55e77cb1cdc8c27bc29f77eea27acb51c1a", size = 31430, upload-time = "2026-11-13T17:00:37.146Z" },
+]
+
+[[package]]
+name = "sqlparams"
+version = "6.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/76/ec/5d6a5ca217ecd7b08d404b7dc2025c752bdb393c9b34fcc6d48e1f70bb7e/sqlparams-6.2.0.tar.gz", hash = "sha256:3744a2ad16f71293db6505b21fd5229b4757489a9b09f3553656a1ae97ba7ca5", size = 34932, upload-time = "2025-01-25T16:21:59.646Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/97/e2/f1355629bb1eeb274babc947e2ba4e2e49250e934c86adcce3e54943bc8a/sqlparams-6.2.0-py3-none-any.whl", hash = "sha256:63b32ed9051bdc52e7e8b38bc4f78aed51796cdd9135e730f4c6a7db1048dedf", size = 17629, upload-time = "2025-01-25T16:21:58.272Z" },
 ]
 
 [[package]]
