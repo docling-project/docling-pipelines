@@ -22,6 +22,32 @@ The public `docpipe.config` namespace SHALL provide named configuration models f
 - **WHEN** configuration models are imported with optional model/provider packages absent
 - **THEN** configurations can still be authored and serialized while runtime availability remains separately reportable
 
+### Requirement: Roll out strict validation to already-saved flows
+Stored flows, editor-authored flows, and shipped sample flows SHALL be checkable against the strict schemas without being executed, persisted, or rewritten, using the existing read-only validation entrypoints. The rollout SHALL NOT add a warning-only mode, a strict-mode toggle, an opt-out, or a new CLI command or route.
+
+#### Scenario: Checking stored flows without executing them
+- **WHEN** a flow stored in the local, DuckDB, or PostgreSQL asset repository contains a previously ignored unknown key or an invalid scalar type and is submitted to `POST /api/v1/validation/validate_flow` or checked with `--validate`
+- **THEN** the shared diagnostics name the node and field, no operator is executed, and the stored flow is not modified
+
+#### Scenario: Saved flow fails at run time
+- **WHEN** a job run starts for a stored flow that fails strict validation
+- **THEN** the run fails before any operator or adapter is initialized with the same sanitized node and field diagnostics, even when `disable_validation` is true
+
+#### Scenario: Incomplete editor draft
+- **WHEN** an incomplete flow saved from the editor is submitted to `POST /api/v1/validation/enrich_flow_features`
+- **THEN** it is still enriched with its existing partial-flow tolerance and is not rejected by strict validation
+
+#### Scenario: Fixing a rejected flow
+- **WHEN** the author removes or corrects the flagged field and re-checks the flow
+- **THEN** the same entrypoint accepts it with no residual diagnostics
+
+### Requirement: Keyword count configuration
+The public catalog SHALL include `cfg.KeywordCount` for the `keyword_count` operator, using the existing parameter names (`keywords`, `match_mode`, `language`, `lemmatizer_model`, `case_sensitive`, `whole_word`, `unicode_normalization`, `allow_overlapping`, inherited `doc_column`) and the rules of `openspec/specs/backend/keyword-count-operator/spec.md`.
+
+#### Scenario: Keyword count validated statically
+- **WHEN** a `keyword_count` configuration has an invalid `match_mode`, an empty or duplicate keyword list, or an unknown key
+- **THEN** static validation rejects it with the node and field named, without loading any spaCy model, while lemmatizer installation checks remain deferred to execution
+
 ### Requirement: Validate authored values strictly
 Configuration validation SHALL reject unknown authored keys, wrong scalar/container types, invalid enum values, missing required fields, out-of-range values, and invalid cross-field combinations. Booleans SHALL NOT satisfy integer fields. Error details SHALL identify a parameter path without exposing secret values.
 

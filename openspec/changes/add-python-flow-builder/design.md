@@ -187,31 +187,53 @@ Every public operator gets a verified Python example in the `docs/guides/PYTHON_
 
 | Operator | Operator README | Documentation tasks |
 | --- | --- | --- |
-| ingest_source | `docs/operators/ingest/ingest_source_readme.md` | 2.14, 2.15 |
-| extract_operator | `docs/operators/extract/extract_operator_readme.md` | 2.14, 2.15 |
-| acl_operator | `docs/operators/extract/acl_readme.md` | 2.14, 2.15 |
-| branching | `docs/operators/functional/branching_operator_readme.md` | 3.18, 3.20 |
-| chunker | `docs/operators/functional/chunker_readme.md` | 3.18, 3.20 |
-| embeddings | `docs/operators/functional/embeddings_readme.md` | 3.18, 3.20 |
-| entity_curation | `docs/operators/functional/entity_curation_readme.md` | 3.18, 3.20 |
-| keyword_count | `docs/operators/functional/keyword_count_readme.md` | 3.18, 3.20 |
-| merge | `docs/operators/functional/merge_readme.md` | 3.18, 3.20 |
-| noop | `docs/operators/functional/noop_readme.md` | 3.18, 3.20 |
-| doc_quality | `docs/operators/quality/doc_quality_readme.md` | 3.19, 3.20 |
-| document_classifier | `docs/operators/quality/document_classifier_readme.md` | 3.19, 3.20 |
-| ededup | `docs/operators/quality/ededup_readme.md` | 3.19, 3.20 |
-| lang_detect | `docs/operators/quality/language_detection_readme.md` | 3.19, 3.20 |
-| ml_enrichment | `docs/operators/quality/ml_enrichment_readme.md` | 3.19, 3.20 |
-| pii_and_hap_extract_redact | `docs/operators/quality/pii_and_hap_extract_redact_readme.md` | 3.19, 3.20 |
-| readability | `docs/operators/quality/readability_readme.md` | 3.19, 3.20 |
-| redaction | `docs/operators/quality/redaction_readme.md` | 3.19, 3.20 |
-| sql_filter | `docs/operators/quality/sql_filter_readme.md` | 3.19, 3.20 |
+| ingest_source | `docs/operators/ingest/ingest_source_readme.md` | 2.18, 2.19 |
+| extract_operator | `docs/operators/extract/extract_operator_readme.md` | 2.18, 2.19 |
+| acl_operator | `docs/operators/extract/acl_readme.md` | 2.18, 2.19 |
+| branching | `docs/operators/functional/branching_operator_readme.md` | 3.24, 3.26 |
+| chunker | `docs/operators/functional/chunker_readme.md` | 3.24, 3.26 |
+| embeddings | `docs/operators/functional/embeddings_readme.md` | 3.24, 3.26 |
+| entity_curation | `docs/operators/functional/entity_curation_readme.md` | 3.24, 3.26 |
+| keyword_count | `docs/operators/functional/keyword_count_readme.md` | 3.24, 3.26 |
+| merge | `docs/operators/functional/merge_readme.md` | 3.24, 3.26 |
+| noop | `docs/operators/functional/noop_readme.md` | 3.24, 3.26 |
+| doc_quality | `docs/operators/quality/doc_quality_readme.md` | 3.25, 3.27 |
+| document_classifier | `docs/operators/quality/document_classifier_readme.md` | 3.25, 3.27 |
+| ededup | `docs/operators/quality/ededup_readme.md` | 3.25, 3.27 |
+| lang_detect | `docs/operators/quality/language_detection_readme.md` | 3.25, 3.27 |
+| ml_enrichment | `docs/operators/quality/ml_enrichment_readme.md` | 3.25, 3.27 |
+| pii_and_hap_extract_redact | `docs/operators/quality/pii_and_hap_extract_redact_readme.md` | 3.25, 3.27 |
+| readability | `docs/operators/quality/readability_readme.md` | 3.25, 3.27 |
+| redaction | `docs/operators/quality/redaction_readme.md` | 3.25, 3.27 |
+| sql_filter | `docs/operators/quality/sql_filter_readme.md` | 3.25, 3.27 |
 | vectordb (OpenSearch, Milvus, Weaviate, SingleStore) | `docs/operators/vectordb/vectordb_readme.md`, `opensearch.md`, `milvus.md` | 4.14 |
-| document_set | `docs/operators/storage/document_set_readme.md` | 4.14 |
-| entity_store | `docs/operators/storage/entity_store_operator_readme.md` | 4.14 |
-| storage_output | `docs/operators/storage/storage_output_readme.md` | 4.14 |
+| document_set | `docs/operators/storage/document_set_readme.md` | 4.15 |
+| entity_store | `docs/operators/storage/entity_store_operator_readme.md` | 4.15 |
+| storage_output | `docs/operators/storage/storage_output_readme.md` | 4.15 |
 
-The guide-level scenarios (linear, conditional with row merge, dual-embedding with column merge) are tasks 7.8 and 7.9; the migration and validation notes are task 6.8.
+The guide-level scenarios (linear, conditional with row merge, dual-embedding with column merge) are tasks 7.9 and 7.10 (type-checked by task 7.7); the migration and validation notes are task 6.10 and the stored-flow upgrade checklist is task 6.11.
+
+## Rollout for already-saved flows
+
+Strict validation changes the outcome for flows that exist today: a flow stored in the local, DuckDB, or PostgreSQL asset repositories, authored in the Elyra editor, or shipped under `sample_flows/` with a currently ignored key or a malformed scalar starts failing. The rollout stays inside the issue's constraint of one strict, cross-surface-identical rule set. It adds no warning-only phase, no strict-mode toggle, no opt-out, and no new CLI command or route.
+
+**Identifying and checking stored flows without executing them.** Stored flows are read through the existing flow-listing and flow-detail routes (or exported to files) and submitted to the existing read-only `POST /api/v1/validation/validate_flow` route or `docling-pipelines --flow-file <path> --validate`. Both run the shared pure validation path: they do not execute operators, persist anything, or probe services, and they report every violation by node and field. The stored-flow tests (tasks 6.8 and 8.4) run legacy flows from each asset repository fixture through this path, and the migration guide (task 6.11) documents the same loop as an upgrade checklist. Nothing is rewritten, migrated, or deleted automatically, and validation never modifies a stored flow.
+
+**What users see when a saved flow fails.** The same sanitized diagnostics on every surface: stable code, node name, and dotted parameter path (secret values never included). `validate_flow` and `--validate` return them before any run. If a failing flow is run anyway, the job run fails during parameter preflight, after the cancellation check and before any operator or adapter is initialized, with those diagnostics as the failure reason (task 6.9). `disable_validation=True` no longer lets such a flow through; it still bypasses graph validation only.
+
+**How a flow is fixed.** The author corrects or removes the flagged field in the flow (edit in the editor, update through the existing flow update route, or edit the JSON file), then re-checks it with the same route or option. The migration guide lists the rejected categories (unknown keys, invalid scalar types, out-of-range values) with a corrected example for each. Documented aliases, provider passthrough, global inheritance, and secret references are not rejected.
+
+**Ordering of release steps.**
+
+1. Land the pure schemas, registries, and provider re-exports (sections 1 to 4). They change no behavior because nothing consumes them yet.
+2. Land the conformance sweeps of `sample_flows/` and `frontend/public/parameterDefs/` (tasks 8.5 and 8.6) so shipped examples and the editor pass the strict schemas before enforcement exists.
+3. Land the shared static validation service and metadata (section 5) and the documentation, including the migration guide and the upgrade checklist.
+4. Land the entrypoint and execution integration (section 6) in one change so Python, CLI, REST, and execution all enforce the same rules at the same time. There is no release in which only some surfaces are strict.
+5. Land the public `Flow` API (section 7).
+6. Release with a release note that states the compatibility change and links the upgrade checklist. Maintainers add the note to `CHANGELOG.md` at release time; agents do not edit it.
+7. Deployers run the checklist against their stored flows before resuming scheduled runs on the new version, for example against a copy or staging environment, and fix flagged flows.
+
+**Incomplete editor flows.** Drafts saved from the editor with unfinished nodes are not rejected on save. `POST /api/v1/validation/enrich_flow_features` keeps its tolerance for partial flows (warnings, partial enrichment, request deep copy) and its live OpenSearch index lookup. Strict required-field and graph completeness checks apply to `validate_flow`, `--validate`, and execution, not to feature enrichment, so a draft that fails validation is still enriched and displayed in the editor.
 
 ## Risks / Trade-offs
 
@@ -224,6 +246,6 @@ The guide-level scenarios (linear, conditional with row merge, dual-embedding wi
 
 ## Migration Plan
 
-Implement pure contracts and registry coverage first, then integrate validation and metadata, then expose `Flow`. Keep existing file/dictionary manager entrypoints and authoring JSON shape. Run focused compatibility tests, and validate documented examples, `sample_flows/`, and `frontend/public/parameterDefs/` against the schemas, before enabling strict checks on any entrypoint. Document corrected invalid configurations and the `disable_validation` behavior (graph-validation bypass only; parameter checks always apply) in `docs/guides/PYTHON_API_GUIDE.md` and `docs/reference/` migration/validation docs; do not modify CHANGELOG.md.
+Implement pure contracts and registry coverage first, then integrate validation and metadata, then expose `Flow`. Keep existing file/dictionary manager entrypoints and authoring JSON shape. Run focused compatibility tests, and validate documented examples, `sample_flows/`, and `frontend/public/parameterDefs/` against the schemas, before enabling strict checks on any entrypoint. Follow the [rollout](#rollout-for-already-saved-flows) steps and document corrected invalid configurations and the `disable_validation` behavior (graph-validation bypass only; parameter checks always apply) in `docs/guides/PYTHON_API_GUIDE.md` and `docs/reference/` migration/validation docs; do not modify CHANGELOG.md.
 
 The stricter validation is a compatibility change for stored and file-based flows alike: a flow that carried an ignored malformed field fails validation and execution with the node and field named. Remediation is to correct or remove the flagged field. Rollback consists of reverting the new validation/builder integration; previously stored valid authoring dictionaries and runtime outputs remain usable. No database schema migration is needed. No dependency changes are planned; if implementation genuinely requires one, regenerate `uv.lock` and sync the venv according to repository policy.
