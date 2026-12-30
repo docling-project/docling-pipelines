@@ -8,7 +8,7 @@ Each numbered stage is one stacked PR. Do not start a stage before its prerequis
 - [ ] 0.2 [backend] Coordinate with #981 before Stage 8. #994 is merged, and this branch contains it.
 - [x] 0.3 [backend] Remove the text that `DocumentClassifierOperator` passes to `ExtractOperator` (D15), in a separate PR into `main`. Needed before Stages 3 and 5. Merged with #1030.
 - [x] 0.4 [both] Decide the version of the release that ships all stages: v3.0.0.
-- [ ] 0.5 [backend] Download Docling Serve text results without credentials, redirects and link-local addresses (`design.md` 12.7), in a separate PR into `main`. Test with a netrc file, a proxy and a redirect.
+- [x] 0.5 [backend] Download Docling Serve text results without credentials, redirects and link-local addresses (`design.md` 12.7), in a separate PR into `main`. Test with a netrc file, a proxy and a redirect. Merged with #1068.
 
 ## 1. Long documents without truncation
 
@@ -75,7 +75,7 @@ Each numbered stage is one stacked PR. Do not start a stage before its prerequis
 
 ## 7. Bundle source and safe downloads
 
-- [ ] 7.1 [backend] Add `services/artifact_fetcher.py`: scheme allow-list, the rules of 0.5 moved from `DoclingServeAdapter`, streamed size limit, no URL in errors.
+- [ ] 7.1 [backend] Add `services/artifact_fetcher.py`: scheme allow-list, the rules of 0.5 moved from `DoclingServeAdapter` with their tests, streamed size limit, no URL in errors. State in a comment what the address check does not cover (`design.md` 12.7).
 - [ ] 7.2 [backend] Add `services/page_image_bundle_reader.py` with the archive checks. Test crafted, corrupt and inconsistent archives.
 - [ ] 7.3 [backend] Add `source: bundle` and `allow_insecure_http` (boolean only). Let `auto` choose `bundle` from the server's capabilities, read once per adapter.
 - [ ] 7.4 [backend] Use the fetch helper for text results in `DoclingServeAdapter`, with HTTP still accepted. Test the size limit, other schemes, redirects, credentials, and that no URL reaches logs or failure reasons.

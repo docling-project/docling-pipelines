@@ -233,6 +233,23 @@ class TestMigrationExecution:
         mock_command.upgrade.assert_called_once_with(mock_cfg, "head")
 
     @patch("docpipe.core.job_management.adapters.stores.postgres.database.command")
+    def test_run_migrations_percent_encoded_password(self, mock_command):
+        """Test that percent-encoded passwords (e.g. %40 for '@') do not break Alembic ConfigParser."""
+        connection_string = "postgresql+psycopg2://user:p%40ss@localhost:5432/testdb"  # pragma: allowlist secret
+        captured_cfg = None
+
+        def capture_upgrade(cfg, _revision):
+            nonlocal captured_cfg
+            captured_cfg = cfg
+
+        mock_command.upgrade.side_effect = capture_upgrade
+
+        run_migrations(connection_string=connection_string)
+
+        assert captured_cfg is not None
+        assert captured_cfg.get_main_option("sqlalchemy.url") == connection_string
+
+    @patch("docpipe.core.job_management.adapters.stores.postgres.database.command")
     @patch("docpipe.core.job_management.adapters.stores.postgres.database.AlembicConfig")
     def test_run_migrations_with_config(self, mock_alembic_config, mock_command, *, mock_connection_string):
         """Test migration execution with additional config."""

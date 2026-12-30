@@ -18,7 +18,7 @@ import threading
 from typing import Any
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import URL, Engine, make_url
 
 from docpipe.core.constants import DocpipeConfigKeys
 from docpipe.utils.infrastructure.logging import get_logger
@@ -75,7 +75,14 @@ def get_postgres_connection_string(*, config: dict[str, Any] | None = None) -> s
     database = _get(cfg, DocpipeConfigKeys.DATABASE, "db", default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.DATABASE])
     user = _get(cfg, DocpipeConfigKeys.USER, default=_POSTGRES_DEFAULTS[DocpipeConfigKeys.USER])
 
-    connection_string = f"postgresql+psycopg2://{user}:{password}@{host}:{port}/{database}"
+    connection_string = URL.create(
+        drivername="postgresql+psycopg2",
+        username=str(user),
+        password=str(password),
+        host=str(host),
+        port=int(port),
+        database=str(database),
+    ).render_as_string(hide_password=False)
     logger.info("PostgreSQL connection string built: %s@%s:%s/%s", user, host, port, database)
 
     return connection_string

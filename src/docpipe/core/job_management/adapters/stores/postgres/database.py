@@ -90,7 +90,7 @@ def run_migrations(*, connection_string: str, config: dict[str, Any] | None = No
         alembic_cfg = AlembicConfig(str(ALEMBIC_INI_PATH))
 
         # Override database URL in Alembic config
-        alembic_cfg.set_main_option("sqlalchemy.url", connection_string)
+        alembic_cfg.set_main_option("sqlalchemy.url", connection_string.replace("%", "%%"))
 
         # Set script location to migrations directory
         alembic_cfg.set_main_option("script_location", str(MIGRATIONS_DIR))
