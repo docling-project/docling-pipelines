@@ -7,7 +7,7 @@ Allow Python applications and notebooks to construct, inspect, validate, and exe
 ## ADDED Requirements
 
 ### Requirement: Construct flows with configured nodes
-The public Python API SHALL expose `FlowBuilder` with keyword-based node addition using typed configurations or a registered-operator specification. Nodes SHALL have unique names. Adding a node SHALL snapshot its configuration without initializing an operator or modifying the caller's configuration.
+The public Python API SHALL expose `Flow` (exported from `docpipe`) with keyword-based `add(name=, operator=)` node addition using typed configurations or a registered-operator specification. The internal flow domain model SHALL NOT be exported under the same public name. Nodes SHALL have unique names. Adding a node SHALL snapshot its configuration without initializing an operator or modifying the caller's configuration.
 
 #### Scenario: Configure a node
 - **WHEN** a user adds a named chunker with a valid configuration
@@ -16,6 +16,10 @@ The public Python API SHALL expose `FlowBuilder` with keyword-based node additio
 #### Scenario: Duplicate name
 - **WHEN** a user adds a node with a name already used in the flow
 - **THEN** the addition fails with a diagnostic identifying the duplicate and the flow remains unchanged
+
+#### Scenario: Internal domain model not exported
+- **WHEN** a user imports names from `docpipe`
+- **THEN** `Flow` resolves to the authoring facade and not to the internal flow domain model
 
 #### Scenario: Isolated configuration snapshots
 - **WHEN** the caller changes a nested dictionary after adding a configured node
@@ -33,7 +37,7 @@ The API SHALL expose `connect(source=..., target=..., output=...)` and `connect_
 - **THEN** no edges from that chain are added and a diagnostic identifies the problem
 
 ### Requirement: Address branch outputs by name
-The API SHALL expose named conditional branches and unconditional fan-out. Each conditional branch SHALL independently select matching rows; unconditional branches SHALL receive all input rows. Connections SHALL serialize named outputs into existing authoring branch references without requiring user-supplied runtime link identifiers.
+The API SHALL expose named conditional branches (`cfg.Branch` entries inside `cfg.Branching(branches=...)`) and unconditional fan-out (a `cfg.Branch()` with no conditions). Each conditional branch SHALL independently select matching rows; unconditional branches SHALL receive all input rows. Connections SHALL serialize named outputs into existing authoring branch references without requiring user-supplied runtime link identifiers.
 
 #### Scenario: Overlapping branch conditions
 - **WHEN** one document satisfies two branch conditions
@@ -74,7 +78,7 @@ The API SHALL expose `to_dict()` and `from_dict(data=...)` using the existing au
 - **THEN** it compiles and executes through the existing authoring/compiler path without a JSON file
 
 ### Requirement: Validate without executing the flow
-`FlowBuilder.validate()` SHALL return a report with `valid`, `errors`, and `warnings`, plus `raise_for_errors()`. Validation SHALL check parameter schemas, graph structure, and upstream feature compatibility without instantiating runtime operators or probing external services. Warnings SHALL NOT make a report invalid, including existing missing-terminal-output warnings.
+`Flow.validate()` SHALL return a report with `valid`, `errors`, and `warnings`, plus `raise_for_errors()`. Validation SHALL check parameter schemas, graph structure, and upstream feature compatibility without instantiating runtime operators or probing external services. Warnings SHALL NOT make a report invalid, including existing missing-terminal-output warnings.
 
 #### Scenario: Required upstream feature absent
 - **WHEN** a node requires a column not supplied by its predecessors
@@ -82,14 +86,18 @@ The API SHALL expose `to_dict()` and `from_dict(data=...)` using the existing au
 
 #### Scenario: Report helper
 - **WHEN** `raise_for_errors()` is called on a report containing errors
-- **THEN** a flow-validation exception is raised with the report's diagnostics
+- **THEN** the existing `FlowValidationException` is raised with the report's diagnostics, rendered by the existing shared error formatting rather than a new formatter
+
+#### Scenario: Strict validation matches other surfaces
+- **WHEN** an equivalent flow dictionary is validated through the CLI or REST
+- **THEN** the same parameter errors are reported as by `Flow.validate()`, with no per-surface severity difference
 
 #### Scenario: Offline validation
 - **WHEN** a valid flow is validated with external services unavailable and source paths absent on this machine
 - **THEN** static validation does not fail solely because those resources are unavailable
 
 ### Requirement: Execute using existing runtime semantics
-`FlowBuilder.execute()` SHALL delegate a detached authoring definition through the existing flow manager and runtime, returning the manager's execution result. The API SHALL support existing execution options and custom packages. Global settings, micro-batching defaults, cancellation, and execution metadata SHALL retain manager semantics.
+`Flow.execute()` SHALL delegate a detached authoring definition through the existing flow manager and runtime, returning the manager's execution result. The API SHALL support existing execution options and custom packages. Global settings, micro-batching defaults, cancellation, and execution metadata SHALL retain manager semantics.
 
 #### Scenario: Default micro-batching
 - **WHEN** a builder flow executes without an explicit micro-batching setting

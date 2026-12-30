@@ -11,7 +11,12 @@ The public `docpipe.config` namespace SHALL provide named configuration models f
 
 #### Scenario: Catalog coverage
 - **WHEN** the baseline built-in registry is compared to public configuration exports
-- **THEN** typed coverage exists for ingest_source, extract_operator, branching, chunker, embeddings, keyword_count, merge, noop, entity_curation, document_classifier, doc_quality, ededup, lang_detect, ml_enrichment, pii_and_hap_extract_redact, readability, redaction, sql_filter, vectordb, document_set, acl_operator, entity_store, and storage_output
+- **THEN** typed coverage exists for each of the 23 public operators: ingest_source, extract_operator, acl_operator, document_classifier, doc_quality, lang_detect, readability, redaction, pii_and_hap_extract_redact, ededup, ml_enrichment, sql_filter, chunker, embeddings, entity_curation, branching, merge, noop, vectordb, document_set, storage_output, keyword_count, and entity_store
+- **AND** the first 21 match the operators listed in Issue #447, while `keyword_count` and `entity_store` were added to the registry afterwards
+
+#### Scenario: Provider coverage
+- **WHEN** provider directories under the ingest sources, storage destinations, and vector-store outbound adapters are compared to registered pure schemas
+- **THEN** every provider, including OpenSearch, Milvus, Weaviate, and SingleStore, has a pure schema, and a newly added provider without one fails the coverage test
 
 #### Scenario: Optional dependencies absent
 - **WHEN** configuration models are imported with optional model/provider packages absent
@@ -46,6 +51,17 @@ Nested provider dictionaries SHALL be validated against the schema selected by t
 #### Scenario: Closed provider typo
 - **WHEN** a closed provider configuration contains an undeclared parameter
 - **THEN** validation reports the nested path and rejects the configuration
+
+#### Scenario: SingleStore settings
+- **WHEN** a `vectordb` node selects the `singlestore` provider with an undeclared key, or with `ssl_mode="disable"` and a `password`
+- **THEN** validation rejects the configuration statically, naming the nested field, without connecting to a SingleStore server
+
+### Requirement: Report diagnostics with the existing shared formatting
+Parameter diagnostics SHALL render Pydantic field errors through the existing shared formatter (`format_pydantic_errors`) and SHALL convert to the existing validation alert and `FlowValidationException` types. No additional error formatter SHALL be introduced, and Pydantic input, context, and URL diagnostics SHALL NOT appear in messages.
+
+#### Scenario: Wrong scalar type
+- **WHEN** a chunker is configured with `chunk_size="large"`
+- **THEN** the diagnostic reads in the existing `<path>: <message>` form with the node name and omits the rejected input
 
 ### Requirement: Static validation has no resource side effects
 Configuration construction, schema inspection, serialization, and static validation SHALL NOT load models, download resources, open databases, probe remote services, inspect path existence, or write files. Environment-dependent checks SHALL run during execution preflight or existing runtime checks.
@@ -85,12 +101,20 @@ Existing environment and vault reference syntax SHALL survive static validation 
 - **WHEN** a typed configuration model is instantiated with a literal secret (such as `cfg.VectorDB(...)` with a literal password) and formatted via `repr()`, `str()`, or logging
 - **THEN** the secret-bearing field value is redacted (e.g., `"***"`) rather than displaying the raw secret, while `to_dict()` preserves the configured value for execution
 
+#### Scenario: Nested secrets redacted
+- **WHEN** a secret is nested inside `provider_config`, supplied either as a mapping or as a typed provider model, and the configuration or the containing `Flow` is formatted via `repr()`, `str()`, or logging
+- **THEN** the nested secret is redacted while safe references such as `${OPENSEARCH_PASSWORD}` remain visible
+
 ### Requirement: Share validation across authoring surfaces
 Equivalent built-in configurations SHALL have the same parameter acceptance and rejection rules in typed Python, authoring JSON, CLI validation, and REST authoring/Elyra validation. Runtime graph fields and recognized global settings SHALL be separated from authored operator parameters before strict checking.
 
 #### Scenario: Consistent invalid chunk size
 - **WHEN** equivalent flows specify an invalid chunk size through each supported authoring surface
 - **THEN** all surfaces reject that field with equivalent node and parameter identification
+
+#### Scenario: Stricter validation applies to saved flows
+- **WHEN** a flow saved earlier contains a previously ignored unknown key or an invalid scalar type
+- **THEN** validation and execution reject it with the node and field named, with no warning-only mode and no opt-out
 
 #### Scenario: Runtime-injected metadata
 - **WHEN** compiled nodes contain generated link data or injected available-feature metadata
@@ -103,6 +127,17 @@ Equivalent built-in configurations SHALL have the same parameter acceptance and 
 #### Scenario: Slack ingest source accepted
 - **WHEN** a flow configures `ingest_source` with `provider="slack"` and valid `SlackSourceConfig` settings
 - **THEN** strict `Ingest` validation accepts it, and invalid Slack settings are reported by node and field without contacting Slack
+
+### Requirement: Existing examples and editor definitions conform to the schemas
+Every flow under `sample_flows/` and every parameter definition under `frontend/public/parameterDefs/` SHALL conform to the shared schemas, so that shipped examples and the visual editor do not author configurations the strict validation rejects.
+
+#### Scenario: Sample flows validate
+- **WHEN** each JSON flow under `sample_flows/` is validated offline with the shared schemas
+- **THEN** none is rejected for an unknown key, invalid scalar type, or out-of-range value
+
+#### Scenario: Editor parameter definitions agree
+- **WHEN** the parameter names, types, defaults, choices, and requiredness in `frontend/public/parameterDefs/*.json` are compared to the shared schemas
+- **THEN** they agree, and any disagreement fails the conformance test
 
 ### Requirement: Preserve global inheritance and overrides
 Validation SHALL use the effective configuration formed by recognized global settings and node overrides. Explicit node values SHALL take precedence. Schema defaults SHALL NOT accidentally mask inherited values. Unknown operator keys SHALL NOT be hidden by moving them into global configuration.
