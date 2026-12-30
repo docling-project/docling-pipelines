@@ -21,7 +21,7 @@ These are one capability. A value is verifiable when a consumer has the value, i
 - **Entity-only nodes reuse upstream text.** An Extract node with LLM entity extraction whose input already has the content column no longer converts the document again.
 - **Extract converts documents after a classifier.** `DocumentClassifierOperator` no longer passes its extracted text to `ExtractOperator`, because that text has no layout. Such flows convert each document twice. This part is already merged with #1030.
 - **Deprecated: `entity_extraction.max_doc_chars`.** `max_input_tokens` replaces it. The old parameter keeps working, with a warning, for at least two minor releases as `docs/guides/DEPRECATION_POLICY.md` requires, and is removed in a later change.
-- **Bounded downloads.** Downloads of Docling Serve results get time and size limits, do not follow redirects, send no credentials and do not contact link-local addresses.
+- **Bounded downloads.** Downloads of Docling Serve results get time and size limits, do not follow redirects, send no credentials and do not contact link-local addresses. For text results, the rules on redirects, credentials and link-local addresses are already merged with #1068.
 
 Backward compatibility for the `entities` format is deliberately not provided. "Behaviour Changes" in `design.md` has the before and after structure, the migration steps, and the text for the "Breaking Changes" section of each PR.
 

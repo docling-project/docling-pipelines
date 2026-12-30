@@ -147,6 +147,7 @@ declared field. Examples:
 | **`extract_operator`** | `entity_extraction.provider_config.api_key` | Entity extraction LLM API key |
 | **`document_classifier`** | `provider_config.api_key` | Classification LLM provider API key |
 | **`vectordb`** | `provider_config.username`, `provider_config.password` | OpenSearch, Milvus and Weaviate login |
+| | `provider_config.password` | SingleStore password |
 | | `provider_config.api_key`, `provider_config.token` | Weaviate API key, Milvus token |
 | **`storage_output`** | `destination_config.credentials.<key>` | One reference per credential key |
 | | `destination_config.provider_config.access_key` | Destination S3 access key |
