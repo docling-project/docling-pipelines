@@ -71,6 +71,9 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeServer]:
     monkeypatch.setattr("time.sleep", lambda seconds: None)
     eager, lazy = dict(VectorStoreFactory._adapters), dict(VectorStoreFactory._lazy_adapters)
     _forget_sdk_modules()
+    # A test elsewhere may have loaded the adapter against another SDK, and the factory keeps that class.
+    VectorStoreFactory._adapters.pop("chroma", None)
+    VectorStoreFactory.register_lazy("chroma", f"{_PACKAGE}.adapter", "ChromaAdapter")
     yield fake
     _forget_sdk_modules()
     VectorStoreFactory._adapters, VectorStoreFactory._lazy_adapters = eager, lazy
