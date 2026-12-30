@@ -299,7 +299,7 @@ def build_modules(server: FakeServer) -> dict[str, ModuleType]:
             "DEFAULT_TENANT": "default_tenant",
             "DEFAULT_DATABASE": "default_database",
         },
-        "chromadb.errors": {"ChromaError": ChromaError},
+        "chromadb.errors": {"ChromaError": ChromaError, "ChromaAuthError": ChromaAuthError},
     }
     modules: dict[str, ModuleType] = {}
     for name, members in contents.items():

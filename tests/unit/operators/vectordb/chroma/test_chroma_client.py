@@ -148,6 +148,18 @@ def test_errors_do_not_carry_the_key(server: FakeServer) -> None:
     assert error.value.status_code == 500
 
 
+@pytest.mark.parametrize(
+    "echoed", ["czNjcmV0L2sra2V5PQ==", "czNjcmV0L2sra2V5PQ", "s3cret%2Fk%2Bkey%3D", "s3cret/k%2Bkey%3D"]
+)
+def test_errors_do_not_carry_an_encoded_key(server: FakeServer, echoed: str) -> None:
+    def refuse() -> None:
+        raise ChromaAuthError(f"denied: <{echoed}>")
+
+    server.on_connect = refuse
+    with pytest.raises(DocpipeException, match=r"denied: <\*\*\*>"):
+        _open(auth_type="token", api_key="s3cret/k+key=")  # pragma: allowlist secret
+
+
 def test_unsupported_client_is_refused(server: FakeServer, monkeypatch: pytest.MonkeyPatch) -> None:
     from .fakes import FakeClient
 

@@ -99,6 +99,7 @@ Paths in the table are relative to the operator `config`.
 | `vectordb` | `opensearch` | `provider_config.{aws_region, host, jwt_token, password, username}` |
 | | `milvus` | `provider_config.{database, host, password, token, uri, username}` |
 | | `weaviate` | `provider_config.{api_key, bearer_token, password, username}` |
+| | `chroma` | `provider_config.{api_key, host}` |
 | `embeddings`, `document_classifier` | `litellm` | `provider_config.{api_base, api_key}` |
 | | `watsonx` | the `litellm` fields plus `provider_config.url` |
 | `chunker` | `litellm` | `provider_config.{api_base, api_key}` and `summarization.provider_config.{api_base, api_key}` |

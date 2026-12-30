@@ -35,6 +35,7 @@ from docpipe.core.operators.vectordb.adapters.outbound.chroma.constants import (
 )
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
+from docpipe.integrations.secrets.registry import SecretRegistry
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger()
@@ -57,10 +58,10 @@ class FailureKind(StrEnum):
 
 
 def redact_secrets(*, text: str, secrets: list[str]) -> str:
-    """Replace each non-empty secret, also in its JSON form, and any bearer token in text with a mask."""
-    for secret in secrets:
-        if secret:
-            text = text.replace(secret, "***").replace(json.dumps(secret)[1:-1], "***")
+    """Replace each non-empty secret, also in its encoded forms, and any bearer token in text with a mask."""
+    forms = {form for secret in secrets if secret for form in SecretRegistry.derive_forms(value=secret)}
+    for form in sorted(forms, key=len, reverse=True):  # a form can be part of a longer one
+        text = text.replace(form, "***")
     return _BEARER_RE.sub(r"\1***", text)
 
 
