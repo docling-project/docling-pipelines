@@ -43,7 +43,7 @@ The operator SHALL accept `provider: "chroma"` and load the adapter on first use
 - **THEN** the tenant is taken from the key
 
 ### Requirement: Token authentication
-A `server` connection SHALL accept `auth_type` with the value `none` (default) or `token`. With `token`, `api_key` SHALL be required and sent in the header chosen by `auth_header`: `authorization` (default, as `Bearer <key>`) or `x-chroma-token`.
+A `server` connection SHALL accept `auth_type` with the value `none` (default) or `token`. With `token`, `api_key` SHALL be required and sent in the header chosen by `auth_header`: `authorization` (default, as `Bearer <key>`) or `x-chroma-token`. With `none`, a configured `api_key` or `auth_header` SHALL NOT be sent, and validation SHALL add a warning that names each ignored setting.
 
 #### Scenario: Token in the default header
 - **WHEN** `auth_type` is `token` and `auth_header` is not set
@@ -56,6 +56,10 @@ A `server` connection SHALL accept `auth_type` with the value `none` (default) o
 #### Scenario: Token without a key
 - **WHEN** `auth_type` is `token` and `api_key` is absent
 - **THEN** validation fails with an error that names `api_key`
+
+#### Scenario: Key without token authentication
+- **WHEN** `connection_type` is `server`, `api_key` is set and `auth_type` is `none`
+- **THEN** validation adds a warning that `api_key` is ignored, and requests carry no credentials
 
 ### Requirement: Chroma collection settings
 `collection_name` SHALL be required and hold 3 to 512 characters from `[a-zA-Z0-9._-]`, starting and ending with a letter or digit, without `..`, and not be an IP address. Chroma Cloud names SHALL hold at most 128 characters. `distance_metric` SHALL be `cosine` (default), `l2` or `ip`. `index_parameters` SHALL accept positive integers for `ef_construction`, `max_neighbors`, `ef_search`, `batch_size` and `sync_threshold`.
@@ -153,7 +157,7 @@ Every request SHALL be bounded by `timeout`, including the ones the client sends
 
 #### Scenario: Server stalls during a write
 - **WHEN** the server stops answering after the client has connected
-- **THEN** the pending request fails after about `timeout` seconds
+- **THEN** each attempt ends after about `timeout` seconds, and the write stops after the last one
 
 ### Requirement: Shared connection pool
 Adapters in one process SHALL share a Chroma client when their host, port, TLS, tenant, database, authentication, credentials and timeout are equal, and MUST NOT share one otherwise. Simultaneous first uses of the same settings SHALL create one client.
@@ -218,14 +222,14 @@ One process SHALL have at most `DOCPIPE_CHROMA_MAX_CONNECTIONS` (default 10) req
 
 #### Scenario: One stalled request
 - **WHEN** one of several requests on a shared client stalls
-- **THEN** the others complete, and the stalled one fails after about `timeout` seconds
+- **THEN** the others complete, and each attempt of the stalled one ends after about `timeout` seconds
 
 #### Scenario: Invalid limit
 - **WHEN** `DOCPIPE_CHROMA_MAX_CONNECTIONS` is `0`, `101` or `many`
 - **THEN** connecting fails with status 400 and a message that names the variable
 
 ### Requirement: Collection lifecycle
-The adapter SHALL create a missing collection with the configured distance metric and index parameters and without a Chroma embedding function. Creation SHALL be safe when several micro-batches create the same collection at once. An existing collection SHALL be accepted only when its distance metric matches and its vector dimension, when known, equals the dimension of the run.
+The adapter SHALL create a missing collection with the configured distance metric and index parameters and without a Chroma embedding function. Creation SHALL be safe when several micro-batches create the same collection at once. An existing collection SHALL be accepted only when the server reports its distance metric, the metric matches and its vector dimension, when known, equals the dimension of the run.
 
 #### Scenario: Concurrent creation
 - **WHEN** several micro-batches find that the collection is missing and create it at the same time
@@ -234,6 +238,10 @@ The adapter SHALL create a missing collection with the configured distance metri
 #### Scenario: Different distance metric
 - **WHEN** the collection exists with metric `l2` and the flow sets `cosine`
 - **THEN** the run fails with an error that names both metrics, and nothing is written
+
+#### Scenario: Unknown distance metric
+- **WHEN** the collection exists and the server does not report its metric
+- **THEN** the run fails with an error that says so, and nothing is written
 
 #### Scenario: Different dimension
 - **WHEN** the collection holds 384-dimension vectors and the run produces 768
@@ -379,7 +387,7 @@ A rejected record MUST NOT fail its neighbours. When the server or client reject
 - **THEN** all are reported as failed and most of them are never sent
 
 ### Requirement: Retry of temporary failures
-A connection failure, timeout, rate limit, or HTTP 502, 503 or 504 SHALL be attempted up to 3 times in total, with increasing delays, without splitting the batch.
+A connection failure, timeout, rate limit, or HTTP 502, 503 or 504 SHALL be attempted up to 3 times in total, with increasing delays of at most 2.25 seconds in total, without splitting the batch. A request to a server that does not answer SHALL therefore fail after about three times `timeout`, not counting time spent waiting for a free slot.
 
 #### Scenario: Temporary failure
 - **WHEN** a write fails with a rate-limit error and the next attempt succeeds

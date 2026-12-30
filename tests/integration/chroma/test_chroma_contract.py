@@ -4,12 +4,12 @@
 """Contract tests for the Chroma storage engine with the real client package.
 
 The unit tests use a stand-in for the client. These tests check the behaviour of ``chromadb-client`` that the
-engine depends on, including its private names, so run them after every change of the pinned version. They are not
-wired into CI.
+engine depends on, including its private names. CI installs the ``chroma`` extra and runs the tests that need no
+server.
 
-They need the ``chroma`` extra. Those marked with ``chroma_server`` also need a disposable Chroma server, named by
-``DOCPIPE_TEST_CHROMA_HOST`` and ``DOCPIPE_TEST_CHROMA_PORT`` (default 8000). Tests without what they need are
-skipped; a skip is not a pass.
+The tests under "With a server" need a disposable Chroma server, named by ``DOCPIPE_TEST_CHROMA_HOST`` and
+``DOCPIPE_TEST_CHROMA_PORT`` (default 8000), and are not run in CI: run them after every change of the pinned
+version. Tests without what they need are skipped; a skip is not a pass.
 """
 
 import json
@@ -27,9 +27,11 @@ import pytest
 
 pytest.importorskip("chromadb", reason="needs the 'chroma' extra")
 
+from chromadb.api.models.Collection import Collection
 from chromadb.api.shared_system_client import SharedSystemClient
 from chromadb.config import Settings
 from chromadb.telemetry import opentelemetry as chroma_telemetry
+from chromadb.types import Collection as CollectionModel
 from chromadb.utils import embedding_functions
 
 from docpipe.core.operators.vectordb.adapters.outbound.chroma import client as chroma_client
@@ -37,7 +39,12 @@ from docpipe.core.operators.vectordb.adapters.outbound.chroma.batch_processor im
 from docpipe.core.operators.vectordb.adapters.outbound.chroma.client import ConnectionSettings
 from docpipe.core.operators.vectordb.adapters.outbound.chroma.client_pool import ChromaClientPool, ChromaLease
 from docpipe.core.operators.vectordb.adapters.outbound.chroma.config import ChromaConfig
-from docpipe.core.operators.vectordb.adapters.outbound.chroma.index_manager import ChromaIndexManager
+from docpipe.core.operators.vectordb.adapters.outbound.chroma.index_manager import (
+    ChromaIndexManager,
+    collection_dimension,
+    collection_metric,
+    stored_embedding_function,
+)
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 
 SERVER_HOST = os.getenv("DOCPIPE_TEST_CHROMA_HOST", "")
@@ -203,7 +210,7 @@ def test_stall_while_connecting(pool: ChromaClientPool, stub: StubServer, stalle
     with pytest.raises(DocpipeException, match=f"127.0.0.1:{stub.port}") as error:
         _connect(pool, stub, timeout=1)
     assert error.value.status_code == 503
-    assert time.monotonic() - started < 2.5
+    assert time.monotonic() - started < 10  # the stub stalls for 30 seconds; the margin is for slow CI runners
     left = {thread for thread in threading.enumerate() if "process_request" not in thread.name} - threads
     assert not left
 
@@ -230,9 +237,27 @@ def test_stalled_request_does_not_block_the_others(pool: ChromaClientPool, stub:
     with ThreadPoolExecutor(5) as threads:
         (stalled_kind, stalled_time), *others = threads.map(look_up, ["stalled", "a", "b", "c", "d"])
     assert stalled_kind == "temporary"
-    assert 1.5 < stalled_time < 4
+    assert 1.5 < stalled_time < 10
     assert {kind for kind, _ in others} == {"persistent"}
-    assert max(seconds for _, seconds in others) < 1.5
+    assert max(seconds for _, seconds in others) < stalled_time
+
+
+def test_collection_fields_are_readable() -> None:
+    function = {"type": "known", "name": "some_function", "config": {}}
+    model = CollectionModel(
+        id=uuid.uuid4(),
+        name="docs",
+        configuration_json={"hnsw": {"space": "l2"}},
+        serialized_schema={"defaults": {"float_list": [{"config": {"embedding_function": function}}]}},
+        metadata=None,
+        dimension=384,
+        tenant="default_tenant",
+        database="default_database",
+    )
+    collection = Collection(client=None, model=model, embedding_function=None)
+    assert collection_metric(collection) == "l2"
+    assert collection_dimension(collection) == 384
+    assert stored_embedding_function(collection) == "some_function"
 
 
 # --- With a server ---

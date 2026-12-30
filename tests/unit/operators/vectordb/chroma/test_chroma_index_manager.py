@@ -51,9 +51,20 @@ def test_metric_mismatch(server: FakeServer, make_store: Callable[..., Store]) -
         make_store().prepare()
 
 
-def test_unknown_metric_is_accepted(server: FakeServer, make_store: Callable[..., Store]) -> None:
+def test_unknown_metric_is_rejected(server: FakeServer, make_store: Callable[..., Store]) -> None:
     server.add_collection(name="docs", configuration={})
-    make_store().manager.validate_collection(dimension=3)
+    with pytest.raises(DocpipeException, match="did not report the distance metric") as error:
+        make_store().manager.validate_collection(dimension=3)
+    assert error.value.status_code == 400
+
+
+@pytest.mark.parametrize("missing", ["_model", "dimension", "serialized_schema"])
+def test_unsupported_client_is_rejected(server: FakeServer, make_store: Callable[..., Store], missing: str) -> None:
+    collection = server.add_collection(name="docs", configuration=_COSINE)
+    delattr(collection if missing == "_model" else collection._model, missing)
+    with pytest.raises(DocpipeException, match="installed Chroma client is not supported") as error:
+        make_store().manager.validate_collection(dimension=3)
+    assert error.value.status_code == 400
 
 
 def test_dimension_mismatch(server: FakeServer, make_store: Callable[..., Store]) -> None:

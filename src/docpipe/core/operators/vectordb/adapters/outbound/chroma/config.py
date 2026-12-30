@@ -383,6 +383,13 @@ class ChromaConfig(BaseModel):
         if self.schema_template_path:
             notices.append("schema_template_path is OpenSearch-specific and is ignored by Chroma")
         if self.connection_type != CONNECTION_CLOUD:
+            if self.auth_type != AUTH_TOKEN:
+                unused = [name for name in ("api_key", "auth_header") if name in self.model_fields_set]
+                notices += [
+                    f"{name} is ignored because auth_type is '{self.auth_type}'"
+                    for name in unused
+                    if getattr(self, name)
+                ]
             return notices
         if self.index_parameters:
             notices.append("Chroma Cloud ignores index_parameters")

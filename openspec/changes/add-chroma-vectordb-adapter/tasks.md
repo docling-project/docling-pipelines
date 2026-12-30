@@ -29,7 +29,7 @@ Groups 1-4 are pull request 2 (storage engine), and groups 5-7 are pull request 
 - [x] 4.2 `[backend]` Add removal of duplicate IDs and lazy batches limited by count and bytes (D8). Test "Bounded batches"
 - [x] 4.3 `[backend]` Add writes with retries, splitting and stop conditions (D8). Test "Isolation of rejected records", "Retry of temporary failures" and "Stop on persistent failures", including request counts
 - [x] 4.4 `[backend]` Add grouped lookup (D3), deletion (D9), count and query by name. Test "Stale chunk lookup and deletion", "Deletion failures are raised" and "Query by document name"
-- [x] 4.5 `[backend]` Add opt-in contract tests with the real package and server: a stored embedding function is rejected and never built (D11), private SDK names (D4), settings that ignore the environment (D5), null clears a value, grouped lookup and paging, ten threads on one client, and a stalled request that does not block the others
+- [x] 4.5 `[backend]` Add contract tests with the real package, run in CI, and opt-in ones with a server: a stored embedding function is rejected and never built (D11), private SDK names (D4), settings that ignore the environment (D5), null clears a value, grouped lookup and paging, ten threads on one client, and a stalled request that does not block the others
 - [x] 4.6 `[backend]` Verify pull request 2: unit tests, coverage of at least 80% for the new package, ruff, mypy, pre-commit, and the tests of 4.5 with their output in the pull request
 
 ## 5. Adapter, operator, enrichment and lineage

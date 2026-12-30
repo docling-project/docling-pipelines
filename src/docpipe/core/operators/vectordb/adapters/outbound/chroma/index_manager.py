@@ -18,6 +18,22 @@ logger = get_logger()
 _NO_FUNCTION_TYPES = ("legacy", "unknown")
 
 
+def _model_field(*, collection: Any, name: str) -> Any:
+    """Return a field that the SDK only offers on the private ``_model`` of a collection.
+
+    Raises:
+        DocpipeException: The SDK has no such field. Reading it as unset would silently turn off the checks on it.
+    """
+    try:
+        return getattr(collection._model, name)
+    except AttributeError:
+        raise DocpipeException(
+            message=f"The installed Chroma client is not supported: a collection has no '_model.{name}'",
+            status_code=400,
+            error_code=ErrorCode.OPERATOR_CONFIGURATION_INVALID,
+        ) from None
+
+
 def collection_metric(collection: Any) -> str | None:
     """Return the distance metric of a collection, or None when the server does not report one.
 
@@ -34,7 +50,7 @@ def collection_metric(collection: Any) -> str | None:
 
 def collection_dimension(collection: Any) -> int | None:
     """Return the vector dimension of a collection, or None while it has never held a record."""
-    dimension = getattr(getattr(collection, "_model", None), "dimension", None)
+    dimension = _model_field(collection=collection, name="dimension")
     return int(dimension) if dimension else None
 
 
@@ -43,7 +59,7 @@ def stored_embedding_function(collection: Any) -> str | None:
 
     Searches the raw settings and the raw schema, so that nothing is built.
     """
-    pending = [collection.configuration_json, getattr(getattr(collection, "_model", None), "serialized_schema", None)]
+    pending = [collection.configuration_json, _model_field(collection=collection, name="serialized_schema")]
     while pending:
         node = pending.pop()
         if isinstance(node, list):
@@ -133,8 +149,11 @@ class ChromaIndexManager:
 
         metric = collection_metric(collection)
         if metric is None:
-            logger.warning("Chroma did not report the distance metric of collection '%s'", name)
-        elif metric != self._config.distance_metric:
+            raise self._unusable(
+                f"Chroma did not report the distance metric of collection '{name}', so it cannot be compared with "
+                f"'{self._config.distance_metric}'"
+            )
+        if metric != self._config.distance_metric:
             raise self._unusable(
                 f"Chroma collection '{name}' uses distance metric '{metric}', but the flow sets "
                 f"'{self._config.distance_metric}'. The metric cannot be changed after creation"

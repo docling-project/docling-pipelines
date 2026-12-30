@@ -209,6 +209,16 @@ def test_notices() -> None:
     assert "31 mapped" in too_many
 
 
+def test_unused_credentials_are_noticed() -> None:
+    assert _config(api_key="k", auth_header="x-chroma-token").notices() == [
+        "api_key is ignored because auth_type is 'none'",
+        "auth_header is ignored because auth_type is 'none'",
+    ]
+    assert _config(api_key="").notices() == []
+    assert _config(auth_type="token", api_key="k", auth_header="x-chroma-token").notices() == []
+    assert _config(connection_type="cloud", api_key="k").notices() == []
+
+
 def test_operator_fields_are_not_published() -> None:
     published = ChromaConfig.model_json_schema()["properties"]
     assert not {"available_features", "feature_mappings", "add_sparse_vector", "schema_template_path"} & set(published)
