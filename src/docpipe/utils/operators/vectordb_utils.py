@@ -9,6 +9,7 @@ This module contains common functionality used across different VectorDB adapter
 
 import hashlib
 import json
+import re
 from typing import Any, Generator
 
 import pyarrow as pa
@@ -17,6 +18,20 @@ from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def is_valid_connection_label(value: Any) -> bool:
+    """Return True when the value is a usable ``vectordb`` ``connection`` label.
+
+    A label is a short non-secret name such as ``opensearch-prod``. Anything else, including a URL,
+    a ``${VAR}`` placeholder, a ``vault://`` reference, an empty string, or a non-string, is refused.
+
+    Args:
+        value: The candidate label.
+    """
+    return (
+        isinstance(value, str) and re.fullmatch(OperatorConstants.VectorDB.CONNECTION_LABEL_PATTERN, value) is not None
+    )
 
 
 def is_binary_vector_feature(*, feature_config: dict[str, Any]) -> bool:

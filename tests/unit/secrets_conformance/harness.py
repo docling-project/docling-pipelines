@@ -139,6 +139,10 @@ def library_exception(*, family: str, text: str) -> BaseException:
         from opensearchpy.exceptions import AuthenticationException
 
         return AuthenticationException(401, text, {})
+    if family == "singlestore":
+        import singlestoredb.exceptions
+
+        return singlestoredb.exceptions.OperationalError(2003, text)
     if family == "litellm":
         from litellm.exceptions import AuthenticationError
 
@@ -280,6 +284,7 @@ CLIENT_TARGETS: tuple[tuple[str, str, str], ...] = (
     ("docpipe.core.operators.vectordb.adapters.outbound.opensearch.client", "OpenSearch", "opensearch"),
     ("docpipe.core.operators.vectordb.adapters.outbound.opensearch.index_manager", "OpenSearch", "opensearch"),
     ("docpipe.core.operators.vectordb.adapters.outbound.opensearch.batch_processor", "OpenSearch", "opensearch"),
+    ("singlestoredb", "connect", "singlestore"),
     ("litellm", "embedding", "litellm"),
     ("litellm", "completion", "litellm"),
     ("litellm", "aembedding", "litellm"),

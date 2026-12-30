@@ -211,7 +211,9 @@ class BatchExecutionFactory:
                 "Falling back to ThreadPoolAdapter (local execution). "
                 "To enable distributed execution, ensure Prefect Server is "
                 "running and accessible. Run: "
-                "docker-compose -f deployments/docker/docker-compose.distributed.yml up -d",
+                "docker compose "
+                "-f deployments/docker/all-in-one-deployment/docker-compose.yml "
+                "-f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml up -d",
                 e,
                 exc_info=True,
             )

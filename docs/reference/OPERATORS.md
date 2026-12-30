@@ -920,7 +920,7 @@ Uses a hexagonal (ports and adapters) architecture:
 
 - **Operator Layer**: `DocumentClassifierOperator` handles PyArrow table processing and orchestration, and depends only on `ClassificationPort`
 - **Port**: `ClassificationPort` defines `classify_document()`; `ClassificationAdapterFactory` resolves the `provider` to a concrete adapter
-- **Adapter**: `StandardLLMClassificationAdapter` performs prompt building, the LLM call and response parsing. It also extracts text with Docling when only binary content is available, and reports it back for reuse by the Extract operator
+- **Adapter**: `StandardLLMClassificationAdapter` performs prompt building, the LLM call and response parsing. It also extracts text with Docling when only binary content is available, and returns it as `extracted_content` / `extraction_metadata`
 - **Domain Layer**: Pure domain models (`ClassificationRequest`, `ClassificationResponse`) and prompt building
 - **Infrastructure Layer**: Leverages shared `LLMAdapterFactory` for multi-provider LLM support (LiteLLM, Watsonx)
 
@@ -2156,8 +2156,9 @@ See [`docs/operators/functional/keyword_count_readme.md`](../operators/functiona
 
 | Parameter            | Type   | Required | Default       | Description                                                                 |
 | -------------------- | ------ | -------: | ------------- | --------------------------------------------------------------------------- |
-| `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, or `weaviate`)                    |
+| `provider`           | string |      Yes | -             | VectorDB backend (`opensearch`, `milvus`, `weaviate`, or `singlestore`)     |
 | `doc_id_column`      | string |       No | `doc_id_hash` | Primary document id column                                                  |
+| `connection`         | string |       No | -             | Non-secret cluster label (for example `opensearch-prod`) recorded on the data card; does not select the host written to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}` |
 | `provider_config`    | object |      Yes | -             | Connection parameters and resource name for the backend (see examples below)|
 | `available_features` | object |       No | -             | Feature definitions for vector DB schema                                    |
 | `feature_mappings`   | object |       No | -             | Mapping of PyArrow columns to vector DB fields                              |
@@ -2181,6 +2182,8 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
   - For multi-model scenarios with Milvus, use separate collections per embedding model
 - **Weaviate**: Full multi-model support
   - Each dense vector column becomes its own named vector, with its dimension auto-detected from the data
+- **SingleStore**: Full multi-model support
+  - Each dense vector column becomes its own `VECTOR` column with its own vector index, with its dimension auto-detected from the data
 
 **Supported Vector Databases:**
 
@@ -2220,6 +2223,14 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
    - Authentication: none, API key, bearer token, or client password (credentials require TLS)
    - BM25 keyword search through `add_sparse_vector`; no stored sparse vector
    - The primary feature is mapped to the `pk` property; access control (`allowed_users`) is not supported
+
+4. **SingleStore** (`provider: "singlestore"`)
+   - Writes to a table in an existing database, using a `VECTOR(n, F32)` column with a vector index
+   - Index types: `hnsw_flat` (default), `ivf_flat`, `flat`
+   - Distance metrics: `dot_product` (default), `euclidean_distance`
+   - Password authentication requires TLS (`ssl_mode` other than `disable`)
+   - Full-text search through `add_sparse_vector` (a full-text index on the content column); no stored sparse vector
+   - Access control (`allowed_users`) is not supported
 
 **OpenSearch Configuration Example:**
 
@@ -2382,6 +2393,34 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 }
 ```
 
+**SingleStore Configuration Example:**
+
+```json
+{
+  "operator": "vectordb",
+  "config": {
+    "provider": "singlestore",
+    "add_sparse_vector": false,
+    "provider_config": {
+      "host": "localhost",
+      "port": 3306,
+      "database": "docpipe",
+      "table_name": "docpipe_chunks",
+      "user": "root",
+      "password": "${SINGLESTORE_PASSWORD}",
+      "ssl_mode": "require",
+      "index_type": "hnsw_flat",
+      "distance_metric": "dot_product"
+    },
+    "feature_mappings": [
+      { "feature_name": "doc_id_hash", "mapped_column_name": "pk" },
+      { "feature_name": "content", "mapped_column_name": "text" },
+      { "feature_name": "embeddings", "mapped_column_name": "vector_embeddings" }
+    ]
+  }
+}
+```
+
 **Provider Config Parameters:**
 
 **OpenSearch:**
@@ -2450,6 +2489,19 @@ When `add_sparse_vector: true` is set:
   `sparse_embeddings` mapping, or BM25 distance metric is needed.
 
 See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#weaviate-provider_config-fields) for the full field list, credential handling, sparse (BM25) mode, and troubleshooting.
+
+**SingleStore:**
+
+- `database`: **Required** - Name of an existing database; the operator does not create it
+- `table_name`: **Required** - Table to write to; created when it does not exist
+- `host`, `port`, `user`: Connection (defaults: `localhost`, 3306, `root`)
+- `password`: Literal, `$VAR` / `${VAR}` reference, or `vault://` reference; rejected together with `ssl_mode: "disable"`
+- `ssl_mode`: `require` (default), `disable`, `verify_ca`, or `verify_identity`; `ssl_ca`: optional CA bundle path
+- `index_type`: `hnsw_flat` (default), `ivf_flat`, or `flat`; `distance_metric`: `dot_product` (default) or `euclidean_distance`
+- `batch_size`, `timeout_connect`, `timeout_query`: write and connection settings
+- `add_sparse_vector`: set at the top level of the node `config` to create a full-text index on the column mapped from `content`. No sparse vector is stored.
+
+See [`VectorDB Operator README`](../operators/vectordb/vectordb_readme.md#singlestore-provider_config-fields) for the full field list and troubleshooting.
 
 **Notes:**
 
@@ -2631,10 +2683,13 @@ Common upstream fields from the sample flow:
 - `metadata_storage_type`: Metadata adapter used (from `global_config.metadata_storage_type`)
 - `data_storage_type`: Data adapter used (from `data_backend`)
 - `error`: Error message when persistence fails
+- `data_card_status`: `recorded` or `failed`; whether the run was written to the document set's data card
+- `data_card_error`: Exception class name when `data_card_status` is `failed`
 
 **Features**
 
 - Persistent storage of document collections
+- Records each run in the document set data card (see the [Document Set Data Card guide](../guides/DOCUMENT_SET_DATA_CARD.md))
 - Hexagonal architecture for backend extensibility
 - Separate metadata and data persistence layers
 - Automatic schema handling through data-store adapters
@@ -2734,6 +2789,8 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `PATCH /api/v1/document-sets/{id}`
 - `DELETE /api/v1/document-sets/{id}`
 - `GET /api/v1/document-sets/{id}/preview`
+- `GET /api/v1/document-sets/{id}/data-card`
+- `PATCH /api/v1/document-sets/{id}/data-card`
 
 **Error Codes**
 
@@ -2743,6 +2800,7 @@ Document sets are also exposed through `/api/v1/document-sets`:
 - `document_set_already_exists`
 - `document_set_data_store_error`
 - `document_set_table_not_found`
+- `document_set_constraint_violation`
 
 **Testing**
 

@@ -21,18 +21,17 @@ Docling pipelines is an enterprise-grade document curation pipeline for Retrieva
 
 It connects to cloud document sources (S3, OneDrive, SharePoint, Google Drive, Box, and more) and extracts content and entities from PDF, DOCX, HTML, images, and other formats using [Docling](https://github.com/docling-project/docling). Extracted content is curated for LLMs, converted into chunks and embeddings, and stored in a vector database such as Milvus or OpenSearch.
 
-## What's new in 2.1.1
+## What's new in 2.2.0
 
-- **[Authentication and RBAC](docs/guides/AUTHENTICATION_AND_AUTHORIZATION_GUIDE.md)** — enforce session-based authentication and role-based access control across the REST API and bundled UI.
-- **Hardened secrets & operator isolation** — protect `vault://` credentials with [scoped secret resolution, log/sink scrubbing, and audit logging](docs/guides/SECRETS_GUIDE.md), plus [isolated execution](docs/guides/CUSTOM_OPERATORS_GUIDE.md) for untrusted custom operators.
-- **[Weaviate vector store](docs/operators/vectordb/vectordb_readme.md)** — index and query vectors in Weaviate with projected mappable features and BM25 content mapping.
-- **[Milvus GPU and binary indexes](docs/operators/vectordb/milvus.md)** — configure GPU index acceleration, binary vector indexes, and embedding quantization.
-- **[Streaming orchestration](docs/guides/EVENT_STREAMING_GUIDE.md)** — execute event-driven pipelines via the graph execution engine and streaming orchestrator integrated with Kafka.
-- **[Additional Docling formats](docs/operators/extract/extract_operator_readme.md)** — extract content from expanded Docling-supported file formats.
-- **[Local HAP detection](docs/operators/quality/pii_and_hap_extract_redact_readme.md)** — run local Hugging Face HAP detection in `PIIAndHAPAnnotator` (with new `presidio` and `huggingface` extras in [`docling-pipelines-slim`](docs/guides/SLIM_VARIANT.md)).
-- **[Slim Docker builds](docs/deployment/DOCKER_COMPOSE.md)** — build lightweight Docling Serve and event-streaming images with `BUILD_PROFILE=slim`.
+- **[Node-level failure resumption](docs/reference/GLOBAL_CONFIG.md#enable_failed_doc_resumption)** — resume failed documents directly from intermediate node outputs (`enable_failed_doc_resumption: true`) without re-running upstream operators.
+- **[Slack ingestion & RAG](docs/guides/SLACK_RAG_DEMO.md)** — ingest Slack channels, threads, messages, and files with `SlackIngestProvider` (in [`IngestSourceOperator`](docs/operators/ingest/ingest_source_readme.md)), plus a reference Slack RAG bot.
+- **[Keyword count operator](docs/operators/functional/keyword_count_readme.md)** — count keyword frequencies across documents with canvas palette and properties panel support.
+- **[VLM extraction with Docling Serve](docs/operators/extract/extract_operator_readme.md)** — run Vision-Language Model pipelines using the `docling_serve` provider in `ExtractOperator`.
+- **Distributed locking with PostgreSQL advisory locks** — cross-process and distributed concurrency coordination using `portalocker` and PostgreSQL advisory locks.
+- **[Observability & distributed compose stacks](docs/deployment/DOCKER_COMPOSE.md)** — pre-configured Docker Compose environments for OpenTelemetry (Jaeger, Prometheus, Grafana), OpenLineage (Marquez), and an all-in-one distributed deployment profile.
+- **[UI improvements & error inspection](docs/guides/UI_USER_GUIDE.md)** — Redux-driven operator metadata, Weaviate VectorDB properties panel, and run-level error and node empty-state views.
 
-**Upgrade note:** Authentication is now enabled by default (requiring `JWT_SECRET_KEY`, or `DOCPIPE_AUTH_ENABLED=false` for local unauthenticated use), and custom operators are disabled by default (requiring `DOCPIPE_ENABLE_CUSTOM_OPERATORS=true`). See the [changelog](CHANGELOG.md#211---2026-11-30) for more details.
+**Upgrade note:** The `short_name` for the PII & HAP operator has been renamed from `pii_and_hap` to `pii_and_hap_extract_redact`. See the [changelog](CHANGELOG.md#220---2026-12-21) for full migration details.
 
 ## Features
 
@@ -42,7 +41,7 @@ It connects to cloud document sources (S3, OneDrive, SharePoint, Google Drive, B
 - ✂️ **[Chunking](docs/operators/functional/chunker_readme.md)** — Docling-native and semantic chunking strategies
 - 🔢 **[Embeddings](docs/operators/functional/embeddings_readme.md)** — vector embedding generation for any downstream vector store
 - 🔍 **[Quality operators](docs/reference/OPERATORS.md)** — language detection, readability scoring, PII/HAP detection, deduplication, redaction, SQL filtering, document classification, and ML enrichment
-- 🗄️ **[Vector](docs/operators/vectordb/vectordb_readme.md) & [cloud storage](docs/operators/storage/storage_output_readme.md)** — write vectors to OpenSearch, Milvus (including container-free Milvus Lite), or Weaviate, or export curated documents to filesystem, S3, IBM COS, SharePoint, OneDrive, and Google Drive
+- 🗄️ **[Vector](docs/operators/vectordb/vectordb_readme.md) & [cloud storage](docs/operators/storage/storage_output_readme.md)** — write vectors to OpenSearch, Milvus (including container-free Milvus Lite), Weaviate, or SingleStore, or export curated documents to filesystem, S3, IBM COS, SharePoint, OneDrive, and Google Drive
 - 🔀 **[DAG-based flows](docs/guides/FLOW_AUTHORING_FORMAT.md) & [micro-batching](docs/integrations/prefect/DISTRIBUTED_EXECUTION_GUIDE.md)** — define pipelines as JSON with automatic dependency resolution, parallel micro-batching, and distributed execution via Prefect (thread pools, process pools, or Docker work pools)
 - 🔄 **[Incremental processing](docs/reference/GLOBAL_CONFIG.md#incremental-processing)** — stateful delta runs (backed by Parquet or PostgreSQL) that track document changes, skip unchanged files, and optionally synchronize source deletions
 - ⚡ **[Event-driven streaming](docs/guides/EVENT_STREAMING_GUIDE.md)** — real-time Kafka event consumption with Schema Registry support and routing-key-to-flow mappings for automated create/update/delete triggers
@@ -197,7 +196,7 @@ Check out the full [documentation](docs/README.md) for installation, flow author
 | **Extract** | Document Extractor (`extract_operator`), ACL Extraction (`acl_operator`) |
 | **Functional** | Chunking (`chunker`), Embeddings (`embeddings`), Branching Operator (`branching`), Merge Operator (`merge`), Document ID Hash (`doc_id_hash`), Entity Curation (`entity_curation`), No-op (`noop`), Keyword Count (`keyword_count`) |
 | **Quality** | Language Annotator (`lang_detect`), Readability Operator (`readability`), PII and HAP Annotator (`pii_and_hap_extract_redact`), Document Classifier (`document_classifier`), Annotation Filter (`sql_filter`), Redaction (`redaction`), De-duplicator (`ededup`), ML Text Enrichment (`ml_enrichment`), Document Quality (`doc_quality`) |
-| **VectorDB** | Vector Database (`vectordb`) — OpenSearch, Milvus, Milvus Lite, and Weaviate |
+| **VectorDB** | Vector Database (`vectordb`) — OpenSearch, Milvus, Milvus Lite, Weaviate, and SingleStore |
 | **Storage** | Document Set (`document_set`) — DuckDB/PostgreSQL-backed document collections, Storage Output (`storage_output`) — write pipeline output to filesystem, S3, IBM COS, SharePoint, OneDrive, and Google Drive |
 
 For per-operator configuration guides, see [Operator Configuration Guides](docs/reference/OPERATORS.md).

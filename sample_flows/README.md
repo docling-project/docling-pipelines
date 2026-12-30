@@ -73,7 +73,8 @@ Perfect for beginners - simple, well-documented examples to get started.
 | [milvus_lite_integration.json](quickstart/milvus_lite_integration.json) | Container-free local pipeline: ingest → extract → chunk → local HuggingFace embeddings → Milvus Lite (`.db` file) | Docling, Sentence-Transformers, Milvus Lite (all included by default) |
 | `complete_pipeline_ollama.json` | Full local pipeline: ingest → extract → chunk → embed → OpenSearch | Ollama, OpenSearch |
 | `complete_pipeline_watsonx.json` | Full cloud pipeline with Watsonx provider | Watsonx API, OpenSearch |
-| [docker_full_flow.json](quickstart/docker_full_flow.json) | PDFs to Docling extraction, Ollama embeddings, OpenSearch | Docker stack with `docling-serve`, `/documents` PDF mount, Ollama embedding model, OpenSearch credentials |
+| [docker_full_flow.json](quickstart/docker_full_flow.json) | PDFs to local Docling extraction, Ollama embeddings, OpenSearch | Docker stack with `/documents` PDF mount, Ollama embedding model, OpenSearch credentials |
+| [docker_full_flow_with_docling_serve.json](quickstart/docker_full_flow_with_docling_serve.json) | PDFs to Docling Serve extraction, Ollama embeddings, OpenSearch | Docker stack with `docling-serve`, `/documents` PDF mount, Ollama embedding model, OpenSearch credentials |
 
 **Start here if:** You're new to docling-pipelines or want to understand basic flow structure.
 
@@ -140,6 +141,7 @@ Complete pipelines demonstrating vector database integrations.
 | `opensearch_integration.json` | OpenSearch | Full pipeline with OpenSearch vector storage |
 | `milvus_integration.json` | Milvus | Full pipeline with Milvus vector storage |
 | `weaviate_integration.json` | Weaviate | Full pipeline with Weaviate vector storage (self-hosted, local server) |
+| `singlestore_integration.json` | SingleStore | Full pipeline with SingleStore vector storage (existing database; password from `SINGLESTORE_PASSWORD`) |
 | [opensearch_vault_integration.json](vectordb/opensearch_vault_integration.json) | OpenSearch | OpenSearch host and credentials as `vault://` references; needs `secrets.vault.allowed_paths` |
 
 **Start here if:** You're setting up vector search or RAG systems.
@@ -225,7 +227,8 @@ curl http://localhost:11434/api/tags
 ### For OpenSearch Flows
 ```bash
 # Start OpenSearch (from project root)
-docker-compose -f deployments/docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+docker-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 
 # Verify
 curl -u admin:MyStrongPass123! http://localhost:9200
@@ -354,7 +357,7 @@ All flows follow this JSON structure:
   "name": "vectordb",
   "type": "vectordb",
   "config": {
-    "provider": "milvus",  // Options: opensearch, milvus, weaviate
+    "provider": "milvus",  // Options: opensearch, milvus, weaviate, singlestore
     "index_name": "my_collection",
     // Provider-specific config...
   }
@@ -382,7 +385,8 @@ ollama serve
 docker ps | grep opensearch
 
 # Start if not running
-docker-compose -f deployments/docker/docker-compose.opensearch.yml up -d
+export OPENSEARCH_PASSWORD=<your-opensearch-password>
+docker-compose -f deployments/docker/services/docker-compose.opensearch.yml up -d
 ```
 
 **3. Import errors**
@@ -458,6 +462,7 @@ Log levels: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`
 | Run a zero-container local RAG pipeline | [quickstart/milvus_lite_integration.json](quickstart/milvus_lite_integration.json) |
 | Set up RAG pipeline with Ollama & OpenSearch | `quickstart/complete_pipeline_ollama.json` |
 | Run the Docker Ollama/OpenSearch pipeline | [quickstart/docker_full_flow.json](quickstart/docker_full_flow.json) |
+| Run the Docker Ollama/OpenSearch pipeline with Docling Serve | [quickstart/docker_full_flow_with_docling_serve.json](quickstart/docker_full_flow_with_docling_serve.json) |
 | Use cloud LLMs | `quickstart/complete_pipeline_watsonx.json` |
 | Classify documents | `operators/classification_ollama.json` |
 | Extract entities | `operators/entity_extraction_litellm.json` |
@@ -475,6 +480,7 @@ Log levels: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`
 | Keep OpenSearch credentials in Vault | [vectordb/opensearch_vault_integration.json](vectordb/opensearch_vault_integration.json) |
 | Use Milvus | `vectordb/milvus_integration.json` |
 | Use Weaviate | `vectordb/weaviate_integration.json` |
+| Use SingleStore | `vectordb/singlestore_integration.json` |
 | Use serverless Milvus Lite | [quickstart/milvus_lite_integration.json](quickstart/milvus_lite_integration.json) |
 | Export original files to Box | [storage_output/comprehensive_export_box.json](storage_output/comprehensive_export_box.json) |
 | Export original files to Google Drive | [storage_output/comprehensive_export_google_drive.json](storage_output/comprehensive_export_google_drive.json) |

@@ -10,6 +10,7 @@ Run all commands from repository root.
 
 ```bash
 cp -n deployments/docker/openlineage/.env.example deployments/docker/openlineage/.env
+# Edit deployments/docker/openlineage/.env to set POSTGRES_PASSWORD, OPENSEARCH_PASSWORD, and MARQUEZ_DB_PASSWORD
 docker compose --env-file deployments/docker/openlineage/.env -f deployments/docker/openlineage/docker-compose.yml up --build -d
 ```
 
@@ -20,17 +21,7 @@ curl -fs http://localhost:8080/health
 
 ---
 
-## 2. Pull Embedding Model
-
-Pull required embeddings model in Ollama container:
-```bash
-docker compose --env-file deployments/docker/openlineage/.env -f deployments/docker/openlineage/docker-compose.yml \
-  exec ollama ollama pull nomic-embed-text
-```
-
----
-
-## 3. Create & Run Flow
+## 2. Create & Run Flow
 
 Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow.json`):
 `ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`.
@@ -65,16 +56,18 @@ source deployments/docker/openlineage/.env
 curl --fail-with-body -sS -u "admin:$OPENSEARCH_PASSWORD" http://localhost:9200/docker-full-flow/_count
 ```
 
+OpenSearch Dashboards is available at `http://localhost:5601` (log in with `admin` and `$OPENSEARCH_PASSWORD`).
+
 ---
 
-## 4. View Lineage in Marquez UI
+## 3. View Lineage in Marquez UI
 
 1. Open `http://localhost:3030` and go to **Jobs**.
 2. Open `docker-full-flow` in the `docpipe` namespace.
 
 ---
 
-## 5. Stop Stack
+## 4. Stop Stack
 
 ```bash
 docker compose --env-file deployments/docker/openlineage/.env -f deployments/docker/openlineage/docker-compose.yml down

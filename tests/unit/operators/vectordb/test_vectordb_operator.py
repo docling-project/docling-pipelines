@@ -296,6 +296,19 @@ class TestBatchProcessing:
         mock_adapter.index_documents.assert_called_once()
         assert metadata["processed_docs"] == 3
 
+    def test_doc_column_and_doc_id_column_are_forwarded_to_the_adapter(self, basic_config):
+        """The operator-level column names reach the adapter configuration."""
+        config = {**basic_config, "doc_column": "body", "doc_id_column": "my_hash"}
+        with patch(
+            "docpipe.core.operators.vectordb.vectordb_operator.VectorStoreFactory.create",
+            return_value=Mock(),
+        ) as mock_create:
+            VectorDBOperator(config)
+
+        kwargs = mock_create.call_args.kwargs
+        assert kwargs["doc_column"] == "body"
+        assert kwargs["doc_id_column"] == "my_hash"
+
     @pytest.mark.parametrize("legacy_value", [True, False])
     def test_legacy_create_index_logs_deprecation_and_is_ignored(self, basic_config, sample_table, legacy_value):
         """A legacy create_index value logs a deprecation warning and never skips index handling."""
@@ -629,6 +642,90 @@ def _make_operator_with_mock_adapter(extra_config: dict | None = None) -> tuple[
 # ---------------------------------------------------------------------------
 # __init__ — branch-specific config paths (this PR)
 # ---------------------------------------------------------------------------
+
+
+class TestConnectionLabel:
+    """The optional ``connection`` label is validated and has no effect on the write path."""
+
+    @staticmethod
+    def _config(*, connection: Any = None, with_connection: bool = True) -> dict:
+        config: dict[str, Any] = {
+            OperatorConstants.Config.PROVIDER: "opensearch",
+            OperatorConstants.Config.PROVIDER_CONFIG: {"index_name": "test_index", "host": "localhost"},
+        }
+        if with_connection:
+            config[OperatorConstants.VectorDB.CONNECTION] = connection
+        return config
+
+    @staticmethod
+    def _validate(*, config: dict) -> list[str]:
+        with patch("docpipe.core.operators.vectordb.adapters.outbound.opensearch.client.OpenSearch"):
+            operator = VectorDBOperator(config)
+        errors: list[str] = []
+        operator.validate(errors=errors, warnings=[], available_features=[])
+        return [error for error in errors if OperatorConstants.VectorDB.CONNECTION in error]
+
+    @pytest.mark.parametrize("label", ["opensearch-prod", "a", "OS_1.eu-west", "9cluster", "x" * 64])
+    def test_valid_label_is_accepted(self, label):
+        assert self._validate(config=self._config(connection=label)) == []
+
+    def test_node_without_label_is_unchanged(self):
+        assert self._validate(config=self._config(with_connection=False)) == []
+
+    def test_null_label_counts_as_absent(self):
+        assert self._validate(config=self._config(connection=None)) == []
+
+    @pytest.mark.parametrize(
+        "label",
+        [
+            "https://user:pass@host:9200",  # pragma: allowlist secret
+            "${SECRET_HOST}",
+            "$SECRET_HOST",
+            "",
+            "-leading-dash",
+            "has space",
+            "x" * 65,
+            12,
+            True,
+            ["opensearch-prod"],
+            "opensearch-prod\n",
+            ".leading-dot",
+            "_leading_underscore",
+        ],
+    )
+    def test_unusable_label_is_rejected_without_echo(self, label):
+        errors = self._validate(config=self._config(connection=label))
+
+        assert len(errors) == 1
+        assert str(label) not in errors[0] or str(label) == ""
+
+    def test_reference_in_label_is_refused_naming_the_key(self):
+        from docpipe.integrations.secrets.resolver import SecretResolutionError
+
+        with pytest.raises(SecretResolutionError) as excinfo:
+            self._validate(config=self._config(connection="vault://hashicorp/opensearch/prod#host"))
+
+        assert OperatorConstants.VectorDB.CONNECTION in str(excinfo.value)
+        assert "opensearch/prod" not in str(excinfo.value)
+
+    def test_label_does_not_reach_the_adapter(self):
+        with patch.object(VectorStoreFactory, "create") as create:
+            create.return_value = MagicMock()
+            VectorDBOperator(self._config(connection="opensearch-prod"))
+            with_label = create.call_args
+            create.reset_mock()
+            VectorDBOperator(self._config(with_connection=False))
+            without_label = create.call_args
+
+        assert with_label == without_label
+        assert OperatorConstants.VectorDB.CONNECTION not in with_label.kwargs
+
+    def test_metadata_lists_the_label_as_optional_string(self):
+        attribute = VectorDBOperator.get_metadata()["attributes"][OperatorConstants.VectorDB.CONNECTION]
+
+        assert attribute[OperatorConstants.Config.REQUIRED] is False
+        assert attribute[OperatorConstants.Misc.TYPE] == "string"
+        assert attribute[OperatorConstants.Config.DESCRIPTION]
 
 
 class TestVectorDBOperatorInitConfig:
@@ -990,6 +1087,47 @@ class TestVectorDBOperatorWeaviateMetadata:
     def test_weaviate_credentials_are_sensitive(self, metadata, field_name):
         props = metadata["attributes"]["provider_config"]["providers"]["weaviate"]["properties"]
         assert props[field_name]["sensitive"] is True
+
+
+class TestVectorDBOperatorSingleStoreMetadata:
+    """SingleStore is published in operator metadata."""
+
+    @pytest.fixture
+    def metadata(self):
+        return VectorDBOperator.get_metadata()
+
+    def test_provider_valid_values_include_singlestore(self, metadata):
+        provider = metadata["attributes"]["provider"]
+        assert {"opensearch", "milvus", "weaviate", "singlestore"} <= set(provider["valid_values"])
+        assert "singlestore" in provider["description"].lower()
+
+    def test_operator_description_mentions_singlestore(self, metadata):
+        assert "SingleStore" in metadata["description"]
+
+    def test_singlestore_provider_config_schema(self, metadata):
+        props = metadata["attributes"]["provider_config"]["providers"]["singlestore"]["properties"]
+        assert props["database"]["required"] is True
+        assert props["table_name"]["required"] is True
+        assert props["host"]["default"] == "localhost"
+        assert props["port"]["default"] == 3306
+        assert props["user"]["default"] == "root"
+        assert set(props["ssl_mode"]["valid_values"]) == {"disable", "require", "verify_ca", "verify_identity"}
+        assert set(props["distance_metric"]["valid_values"]) == {"dot_product", "euclidean_distance"}
+        assert set(props["index_type"]["valid_values"]) == {"hnsw_flat", "ivf_flat", "flat"}
+
+    def test_singlestore_password_is_sensitive(self, metadata):
+        props = metadata["attributes"]["provider_config"]["providers"]["singlestore"]["properties"]
+        assert props["password"]["sensitive"] is True
+        assert props["user"].get("sensitive") is not True
+
+    def test_singlestore_secret_fields_are_declared(self, metadata):
+        assert metadata["secret_fields_by_provider"]["provider"]["singlestore"] == ["provider_config.password"]
+
+    def test_other_providers_are_unchanged(self, metadata):
+        providers = metadata["attributes"]["provider_config"]["providers"]
+        assert "collection_name" in providers["weaviate"]["properties"]
+        assert "table_name" not in providers["weaviate"]["properties"]
+        assert "table_name" not in providers["opensearch"]["properties"]
 
 
 class TestVectorDBOperatorChunkFailureAttribution:
@@ -2185,7 +2323,7 @@ class TestProviderAgnosticContract:
 
         message = str(exc_info.value)
         assert "nosuchdb" in message
-        for provider in ("opensearch", "milvus", "weaviate"):
+        for provider in ("opensearch", "milvus", "weaviate", "singlestore"):
             assert provider in message
 
     def test_missing_document_id_column_returns_input_unchanged_and_fails(self):

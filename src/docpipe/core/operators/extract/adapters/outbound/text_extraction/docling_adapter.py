@@ -227,6 +227,10 @@ class DoclingAdapter(TextExtractionPort):
             # Docling 2105 mapping: ThreadedPdfPipelineOptions carries AcceleratorOptions;
             # both PDF and IMAGE format options share the same pipeline options instance.
             threaded_options = ThreadedPdfPipelineOptions(accelerator_options=accelerator_options)
+            # The GPU converter config replaces the standard one, so the user's OCR
+            # settings must be carried over here or Docling's OCR defaults would be used.
+            if self._has_custom_ocr_config():
+                self._apply_ocr_config(pipeline_options=threaded_options)
 
             format_options: dict[Any, Any] = {
                 InputFormat.PDF: PdfFormatOption(pipeline_options=threaded_options),
@@ -259,6 +263,24 @@ class DoclingAdapter(TextExtractionPort):
         except ImportError as exc:
             logger.warning("Docling GPU acceleration unavailable (%s). Falling back to standard converter.", exc)
             return None
+
+    def _has_custom_ocr_config(self) -> bool:
+        """Return True when the standard (non-VLM) pipeline needs the user's OCR settings applied."""
+        return not self.use_vlm_pipeline and (
+            not self._ocr_enabled or self._ocr_engine != "rapidocr" or self._ocr_mode != "default"
+        )
+
+    def _apply_ocr_config(self, *, pipeline_options: Any) -> None:
+        """Apply the adapter OCR config (enabled flag, engine, engine options, mode) to ``pipeline_options``."""
+        from docling.datamodel.pipeline_options import OcrMode
+
+        pipeline_options.do_ocr = self._ocr_enabled
+        if self._ocr_enabled:
+            ocr_options = self._build_ocr_options()
+            if ocr_options is not None:
+                pipeline_options.ocr_options = ocr_options
+            if self._ocr_mode != "default" and pipeline_options.ocr_options is not None:
+                pipeline_options.ocr_options.mode = OcrMode(self._ocr_mode)
 
     def _build_ocr_options(self) -> Any:
         """Build a Docling OcrOptions instance from adapter OCR config.
@@ -488,19 +510,11 @@ class DoclingAdapter(TextExtractionPort):
                 self._add_video_format_option(format_options=format_options)
 
             # Apply OCR configuration for standard (non-VLM) pipeline
-            if not self.use_vlm_pipeline and (
-                not self._ocr_enabled or self._ocr_engine != "rapidocr" or self._ocr_mode != "default"
-            ):
-                from docling.datamodel.pipeline_options import OcrMode, PdfPipelineOptions
+            if self._has_custom_ocr_config():
+                from docling.datamodel.pipeline_options import PdfPipelineOptions
 
                 pdf_pipeline_opts = PdfPipelineOptions()
-                pdf_pipeline_opts.do_ocr = self._ocr_enabled
-                if self._ocr_enabled:
-                    ocr_options = self._build_ocr_options()
-                    if ocr_options is not None:
-                        pdf_pipeline_opts.ocr_options = ocr_options
-                    if self._ocr_mode != "default" and pdf_pipeline_opts.ocr_options is not None:
-                        pdf_pipeline_opts.ocr_options.mode = OcrMode(self._ocr_mode)
+                self._apply_ocr_config(pipeline_options=pdf_pipeline_opts)
 
                 format_options[InputFormat.PDF] = PdfFormatOption(pipeline_options=pdf_pipeline_opts)
                 format_options[InputFormat.IMAGE] = ImageFormatOption(pipeline_options=pdf_pipeline_opts)

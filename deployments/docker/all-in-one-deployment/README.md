@@ -21,6 +21,7 @@ This README covers the All-in-One deployment and its All-in-One Distributed depl
 | **docling-serve** | not exposed | all-in-one and distributed | Docling Serve document conversion and remote hybrid chunking, used by the extract operator and the chunker. |
 | **ollama** | `127.0.0.1:11434` | all-in-one and distributed | Ollama model service. The exposed port serves the OpenAI-compatible API that flows run from the host. |
 | **opensearch** | `127.0.0.1:9200` | all-in-one and distributed | OpenSearch vector database. The exposed port serves the REST API for queries and index inspection. |
+| **opensearch-dashboards** | `127.0.0.1:5601` | all-in-one and distributed | OpenSearch Dashboards UI for inspecting indexes and documents. |
 | **prefect-server** | `127.0.0.1:4200` | distributed only | Prefect API and UI. The exposed port serves the Prefect UI and the API the work pool polls. |
 | **prefect-worker** | not exposed | distributed only | Two workers polling the `docpipe-pool` work pool and executing the batch subflows. |
 
@@ -87,10 +88,12 @@ Both deployments read the same environment file, `deployments/docker/all-in-one-
 |----------|-------------|
 | `JWT_SECRET_KEY` | all-in-one and distributed |
 | `DOCPIPE_AUTH_BOOTSTRAP_PASSWORD_HASH` | all-in-one and distributed |
+| `POSTGRES_DB` | all-in-one and distributed |
+| `POSTGRES_USER` | all-in-one and distributed |
 | `POSTGRES_PASSWORD` | all-in-one and distributed |
 | `OPENSEARCH_PASSWORD` | all-in-one and distributed |
 
-`.env.example` ships with every value empty. Fill in each value the table marks for your deployment before starting the stack.
+`.env.example` ships with `POSTGRES_DB='docpipe'` and `POSTGRES_USER='docpipe'` pre-filled and the remaining values empty. Fill in each empty value before starting the stack.
 
 Wrap every value in single quotes. Docker Compose and bash (`source .env`) both read single-quoted values literally, so the same file works for either. Values must not contain single quotes.
 
@@ -126,8 +129,8 @@ Set `POSTGRES_PASSWORD` in `deployments/docker/all-in-one-deployment/.env`.
 - Must not contain `@`. It splits the connection URL at the wrong place, so the host is misread.
 - Must not contain `%`. It breaks the migration configuration, which runs at startup.
 
-> **Note:** </br>`deployments/docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
-> > **Workaround:** set `job_management.storage.config.password` in the config file to the `POSTGRES_PASSWORD` value from `deployments/docker/all-in-one-deployment/.env`, wrapped in double quotes.
+> **Note:** </br>`deployments/docker/all-in-one-deployment/config/docling-pipelines-config.yaml` does not expand `${POSTGRES_DB}`, `${POSTGRES_USER}`, or `${POSTGRES_PASSWORD}`, because environment resolution is temporarily unavailable for the config file.</br>
+> > **Workaround:** set `job_management.storage.config.database`, `job_management.storage.config.user`, and `job_management.storage.config.password` in the config file to match `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` from `deployments/docker/all-in-one-deployment/.env`, wrapped in double quotes.
 
 ## 5. Set the OpenSearch Password
 
@@ -185,14 +188,14 @@ echo "TOKEN=${TOKEN:0:24}..."
 
 ### Upload Flow Definition
 
-Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow.json`):
+Uses the full Docker flow (`sample_flows/quickstart/docker_full_flow_with_docling_serve.json`):
 `ingest_source` -> `extract_operator` -> `chunker` -> `embeddings` -> `vectordb`.
 
 ```bash
 FLOW_ID=$(curl --fail-with-body -sS -X POST http://localhost:8080/api/v1/flows \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  --data-binary @sample_flows/quickstart/docker_full_flow.json \
+  --data-binary @sample_flows/quickstart/docker_full_flow_with_docling_serve.json \
   | python3 -c 'import json, sys; print(json.load(sys.stdin)["flow_id"])')
 echo "FLOW_ID=$FLOW_ID"
 ```
@@ -217,7 +220,7 @@ curl --fail-with-body -sS "http://localhost:8080/api/v1/job_runs/$JOB_RUN_ID" \
 ### Verify OpenSearch Documents
 ```bash
 docker compose --env-file deployments/docker/all-in-one-deployment/.env -f deployments/docker/all-in-one-deployment/docker-compose.yml \
-  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-full-flow/_count'
+  exec opensearch sh -c 'curl --fail-with-body -sS -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" http://localhost:9200/docker-full-flow-with-docling-serve/_count'
 ```
 
 ---
