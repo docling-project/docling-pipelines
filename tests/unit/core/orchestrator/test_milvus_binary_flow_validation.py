@@ -18,8 +18,14 @@ SAMPLE_FLOW = Path(__file__).resolve().parents[4] / "sample_flows" / "vectordb" 
 
 
 @pytest.fixture(autouse=True)
-def _mock_milvus_connection() -> Iterator[MagicMock]:
-    """Validation instantiates the Milvus adapter, which connects on init; keep the tests offline."""
+def _mock_milvus_connection(monkeypatch: pytest.MonkeyPatch) -> Iterator[MagicMock]:
+    """Validation instantiates the Milvus adapter, which connects on init; keep the tests offline.
+
+    The adapter resolves ``${MILVUS_USERNAME}`` / ``${MILVUS_PASSWORD}`` from the sample flows, so
+    fake credentials are injected alongside the mocked client.
+    """
+    monkeypatch.setenv("MILVUS_USERNAME", "test-user")
+    monkeypatch.setenv("MILVUS_PASSWORD", "test-password")
     with patch("docpipe.core.operators.vectordb.adapters.outbound.milvus.client.PyMilvusClient") as mock_client:
         yield mock_client
 

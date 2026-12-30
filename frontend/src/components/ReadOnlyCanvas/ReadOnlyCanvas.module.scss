@@ -9,6 +9,9 @@
 @use '@carbon/react/scss/spacing' as spacing;
 @use '@carbon/react/scss/type' as type;
 
+/* Width of the right logs panel (3 × layout.$spacing-13); shared with the failure banner */
+$logs-panel-width: calc(layout.$spacing-13 * 3);
+
 /* Fills the overflow:hidden canvasContainer — no page scroll possible */
 .readOnlyCanvasContainer {
   position: absolute;
@@ -31,8 +34,7 @@
   top: calc(layout.$spacing-13 * 1.4 + layout.$spacing-03);
   right: 0;
   bottom: 0;
-  /* 3 × layout.$spacing-13 */
-  width: calc(layout.$spacing-13 * 3);
+  width: $logs-panel-width;
   background-color: themes.$layer-01;
   border-left: 1px solid themes.$border-subtle-01;
   /* NO overflow here — only .tabContent inside RunSidePanel scrolls */
@@ -41,6 +43,22 @@
   display: flex;
   flex-direction: column;
   box-shadow: -#{spacing.$spacing-01} 0 spacing.$spacing-03 themes.$shadow;
+}
+
+.rightLogsPanelContainerMinimized {
+  top: calc(layout.$spacing-09 + layout.$spacing-03);
+}
+
+/* ── Run-level failure banner (Carbon ActionableNotification inside the top panel) ── */
+/* Carbon caps the inline notification width per breakpoint; the banner spans the canvas instead.
+   While the logs panel is open the banner is narrowed so it does not sit under the panel. */
+.runFailedBanner:global(.cds--actionable-notification) {
+  inline-size: 100%;
+  max-inline-size: none;
+}
+
+.runFailedBannerWithLogsOpen:global(.cds--actionable-notification) {
+  inline-size: calc(100% - #{$logs-panel-width});
 }
 
 /* ── Toolbar slots (rendered inside Elyra's toolbar JSX prop) ─────────────── */

@@ -128,6 +128,8 @@ export interface JobRunStatusResponse {
    * Null for older runs or CLI-only runs where no snapshot was captured.
    */
   flow_snapshot: Record<string, unknown> | null;
+  /** Run-level error output, when the backend provides it (string or structured object). */
+  error_logs?: unknown;
   [key: string]: unknown;
 }
 

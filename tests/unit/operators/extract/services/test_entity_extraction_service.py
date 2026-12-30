@@ -14,7 +14,7 @@ Covers:
 - _process_documents_parallel (mocked executor): progress tracking, final update
 - _submit_extraction_task: custom_schema used, schema_template used, fallback
 - transform: end-to-end with mocked adapter
-- _update_extraction_progress: skipped when no job_run_id
+- _update_extraction_progress: skipped when no job_run_id, stage status counts failed documents as finished
 """
 
 import json
@@ -94,6 +94,31 @@ def _make_service(
         node_name=node_name,
         batch_id=batch_id,
     )
+
+
+def _report_entity_stage(*, completed: int, failed: int, total: int) -> dict[str, Any]:
+    """Call _update_extraction_progress and return the entity_extraction stage sent to the job tracker."""
+    service = _make_service(job_run_id="jr-1", node_id="n-1", node_name="extract", batch_id="b-1")
+    factory = MagicMock()
+    factory.create_job_stats_store.return_value.get_node_stats_by_batch_and_node.return_value = None
+    job_tracker = factory.create_job_stats_service.return_value
+
+    with patch(
+        "docpipe.core.job_management.adapters.config.job_management_factory.get_default_factory",
+        return_value=factory,
+    ):
+        service._update_extraction_progress(
+            completed=completed,
+            total=total,
+            progress_percentage=(completed + failed) / total * 100,
+            failed_count=failed,
+        )
+
+    job_tracker.update_node_stats.assert_called_once()
+    node_stats = job_tracker.update_node_stats.call_args.kwargs["node_stats"]
+    node_metadata = node_stats[OperatorConstants.Metadata.NODE_METADATA]["node_metadata"]
+    stage_progress = node_metadata[OperatorConstants.Metadata.EXTRACTION_STAGE_PROGRESS]
+    return stage_progress[OperatorConstants.Extraction.STAGE_ENTITY_EXTRACTION]
 
 
 # ---------------------------------------------------------------------------
@@ -696,6 +721,31 @@ def test_update_extraction_progress_suppresses_exceptions():
     ):
         # Must not propagate
         service._update_extraction_progress(completed=1, total=2, progress_percentage=50.0, failed_count=0)
+
+
+@pytest.mark.unit
+def test_update_extraction_progress_completed_when_remaining_document_failed():
+    """1 completed + 1 failed of 2 finishes the stage at 100%."""
+    stage = _report_entity_stage(completed=1, failed=1, total=2)
+
+    assert stage[OperatorConstants.Extraction.STAGE_STATUS] == "completed"
+    assert stage[OperatorConstants.Extraction.STAGE_PROGRESS_PERCENTAGE] == 100
+
+
+@pytest.mark.unit
+def test_update_extraction_progress_completed_when_all_documents_failed():
+    """0 completed + 2 failed of 2 still finishes the stage."""
+    stage = _report_entity_stage(completed=0, failed=2, total=2)
+
+    assert stage[OperatorConstants.Extraction.STAGE_STATUS] == "completed"
+
+
+@pytest.mark.unit
+def test_update_extraction_progress_running_while_documents_remain():
+    """1 completed + 1 failed of 3 leaves one document pending, so the stage is running."""
+    stage = _report_entity_stage(completed=1, failed=1, total=3)
+
+    assert stage[OperatorConstants.Extraction.STAGE_STATUS] == "running"
 
 
 # ---------------------------------------------------------------------------

@@ -128,7 +128,7 @@ curl -k https://$DOCPIPE_URL/health
 
 4. **Application BuildConfig Creation**
    - Creates a Docker build from the Git repository
-   - Uses [`docker/Dockerfile`](../../docker/Dockerfile) for the image build
+   - Uses [`deployments/docker/Dockerfile`](../../deployments/docker/Dockerfile) for the image build
    - Starts the build explicitly
 
 5. **ImageStream Creation**
@@ -526,7 +526,7 @@ spec:
   strategy:
     type: Docker
     dockerStrategy:
-      dockerfilePath: Dockerfile
+      dockerfilePath: deployments/docker/Dockerfile
 EOF
 ```
 

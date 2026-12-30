@@ -13,18 +13,19 @@ Indexes document embeddings into a vector database for similarity search.
 vector database. It uses a hexagonal architecture (ports and adapters) so that the core operator
 logic is independent of the underlying database; switching providers only requires a config change.
 
-Supported providers: OpenSearch, Milvus, Weaviate.
+Supported providers: OpenSearch, Milvus, Weaviate, SingleStore.
 
 ---
 
 ## Key Features
 
-- Multi-provider support via adapter pattern (OpenSearch, Milvus, Weaviate)
+- Multi-provider support via adapter pattern (OpenSearch, Milvus, Weaviate, SingleStore)
 - Automatic index/collection creation on first run, with schema validation on later runs
 - Provider-specific resource name declared inside `provider_config`
 - Configurable KNN engine and algorithm (NMSLIB, Faiss, Lucene for OpenSearch)
 - Hybrid search support (dense + sparse embeddings)
 - Weaviate: one named vector per embedding column, deterministic object UUIDs so re-ingesting a file updates its chunks in place, and BM25 keyword search over the content property (see [Sparse (BM25) mode](#sparse-bm25-mode-weaviate))
+- SingleStore: one `VECTOR` column with a vector index per embedding column, upserts so re-ingesting a file updates its chunks in place, and an optional full-text index over the content column (see [SingleStore fields](#singlestore-provider_config-fields))
 - Batch-based indexing for throughput control
 - Auto-detection of vector dimension from input data
 
@@ -62,8 +63,9 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `provider` | string | Yes | — | Vector DB provider: `opensearch`, `milvus`, `weaviate` |
+| `provider` | string | Yes | — | Vector DB provider: `opensearch`, `milvus`, `weaviate`, `singlestore` |
 | `add_sparse_vector` | boolean | No | `false` | Enable sparse (keyword) mode. For Weaviate this is BM25 over the content property; see [Sparse (BM25) mode](#sparse-bm25-mode-weaviate). This top-level flag is authoritative |
+| `connection` | string | No | — | Non-secret label for the cluster the index lives on, for example `opensearch-prod`. Recorded on the document set data card; it does not select the host the node writes to. Must match `[A-Za-z0-9][A-Za-z0-9._-]{0,63}`, so a URL, a `${VAR}` placeholder or a `vault://` reference is rejected by flow validation |
 | `doc_id_column` | string | No | `"doc_id_hash"` | Column used as primary key |
 | `embeddings_column` | string | No | `"embeddings"` | Column containing dense embeddings |
 | `sparse_embeddings_column` | string | No | — | Column containing sparse embeddings for hybrid search |
@@ -82,7 +84,7 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 | `use_ssl` | boolean | No | `false` | Enable SSL/TLS |
 | `verify_certs` | boolean | No | `false` | Verify SSL certificates |
 | `engine` | string | No | `"nmslib"` | KNN engine: `nmslib`, `faiss`, `lucene` |
-| `algorithm` | string | No | `"hnsw"` | Index algorithm |
+| `algorithm` | string | No | `"hnsw"` | Index algorithm. Which algorithms each `engine` supports is listed under `providers.opensearch.applicability` in the operator metadata (`faiss`: `hnsw`, `ivf`; `lucene`, `nmslib`, `jvector`: `hnsw`) |
 | `space_type` | string | No | `"l2"` | Distance metric: `l2`, `cosinesimil`, `innerproduct` |
 | `batch_size` | integer | No | `100` | Documents indexed per batch |
 | `engine_parameters.ef_construction` | integer | No | `512` | Accuracy/speed tradeoff during indexing |
@@ -105,14 +107,16 @@ Supported providers: OpenSearch, Milvus, Weaviate.
 | `password` | string | No | — | Authentication password |
 | `database` | string | No | `"default"` | Database name (not used for `lite`) |
 | `secure` | boolean | No | `false` | Enable SSL/TLS (not used for `lite`) |
-| `index_type` | string | No | `"HNSW"` | Index type (only `FLAT` is supported for `lite`) |
+| `index_type` | string | No | `"HNSW"` (`"FLAT"` for `lite`) | Index type (only `FLAT` is supported for `lite`, and it is used when this is not set). Sparse index types are not accepted |
 | `metric_type` | string | No | `"L2"` | Distance metric: `L2`, `IP`, `COSINE` |
 | `batch_size` | integer | No | `100` | Documents indexed per batch |
 | `add_sparse_vector` | boolean | No | `false` | Enable BM25 sparse vector hybrid search (not supported for `lite`) |
 
 ### Weaviate `provider_config` fields
 
-Minimum supported server: Weaviate 1.23.6, the floor stated by the pinned `weaviate-client` 4.24.1.
+The pinned `weaviate-client` 4.25.1 [requires Weaviate **1.32.0 or later**](https://github.com/weaviate/weaviate-python-client/blob/112476f7475fb803d211faa129a5c4a6a7808497/weaviate/connect/v4.py#L990-L1000).
+The repository [real-server test fixture](#real-server-tests-weaviate) uses Weaviate 1.40.2. For setup options, see the
+[Weaviate integration guide](../../integrations/weaviate/README.md).
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
@@ -132,7 +136,7 @@ Minimum supported server: Weaviate 1.23.6, the floor stated by the pinned `weavi
 | `timeout_init` | integer | No | `30` | Seconds allowed to connect |
 | `timeout_query` | integer | No | `60` | Seconds allowed for a query |
 | `timeout_insert` | integer | No | `120` | Seconds allowed for a batch insert |
-| `skip_init_checks` | boolean | No | `false` | Skip the connectivity and version checks on connect |
+| `skip_init_checks` | boolean | No | `false` | Skip optional SDK startup checks, not the minimum server version check, the adapter readiness check, or TLS verification |
 | `trust_env` | boolean | No | `false` | Allow the SDK to read environment CA bundles and supported proxy settings for this connection |
 | `batch_size` | integer | No | `100` | Chunks written per request (a batch is also split by payload size) |
 | `index_type` | string | No | `"hnsw"` | `hnsw`, `flat`, or `dynamic`. `dynamic` requires a server started with `ASYNC_INDEXING=true` |
@@ -147,46 +151,32 @@ Notes:
 - **Authentication in the UI.** The editor offers None, API key, and Bearer token. A valid `client_password` configuration supplied through the flow JSON or API remains usable and is not rewritten. If those credentials are missing or invalid, the selector explains how to fix the flow or switch authentication methods.
 - **Credential references.** Credential fields accept a literal value, a `$VAR` or `${VAR}` environment reference, or a `vault://` reference; see [Credentials from Vault](#credentials-from-vault). A string that is all upper case and contains an underscore (for example `MY_TOKEN`) is replaced by the environment variable of the same name when one exists, so use an explicit `$VAR` reference for environment-sourced secrets.
 - **Identity property.** The primary feature must be mapped to `pk`. It is stored as a field-tokenized text property and is distinct from the Weaviate object UUID, which the adapter derives deterministically from the chunk key.
-- **Unsupported options.** `schema_template_path` is OpenSearch-only and is ignored with a warning. Access control is not supported: a mapped `allowed_users` is dropped with a warning, and ACL-enforced reads are OpenSearch-only.
+- **Unsupported options.** `schema_template_path` is OpenSearch-only and is ignored with a warning. Docling
+  Pipelines does not enforce per-document ACLs for Weaviate: a mapped `allowed_users` is dropped with a warning,
+  and the ACL-filtered retrieval API is OpenSearch-only.
 
 #### Custom CA certificates (Weaviate)
 
-Set `provider_config.trust_env` to `true` to let the SDK's standard HTTPS transport
-use `SSL_CERT_FILE` (or `SSL_CERT_DIR`) for certificate trust and supported proxy
-settings. The option applies to both connection types, collection enrichment, and
-runtime writes. In the UI it can be supplied through Advanced JSON. The default is
-`false`; `null` is invalid in both enrichment and runtime.
+For UI and CLI setup, see
+[Connect to a custom Weaviate endpoint with TLS and an API key](../../integrations/weaviate/TLS_API_KEY.md).
 
-When the server advertises OpenID Connect, the pinned SDK (4.24.1) creates a
-separate HTTP session for bearer-token or username/password authentication. That
-session can use environment CA and proxy settings even when `trust_env` is
-`false`. If you need to prevent that, control the environment of the Python API
-and workers; the flow setting does not isolate OIDC traffic.
+Set `provider_config.trust_env` to `true` to let the pinned SDK's HTTP clients, including its OpenID Connect
+(OIDC) sessions, use `SSL_CERT_FILE` (or `SSL_CERT_DIR`) and supported proxy settings from the environment. The
+option applies to both connection types, collection enrichment, and runtime writes. In the UI, set it in Advanced
+JSON. The default is `false`; `null` is invalid in both enrichment and runtime.
+The pinned SDK [passes the setting to OIDC authentication](https://github.com/weaviate/weaviate-python-client/blob/112476f7475fb803d211faa129a5c4a6a7808497/weaviate/connect/v4.py#L504-L511)
+and [uses it for OIDC HTTP requests](https://github.com/weaviate/weaviate-python-client/blob/112476f7475fb803d211faa129a5c4a6a7808497/weaviate/connect/authentication.py#L138-L224).
 
-For a private CA, set these variables in the Python API or worker environment
-before starting the process:
-
-```bash
-export SSL_CERT_FILE=/absolute/path/to/ca-bundle.pem
-export GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/absolute/path/to/ca-bundle.pem
-```
-
-`SSL_CERT_FILE` supplies the HTTPS CA bundle when `trust_env` is enabled. gRPC
-uses its separate `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` setting regardless of
-`trust_env`; setting only one variable does not configure both transports. These
-paths must be readable from the Python process, not just from the Weaviate server
-or browser. Use a CA certificate bundle, never a private key. Include any public
-roots the connection also needs when providing a replacement bundle.
-
-Enabling `trust_env` also enables the SDK's supported environment proxy settings.
-Review those settings before opting in. TLS certificate and hostname verification
-remain enabled; untrusted or hostname-mismatched certificates still fail. No
-change to the installed `certifi` bundle is needed, and neither this option nor
-`skip_init_checks` disables certificate verification.
+gRPC uses `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH` independently of `trust_env`. Setting a CA bundle for one transport does
+not configure trust for the other. Neither `trust_env` nor `skip_init_checks` disables certificate or hostname
+verification. No change to the installed `certifi` bundle is needed.
 
 #### Sparse (BM25) mode (Weaviate)
 
-Weaviate has no stored sparse vector. "Sparse" retrieval is BM25 keyword search over the inverted index of the mapped content property, scored at query time with Weaviate's defaults (`k1=1.2`, `b=0.75`) and fusable with vector search in hybrid queries. The content property is always created `word`-tokenized and searchable, so keyword search works even with the flag off.
+The adapter does not store a separate sparse vector. Weaviate ranks keyword matches over the inverted index of the
+mapped content property at query time using BM25 (`k1=1.2`, `b=0.75` by default). Hybrid queries combine BM25 and
+vector search. Setting `add_sparse_vector: true` configures the operator's sparse mode; it does not enable the search
+API. Keyword queries already work on the searchable, `word`-tokenized content property even when the flag is off.
 
 - Set `add_sparse_vector: true` at the top level of the node `config`. Setting it only inside `provider_config` records the BM25 parameters but does not enable sparse-only runs.
 - The content feature must be mapped (for example `content` to `text`). A `sparse_embeddings` mapping is accepted and ignored.
@@ -196,17 +186,67 @@ Weaviate has no stored sparse vector. "Sparse" retrieval is BM25 keyword search 
 
 - An existing collection must have a searchable, `word`-tokenized property in whichever column the content feature is mapped to (for example `text` or `body`); this cannot be changed after the collection is created.
 - If the selected mapping is incompatible but the collection has a usable target, the mapping editor stays open. Correct the target column and save; the editor rechecks the mapping before saving it.
-- Querying is outside this operator. Use the Weaviate client:
+
+**Verify hybrid search.** Copy the [Weaviate sample flow](../../../sample_flows/vectordb/weaviate_integration.json)
+into a new file and use a dedicated collection. Set `add_sparse_vector: true` in the VectorDB node's `config` and
+keep the Embeddings operator and the `content` → `text` and `embeddings` → `vector_embeddings` mappings. Index a
+small document containing a distinctive word, such as `quartz`, and confirm there are no indexing failures.
+
+Use a connected Weaviate Python client to run the queries below. Replace `DocpipeChunks` with your collection name.
+For this check, reuse the matching object's stored vector to verify the named-vector search path without another
+embedding request. For real queries, embed the query text with the model used to index the collection.
 
 ```python
 collection = client.collections.get("DocpipeChunks")
+keyword_results = collection.query.bm25(
+    query="quartz", query_properties=["text"], include_vector=["vector_embeddings"], limit=5
+)
+match = next(
+    (obj for obj in keyword_results.objects if "quartz" in str(obj.properties.get("text") or "").lower()),
+    None,
+)
+assert match is not None, "No BM25 match for 'quartz'; check the indexed document and its text mapping."
 
-# Keyword only
-collection.query.bm25(query="payment terms", limit=5)
-
-# Dense plus BM25
-collection.query.hybrid(query="payment terms", vector=query_vector, target_vector="vector_embeddings", limit=5)
+hybrid_results = collection.query.hybrid(
+    query="quartz",
+    query_properties=["text"],
+    vector=match.vector["vector_embeddings"],
+    target_vector="vector_embeddings",
+    limit=5,
+)
+assert any(obj.uuid == match.uuid for obj in hybrid_results.objects)
 ```
+
+This verifies keyword and hybrid retrieval in Weaviate, not document-level access control. The VectorDB operator
+indexes data; it does not serve search queries.
+
+### SingleStore `provider_config` fields
+
+The operator writes to an existing database and creates the table on the first run. Each row of the table is one
+chunk. `pk`, `document_id`, and `document_name` are always created; `document_id` is the document's `id`, falling
+back to the document hash. Each dense vector column becomes a `VECTOR(n, F32)` column with a vector index.
+Re-ingesting a file upserts its chunks and deletes the chunks that are no longer present. For setup, see the
+[local Docker walkthrough](../../../USER_GUIDE_PIPELINE_SETUP.md#alternative-singlestore-server-with-docker).
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `database` | string | **Yes** | — | Name of an existing database. A plain identifier of at most 64 characters |
+| `table_name` | string | **Yes** | — | Table to write to; created when it does not exist. A plain identifier of at most 64 characters |
+| `host` | string | No | `"localhost"` | Server host name or IP address (not a URL) |
+| `port` | integer | No | `3306` | Server port |
+| `user` | string | No | `"root"` | Database user |
+| `password` | string | No | — | Literal, `$VAR` / `${VAR}` reference, or `vault://` reference. Rejected with `ssl_mode: "disable"` |
+| `ssl_mode` | string | No | `"require"` | `disable`, `require` (encrypts without verifying the certificate), `verify_ca`, or `verify_identity` |
+| `ssl_ca` | string | No | — | CA bundle path used by `verify_ca` and `verify_identity`; the system trust store is used when omitted |
+| `index_type` | string | No | `"hnsw_flat"` | Vector index type for new tables: `hnsw_flat`, `ivf_flat`, `flat` |
+| `distance_metric` | string | No | `"dot_product"` | `dot_product` or `euclidean_distance`. It must match the metric used at query time for SingleStore to use the index |
+| `batch_size` | integer | No | `100` | Rows inserted per batch |
+| `timeout_connect` | integer | No | `10` | Connection timeout in seconds |
+| `timeout_query` | integer | No | `60` | Query timeout in seconds |
+
+- **Full-text mode.** With top-level `add_sparse_vector: true`, a full-text index is created on the column mapped from `content`, and that mapping is required. No sparse vector is stored, and a `sparse_embeddings` mapping is accepted but ignored.
+- **Existing tables.** The vector dimension and the distance metric of the existing vector index must match the run. Missing columns are reported as errors and are not added.
+- **Access control.** Document ACLs are not stored or enforced; a mapped `allowed_users` is dropped with a warning.
 
 ---
 
@@ -475,6 +515,31 @@ Each dense column becomes its own named vector.
 
 For a sparse-only run, omit the embeddings feature and see the in-memory chunk requirement under [Sparse (BM25) mode](#sparse-bm25-mode-weaviate).
 
+### Example 11 — SingleStore
+
+```json
+{
+  "type": "vectordb",
+  "name": "index_singlestore",
+  "config": {
+    "provider": "singlestore",
+    "provider_config": {
+      "host": "localhost",
+      "database": "docpipe",
+      "table_name": "docpipe_chunks",
+      "password": "${SINGLESTORE_PASSWORD}",
+      "ssl_mode": "require"
+    },
+    "feature_mappings": [
+      { "feature_name": "doc_id_hash", "mapped_column_name": "pk" },
+      { "feature_name": "content", "mapped_column_name": "text" },
+      { "feature_name": "embeddings", "mapped_column_name": "vector_embeddings" }
+    ]
+  },
+  "depends_on": ["embeddings"]
+}
+```
+
 ---
 
 ## Credentials from Vault
@@ -484,6 +549,7 @@ Connection fields under `provider_config` accept a `vault://` reference as the w
 - OpenSearch: `host`, `username`, `password`, `jwt_token`, `aws_region`
 - Milvus: `host`, `uri`, `database`, `username`, `password`, `token`
 - Weaviate: `api_key`, `bearer_token`, `username`, `password`
+- SingleStore: `password`
 
 ```json
 {
@@ -525,8 +591,16 @@ the [sample flow](../../../sample_flows/vectordb/opensearch_vault_integration.js
 | Weaviate: `dynamic` index refused | The server was not started with `ASYNC_INDEXING=true` | Enable async indexing on the server or use `hnsw` or `flat` |
 | Weaviate: unexpected quantization | The server applies `DEFAULT_QUANTIZATION` to new collections | Check the server's environment; this is not set by the operator |
 | Weaviate: sparse mode fails | The content feature is unmapped or the existing content property is not searchable | Map `content` and use a collection whose content property is searchable |
-| Weaviate: `allowed_users` ignored | Access control is not supported by Weaviate | Use OpenSearch when ACL-enforced reads are required |
+| Weaviate: `allowed_users` ignored | The adapter does not support Docling Pipelines document ACLs | Use OpenSearch when ACL-enforced reads are required |
 | Weaviate: `schema_template_path` ignored | The option is OpenSearch-only | Remove it for Weaviate |
+| SingleStore: password rejected with `ssl_mode: "disable"` | Credentials must not be sent over an unencrypted connection | Use `require`, `verify_ca`, or `verify_identity` |
+| SingleStore: cannot connect or unknown database | The server is unreachable, or the database does not exist (the operator never creates it) | Check `host` and `port`, and create the database before the run |
+| SingleStore: dimension mismatch | The existing table's `VECTOR` column has a different dimension than the embeddings | Use the matching model, or write to a new table |
+| SingleStore: distance metric mismatch | The existing vector index was created with a different `distance_metric` | Set `distance_metric` to the index's metric, or write to a new table |
+| SingleStore: existing table rejected | The table lacks a column the mappings need (columns are not added to an existing table) | Add the column in SingleStore, or write to a new table |
+| SingleStore: invalid database or table name | Name is not a plain identifier (letters, digits, underscores; not starting with a digit) | Use a name such as `docpipe_chunks` |
+| SingleStore: `allowed_users` ignored | The adapter does not support Docling Pipelines document ACLs | Use OpenSearch when ACL-enforced reads are required |
+| SingleStore: `schema_template_path` ignored | The option is OpenSearch-only | Remove it for SingleStore |
 
 ---
 
@@ -545,10 +619,14 @@ VectorDBOperator (application layer)
             │       ├── MilvusClient             (connection)
             │       ├── MilvusIndexManager       (collection ops)
             │       └── MilvusBatchProcessor     (bulk insertion)
-            └── WeaviateAdapter (outbound adapter)
-                    ├── WeaviateClient           (connection)
-                    ├── WeaviateIndexManager     (collection ops)
-                    └── WeaviateBatchProcessor   (bulk insertion)
+            ├── WeaviateAdapter (outbound adapter)
+            │       ├── WeaviateClient           (connection)
+            │       ├── WeaviateIndexManager     (collection ops)
+            │       └── WeaviateBatchProcessor   (bulk insertion)
+            └── SingleStoreAdapter (outbound adapter)
+                    ├── SingleStoreClient           (connection)
+                    ├── SingleStoreIndexManager     (table ops)
+                    └── SingleStoreBatchProcessor   (bulk upserts)
 ```
 
 Adding a new provider requires only a new adapter class decorated with `@register_vector_store("provider_name")`.
@@ -572,15 +650,29 @@ Ingest → Extract → Chunker → Embeddings → VectorDBOperator
 The Weaviate suite runs against a real server and is manual-only: it is not part of the default test run and is intended as a pre-release check. The server must have `AUTOSCHEMA_ENABLED=false`; the suite fails if the server accepts an undeclared property.
 
 ```bash
-docker compose -f docker/docker-compose.weaviate.yml up -d
+docker compose -f deployments/docker/services/docker-compose.weaviate.yml up -d
 pytest -m integration tests/integration/weaviate
 ```
 
-The `dynamic` index scenario needs a second server with async indexing, started with `docker compose -f docker/docker-compose.weaviate.yml --profile async up -d weaviate-async`. To use an existing server instead, set `DOCPIPE_TEST_WEAVIATE_HOST` (with optional `DOCPIPE_TEST_WEAVIATE_PORT` and `DOCPIPE_TEST_WEAVIATE_GRPC_PORT`). The compose file is for tests only; do not use it to deploy Weaviate.
+The `dynamic` index scenario needs a second server with async indexing, started with `docker compose -f deployments/docker/services/docker-compose.weaviate.yml --profile async up -d weaviate-async`. To use an existing server instead, set `DOCPIPE_TEST_WEAVIATE_HOST` (with optional `DOCPIPE_TEST_WEAVIATE_PORT` and `DOCPIPE_TEST_WEAVIATE_GRPC_PORT`). The compose file is for tests only; do not use it to deploy Weaviate.
+
+### Real-server tests (SingleStore)
+
+The SingleStore suite runs against a real server and is manual-only: it is not part of the default test run. The suite creates and drops its own database. It skips with a "BLOCKED" reason when no server is reachable, and a skip is not a pass.
+
+```bash
+export SINGLESTORE_LICENSE=<license key>
+export SINGLESTORE_ROOT_PASSWORD=<test password>
+docker compose -f deployments/docker/docker-compose.singlestore.yml up -d
+DOCPIPE_TEST_SINGLESTORE_PASSWORD="$SINGLESTORE_ROOT_PASSWORD" pytest -m integration tests/integration/singlestore
+```
+
+To use an existing server instead, set `DOCPIPE_TEST_SINGLESTORE_HOST` (with optional `DOCPIPE_TEST_SINGLESTORE_PORT`, `DOCPIPE_TEST_SINGLESTORE_USER`, `DOCPIPE_TEST_SINGLESTORE_PASSWORD`, and `DOCPIPE_TEST_SINGLESTORE_SSL_MODE`). The compose file is for tests only; do not use it to deploy SingleStore. On Apple Silicon (macOS ARM64), Docker Desktop runs the container using `linux/amd64` emulation.
 
 ### Sample flows
 
 - [`sample_flows/vectordb/opensearch_integration.json`](../../../sample_flows/vectordb/opensearch_integration.json)
 - [`sample_flows/vectordb/milvus_integration.json`](../../../sample_flows/vectordb/milvus_integration.json)
 - [`sample_flows/vectordb/weaviate_integration.json`](../../../sample_flows/vectordb/weaviate_integration.json)
+- [`sample_flows/vectordb/singlestore_integration.json`](../../../sample_flows/vectordb/singlestore_integration.json)
 - [`sample_flows/operators/entity_extraction_litellm.json`](../../../sample_flows/operators/entity_extraction_litellm.json)

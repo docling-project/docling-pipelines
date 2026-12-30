@@ -284,6 +284,18 @@ class CustomOperatorService:
         Returns:
             CustomOperator instance
         """
+        operator = self._get_stored_operator(operator_id=operator_id)
+
+        # Verify file existence consistency
+        op_dir = self.file_store.get_operator_dir(operator_id=operator_id)
+        if not op_dir or not (op_dir / operator.operator_file).exists():
+            operator.status = CustomOperatorStatus.INVALID
+            operator.message = "operator file not found on disk"
+
+        return operator
+
+    def _get_stored_operator(self, *, operator_id: str) -> CustomOperator:
+        """Load an operator exactly as stored in metadata, without the on-disk consistency check."""
         self._validate_uuid(operator_id=operator_id)
 
         record = self.metadata_storage.get_record(
@@ -296,15 +308,7 @@ class CustomOperatorService:
                 operator_id=operator_id,
             )
 
-        operator = CustomOperator.from_dict(data=record)
-
-        # Verify file existence consistency
-        op_dir = self.file_store.get_operator_dir(operator_id=operator_id)
-        if not op_dir or not (op_dir / operator.operator_file).exists():
-            operator.status = CustomOperatorStatus.INVALID
-            operator.message = "operator file not found on disk"
-
-        return operator
+        return CustomOperator.from_dict(data=record)
 
     def list_operators(self) -> list[CustomOperator]:
         """List all custom operators with disk consistency verification.
@@ -318,14 +322,16 @@ class CustomOperatorService:
         for record in records:
             try:
                 op = CustomOperator.from_dict(data=record)
-                if op.id:
-                    op_dir = self.file_store.get_operator_dir(operator_id=op.id)
-                    if not op_dir or not (op_dir / op.operator_file).exists():
-                        op.status = CustomOperatorStatus.INVALID
-                        op.message = "operator file not found on disk"
+                if not op.id:
+                    raise ValueError("record has no id")
+                op_dir = self.file_store.get_operator_dir(operator_id=op.id)
+                if not op_dir or not (op_dir / op.operator_file).exists():
+                    op.status = CustomOperatorStatus.INVALID
+                    op.message = "operator file not found on disk"
                 operators.append(op)
             except Exception as e:
-                logger.warning("Failed to parse custom operator record %s: %s", record.get("id"), e)
+                record_id = record.get("id") if isinstance(record, dict) else None
+                logger.warning("Failed to parse custom operator record %s: %s", record_id, e)
 
         return operators
 
@@ -384,7 +390,9 @@ class CustomOperatorService:
             self._require_custom_operators_enabled()
         self._require_allowed_uploader(caller=caller)
         self._validate_uuid(operator_id=operator_id)
-        current = self.get_operator(operator_id=operator_id)
+        # Use the stored record: get_operator() may report a computed INVALID status (file missing on disk)
+        # that must not be persisted by a metadata-only update.
+        current = self._get_stored_operator(operator_id=operator_id)
         ctx.short_name = current.short_name
         if ctx.script_sha256 is None:
             # Metadata-only update: the script is unchanged, so record the digest of the stored one.

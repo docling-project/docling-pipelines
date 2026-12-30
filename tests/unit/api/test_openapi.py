@@ -1,8 +1,15 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for the custom OpenAPI schema generator."""
 
 import copy
+from typing import Any
 
-from docpipe.api.openapi import _remove_nullable_keywords
+from fastapi import FastAPI
+
+from docpipe.api import openapi as openapi_module
+from docpipe.api.openapi import _remove_nullable_keywords, build_custom_openapi
 
 
 class TestRemoveNullableKeywords:
@@ -61,3 +68,110 @@ class TestRemoveNullableKeywords:
         result = _remove_nullable_keywords(original)
         result["injected"] = True
         assert "injected" not in original
+
+
+def _install_schema(monkeypatch, schema: dict[str, Any]) -> FastAPI:
+    """Return an app whose base schema from ``get_openapi`` is ``schema``."""
+    monkeypatch.setattr(openapi_module, "get_openapi", lambda **_kwargs: copy.deepcopy(schema))
+    return FastAPI(title="T", version="1")
+
+
+class TestBuildCustomOpenapi:
+    """Tests for the schema post-processing done by build_custom_openapi."""
+
+    def test_schema_is_built_once_and_cached_on_the_app(self):
+        """The first call stores the schema on the app; later calls return that same object."""
+        app = FastAPI(title="T", version="1")
+
+        @app.get("/ping")
+        def ping() -> dict[str, str]:
+            return {"status": "ok"}
+
+        generator = build_custom_openapi(app)
+
+        first = generator()
+
+        assert app.openapi_schema is first
+        assert generator() is first
+        assert first["servers"] == [{"url": "/"}]
+
+    def test_schema_without_components_or_paths_only_gets_relative_server(self, monkeypatch):
+        """A base schema with neither components nor paths is returned with only the server pinned."""
+        app = _install_schema(monkeypatch, {"openapi": "3.1.0", "info": {"title": "T", "version": "1"}})
+
+        result = build_custom_openapi(app)()
+
+        assert result == {"openapi": "3.1.0", "info": {"title": "T", "version": "1"}, "servers": [{"url": "/"}]}
+
+    def test_http_validation_error_keeps_existing_description_and_required(self, monkeypatch):
+        """An HTTPValidationError schema that already has a description and requires detail is left as is."""
+        validation_error = {
+            "description": "Custom description",
+            "required": ["detail", "trace"],
+            "properties": {"detail": {"type": "array"}, "trace": {"type": "string"}},
+        }
+        app = _install_schema(
+            monkeypatch,
+            {"openapi": "3.1.0", "components": {"schemas": {"HTTPValidationError": validation_error}}},
+        )
+
+        result = build_custom_openapi(app)()
+
+        assert result["components"]["schemas"]["HTTPValidationError"] == validation_error
+
+    def test_non_operation_entries_and_schemaless_content_are_left_untouched(self, monkeypatch):
+        """Extensions, path-level fields, schemaless parameters/bodies and response-less operations pass through."""
+        nullable = {"anyOf": [{"type": "string"}, {"type": "null"}]}
+        paths = {
+            "x-internal": True,
+            "/items": {
+                "summary": "Items",
+                "parameters": [{"name": "tenant", "in": "header", "schema": nullable}],
+                "get": {
+                    "parameters": [
+                        {"name": "filter", "in": "query", "content": {"application/json": {"schema": nullable}}}
+                    ],
+                    "requestBody": {"content": {"text/plain": {"example": "raw"}}},
+                },
+            },
+            "/api/v1/job_runs/{job_run_id}": {"get": {"operationId": "get_job_run"}},
+        }
+        app = _install_schema(monkeypatch, {"openapi": "3.1.0", "paths": paths})
+
+        result = build_custom_openapi(app)()
+
+        assert result["paths"] == paths
+
+    def test_schemas_inside_parameters_bodies_and_responses_are_cleaned(self, monkeypatch):
+        """Nullable unions are removed from parameter, request body and response schemas; job_runs loses 422."""
+        nullable = {"anyOf": [{"type": "integer"}, {"type": "null"}]}
+        paths = {
+            "/api/v1/job_runs": {
+                "parameters": [{"name": "x", "in": "query", "schema": {"type": "string"}}],
+                "post": {
+                    "parameters": [{"name": "limit", "in": "query", "schema": nullable}],
+                    "requestBody": {"content": {"application/json": {"schema": nullable}}},
+                    "responses": {
+                        "200": {"description": "OK", "content": {"application/json": {"schema": nullable}}},
+                        "204": {"description": "No content"},
+                        "422": {"description": "Validation Error"},
+                    },
+                },
+            }
+        }
+        app = _install_schema(monkeypatch, {"openapi": "3.1.0", "paths": paths})
+
+        result = build_custom_openapi(app)()
+
+        assert result["paths"] == {
+            "/api/v1/job_runs": {
+                "post": {
+                    "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}],
+                    "requestBody": {"content": {"application/json": {"schema": {"type": "integer"}}}},
+                    "responses": {
+                        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "integer"}}}},
+                        "204": {"description": "No content"},
+                    },
+                },
+            }
+        }

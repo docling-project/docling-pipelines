@@ -35,13 +35,19 @@
  * @module AnnotationFilter
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import type React from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
 import { Button, DefinitionTooltip, FormLabel } from '@carbon/react';
 import { Add, Maximize, TrashCan } from '@carbon/icons-react';
 import { NodeOperator } from '@/constants/operators';
-import { SharedDataTable } from '@/components/common/SharedDataTable';
-import type { SharedDataTableHeader, SharedDataTableRow } from '@/components/common/SharedDataTable';
+import {
+  SharedDataTable,
+  type SharedDataTableHeader,
+  type SharedDataTableRow,
+} from '@/components/common';
 import type { ElyraController, FeatureAttributes, OperatorFeature } from '@/types';
 import {
   type Condition,
@@ -79,7 +85,7 @@ import styles from './AnnotationFilter.module.scss';
  * by `CommonPropertiesPanelWrapper`. Typed via {@link ElyraController}.
  *
  * Relevant methods used in this panel:
- * - `controller.getAppData()` — returns `{ operatorMetadata, nodeId, nodeFeatureMap, … }`
+ * - `controller.getAppData()` — returns `{ nodeId, nodeFeatureMap, … }`
  * - `controller.getPropertyValue({ name })` — reads a saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes a node parameter
  */
@@ -121,7 +127,6 @@ export function AnnotationFilterPanelBody({
     nodeId?: string;
     featuresLoading?: boolean;
     nodeFeatureMap?: Record<string, { input_features?: Record<string, FeatureAttributes> }>;
-    operatorMetadata?: Record<string, { attributes?: Record<string, OperatorFeature> }>;
   });
 
   const currentNodeId: string = appData.nodeId ?? '';
@@ -134,9 +139,10 @@ export function AnnotationFilterPanelBody({
     [rawInputFeatures]
   );
 
-  // ── Read operator attribute metadata ─────────────────────────────────
+  // ── Read operator attribute metadata from Redux ──────────────────────
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> =
-    appData.operatorMetadata?.[NodeOperator.SQL_FILTER]?.attributes ?? {};
+    operatorMetadata[NodeOperator.SQL_FILTER]?.attributes ?? {};
 
   // ── Read saved parameters ─────────────────────────────────────────────
 

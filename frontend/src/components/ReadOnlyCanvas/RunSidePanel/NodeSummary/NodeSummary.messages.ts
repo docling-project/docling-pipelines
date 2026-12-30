@@ -1,6 +1,14 @@
 import { defineMessages } from 'react-intl';
 
 export const messages = defineMessages({
+  noOutputTitle: {
+    id: 'src.components.ReadOnlyCanvas.RunSidePanel.NodeSummary.noOutputTitle',
+    defaultMessage: 'No output available',
+  },
+  noOutputSubtitle: {
+    id: 'src.components.ReadOnlyCanvas.RunSidePanel.NodeSummary.noOutputSubtitle',
+    defaultMessage: 'This node did not generate any data. Check the run logs for failure details.',
+  },
   documentIdHeader: {
     id: 'src.components.ReadOnlyCanvas.RunSidePanel.NodeSummary.documentIdHeader',
     defaultMessage: 'Document ID',
@@ -40,10 +48,6 @@ export const messages = defineMessages({
   nodeSectionTitle: {
     id: 'src.components.ReadOnlyCanvas.RunSidePanel.NodeSummary.nodeSectionTitle',
     defaultMessage: 'Node Metadata',
-  },
-  noMetadata: {
-    id: 'src.components.ReadOnlyCanvas.RunSidePanel.NodeSummary.noMetadata',
-    defaultMessage: 'No metadata available for this node.',
   },
   metadataHeaderName: {
     id: 'src.components.ReadOnlyCanvas.RunSidePanel.NodeSummary.metadataHeaderName',

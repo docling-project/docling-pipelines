@@ -7,7 +7,8 @@
  * the provider models API.
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type React from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip, VaultInput } from '@/components/common';
@@ -33,7 +34,9 @@ import {
   type WatsonxContainerKind,
 } from './constants';
 import { messages } from './Embeddings.messages';
-import type { ElyraController, ModelInfo, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, ModelInfo, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { getProviderModels } from '@/services/api';
 import { filterModelsForEmbeddingsPanel } from '@/utils/providerModels';
@@ -61,8 +64,8 @@ interface EmbeddingsPanelBodyProps {
  */
 export function EmbeddingsPanelBody({ controller }: EmbeddingsPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
-  // ── Operator metadata ─────────────────────────────────────────────────────
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Operator metadata from Redux ──────────────────────────────────────────
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.EMBEDDINGS]?.attributes ?? {};
 
   const providerConfigAttr = nodeAttributes[ATTR.PROVIDER_CONFIG];

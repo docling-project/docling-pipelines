@@ -591,3 +591,35 @@ def test_execution_engine_missing_result_index_raises_value_error(mocker):
         match=r"Result index missing for branch 'branch_1' in branching node 'branch_by_format'\.",
     ):
         StreamingOrchestrator().execute(flow=flow, params={})
+
+
+def test_streaming_passes_ingest_source_facts_downstream_without_credentials():
+    """Give downstream nodes the non-secret ingest facts and flow definition needed for lazy cloud fetches."""
+    from docpipe.core.orchestration.streaming.graph.flow_builder import FlowBuilder
+
+    ingest_config = {
+        "provider": "slack",
+        "provider_config": {
+            "api_token": "xoxb-not-a-real-token",
+            "channel_names": ["read-history"],
+        },  # pragma: allowlist secret
+    }
+    flow = {
+        "name": "lazy-cloud-flow",
+        "global_config": {},
+        "dag": [
+            _node(INGEST_ID, "source", "ingest_source", ingest_config, [], [{"node_id_ref": str(NEXT_ID)}]),
+            _node(NEXT_ID, "chunks", "chunker", CHUNKER_CONFIG, [{"node_id_ref": str(INGEST_ID)}], []),
+        ],
+    }
+    original_flow = deepcopy(flow)
+
+    graph = FlowBuilder(flow=flow, params={}).build_graph()
+
+    chunker_config = graph.nodes[NEXT_ID].operator_config
+    facts = chunker_config[OperatorConstants.Config.INGEST_SOURCE]
+    assert facts["provider"] == "slack"
+    assert facts["node_id"] == str(INGEST_ID)
+    assert "api_token" not in facts["provider_config"]
+    assert chunker_config["flow_definition"] == original_flow
+    assert flow == original_flow

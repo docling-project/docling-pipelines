@@ -118,7 +118,7 @@ warning if the thread remains alive after 5 seconds. The `finally` block in `_co
 
 1. Merge the core runtime, factory wiring, and listener integration (`#523`, `#525`, `#530` — already landed on `main`).
 2. Update `docs/guides/EVENT_STREAMING_GUIDE.md` to reflect synchronous in-process execution (with
-   `docker/event-streaming/README.md` updated in PR `#780`).
+   `deployments/docker/event-streaming/README.md` updated in PR `#780`).
 3. Implement follow-up items in `#793` and `#553` as separate changes.
 
 ## Deferred backlog

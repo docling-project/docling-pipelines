@@ -285,6 +285,13 @@ def test_validate_provider_config_reports_missing_watsonx_keys() -> None:
     ]
 
 
+def test_validate_provider_config_reports_only_missing_config_when_empty() -> None:
+    """An empty config yields only the 'is required' error, without schema or credential-key errors."""
+    errors = WatsonxPIIAndHAPAdapter.validate_provider_config(provider_config={}, config_key="hap_provider_config")
+
+    assert errors == ["hap_provider_config is required for provider 'watsonx'"]
+
+
 def test_validate_provider_config_accepts_config_without_container_kind() -> None:
     errors = WatsonxPIIAndHAPAdapter.validate_provider_config(
         provider_config={"model_id": _MODEL_ID, **_CONFIG_WITHOUT_CONTAINER_KIND},

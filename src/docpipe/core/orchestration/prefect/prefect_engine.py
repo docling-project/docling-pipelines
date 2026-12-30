@@ -53,7 +53,8 @@ P = ParamSpec("P")
 class SupportsSubmit(Protocol):
     """Supportssubmit."""
 
-    def submit(self, *args: Any, **kwargs: Any) -> PrefectFuture: ...
+    def submit(self, *args: Any, **kwargs: Any) -> PrefectFuture:
+        """Submit the task for execution and return its future."""
 
 
 class BatchFuture:
@@ -543,6 +544,26 @@ class PrefectEngine(FlowEnginePort):
 
     def __flow_impl(self, op_flow, data_access, global_config):
         """
+        Run one batch and report its end to the flow execution event handler.
+
+        The handler is called exactly once per batch from ``finally``, so no exit path can skip it.
+        """
+        try:
+            return self.__run_batch(op_flow=op_flow, data_access=data_access, global_config=global_config)
+        finally:
+            try:
+                self.orchestrator.flow_execution_event_handler.after_batch_complete(global_config=global_config)
+            except Exception:
+                # A handler bug must not fail the batch or mask the batch's own exception.
+                self.logger.warning(
+                    "after_batch_complete handler failed for batch %s",
+                    global_config.get(DocpipeConstants.BATCH_NUM, "single"),
+                    exc_info=True,
+                    extra=self.common_log_arguments,
+                )
+
+    def __run_batch(self, *, op_flow, data_access, global_config):
+        """
         Execute the inner flow with Prefect task orchestration.
 
         This method builds and executes a DAG of operators using Prefect tasks,
@@ -657,6 +678,8 @@ class PrefectEngine(FlowEnginePort):
             index = node_id_to_index_map[op_def[OperatorConstants.Columns.ID]]
             try:
                 link_id = op_def.get(OperatorConstants.Misc.LINK_ID, None)
+                # The batch result for root nodes, otherwise upstream future(s).
+                prev_results: Any
                 if prev_index is None:
                     prev_results = initial_batch_result
                 else:
@@ -750,14 +773,13 @@ class PrefectEngine(FlowEnginePort):
         main_task = self.__create_main_task(main_task=inner_task, retries=task_retries, persist_result=persist_result)
         results: FuturedList = FuturedList.from_size(len(op_flow))
         destinations: list[tuple[PrefectFuture, Any]] = []
-        final_destination = None
+        final_destination: PrefectFuture | None = None
         node_id_to_index_map = create_node_id_to_index_map(flow_def=op_flow)
-        stop_submission = False
         submitted_futures: list[tuple[PrefectFuture, Any]] = []
         result = copy.copy(local_result)
 
         for op_def in op_flow:
-            if stop_submission:
+            if final_destination is not None:
                 continue
             index = node_id_to_index_map[op_def.get("id")]
             try:
@@ -795,7 +817,6 @@ class PrefectEngine(FlowEnginePort):
                         "No more tasks will be submitted, waiting for current tasks: %s to complete",
                         len(submitted_futures),
                     )
-                    stop_submission = True
                     final_destination = future
 
             except Exception as e:
@@ -805,9 +826,8 @@ class PrefectEngine(FlowEnginePort):
 
         self.__wait_for_tasks_with_exceptions(destinations=submitted_futures, task_type=task_type)
         self.__wait_for_tasks_with_exceptions(destinations=destinations, task_type=task_type)
-        if stop_submission:
-            if final_destination is not None:
-                local_result.update_final_result(final_destination.result())
+        if final_destination is not None:
+            local_result.update_final_result(final_destination.result())
             return Completed(
                 message=f"Flow stopped after node but allowed {len(submitted_futures)} tasks to complete",
                 name="EarlyStopped",

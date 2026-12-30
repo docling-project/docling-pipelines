@@ -5,6 +5,10 @@
 Unit tests for DoclingServeAdapter.
 """
 
+import http.server
+import socket
+import threading
+from collections.abc import Iterator
 from unittest.mock import MagicMock, patch
 
 import pyarrow as pa
@@ -1031,11 +1035,12 @@ class TestDoclingServeAdapterV2Response:
         """Return a requests.get side_effect that maps URL substrings to text."""
         import requests as _requests
 
-        def _side_effect(url, *, timeout=60, verify=True):
+        def _side_effect(url, **_kwargs):
             for key, text in url_to_text.items():
                 if key in url:
                     resp = MagicMock()
                     resp.text = text
+                    resp.status_code = 200
                     resp.raise_for_status = MagicMock()
                     return resp
             raise _requests.RequestException(f"No mock for URL: {url}")
@@ -1457,7 +1462,7 @@ class TestDoclingServeAdapterV2MissingPrimary:
                 "binary_content": [b"%PDF-1.4 a", b"%PDF-1.4 b"],
             }
         )
-        good_markdown = MagicMock(text="# Good")
+        good_markdown = MagicMock(text="# Good", status_code=200)
 
         with patch(self._CLIENT) as client_class, patch(self._GET, return_value=good_markdown):
             client_class.return_value.process_document.side_effect = lambda **kwargs: responses[kwargs["filename"]]
@@ -1503,13 +1508,14 @@ class TestDoclingServeAdapterConfigSchema:
             "verify_ssl",
             "do_ocr",
             "pdf_backend",
+            "additional_formats",
         ):
             assert name in fields, f"Expected field '{name}' missing from schema"
 
     def test_defaults_are_sensible(self):
         """DoclingServeConfig instantiates with documented defaults."""
         cfg = DoclingServeAdapter.get_config_schema()()
-        assert cfg.base_url == "http://0.0.0.0:5001"
+        assert cfg.base_url == "http://localhost:5001"
         assert cfg.timeout == 300
         assert cfg.poll_interval == 2
         assert cfg.max_retries == 3
@@ -1517,6 +1523,7 @@ class TestDoclingServeAdapterConfigSchema:
         assert cfg.do_ocr is True
         assert cfg.pdf_backend == "dlparse_v2"
         assert cfg.api_key is None
+        assert cfg.additional_formats == []
 
     def test_model_json_schema_is_non_empty_dict(self):
         """model_json_schema() returns a dict with at least one property."""
@@ -1614,3 +1621,373 @@ class TestDoclingLibraryConfigAdditionalFormats:
 
         with pytest.raises(ValidationError):
             DoclingLibraryConfig(additional_formats=["xml"])
+
+
+class TestDoclingServeAdapterVlmPipeline:
+    """Tests for DoclingServeAdapter VLM pipeline configuration."""
+
+    def test_preset_only_sets_vlm_and_omits_ocr(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "do_ocr": True,
+                    "ocr_engine": "rapidocr",
+                    "ocr_languages": ["en"],
+                    "ocr": {
+                        "enabled": True,
+                        "engine": "rapidocr",
+                        "mode": "full_page",
+                        "engine_options": {"lang": ["en"]},
+                    },
+                    "vlm_pipeline": {"preset": "chandra_ocr2"},
+                }
+            }
+        )
+
+        assert adapter.processing_options["pipeline"] == "vlm"
+        assert adapter.processing_options["vlm_pipeline_preset"] == "chandra_ocr2"
+        assert "enable_remote_services" not in adapter.processing_options
+        assert "vlm_pipeline_model_api" not in adapter.processing_options
+        for ocr_key in ("do_ocr", "ocr_preset", "ocr_mode", "ocr_languages"):
+            assert ocr_key not in adapter.processing_options
+
+    def test_empty_vlm_pipeline_uses_default_preset(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {},
+                }
+            }
+        )
+
+        assert adapter.processing_options["pipeline"] == "vlm"
+        assert adapter.processing_options["vlm_pipeline_preset"] == "granite_docling"
+        assert "do_ocr" not in adapter.processing_options
+
+    def test_remote_vlm_api_sets_enable_remote_services_and_model_api(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "preset": "chandra_ocr2",
+                        "api": {
+                            "url": "http://chandra-vllm:8000",
+                            "model": "datalab-to/chandra-ocr-2",
+                            "api_key": "secret",  # pragma: allowlist secret
+                            "timeout": 300,
+                            "prompt": "Convert to HTML",
+                            "response_format": "chandra_html",
+                            "concurrency": 4,
+                        },
+                    },
+                }
+            }
+        )
+
+        assert adapter.processing_options["pipeline"] == "vlm"
+        assert "vlm_pipeline_preset" not in adapter.processing_options
+        assert adapter.processing_options["enable_remote_services"] is True
+        model_api = adapter.processing_options["vlm_pipeline_model_api"]
+        assert model_api == {
+            "url": "http://chandra-vllm:8000/v1/chat/completions",
+            "params": {"model": "datalab-to/chandra-ocr-2"},
+            "headers": {"Authorization": "Bearer secret"},
+            "timeout": 300,
+            "prompt": "Convert to HTML",
+            "response_format": "chandra_html",
+            "concurrency": 4,
+        }
+
+    @pytest.mark.parametrize(
+        ("input_url", "expected_url"),
+        [
+            ("http://chandra-vllm:8000", "http://chandra-vllm:8000/v1/chat/completions"),
+            ("http://chandra-vllm:8000/", "http://chandra-vllm:8000/v1/chat/completions"),
+            ("http://vllm:8000/v1", "http://vllm:8000/v1/chat/completions"),
+            ("http://vllm:8000/v1/", "http://vllm:8000/v1/chat/completions"),
+            ("http://chandra-vllm:8000/v1/chat/completions", "http://chandra-vllm:8000/v1/chat/completions"),
+            ("http://chandra-vllm:8000/v1/chat/completions/", "http://chandra-vllm:8000/v1/chat/completions"),
+        ],
+    )
+    def test_remote_vlm_api_url_normalization(self, input_url, expected_url):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {"api": {"url": input_url}},
+                }
+            }
+        )
+
+        assert adapter.processing_options["vlm_pipeline_model_api"]["url"] == expected_url
+
+    def test_explicit_params_and_headers_preserved(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "api": {
+                            "url": "http://chandra-vllm:8000/v1/chat/completions",
+                            "model": "ignored-model",
+                            "api_key": "ignored-key",  # pragma: allowlist secret
+                            "params": {"model": "custom", "max_tokens": 12384},
+                            "headers": {"Authorization": "Bearer custom-token", "X-Custom": "1"},
+                        }
+                    },
+                }
+            }
+        )
+
+        model_api = adapter.processing_options["vlm_pipeline_model_api"]
+        assert model_api["params"] == {"model": "custom", "max_tokens": 12384}
+        assert model_api["headers"] == {"Authorization": "Bearer custom-token", "X-Custom": "1"}
+        assert "prompt" not in model_api
+        assert model_api["response_format"] == "doctags"
+        assert "concurrency" not in model_api
+
+    def test_lowercase_authorization_header_not_duplicated(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "api": {
+                            "url": "http://vllm:8000/v1",
+                            "api_key": "ignored-key",  # pragma: allowlist secret
+                            "headers": {"authorization": "Bearer lower-token"},
+                        }
+                    },
+                }
+            }
+        )
+
+        headers = adapter.processing_options["vlm_pipeline_model_api"]["headers"]
+        assert headers == {"authorization": "Bearer lower-token"}
+
+    def test_api_key_merged_with_non_auth_custom_header(self):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "api": {
+                            "url": "http://vllm:8000/v1",
+                            "api_key": "secret",  # pragma: allowlist secret
+                            "headers": {"X-Custom": "1"},
+                        }
+                    },
+                }
+            }
+        )
+
+        headers = adapter.processing_options["vlm_pipeline_model_api"]["headers"]
+        assert headers == {"X-Custom": "1", "Authorization": "Bearer secret"}
+
+    @pytest.mark.parametrize(
+        ("preset", "expected_response_format"),
+        [
+            ("granite_docling", "doctags"),
+            ("chandra_ocr2", "chandra_html"),
+            ("qwen", "markdown"),
+        ],
+    )
+    def test_preset_default_response_format(self, preset, expected_response_format):
+        adapter = DoclingServeAdapter(
+            config={
+                "docling_serve_config": {
+                    "base_url": "http://localhost:5001",
+                    "vlm_pipeline": {
+                        "preset": preset,
+                        "api": {"url": "http://vllm:8000", "model": "test-model"},
+                    },
+                }
+            }
+        )
+
+        assert adapter.processing_options["vlm_pipeline_model_api"]["response_format"] == expected_response_format
+
+    @pytest.mark.parametrize(
+        "ocr_overrides",
+        [
+            {"ocr": {"enabled": True, "engine": "rapidocr"}},
+            {"ocr_engine": "rapidocr"},
+            {"do_ocr": True},
+        ],
+    )
+    def test_warns_when_both_vlm_pipeline_and_ocr_provided(self, ocr_overrides, caplog):
+        with caplog.at_level("WARNING"):
+            DoclingServeAdapter(
+                config={
+                    "docling_serve_config": {
+                        "base_url": "http://localhost:5001",
+                        "vlm_pipeline": {"preset": "granite_docling"},
+                        **ocr_overrides,
+                    }
+                }
+            )
+
+        assert "Both vlm_pipeline and ocr settings were provided for docling_serve" in caplog.text
+
+    def test_schema_exposes_vlm_pipeline(self):
+        schema = DoclingServeAdapter.get_config_schema().model_json_schema()
+        assert "vlm_pipeline" in schema["properties"]
+        defs = schema.get("$defs", {})
+        assert "DoclingServeVlmPipelineConfig" in defs
+        assert "preset" in defs["DoclingServeVlmPipelineConfig"]["properties"]
+        assert "api" in defs["DoclingServeVlmPipelineConfig"]["properties"]
+        assert "DoclingServeVlmApiConfig" in defs
+        assert "url" in defs["DoclingServeVlmApiConfig"]["properties"]
+
+    def test_metadata_and_secret_fields_expose_vlm_pipeline_secrets(self):
+        from docpipe.core.operators.extract.extract_operator import ExtractOperator
+        from docpipe.core.operators.secret_fields import effective_secret_fields
+
+        metadata = ExtractOperator.get_metadata()
+        docling_serve_props = metadata["attributes"]["text_extraction"]["properties"]["provider_config"]["providers"][
+            "docling_serve"
+        ]["properties"]
+        assert "vlm_pipeline" in docling_serve_props
+
+        by_provider = metadata["secret_fields_by_provider"]["text_extraction.provider"]["docling_serve"]
+        assert "text_extraction.provider_config.vlm_pipeline.api.api_key" in by_provider
+        assert "text_extraction.provider_config.vlm_pipeline.api.url" in by_provider
+
+        effective = effective_secret_fields(
+            metadata=metadata,
+            providers={"text_extraction.provider": "docling_serve"},
+        )
+        assert "text_extraction.provider_config.vlm_pipeline.api.api_key" in effective
+        assert "text_extraction.provider_config.vlm_pipeline.api.url" in effective
+
+
+class _RecordingServer(http.server.ThreadingHTTPServer):
+    """Local server that keeps the path and the ``Authorization`` header of each request."""
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _RecordingHandler)
+        self.requests: list[tuple[str, str | None]] = []
+
+
+class _RecordingHandler(http.server.BaseHTTPRequestHandler):
+    """Record each request. ``/redirect`` answers with a redirect to ``/doc.md``."""
+
+    server: _RecordingServer
+
+    def do_GET(self) -> None:
+        self.server.requests.append((self.path, self.headers.get("Authorization")))
+        if self.path.endswith("/redirect"):
+            self.send_response(302)
+            self.send_header("Location", "/doc.md")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", "6")
+        self.end_headers()
+        self.wfile.write(b"# Text")
+
+    def log_message(self, *_args) -> None:
+        """Keep the test output clean."""
+
+
+@pytest.mark.unit
+class TestDoclingServeAdapterArtifactDownload:
+    """Downloads use no credentials, no redirects and no link-local hosts, but keep the proxy settings."""
+
+    _ADAPTER = "docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_adapter"
+
+    @pytest.fixture(autouse=True)
+    def environment(self, monkeypatch, tmp_path):
+        """Use a netrc file with credentials for the local servers, and no proxy."""
+        for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+            monkeypatch.delenv(name, raising=False)
+            monkeypatch.delenv(name.upper(), raising=False)
+        netrc = tmp_path / "netrc"
+        netrc.write_text("default login demo password demo\n")  # pragma: allowlist secret
+        netrc.chmod(0o600)
+        monkeypatch.setenv("NETRC", str(netrc))
+
+    @staticmethod
+    def _serve() -> _RecordingServer:
+        server = _RecordingServer()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+
+    @pytest.fixture
+    def storage(self) -> Iterator[_RecordingServer]:
+        server = self._serve()
+        yield server
+        server.shutdown()
+        server.server_close()
+
+    @pytest.fixture
+    def proxy(self) -> Iterator[_RecordingServer]:
+        server = self._serve()
+        yield server
+        server.shutdown()
+        server.server_close()
+
+    def test_no_netrc_credentials(self, storage):
+        text = DoclingServeAdapter._fetch_artifact(
+            uri=f"http://127.0.0.1:{storage.server_port}/doc.md", verify_ssl=True
+        )
+
+        assert text == "# Text"
+        assert storage.requests == [("/doc.md", None)]
+
+    def test_environment_proxy_is_used(self, storage, proxy, monkeypatch):
+        monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{proxy.server_port}")
+        uri = f"http://127.0.0.1:{storage.server_port}/doc.md"
+
+        DoclingServeAdapter._fetch_artifact(uri=uri, verify_ssl=True)
+
+        assert proxy.requests == [(uri, None)]
+        assert storage.requests == []
+
+    def test_redirect_is_not_followed(self, storage):
+        with pytest.raises(ValueError, match="HTTP 302") as exc_info:
+            DoclingServeAdapter._fetch_artifact(uri=f"http://127.0.0.1:{storage.server_port}/redirect", verify_ssl=True)
+
+        assert storage.requests == [("/redirect", None)]
+        assert "doc.md" not in str(exc_info.value)
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            "http://169.254.169.254/latest",
+            "http://[fe80::1]/doc.md",
+            "http://[::ffff:169.254.169.254]/latest",
+            "http://[fd00:ec2::254]/latest",
+        ],
+    )
+    def test_link_local_address_is_rejected(self, uri):
+        with patch(f"{self._ADAPTER}.requests.get") as get, pytest.raises(ValueError, match="unsupported artifact"):
+            DoclingServeAdapter._fetch_artifact(uri=uri, verify_ssl=True)
+
+        get.assert_not_called()
+
+    @pytest.mark.parametrize(("address", "expected"), [("169.254.169.254", True), ("10.0.0.5", False)])
+    def test_resolved_address_decides(self, address, expected):
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0))]
+        with patch(f"{self._ADAPTER}.socket.getaddrinfo", return_value=infos):
+            assert DoclingServeAdapter._is_link_local(host="storage.example") is expected
+
+    def test_unresolvable_host_is_left_to_the_proxy(self):
+        with patch(f"{self._ADAPTER}.socket.getaddrinfo", side_effect=socket.gaierror):
+            assert DoclingServeAdapter._is_link_local(host="storage.example") is False
+
+    def test_rejected_location_fails_the_document(self):
+        response = {
+            "documents": [{"artifacts": [{"artifact_type": "markdown", "uri": "http://169.254.169.254/latest"}]}],
+            "processing_time": 1.0,
+        }
+        adapter = DoclingServeAdapter(config={"docling_serve_config": {"base_url": "http://localhost:5001"}})
+        with patch(f"{self._ADAPTER}.DoclingServeClient") as client_class:
+            client_class.return_value.process_document.return_value = response
+            result = adapter.extract_single_document(file_path="/doc.pdf", binary_content=b"pdf")
+
+        assert result[OperatorConstants.Extraction.SUCCESS] is False
+        assert "unsupported artifact location" in result[OperatorConstants.Extraction.ERROR]

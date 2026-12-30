@@ -4,7 +4,7 @@
 """Pydantic config model for the Hugging Face HAP detection adapter.
 
 This is the single place where Hugging Face HAP defaults are resolved.  Choosing a
-default HAP classifier is HAP policy, owned by the ``pii_and_hap`` operator; the core
+default HAP classifier is HAP policy, owned by the ``pii_and_hap_extract_redact`` operator; the core
 ``LLMAdapterFactory`` and ``HuggingFaceAdapter`` receive explicit values only.
 
 Unknown keys are rejected (``extra="forbid"``): a silently dropped misspelling of

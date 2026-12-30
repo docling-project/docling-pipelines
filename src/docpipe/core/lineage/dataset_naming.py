@@ -120,6 +120,18 @@ def _web_info(*, config: dict[str, Any]) -> _Info | None:
     return (f"{parsed.scheme or 'https'}://{parsed.hostname}{port}", _path_name(path=parsed.path))
 
 
+def _slack_info(*, config: dict[str, Any]) -> _Info:
+    """Slack source: namespace is fixed to Slack API, name comes from configured channel names/IDs."""
+    from docpipe.core.constants.constants import LineageConstants
+
+    channels = config.get("channel_names") or config.get("channel_ids") or []
+    if isinstance(channels, list) and channels:
+        name = ",".join(str(ch).strip().lstrip("#") for ch in channels if ch)
+    else:
+        name = "/"
+    return (LineageConstants.NAMESPACE_SLACK, name or "/")
+
+
 def _milvus_info(*, config: dict[str, Any]) -> _Info:
     """Milvus following the adapter's ``auth_type`` rules.
 
@@ -227,6 +239,8 @@ def get_dataset_info(*, dataset_type: str, config: dict[str, Any], role: str | N
         info = _google_drive_info(config=resolved)
     elif dataset_type == C.PROVIDER_WEB:
         info = _web_info(config=resolved)
+    elif dataset_type == C.PROVIDER_SLACK:
+        info = _slack_info(config=resolved)
     elif dataset_type == C.PROVIDER_MILVUS:
         info = _milvus_info(config=resolved)
     elif dataset_type in _rules():

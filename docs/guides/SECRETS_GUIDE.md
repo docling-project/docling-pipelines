@@ -90,6 +90,7 @@ Paths in the table are relative to the operator `config`.
 | | `sharepoint` | `provider_config.{client_id, client_secret, document_library_id, tenant_id}` |
 | | `box_driver` | `provider_config.{credentials_json, credentials_json_path, credentials_path}` |
 | | `dropbox` | `provider_config.{access_token, app_key, app_secret, refresh_token}` |
+| | `slack` | `provider_config.api_token` |
 | `storage_output` | all | `destination_config.credentials.*` |
 | | `s3`, `ibm_cos` | `destination_config.provider_config.{access_key, secret_key, endpoint_url}` |
 | | `sharepoint`, `onedrive` | `destination_config.provider_config.{client_id, client_secret, tenant_id}` |
@@ -105,7 +106,7 @@ Paths in the table are relative to the operator `config`.
 | `extract_operator` | `docling_library` | `text_extraction.provider_config.vlm_pipeline.engine_options.{api_base, api_key}` |
 | | `docling_serve` | `text_extraction.provider_config.{api_key, base_url}` |
 | | entity extraction | `entity_extraction.provider_config.{api_base, api_key}` (plus `url` for `watsonx`) |
-| `pii_and_hap` | `litellm` | `{provider_config, pii_provider_config, hap_provider_config}.{api_base, api_key}` |
+| `pii_and_hap_extract_redact` | `litellm` | `{provider_config, pii_provider_config, hap_provider_config}.{api_base, api_key}` |
 | | `watsonx` | the same three blocks, `{api_key, url}` |
 | `acl_operator` | all | `credentials.*` |
 

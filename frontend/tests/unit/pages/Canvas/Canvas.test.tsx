@@ -27,8 +27,10 @@ import { renderWithProviders } from '../../../utils/renderWithProviders';
 import { Canvas } from '@/pages/Canvas/Canvas';
 import { authStateFixture, buildPreloadedState } from '../../../mocks/fixtures/store.fixture';
 import { flowFixture, flowDefinitionFixture } from '../../../mocks/fixtures/flow.fixture';
-import { CommonCanvas } from '@elyra/canvas';
+import { CommonCanvas, CommonProperties, CanvasController } from '@elyra/canvas';
 import { CANVAS_ACTIONS } from '@/constants/canvasActions';
+import { setOperatorMetadata } from '@/slices/operatorsSlice';
+import { operatorsFixture, chunkerOperatorFixture } from '../../../mocks/fixtures/operator.fixture';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Module-level mocks
@@ -653,6 +655,72 @@ describe('Canvas — G5: Properties Panel & Click Handler', () => {
     const { store } = await renderLoaded();
     // selectedNodeId is local state — does not affect Redux
     expect(store.getState().flow.currentFlow?.flow_id).toBe('flow-1');
+  });
+
+  it('restores application Redux access for rightFlyoutContent despite Elyra CommonCanvas shadowing', async () => {
+    const { store } = await renderLoaded();
+
+    store.dispatch(
+      setOperatorMetadata({
+        ...operatorsFixture,
+        chunker: {
+          ...chunkerOperatorFixture,
+          attributes: {
+            chunk_size: {
+              type: 'number',
+              description: 'Size of chunk',
+              required: true,
+              default: 512,
+              available_for_filter: null,
+              available_for_vector_db: null,
+            },
+          },
+        },
+      })
+    );
+
+    const controller = vi.mocked(CanvasController).mock.instances[0] as unknown as {
+      getNode: ReturnType<typeof vi.fn>;
+    };
+    controller.getNode.mockReturnValue({
+      id: 'node-1',
+      op: 'chunker',
+      type: 'execution_node',
+      parameters: {},
+    });
+
+    const calls = vi.mocked(CommonCanvas).mock.calls;
+    const lastProps = calls[calls.length - 1]?.[0] as Record<string, unknown> | undefined;
+    const editAction = lastProps?.['editActionHandler'] as ((d: Record<string, unknown>) => void) | undefined;
+    expect(editAction).toBeDefined();
+
+    // Trigger opening the node properties panel
+    editAction?.({ editType: CANVAS_ACTIONS.EDIT_NODE, targetObject: { id: 'node-1' } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('common-properties')).toBeInTheDocument();
+    });
+
+    // Extract the callbacks passed to CommonProperties
+    const lastCommonPropsCall = vi.mocked(CommonProperties).mock.calls.at(-1);
+    const callbacks = lastCommonPropsCall?.[0]?.callbacks as any;
+    expect(callbacks).toBeDefined();
+
+    const mockPropsController = {
+      getPropertyValues: vi.fn(() => ({})), // missing chunk_size
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    callbacks.controllerHandler(mockPropsController);
+    callbacks.propertyListener({});
+
+    // Provider around CommonPropertiesWrapper in Canvas.tsx rightFlyoutContent ensures
+    // operator metadata is read from the application Redux store rather than Elyra's shadowing store
+    expect(mockPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+
+    mockPropsController.getPropertyValues.mockReturnValue({ chunk_size: 512 });
+    callbacks.propertyListener({});
+    expect(mockPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
   });
 });
 

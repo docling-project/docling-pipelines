@@ -14,7 +14,7 @@ DEFAULT_SPACY_MODEL = "en_core_web_lg"
 
 _PIIHAP = OperatorConstants.PIIHAP
 
-# Presidio entity type -> PII label used by the pii_and_hap operator (``pii_list`` values).
+# Presidio entity type -> PII label used by the pii_and_hap_extract_redact operator (``pii_list`` values).
 # Entities without a sensible equivalent are intentionally left out:
 #   - DATE_TIME matches any date, not specifically a date of birth.
 #   - LOCATION matches city / country names, not postal addresses.

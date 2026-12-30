@@ -1,9 +1,23 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for DocumentLibrary domain model validation."""
+
+import re
+from typing import Any
 
 import pytest
 
 from docpipe.core.assets.document_libraries.domain.models.document_library import DocumentLibrary
+from docpipe.core.constants.asset_constants import AssetType
+from docpipe.core.constants.constants import DocumentLibraryConstants
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.exceptions.error_codes import ErrorCode
+
+HREF_LENGTH_MESSAGE = (
+    f"Field 'href' must be between {DocumentLibraryConstants.MIN_HREF_LENGTH} and "
+    f"{DocumentLibraryConstants.MAX_HREF_LENGTH} characters"
+)
 
 
 class TestDocumentLibraryCreation:
@@ -222,3 +236,221 @@ class TestDocumentLibraryDocumentSetManagement:
 
         # Assert
         assert count == 3
+
+
+class TestDocumentLibraryAssetContract:
+    """Tests for the Asset contract, the library_id alias and dict serialization."""
+
+    def test_library_id_setter_updates_asset_id(self, sample_library_domain):
+        """Assigning library_id changes asset_id, and library_id reads back the new value."""
+        sample_library_domain.library_id = "replacement-id"
+
+        assert sample_library_domain.asset_id == "replacement-id"
+        assert sample_library_domain.library_id == "replacement-id"
+
+    def test_asset_contract_identifiers(self, sample_library_domain):
+        """The config key, collection name and asset type identify document libraries."""
+        assert DocumentLibrary.get_config_key() == "documentlibrary"
+        assert DocumentLibrary.get_collection_name() == "document_libraries"
+        assert sample_library_domain.get_asset_type() is AssetType.DOCUMENT_LIBRARY
+
+    def test_to_dict_from_dict_round_trip(self):
+        """to_dict() writes the ID under library_id and asset_id, and from_dict() rebuilds an equal library."""
+        library = DocumentLibrary(
+            library_id="lib-1",
+            name="Round Trip",
+            description="desc",
+            purpose="purpose",
+            original_size=10,
+            final_size=5,
+            tags=["alpha"],
+            created_by="alice",
+            href="https://example.org/lib",
+            document_set_ids=["set-1"],
+        )
+
+        data = library.to_dict()
+        restored = DocumentLibrary.from_dict(data=data)
+
+        assert data["library_id"] == data["asset_id"] == "lib-1"
+        assert restored.to_dict() == data
+
+    def test_from_dict_falls_back_to_asset_id(self):
+        """from_dict() takes the ID from asset_id when library_id is absent and defaults the list fields."""
+        restored = DocumentLibrary.from_dict(data={"asset_id": "lib-2", "name": "Only Asset Id"})
+
+        assert restored.library_id == "lib-2"
+        assert restored.tags == []
+        assert restored.document_set_ids == []
+
+
+class TestDocumentLibraryFieldValidation:
+    """Tests for validate() on each optional field, including length and size boundaries."""
+
+    @pytest.mark.parametrize(
+        ("field_name", "value"),
+        [
+            ("purpose", "p" * DocumentLibraryConstants.MAX_PURPOSE_LENGTH),
+            ("original_size", 0),
+            ("original_size", DocumentLibraryConstants.MAX_SAFE_INTEGER),
+            ("final_size", 0),
+            ("final_size", DocumentLibraryConstants.MAX_SAFE_INTEGER),
+            ("created_by", "u" * DocumentLibraryConstants.MAX_CREATED_BY_LENGTH),
+            ("href", "h" * DocumentLibraryConstants.MIN_HREF_LENGTH),
+            ("href", "h" * DocumentLibraryConstants.MAX_HREF_LENGTH),
+            ("tags", ["alpha", "beta"]),
+        ],
+        ids=[
+            "purpose-at-max",
+            "original_size-zero",
+            "original_size-at-max",
+            "final_size-zero",
+            "final_size-at-max",
+            "created_by-at-max",
+            "href-at-min",
+            "href-at-max",
+            "tags-strings",
+        ],
+    )
+    def test_create_accepts_value_within_limits(self, field_name: str, value: Any):
+        """create() keeps a value that lies on the allowed boundary of its field."""
+        library = DocumentLibrary.create(name="Valid Library", **{field_name: value})
+
+        assert getattr(library, field_name) == value
+
+    @pytest.mark.parametrize(
+        ("field_name", "value", "message"),
+        [
+            (
+                "purpose",
+                "p" * (DocumentLibraryConstants.MAX_PURPOSE_LENGTH + 1),
+                f"Field 'purpose' must not exceed {DocumentLibraryConstants.MAX_PURPOSE_LENGTH} characters",
+            ),
+            ("original_size", -1, "Field 'original_size' must be a non-negative integer"),
+            (
+                "original_size",
+                DocumentLibraryConstants.MAX_SAFE_INTEGER + 1,
+                f"Field 'original_size' must not exceed {DocumentLibraryConstants.MAX_SAFE_INTEGER}",
+            ),
+            ("final_size", -1, "Field 'final_size' must be a non-negative integer"),
+            (
+                "final_size",
+                DocumentLibraryConstants.MAX_SAFE_INTEGER + 1,
+                f"Field 'final_size' must not exceed {DocumentLibraryConstants.MAX_SAFE_INTEGER}",
+            ),
+            (
+                "created_by",
+                "u" * (DocumentLibraryConstants.MAX_CREATED_BY_LENGTH + 1),
+                f"Field 'created_by' must not exceed {DocumentLibraryConstants.MAX_CREATED_BY_LENGTH} characters",
+            ),
+            (
+                "href",
+                "h" * (DocumentLibraryConstants.MIN_HREF_LENGTH - 1),
+                HREF_LENGTH_MESSAGE,
+            ),
+            (
+                "href",
+                "h" * (DocumentLibraryConstants.MAX_HREF_LENGTH + 1),
+                HREF_LENGTH_MESSAGE,
+            ),
+        ],
+        ids=[
+            "purpose-above-max",
+            "original_size-negative",
+            "original_size-above-max",
+            "final_size-negative",
+            "final_size-above-max",
+            "created_by-above-max",
+            "href-below-min",
+            "href-above-max",
+        ],
+    )
+    def test_create_rejects_value_outside_limits(self, field_name: str, value: Any, message: str):
+        """create() raises a 400 invalid-data error naming the field when a value is outside its limits."""
+        with pytest.raises(DocpipeException, match=re.escape(message)) as exc_info:
+            DocumentLibrary.create(name="Valid Library", **{field_name: value})
+
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.error_code == ErrorCode.DOCUMENT_LIBRARY_INVALID_DATA
+
+    @pytest.mark.parametrize(
+        ("field_name", "value", "message"),
+        [
+            ("asset_id", "", "Field 'library_id' must be a non-empty string"),
+            ("asset_id", 123, "Field 'library_id' must be a non-empty string"),
+            ("name", "1Library", "Field 'name' must start with an alphabetic character"),
+            ("name", "Bad-Name", "Field 'name' can only contain letters, digits, spaces, and underscores"),
+            ("description", 123, "Field 'description' must be a string"),
+            ("purpose", 123, "Field 'purpose' must be a string"),
+            ("original_size", "10", "Field 'original_size' must be a non-negative integer"),
+            ("final_size", "10", "Field 'final_size' must be a non-negative integer"),
+            ("tags", "alpha,beta", "Field 'tags' must be a list"),
+            ("tags", ["alpha", 1], "Field 'tags' - all tags must be strings"),
+            ("created_by", 123, "Field 'created_by' must be a string"),
+            ("href", 123, "Field 'href' must be a string"),
+            ("document_set_ids", "set-1", "Field 'document_set_ids' must be a list"),
+            (
+                "document_set_ids",
+                ["set-1", ""],
+                "Field 'document_set_ids' - all document set IDs must be non-empty strings",
+            ),
+            (
+                "document_set_ids",
+                ["set-1", 7],
+                "Field 'document_set_ids' - all document set IDs must be non-empty strings",
+            ),
+        ],
+        ids=[
+            "library_id-empty",
+            "library_id-not-string",
+            "name-starts-with-digit",
+            "name-with-hyphen",
+            "description-not-string",
+            "purpose-not-string",
+            "original_size-not-int",
+            "final_size-not-int",
+            "tags-not-list",
+            "tags-non-string-item",
+            "created_by-not-string",
+            "href-not-string",
+            "document_set_ids-not-list",
+            "document_set_ids-empty-item",
+            "document_set_ids-non-string-item",
+        ],
+    )
+    def test_validate_rejects_invalid_field_value(
+        self, sample_library_domain, field_name: str, value: Any, message: str
+    ):
+        """validate() raises a 400 invalid-data error naming the field that holds an invalid value."""
+        setattr(sample_library_domain, field_name, value)
+
+        with pytest.raises(DocpipeException, match=re.escape(message)) as exc_info:
+            sample_library_domain.validate()
+
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.error_code == ErrorCode.DOCUMENT_LIBRARY_INVALID_DATA
+
+    def test_validate_accepts_non_empty_document_set_ids(self):
+        """validate() passes for a library whose document_set_ids are all non-empty strings."""
+        library = DocumentLibrary(library_id="lib-1", name="Valid Library", document_set_ids=["set-1", "set-2"])
+
+        library.validate()
+
+        assert library.document_set_ids == ["set-1", "set-2"]
+
+
+class TestDocumentLibraryAddDocumentSetValidation:
+    """Tests for the document_set_id guard of add_document_set()."""
+
+    def test_add_empty_document_set_id_raises_and_leaves_library_unchanged(self, sample_library_with_sets):
+        """An empty document_set_id raises a 400 invalid-data error and no ID is appended."""
+        before = list(sample_library_with_sets.document_set_ids)
+
+        with pytest.raises(
+            DocpipeException, match=re.escape("Field 'document_set_id' must be a non-empty string")
+        ) as exc_info:
+            sample_library_with_sets.add_document_set(document_set_id="")
+
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.error_code == ErrorCode.DOCUMENT_LIBRARY_INVALID_DATA
+        assert sample_library_with_sets.document_set_ids == before

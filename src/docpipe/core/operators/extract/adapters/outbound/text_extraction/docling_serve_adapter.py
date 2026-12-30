@@ -12,17 +12,25 @@ Supports two docling-serve response formats:
 - v2 (artifacts): {"documents": [{"artifacts": [{"artifact_type": "markdown", "uri": "..."}]}], ...}
 """
 
+import ipaddress
 import json
 import logging
+import socket
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, ClassVar
 
 import requests
 from pydantic import BaseModel
+from urllib3.util import parse_url
 
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.extract.adapters.outbound.factories.text_extraction_adapter_factory import (
     register_text_extraction_adapter,
+)
+from docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_config import (
+    DoclingServeVlmApiConfig,
+    DoclingServeVlmPipelineConfig,
 )
 from docpipe.core.operators.extract.ports.outbound.text_extraction import TextExtractionPort
 from docpipe.core.operators.operator_utils import OperatorUtils
@@ -31,6 +39,21 @@ from docpipe.utils.infrastructure.exception_sanitizer import sanitize_exception
 from docpipe.utils.infrastructure.logging import get_logger
 
 logger: logging.Logger = get_logger()
+
+# IPv6 address of the AWS instance metadata service. It is not link-local, unlike the IPv4 one.
+_AWS_METADATA_IPV6 = ipaddress.ip_address("fd00:ec2::254")
+
+
+class _NoCredentials(requests.auth.AuthBase):
+    """Send a request without credentials.
+
+    Without an ``auth`` value, ``requests`` looks for credentials in a netrc file. ``trust_env = False``
+    would prevent that too, but it also drops the proxy and CA settings of the environment.
+    """
+
+    def __call__(self, r: requests.PreparedRequest) -> requests.PreparedRequest:
+        """Return the request unchanged."""
+        return r
 
 
 @register_text_extraction_adapter
@@ -48,7 +71,7 @@ class DoclingServeAdapter(TextExtractionPort):
 
     Configuration:
         docling_serve_config: Dictionary containing:
-            - base_url: Docling Serve API endpoint (default: "http://0.0.0.0:5001")
+            - base_url: Docling Serve API endpoint (default: "http://localhost:5001")
             - api_key: Optional API key for authentication
             - timeout: Request timeout in seconds (default: 300)
             - poll_interval: Polling interval in seconds (default: 2)
@@ -61,6 +84,7 @@ class DoclingServeAdapter(TextExtractionPort):
             - pdf_backend: PDF backend to use (default: "dlparse_v2")
             - table_mode: Table extraction mode (optional)
             - image_export_mode: Image export mode (optional)
+            - vlm_pipeline: Optional VLM pipeline configuration (preset and/or remote API)
 
     Attributes:
         ADAPTER_NAME: Short identifier "docling_serve"
@@ -91,6 +115,15 @@ class DoclingServeAdapter(TextExtractionPort):
         "doclang": OperatorConstants.Extraction.OUTPUT_FORMAT_DOCLANG,
     }
 
+    # Default response_format per preset when vlm_pipeline.api.response_format is omitted.
+    # granite_docling on Docling 2.142.1 / docling-serve v1.40.0 targets granite-docling-258M (doctags);
+    # Granite Docling V2 (granite-docling-v2-2b) uses response_format="doclang" explicitly.
+    # Unlisted presets (e.g. smoldocling, qwen) intentionally fall back to "markdown".
+    _PRESET_DEFAULT_RESPONSE_FORMAT: ClassVar[dict[str, str]] = {
+        "chandra_ocr2": "chandra_html",
+        "granite_docling": "doctags",
+    }
+
     def __init__(self, *, config: dict[str, Any]) -> None:
         """Initialize the adapter with configuration.
 
@@ -113,7 +146,7 @@ class DoclingServeAdapter(TextExtractionPort):
             raise ValueError("docling_serve_config is required for DoclingServeAdapter")
 
         # Extract connection parameters
-        self.base_url = docling_serve_config.get("base_url", "http://0.0.0.0:5001")
+        self.base_url = docling_serve_config.get("base_url", "http://localhost:5001")
         self.api_key = docling_serve_config.get(OperatorConstants.Config.API_KEY)
         self.timeout = docling_serve_config.get("timeout", 300)
         self.poll_interval = docling_serve_config.get("poll_interval", 2)
@@ -137,26 +170,11 @@ class DoclingServeAdapter(TextExtractionPort):
         if formats_to_request:
             self.processing_options["additional_formats"] = formats_to_request
 
-        # OCR wiring — new canonical ocr block takes precedence over flat fields
-        ocr_block = docling_serve_config.get("ocr")
-        if ocr_block:
-            self.processing_options["do_ocr"] = ocr_block.get("enabled", True)
-            engine = ocr_block.get("engine", "rapidocr")
-            # docling-serve expects ocr_preset for engine selection
-            self.processing_options["ocr_preset"] = engine
-            ocr_mode = ocr_block.get("mode")
-            if ocr_mode and ocr_mode != "default":
-                self.processing_options["ocr_mode"] = ocr_mode
-            engine_options = ocr_block.get("engine_options") or {}
-            if engine_options.get("lang"):
-                self.processing_options["ocr_languages"] = engine_options["lang"]
+        vlm_raw = docling_serve_config.get(OperatorConstants.Config.VLM_PIPELINE)
+        if vlm_raw is not None:
+            self._apply_vlm_options(vlm_raw=vlm_raw, docling_serve_config=docling_serve_config)
         else:
-            # Backward compatibility: honour flat fields
-            self.processing_options["do_ocr"] = docling_serve_config.get("do_ocr", True)
-            if "ocr_engine" in docling_serve_config:
-                self.processing_options["ocr_preset"] = docling_serve_config["ocr_engine"]
-            if "ocr_languages" in docling_serve_config:
-                self.processing_options["ocr_languages"] = docling_serve_config["ocr_languages"]
+            self._apply_ocr_options(docling_serve_config=docling_serve_config)
 
         # Add remaining optional parameters if present
         if "table_mode" in docling_serve_config:
@@ -407,9 +425,7 @@ class DoclingServeAdapter(TextExtractionPort):
 
             logger.info("Fetching v2 artifact '%s' for %s", artifact_type, file_path)
             try:
-                resp = requests.get(uri, timeout=60, verify=self.verify_ssl)
-                resp.raise_for_status()
-                content: str = resp.text
+                content: str = self._fetch_artifact(uri=uri, verify_ssl=self.verify_ssl)
             except Exception as fetch_err:
                 logger.warning("Failed to fetch v2 artifact '%s' for %s: %s", artifact_type, file_path, fetch_err)
                 if fmt == primary_format:
@@ -444,6 +460,138 @@ class DoclingServeAdapter(TextExtractionPort):
             )
 
         return result_dict, formats_generated
+
+    def _apply_vlm_options(self, *, vlm_raw: dict[str, Any], docling_serve_config: dict[str, Any]) -> None:
+        """Apply VLM pipeline options and warn if conflicting OCR options were provided."""
+        if (
+            docling_serve_config.get("ocr")
+            or docling_serve_config.get("ocr_engine")
+            or docling_serve_config.get("ocr_languages")
+            or OperatorConstants.Config.DO_OCR in docling_serve_config
+        ):
+            logger.warning(
+                "Both vlm_pipeline and ocr settings were provided for docling_serve; "
+                "ignoring OCR options because VLM replaces standard OCR."
+            )
+
+        vlm_cfg = DoclingServeVlmPipelineConfig.model_validate(vlm_raw)
+        self.processing_options[OperatorConstants.Config.PIPELINE] = OperatorConstants.Config.PIPELINE_VLM
+        if vlm_cfg.api is not None:
+            self.processing_options[OperatorConstants.Config.ENABLE_REMOTE_SERVICES] = True
+            self.processing_options[OperatorConstants.Config.VLM_PIPELINE_MODEL_API] = self._build_vlm_model_api(
+                api=vlm_cfg.api,
+                preset=vlm_cfg.preset,
+            )
+        else:
+            self.processing_options[OperatorConstants.Config.VLM_PIPELINE_PRESET] = vlm_cfg.preset
+
+    def _apply_ocr_options(self, *, docling_serve_config: dict[str, Any]) -> None:
+        """Apply OCR options from canonical ocr block or deprecated flat fields."""
+        ocr_block = docling_serve_config.get("ocr")
+        if ocr_block:
+            self.processing_options["do_ocr"] = ocr_block.get("enabled", True)
+            engine = ocr_block.get("engine", "rapidocr")
+            # docling-serve expects ocr_preset for engine selection
+            self.processing_options["ocr_preset"] = engine
+            ocr_mode = ocr_block.get("mode")
+            if ocr_mode and ocr_mode != "default":
+                self.processing_options["ocr_mode"] = ocr_mode
+            engine_options = ocr_block.get("engine_options") or {}
+            if engine_options.get("lang"):
+                self.processing_options["ocr_languages"] = engine_options["lang"]
+        else:
+            # Backward compatibility: honour flat fields
+            self.processing_options["do_ocr"] = docling_serve_config.get("do_ocr", True)
+            if "ocr_engine" in docling_serve_config:
+                self.processing_options["ocr_preset"] = docling_serve_config["ocr_engine"]
+            if "ocr_languages" in docling_serve_config:
+                self.processing_options["ocr_languages"] = docling_serve_config["ocr_languages"]
+
+    @staticmethod
+    def _build_vlm_model_api(*, api: DoclingServeVlmApiConfig, preset: str | None = None) -> dict[str, Any]:
+        """Build the ``vlm_pipeline_model_api`` payload from a validated API config."""
+        normalized_url = api.url.rstrip("/")
+        if normalized_url.endswith("/v1"):
+            normalized_url = f"{normalized_url}/chat/completions"
+        elif not normalized_url.endswith("/v1/chat/completions"):
+            normalized_url = f"{normalized_url}/v1/chat/completions"
+
+        params = dict(api.params)
+        if api.model and OperatorConstants.Config.MODEL not in params:
+            params[OperatorConstants.Config.MODEL] = api.model
+
+        headers = dict(api.headers)
+        if api.api_key and not any(k.lower() == "authorization" for k in headers):
+            headers["Authorization"] = f"Bearer {api.api_key}"
+
+        response_format = api.response_format
+        if response_format is None:
+            response_format = DoclingServeAdapter._PRESET_DEFAULT_RESPONSE_FORMAT.get(preset or "", "markdown")
+
+        model_api: dict[str, Any] = {
+            "url": normalized_url,
+            "params": params,
+            "headers": headers,
+            "timeout": api.timeout,
+            "response_format": response_format,
+        }
+        if api.prompt is not None:
+            model_api["prompt"] = api.prompt
+        if api.concurrency is not None:
+            model_api["concurrency"] = api.concurrency
+
+        return model_api
+
+    @staticmethod
+    def _fetch_artifact(*, uri: str, verify_ssl: bool) -> str:
+        """Download a text artifact from the location that Docling Serve returned.
+
+        The location is presigned, so the request needs no credentials. Redirects are not followed,
+        because the target would not be checked and ``requests`` would look for credentials again.
+
+        Args:
+            uri: Location of the artifact
+            verify_ssl: Whether to verify the TLS certificate
+
+        Returns:
+            Text of the artifact
+
+        Raises:
+            ValueError: If the location is not allowed or answers with a redirect
+            requests.RequestException: If the download fails
+        """
+        if DoclingServeAdapter._is_link_local(host=parse_url(uri).host):
+            raise ValueError("unsupported artifact location: link-local address")
+
+        resp = requests.get(uri, timeout=60, verify=verify_ssl, auth=_NoCredentials(), allow_redirects=False)
+        resp.raise_for_status()
+        if resp.status_code >= HTTPStatus.MULTIPLE_CHOICES:
+            raise ValueError(f"the storage host answered with HTTP {resp.status_code}; redirects are not followed")
+        return resp.text
+
+    @staticmethod
+    def _is_link_local(*, host: str | None) -> bool:
+        """Tell whether a host is, or resolves to, a link-local or instance metadata address.
+
+        Args:
+            host: Host name or IP address
+
+        Returns:
+            True if one of the addresses must not be contacted. False if the name cannot be resolved
+            here, because a proxy may still be able to resolve it.
+        """
+        if not host:
+            return False
+        try:
+            infos = socket.getaddrinfo(host.strip("[]"), None, type=socket.SOCK_STREAM)
+        except (OSError, UnicodeError):
+            return False
+        for info in infos:
+            address = ipaddress.ip_address(info[4][0])
+            address = getattr(address, "ipv4_mapped", None) or address
+            if address.is_link_local or address == _AWS_METADATA_IPV6:
+                return True
+        return False
 
     @staticmethod
     def _v2_failure(*, error: str) -> dict[str, Any]:

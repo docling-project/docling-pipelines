@@ -4,17 +4,19 @@
  * Renders the configuration UI for the `entity_curation` operator node.
  *
  * **Data flow**:
- * - `controller.getAppData().operatorMetadata` — backend attribute metadata (descriptions, defaults)
+ * - `useAppSelector(selectOperatorMetadata)` — backend attribute metadata (descriptions, defaults)
  * - `controller.getPropertyValue({ name })` — reads saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes node parameter on change
  */
 
-import React from 'react';
+import type React from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { TextInput } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { ENTITY_CURATION_ATTRIBUTE as ATTR } from './constants';
 import { messages } from './EntityCuration.messages';
@@ -29,8 +31,8 @@ export function EntityCurationPanelBody({
 }: EntityCurationPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
-  // ── Read operator attribute metadata from Redux (passed in via Canvas.tsx) ──
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Read operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.ENTITY_CURATION]?.attributes ?? {};
 
   // ── Read current saved values, falling back to backend defaults from metadata ──

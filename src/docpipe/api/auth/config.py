@@ -1,11 +1,14 @@
 # SPDX-FileCopyrightText: The Docling-pipeline Contributors
 # SPDX-License-Identifier: MIT
 
-"""Authentication and authorization settings, read from the environment on every call.
+"""Authentication and authorization settings, read from the environment and config file.
 
-The settings are deliberately not cached: ``DOCPIPE_AUTH_ENABLED`` is read per request
-so tests can change it with ``monkeypatch``. Operators must still set it before the
-process starts (see the ``auth-api`` spec, "Toggle is fixed per deployment").
+``get_auth_settings()`` caches the ``AuthSettings`` snapshot keyed on both the auth
+environment variables and the modification time and size of ``docling-pipelines-config.yaml``,
+so changes to ``os.environ`` (including ``monkeypatch`` in tests) or ``auth.role_mapping`` in
+the YAML file take effect on the next call without re-parsing an unchanged file per request.
+Operators must still set ``DOCPIPE_AUTH_ENABLED`` before the process starts (see the
+``auth-api`` spec, "Toggle is fixed per deployment").
 """
 
 import os
@@ -77,6 +80,16 @@ def _coerce_group_list(raw: Any) -> tuple[str, ...]:
     return ()
 
 
+def _yaml_config_stat_key() -> tuple[str, int, int] | None:
+    """Return ``(path, mtime_ns, size)`` for the YAML config file, or ``None`` if absent or unreadable."""
+    config_path = Path(os.getenv(EnvironmentVariables.DOCPIPE_CONFIG_PATH, str(_DEFAULT_CONFIG_PATH)))
+    try:
+        file_stat = config_path.stat()
+    except OSError:
+        return None
+    return (str(config_path), file_stat.st_mtime_ns, file_stat.st_size)
+
+
 def _read_yaml_role_mapping() -> dict[Role, tuple[str, ...]]:
     """Read the optional ``auth.role_mapping`` section of ``docling-pipelines-config.yaml``.
 
@@ -86,15 +99,13 @@ def _read_yaml_role_mapping() -> dict[Role, tuple[str, ...]]:
     Returns:
         Group identifiers per role, containing only the roles the file configures.
     """
-    config_path = Path(os.getenv(EnvironmentVariables.DOCPIPE_CONFIG_PATH, str(_DEFAULT_CONFIG_PATH)))
-    try:
-        file_stat = config_path.stat()
-        cache_key = (str(config_path), file_stat.st_mtime_ns, file_stat.st_size)
-    except OSError:
+    cache_key = _yaml_config_stat_key()
+    if cache_key is None:
         return {}
     cached = _yaml_mapping_cache.get(cache_key)
     if cached is not None:
         return cached
+    config_path = Path(cache_key[0])
 
     mapping: dict[Role, tuple[str, ...]] = {}
     try:
@@ -213,12 +224,24 @@ _AUTH_ENV_KEYS: tuple[str, ...] = (
     EnvironmentVariables.DOCPIPE_CONFIG_PATH,
 )
 
-_cached_auth_settings: tuple[tuple[str | None, ...], AuthSettings] | None = None
+_SettingsSignature = tuple[tuple[str | None, ...], tuple[str, int, int] | None]
+_cached_auth_settings: tuple[_SettingsSignature, AuthSettings] | None = None
 
 
 def _current_env_signature() -> tuple[str | None, ...]:
     """Return a lightweight tuple of the auth environment variables."""
     return tuple(os.environ.get(key) for key in _AUTH_ENV_KEYS)
+
+
+def _current_settings_signature() -> _SettingsSignature:
+    """Return a signature combining auth environment variables and the YAML config file stat.
+
+    The YAML part is ``(path, mtime_ns, size)``, so this costs one ``stat()`` per call. On a
+    filesystem with coarse modification times, an edit that keeps the file size and lands in
+    the same timestamp tick is not detected until the next change; ``_read_yaml_role_mapping``
+    has the same limit.
+    """
+    return (_current_env_signature(), _yaml_config_stat_key())
 
 
 def reset_auth_settings_cache() -> None:
@@ -229,12 +252,12 @@ def reset_auth_settings_cache() -> None:
 
 
 def get_auth_settings() -> AuthSettings:
-    """Return the cached ``AuthSettings`` snapshot, refreshing when environment variables change.
+    """Return the cached ``AuthSettings`` snapshot, refreshing when env vars or YAML config change.
 
     Usable as a FastAPI dependency.
     """
     global _cached_auth_settings
-    sig = _current_env_signature()
+    sig = _current_settings_signature()
     if _cached_auth_settings is not None and _cached_auth_settings[0] == sig:
         return _cached_auth_settings[1]
     settings = AuthSettings.from_env()

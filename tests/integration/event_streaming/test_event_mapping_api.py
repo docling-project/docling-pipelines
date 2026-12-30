@@ -159,7 +159,7 @@ def test_list_event_mappings(*, event_mapping_client: TestClient, tmp_path) -> N
 
 def test_input_event_model_matches_json_schema() -> None:
     """Keep the Pydantic event contract aligned with the Schema Registry JSON Schema."""
-    schema_path = Path(__file__).resolve().parents[3] / "docker/event-streaming/schemas/event_schema.json"
+    schema_path = Path(__file__).resolve().parents[3] / "deployments/docker/event-streaming/schemas/event_schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     model_schema = InputEvent.model_json_schema()
 

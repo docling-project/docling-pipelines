@@ -12,7 +12,7 @@ from docpipe.utils.infrastructure.logging import get_logger
 
 from .config import get_auth_settings
 from .jwt_handler import JWTClaims, JWTConfig, verify_token
-from .models import User
+from .models import User, is_valid_username
 from .roles import Role, parse_roles
 
 logger = get_logger(__name__)
@@ -161,8 +161,8 @@ def get_current_user(
         raise _unauthorized(detail="Invalid authentication credentials")
 
     username = payload.get(JWTClaims.USERNAME)
-    if username is None:
-        logger.warning("Token missing username claim")
+    if not is_valid_username(username):
+        logger.warning("Token missing or empty username claim")
         raise _unauthorized(detail="Invalid token payload")
 
     if username == LOCAL_PRINCIPAL_USERNAME:
@@ -221,7 +221,7 @@ def get_current_user_oauth2(
         return None
 
     username = payload.get(JWTClaims.USERNAME)
-    if username is None:
+    if not is_valid_username(username):
         return None
 
     return User(
@@ -255,7 +255,7 @@ def get_current_user_flexible(
 
         if payload is not None:
             username = payload.get(JWTClaims.USERNAME)
-            if username is not None:
+            if is_valid_username(username):
                 return User(
                     username=username,
                     email=payload.get(JWTClaims.EMAIL, ""),
@@ -267,7 +267,7 @@ def get_current_user_flexible(
 
         if payload is not None:
             username = payload.get(JWTClaims.USERNAME)
-            if username is not None:
+            if is_valid_username(username):
                 return User(
                     username=username,
                     email=payload.get(JWTClaims.EMAIL, ""),

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for PII/HAP annotator validation.
 Tests PIIAndHAPAnnotator initialization and service validation.
@@ -51,8 +54,15 @@ class TestPIIHAPAnnotatorValidation:
         assert operator.model_name == "openai/llama3.2:latest"
 
     @patch("docpipe.core.operators.quality.pii_and_hap.pii_and_hap_annotator.PIIHAPService")
-    def test_service_validation_failure_raises_error(self, mock_service_class):
+    @patch(
+        "docpipe.core.operators.quality.pii_and_hap.adapters.outbound.factories.pii_and_hap_detection_factory.PIIAndHAPDetectionFactory.create_adapters"
+    )
+    def test_service_validation_failure_raises_error(self, mock_create_adapters, mock_service_class):
         """Test that validation failures raise DocpipeException."""
+        # Prevent the factory from constructing a real LiteLLM adapter (no api_key in config)
+        from unittest.mock import MagicMock
+
+        mock_create_adapters.return_value = (MagicMock(), MagicMock())
         # Mock service initialization to raise DocpipeException
         mock_service_class.side_effect = DocpipeException(
             message="Adapter validation failed: API key is required",

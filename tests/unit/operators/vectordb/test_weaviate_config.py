@@ -70,11 +70,14 @@ class TestWeaviateConfig:
             WeaviateConfig.model_validate({"collection_name": "Documents", "trust_env": value})
         assert any(error["loc"] == ("trust_env",) for error in exc_info.value.errors())
 
-    def test_environment_trust_is_in_provider_schema(self) -> None:
-        """Operator metadata discovers the optional setting from the config schema."""
-        field = WeaviateConfig.model_json_schema()["properties"]["trust_env"]
+    @pytest.mark.parametrize("name", ["trust_env", "skip_init_checks"])
+    def test_transport_options_are_optional_in_provider_schema(self, *, name: str) -> None:
+        """Expose both opt-in transport options as optional booleans in generated metadata."""
+        schema = WeaviateConfig.model_json_schema()
+        field = schema["properties"][name]
         assert field["type"] == "boolean"
         assert field["default"] is False
+        assert name not in schema.get("required", [])
 
     @pytest.mark.parametrize(
         "name",

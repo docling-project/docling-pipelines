@@ -91,7 +91,7 @@ def test_issue_refs_ignore_own_number_other_repos_and_anchors() -> None:
         ".pre-commit-config.yaml",
         "scripts/run.py",
         "frontend/lint-hook.sh",
-        "docker/all-in-one-deployment/Dockerfile",
+        "deployments/docker/all-in-one-deployment/Dockerfile",
         "frontend/package.json",
         "frontend/package-lock.json",
         "frontend/vite.config.ts",

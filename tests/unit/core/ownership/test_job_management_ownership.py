@@ -153,3 +153,105 @@ class TestList:
         result = service.list_job_runs()
 
         assert result["list"][0]["user_id"] == "alice"
+
+
+_ELYRA_FLOW = {
+    "doc_type": "pipeline",
+    "version": "3.0",
+    "json_schema": "https://api.dataplatform.ibm.com/schemas/common-pipeline/pipeline-flow/pipeline-flow-v3-schema.json",
+    "id": "elyra-pipeline-1",
+    "primary_pipeline": "primary",
+    "pipelines": [
+        {
+            "id": "primary",
+            "nodes": [],
+            "app_data": {
+                "ui_data": {},
+                "properties": {},
+            },
+        }
+    ],
+    "schemas": [],
+}
+
+
+class _ImmediateExecutor:
+    """Synchronous stand-in for ThreadPoolExecutor that runs submitted callables inline."""
+
+    @staticmethod
+    def submit(fn, /, *args, **kwargs):
+        fn(*args, **kwargs)
+
+
+class TestOwnershipPreservedAcrossExecutionLifecycle:
+    """Regression tests ensuring user_id is preserved after async execution starts."""
+
+    @pytest.mark.parametrize(
+        ("flow_definition", "flow_name"),
+        [
+            (_AUTHORING_FLOW, "Authoring Flow"),
+            (_ELYRA_FLOW, "Elyra Flow"),
+        ],
+    )
+    def test_user_id_preserved_after_execution_starts_and_blocks_other_editor(
+        self, tmp_path, alice, bob, admin, flow_definition, flow_name
+    ):
+        from unittest.mock import patch
+
+        from docpipe.core.job_management.adapters.frameworks.default_job_run_manager import DefaultJobRunManager
+        from docpipe.core.job_management.adapters.services.job_tracker_service import JobTrackerService
+        from docpipe.core.job_management.adapters.stores.duckdb.duckdb_job_stats_store import DuckDBJobStatsStore
+        from docpipe.core.job_management.application.services.node_stats_aggregator import NodeStatsAggregator
+        from docpipe.core.orchestration.abstract_orchestrator import AbstractOrchestrator
+
+        store = DuckDBJobStatsStore(config={"database_path": str(tmp_path / "job_stats.duckdb")})
+        tracker = JobTrackerService(
+            job_stats_store=store,
+            node_stats_aggregator=NodeStatsAggregator(job_stats_store=store),
+        )
+        run_manager = DefaultJobRunManager(job_stats_service=tracker)
+        flow_service = Mock()
+        flow_obj = Mock(job_id=None, definition=flow_definition)
+        flow_obj.name = flow_name
+        flow_service.get_flow.return_value = flow_obj
+
+        svc = JobManagementService(
+            job_stats_service=tracker,
+            job_run_manager=run_manager,
+            flow_service=flow_service,
+            executor=_ImmediateExecutor(),  # type: ignore[arg-type]
+        )
+
+        # Patch only FlowValidator and execute_flow so AbstractOrchestrator.execute()
+        # and FlowExecutionEventHandler.before_flow_execution_start() run for real.
+        from docpipe.core.constants.constants import ExecutionStatus
+
+        with (
+            patch(
+                "docpipe.core.orchestration.flow_validator.FlowValidator.validate",
+                return_value=([], []),
+            ),
+            patch(
+                "docpipe.core.orchestration.flow_validator.FlowValidator.propagate_features_per_node",
+                return_value={},
+            ),
+            patch.object(AbstractOrchestrator, "execute_flow", return_value=None),
+        ):
+            result = svc.create_job_run_from_request(request_body=_request(), actor=alice)
+
+        job_run_id = result["job_run_id"]
+        stats = tracker.get_job_run_stats(job_run_id=job_run_id)
+        assert stats is not None
+        assert stats.status == ExecutionStatus.RUNNING
+        assert stats.user_id == "alice"
+        assert stats.flow_name == flow_name
+
+        # Another editor must be refused with 403 on both cancel and delete
+        with pytest.raises(PermissionDeniedException):
+            svc.cancel_job_run(job_run_id=job_run_id, actor=bob)
+        with pytest.raises(PermissionDeniedException):
+            svc.delete_job_run(job_run_id=job_run_id, actor=bob)
+
+        # Owner can cancel and admin can delete
+        svc.cancel_job_run(job_run_id=job_run_id, actor=alice)
+        svc.delete_job_run(job_run_id=job_run_id, actor=admin)

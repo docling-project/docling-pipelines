@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Validator for ChunkerOperator configuration parameters."""
 
 from typing import Any
@@ -107,6 +110,7 @@ class ChunkerValidator:
             CHUNK_MAX_SIZE,
             CHUNK_MIN_SIZE,
             CHUNK_OVERLAP_MAX_SIZE,
+            ChunkType,
         )
 
         # Validate common type checks first (includes chunk_type validation)
@@ -118,8 +122,9 @@ class ChunkerValidator:
             errors=errors,
         )
 
-        # Validate chunk_size range (simple chunking specific)
-        if should_validate_field_fn(field_value=chunk_size):
+        # Validate chunk_size range (character-based, simple chunking only).
+        # Hybrid uses its own token range in validate_docling_chunker(); semantic ignores chunk_size.
+        if chunk_type == ChunkType.SIMPLE.value and should_validate_field_fn(field_value=chunk_size):
             if chunk_size is not None and isinstance(chunk_size, int):
                 if not is_value_in_range(
                     value=chunk_size,

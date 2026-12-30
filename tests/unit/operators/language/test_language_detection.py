@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for Language Detection Operator and Architecture Components
 
@@ -7,6 +10,9 @@ This test suite covers:
 3. LanguageDetect operator with the new adapter system
 4. Error handling when invalid provider is specified
 """
+
+import re
+from unittest.mock import patch
 
 import pyarrow as pa
 import pytest
@@ -241,6 +247,15 @@ class TestLanguageDetectOperator:
         operator = LanguageDetect(config)
 
         assert operator.language_provider == "langdetect"
+
+    def test_operator_cleanup_releases_adapter_resources(self):
+        """cleanup() delegates to the language adapter's cleanup() exactly once."""
+        operator = LanguageDetect({"doc_column": "content", "language_provider": "langdetect"})
+
+        with patch.object(operator.language_adapter, "cleanup", autospec=True) as adapter_cleanup:
+            operator.cleanup()
+
+        adapter_cleanup.assert_called_once_with()
 
     def test_operator_initialization_invalid_provider_raises_error(self):
         """Test that invalid provider raises ValueError during initialization"""
@@ -480,6 +495,30 @@ class TestLanguageDetectionErrorHandling:
         # Test with numbers only which langdetect can't detect
         with pytest.raises(ExternalServiceError):
             adapter.detect_language("123")
+
+    def test_langdetect_adapter_wraps_unexpected_errors(self):
+        """A non-langdetect error during detection is raised as ExternalServiceError with the cause chained."""
+        adapter = LangdetectAdapter()
+        cause = RuntimeError("profile store corrupted")
+
+        with patch(
+            "docpipe.core.operators.quality.language_detection.adapters.outbound.langdetect_adapter.detect_langs",
+            side_effect=cause,
+        ):
+            with pytest.raises(
+                ExternalServiceError, match=re.escape("Unexpected error during language detection: profile store")
+            ) as exc_info:
+                adapter.detect_language("Hello world")
+
+        assert exc_info.value.__cause__ is cause
+
+    def test_langdetect_adapter_cleanup_is_noop(self):
+        """LangdetectAdapter uses the port's default no-op cleanup(): detection still works afterwards."""
+        adapter = LangdetectAdapter()
+
+        adapter.cleanup()
+
+        assert adapter.detect_language("This is a simple English sentence.").language_code == "en"
 
 
 if __name__ == "__main__":

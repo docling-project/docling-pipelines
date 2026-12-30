@@ -4,12 +4,14 @@
 """Unit tests for LocalAssetRepository (JSON files on the local filesystem)."""
 
 import json
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from docpipe.core.assets.common.adapters.repositories.local_asset_repository import LocalAssetRepository
+from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.core.assets.flows.domain.models.flow import Flow
 from docpipe.exceptions.docpipe_exceptions import (
     AssetAlreadyExistsException,
@@ -58,6 +60,21 @@ class TestConstruction:
         repo_sample.save(asset=_flow(name="SampleFlows"))
         assert len(list((tmp_path / "sample_flows").glob("*.json"))) == 1
 
+    def test_from_config_without_base_dir_uses_a_collection_directory_per_type(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        default_root = tmp_path / "Documents" / "pipeline" / "assets"
+
+        flows = LocalAssetRepository.from_config(asset_type=Flow, config={})
+        document_sets = LocalAssetRepository.from_config(asset_type=DocumentSet, config={})
+        flows.save(asset=_flow(name="Only a flow"))
+
+        assert flows.health_check()["storage_path"] == str(default_root / "flows")
+        assert document_sets.health_check()["storage_path"] == str(default_root / "document_sets")
+        assert flows.health_check()["asset_count"] == 1
+        assert document_sets.health_check()["asset_count"] == 0
+
     def test_default_path_is_under_home(self, tmp_path: Path, monkeypatch) -> None:
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
 
@@ -66,6 +83,21 @@ class TestConstruction:
         default_path = tmp_path / "Documents" / "pipeline" / "assets"
         assert default_path.is_dir()
         assert repo.health_check()["storage_path"] == str(default_path)
+
+    @pytest.mark.parametrize("config", [{"base_dir": None}, {"base_dir": ""}], ids=["none", "empty"])
+    def test_from_config_without_base_dir_stores_under_the_default_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: dict
+    ) -> None:
+        """With base_dir None or "", from_config stores assets below ~/Documents/pipeline/assets and reads them back."""
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+        repo = LocalAssetRepository.from_config(asset_type=Flow, config=config)
+        saved = repo.save(asset=_flow(name="Default"))
+
+        storage_path = Path(repo.health_check()["storage_path"])
+        assert storage_path.is_relative_to(tmp_path / "Documents" / "pipeline" / "assets")
+        assert [path.stem for path in storage_path.glob("*.json")] == [saved.asset_id]
+        assert [flow.name for flow in repo.find_all()] == ["Default"]
 
 
 class TestSaveAndFind:
@@ -124,6 +156,7 @@ class TestListAll:
             # save() refreshes modified_on, so pin it on disk afterwards
             repo.save(asset=flow)
             flow.modified_on = datetime(2024, month, 1, tzinfo=UTC)
+            assert flow.asset_id is not None
             path = repo._get_file_path(asset_id=flow.asset_id)
             path.write_text(json.dumps(flow.to_dict()))
 
@@ -164,6 +197,49 @@ class TestUpdate:
         assert loaded.description == "changed"
         assert loaded.modified_on is not None
         assert loaded.modified_on > datetime(2020, 1, 1, tzinfo=UTC)
+
+    def test_failed_write_leaves_the_stored_file_and_no_temporary_file(
+        self, repo: LocalAssetRepository[Flow], storage_path: Path, monkeypatch
+    ) -> None:
+        flow = repo.save(asset=_flow(name="Stable", asset_id="a1"))
+        before = (storage_path / "a1.json").read_text()
+
+        def _fail(self: Flow) -> dict:
+            raise RuntimeError("serialization failed")
+
+        monkeypatch.setattr(Flow, "to_dict", _fail)
+        with pytest.raises(RuntimeError):
+            repo.update(asset=flow)
+        monkeypatch.undo()
+
+        assert (storage_path / "a1.json").read_text() == before
+        assert sorted(path.name for path in storage_path.iterdir()) == ["a1.json"]
+
+    def test_readers_never_see_a_partial_file_while_updating(
+        self, repo: LocalAssetRepository[Flow], storage_path: Path
+    ) -> None:
+        flow = repo.save(asset=_flow(name="Busy", asset_id="b1"))
+        flow.description = "x" * 200_000
+        stop = threading.Event()
+        errors: list[BaseException] = []
+
+        def read() -> None:
+            while not stop.is_set():
+                try:
+                    assert repo.find_by_id(asset_id="b1") is not None
+                except BaseException as exc:
+                    errors.append(exc)
+                    return
+
+        reader = threading.Thread(target=read)
+        reader.start()
+        for _ in range(60):
+            repo.update(asset=flow)
+        stop.set()
+        reader.join(30)
+
+        assert errors == []
+        assert not reader.is_alive()
 
     def test_update_without_id_raises(self, repo: LocalAssetRepository[Flow]) -> None:
         flow = _flow(name="No id")

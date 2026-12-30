@@ -107,6 +107,10 @@ class FlowExecutionFailedException(DocpipeException):
         self.errors = errors
 
 
+class LockTimeoutError(FlowExecutionFailedException):
+    """Raised when acquiring a shared or exclusive lock times out."""
+
+
 class FlowValidationException(DocpipeException):
     """Flowvalidationexception."""
 
@@ -288,7 +292,7 @@ class AssetNotFoundException(DocpipeException):
         asset_type: str | None = None,
     ):
         if asset_id and asset_type and not message:
-            message = f"{asset_type.capitalize()} {asset_id} not found"
+            message = f"{asset_type[:1].upper()}{asset_type[1:]} {asset_id} not found"
 
         # Determine error code based on asset type
         error_code = self._ERROR_CODE_MAP.get(asset_type or "Flow", ErrorCode.FLOW_NOT_FOUND)
@@ -335,6 +339,21 @@ class AssetAlreadyExistsException(DocpipeException):
         self.asset_id = asset_id
         self.asset_name = asset_name
         self.asset_type = asset_type
+
+
+class DataCardAclLoweringException(DocpipeException):
+    """Raised when an update would lower a document set's recorded ``propagate_source_acls`` from true to false.
+
+    A recorded run never lowers the flag, so an update must not either: it would expose an ACL-protected
+    document set to every reader. The route maps this exception to 409.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "propagate_source_acls is true and cannot be changed to false",
+            status_code=409,
+            error_code=ErrorCode.DOCUMENT_SET_CONSTRAINT_VIOLATION,
+        )
 
 
 class AssetInvalidDataException(DocpipeException):
@@ -984,6 +1003,7 @@ __all__ = [
     "CustomOperatorNotFoundException",
     "CustomOperatorUploadForbiddenException",
     "CustomOperatorsDisabledException",
+    "DataCardAclLoweringException",
     "DatabaseMigrationException",
     "DependencyError",
     "DocpipeException",
@@ -1004,6 +1024,7 @@ __all__ = [
     "JobStatsStoreInitializationException",
     "JobStatsStoreReadException",
     "JobStatsStoreWriteException",
+    "LockTimeoutError",
     "PermissionDeniedException",
     "PostgresConnectionException",
     "PostgresOperationException",

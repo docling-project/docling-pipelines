@@ -47,7 +47,15 @@ class WorkerOp(AbstractOperator):
     def transform(self, table, file_name=None):
         if self.config.get("mode") == "fail":
             raise ValueError("boom")
-        out = table.append_column("upper", pa.array([str(v).upper() for v in table.column(0).to_pylist()]))
+        if self.config.get("mode") == "reveal":
+            token = self.config["token"]
+            nested = self.config["auth"]["keys"][1]
+            return [table], {
+                "types": [type(token).__name__, type(nested).__name__],
+                "revealed": [token.reveal(), nested.reveal()],
+                "untouched": self.config["auth"]["keys"][0],
+            }
+        out =table.append_column("upper", pa.array([str(v).upper() for v in table.column(0).to_pylist()]))
         return [out], {"rows": table.num_rows, "echo": self.config.get("echo")}
 
     def cleanup(self):
@@ -189,6 +197,29 @@ class TestServe:
 
         assert [header["type"] for header, _ in replies] == ["ok", "error", "ok"]
         assert "ValueError: boom" in replies[1][0]["message"]
+
+    def test_handed_over_secrets_are_placed_at_their_paths_as_secret_values(
+        self, *, pipe: tuple[Connection, Connection], operator_file: Path
+    ) -> None:
+        """A top-level and a nested list path each become a ``SecretValue``; other config values stay as sent."""
+        config = {"mode": "reveal", "token": None, "auth": {"keys": ["plain", None]}}
+        secrets = {'["token"]': "top-value", '["auth", "keys", 1]': "nested-value"}  # pragma: allowlist secret
+
+        replies = _serve_and_collect(
+            pipe=pipe,
+            messages=[
+                (_load_header(source_file=operator_file), []),
+                (_run_header(config=config, secrets=secrets), [_table()]),
+            ],
+        )
+
+        header, _ = replies[1]
+        assert header["type"] == "ok"
+        assert header["metadata"] == {
+            "types": ["SecretValue", "SecretValue"],
+            "revealed": ["top-value", "nested-value"],
+            "untouched": "plain",
+        }
 
     def test_several_input_tables_are_refused(
         self, *, pipe: tuple[Connection, Connection], operator_file: Path

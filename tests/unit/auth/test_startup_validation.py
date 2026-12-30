@@ -13,6 +13,7 @@ import pytest
 
 from docpipe.api.auth import startup_validation
 from docpipe.api.auth.config import AuthSettings
+from docpipe.api.auth.roles import Role
 from docpipe.api.auth.startup_validation import is_placeholder_secret, validate_auth_startup
 from docpipe.exceptions.docpipe_exceptions import ConfigurationError
 
@@ -186,6 +187,26 @@ class TestSecureCookieWarning:
         assert len(warnings) == 1
         assert "DOCPIPE_AUTH_COOKIE_SECURE" in warnings[0]
         assert "DOCPIPE_TRUST_PROXY_HEADERS" in warnings[0]
+
+
+class TestAdminDefaultRoleWarning:
+    """An ``admin`` default role is reported as a security warning at startup."""
+
+    def test_admin_default_role_logs_a_security_warning(self, startup_log):
+        """With DOCPIPE_AUTH_DEFAULT_ROLE=admin exactly one warning naming the variable is logged."""
+        validate_auth_startup(settings=AuthSettings(enabled=False, default_role=Role.ADMIN), cors_origins=[])
+
+        warnings = _warnings(startup_log)
+        assert len(warnings) == 1
+        assert "DOCPIPE_AUTH_DEFAULT_ROLE" in warnings[0]
+        assert "administrator" in warnings[0]
+
+    @pytest.mark.parametrize("role", [Role.VIEWER, Role.EDITOR])
+    def test_non_admin_default_role_does_not_warn(self, startup_log, role):
+        """A viewer or editor default role logs no warning."""
+        validate_auth_startup(settings=AuthSettings(enabled=False, default_role=role), cors_origins=[])
+
+        assert _warnings(startup_log) == []
 
 
 class TestPlaceholderDetection:

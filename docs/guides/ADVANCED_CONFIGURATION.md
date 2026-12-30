@@ -229,6 +229,17 @@ The `postgres` backend covers asset metadata and attachment references. The docu
 
 Docling Pipelines supports incremental processing to avoid reprocessing unchanged input data. Incremental metadata stores processing state such as file identity and modification information so ingest operators can determine whether an item is new, changed, or already processed.
 
+### Deployment Modes and Backend Selection
+
+The choice of incremental metadata backend depends on your deployment topology:
+
+| Deployment Mode | Supported Backend | Description |
+|---|---|---|
+| **Distributed execution** (workers on multiple hosts / pods) | `postgres` only | Multi-replica safe using transaction-scoped PostgreSQL advisory locks (`pg_advisory_xact_lock`) and bounded lock timeouts. |
+| **Single machine** (threads and processes on one host) | `postgres` or `filesystem` | Single-host POSIX concurrency using `portalocker` shared/exclusive file locks. |
+
+> **Important:** The `filesystem` backend is strictly limited to a single host's local POSIX filesystem. It is **unsupported on NFS, FUSE, or network/object-store mounts** because POSIX file-locking semantics (`flock`/`fcntl`) are unreliable or non-functional across network file systems.
+
 ### Configuration
 
 Use the `incremental_metadata` section in `docling-pipelines-config.yaml`:
@@ -239,60 +250,46 @@ incremental_metadata:
     type: "filesystem"  # Options: filesystem, postgres
     config:
       base_dir: "./data"
-      lock_timeout: 30.0
+      lock_timeout: 30.0  # Optional, default: 30.0 seconds
 ```
 
 This configuration is the single source of truth for incremental metadata backend selection and runtime settings.
 
 ### Storage Backends
 
-#### JSON
+#### Filesystem Backend
 
-JSON storage is the default backend. It is file-based, easy to inspect, and suitable for development or smaller single-host deployments.
+The `filesystem` backend stores metadata records as Parquet files partitioned by job ID (`<base_dir>/<job_id>/inc_update_metadata/inc_update_metadata.parquet`). Concurrency is managed via `portalocker` using a dedicated lock file (`.locks/metadata.lock`):
 
-```yaml
-incremental_metadata:
-  storage:
-    type: "json"
-    config:
-      base_dir: "./data/incremental_metadata"
-      lock_timeout: 30.0
-```
-
-Use JSON when:
-
-- you want a simple file-based backend
-- you are running locally or on a single host
-- you want metadata files that are easy to inspect during debugging
-
-#### Parquet
-
-Parquet storage uses a columnar file format and is better suited to larger datasets or analytics-oriented workflows.
+- **Shared read locks (`LOCK_SH`)**: Concurrent readers (`get_processed_docs`, `get_soft_deleted_doc_ids`) run simultaneously without blocking one another.
+- **Exclusive write locks (`LOCK_EX`)**: Write operations (`upsert_records`, `mark_missing_docs_as_deleted`, `purge_soft_deleted_docs`, `delete_docs`, `clear`) acquire an exclusive lock, ensuring atomic updates and safe temporary file replacement.
+- **Reads of unknown jobs**: Reading a job that has no data yet returns an empty result without creating directories or lock files. Writes create `.locks/` on demand.
+- **Lock file retention**: The `.locks/metadata.lock` file is permanent and is retained even when `clear()` removes data files, preserving POSIX file-locking coordination across processes.
 
 ```yaml
 incremental_metadata:
   storage:
-    type: "parquet"
+    type: "filesystem"
     config:
       base_dir: "./data/incremental_metadata"
-      lock_timeout: 30.0
+      lock_timeout: 30.0  # Optional float in seconds, default: 30.0
 ```
 
-Use Parquet when:
+#### PostgreSQL Backend
 
-- you need more efficient columnar storage than JSON
-- you want better compression for larger metadata volumes
-- you are operating on a shared filesystem but do not need a database backend
+The `postgres` backend stores incremental records in a relational table with compound primary key `(job_id, id)`. It provides robust, multi-replica-safe concurrency for distributed workers:
 
-#### PostgreSQL
-
-PostgreSQL is the recommended backend for production deployments that require stronger concurrency behavior and durable centralized storage.
+- **Per-job write serialisation**: Write transactions set `lock_timeout` and acquire `pg_advisory_xact_lock(hashtext('<schema>.inc_update_metadata:<job_id>'))` to prevent race conditions during compound operations like diffing or batch updates.
+- **Lock wait bounds**: The `lock_timeout` setting (in seconds, default `30.0`) bounds advisory lock and row lock acquisition. Timeouts roll back the transaction cleanly and raise `LockTimeoutError`.
+- **Set-based SQL**: Batch upserts use chunked `INSERT ... ON CONFLICT (job_id, id) DO UPDATE`, and missing document deletion uses set-based `UPDATE ... WHERE id <> ALL(:ids) RETURNING id`.
+- **Lock-free reads**: Read methods execute MVCC queries without acquiring advisory locks.
 
 ```yaml
 incremental_metadata:
   storage:
     type: "postgres"
     config:
+      lock_timeout: 30.0  # Optional float in seconds, default: 30.0
       host: "${POSTGRES_HOST:-localhost}"
       port: 5432
       database: "${POSTGRES_DB:-docpipe}"
@@ -301,21 +298,35 @@ incremental_metadata:
       schema: "incremental_metadata"
 ```
 
-Use PostgreSQL when:
+### Lock Timeout and Error Handling
 
-- multiple workers need to access incremental metadata concurrently
-- submitters and workers do not share a reliable local filesystem path
-- you need durable centralized state for distributed or production execution
+Both backends use a unified timeout model:
+
+- `lock_timeout` is configured as a finite positive number of seconds (default `30.0`). Zero, negative, non-numeric, boolean, `inf` and `nan` values are rejected at startup. For PostgreSQL, the value is rounded up to a whole millisecond (minimum 1 ms), because PostgreSQL treats `lock_timeout = 0` as "wait indefinitely".
+- If a lock cannot be acquired within `lock_timeout`, the store raises `LockTimeoutError` (a subclass of `FlowExecutionFailedException`).
+- All write methods (`upsert_records`, `mark_missing_docs_as_deleted`, `unmark_soft_deleted_docs`, `purge_soft_deleted_docs`, `delete_docs`, `clear`) automatically retry on `LockTimeoutError` with exponential backoff: 5 attempts in total, sleeping 1s, 2s, 4s and 8s between them, before the final `LockTimeoutError` is raised. The worst-case wait is therefore roughly 5 x `lock_timeout` plus 15s. Read methods do not retry.
+- At the service layer (`IncrementalUpdateService`), any unhandled store error is surfaced as `FlowExecutionFailedException` with `LockTimeoutError` preserved as `__cause__`.
+
+> **Upgrade note:** The default `lock_timeout` for the `filesystem` backend was reduced from `120.0` to `30.0` seconds. Filesystem write operations hold an exclusive lock while they read, merge and rewrite the Parquet file, so on large datasets a write that previously took between 30 and 120 seconds can now fail with `LockTimeoutError`. If you have such workloads, set `lock_timeout` explicitly, for example `lock_timeout: 120.0`.
+
+> **Note on backend names:** Only `filesystem` and `postgres` are valid `type` values. Earlier revisions of this guide listed `json` and `parquet` backends; those names were never registered and are rejected with an "Unknown incremental metadata store backend" error. Use `filesystem` for local Parquet storage.
+
+### Operational Guidance: Empty Source Listings
+
+When `mark_missing_docs_as_deleted` is called with an empty list of current document IDs, all existing non-deleted records for that job are marked as soft-deleted.
+
+If a data source returns an empty listing unexpectedly (for example, due to a transient network glitch, an unmounted directory, or an overly restrictive filter), running missing-doc detection would unintentionally soft-delete all previously indexed documents. Pipeline authors and orchestrators should validate source listings before invoking incremental diffing to guard against unintentional bulk deletion.
 
 ### Environment Variables for Sensitive Data
 
-Use environment variable substitution in `docling-pipelines-config.yaml` for credentials and deployment-specific values.
+Use environment variable substitution in `docling-pipelines-config.yaml` for credentials and deployment-specific values:
 
 ```yaml
 incremental_metadata:
   storage:
     type: "postgres"
     config:
+      lock_timeout: 30.0
       host: "${INCR_META_DB_HOST:-localhost}"
       port: "${INCR_META_DB_PORT:-5432}"
       database: "${INCR_META_DB_NAME:-docpipe}"
@@ -504,7 +515,7 @@ Connection settings are read from the config file only. To avoid repeating them 
 
 `DOCPIPE_POSTGRES_HOST`, `DOCPIPE_POSTGRES_PORT`, `DOCPIPE_POSTGRES_DB`, `DOCPIPE_POSTGRES_USER`, `DOCPIPE_POSTGRES_PASSWORD`, `DOCPIPE_POSTGRES_SCHEMA`, `DOCPIPE_INCREMENTAL_POSTGRES_SCHEMA`, `DOCUMENTSET_REPOSITORY_TYPE` and `DOCUMENTLIBRARY_REPOSITORY_TYPE` are no longer read, and they are no longer forwarded to workers. Move their values into the `config` block of the matching storage section (`job_management`, `incremental_metadata`, `global_storage`, asset repositories). Workers read the same file through `DOCPIPE_CONFIG_PATH`. Empty values count as not set.
 
-The same applies to the asset repositories' type and directory: `FLOW_REPOSITORY_TYPE`, `FLOW_REPOSITORY_BASE_DIR` and the matching `DOCUMENTSET_*` / `DOCUMENTLIBRARY_*` variables are no longer read. Set `assets_management.<asset>_repository.type` and `.config.base_dir` in the config file. A deployment that set only `FLOW_REPOSITORY_BASE_DIR` (for example the plain Docker Compose files) now stores flows in the `base_dir` of its config file, or in `~/Documents/pipeline/assets` when none is set, so existing flows appear to be missing until you set `base_dir` to the old directory. `PROJECT_REPOSITORY_BASE_DIR` is no longer read either; set `projects_management.project_repository.config.base_dir`.
+The same applies to the asset repositories' type and directory: `FLOW_REPOSITORY_TYPE`, `FLOW_REPOSITORY_BASE_DIR` and the matching `DOCUMENTSET_*` / `DOCUMENTLIBRARY_*` variables are no longer read. Set `assets_management.<asset>_repository.type` and `.config.base_dir` in the config file. A deployment that set only `FLOW_REPOSITORY_BASE_DIR` (for example the plain Docker Compose files) now stores flows in the `base_dir` of its config file, or in its collection directory under `~/Documents/pipeline/assets` (for example `~/Documents/pipeline/assets/flows`) when none is set, so existing flows appear to be missing until you set `base_dir` to the old directory. `PROJECT_REPOSITORY_BASE_DIR` is no longer read either; set `projects_management.project_repository.config.base_dir`.
 
 Local repositories take a data-level `base_dir` (for example `./data`) and add their own sub-directory: flows go to `<base_dir>/flows` and projects to `<base_dir>/projects`. The sub-directory is not added when `base_dir` already ends with it, so configs that point directly at `.../flows` or `.../projects` keep working. The shipped `docling-pipelines-config.yaml` no longer points the flow and project repositories at `sample_flows` and `sample_projects`; set `base_dir` to those directories to keep using them.
 
@@ -514,7 +525,7 @@ Job stats tables are always created in the `docpipe_oss` schema.
 
 `JsonJobStatsStore` now appends `job_stats` to an explicit `base_dir` unless the path already ends in `job_stats`. Run directories are always `<base_dir>/job_stats/<job_run_id>/`. Existing run directories located directly at `<base_dir>/<job_run_id>/` (for example under `./data/job_stats_store_data/` in previous versions) are no longer listed or read by the store. Setting `base_dir: <base_dir>/job_stats` does not keep existing runs readable without moving files.
 
-The shipped `docling-pipelines-config.yaml` and all-in-one Docker config now set `base_dir: ./data` (or `/opt/app-root/src/data` in the container). In both, runs are written under a `job_stats` directory, so new installs need no move. Existing installs that kept runs directly under their old `base_dir` (for example `./data/job_stats_store_data/`) still need the migration below.
+The shipped `docling-pipelines-config.yaml` now sets `base_dir: ./data`, and runs are written under a `job_stats` directory, so new installs need no move. The all-in-one Docker config stores job stats in PostgreSQL, so this layout and the migration below do not apply to it. Existing installs that kept runs directly under their old `base_dir` (for example `./data/job_stats_store_data/`) still need the migration below.
 
 The migration below is required for every configured `base_dir`. `DOCPIPE_JOB_STATS_BASE_DIR` is no longer read; set `base_dir` in the config file.
 

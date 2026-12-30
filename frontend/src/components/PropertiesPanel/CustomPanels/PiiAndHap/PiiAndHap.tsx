@@ -1,7 +1,7 @@
 /**
  * @file PiiAndHap.tsx
  *
- * Configuration panel body for the `pii_and_hap` operator node.
+ * Configuration panel body for the `pii_and_hap_extract_redact` operator node.
  *
  * **Parameters** (from PIIAndHAPAnnotator.get_metadata()["attributes"]):
  * - `expected_redactions`     — list; which targets to redact: ["PII", "HAP"]
@@ -24,17 +24,17 @@
  * - `provider` and `provider_config` are always visible.
  *
  * **Data flow**:
- * 1. `controller.getAppData().operatorMetadata` — backend attribute metadata
+ * 1. `useAppSelector(selectOperatorMetadata)` — backend attribute metadata
  * 2. `controller.getPropertyValue({ name })` — reads saved node parameter
  * 3. `controller.updatePropertyValue({ name }, value)` — writes on change
  */
 
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import { useIntl } from 'react-intl';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import { RequiredParamTooltip } from '@/components/common';
-import { JsonTextArea } from '@/components/common/JsonTextArea/JsonTextArea';
-import { ProviderFieldsForm } from '../shared/ProviderFieldsForm';
+import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
+import { ProviderFieldsForm } from '../shared';
 import {
   Accordion,
   AccordionItem,
@@ -45,7 +45,9 @@ import {
   TextInput,
   Toggle,
 } from '@carbon/react';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   PII_AND_HAP_ATTRIBUTE as ATTR,
@@ -62,9 +64,9 @@ interface PiiAndHapPanelBodyProps {
 
 export function PiiAndHapPanelBody({ controller }: PiiAndHapPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
-  // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
-  const operatorMetadata = (controller?.getAppData()?.operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
-  const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.PII_AND_HAP]?.attributes ?? {};
+  // ── Read operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
+  const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.PII_AND_HAP_EXTRACT_REDACT]?.attributes ?? {};
 
   // ── Provider-specific field schema from provider_config metadata ──
   const providerConfigAttr = nodeAttributes[ATTR.PROVIDER_CONFIG];

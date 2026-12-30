@@ -164,6 +164,22 @@ class TestPairLockout:
         assert _pair_state[("1.1.1.1", "alice")].failures == 1
         assert check_login_rate_limit(client_ip="1.1.1.1", username="alice") is True
 
+    @pytest.mark.parametrize(
+        ("pause", "locked"),
+        [
+            pytest.param(PAIR_LOCKOUT_SECONDS - 1, True, id="streak_kept_just_before_lockout_period"),
+            pytest.param(PAIR_LOCKOUT_SECONDS, False, id="streak_reset_after_lockout_period"),
+        ],
+    )
+    def test_stale_failure_streak_is_reset_before_counting(self, clock, pause, locked):
+        """A pair's streak older than PAIR_LOCKOUT_SECONDS restarts, so one more failure does not lock it."""
+        _fail(client_ip="1.1.1.1", count=PAIR_LOCKOUT_THRESHOLD - 1, username="alice")
+        clock.advance(pause)
+
+        record_failed_login(client_ip="1.1.1.1", username="alice")
+
+        assert check_login_rate_limit(client_ip="1.1.1.1", username="alice") is not locked
+
     def test_lockout_is_not_extended_by_checks(self, clock):
         _fail(client_ip="1.1.1.1", count=PAIR_LOCKOUT_THRESHOLD, username="alice")
         clock.advance(RATE_LIMIT_WINDOW_SECONDS + 1)
@@ -207,6 +223,18 @@ class TestBounds:
         assert len(_pair_state) == 10
         assert ("1.1.1.1", "locked-user") in _pair_state
         assert check_login_rate_limit(client_ip="1.1.1.1", username="locked-user") is False
+
+    def test_cap_evicts_the_oldest_pair_when_every_pair_is_locked(self, monkeypatch):
+        """When all tracked pairs are locked, the cap still holds by evicting the oldest locked pair."""
+        monkeypatch.setattr(rate_limit, "MAX_TRACKED_KEYS", 2)
+        monkeypatch.setattr(rate_limit, "PAIR_LOCKOUT_THRESHOLD", 1)
+
+        for index in range(3):
+            record_failed_login(client_ip=f"10.0.0.{index}", username=f"user-{index}")
+
+        assert list(_pair_state) == [("10.0.0.1", "user-1"), ("10.0.0.2", "user-2")]
+        assert check_login_rate_limit(client_ip="10.0.0.0", username="user-0") is True
+        assert check_login_rate_limit(client_ip="10.0.0.2", username="user-2") is False
 
     def test_concurrent_failures_are_all_counted(self):
         threads = [

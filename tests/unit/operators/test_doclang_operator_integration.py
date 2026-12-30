@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Per-operator integration tests for doc_format=doclang stripping.
 
 Each test confirms that when an operator is given a table whose content
@@ -559,8 +562,8 @@ class TestDocumentClassifierDocFormat:
         for text in classified_texts:
             assert text == DOCLANG_XML, f"Content was unexpectedly modified: {text!r}"
 
-    def test_classifier_side_extraction_uses_doclang_and_fills_reuse_column(self):
-        """With no content column, the adapter extracts doclang and reports it for Extract reuse."""
+    def test_classifier_side_extraction_uses_doclang(self):
+        """With no content column, the adapter extracts doclang and returns it on the response."""
         from unittest.mock import MagicMock
 
         from docpipe.core.operators.quality.classification.adapters.outbound.standard_llm_adapter import (

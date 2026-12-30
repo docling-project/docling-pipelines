@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { screen, fireEvent, act } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import { MergingPanelBody } from '@/components/PropertiesPanel/CustomPanels/Merging/Merging';
+import { MergingPanelBody } from '@/components/PropertiesPanel/CustomPanels/Merging';
 
 // Mock enrichFlowFeatures - not needed for unit panel tests
 vi.mock('@/services/api', () => ({
@@ -11,7 +11,6 @@ vi.mock('@/services/api', () => ({
 function makeController(overrides: Record<string, unknown> = {}) {
   return {
     getAppData: vi.fn(() => ({
-      operatorMetadata: {},
       nodeId: 'node-1',
       pipelineFlow: { pipelines: [{ nodes: [] }] },
     })),
@@ -144,7 +143,6 @@ describe('MergingPanelBody', () => {
   it('renders without crashing when pipelineFlow has no pipelines', async () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'node-1',
         pipelineFlow: { pipelines: [] },
       })),
@@ -223,7 +221,6 @@ describe('MergingPanelBody', () => {
   it('renders incoming link summary when pipelineFlow has links', async () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'merge-node',
         pipelineFlow: {
           pipelines: [{
@@ -253,7 +250,6 @@ describe('MergingPanelBody', () => {
   it('renders link summary with ui_data label when display_label is absent', async () => {
     const controller = makeController({
       getAppData: vi.fn(() => ({
-        operatorMetadata: {},
         nodeId: 'merge-node',
         pipelineFlow: {
           pipelines: [{

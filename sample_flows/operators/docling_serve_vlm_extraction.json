@@ -1,0 +1,55 @@
+{
+  "flow_name": "Docling Serve VLM Extraction Flow",
+  "description": "Text extraction via Docling Serve VLM pipeline using Granite Docling V2",
+  "global_config": {
+    "doc_column": "content",
+    "disable_validation": false,
+    "force_ingest": true,
+    "storage": "in-memory",
+    "execute_type": "local"
+  },
+  "flow": [
+    {
+      "name": "ingest",
+      "type": "ingest_source",
+      "config": {
+        "provider": "filesystem",
+        "provider_config": {
+          "paths": [
+            "./tests/fixtures/invoices"
+          ]
+        },
+        "include_filter": "pdf,docx,txt,md"
+      }
+    },
+    {
+      "name": "extract",
+      "type": "extract_operator",
+      "depends_on": [
+        "ingest"
+      ],
+      "config": {
+        "text_extraction": {
+          "provider": "docling_serve",
+          "doc_column": "content",
+          "provider_config": {
+            "base_url": "http://localhost:5001",
+            "timeout": 300,
+            "vlm_pipeline": {
+              "preset": "granite_docling",
+              "api": {
+                "url": "http://granite-docling-vllm:8000",
+                "model": "ibm-granite/granite-docling-v2-2b",
+                "response_format": "doclang",
+                "timeout": 300
+              }
+            }
+          }
+        },
+        "entity_extraction": {
+          "provider": "none"
+        }
+      }
+    }
+  ]
+}

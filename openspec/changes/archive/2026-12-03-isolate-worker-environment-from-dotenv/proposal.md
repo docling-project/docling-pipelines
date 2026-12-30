@@ -28,7 +28,7 @@ The failure is reproducible on clean `origin/main`: `test_no_inherited_environme
 - **Code:** `src/docpipe/core/orchestration/operator_loader/isolation/worker_client.py` only.
 - **Tests:** `tests/unit/core/orchestration/operator_loader/isolation/test_isolation_worker.py` (two existing assertions, one new regression test), plus a parent-side `.env` test under `tests/unit/utils/infrastructure/`.
 - **Docs:** `docs/guides/SECRETS_GUIDE.md`.
-- **Not affected:** REST routes, operators, storage adapters, `config.py`, `docker/` (the image copies only `src/docpipe/` and `.dockerignore` excludes `.env`, so containers are exposed only when a `.env` is mounted).
+- **Not affected:** REST routes, operators, storage adapters, `config.py`, `deployments/docker/` (the image copies only `src/docpipe/` and `.dockerignore` excludes `.env`, so containers are exposed only when a `.env` is mounted).
 - **Relationship to other changes:** builds on the archived `add-secret-management` (#708), whose requirements now live in `openspec/specs/backend/secret-management/spec.md`. Independent of `standardize-pydantic-validation-errors` (PR #627), which lists this failure as a baseline problem.
 
 ## Non-goals

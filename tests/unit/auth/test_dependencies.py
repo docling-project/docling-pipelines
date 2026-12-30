@@ -159,9 +159,18 @@ class TestGetCurrentUser:
 
         _assert_401(exc_info.value, detail="Invalid authentication credentials")
 
-    def test_payload_without_username_raises_401(self, jwt_config):
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            pytest.param({"email": "x@example.com"}, id="missing"),
+            pytest.param({"username": ""}, id="empty"),
+            pytest.param({"username": "   "}, id="whitespace"),
+            pytest.param({"username": 123}, id="non_string"),
+        ],
+    )
+    def test_payload_without_valid_username_raises_401(self, *, jwt_config, payload):
         """Defence in depth: the dependency re-checks the claim even if verify_token lets it through."""
-        with patch.object(dependencies, "verify_token", return_value={"email": "x@example.com"}):
+        with patch.object(dependencies, "verify_token", return_value=payload):
             with pytest.raises(HTTPException) as exc_info:
                 _current_user(credentials=_bearer("any"), jwt_config=jwt_config)
 
@@ -187,8 +196,12 @@ class TestGetCurrentUserOAuth2:
     def test_expired_token_returns_none(self, jwt_config):
         assert get_current_user_oauth2(_expired_token(jwt_config), jwt_config) is None
 
-    def test_payload_without_username_returns_none(self, jwt_config):
-        with patch.object(dependencies, "verify_token", return_value={"email": "x@example.com"}):
+    @pytest.mark.parametrize(
+        "payload",
+        [{"email": "x@example.com"}, {"username": ""}, {"username": "   "}, {"username": 123}],
+    )
+    def test_payload_without_valid_username_returns_none(self, *, jwt_config, payload):
+        with patch.object(dependencies, "verify_token", return_value=payload):
             assert get_current_user_oauth2("any", jwt_config) is None
 
 
@@ -227,8 +240,12 @@ class TestGetCurrentUserFlexible:
 
         _assert_401(exc_info.value, detail="Invalid authentication credentials")
 
-    def test_payloads_without_username_raise_401(self, jwt_config):
-        with patch.object(dependencies, "verify_token", return_value={"email": "x@example.com"}):
+    @pytest.mark.parametrize(
+        "payload",
+        [{"email": "x@example.com"}, {"username": ""}, {"username": "   "}, {"username": 123}],
+    )
+    def test_payloads_without_valid_username_raise_401(self, *, jwt_config, payload):
+        with patch.object(dependencies, "verify_token", return_value=payload):
             with pytest.raises(HTTPException) as exc_info:
                 get_current_user_flexible(_bearer("a"), "b", jwt_config)
 
@@ -375,6 +392,14 @@ class TestBearerDependencyOverHttp:
                 lambda cfg: jwt.encode({"username": "alice"}, cfg.jwt_secret_key, algorithm=cfg.jwt_algorithm),
                 id="no_exp",
             ),
+            pytest.param(
+                lambda cfg: jwt.encode(
+                    {"username": "", "exp": datetime.now(UTC) + timedelta(minutes=5)},
+                    cfg.jwt_secret_key,
+                    algorithm=cfg.jwt_algorithm,
+                ),
+                id="empty_username",
+            ),
         ],
     )
     def test_bad_tokens_return_401_with_www_authenticate(self, *, client, jwt_config, token_factory):
@@ -516,6 +541,15 @@ class TestLocalPrincipal:
             get_session_jwt_config()
 
         assert exc_info.value.status_code == 503
+
+    @pytest.mark.usefixtures("auth_enabled")
+    def test_enabled_auth_without_resolved_jwt_config_returns_503(self, *, alice_token):
+        """Auth switched on after the JWT config resolved to None yields 503, never a user."""
+        with pytest.raises(HTTPException) as exc_info:
+            _current_user(credentials=_bearer(alice_token), jwt_config=None)
+
+        assert exc_info.value.status_code == 503
+        assert exc_info.value.detail == "Authentication service not configured"
 
     @pytest.mark.usefixtures("auth_enabled")
     def test_reserved_username_in_token_is_rejected(self, *, jwt_config):

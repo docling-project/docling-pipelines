@@ -29,8 +29,9 @@ const BFF_HEADERS = {
  * BFF endpoint: `GET /api/fetchOperatorMetadata`
  * Python backend: `GET /api/v1/operators/metadata`
  *
- * Dispatches `setOperatorMetadata` on success so the data is available in
- * Redux and passed into every properties panel via `appData.operatorMetadata`.
+ * Dispatches `setOperatorMetadata` on success. The properties panels read the
+ * metadata from the Redux `operators` slice with `useAppSelector` and
+ * `selectOperatorMetadata`.
  *
  * @param dispatch - Redux dispatch function from the calling component
  * @throws Re-throws any Axios error after logging it

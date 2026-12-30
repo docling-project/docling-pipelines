@@ -38,7 +38,7 @@ pip install "https://github.com/explosion/spacy-models/releases/download/en_core
 
 ### To enable the local Hugging Face provider (HAP detection and local embeddings):
 
-The `huggingface` extra installs `torch`, `transformers` and `sentence-transformers`. It serves both `hap_provider: "huggingface"` in `pii_and_hap` and the local `huggingface` provider of `embeddings`. On Linux, `torch` from PyPI is the CUDA build, which pulls several GB of NVIDIA libraries. If you do not need a GPU, install the CPU-only build first:
+The `huggingface` extra installs `torch`, `transformers` and `sentence-transformers`. It serves both `hap_provider: "huggingface"` in `pii_and_hap_extract_redact` and the local `huggingface` provider of `embeddings`. On Linux, `torch` from PyPI is the CUDA build, which pulls several GB of NVIDIA libraries. If you do not need a GPU, install the CPU-only build first:
 
 ```bash
 pip install "torch==2.15.0" --index-url https://download.pytorch.org/whl/cpu
@@ -103,9 +103,9 @@ Core operators are available in slim. Optional operator support requires install
 | `embeddings` (HuggingFace local provider) | ✗ | `huggingface` (also included in `extract`) |
 | `lang_detect`, `redaction` | ✓ | — |
 | `vectordb`, `acl_operator` | ✓ | — |
-| `pii_and_hap` (litellm, watsonx providers) | ✓ | — |
-| `pii_and_hap` (`presidio` PII provider) | ✗ | `presidio`, plus a spaCy model wheel you install |
-| `pii_and_hap` (`huggingface` HAP provider) | ✗ | `huggingface` |
+| `pii_and_hap_extract_redact` (litellm, watsonx providers) | ✓ | — |
+| `pii_and_hap_extract_redact` (`presidio` PII provider) | ✗ | `presidio`, plus a spaCy model wheel you install |
+| `pii_and_hap_extract_redact` (`huggingface` HAP provider) | ✗ | `huggingface` |
 | Other quality operators | ✓ | — |
 
 ## See Also

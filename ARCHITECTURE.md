@@ -30,7 +30,7 @@ Docling-pipelines is a modular, operator-based data processing framework designe
 - **PyArrow Data Format**: All data flows through the pipeline as PyArrow tables, ensuring efficient memory usage and interoperability
 - **DAG-Based Workflow Execution**: Flows are defined as JSON configurations representing directed acyclic graphs (DAGs) of operator nodes
 - **Prefect Orchestration**: Workflow execution managed by Prefect with support for both ephemeral (local) and distributed execution via work pools (Docker)
-- **Modern AI/ML Integrations**: Native support for Ollama (LLM operations), Docling (document processing), OpenSearch (vector and scalar storage), Milvus (vector storage) and Weaviate (vector storage)
+- **Modern AI/ML Integrations**: Native support for Ollama (LLM operations), Docling (document processing), OpenSearch (vector and scalar storage), Milvus (vector storage), Weaviate (vector storage) and SingleStore (vector storage)
 
 ### Architectural Patterns
 
@@ -59,7 +59,7 @@ This architectural diversity is a deliberate design choice that supports the fra
 | **Storage**             | DuckDB (metadata and tables), Filesystem (metadata only)                                                                                              |
 | **Document Processing** | Docling (with ASR support for audio/video via ffmpeg)                                                                                                 |
 | **LLM Integration**     | Ollama, Watsonx.ai, LiteLLM (unified interface supporting 100+ LLM providers including OpenAI, Anthropic, Google, AWS Bedrock, and more), HuggingFace (native local/API support) |
-| **Vector Storage**      | OpenSearch, Milvus, Weaviate, NMSLIB, Faiss                                                                                                                     |
+| **Vector Storage**      | OpenSearch, Milvus, Weaviate, SingleStore, NMSLIB, Faiss                                                                                                                     |
 | **Language Detection**  | FastText, langdetect                                                                                                                                  |
 | **Web Framework**       | FastAPI (optional)                                                                                                                                    |
 | **Testing**             | pytest, pytest-cov                                                                                                                                    |
@@ -2096,17 +2096,17 @@ graph TB
 4. **Flexibility**: Switch vector databases via configuration
 
 **Supported Index Types:**
-- **Dense Vectors**: HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX
-- **Sparse Vectors**: SPARSE_INVERTED_INDEX, SPARSE_WAND
+- **Dense Vectors**: HNSW, IVF_FLAT, IVF_SQ8, IVF_PQ, FLAT, DISKANN, AUTOINDEX (plus GPU and binary index types)
+- **Sparse Vectors**: always indexed with a fixed `SPARSE_INVERTED_INDEX`; not user-selectable
 
 **Supported Metric Types:**
 - **Dense Vectors**: L2 (Euclidean), IP (Inner Product), COSINE (Cosine similarity)
-- **Sparse Vectors**: BM25 (required for sparse mode)
+- **Sparse Vectors**: BM25, applied to the sparse field automatically; it is not set in `metric_type` for a dense field
 
 **Vector Modes:**
 - **Dense Only** (default): Stores only dense embeddings from embeddings operator
 - **Sparse + Dense**: Dual storage mode with BM25 function generating sparse vectors from content
-  - Requires `add_sparse_vector: true` and `metric_type: "BM25"`
+  - Requires `add_sparse_vector: true`; `metric_type` is the dense metric (L2, IP or COSINE) and the sparse field uses BM25 automatically
   - Still requires embeddings operator in pipeline
   - Stores both dense embeddings and BM25-generated sparse vectors
 
@@ -2159,9 +2159,8 @@ graph TB
       "host": "localhost",
       "port": 19530,
       "username": "root",
-      "password": "<your-milvus-password>"
-      "index_type": "SPARSE_INVERTED_INDEX",
-      "metric_type": "BM25",
+      "password": "<your-milvus-password>",
+      "metric_type": "COSINE",
       "primary_key_field": "pk"
     }
   }
@@ -2730,7 +2729,7 @@ graph TB
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "pii_hap_watsonx",
   "config": {
     "provider": "watsonx",
@@ -2750,7 +2749,7 @@ graph TB
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "pii_hap_litellm",
   "config": {
     "provider": "litellm",
@@ -2766,7 +2765,7 @@ graph TB
 
 ```json
 {
-  "type": "pii_and_hap",
+  "type": "pii_and_hap_extract_redact",
   "name": "pii_hap_local",
   "config": {
     "pii_provider": "presidio",
@@ -2838,7 +2837,7 @@ graph LR
 6. **EmbeddingsOperator**: Generate vector embeddings
 7. **VectorDBOperator**: Store embeddings in vector database
 
-See [PII and HAP Operator Documentation](docs/operators/quality/pii_and_hap_readme.md) for detailed usage guide.
+See [PII and HAP Operator Documentation](docs/operators/quality/pii_and_hap_extract_redact_readme.md) for detailed usage guide.
 
 ---
 
@@ -3734,7 +3733,7 @@ graph TB
 1. **Build Docker Image:**
 
 ```bash
-docker build -t docpipe:latest -f docker/Dockerfile .
+docker build -t docpipe:latest -f deployments/docker/Dockerfile .
 ```
 
 2. **Create Work Pool:**
@@ -3747,7 +3746,11 @@ prefect work-pool create docpipe-docker-pool --type docker
 
 ```bash
 # Using Docker Compose
-docker-compose -f docker/docker-compose.worker.yml up -d
+docker compose \
+  --env-file deployments/docker/all-in-one-deployment/.env \
+  -f deployments/docker/all-in-one-deployment/docker-compose.yml \
+  -f deployments/docker/all-in-one-deployment/docker-compose.distributed.yml \
+  up -d
 
 # Or manually
 docker run -d \
@@ -4664,7 +4667,7 @@ Operators are organized by category (defined in `OperatorCategory` enum). For co
 - **Ingest**: Data source ingestion (local files, S3, SharePoint, etc.)
 - **Functional**: Data transformation (chunking, embeddings, branching, merging)
 - **Quality**: Data quality checks (deduplication, classification, PII detection)
-- **VectorDB**: Vector storage (OpenSearch, Milvus, Weaviate)
+- **VectorDB**: Vector storage (OpenSearch, Milvus, Weaviate, SingleStore)
 - **Storage**: Persistent storage (DocumentSet with DuckDB) and file export to destinations (StorageOutputOperator — filesystem, S3, IBM COS, SharePoint, OneDrive, Google Drive)
 
 **Architecture Highlights:**

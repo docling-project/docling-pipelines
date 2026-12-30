@@ -1,5 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: The Docling-pipeline Contributors
+ * SPDX-License-Identifier: MIT
+ */
+
 /**
- * Copyright IBM Corp. 2024, 2026
  * Constants for the BottomNotificationPanel and TopNotificationBar components.
  */
 

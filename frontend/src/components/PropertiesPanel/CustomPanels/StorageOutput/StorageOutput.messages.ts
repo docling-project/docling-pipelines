@@ -49,14 +49,6 @@ export const messages = defineMessages({
     id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.selectProvider',
     defaultMessage: 'Select provider',
   },
-  credentials: {
-    id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.credentials',
-    defaultMessage: 'Credentials',
-  },
-  credentialsInvalid: {
-    id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.credentialsInvalid',
-    defaultMessage: 'Credentials must be a valid JSON object or a vault:// reference.',
-  },
   rootPath: {
     id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.rootPath',
     defaultMessage: 'Root path',
@@ -160,6 +152,10 @@ export const messages = defineMessages({
   scopesHelperText: {
     id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.scopesHelperText',
     defaultMessage: 'Press Enter or comma to add a scope.',
+  },
+  stringCredentialsWarning: {
+    id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.stringCredentialsWarning',
+    defaultMessage: 'A whole-object credentials reference is no longer supported. Set one vault:// reference per field in the provider fields below.',
   },
   chunkSizeMb: {
     id: 'src.components.PropertiesPanel.CustomPanels.StorageOutput.chunkSizeMb',

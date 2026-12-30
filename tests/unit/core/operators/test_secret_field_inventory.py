@@ -34,7 +34,7 @@ INVENTORY_OPERATORS = {
     "vectordb",
     "embeddings",
     "document_classifier",
-    "pii_and_hap",
+    "pii_and_hap_extract_redact",
     "extract_operator",
     "chunker",
     "acl_operator",
@@ -72,7 +72,7 @@ INVENTORY_PROVIDER_FIELDS: dict[str, dict[str, set[str]]] = {
     },
     "embeddings": {"litellm": {"api_key", "api_base"}, "watsonx": {"api_key", "api_base", "url"}},
     "document_classifier": {"litellm": {"api_key", "api_base"}, "watsonx": {"api_key", "api_base", "url"}},
-    "pii_and_hap": {"litellm": {"api_key", "api_base"}, "watsonx": {"api_key", "url"}},
+    "pii_and_hap_extract_redact": {"litellm": {"api_key", "api_base"}, "watsonx": {"api_key", "url"}},
 }
 
 

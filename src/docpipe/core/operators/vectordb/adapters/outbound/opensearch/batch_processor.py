@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 OpenSearch Batch Processor
 Handles bulk operations including indexing, updates, and deletes with batching logic.
@@ -241,7 +244,7 @@ class OpenSearchBatchProcessor:
             )
             return success, failed
         except Exception as e:
-            logger.error(f"Bulk indexing failed: {e!s}")
+            logger.error("Bulk indexing failed: %s", e)
             return 0, actions
 
     def process_batches(self, all_actions: list[list[dict[str, Any]]]) -> tuple[int, list[dict[str, Any]]]:
@@ -258,22 +261,18 @@ class OpenSearchBatchProcessor:
         all_failed: list[dict[str, Any]] = []
 
         for batch_idx, batch in enumerate(all_actions):
-            try:
-                logger.info(f"Processing batch {batch_idx + 1}/{len(all_actions)} with {len(batch)} documents")
+            logger.info("Processing batch %s/%s with %s documents", batch_idx + 1, len(all_actions), len(batch))
 
-                success: int
-                failed: list[dict[str, Any]]
-                success, failed = self.bulk_index(batch)
-                success_count += success
+            # bulk_index() never raises: a failed bulk call returns (0, batch), so the batch is reported as failed.
+            success: int
+            failed: list[dict[str, Any]]
+            success, failed = self.bulk_index(batch)
+            success_count += success
 
-                if failed:
-                    all_failed.extend(failed)
+            if failed:
+                all_failed.extend(failed)
 
-            except Exception as e:
-                logger.error(f"Batch {batch_idx + 1} indexing failed: {e!s}")
-                all_failed.extend(batch)
-
-        logger.info(f"Successfully indexed {success_count} documents in {len(all_actions)} batches")
+        logger.info("Successfully indexed %s documents in %s batches", success_count, len(all_actions))
         return success_count, all_failed
 
     def create_batches(self, documents: list[tuple[str, dict[str, Any]]]) -> list[list[dict[str, Any]]]:
@@ -350,7 +349,7 @@ class OpenSearchBatchProcessor:
             return [hit["_source"] for hit in hits]
 
         except Exception as e:
-            logger.error(f"Error querying documents: {e!s}")
+            logger.error("Error querying documents: %s", e)
             return []
 
     def delete_documents_by_ids(self, doc_ids: list[str]) -> tuple[int, int]:
@@ -386,10 +385,10 @@ class OpenSearchBatchProcessor:
                 success_count += success
                 failed_count += len(failed)
 
-            logger.info(f"Deleted {success_count} documents, {failed_count} failed")
+            logger.info("Deleted %s documents, %s failed", success_count, failed_count)
 
         except Exception as e:
-            logger.error(f"Error deleting documents: {e!s}")
+            logger.error("Error deleting documents: %s", e)
             failed_count = len(doc_ids)
 
         return success_count, failed_count
@@ -405,7 +404,7 @@ class OpenSearchBatchProcessor:
             response: dict[str, Any] = self.client.count(index=self.index_name)
             return response.get("count", 0)
         except Exception as e:
-            logger.error(f"Error getting document count: {e!s}")
+            logger.error("Error getting document count: %s", e)
             return 0
 
     def get_chunk_ids_for_documents(self, *, doc_ids: list[str]) -> dict[str, set[str]]:

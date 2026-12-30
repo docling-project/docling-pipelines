@@ -55,11 +55,11 @@ Start Jaeger and Docling Pipelines API together:
 
 ```bash
 # From project root
-cp -n docker/opentelemetry/.env.example docker/opentelemetry/.env
-docker compose --env-file docker/opentelemetry/.env -f docker/opentelemetry/docker-compose.yml up -d
+cp -n deployments/docker/opentelemetry/.env.example deployments/docker/opentelemetry/.env
+docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml up -d
 
 # Verify services are running
-docker compose --env-file docker/opentelemetry/.env -f docker/opentelemetry/docker-compose.yml ps
+docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml ps
 ```
 
 Access services:
@@ -80,7 +80,7 @@ open http://localhost:16686
 
 Stop services:
 ```bash
-docker compose --env-file docker/opentelemetry/.env -f docker/opentelemetry/docker-compose.yml down
+docker compose --env-file deployments/docker/opentelemetry/.env -f deployments/docker/opentelemetry/docker-compose.yml down
 ```
 
 ### Option 2: Jaeger Only (Docker)

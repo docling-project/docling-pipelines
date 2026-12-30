@@ -1,13 +1,13 @@
 /*
- * Licensed Materials - Property of IBM
- * © Copyright IBM Corp. 2024, 2026.
+ * SPDX-FileCopyrightText: The Docling-pipeline Contributors
+ * SPDX-License-Identifier: MIT
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders } from '../../../../../utils/renderWithProviders';
-import BottomNotificationPanel from '@/components/Canvas/NotificationPanel/BottomNotificationPanel/BottomNotificationPanel';
-import type { NotificationItem } from '@/components/Canvas/NotificationPanel/BottomNotificationPanel/BottomNotificationPanel';
+import BottomNotificationPanel from '@/components/Canvas/NotificationPanel/BottomNotificationPanel';
+import type { NotificationItem } from '@/components/Canvas/NotificationPanel/BottomNotificationPanel';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

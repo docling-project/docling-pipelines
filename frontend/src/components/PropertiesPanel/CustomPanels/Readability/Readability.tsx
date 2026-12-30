@@ -7,7 +7,7 @@
  * - `readability_score_list` — list of score identifiers to compute (multi-select)
  *
  * The valid values and their display names are sourced from:
- * 1. `controller.getAppData().operatorMetadata["readability"].attributes.readability_score_list.valid_values`
+ * 1. `selectOperatorMetadata(state)["readability"].attributes.readability_score_list.valid_values`
  *    (live from backend, preferred)
  * 2. `READABILITY_SCORE_OPTIONS` constant (static fallback)
  *
@@ -17,12 +17,15 @@
  * - `.formField` wrapper → consistent vertical spacing
  */
 
-import React, { useMemo } from 'react';
+import type React from 'react';
+import { useMemo } from 'react';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
 import { RequiredParamTooltip } from '@/components/common';
 import { FilterableMultiSelect } from '@carbon/react';
 import { useIntl } from 'react-intl';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import { READABILITY_ATTRIBUTE as ATTR, READABILITY_SCORE_LABELS, READABILITY_SCORE_OPTIONS } from './constants';
 import { messages } from './Readability.messages';
@@ -34,8 +37,8 @@ interface ReadabilityPanelBodyProps {
 
 export function ReadabilityPanelBody({ controller }: ReadabilityPanelBodyProps): React.JSX.Element {
   const intl = useIntl();
-  // ── Read operator attribute metadata from Redux (passed via Canvas.tsx) ──
-  const operatorMetadata = (controller.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Read operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   // Memoized so the fallback `{}` reference is stable across renders.
   const attrs = operatorMetadata[NodeOperator.READABILITY]?.attributes;
   const nodeAttributes: Record<string, OperatorFeature> = useMemo(

@@ -8,12 +8,12 @@
  *  - "Show detailed log" modal includes a CopyButton for one-click clipboard copy
  */
 
-import React, { useState, useCallback } from 'react';
+import { useState, useCallback, type JSX } from 'react';
 import { CopyButton } from '@carbon/react';
-import { Close, Download } from '@carbon/icons-react';
+import { Close } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
 import type { JobRunStatusResponse } from '@/types';
-import { JOB_RUN_STATUS } from '@/constants/jobRunStatus';
+import { isRunFailureStatus } from '@/constants/jobRunStatus';
 import {
   LOG_DOWNLOAD_MIME_TYPE,
   LOG_DOWNLOAD_FILENAME_PREFIX,
@@ -27,6 +27,10 @@ import styles from './RunSidePanel.module.scss';
 interface RunSidePanelProps {
   executionLogs: JobRunStatusResponse;
   selectedNodeId: string | null;
+  /** Changes each time the user asks to jump to the Run error section; 0 = no request. */
+  runErrorScrollToken?: number;
+  /** Called once JobRunLogs has scrolled to the Run error section, so the request is consumed once. */
+  onRunErrorScrolled?: () => void;
   activeTabIndex: number;
   onTabChange: (idx: number) => void;
   onClose: () => void;
@@ -35,10 +39,12 @@ interface RunSidePanelProps {
 export function RunSidePanel({
   executionLogs,
   selectedNodeId,
+  runErrorScrollToken = 0,
+  onRunErrorScrolled,
   activeTabIndex,
   onTabChange,
   onClose,
-}: RunSidePanelProps): React.JSX.Element {
+}: RunSidePanelProps): JSX.Element {
   const intl = useIntl();
   const [showFullLog, setShowFullLog] = useState<string | null>(null);
   const [showFullLogTitle, setShowFullLogTitle] = useState<string | null>(null);
@@ -47,11 +53,13 @@ export function RunSidePanel({
 
   // Log Details tab is disabled when there are no per-node logs
   const hasNodeSequence = node_sequence && node_sequence.length > 0;
-  const isFailedNoSequence =
-    !hasNodeSequence && job_stats?.status?.toLowerCase() === JOB_RUN_STATUS.FAILED.toLowerCase();
+  const isFailedNoSequence = !hasNodeSequence && isRunFailureStatus(job_stats?.status);
 
   // Node Summary tab hidden for failed runs that have no per-node sequence
   const showNodeSummaryTab = !isFailedNoSequence;
+
+  // Without the Node summary tab, the Log tab is the only one that can be shown
+  const effectiveTabIndex = showNodeSummaryTab ? activeTabIndex : 1;
 
   const selectedNodeMetadata = selectedNodeId
     ? executionLogs.node_metadata.find((m) => m.id === selectedNodeId)
@@ -88,46 +96,45 @@ export function RunSidePanel({
 
   return (
     <div className={styles.tabsContainer}>
-      {/* Sticky header: tab buttons + download + close */}
-      <div className={styles.panelHeader}>
-        <div className={styles.tabList}>
+      {/* Header: title + close button + tab list */}
+      <div className={styles.panelHeaderContainer}>
+        <div className={styles.panelTitleRow}>
+          <h3 className={styles.panelTitle}>{intl.formatMessage(messages.panelTitle)}</h3>
           <button
-            className={`${styles.tabButton} ${activeTabIndex === 0 ? styles.activeTab : ''}`}
-            onClick={() => { onTabChange(0); }}
-            disabled={!hasNodeSequence && !isFailedNoSequence}
+            className={styles.closeButton}
+            onClick={onClose}
+            title={intl.formatMessage(messages.close)}
+            aria-label={intl.formatMessage(messages.close)}
           >
-            {intl.formatMessage(messages.tabLogDetails)}
+            <Close size={20} />
           </button>
+        </div>
+        <div className={styles.tabList} role="tablist">
           {showNodeSummaryTab && (
             <button
-              className={`${styles.tabButton} ${activeTabIndex === 1 ? styles.activeTab : ''}`}
-              onClick={() => { onTabChange(1); }}
+              role="tab"
+              aria-selected={effectiveTabIndex === 0}
+              className={`${styles.tabButton} ${effectiveTabIndex === 0 ? styles.activeTab : ''}`}
+              onClick={() => { onTabChange(0); }}
             >
               {intl.formatMessage(messages.tabNodeSummary)}
             </button>
           )}
-        </div>
-        {activeTabIndex === 0 && (
-          <button className={styles.iconButtonWrapper} onClick={handleDownloadLogs} title={intl.formatMessage(messages.downloadLogs)}>
-            <Download size={16} />
+          <button
+            role="tab"
+            aria-selected={effectiveTabIndex === 1}
+            className={`${styles.tabButton} ${effectiveTabIndex === 1 ? styles.activeTab : ''}`}
+            onClick={() => { onTabChange(1); }}
+            disabled={!hasNodeSequence && !isFailedNoSequence}
+          >
+            {intl.formatMessage(messages.tabLogDetails)}
           </button>
-        )}
-        <button className={styles.closeButton} onClick={onClose} title={intl.formatMessage(messages.close)}>
-          <Close size={20} />
-        </button>
+        </div>
       </div>
 
       {/* Tab content */}
       <div className={styles.tabContent}>
-        {activeTabIndex === 0 && (
-          <JobRunLogs
-            executionLogs={executionLogs}
-            selectedNodeId={selectedNodeId}
-            onShowFullLog={handleShowFullLog}
-          />
-        )}
-
-        {activeTabIndex === 1 && (
+        {effectiveTabIndex === 0 && (
           selectedNodeMetadata ? (
             <NodeSummary
               nodeMetadata={selectedNodeMetadata}
@@ -138,6 +145,17 @@ export function RunSidePanel({
               <p>{intl.formatMessage(messages.nodeSummaryEmpty)}</p>
             </div>
           )
+        )}
+
+        {effectiveTabIndex === 1 && (
+          <JobRunLogs
+            executionLogs={executionLogs}
+            selectedNodeId={selectedNodeId}
+            runErrorScrollToken={runErrorScrollToken}
+            onRunErrorScrolled={onRunErrorScrolled}
+            onShowFullLog={handleShowFullLog}
+            onDownloadLogs={handleDownloadLogs}
+          />
         )}
       </div>
 

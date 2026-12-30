@@ -177,8 +177,9 @@ class TestWeaviateClient:
         assert exc_info.value.status_code == 400
         assert "UNSET_KEY_XYZ is not set" in str(exc_info.value)
 
+    @pytest.mark.parametrize("skip_init_checks", [False, True])
     @patch("weaviate.connect_to_custom")
-    def test_not_ready_closes_client_and_raises_503(self, mock_connect: MagicMock) -> None:
+    def test_not_ready_closes_client_and_raises_503(self, mock_connect: MagicMock, *, skip_init_checks: bool) -> None:
         """Verify client.is_ready() False closes SDK client and raises 503."""
         mock_instance = MagicMock()
         mock_instance.is_ready.return_value = False
@@ -190,12 +191,15 @@ class TestWeaviateClient:
             port=8080,
             secure=False,
             auth_type="none",
+            skip_init_checks=skip_init_checks,
         )
         with pytest.raises(DocpipeException) as exc_info:
             client.connect()
 
         assert exc_info.value.status_code == 503
         assert "is not ready" in str(exc_info.value)
+        assert mock_connect.call_args.kwargs["skip_init_checks"] is skip_init_checks
+        mock_instance.is_ready.assert_called_once()
         mock_instance.close.assert_called_once()
         assert client._client is None
 

@@ -10,7 +10,7 @@
  *
  * Operators covered:
  *   ingest_source, extract_operator, lang_detect, doc_quality, ededup,
- *   redaction, pii_and_hap, sql_filter, chunker, embeddings, vectordb,
+ *   redaction, pii_and_hap_extract_redact, sql_filter, chunker, embeddings, vectordb,
  *   document_set
  *
  * Operators not in this map (custom / unknown ops) fall back to ALL_OPS.
@@ -39,11 +39,12 @@ const ALL_OPS = new Set([
   NodeOperator.LANG_DETECT,
   NodeOperator.DOC_QUALITY,
   NodeOperator.SQL_FILTER,
-  NodeOperator.PII_AND_HAP,
+  NodeOperator.PII_AND_HAP_EXTRACT_REDACT,
   NodeOperator.CHUNKER,
   NodeOperator.EMBEDDINGS,
   NodeOperator.DOCUMENT_CLASSIFIER,
   NodeOperator.ENTITY_CURATION,
+  NodeOperator.KEYWORD_COUNT,
   NodeOperator.NOOP,
   NodeOperator.BRANCHING,
   NodeOperator.MERGING,
@@ -66,8 +67,9 @@ export const OPERATOR_SUCCESSORS: Record<string, string[]> = {
     NodeOperator.DOC_QUALITY,
     NodeOperator.DEDUPLICATION,
     NodeOperator.REDACTION,
-    NodeOperator.PII_AND_HAP,
+    NodeOperator.PII_AND_HAP_EXTRACT_REDACT,
     NodeOperator.SQL_FILTER,
+    NodeOperator.KEYWORD_COUNT,
     NodeOperator.CHUNKER,
   ],
 
@@ -78,7 +80,7 @@ export const OPERATOR_SUCCESSORS: Record<string, string[]> = {
     NodeOperator.DOC_QUALITY,
     NodeOperator.DEDUPLICATION,
     NodeOperator.REDACTION,
-    NodeOperator.PII_AND_HAP,
+    NodeOperator.PII_AND_HAP_EXTRACT_REDACT,
     NodeOperator.SQL_FILTER,
     NodeOperator.CHUNKER,
   ],
@@ -88,7 +90,7 @@ export const OPERATOR_SUCCESSORS: Record<string, string[]> = {
     NodeOperator.LANG_DETECT,
     NodeOperator.DEDUPLICATION,
     NodeOperator.REDACTION,
-    NodeOperator.PII_AND_HAP,
+    NodeOperator.PII_AND_HAP_EXTRACT_REDACT,
     NodeOperator.SQL_FILTER,
     NodeOperator.CHUNKER,
   ],
@@ -98,7 +100,7 @@ export const OPERATOR_SUCCESSORS: Record<string, string[]> = {
     NodeOperator.LANG_DETECT,
     NodeOperator.DOC_QUALITY,
     NodeOperator.REDACTION,
-    NodeOperator.PII_AND_HAP,
+    NodeOperator.PII_AND_HAP_EXTRACT_REDACT,
     NodeOperator.SQL_FILTER,
     NodeOperator.CHUNKER,
   ],
@@ -112,7 +114,7 @@ export const OPERATOR_SUCCESSORS: Record<string, string[]> = {
   ],
 
   // Requires: content. Produces: pii_annotations, hap_annotations.
-  [NodeOperator.PII_AND_HAP]: [
+  [NodeOperator.PII_AND_HAP_EXTRACT_REDACT]: [
     NodeOperator.REDACTION,
     NodeOperator.SQL_FILTER,
     NodeOperator.CHUNKER,
@@ -126,6 +128,13 @@ export const OPERATOR_SUCCESSORS: Record<string, string[]> = {
   ],
 
   // ── Functional ────────────────────────────────────────────────────────────
+
+  // Requires: content. Produces: keyword_counts (preserves content).
+  [NodeOperator.KEYWORD_COUNT]: [
+    NodeOperator.CHUNKER,
+    NodeOperator.SQL_FILTER,
+    NodeOperator.DOCUMENT_SET,
+  ],
 
   // Requires: content. Produces: chunked_content, chunk_sequence_number.
   [NodeOperator.CHUNKER]: [

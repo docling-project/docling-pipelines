@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for NodeStatsMapper.to_log_string() — all permutations.
 
@@ -439,6 +442,11 @@ class TestEdgeCases:
 
     def test_metadata_empty_dict_no_section(self):
         out = _log(_node(node_metadata={}))
+        assert "Operator Metadata" not in out
+
+    def test_metadata_with_empty_inner_node_metadata_no_section(self):
+        """An empty nested node_metadata dict renders no Operator Metadata section."""
+        out = _log(_node(node_metadata={"node_metadata": {}}))
         assert "Operator Metadata" not in out
 
     def test_all_sections_together(self):

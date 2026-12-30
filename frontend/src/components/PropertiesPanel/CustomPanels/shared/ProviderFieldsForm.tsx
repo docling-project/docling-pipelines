@@ -23,18 +23,19 @@
  * decide which controller attribute(s) to write to once.
  */
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState, type ChangeEvent, type JSX } from 'react';
 import {
   NumberInput,
   TextInput,
   Toggle,
 } from '@carbon/react';
 import { DefinitionTooltip } from '@carbon/react';
-import { useIntl, type IntlShape } from 'react-intl';
+import { useIntl } from 'react-intl';
 import { JsonTextArea, ListInput, VaultInput } from '@/components/common';
 import type { OperatorFeature } from '@/types';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { messages } from './ProviderFieldsForm.messages';
+import { buildRangeText, isOutOfRange } from './rangeValidation';
 
 // ── Hidden fields ─────────────────────────────────────────────────────────────
 // Fields that are intentionally suppressed from the provider form because they
@@ -83,24 +84,6 @@ function asStringArray(v: unknown): string[] {
   return [];
 }
 
-function buildRangeText(intl: IntlShape, minValue?: number, maxValue?: number): string | undefined {
-  if (minValue !== undefined && maxValue !== undefined) {
-    return intl.formatMessage(messages.rangeAllowed, { min: minValue, max: maxValue });
-  }
-  if (minValue !== undefined) {return intl.formatMessage(messages.minimumAllowed, { min: minValue });}
-  if (maxValue !== undefined) {return intl.formatMessage(messages.maximumAllowed, { max: maxValue });}
-  return undefined;
-}
-
-function isOutOfRange(value: number | string, minValue?: number, maxValue?: number): boolean {
-  if (value === '') {return false;}
-  const n = Number(value);
-  if (!Number.isFinite(n)) {return false;}
-  if (minValue !== undefined && n < minValue) {return true;}
-  if (maxValue !== undefined && n > maxValue) {return true;}
-  return false;
-}
-
 // ── NullableNumberInput ───────────────────────────────────────────────────────
 // Used for int64/double fields whose backend type is `int | None`.
 // A toggle controls whether the field is set (on) or null/no-limit (off).
@@ -121,7 +104,7 @@ function NullableNumberInput({
   minValue,
   maxValue,
   onChange,
-}: NullableNumberInputProps): React.JSX.Element {
+}: NullableNumberInputProps): JSX.Element {
   const intl = useIntl();
   const isEnabled = value !== null && value !== undefined;
   const [draft, setDraft] = useState<number | string>(isEnabled ? value : '');
@@ -194,7 +177,7 @@ export function ProviderFieldsForm({
   properties,
   values,
   onChange,
-}: ProviderFieldsFormProps): React.JSX.Element {
+}: ProviderFieldsFormProps): JSX.Element {
   const intl = useIntl();
   return (
     <>
@@ -325,7 +308,7 @@ export function ProviderFieldsForm({
                 labelText={label}
                 hideLabel
                 value={asString(values[fieldKey])}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                onChange={(e: ChangeEvent<HTMLInputElement>) => {
                   onChange(fieldKey, e.target.value);
                 }}
               />

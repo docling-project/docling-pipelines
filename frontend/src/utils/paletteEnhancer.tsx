@@ -4,7 +4,7 @@
  * @module utils/paletteEnhancer
  */
 
-import React from 'react';
+import type React from 'react';
 import {
   DocumentDownload,
   TextIndent,
@@ -28,6 +28,7 @@ import {
   Merge,
   Debug,
   CloudUpload,
+  CharacterPatterns,
 } from '@carbon/icons-react';
 import { yellow } from '@carbon/colors';
 import { log4js, logUtil } from './logger';
@@ -61,10 +62,11 @@ const OPERATOR_ICON_MAP: Record<string, React.ReactElement> = {
   [NodeOperator.DOC_QUALITY]: <Document size={20} />,
   [NodeOperator.ACL_OPERATOR]: <UserAccessLocked size={20} />,
   [NodeOperator.NOOP]: <Debug size={20} />,
-  [NodeOperator.PII_AND_HAP]: <RuleDataQuality size={20} />,
+  [NodeOperator.PII_AND_HAP_EXTRACT_REDACT]: <RuleDataQuality size={20} />,
   [NodeOperator.BRANCHING]: <Shuffle size={20} />,
   [NodeOperator.MERGING]: <Merge size={20} />,
   [NodeOperator.STORAGE_OUTPUT]: <CloudUpload size={20} />,
+  [NodeOperator.KEYWORD_COUNT]: <CharacterPatterns size={20} />,
 };
 
 /**

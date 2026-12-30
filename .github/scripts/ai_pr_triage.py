@@ -92,7 +92,7 @@ SENSITIVE_PATHS: tuple[tuple[str, str], ...] = (
     (".pre-commit-config.yaml", "changes hooks that CI runs"),
     ("scripts/*", "changes maintenance scripts"),
     ("*.sh", "adds or changes a shell script"),
-    ("docker/*", "changes container builds and deployment files"),
+    ("deployments/*", "changes container builds and deployment files"),
     ("frontend/package.json", "changes frontend dependencies and npm scripts"),
     ("frontend/package-lock.json", "changes locked frontend dependencies"),
     ("frontend/vite.config.ts", "changes the frontend build and test configuration"),
@@ -636,8 +636,10 @@ def render_failure_comment() -> str:
             "### AI triage (advisory)",
             "",
             "> [!WARNING]",
-            "> The AI triage did not run for this commit. The collection of the PR data failed, so no checks,"
-            " labels, or review are shown. Do not read the missing result as a clean result.",
+            (
+                "> The AI triage did not run for this commit. The collection of the PR data failed, so no checks,"
+                " labels, or review are shown. Do not read the missing result as a clean result."
+            ),
             "> A maintainer can comment `/ai triage` to run it again. See the workflow run for the error.",
             "",
             "<sub>The `ai:*` labels are advisory. They do not approve CI.</sub>",

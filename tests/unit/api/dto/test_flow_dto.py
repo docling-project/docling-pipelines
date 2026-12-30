@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for Flow DTO validation."""
 
 from datetime import UTC
@@ -14,6 +17,8 @@ from docpipe.api.dto.flow_dto import (
     ElyraFlowUpdateRequest,
     FlowResponse,
     PaginatedFlowResponse,
+    ValidationActionType,
+    ValidationAlertDTO,
 )
 
 
@@ -510,6 +515,24 @@ class TestFlowDTOEdgeCases:
         assert "name" in result
         assert "description" not in result
         assert "tags" not in result
+
+
+class TestValidationAlertActionType:
+    """``action_type`` is derived from ``message_code`` only when the caller did not set one."""
+
+    def test_derived_from_message_code_when_not_set(self):
+        """A node-config code without an explicit action_type yields open_properties."""
+        alert = ValidationAlertDTO(message_code="OPERATOR_VALIDATION_FAILED")
+
+        assert alert.action_type == ValidationActionType.OPEN_PROPERTIES
+
+    def test_explicit_action_type_is_kept(self):
+        """An explicit highlight is not replaced by the open_properties derived from the code."""
+        alert = ValidationAlertDTO(
+            message_code="OPERATOR_VALIDATION_FAILED", action_type=ValidationActionType.HIGHLIGHT
+        )
+
+        assert alert.action_type == ValidationActionType.HIGHLIGHT
 
 
 class TestAuthoringOperatorDTOValidation:

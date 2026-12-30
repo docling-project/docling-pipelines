@@ -142,6 +142,11 @@ def run_command_line_executor(flow_def: dict, original_flow_json: dict | None = 
         DocpipeConstants.JOB_ID: job_id,
         DocpipeConstants.JOB_RUN_ID: job_run_id,
     }
+    # The compiled definition holds a random flow_id when the flow file has none, so only a flow_id stored in
+    # the file identifies the flow to the operators.
+    declared_flow_id = (original_flow_json or {}).get(DocpipeConstants.FLOW_ID)
+    if declared_flow_id:
+        params[DocpipeConstants.FLOW_ID] = declared_flow_id
     flow_global_config = flow_def.get("global_config", {})
     if DocpipeConstants.ENABLE_MICRO_BATCHING not in flow_global_config:
         params[DocpipeConstants.ENABLE_MICRO_BATCHING] = True

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, act } from '@testing-library/react';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
-import { NodeSummary } from '@/components/ReadOnlyCanvas/RunSidePanel/NodeSummary/NodeSummary';
+import { NodeSummary } from '@/components/ReadOnlyCanvas/RunSidePanel/NodeSummary';
 import type { NodeMetadataItem, JobStats } from '@/types';
 import { JOB_RUN_STATUS } from '@/constants/jobRunStatus';
 import { CELL_VALUE_MAX_LENGTH } from '@/constants/runSidePanel';
@@ -257,8 +257,8 @@ describe('NodeSummary', () => {
     expect(matches.length).toBeGreaterThan(0);
   });
 
-  // ── 19. "No metadata available" when no metadata and no nodeStat ──────────
-  it('shows "No metadata available" when no metadata and no nodeStat', () => {
+  // ── 19. "No output available" when no metadata and no nodeStat ──────────
+  it('shows "No output available" when no metadata and no nodeStat', () => {
     const id = 'node-no-stat';
     const jobStats = makeJobStats('other-node');
     renderWithProviders(
@@ -267,7 +267,29 @@ describe('NodeSummary', () => {
         jobStats={jobStats}
       />
     );
-    expect(screen.getByText(/no metadata available/i)).toBeDefined();
+    expect(screen.getByRole('heading', { name: /no output available/i })).toBeInTheDocument();
+    expect(screen.getByText(/This node did not generate any data/i)).toBeInTheDocument();
+  });
+
+  // ── 19b. Empty state depends on the node status ──────────────────────────
+  it.each(['Failed', 'Skipped', 'CompletedWithErrors', 'Canceled'])(
+    'shows "No output available" for a %s node without metadata',
+    (nodeStatus) => {
+      const id = 'node-1';
+      const jobStats = makeJobStats(id);
+      jobStats.node_stats[id] = createMockNodeStats({ id, node_status: nodeStatus });
+      renderWithProviders(<NodeSummary nodeMetadata={makeNodeMeta(id, {})} jobStats={jobStats} />);
+      expect(screen.getByTestId('node-empty-state')).toBeInTheDocument();
+    }
+  );
+
+  it('does not show the "failure details" empty state for a Completed node without metadata', () => {
+    const id = 'node-1';
+    const jobStats = makeJobStats(id);
+    jobStats.node_stats[id] = createMockNodeStats({ id, node_status: 'Completed' });
+    renderWithProviders(<NodeSummary nodeMetadata={makeNodeMeta(id, {})} jobStats={jobStats} />);
+    expect(screen.queryByTestId('node-empty-state')).toBeNull();
+    expect(screen.queryByText(/This node did not generate any data/i)).toBeNull();
   });
 
   // ── 20. Renders metadata table with string value rows ─────────────────────

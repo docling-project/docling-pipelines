@@ -14,7 +14,7 @@ class LiteLLMPIIAndHAPConfig(BaseModel):
     """User-facing provider_config for the LiteLLM PII/HAP detection adapter.
 
     Describes the fields the user writes inside ``provider_config`` when
-    selecting the ``litellm`` provider in the ``pii_and_hap`` operator node.
+    selecting the ``litellm`` provider in the ``pii_and_hap_extract_redact`` operator node.
     Ollama can be accessed via this provider using ``api_base='http://localhost:11434/v1'``.
     """
 

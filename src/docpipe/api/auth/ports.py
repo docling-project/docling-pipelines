@@ -12,7 +12,9 @@ from abc import ABC, abstractmethod
 from docpipe.core.models.actor_context import SYSTEM_USERNAME
 
 from .dependencies import LOCAL_PRINCIPAL_USERNAME
-from .models import User
+from .models import User, is_valid_username
+
+__all__ = ["AuthenticatorPort", "is_reserved_username", "is_valid_username"]
 
 _RESERVED_USERNAMES = frozenset({LOCAL_PRINCIPAL_USERNAME, SYSTEM_USERNAME})
 

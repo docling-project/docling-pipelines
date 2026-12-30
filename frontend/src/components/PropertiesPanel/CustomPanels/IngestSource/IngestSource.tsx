@@ -4,12 +4,13 @@
  * Renders the configuration UI for the `ingest_source` operator node.
  *
  * **Data flow**:
- * - `controller.getAppData().operatorMetadata` — backend attribute metadata (descriptions, defaults)
+ * - `useAppSelector(selectOperatorMetadata)` — backend attribute metadata (descriptions, defaults)
  * - `controller.getPropertyValue({ name })` — reads saved node parameter
  * - `controller.updatePropertyValue({ name }, value)` — writes node parameter on change
  */
 
-import React, { useMemo, useState } from 'react';
+import type React from 'react';
+import { useMemo, useState } from 'react';
 import {
   Accordion,
   AccordionItem,
@@ -19,7 +20,9 @@ import {
   Toggle,
 } from '@carbon/react';
 import { useIntl, type MessageDescriptor } from 'react-intl';
-import type { ElyraController, OperatorFeature, OperatorMetadata } from '@/types';
+import { useAppSelector } from '@/hooks';
+import { selectOperatorMetadata } from '@/selectors';
+import type { ElyraController, OperatorFeature } from '@/types';
 import { NodeOperator } from '@/constants/operators';
 import {
   CUSTOM_PROVIDER,
@@ -28,11 +31,10 @@ import {
   SUPPORTED_FILE_EXTENSIONS,
 } from './constants';
 import { messages } from './IngestSource.messages';
-import { ProviderFieldsForm } from '../shared/ProviderFieldsForm';
-import { JsonTextArea } from '@/components/common/JsonTextArea/JsonTextArea';
+import { ProviderFieldsForm } from '../shared';
 import common from '../../CommonPropertiesPanel.module.scss';
 import { getRequiredParamValidator } from '@/utils/requiredParamValidation';
-import { RequiredParamTooltip } from '@/components/common';
+import { JsonTextArea, RequiredParamTooltip } from '@/components/common';
 import { useProviderConfigDefaults } from '@/hooks/useProviderConfigDefaults';
 
 /** Maps generic (non-brand) backend provider keys to translated display labels. */
@@ -80,8 +82,8 @@ export function IngestSourcePanelBody({
 }: IngestSourcePanelBodyProps): React.JSX.Element {
   const intl = useIntl();
 
-  // ── Read operator attribute metadata ──
-  const operatorMetadata = (controller?.getAppData().operatorMetadata ?? {}) as Record<string, OperatorMetadata>;
+  // ── Read operator attribute metadata from Redux ──
+  const operatorMetadata = useAppSelector(selectOperatorMetadata);
   const nodeAttributes: Record<string, OperatorFeature> = operatorMetadata[NodeOperator.INGEST_SOURCE]?.attributes ?? {};
 
   // ── Provider dropdown: items come from operator metadata ──

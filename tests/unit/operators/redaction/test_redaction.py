@@ -1,8 +1,13 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
+import re
 import time
 
 import pyarrow as pa
+import pytest
 
-from docpipe.core.constants.constants import Metrics
+from docpipe.core.constants.constants import DocpipeConstants, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.quality.redaction import RedactionOperator
 
@@ -288,4 +293,67 @@ class TestRedactionOperator:
         table_list, metadata = operator.transform(input_table)
         redacted_content = table_list[0]["content"].to_pylist()[0]
         assert "<doc><unclosed>**** Doe" == redacted_content
+        assert metadata["total_redactions"] == 1
+
+    def test_validate_accepts_valid_pattern(self):
+        """A valid, supported regex produces neither errors nor warnings."""
+        operator = RedactionOperator(config={"doc_column": "content", "redaction_regex": r"\d{3}-\d{4}"})
+
+        errors: list[str] = []
+        warnings: list[str] = []
+        operator.validate(errors, warnings, ["content"])
+
+        assert errors == []
+        assert warnings == []
+
+    def test_validate_skips_pattern_checks_while_validating_flow(self):
+        """While a flow is only being validated, an unsupported pattern is not reported."""
+        config = {"doc_column": "content", "redaction_regex": r"(?<=\s)\w+", DocpipeConstants.VALIDATING_FLOW: True}
+        operator = RedactionOperator(config=config)
+
+        errors: list[str] = []
+        warnings: list[str] = []
+        operator.validate(errors, warnings, ["content"])
+
+        assert errors == []
+        assert warnings == []
+
+    def test_redact_without_pattern_raises(self):
+        """Calling redact() on an operator configured without a pattern raises RuntimeError."""
+        operator = RedactionOperator(config={"doc_column": "content"})
+
+        with pytest.raises(RuntimeError, match=re.escape("redact() called but self.pattern is None")):
+            operator.redact("John Doe")
+
+    def test_empty_and_null_content_rows_are_left_unchanged(self):
+        """Empty and null content rows get zero redactions; null stays null and matching rows are redacted."""
+        operator = RedactionOperator(config={"doc_column": "content", "redaction_regex": "John"})
+        input_table = pa.table({"id": [1, 2, 3], "content": pa.array(["", None, "John"], type=pa.string())})
+
+        table_list, metadata = operator.transform(input_table)
+
+        assert table_list[0]["content"].to_pylist() == ["", None, "****"]
+        assert table_list[0]["redaction_stats"].to_pylist() == [0, 0, 1]
+        assert metadata["total_redactions"] == 1
+
+    def test_doclang_plain_text_content_is_redacted_as_text(self):
+        """With doc_format doclang, content that does not start with '<' is redacted as plain text."""
+        config = {"doc_column": "content", "redaction_regex": "John", "doc_format": "doclang"}
+        operator = RedactionOperator(config=config)
+        input_table = pa.table({"id": [1], "content": ["John Doe & co < 5"]})
+
+        table_list, metadata = operator.transform(input_table)
+
+        assert table_list[0]["content"].to_pylist() == ["**** Doe & co < 5"]
+        assert metadata["total_redactions"] == 1
+
+    def test_doclang_unmatched_tail_text_is_kept(self):
+        """In DocLang XML, element tail text without a match is kept verbatim while matching text is redacted."""
+        config = {"doc_column": "content", "redaction_regex": "John", "doc_format": "doclang"}
+        operator = RedactionOperator(config=config)
+        input_table = pa.table({"id": [1], "content": ["<root><b>John</b> stays here</root>"]})
+
+        table_list, metadata = operator.transform(input_table)
+
+        assert table_list[0]["content"].to_pylist() == ["<root><b>****</b> stays here</root>"]
         assert metadata["total_redactions"] == 1

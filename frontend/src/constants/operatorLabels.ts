@@ -100,7 +100,7 @@ export const OPERATOR_LABELS: Record<string, OperatorLabel> = {
     description:
       'Pass-through operator that forwards input data unchanged. Use it to test flow structure, introduce timing delays, or isolate problems between operators.',
   },
-  [NodeOperator.PII_AND_HAP]: {
+  [NodeOperator.PII_AND_HAP_EXTRACT_REDACT]: {
     label: 'PII and HAP Annotator',
     description:
       'Detect and optionally redact Personally Identifiable Information (PII) and Hate, Abuse, and Profanity (HAP) content using LLM-based detection.',
@@ -119,6 +119,11 @@ export const OPERATOR_LABELS: Record<string, OperatorLabel> = {
     label: 'Storage Output',
     description:
       'Write pipeline documents to a storage destination. Supports processed content, original binary re-fetch, and comprehensive export modes.',
+  },
+  [NodeOperator.KEYWORD_COUNT]: {
+    label: 'Keyword Count',
+    description:
+      'Count keyword and phrase occurrences in each document using literal, stemmed, or lemmatized matching and write results to keyword_counts.',
   },
 };
 

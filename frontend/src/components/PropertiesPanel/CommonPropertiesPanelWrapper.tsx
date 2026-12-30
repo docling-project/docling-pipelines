@@ -3,7 +3,9 @@
  * This wrapper is required by Elyra's CommonProperties component to render custom panels
  */
 
-import React from 'react';
+import type React from 'react';
+import { Provider } from 'react-redux';
+import { store } from '@/store';
 import type { ElyraController } from '@/types';
 import { CommonPropertiesPanel } from './CommonPropertiesPanel';
 
@@ -37,12 +39,17 @@ class CommonPropertiesPanelWrapper {
    * Render method called by Elyra to display the panel
    */
   renderPanel(): React.ReactElement {
+    // Elyra's CommonProperties renders its panels inside another internal Redux Provider, which
+    // shadows our application-level Redux context again. This nested Provider restores access to our
+    // existing application store within the custom panel subtree.
     return (
-      <CommonPropertiesPanel
-        parameters={this.parameters}
-        controller={this.controller}
-        data={this.data}
-      />
+      <Provider store={store}>
+        <CommonPropertiesPanel
+          parameters={this.parameters}
+          controller={this.controller}
+          data={this.data}
+        />
+      </Provider>
     );
   }
 }

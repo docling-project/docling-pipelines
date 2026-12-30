@@ -20,6 +20,7 @@ from docpipe.core.orchestration.models.execution_event_context import (
     FlowStartContext,
     NodeCompleteContext,
     NodeFailContext,
+    NodeInputRef,
     NodeSkipContext,
     NodeStartContext,
     NodeTableSummary,
@@ -305,6 +306,27 @@ class TestEmitNodeStart:
         service.emit_node_start(context=context)
         call_kwargs = mock_publisher.publish.call_args[1]
         assert call_kwargs["inputs"] == []
+
+    def test_node_start_emits_one_input_per_predecessor_with_branch_output_index(
+        self, service: LineageService, mock_publisher: MagicMock, sample_summary: NodeTableSummary
+    ) -> None:
+        context = NodeStartContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            node_id="n1",
+            node_name="merge",
+            operator_type="merge",
+            input_summary=sample_summary,
+            predecessor_node_ids=["split", "other"],
+            inputs=[
+                NodeInputRef(predecessor_name="split", summary=sample_summary, output_index=2),
+                NodeInputRef(predecessor_name="other", summary=sample_summary),
+            ],
+        )
+        service.emit_node_start(context=context)
+        names = [d.name for d in mock_publisher.publish.call_args[1]["inputs"]]
+        assert names == ["test-flow.split.output_2", "test-flow.other.output"]
 
 
 class TestEmitNodeComplete:
@@ -623,7 +645,9 @@ class TestEmitNodeFail:
 
 
 class TestEmitNodeSkip:
-    def test_publishes_other_event_with_reason_facet(self, service: LineageService, mock_publisher: MagicMock) -> None:
+    def test_blocked_node_publishes_abort_with_reason_facet(
+        self, service: LineageService, mock_publisher: MagicMock
+    ) -> None:
         context = NodeSkipContext(
             flow_id="flow-1",
             flow_name="test-flow",
@@ -635,8 +659,30 @@ class TestEmitNodeSkip:
         )
         service.emit_node_skip(context=context)
         call_kwargs = mock_publisher.publish.call_args[1]
-        assert call_kwargs["event_type"] == LineageEventType.OTHER
+        assert call_kwargs["event_type"] == LineageEventType.ABORT
         assert call_kwargs["run"].facets["docpipeSkip"]["reason"] == "no data"
+        assert not call_kwargs.get("outputs")
+
+    def test_pass_through_node_publishes_complete_with_output_dataset(
+        self, service: LineageService, mock_publisher: MagicMock
+    ) -> None:
+        empty = NodeTableSummary(schema_fields=[("id", "string")], row_count=0)
+        context = NodeSkipContext(
+            flow_id="flow-1",
+            flow_name="test-flow",
+            job_run_id="run-1",
+            node_id="n1",
+            node_name="passthrough",
+            operator_type="noop",
+            reason="Skipped - no input data to process",
+            output_summaries=[empty],
+        )
+        service.emit_node_skip(context=context)
+        call_kwargs = mock_publisher.publish.call_args[1]
+        assert call_kwargs["event_type"] == LineageEventType.COMPLETE
+        assert call_kwargs["run"].facets["docpipeSkip"]["reason"] == "Skipped - no input data to process"
+        assert [d.name for d in call_kwargs["outputs"]] == ["test-flow.passthrough.output"]
+        assert call_kwargs["outputs"][0].facets["outputStatistics"]["rowCount"] == 0
 
 
 class TestParentRunFacet:

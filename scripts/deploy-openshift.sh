@@ -141,7 +141,7 @@ spec:
   strategy:
     type: Docker
     dockerStrategy:
-      dockerfilePath: docker/Dockerfile
+      dockerfilePath: deployments/docker/Dockerfile
   triggers: []
 EOF
 

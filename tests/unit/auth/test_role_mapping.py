@@ -5,7 +5,7 @@
 
 import pytest
 
-from docpipe.api.auth.config import AuthSettings
+from docpipe.api.auth.config import AuthSettings, get_auth_settings, reset_auth_settings_cache
 from docpipe.api.auth.role_mapping import resolve_role
 from docpipe.api.auth.roles import Role
 from docpipe.core.constants.constants import EnvironmentVariables
@@ -134,6 +134,48 @@ class TestYamlRoleMapping:
         assert mapping[Role.ADMIN] == ("yaml-admins",)
         assert mapping[Role.VIEWER] == ()
 
+    def test_yaml_string_value_is_split_on_semicolons(self, tmp_path, monkeypatch):
+        """A YAML string value is split on ';' with entries trimmed and empty ones dropped."""
+        self._write_config(
+            tmp_path=tmp_path,
+            monkeypatch=monkeypatch,
+            text="auth:\n  role_mapping:\n    editor: ' editors ; cn=team,dc=example,dc=com ;; '\n",
+        )
+
+        assert AuthSettings.from_env().role_mapping[Role.EDITOR] == ("editors", "cn=team,dc=example,dc=com")
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param("42", id="number"),
+            pytest.param("{group: admins}", id="mapping"),
+            pytest.param("null", id="null"),
+            pytest.param("true", id="boolean"),
+        ],
+    )
+    def test_yaml_value_that_is_neither_list_nor_string_maps_no_groups(self, tmp_path, monkeypatch, value):
+        """A role value that is neither a list nor a string yields no groups for that role."""
+        self._write_config(
+            tmp_path=tmp_path,
+            monkeypatch=monkeypatch,
+            text=f"auth:\n  role_mapping:\n    admin: {value}\n    editor: [editors]\n",
+        )
+
+        mapping = AuthSettings.from_env().role_mapping
+
+        assert mapping[Role.ADMIN] == ()
+        assert mapping[Role.EDITOR] == ("editors",)
+
+    def test_non_string_list_entries_are_dropped(self, tmp_path, monkeypatch):
+        """Non-string and blank entries of a YAML list are ignored."""
+        self._write_config(
+            tmp_path=tmp_path,
+            monkeypatch=monkeypatch,
+            text="auth:\n  role_mapping:\n    admin: [admins, 7, '  ', null]\n",
+        )
+
+        assert AuthSettings.from_env().role_mapping[Role.ADMIN] == ("admins",)
+
     def test_missing_file_yields_empty_mapping(self, tmp_path, monkeypatch):
         monkeypatch.setenv(EnvironmentVariables.DOCPIPE_CONFIG_PATH, str(tmp_path / "absent.yaml"))
 
@@ -158,3 +200,20 @@ class TestYamlRoleMapping:
         config_file.write_text("auth:\n  role_mapping:\n    editor: [second-longer]\n", encoding="utf-8")
 
         assert AuthSettings.from_env().role_mapping[Role.EDITOR] == ("second-longer",)
+
+    def test_get_auth_settings_refreshes_when_yaml_role_mapping_changes_without_env_change(self, tmp_path, monkeypatch):
+        reset_auth_settings_cache()
+        config_file = self._write_config(
+            tmp_path=tmp_path,
+            monkeypatch=monkeypatch,
+            text="auth:\n  role_mapping:\n    admin: [legacy-admins, core-admins]\n",
+        )
+        assert get_auth_settings().role_mapping[Role.ADMIN] == ("legacy-admins", "core-admins")
+
+        # Removing a group from admin in YAML without touching os.environ must invalidate the cache.
+        config_file.write_text("auth:\n  role_mapping:\n    admin: [core-admins]\n", encoding="utf-8")
+        assert get_auth_settings().role_mapping[Role.ADMIN] == ("core-admins",)
+
+        # Deleting the YAML file also invalidates the cached role mapping.
+        config_file.unlink()
+        assert get_auth_settings().role_mapping[Role.ADMIN] == ()

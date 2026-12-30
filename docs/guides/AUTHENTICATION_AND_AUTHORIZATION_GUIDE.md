@@ -5,8 +5,9 @@ the Docling Pipelines REST API: login methods, roles, group-to-role mapping, the
 cookies and the settings that depend on your network topology.
 
 > **Authentication is on by default.** `DOCPIPE_AUTH_ENABLED` defaults to `true`, so the API refuses to start until
-> `JWT_SECRET_KEY` is set, and every `/api/v1/*` request needs a session. To keep the previous open behavior on a
-> local, trusted setup, set `DOCPIPE_AUTH_ENABLED=false` explicitly. A blank value keeps the default (`true`).
+> `JWT_SECRET_KEY` is set, and every `/api/v1/*` and `/api/*` BFF proxy request needs a session. To keep the previous
+> open behavior on a local, trusted setup, set `DOCPIPE_AUTH_ENABLED=false` explicitly. A blank value keeps the default
+> (`true`).
 
 ## Table of Contents
 
@@ -29,7 +30,8 @@ cookies and the settings that depend on your network topology.
 
 ## Overview
 
-When authentication is enabled, every route under `/api/v1/` requires a session. A session is either:
+When authentication is enabled, every route under `/api/v1/` (except the built-in OpenAPI documentation endpoints),
+`GET /auth/me`, and the `/api/*` BFF proxy route require a session. A session is either:
 
 - an `HttpOnly`, `SameSite=Lax` cookie named `docpipe_access_token` that holds a signed JWT (browsers), or
 - an `Authorization: Bearer <token>` header (scripts and API clients). When both are present, the Bearer header wins.
@@ -84,7 +86,7 @@ local principal with the `admin` role. No `JWT_SECRET_KEY` is needed.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DOCPIPE_AUTH_ENABLED` | `true` | Require a session on `/api/v1/*`. Accepts `1`, `true`, `yes`, `on` as true; any other non-blank value is false |
+| `DOCPIPE_AUTH_ENABLED` | `true` | Require a session on `/api/v1/*`, `GET /auth/me`, and `/api/*` BFF proxy routes. Accepts `1`, `true`, `yes`, `on` as true; any other non-blank value is false |
 | `JWT_SECRET_KEY` | none | HS256 signing secret. Required when auth is enabled: at least 32 characters, not a placeholder |
 | `JWT_ALGORITHM` | `HS256` | JWT signing algorithm |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Token and cookie lifetime in minutes |
@@ -300,7 +302,10 @@ Be aware of what this exposes to unauthenticated callers:
 - `GET /auth/oauth2/providers` and `GET /auth/config` return only `name`, `display_name` and `authorize_url` for each
   provider, never client ids, tenant ids or secrets.
 
-`GET /auth/me` and every route under `/api/v1/` other than the documentation routes require a session.
+`GET /auth/me`, every route under `/api/v1/` other than the documentation routes, and the `/api/*` BFF proxy require a
+session (including the `X-Requested-With` CSRF header on cookie-authenticated `POST`, `PUT`, `PATCH` and `DELETE`
+requests). Requests to `/api/v1/*` with an unsupported HTTP method or an unknown path return `405` or `404` directly
+from FastAPI and are never forwarded to the BFF.
 
 ## OIDC login
 

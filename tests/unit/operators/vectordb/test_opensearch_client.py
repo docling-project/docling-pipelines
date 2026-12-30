@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for OpenSearchClient
 """
 
+import re
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -73,14 +77,14 @@ class TestParameterValidation:
 
     def test_none_host_raises_error(self):
         """Test that None host raises DocpipeException"""
-        client = OpenSearchClient(host=None, port=9200)
+        client = OpenSearchClient(host=None, port=9200)  # type: ignore[arg-type]
 
         with pytest.raises(DocpipeException, match="host is required"):
             client.connect()
 
     def test_invalid_port_type_raises_error(self):
         """Test that non-integer port raises DocpipeException"""
-        client = OpenSearchClient(host="localhost", port="9200")
+        client = OpenSearchClient(host="localhost", port="9200")  # type: ignore[arg-type]
 
         with pytest.raises(DocpipeException, match="port must be an integer"):
             client.connect()
@@ -444,6 +448,61 @@ class TestEdgeCases:
         # Should raise DocpipeException when credentials are None
         with pytest.raises(DocpipeException, match="Credentials cannot be empty"):
             client.connect()
+
+
+_OPENSEARCH_CLASS = "docpipe.core.operators.vectordb.adapters.outbound.opensearch.client.OpenSearch"
+
+
+class TestAuthenticationMethodSelection:
+    """connect() accepts exactly one authentication method and passes it to the OpenSearch client."""
+
+    @pytest.mark.parametrize(
+        ("username", "password", "aws_auth", "jwt_token"),
+        [
+            pytest.param("admin", "pw", False, "token", id="basic-and-jwt"),
+            pytest.param("admin", "pw", True, None, id="basic-and-aws"),
+            pytest.param(None, None, True, "token", id="aws-and-jwt"),
+        ],
+    )
+    def test_two_authentication_methods_are_rejected_before_connecting(
+        self, *, username: str | None, password: str | None, aws_auth: bool, jwt_token: str | None
+    ) -> None:
+        """Two configured methods raise a 400 DocpipeException and no OpenSearch client is constructed."""
+        client = OpenSearchClient(
+            host="localhost",
+            port=9200,
+            username=username,
+            password=password,
+            aws_auth=aws_auth,
+            aws_region="us-east-1",
+            jwt_token=jwt_token,
+        )
+
+        with patch(_OPENSEARCH_CLASS) as mock_opensearch:
+            with pytest.raises(DocpipeException, match=re.escape("Only one authentication method allowed")) as exc:
+                client.connect()
+
+        assert exc.value.status_code == 400
+        mock_opensearch.assert_not_called()
+
+    def test_jwt_token_is_sent_as_bearer_auth(self) -> None:
+        """A JWT token alone is passed to OpenSearch as ("Bearer", token) http_auth."""
+        client = OpenSearchClient(host="localhost", port=9200, jwt_token="jwt-value")
+
+        with patch(_OPENSEARCH_CLASS) as mock_opensearch:
+            result = client.connect()
+
+        assert result is mock_opensearch.return_value
+        assert mock_opensearch.call_args.kwargs["http_auth"] == ("Bearer", "jwt-value")
+
+    def test_close_without_connection_is_a_no_op(self) -> None:
+        """close() before any connection does not raise and does not construct an OpenSearch client."""
+        client = OpenSearchClient(host="localhost", port=9200)
+
+        with patch(_OPENSEARCH_CLASS) as mock_opensearch:
+            client.close()
+
+        mock_opensearch.assert_not_called()
 
 
 if __name__ == "__main__":
