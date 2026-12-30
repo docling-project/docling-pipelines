@@ -33,7 +33,7 @@ Pitfalls that the requirements rule out:
 1. No content is dropped silently.
 2. Each extracted value can be traced to a page and a box, and to a page image when images are enabled.
 3. The core is reusable as a package, with application-specific behaviour attached from outside.
-4. A flow that does not use entity extraction or page images behaves as before, apart from the download limit (B14).
+4. A flow that does not use entity extraction or page images behaves as before, apart from the download rules (B14).
 
 ## 3. Architecture
 
@@ -271,7 +271,7 @@ Done in #1030. Before it, `DocumentClassifierOperator` added the text it extract
 | B11 | Curation | Object input | **Breaking:** list input only. A boolean copied without a transformation becomes the text `true` or `false` in `transformed_entities`. Results of the `docling` provider can now be curated. | Consumers of booleans in `transformed_entities`, including `entity_store`, which derives column types from the values |
 | B12 | Page images | None | Files and `image_path` with `page_images: true` | Opt-in only |
 | B13 | `image_export_mode` | Schema rejects `referenced`; README allows `referenced` and `none` | `referenced` accepted; README lists the three real values. Overridden, with a log line, when page images are on | Docling Serve flows |
-| B14 | Download of Docling Serve text results | No size limit; redirects are followed; netrc credentials are sent | Limit of 512 MB; no redirects; no credentials; failure messages give the HTTP status only | Docling Serve flows with artifact storage, if the storage host redirects or needs credentials beyond the presigned URL |
+| B14 | Download of Docling Serve text results | Before #1068: redirects were followed and netrc credentials were sent. No size limit | Merged with #1068: no redirects, no credentials, no link-local addresses. Stage 7: limit of 512 MB, only `https:` and `http:` locations, and failure messages give the HTTP status only | Docling Serve flows with artifact storage, if the storage host redirects, has a link-local address or needs credentials beyond the presigned URL, or if a text result is larger than the limit |
 | B15 | Classifier followed by Extract (#1030, merged) | Extract took over the markdown of the classifier when it used `docling_library` without `provider_config` | Extract converts the documents itself. The columns `_temp_content_for_extract` and `_temp_pages_processed` are gone | Such flows: one more conversion per document, and the native page count in `pages_processed` |
 
 Unchanged: text-only flows that use the Docling library, how the `docling` entity provider reads documents, the columns of `expand_extracted_data` for LLM providers, REST routes and DTOs, the CLI, and the Python API signatures.
@@ -498,7 +498,7 @@ Decided on 2026-12-21:
 | `pages_processed` | Native page count accepted (B6) |
 | Documents without layout | Status stays `not_found`, with one warning per run. No separate status |
 | UI | All UI work is one last stage, including a switch for `page_images` |
-| Downloads of Docling Serve text results | Included in Stage 7 (B14) |
+| Limits for downloads of Docling Serve text results | Included in Stage 7 (B14) |
 
 Decided on 2026-12-23, after review:
 
@@ -511,7 +511,7 @@ Decided on 2026-12-29, after review:
 | Topic | Decision |
 |---|---|
 | Version of the release | v3.0.0 for all stages, because the entity format is a breaking change |
-| Downloads from Docling Serve locations | No credentials, no redirects and no link-local addresses, in a separate PR into `main` before Stage 7 (12.7) |
+| Downloads from Docling Serve locations | No credentials, no redirects and no link-local addresses (12.7), merged with #1068 |
 
 ## 12. Implementation Reference
 
@@ -649,7 +649,7 @@ Page hints limit the search to the pages of the chunk that produced the value. M
 | Text result download | 512 MB |
 
 - The options are validated like `max_input_tokens`. `bool` is a subclass of `int` in Python, so reject it first. Check `scale` with `math.isfinite`. Reject `max_page_mb` above `max_document_mb`. `page_images` and `allow_insecure_http` must be real booleans, because the text `"false"` is true in Python. `source` must be one of its listed values. Unknown keys in `page_images_options` are errors, so that a typing mistake is not ignored.
-- `artifact_fetcher.py` is used for images and for text results. The only difference is that text results accept `http:` without a setting. Both take over the rules below from the PR of task 0.5.
+- `artifact_fetcher.py` is used for images and for text results. The only difference is that text results accept `http:` without a setting. The next three rules are merged with #1068 for text results, in `_NoCredentials`, `_fetch_artifact` and `_is_link_local` of `docling_serve_adapter.py`. Stage 7 moves them to `artifact_fetcher.py`, so that page images follow them too.
 - **No credentials:** pass an `auth` object that returns the request unchanged. `requests` then does not read a netrc file. Do not set `trust_env = False`: it also drops `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and `REQUESTS_CA_BUNDLE`, which many networks need.
 - **No redirects:** pass `allow_redirects=False` and treat a 3xx answer as a failure. `requests` looks for netrc credentials again for the target of a redirect, even with the `auth` object.
 - **No link-local addresses:** resolve the host and reject it when an address is link-local (`169.254.0.0/16`, `fe80::/10`) or `fd00:ec2::254`, where cloud machines offer credentials. Other private addresses stay allowed, because object stores often run inside the network. A name that does not resolve locally is left to the proxy. The check does not cover a name whose address changes between the check and the request, so production setups should reach Docling Serve over HTTPS.
