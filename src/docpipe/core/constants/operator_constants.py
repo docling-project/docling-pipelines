@@ -498,7 +498,14 @@ class OperatorConstants:
         OPENSEARCH: Final[str] = "opensearch"
         MILVUS: Final[str] = "milvus"
         WEAVIATE: Final[str] = "weaviate"
+        SINGLESTORE: Final[str] = "singlestore"
         VECTOR_DB_NAME: Final[str] = "vector_db_name"
+
+        # SingleStore-specific Configuration (DATABASE is shared with Milvus above)
+        TABLE_NAME: Final[str] = "table_name"
+        SSL_MODE: Final[str] = "ssl_mode"
+        SSL_CA: Final[str] = "ssl_ca"
+        USER: Final[str] = "user"
 
         # Weaviate-specific Configuration
         CONNECTION_TYPE: Final[str] = "connection_type"
