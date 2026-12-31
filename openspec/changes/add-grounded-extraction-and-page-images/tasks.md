@@ -9,17 +9,20 @@ Each numbered stage is one stacked PR. Do not start a stage before its prerequis
 - [x] 0.3 [backend] Remove the text that `DocumentClassifierOperator` passes to `ExtractOperator` (D15), in a separate PR into `main`. Needed before Stages 3 and 5. Merged with #1030.
 - [x] 0.4 [both] Decide the version of the release that ships all stages: v3.0.0.
 - [x] 0.5 [backend] Download Docling Serve text results without credentials, redirects and link-local addresses (`design.md` 12.7), in a separate PR into `main`. Test with a netrc file, a proxy and a redirect. Merged with #1068.
+- [ ] 0.6 [backend] Merge #1058 before Stage 1. Then remove its request loop from `LLMEntityAdapter`, because the extractor has the same rules for each call, and keep its prompt changes. Test that field notes count towards `max_input_tokens`.
 
 ## 1. Long documents without truncation
 
 - [x] 1.1 [backend] Add `max_input_tokens` constants, validation (integer >= 1, no booleans), factory plumbing and operator metadata.
 - [x] 1.2 [backend] Add markdown chunking in `services/page_chunker.py`: line boundaries, measured overhead, 256-token floor, no invented page numbers.
 - [x] 1.3 [backend] Add `services/layout_aware_entity_extractor.py`: injected callables, merge rules, strict parser for answers that are not valid JSON, early stop for all three schema formats and never without a schema, repeated table header, chunk failure rules.
-- [x] 1.4 [backend] Replace truncation in `LLMEntityAdapter.extract_entities_single`. Test that the messages for a document that fits equal the current ones.
+- [x] 1.4 [backend] Replace truncation in `LLMEntityAdapter.extract_entities_single`. Test the messages for a document that fits.
 - [ ] 1.5 [backend] Map `max_doc_chars` to the content budget with one `DeprecationWarning` and log line per run. Mark it as deprecated in metadata. Open the tracking issue labelled `deprecation`.
 - [x] 1.6 [backend] Add `entities_partial_docs_count` to node metadata with a `SUM` aggregation strategy and tests, on the streaming path, in `EntityExtractionService` and in `_consolidate_metadata`.
 - [x] 1.7 [backend] Update the Stage 1 documents, sample flows, example and notebook. Start the migration guide. Put the Stage 1 text of `design.md` 6.5 in the PR.
 - [x] 1.8 [backend] Verify: extract and entity curation unit tests, `ruff`, `mypy`, `--validate` on changed sample flows.
+- [x] 1.9 [backend] Repeat a request once after an unusable reply, without the reply. Apply the failure rules for one call and for several, and count an empty object as an empty part.
+- [x] 1.10 [backend] Let a later `true` replace an earlier `false`, and do not stop early while a value is `false`.
 
 ## 2. Key-value entity output
 
@@ -38,7 +41,7 @@ Each numbered stage is one stacked PR. Do not start a stage before its prerequis
 - [ ] 3.4 [backend] Add `supports_page_data` and `pages_data` to the entity port. Pass the argument only to adapters that support it.
 - [ ] 3.5 [backend] Add `services/page_data_store.py` and use it in `_run_streaming_pipeline`. Release finished futures. Clear the store when the run fails.
 - [ ] 3.6 [backend] Add `services/layout_sources.py` and content reuse for entity-only nodes, with one warning per run.
-- [ ] 3.7 [backend] Add `services/document_grounder.py` with a normalised word index, numeric comparison and whole-word containment.
+- [ ] 3.7 [backend] Add `services/document_grounder.py` with a normalised word index, numeric comparison without currency and percent signs, comparison of clear dates, no search for booleans, and whole-word containment.
 - [ ] 3.8 [backend] Pass grounding to the record builder on the streaming path and in `EntityExtractionService`, so records carry page, box, confidence and status. Test mixed success and failure.
 - [ ] 3.9 [backend] Run the benchmark in `design.md` section 9 and record the result in the PR.
 - [ ] 3.10 [backend] Add the import-surface test and a test that uses the extractor with a custom LLM function.

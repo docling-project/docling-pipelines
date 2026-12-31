@@ -23,6 +23,8 @@ Pitfalls that the requirements rule out:
 |---|---|---|
 | Reading table cells through `prov`. Docling `TableCell` has `bbox` and no `prov` | Tables cannot be grounded and disappear from paged prompts | Requirement "Layout data from Docling output" |
 | Treating a document as a success when every chunk failed | Empty entities look like a valid result | "Chunk failure handling" |
+| Keeping the `false` of the first chunk | A field described as "true if listed, else false" is `false` although a later chunk lists it | "Booleans across chunks" |
+| Sending an unusable reply back to the model | The request can exceed `max_input_tokens`, and a cut-off reply is cut off again | "Repeated request after an unusable reply" |
 | Stripping punctuation before matching | `1.75` matches `175`, and `-5` matches `5` | "Grounding match rules" |
 | Containment without word boundaries | `5` is "found" in `2015`, `175` in `11750` | "Grounding match rules" |
 | Writing nested cell values with Python `str` | Records hold `"{'rate': '5'}"` and `"True"` | "Key-value record content", "Values are text in key-value records" |
@@ -219,7 +221,7 @@ What was deliberately left out: a choice of entity formats or a formatter regist
 The list is written in every case and for every provider, so a consumer handles one shape and the shape never varies between rows. No setting restores the object, and curation reads only the list. Boxes are inside the records, so there is no separate grounding column. Consequences, all documented as breaking: values are text, and empty fields outside tables have no record.
 *Alternatives:* keep the object and make the list optional (two formats to maintain and to test); list only when grounded (consumers would have to handle both shapes).
 
-**D2. Page only when needed.** A document that fits one call uses the markdown prompt unchanged. A document over the budget, or over `max_pages`, uses the layout text.
+**D2. Page only when needed.** A document that fits one call uses the same markdown prompt as without a limit. A document over the budget, or over `max_pages`, uses the layout text.
 
 **D3. `max_input_tokens` covers the whole prompt; `max_doc_chars` is a deprecated alias for the content size.**
 The prompt overhead is measured by building the real prompt with empty content, not assumed constant. `max_doc_chars` maps to a content budget of `ceil(chars / 4)` tokens. If it covered the whole prompt instead, a document that fits today would be split after the upgrade. `max_input_tokens` wins if both are set. Following `docs/guides/DEPRECATION_POLICY.md`, the alias stays for at least two minor releases and is removed in the next major release after that. From then on, setting it is an error.
@@ -227,9 +229,9 @@ The prompt overhead is measured by building the real prompt with empty content, 
 **D4. An oversized page is split on line boundaries.**
 The alternatives are to send it whole or to raise the budget. Splitting is the only option that keeps the budget a real limit, which matters for spreadsheets, where one sheet is one page. Parts keep the page number.
 
-**D5. First non-empty value wins; lists are concatenated.** Document headers usually carry the correct value, and later pages often repeat it in shortened form.
+**D5. First non-empty value wins; lists are concatenated.** Document headers usually carry the correct value, and later pages often repeat it in shortened form. The exception is a boolean: a later `true` replaces a `false`. #1058 sends field descriptions to the model, and recommends "else false" for a missing entry. Each chunk then answers `false` unless it mentions the topic itself. The cost is that a schema with a boolean that stays `false` is read to the end.
 
-**D6. Grounding matches numbers as numbers and text on word boundaries.** Scores stay 1.0 (equal) and 0.85 (contained), with a 0.70 threshold. Containment needs at least four alphanumeric characters. A wrong box shown as certain is worse than `not_found`.
+**D6. Grounding matches numbers as numbers and text on word boundaries.** Scores stay 1.0 (equal) and 0.85 (contained), with a 0.70 threshold. Containment needs at least four alphanumeric characters. #1058 asks the model for plain numbers, `YYYY-MM-DD` and `true` or `false`, so these values can differ from the printed text. Currency and percent signs are ignored, and dates are compared as dates. A date such as `03/04/2024` can mean two days and is not matched. A boolean has no text to point to. A wrong box shown as certain is worse than `not_found`.
 
 **D7. Layout column.** The parser reads `content_json`, the column the Extract operator writes, then `<doc_column>_json` for tables from other producers.
 
@@ -273,6 +275,7 @@ Done in #1030. Before it, `DocumentClassifierOperator` added the text it extract
 | B13 | `image_export_mode` | Schema rejects `referenced`; README allows `referenced` and `none` | `referenced` accepted; README lists the three real values. Overridden, with a log line, when page images are on | Docling Serve flows |
 | B14 | Download of Docling Serve text results | Before #1068: redirects were followed and netrc credentials were sent. No size limit | Merged with #1068: no redirects, no credentials, no link-local addresses. Stage 7: limit of 512 MB, only `https:` and `http:` locations, and failure messages give the HTTP status only | Docling Serve flows with artifact storage, if the storage host redirects, has a link-local address or needs credentials beyond the presigned URL, or if a text result is larger than the limit |
 | B15 | Classifier followed by Extract (#1030, merged) | Extract took over the markdown of the classifier when it used `docling_library` without `provider_config` | Extract converts the documents itself. The columns `_temp_content_for_extract` and `_temp_pages_processed` are gone | Such flows: one more conversion per document, and the native page count in `pages_processed` |
+| B16 | Unusable reply of the model | Document succeeds without entities | One more request, then the document or the part fails | LLM entity flows: some documents that looked successful are now in `failed_docs` |
 
 Unchanged: text-only flows that use the Docling library, how the `docling` entity provider reads documents, the columns of `expand_extracted_data` for LLM providers, REST routes and DTOs, the CLI, and the Python API signatures.
 
@@ -356,10 +359,11 @@ The entity format is breaking (B4, B10, B11). These consumers must act:
 > - **Release:** all stages ship together in v3.0.0, because `RELEASE_PROCESS.md` ties breaking changes to a major release. Stage 2 includes the migration guide.
 > - `max_doc_chars` is deprecated, not removed. It follows the normal deprecation window.
 
-**Stage 1**: no breaking change. Under "Description":
+**Stage 1**: no breaking change of an interface. Under "Description":
 
 > - `entity_extraction.max_doc_chars` is deprecated. Use `max_input_tokens` (default 4096), which covers the whole prompt. The old name works for at least two more minor releases.
 > - Long documents are split into several LLM calls instead of being cut, so the number of calls can rise.
+> - A reply without the requested JSON object is asked for once more. If that fails too, the document is recorded as failed. Before, it succeeded without entities.
 
 **Stage 2**
 
@@ -449,7 +453,7 @@ graph LR
 
 | Stage | Value delivered | Depends on | Done when |
 |---|---|---|---|
-| **1. Long documents** | No silent loss, with any provider | Spec approved | A value beyond 8,000 characters is extracted; documents that fit send today's prompt; `max_doc_chars` still works with a warning |
+| **1. Long documents** | No silent loss, with any provider | Spec approved | A value beyond 8,000 characters is extracted; documents that fit are sent whole in one call; `max_doc_chars` still works with a warning |
 | **2. Key-value output (breaking)** | One entity format for every flow, with curation reading it | 1 (merge rules and counter) | `entities` is a list for all providers, with null boxes; curation reads the list and gives the expected tables |
 | **3. Grounding** | Page and box in each record, same-node and split-node | 1, 2, task 0.3 | Boxes for scalars and table cells match fixtures; benchmark met |
 | **4. Page-aware paging** | Table layout kept in long documents; `max_pages` | 3 | Paged prompts contain table rows; page limit honoured |
@@ -513,6 +517,12 @@ Decided on 2026-12-29, after review:
 | Version of the release | v3.0.0 for all stages, because the entity format is a breaking change |
 | Downloads from Docling Serve locations | No credentials, no redirects and no link-local addresses (12.7), merged with #1068 |
 
+Decided on 2026-12-31:
+
+| Topic | Decision |
+|---|---|
+| Unusable replies, field formats | Follow #1058, also for documents in several calls (D5, D6, 12.2) |
+
 ## 12. Implementation Reference
 
 Technical detail that the stages rely on. Facts about Docling come from docling 2.150.1, docling-core 2.108.0 and docling-jobkit 3.9.1.
@@ -556,11 +566,13 @@ class PageChunk:
 ```
 
 - **Result of the extractor:** `entities`, `grounding`, number of pages sent, number of LLM calls, whether `max_pages` cut the document, and page hints by field path.
-- **Token estimate:** `ceil(characters / 4)`. The content budget is `max_input_tokens` minus the measured prompt overhead and the reserve for a repeated table header, and at least 256.
+- **Token estimate:** `ceil(characters / 4)`. The content budget is `max_input_tokens` minus the measured prompt overhead and the reserve for a repeated table header, and at least 256. The overhead includes the note of a repeated request. Field descriptions and formats (#1058) are part of the prompt, so they are counted too.
 - **Early stop:** decided from the JSON template that the prompt shows, plus the values returned so far. The template shows every nested field of the `fields` format as a list, so schemas with nested fields always process the whole document. The `columns` and flat formats have no list in the template, so any returned list also prevents the stop, even under a key that is not in the template. An empty template, which is what extraction without a schema has, never stops early.
 - **Merging lists:** rows in which every value is empty are dropped at every level, because a model often returns the empty row of the template for a part without rows.
 - **Retries:** the LLM clients already retry each call with a growing delay. A chunk counts as failed only after that.
-- **Unreadable answers:** before Stage 1, `LLMEntityAdapter._parse_json_response()` returns `{}` when an answer is not valid JSON. With several calls that would look like a chunk without values. Stage 1 therefore makes this parser raise, and the extractor records the chunk as failed. For a document that fits one call the extractor catches the error, logs a warning and returns no entities, so that case behaves as before.
+- **Unreadable answers:** before Stage 1, `LLMEntityAdapter._parse_json_response()` returns `{}` when an answer is not valid JSON. With several calls that would look like a chunk without values. Stage 1 therefore makes this parser raise, and the extractor decides, with the same rules as #1058: one more request, then the document fails, or only the chunk when there are several. The rules are in the extractor and not in the adapter, so that they hold for each chunk and for package consumers.
+- **Repeated request:** the original prompt with a short note at the end, and without the unusable reply. The changed prompt also avoids the same answer again at temperature 0.
+- **Empty object:** `{}` is a common answer for a chunk that holds none of the values. After the second `{}`, the chunk counts as empty and not as failed, so that `entities_partial_docs_count` shows real losses only. If no chunk gives a usable reply, the document fails.
 - **Deprecation warning:** operators are created again for each batch, so the warning is limited per node and job run. Without a job run, for example with `--validate`, each instance warns.
 - **Packing:** pages are added to a chunk in order until the next page would exceed the budget. Pages are joined with `--- page break ---`.
 - **Prompt addition:** only paged calls get an extra instruction that explains the `=== PAGE n ===` markers and table rows that continue across pages.
@@ -572,6 +584,8 @@ class PageChunk:
 2. Search windows of 1 to 12 words for an equal value (confidence 1.0).
 3. If there is none, search for a contained value (confidence 0.85).
 4. The box is the envelope of the matched words, rounded to two decimals in the record.
+
+For numbers, remove currency and percent signs on both sides before the comparison. For a value in the form `YYYY-MM-DD`, parse each window that looks like a date. A date is clear when the month is a word, when the year comes first, or when one of the two other numbers is above 12 or both are equal. Skip `true` and `false`.
 
 The result, which package consumers can read directly, is a plain dictionary:
 
@@ -666,7 +680,7 @@ Paths are under `tests/unit/operators/extract/` unless noted.
 | File | Covers | Stage |
 |---|---|---|
 | `services/test_page_chunker.py`, `services/test_layout_aware_entity_extractor.py` | Budget, markdown and page chunks, merging, early stop, failures | 1, 4 |
-| `adapters/outbound/entity_extraction/test_llm_entity_adapter.py` | Validation, `max_doc_chars`, unchanged prompt | 1 |
+| `adapters/outbound/entity_extraction/test_llm_entity_adapter.py` | Validation, `max_doc_chars`, prompt of a document that fits | 1 |
 | `services/test_kvp_entity_builder.py` | Every record case, inverse | 2 |
 | `tests/unit/operators/entity_curation/test_entity_curation_operator.py` | List input, object rejected | 2 |
 | `domain/test_page_models.py`, `services/test_docling_layout_parser.py`, `services/test_layout_sources.py`, `services/test_page_data_store.py` | Layout, coordinates, table cells, lookup, take-once | 3 |

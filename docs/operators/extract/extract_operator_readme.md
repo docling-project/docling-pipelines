@@ -871,10 +871,16 @@ boundaries and processed in order, one call per part:
 - **Minimum:** each call gets at least 256 tokens of document text, even if the schema alone exceeds the limit. A
   warning in the log says so.
 - **Tables:** when a table is split, its header is repeated in the next part. No other text is sent twice.
-- **Merging:** for a single value, the first part that has one wins. Rows of a list are collected from all parts.
+- **Merging:** for a single value, the first part that has one wins. The exception is `true`, which replaces a `false` of
+  an earlier part. A field described as "true if parking is listed, else false" is therefore true when any part lists
+  it. Rows of a list are collected from all parts.
   Nested objects are merged field by field.
-- **Fewer calls:** processing stops early when every field of the schema has a value and none of them is a list.
-- **Failures:** a part that fails is logged and skipped. The document fails only when all parts fail. The node
+- **Fewer calls:** processing stops early when every field of the schema has a value other than `false` and
+  none of them is a list.
+- **Unusable replies:** when a reply is not a JSON object, or has none of the fields of the schema, the request is sent
+  once more. If the second reply is no better, the part fails. A second empty object (`{}`) means that the part has none
+  of the values. A document that is sent in one call fails in both cases.
+- **Failures:** a part that fails is logged and skipped. The document fails when no part gives a usable reply. The node
   metadata field `entities_partial_docs_count` counts documents with missing parts.
 
 ```json
@@ -1433,7 +1439,8 @@ When Docling Serve has artifact storage, it returns presigned locations, and doc
 
 **Issue: "Entity extraction returns empty results"**
 - Verify document content is not empty after text extraction
-- Check the logs for replies that are not valid JSON. A `max_tokens` value that is too low cuts the reply off
+- Check the logs for unusable replies. A `max_tokens` value that is too low cuts the reply off, so it is not valid JSON.
+  A document without a usable reply is counted as failed
 - For schema-based extraction, ensure the schema matches the document structure
 - Review LLM model capabilities for the extraction task
 
