@@ -881,6 +881,16 @@ def test_pages_are_merged_and_values_keep_their_page(adapter):
 
 
 @pytest.mark.unit
+def test_true_on_a_later_page_has_the_number_of_that_page(adapter):
+    """A later true replaces a false, and the page number belongs to the value that is kept."""
+    result = _extract_pages(adapter, ({"paid": False, "open": False}, []), ({"paid": True, "open": False}, []))
+
+    assert result["entities"] == {"paid": True, "open": False}
+    fields = result["grounding"]["fields"]
+    assert (fields["paid"]["page"], fields["open"]["page"]) == (2, 1)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ("second_page", "failed_pages"),
     [((None, ["model error"]), 1), (([1], []), 1), (({}, []), 0), ((None, []), 0)],

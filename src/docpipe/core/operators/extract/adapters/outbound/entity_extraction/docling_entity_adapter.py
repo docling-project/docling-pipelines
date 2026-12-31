@@ -447,6 +447,7 @@ class DoclingEntityAdapter(EntityExtractionPort):
 
             entities: dict[str, Any] = {}
             page_by_path: dict[str, int] = {}
+            values: dict[str, Any] = {}
             errors: list[str] = []
             failed_pages = 0
             for page in result.pages:
@@ -469,8 +470,11 @@ class DoclingEntityAdapter(EntityExtractionPort):
 
                 if isinstance(extracted_data, dict) and has_value(extracted_data):
                     merge_entities(target=entities, source=extracted_data)
-                    for path, _ in iter_leaf_paths(extracted=entities):
-                        page_by_path.setdefault(path, page.page_no)
+                    # A value is new, or changed when a later true replaced a false.
+                    for path, value in iter_leaf_paths(extracted=entities):
+                        if path not in values or values[path] != value:
+                            values[path] = value
+                            page_by_path[path] = page.page_no
                 elif page_errors:
                     failed_pages += 1
 

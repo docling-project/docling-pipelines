@@ -209,8 +209,8 @@ def _is_table(value: Any) -> bool:
 
 
 def _is_empty(value: Any) -> bool:
-    """Tell whether a scalar has no value."""
-    return value is None or value == ""
+    """Tell whether a scalar has no value. Text of whitespace only counts as empty."""
+    return value is None or (isinstance(value, str) and not value.strip())
 
 
 def _join(parent: str, child: str) -> str:

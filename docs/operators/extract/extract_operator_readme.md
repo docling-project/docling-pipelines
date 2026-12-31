@@ -977,7 +977,7 @@ value. This is a cell of a table:
   index (`tags[0]`).
 - **`value.raw_text`** is always text. Numbers and booleans have their JSON spelling, for example `"5"` or `"true"`.
 - **The last five fields** exist only for cells of a list of objects.
-- **Empty values** have a record only when they are table cells. A document without values has `[]`.
+- **Empty values**, also text of spaces only, have a record only when they are table cells. A document without values has `[]`.
 - **`page_number`, `bbox`, `confidence` and `status`** describe where the value is in the document. At present only the
   `docling` provider sets `page_number`, and `bbox` is always null.
 

@@ -66,7 +66,7 @@ def test_table_cell_record_with_location():
     [
         ({"vendor": {"address": {"city": "Pune"}}}, [("vendor.address.city", "Pune")]),
         ({"tags": ["a", "b"]}, [("tags[0]", "a"), ("tags[1]", "b")]),
-        ({"a": None, "b": "", "c": [], "d": {}, "e": [None]}, []),
+        ({"a": None, "b": "", "c": [], "d": {}, "e": [None], "f": " \n"}, []),
         ({"n": 5, "f": 1.5, "t": True, "z": 0}, [("n", "5"), ("f", "1.5"), ("t", "true"), ("z", "0")]),
         ({"mixed": ["x", {"y": 1}]}, [("mixed[0]", "x"), ("mixed[1].y", "1")]),
         ({}, []),
@@ -85,8 +85,9 @@ def test_rows_have_all_columns_in_first_seen_order():
     ]
 
 
-def test_empty_text_in_a_cell_is_null():
-    records = build_kvp_entities(extracted={"t": [{"a": "1", "b": "x"}, {"a": "", "b": "y"}]})
+@pytest.mark.parametrize("text", ["", "  "])
+def test_empty_text_in_a_cell_is_null(text):
+    records = build_kvp_entities(extracted={"t": [{"a": "1", "b": "x"}, {"a": text, "b": "y"}]})
 
     [empty] = [r for r in records if r["key"]["semantic_label"] == "t.a" and r["table_row_index"] == 1]
     assert empty["value"]["raw_text"] is None

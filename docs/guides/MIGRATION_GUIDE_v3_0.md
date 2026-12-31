@@ -47,7 +47,7 @@ The full record is described under
 **What else is different:**
 
 - All values are text, including booleans and the numbers of the `docling` provider.
-- Empty fields and empty lists outside tables have no record. An empty result is `[]`, not `{}`.
+- Empty or blank fields and empty lists outside tables have no record. An empty result is `[]`, not `{}`.
 - The `docling` provider wrote `[{"page_no": 1, "extracted_data": {...}, "errors": []}]`. It now writes records that
   have the page in `page_number`. Page errors are in the log. A document fails when no page gives values and at least
   one page has an error. Before, it succeeded.
