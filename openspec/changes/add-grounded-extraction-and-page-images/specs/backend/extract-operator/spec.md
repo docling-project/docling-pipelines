@@ -3,11 +3,11 @@
 ## ADDED Requirements
 
 ### Requirement: Token-budgeted entity extraction
-LLM entity extraction SHALL NOT truncate document content. The operator SHALL accept `entity_extraction.max_input_tokens` (integer >= 1, default 4096) as the limit for the whole input of one LLM call. Content that fits SHALL be sent in one call with the unchanged markdown prompt. Larger content SHALL be split into chunks and processed in order, one call per chunk.
+LLM entity extraction SHALL NOT truncate document content. The operator SHALL accept `entity_extraction.max_input_tokens` (integer >= 1, default 4096) as the limit for the whole input of one LLM call. Content that fits SHALL be sent in one call, with the same markdown prompt as without a limit. Larger content SHALL be split into chunks and processed in order, one call per chunk.
 
 #### Scenario: Document fits one call
 - **WHEN** the prompt with the full document is within `max_input_tokens`
-- **THEN** exactly one LLM call is made, and its messages equal those sent before this change for the same content and schema
+- **THEN** one LLM call is made for a usable reply, and its messages hold the full document and nothing about parts
 
 #### Scenario: Long document is not truncated
 - **WHEN** a document exceeds the budget and a schema field's value appears only in its last section
@@ -26,14 +26,14 @@ LLM entity extraction SHALL NOT truncate document content. The operator SHALL ac
 - **THEN** configuration validation fails and names the parameter
 
 ### Requirement: Input budget measurement
-The operator SHALL measure the prompt overhead from the actual prompt and schema of the document. When the overhead leaves fewer than 256 tokens for content, the operator SHALL use 256 content tokens per chunk and log a warning.
+The operator SHALL measure the prompt overhead from the actual prompt and schema of the document, including the descriptions and formats of the fields and the note of a repeated request. When the overhead leaves fewer than 256 tokens for content, the operator SHALL use 256 content tokens per chunk and log a warning.
 
 #### Scenario: Schema larger than the budget
 - **WHEN** the prompt and schema alone take 5,000 tokens and `max_input_tokens` is 4096
 - **THEN** the document is processed with 256 content tokens per call, and a warning names `max_input_tokens`
 
 ### Requirement: Merging entities across chunks
-The operator SHALL merge chunk results without knowledge of the document domain: the first non-empty scalar wins, lists are concatenated in document order, and nested objects are merged field by field. It SHALL stop early only when the schema has no list field and every scalar field, including nested ones, has a value. This SHALL apply to all three supported schema formats (`fields`, `columns`, flat). Without a schema, or with a schema that declares no field, it SHALL NOT stop early.
+The operator SHALL merge chunk results without knowledge of the document domain: the first non-empty scalar wins, lists are concatenated in document order, and nested objects are merged field by field. Text of whitespace only is empty.
 
 #### Scenario: Conflicting scalars
 - **WHEN** chunk 1 returns `vendor: "ACME Corporation"` and chunk 3 returns `vendor: "ACME"`
@@ -43,6 +43,9 @@ The operator SHALL merge chunk results without knowledge of the document domain:
 - **WHEN** chunk 1 returns two line items and chunk 2 returns three
 - **THEN** the merged list has five items in document order
 
+### Requirement: Early stop
+The operator SHALL skip the remaining chunks only when the schema has no list field and every scalar field, including nested ones, has a value other than `false`. This SHALL apply to all three supported schema formats (`fields`, `columns`, flat). Without a schema, or with a schema that declares no field, it SHALL process all chunks.
+
 #### Scenario: Schema with a list is read to the end
 - **WHEN** the schema contains a list field and all scalars are filled after chunk 1
 - **THEN** the remaining chunks are still processed
@@ -51,27 +54,71 @@ The operator SHALL merge chunk results without knowledge of the document domain:
 - **WHEN** a long document is extracted without a schema, or with an empty one, and chunk 1 returns values
 - **THEN** all chunks are processed
 
+### Requirement: Booleans across chunks
+When chunk results are merged, a later `true` SHALL replace an earlier `false`, given as a boolean or as text, because `false` can mean that a chunk does not mention the topic. A `false` SHALL NOT replace a `true`.
+
+#### Scenario: Boolean found in a later chunk
+- **WHEN** the only field is `has_parking`, chunk 1 returns `false` and chunk 2 returns `true`
+- **THEN** chunk 2 is processed, and the merged value is `true`
+
+#### Scenario: Boolean not found in a later chunk
+- **WHEN** chunk 1 returns `has_parking: true` and chunk 2 returns `false`
+- **THEN** the merged value is `true`
+
 ### Requirement: Chunk failure handling
-When a document is sent in several calls, a chunk whose call raises an error or returns unparseable output SHALL be logged and skipped. The document SHALL fail when every chunk fails, or immediately when the error is classified as fatal. A document with some failed chunks SHALL succeed with the remaining results and SHALL be counted in the node metadata field `entities_partial_docs_count`, which is summed across batches.
+When a document is sent in several calls, a chunk whose call raises an error, or whose replies are both unusable, SHALL be logged and skipped. The document SHALL fail when no chunk gives a usable reply, or immediately when the error is classified as fatal. A document with some failed chunks SHALL succeed with the remaining results and SHALL be counted in the node metadata field `entities_partial_docs_count`, which is summed across batches.
 
 #### Scenario: All chunks fail
 - **WHEN** every LLM call for a paged document fails
 - **THEN** the document is recorded in `failed_docs` with a reason, and not reported as a success with empty entities
 
-#### Scenario: Unparseable reply to a single call
-- **WHEN** a document fits one call and the reply is not valid JSON
-- **THEN** the document succeeds with no entities, as before this change
-
 #### Scenario: One chunk fails
 - **WHEN** one of four chunks fails
 - **THEN** `entities` holds the values from the other three, and `entities_partial_docs_count` increases by 1
+
+### Requirement: Chunks without values
+A chunk that gives an empty object, also to the repeated request, SHALL count as a chunk without values and not as a failed one. An empty object SHALL NOT count as a usable reply when the schema has fields.
+
+#### Scenario: Chunk without any of the values
+- **WHEN** chunk 1 returns values, and chunk 2 returns `{}` to both requests
+- **THEN** the document succeeds with the values of chunk 1 and is not counted as partial
+
+#### Scenario: No chunk gives a usable reply
+- **WHEN** every chunk returns `{}` to both requests, for a schema with fields
+- **THEN** the document is recorded in `failed_docs`
+
+### Requirement: Unusable replies
+A reply SHALL be unusable when it holds no JSON object, or when the schema has fields and the object holds none of its top-level fields. A field whose value is null counts as held. When a document fits one call and the reply to the repeated request is unusable too, the document SHALL fail. An unusable reply SHALL NOT appear in logs or failure reasons.
+
+#### Scenario: Single call with two unusable replies
+- **WHEN** a document fits one call and both replies are not valid JSON
+- **THEN** the document is recorded in `failed_docs`, and not reported as a success with empty entities
+
+#### Scenario: Only an inner object is returned
+- **WHEN** a schema has the fields `total` and `lines`, and both replies for one of several chunks are an object with the columns of `lines`
+- **THEN** that chunk counts as failed, because its values are lost
+
+#### Scenario: Document holds none of the values
+- **WHEN** the reply holds the requested fields and every value is null
+- **THEN** no request is repeated, and the document succeeds
+
+#### Scenario: Extraction without a schema
+- **WHEN** no schema is given and the reply is `{}`
+- **THEN** no request is repeated, and the document succeeds with no entities
+
+### Requirement: Repeated request after an unusable reply
+After an unusable reply, the operator SHALL send the request once more for the same document or chunk, with a note that asks for the complete JSON object. The repeated request SHALL NOT contain the unusable reply, and SHALL stay within `max_input_tokens`.
+
+#### Scenario: Second reply is usable
+- **WHEN** the first reply for a chunk is cut off, and the second one is a complete object
+- **THEN** the values of the second reply are used, and the chunk does not count as failed
 
 ### Requirement: Deprecated max_doc_chars
 The operator SHALL keep accepting `entity_extraction.max_doc_chars` as a deprecated parameter for at least two minor releases. It SHALL be read as a content budget of `ceil(max_doc_chars / 4)` tokens per call, in addition to the prompt overhead. `max_input_tokens` SHALL take precedence when both are set. Using `max_doc_chars` SHALL emit one deprecation warning per run that names the replacement.
 
 #### Scenario: Document within the old limit
 - **WHEN** a flow sets `max_doc_chars: 8000` and a document has 6,000 characters
-- **THEN** one call is made with the same prompt as before this change, and a deprecation warning names `max_input_tokens`
+- **THEN** one call is made with the prompt of a document that fits, and a deprecation warning names `max_input_tokens`
 
 #### Scenario: Document beyond the old limit
 - **WHEN** a flow sets `max_doc_chars: 8000` and a document has 20,000 characters
@@ -188,6 +235,25 @@ Numeric values SHALL be compared by numeric value, preserving sign and decimals.
 #### Scenario: Equal match on a later page
 - **WHEN** the extracted value is `INV-1024`, page 1 contains only `INV-1024/A`, and page 2 contains `INV-1024`
 - **THEN** the match on page 2 is reported with confidence 1.0
+
+### Requirement: Grounding of formatted values
+A currency or percent sign next to a number SHALL be ignored. A value in the form `YYYY-MM-DD` SHALL also equal a printed date for the same day in another notation, but only when the notation leaves no doubt about day and month. `true` and `false` SHALL NOT be searched and SHALL be `not_found`.
+
+#### Scenario: Currency sign
+- **WHEN** the extracted value is `1200.00` and the page shows `$1,200.00`
+- **THEN** the status is `found` with confidence 1.0
+
+#### Scenario: Date in another notation
+- **WHEN** the extracted value is `2024-01-15` and the page shows `15 Jan 2024` or `01/15/2024`
+- **THEN** the status is `found` with confidence 1.0, and the box covers the whole printed date
+
+#### Scenario: Ambiguous date
+- **WHEN** the extracted value is `2024-04-03` and the page shows only `03/04/2024`
+- **THEN** the status is `not_found`
+
+#### Scenario: Boolean value
+- **WHEN** the extracted value is `true`
+- **THEN** its record keeps the value and has status `not_found`, even when the word "true" is on the page
 
 ### Requirement: Page-aware chunks
 When layout data is available and a document must be split, chunks SHALL be built from whole pages that keep their visual line and table layout, each introduced by `=== PAGE n ===`. A page that exceeds the content budget SHALL be split on line boundaries and SHALL keep its page number.

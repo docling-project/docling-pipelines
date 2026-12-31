@@ -12,7 +12,8 @@ These are one capability. A value is verifiable when a consumer has the value, i
 
 ## What Changes
 
-- **Large documents are paged, not truncated.** A document over `entity_extraction.max_input_tokens` (default 4096) is split into several LLM calls and the results are merged.
+- **Large documents are paged, not truncated.** A document over `entity_extraction.max_input_tokens` (default 4096) is split into several LLM calls and the results are merged. A `true` from a later call replaces an earlier `false`.
+- **Unusable replies are repeated once.** When a reply has no JSON object or none of the requested fields, the request is sent once more. Then the document fails, or only the part when there are several. #1058 introduces this rule for a single call.
 - **BREAKING: `entities` is a list of key-value records.** Each record holds a label, the value, its page number and its box. This is the only format, for all entity providers, with or without layout.
 - **Extracted values are grounded.** When Docling layout data is available, each record gets a page number and a bounding box in PDF points (top-left origin).
 - **Page scope.** `entity_extraction.max_pages` (default 1000) limits entity extraction to the leading pages. Extracted text stays complete.
@@ -58,4 +59,4 @@ Backward compatibility for the `entities` format is deliberately not provided. "
 - **Frontend:** the Extract custom panel (Carbon `NumberInput` and `Toggle`, existing layout). No `/ui` route, BFF proxy or Redux slice changes.
 - **Dependencies:** none added.
 - **Release:** v3.0.0, because of the two breaking changes.
-- **Related PRs:** #994 (GPU OCR configuration in `docling_adapter.py`) is merged. #981 (OCR settings in the Extract panel) touches the same files as Stage 8. Land or rebase on it before that stage.
+- **Related PRs:** #994 (GPU OCR configuration in `docling_adapter.py`) is merged. #981 (OCR settings in the Extract panel) touches the same files as Stage 8. Land or rebase on it before that stage. #1058 (field descriptions, value formats and unusable replies) changes the same adapter as Stage 1 and merges first.
