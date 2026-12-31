@@ -617,6 +617,7 @@ class TestLineageUtils:
             ("milvus", {"host": "h", "database": "d", "collection_name": "c"}, ("milvus://h:19530", "d.c")),
             ("document_set", {"document_set_name": "s"}, ("docpipe://document_set", "s")),
             ("qdrant", {"host": "q", "port": 6333, "collection_name": "c"}, ("qdrant://q:6333", "c")),
+            ("weaviate", {"host": "w", "port": 8080, "collection_name": "c"}, ("weaviate://w:8080", "c")),
         ],
     )
     def test_get_dataset_info_by_dataset_type(
@@ -729,6 +730,71 @@ class TestLineageUtils:
             )
             == expected
         )
+
+    def test_weaviate_cloud_sink_is_named_by_cluster_url(self) -> None:
+        """A cloud Weaviate sink must carry the cluster host, not the shared generic placeholder (#295).
+
+        The adapter connects to ``cluster_url`` and ignores host/port for cloud, so naming the dataset
+        from host/port (or the ``weaviate://destination`` fallback when neither is set) would collapse
+        every cloud cluster into one dataset and disconnect it from the flow COMPLETE event.
+        """
+        cloud_cfg = {
+            "connection_type": "cloud",
+            "cluster_url": "https://mycluster.weaviate.cloud",
+            "collection_name": "Docs",
+        }
+        expected = ("weaviate://mycluster.weaviate.cloud", "Docs")
+        assert LineageUtils.get_dataset_info(dataset_type="weaviate", config=cloud_cfg, role="destination") == expected
+        sink = {"type": "vectordb", "config": {"provider": "weaviate", "provider_config": cloud_cfg}}
+        assert LineageUtils.derive_dataset_info_from_sink(operator_def=sink) == expected
+
+        # A different cluster is a different dataset; user info in the URL never reaches the event.
+        other = LineageUtils.get_dataset_info(
+            dataset_type="weaviate",
+            config={**cloud_cfg, "cluster_url": "https://user:key@other.weaviate.cloud"},
+            role="destination",
+        )
+        assert other == ("weaviate://other.weaviate.cloud", "Docs")
+        assert "key" not in other[0]
+
+    def test_weaviate_custom_endpoint_keeps_its_previous_identity(self) -> None:
+        """Custom (non-cloud) Weaviate sinks keep the generic host:port identity they already had."""
+        custom = LineageUtils.get_dataset_info(
+            dataset_type="weaviate",
+            config={"host": "w", "port": 8080, "collection_name": "c"},
+            role="destination",
+        )
+        assert custom == ("weaviate://w:8080", "c")
+        # host/port win over a stray cluster_url unless connection_type is cloud, as in the client.
+        stray = LineageUtils.get_dataset_info(
+            dataset_type="weaviate",
+            config={
+                "connection_type": "custom",
+                "host": "w",
+                "port": 8080,
+                "cluster_url": "https://mycluster.weaviate.cloud",
+                "collection_name": "c",
+            },
+            role="destination",
+        )
+        assert stray == custom
+        # A cluster_url without connection_type="cloud" is ignored by the client (custom default).
+        ignored = LineageUtils.get_dataset_info(
+            dataset_type="weaviate",
+            config={"cluster_url": "https://mycluster.weaviate.cloud", "collection_name": "c"},
+            role="destination",
+        )
+        assert ignored == ("weaviate://destination", "output")
+
+    def test_weaviate_cloud_cluster_reference_never_leaks(self) -> None:
+        """A vault:// cluster_url is masked before naming; lineage falls back instead of leaking it."""
+        info = LineageUtils.get_dataset_info(
+            dataset_type="weaviate",
+            config={"connection_type": "cloud", "cluster_url": "vault://weaviate/cluster", "collection_name": "Docs"},
+            role="destination",
+        )
+        assert info == ("weaviate://destination", "output")
+        assert "vault" not in info[0] and "secret" not in str(info)
 
     def test_get_dataset_info_resolves_env_vars_in_dataset_type_and_config(
         self, monkeypatch: pytest.MonkeyPatch

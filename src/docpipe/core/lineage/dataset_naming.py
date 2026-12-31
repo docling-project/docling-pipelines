@@ -6,7 +6,8 @@
 Sources and sinks both go through :func:`get_dataset_info`, so the same physical location gets the same
 dataset ID whichever side of a flow it appears on. Providers whose identity is just "some config fields
 slotted into a template" are described by a :class:`_Rule`; providers that need real logic (local paths,
-Google Drive, web URLs, Milvus ``auth_type``) have a small dedicated function.
+Google Drive, web URLs, Milvus ``auth_type``, Weaviate cloud ``cluster_url``) have a small dedicated
+function.
 
 Constants are imported lazily: ``docpipe.core.constants.constants`` imports this package while it loads,
 so a module-level import here would be circular.
@@ -154,6 +155,25 @@ def _milvus_info(*, config: dict[str, Any]) -> _Info:
     return (f"milvus://{host or 'localhost'}:{config.get('port') or 19530}", name)
 
 
+def _weaviate_info(*, config: dict[str, Any], role: str | None) -> _Info:
+    """Weaviate sink: cloud clusters are named by ``cluster_url``, custom endpoints by host/port.
+
+    Mirrors the adapter client: ``connection_type="cloud"`` connects to ``cluster_url`` and ignores
+    host/port, so a cloud sink's dataset must be named from the cluster URL (host only, never user
+    info) or every cloud cluster collapses into the generic ``weaviate://destination`` placeholder.
+    All other cases delegate to :func:`_generic_info`, which reproduces exactly the identity custom
+    endpoints had before this rule existed.
+    """
+    cluster_url = config.get("cluster_url")
+    if cluster_url and config.get("connection_type") == "cloud":
+        parsed = urlparse(str(cluster_url))
+        if parsed.hostname:
+            name = config.get("index_name") or config.get("collection_name") or _UNKNOWN
+            port = f":{parsed.port}" if parsed.port else ""
+            return (f"weaviate://{parsed.hostname}{port}", str(name))
+    return _generic_info(dataset_type="weaviate", config=config, role=role)
+
+
 def _generic_info(*, dataset_type: str, config: dict[str, Any], role: str | None) -> _Info:
     """Fallback for a type with no rule.
 
@@ -243,6 +263,8 @@ def get_dataset_info(*, dataset_type: str, config: dict[str, Any], role: str | N
         info = _slack_info(config=resolved)
     elif dataset_type == C.PROVIDER_MILVUS:
         info = _milvus_info(config=resolved)
+    elif dataset_type == C.PROVIDER_WEAVIATE:
+        info = _weaviate_info(config=resolved, role=role)
     elif dataset_type in _rules():
         info = _apply_rule(rule=_rules()[dataset_type], config=resolved)
     return info or _generic_info(dataset_type=dataset_type, config=resolved, role=role)
