@@ -51,7 +51,7 @@ class FuturedList:
         """Get future."""
         if 0 <= index < len(self.items):
             return self.items[index].get_future()
-        raise IndexError("Index out of range, given {index=} the list size is {len(self)}")
+        raise IndexError(f"Index out of range, given {index=} the list size is {len(self)}")
 
     def set_entry(self, index, future, count):
         """Set entry."""
