@@ -286,8 +286,8 @@ curl -X GET "http://localhost:8000/api/v1/document-libraries?offset=0&limit=10"
       "description": "Collection of research papers and reports.",
       "documents": null,
       "tags": [],
-      "propagate_source_acls": null,
-      "is_derivative_available": null
+      "propagate_source_acls": true,
+      "is_derivative_available": true
     },
     {
       "id": "85d7a47f-9d81-4ffe-a112-a93b88cd9c70",
@@ -298,11 +298,16 @@ curl -X GET "http://localhost:8000/api/v1/document-libraries?offset=0&limit=10"
       "documents": null,
       "tags": [],
       "propagate_source_acls": null,
-      "is_derivative_available": null
+      "is_derivative_available": false
     }
   ]
 }
 ```
+
+**Where the two flags come from:** `is_derivative_available` and `propagate_source_acls` are read from the document set's
+data card. Values with these names in the document set's `metadata` are ignored. `is_derivative_available` is `true` when
+the card lists at least one vector store. `propagate_source_acls` is `null` until a run records it or a curator sets it.
+See [Resolving derivatives](./DOCUMENT_SET_DATA_CARD.md#resolving-derivatives).
 
 **Example using curl**:
 ```bash

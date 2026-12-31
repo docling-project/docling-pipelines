@@ -264,7 +264,7 @@ class MilvusClient:
             self._client = PyMilvusClient(**client_params)
 
             # Test connection
-            _ = self._client.list_collections()
+            _ = self._client.list_collections(timeout=self.timeout)
             logger.info("Successfully connected to Milvus using %s authentication type", self.auth_type)
             return self._client
 

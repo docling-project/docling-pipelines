@@ -61,6 +61,11 @@ class Hit:
     text: str | None
     score: float
 
+    def __post_init__(self) -> None:
+        """Reject a stored value of another type, such as a list, so only the store that holds it fails."""
+        if not all(isinstance(value, str | None) for value in (self.document_id, self.text)):
+            raise TypeError("A hit's document ID and text must be strings")
+
 
 @dataclass(frozen=True, kw_only=True)
 class ResultItem:

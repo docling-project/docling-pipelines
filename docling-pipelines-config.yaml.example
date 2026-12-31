@@ -119,6 +119,7 @@ retrieval:
     rerank_candidates: 30
 
   # Where each vector store runs: one block of settings per provider, or several named connections.
+  # The keys are the connection keys of the vectordb operator's provider_config.
   # A name must match the "connection" label recorded on the data card. A store whose connection
   # is not listed is skipped and never searched on another cluster.
   vector_stores: {}
@@ -130,9 +131,13 @@ retrieval:
   #     password: "${OPENSEARCH_PASSWORD}"
   #   weaviate:                 # Named connections
   #     weaviate-prod:
-  #       http_host: "weaviate.internal"
-  #       http_port: 8080
+  #       host: "weaviate.internal"
+  #       port: 8080
   #       grpc_port: 50051
+  #   milvus:
+  #     auth_type: "standalone"
+  #     host: "localhost"
+  #     port: 19530
 
   embeddings:
     default_provider: "litellm" # Used when the card records no provider

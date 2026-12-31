@@ -161,6 +161,23 @@ class TestWeaviateClient:
         client.connect()
         mock_connect.assert_called_once()
 
+    @patch("docpipe.core.operators.vectordb.adapters.outbound.weaviate.client.Auth.api_key")
+    @patch("weaviate.connect_to_custom")
+    def test_credentials_are_literal_without_env_resolution(
+        self, mock_connect: MagicMock, mock_api_key: MagicMock
+    ) -> None:
+        """Verify a key that looks like a reference is used as written when resolve_env_vars is off."""
+        client = WeaviateClient(
+            host="wv-host",
+            secure=True,
+            auth_type="api_key",
+            api_key="$ecret",  # pragma: allowlist secret
+            resolve_env_vars=False,
+        )
+        client.connect()
+        mock_connect.assert_called_once()
+        mock_api_key.assert_called_once_with("$ecret")
+
     def test_unset_env_var_raises_exception(self, *, monkeypatch: pytest.MonkeyPatch) -> None:
         """Verify unset environment variable raises DocpipeException with 400 status."""
         monkeypatch.delenv("UNSET_KEY_XYZ", raising=False)

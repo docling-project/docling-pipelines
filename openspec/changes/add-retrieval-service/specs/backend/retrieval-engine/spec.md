@@ -22,11 +22,15 @@ The engine SHALL take the vector stores of each target document set from the der
 - **THEN** routing and ACL handling are the same as without them
 
 ### Requirement: Stores that cannot be routed are skipped with a generic note
-The engine SHALL skip a store, record one generic note code, and mark the response `partial` when the store has no embedding model, has an embedding without `model_id` or `dimension_size`, has an embedding whose `embedding_type` is set and is not `dense`, uses an embedding model that is not allowed, names a provider with no adapter, or names a connection that is not configured. A null `embedding_type` SHALL remain routable. Notes SHALL NOT contain store, host, path, or model names.
+The engine SHALL skip a store, record one generic note code, and mark the response `partial` when the store has no embedding model, has an embedding without `model_id`, has an embedding whose `embedding_type` is set and is not `dense`, uses an embedding model that is not allowed, names a provider with no adapter, or names a connection that is not configured. A null `embedding_type` SHALL remain routable. Notes SHALL NOT contain store, host, path, or model names.
 
 #### Scenario: No embedding model
 - **WHEN** a resolved store has a null embedding
 - **THEN** it is not searched and the note `no_embedding_model` is recorded
+
+#### Scenario: Vector size not recorded
+- **WHEN** a resolved store has an embedding with a model and a null `dimension_size`, for example after a run that stored no new vectors
+- **THEN** it is searched, because the search does not use the recorded size
 
 #### Scenario: Binary embedding type
 - **WHEN** a resolved store has an embedding with `embedding_type` `binary`
@@ -114,14 +118,14 @@ A connection value that is exactly `${NAME}` (`NAME` matching `[A-Za-z_][A-Za-z0
 - **THEN** the value is used as written and nothing is expanded
 
 ### Requirement: Connection settings stay private
-The engine SHALL NOT log, return, cache-key, or put in telemetry any connection setting, credential, host, or driver error text.
+The engine SHALL NOT log, return, cache-key, or put in telemetry any connection setting, credential, host, or driver error text. It SHALL NOT log the question or the document text sent to a model.
 
 #### Scenario: Driver error
 - **WHEN** a store search fails with a driver error that contains a host and a password
 - **THEN** neither appears in the response, the logs, or telemetry attributes
 
 ### Requirement: Query embedding
-The engine SHALL embed the query with the embedding provider and `model_id` recorded for each store, and SHALL embed once per distinct provider, model, and dimension among the targets. A null embedding provider SHALL use `retrieval.embeddings.default_provider`. A failed embedding SHALL fail only the stores that need that model.
+The engine SHALL embed the query with the embedding provider and `model_id` recorded for each store, and SHALL embed once per distinct provider and model among the targets. A null embedding provider SHALL use `retrieval.embeddings.default_provider`. A failed embedding SHALL fail only the stores that need that model.
 
 #### Scenario: Shared model
 - **WHEN** ten stores use the same embedding model
@@ -141,6 +145,10 @@ The engine SHALL search stores concurrently, at most `retrieval.max_concurrent_s
 #### Scenario: One store times out
 - **WHEN** one of three stores exceeds the per-store timeout
 - **THEN** the other two return results and the response is `partial`
+
+#### Scenario: Timed-out call still running
+- **WHEN** `max_concurrent_searches` is 1 and a store call goes on after its timeout
+- **THEN** the next store is searched only after that call has ended
 
 #### Scenario: Large library
 - **WHEN** a library has 30 document sets and `max_document_sets` is 20
@@ -183,6 +191,10 @@ When an inference LLM is configured and at least one hit has text, the engine SH
 - **WHEN** some hits have text and some do not
 - **THEN** only hits with text are used in the synthesis context and all hits are returned
 
+#### Scenario: Several stores
+- **WHEN** a search returns more hits from one store than fit into the context, and hits from a second store
+- **THEN** the context holds hits from both stores
+
 #### Scenario: No LLM
 - **WHEN** no LLM is configured
 - **THEN** `generated_text` is null and the hits are returned
@@ -207,11 +219,15 @@ A document set SHALL be treated as ACL-protected whenever the resolver reports `
 - **THEN** a search on the unprotected set carries no ACL filter, because the engine does not track which sets share a store; a protected derivative must belong to one set only, or every set that shares it must have ACL enabled
 
 ### Requirement: Protected sets are searched only through filterable stores
-For a protected set the engine SHALL search a store only when its provider can filter by `allowed_users` and the store's `allowed_users` column is known, and it SHALL apply the filter for the caller. Any other store of a protected set SHALL be skipped with the note `acl_protected_store_skipped`.
+For a protected set the engine SHALL search a store only when its provider can filter by `allowed_users` and the store's `allowed_users` column is known, and it SHALL apply the filter for the caller. The filter SHALL compare whole user names, and a store whose field cannot do that SHALL NOT be searched. Any other store of a protected set SHALL be skipped with the note `acl_protected_store_skipped`.
 
 #### Scenario: Protected set on a filterable provider
 - **WHEN** a protected set has an OpenSearch store with a known `allowed_users` column
 - **THEN** the search carries the `allowed_users` filter for the caller
+
+#### Scenario: Caller's name is part of a listed name
+- **WHEN** a chunk lists only `bob@example.com` and the caller is `bob`
+- **THEN** the chunk is not returned
 
 #### Scenario: Filter column unknown
 - **WHEN** a protected set has an OpenSearch store and `column_mapping.allowed_users` is null

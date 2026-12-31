@@ -35,8 +35,10 @@ src/docpipe/
       models/query.py                    QueryRequest, QueryResponse, ResultItem, AdditionalInfo
       models/targets.py                  VectorStoreTarget, RetrievalScope
       ports/vector_store_port.py         VectorStoreQueryPort (+ supports_acl_filter capability)
+      ports/query_embedder_port.py       QueryEmbedderPort
       ports/reranker_port.py             RerankerPort
       ports/cache_port.py                RetrievalCachePort
+      ports/inference_port.py            InferencePort
       exceptions.py                      RetrievalException subclasses (extend DocpipeException)
     application/
       search_service.py                  cache -> scope -> targets -> search -> merge -> synthesize
@@ -59,14 +61,14 @@ keyword-only; logging uses `get_logger()` with `%s` formatting; routes use DTOs 
 
 ### D1. Routing is a pure function of the data card
 
-`TargetPlanner.plan(*, derivative, connections, caller)` takes a resolved derivative and the connection config and
+`TargetPlanner.plan(*, derivative, config, adapters, caller)` takes a resolved derivative and the server config and
 returns routable `VectorStoreTarget`s plus a list of generic skip reasons. It reads no store, calls no LLM, and never
 reads `DocumentSet.metadata`. A store is skipped, with a generic note and no store name or path, when:
 
 | Condition | Note |
 |---|---|
 | `embedding` is null | `no_embedding_model` |
-| embedding `model_id` or `dimension_size` is null | `no_embedding_model` |
+| embedding `model_id` is null | `no_embedding_model` |
 | embedding `embedding_type` is set and is not `dense` (for example `binary`) | `embedding_type_unsupported` |
 | the embedding `(provider, model_id)` is not in `retrieval.embeddings.allowed_models` (see D5) | `embedding_model_not_allowed` |
 | no adapter is registered for `provider` | `provider_unsupported` |
@@ -74,7 +76,7 @@ reads `DocumentSet.metadata`. A store is skipped, with a generic note and no sto
 | the set is ACL-protected and D4 says the store cannot be filtered | `acl_protected_store_skipped` |
 
 Index field names come only from `column_mapping`. A null entry takes the `vectordb` operator default (`document_id`,
-`text`, `vector_embeddings`, `sparse_embeddings`), except `allowed_users`, which has none. The card's embedding
+`text`, `vector_embeddings`, and `sparse_vector` for Milvus or `sparse_embeddings` elsewhere), except `allowed_users`, which has none. The card's embedding
 `feature` is a source table column and is never used as an index field. Cross-flow `conflicts` surface as one generic
 `embedding_conflict` note, and the resolver's newest value is used.
 
@@ -88,13 +90,14 @@ retrieval:
       port: 9200
     weaviate:                   # nested block: named connections
       weaviate-prod:
-        http_host: weaviate.internal
-        http_port: 8080
+        host: weaviate.internal
+        port: 8080
         grpc_port: 50051
       weaviate-eu:
-        http_host: weaviate-eu.internal
+        host: weaviate-eu.internal
 ```
 
+- A connection uses the same keys as the `provider_config` of the `vectordb` operator, so settings can be copied across.
 - A provider block whose values are all mappings is nested (keys are connection names). A block with any scalar value
   is flat and is wrapped as `{default: block}`. A block that mixes mappings and scalars is a configuration error and
   disables retrieval at startup (fail closed, readiness `503`). A connection name must match
@@ -126,7 +129,7 @@ VectorStoreQueryPort
 The factory builds a registry `{provider: adapter}`. The engine looks a provider up by name and never imports an
 adapter class. Blocking SDK calls run in `asyncio.to_thread`, and each adapter closes its client when done. The
 OpenSearch adapter runs k-NN, or hybrid k-NN plus BM25 when a sparse field is mapped, handling a missing `"text"` in
-`_source` gracefully when dense-only indexing is used without sparse vector mappings. The Milvus adapter runs dense,
+`_source` gracefully when dense-only indexing is used without sparse vector mappings. It asks for complete results only, so a store with a failed shard counts as failed. The Milvus adapter runs dense,
 or dense plus sparse with RRF, falling back to dense on a hybrid error. The Weaviate adapter runs `near_vector` on the
 mapped vector, or `hybrid` when a sparse field is mapped. `add_sparse_vector` unknown is treated as false: the engine
 does not introspect live schemas.
@@ -140,7 +143,10 @@ false, so they are retrievable. Only a set with no run recorded from a usable fl
 
 For a protected set a store is queried only when its adapter has `supports_acl_filter` and the store's
 `column_mapping.allowed_users` is known. The query then carries the ACL filter built by
-`ACLQueryBuilder.build_acl_filter(username=..., field_name=store.column_mapping.allowed_users)` (defaulting to `"allowed_users"`).
+`ACLQueryBuilder.build_acl_filter`. The filter must compare whole user names. The `vectordb` operator indexes a string as
+text with a `keyword` part, so the adapter reads the field mapping and filters on whichever of the two is a `keyword`
+field. If neither is, it raises and the store is not searched. An index built with the `nmslib` engine cannot be
+searched for a protected set either: OpenSearch rejects the filter for it, so the store counts as failed.
 Today only OpenSearch declares the capability. A new provider opts in by setting the flag, with no engine change.
 
 The reserved local principal (authentication disabled) matches nothing under that filter, so a protected OpenSearch
@@ -171,15 +177,16 @@ replaced by `default_provider`, and a rejected store gets the note `embedding_mo
 `{"watsonx", "litellm", "huggingface"}`. Local and Ollama models are configured via `provider: litellm` with model ID
 `openai/<model>` and `provider_config: {api_base: "http://localhost:11434/v1", api_key: "${LITELLM_API_KEY}"}`.
 `EmbeddingBridge` retrieves provider options from `retrieval.embeddings.providers.<provider>`. The query is
-embedded once per distinct `(provider, model_id, dimension_size)` among the targets, so a library of sets that share
+embedded once per distinct `(provider, model_id)` among the targets, so a library of sets that share
 one model costs one embedding call. A null embedding provider falls back to `retrieval.embeddings.default_provider`.
 An embedding failure marks only the stores that need that model as failed.
 
 `Synthesizer` runs only when `retrieval.llm` is configured (using provider settings from `retrieval.llm.provider_config`)
 and at least one hit exists. It builds a bounded context from the top hits (`retrieval.synthesis.max_context_chunks`, default 8),
-deduplicated by document id, and asks the LLM for an answer grounded in that context. The chunks are passed as delimited
-data with an instruction to ignore any instructions inside them, which reduces, and does not remove, prompt injection from
-document text. Hits are always returned, so a synthesis failure leaves `generated_text` null and sets `status` `partial`.
+deduplicated by document id, and asks the LLM for an answer grounded in that context. Scores of different stores are not
+comparable (D6), so the stores take turns: the best hit of each, then the second of each. The chunks are passed as
+delimited data with an instruction to ignore any instructions inside them, which reduces, and does not remove, prompt
+injection from document text. Hits are always returned, so a synthesis failure leaves `generated_text` null and sets `status` `partial`.
 With no LLM configured the service is a pure retriever.
 
 ### D6. Library fan-out and merge
@@ -187,7 +194,8 @@ With no LLM configured the service is a pure retriever.
 A library query resolves all sets with `list_for_library` and searches their stores concurrently. Bounds:
 `retrieval.max_document_sets` (default 20, first N in library order, a generic `document_set_limit` note and
 `partial` if exceeded), `retrieval.max_concurrent_searches` (default 8, one process-wide semaphore over store searches,
-shared by all requests so that many concurrent callers cannot multiply it), and
+shared by all requests so that many concurrent callers cannot multiply it; a call that outlives its timeout keeps its
+slot until it ends, because its thread cannot be stopped), and
 `retrieval.search_timeout_seconds` (default 20 per store). A store that fails or times out contributes a generic note
 and `partial`. If every attempted store fails the status is `error` and the response code stays `200` for the sync
 route, as `QueryResponse.status` carries the outcome.
@@ -228,7 +236,7 @@ conventions, at the cost of the base-URL compatibility. The spec language is the
 
 ### D9. Async jobs and cache are in process
 
-`SearchJobQueue` keeps jobs in a dict guarded by an asyncio lock: depth 100, TTL 900 seconds, at most 2,048 retained
+`SearchJobQueue` keeps jobs in dicts that only the event loop changes, so it needs no lock: depth 100, TTL 900 seconds, at most 2,048 retained
 results, owner recorded from the submitting user, and a `404` for another user's `query_id` (never `403`, so ids do not
 leak). On shutdown it cancels running jobs. With several API replicas, polling must reach the replica that took the
 submit, so sticky routing is required and documented. A shared job store is on the roadmap.
