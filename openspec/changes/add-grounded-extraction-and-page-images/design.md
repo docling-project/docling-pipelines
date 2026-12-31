@@ -140,8 +140,8 @@ The last five fields appear only on table cells. A plain field has the same stru
 | List of objects in a nested object | A table named by its dotted path: `table_name` `vendor.contacts`, label `vendor.contacts.email` |
 | List inside a table cell | Belongs to the cell's row. Label with an index: `line_items.codes[0]`, or `line_items.taxes[0].rate` for objects |
 | List that mixes objects and plain values | Not a table. One record per value: `<list>[<index>]` or `<list>[<index>].<field>` |
-| Null, empty (`""`) or missing table cell | Record with null value text, never `""`, and `status` `not_found` |
-| Null or empty field outside a table, or empty list | No record |
+| Null, empty (`""`), blank or missing table cell | Record with null value text, never `""`, and `status` `not_found` |
+| Null, empty or blank field outside a table, or empty list | No record |
 | Number or boolean | Text in JSON spelling: `"5"`, `"true"` |
 
 **Without layout.** When only markdown is available, the same record keeps its value and has no position:
