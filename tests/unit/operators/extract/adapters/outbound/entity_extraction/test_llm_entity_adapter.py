@@ -252,7 +252,9 @@ class TestLLMEntityAdapterContentHandling:
     def test_messages_for_a_document_that_fits(self, mock_llm_adapter, litellm_config, sample_schema):
         """A document that fits is sent with the plain schema prompt and the configured options."""
         adapter = LiteLLMEntityAdapter(config=litellm_config)
-        mock_llm_adapter.chat.return_value = "{}"
+        mock_llm_adapter.chat.return_value = json.dumps(
+            dict.fromkeys(adapter._build_json_template(schema=sample_schema))
+        )
 
         adapter.extract_entities_single(doc_id="d", doc_name="d", content="Invoice 1\n", schema=sample_schema)
 
@@ -353,8 +355,8 @@ class TestLLMEntityAdapterJSONParsing:
         entities = result[OperatorConstants.Misc.ENTITIES]
         assert entities["key"] == "value"
 
-    def test_parse_invalid_json_returns_empty_dict(self, mock_llm_adapter, litellm_config):
-        """Test that invalid JSON returns empty dict instead of failing."""
+    def test_invalid_json_fails_the_document_after_a_second_request(self, mock_llm_adapter, litellm_config):
+        """A document without a usable reply is a failure, not a success without entities."""
         adapter = LiteLLMEntityAdapter(config=litellm_config)
 
         mock_response = "This is not JSON at all!"
@@ -367,7 +369,9 @@ class TestLLMEntityAdapterJSONParsing:
             schema=None,
         )
 
-        assert result[OperatorConstants.Extraction.SUCCESS] is True
+        assert mock_llm_adapter.chat.call_count == 2
+        assert result[OperatorConstants.Extraction.SUCCESS] is False
+        assert mock_response not in result[OperatorConstants.Extraction.ERROR]
         entities = result[OperatorConstants.Misc.ENTITIES]
         assert entities == {}
 

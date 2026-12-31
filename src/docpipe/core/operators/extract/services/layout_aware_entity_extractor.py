@@ -25,6 +25,10 @@ logger = get_logger()
 DEFAULT_MAX_INPUT_TOKENS: Final[int] = 4096
 MIN_CONTENT_TOKENS: Final[int] = 256
 TABLE_HEADER_MAX_CHARS: Final[int] = 600
+RETRY_NOTE: Final[str] = (
+    "\n\nAn earlier reply to this request was not the complete JSON object. Reply with that JSON object only. "
+    "Include every requested field, and use null for a value that is not in the document."
+)
 
 _TABLE_SEPARATOR_CHARS: Final[frozenset[str]] = frozenset("|:- \t")
 
@@ -49,18 +53,24 @@ class EntityExtractionChunksError(Exception):
     """Raised when no part of a document could be processed."""
 
 
+class _EmptyReplyError(ValueError):
+    """Raised when the model replies with an empty object although fields were requested."""
+
+
 @dataclass(slots=True)
 class ExtractionOutcome:
     """Result of extracting entities from one document.
 
     Attributes:
         entities: Merged entities.
-        llm_calls: Number of LLM calls made.
+        llm_calls: Number of LLM calls made, including repeated ones.
+        chunks: Number of parts that were processed.
         failed_chunks: Number of parts that gave no usable result.
     """
 
     entities: dict[str, Any] = field(default_factory=dict)
     llm_calls: int = 0
+    chunks: int = 0
     failed_chunks: int = 0
 
 
@@ -98,7 +108,12 @@ class LayoutAwareEntityExtractor:
         self._is_fatal_error = is_fatal_error
 
     def extract(
-        self, *, content: str, schema: dict[str, Any] | None = None, template: dict[str, Any] | None = None
+        self,
+        *,
+        content: str,
+        schema: dict[str, Any] | None = None,
+        template: dict[str, Any] | None = None,
+        doc_id: str = "unknown",
     ) -> ExtractionOutcome:
         """Extract entities from a document.
 
@@ -106,19 +121,22 @@ class LayoutAwareEntityExtractor:
             content: Full document text.
             schema: Schema passed to the prompt builder.
             template: Expected shape of the result: null or a hint for a scalar, a dictionary for a nested
-                object, a list for repeated items. Without it, all parts are always processed.
+                object, a list for repeated items. Without it, all parts are always processed, and a
+                reply can have any fields.
+            doc_id: Name of the document in log messages.
 
         Returns:
             The merged entities with call statistics.
 
         Raises:
-            EntityExtractionChunksError: If every part of a split document failed.
-            Exception: Any error of the LLM call when the document fits one call, or a fatal one.
+            EntityExtractionChunksError: If no part of a split document gave a usable reply.
+            Exception: Any error of the LLM call, or two unusable replies, when the document fits one call.
+                Also a fatal error of the LLM call.
         """
         overhead = self._prompt_overhead(schema=schema)
         budget = self._content_budget(overhead=overhead)
         if self._estimate_tokens(content) <= budget:
-            return self._extract_single(content=content, schema=schema)
+            return self._extract_single(content=content, schema=schema, template=template, doc_id=doc_id)
 
         overhead += self._estimate_tokens("x" * TABLE_HEADER_MAX_CHARS)
         chunks = build_markdown_chunks(
@@ -126,14 +144,14 @@ class LayoutAwareEntityExtractor:
             budget_tokens=self._content_budget(overhead=overhead),
             estimate_tokens=self._estimate_tokens,
         )
-        return self._extract_chunks(chunks=chunks, schema=schema, template=template)
+        return self._extract_chunks(chunks=chunks, schema=schema, template=template, doc_id=doc_id)
 
     def _prompt_overhead(self, *, schema: dict[str, Any] | None) -> int:
         """Return the tokens of the prompt without document text. Zero when only the document text is limited."""
         if self._max_content_tokens is not None:
             return 0
         system_prompt, user_prompt = self._build_prompt(content="", schema=schema)
-        return self._estimate_tokens(system_prompt) + self._estimate_tokens(user_prompt)
+        return self._estimate_tokens(system_prompt) + self._estimate_tokens(user_prompt + RETRY_NOTE)
 
     def _content_budget(self, *, overhead: int) -> int:
         """Return how many tokens of document text fit one call."""
@@ -152,18 +170,21 @@ class LayoutAwareEntityExtractor:
             return MIN_CONTENT_TOKENS
         return budget
 
-    def _extract_single(self, *, content: str, schema: dict[str, Any] | None) -> ExtractionOutcome:
-        """Extract from a document that fits one call. An invalid reply gives no entities."""
-        reply = self._call(content=content, schema=schema)
-        try:
-            entities = self._parse_response(reply)
-        except Exception as exc:
-            logger.warning("The reply of the model is not valid JSON; no entities extracted: %s", type(exc).__name__)
-            entities = {}
-        return ExtractionOutcome(entities=entities, llm_calls=1)
+    def _extract_single(
+        self, *, content: str, schema: dict[str, Any] | None, template: dict[str, Any] | None, doc_id: str
+    ) -> ExtractionOutcome:
+        """Extract from a document that fits one call. Two unusable replies are an error."""
+        outcome = ExtractionOutcome(chunks=1)
+        outcome.entities = self._ask(content=content, schema=schema, template=template, outcome=outcome, doc_id=doc_id)
+        return outcome
 
     def _extract_chunks(
-        self, *, chunks: list[PageChunk], schema: dict[str, Any] | None, template: dict[str, Any] | None
+        self,
+        *,
+        chunks: list[PageChunk],
+        schema: dict[str, Any] | None,
+        template: dict[str, Any] | None,
+        doc_id: str,
     ) -> ExtractionOutcome:
         """Extract part by part and merge the results.
 
@@ -172,54 +193,101 @@ class LayoutAwareEntityExtractor:
         """
         outcome = ExtractionOutcome()
         last_error = ""
+        any_usable = False
         open_rows: list[str] = []
 
         for number, chunk in enumerate(chunks, start=1):
             header = _table_header(open_rows=open_rows, content=chunk.content)
             open_rows = _open_table_rows(text=chunk.content, earlier=open_rows)
-            outcome.llm_calls += 1
+            outcome.chunks += 1
             try:
-                entities = self._parse_response(self._call(content=header + chunk.content, schema=schema))
-                if not isinstance(entities, dict):
-                    raise TypeError(f"expected a JSON object, got {type(entities).__name__}")
+                entities = self._ask(
+                    content=header + chunk.content, schema=schema, template=template, outcome=outcome, doc_id=doc_id
+                )
                 merge_entities(target=outcome.entities, source=entities)
+                any_usable = True
+            except _EmptyReplyError as exc:
+                # Models also answer {} for a part that holds none of the values. That is no loss.
+                last_error = str(exc)
+                logger.debug("Part %d of %d of document %s gave no values", number, len(chunks), doc_id)
             except Exception as exc:
                 if self._is_fatal_error is not None and self._is_fatal_error(exc):
                     raise
                 outcome.failed_chunks += 1
                 last_error = str(exc)
-                logger.warning("Entity extraction failed for part %d of %d: %s", number, len(chunks), exc)
+                logger.warning(
+                    "Entity extraction failed for part %d of %d of document %s: %s", number, len(chunks), doc_id, exc
+                )
 
             if number < len(chunks) and is_complete(template=template, entities=outcome.entities):
                 logger.debug("All fields are filled after part %d of %d", number, len(chunks))
                 break
 
-        if outcome.failed_chunks == outcome.llm_calls:
+        if not any_usable:
             raise EntityExtractionChunksError(
                 f"Entity extraction failed for all {len(chunks)} parts of the document. Last error: {last_error}"
             )
         return outcome
 
-    def _call(self, *, content: str, schema: dict[str, Any] | None) -> str:
-        """Build the prompts for a piece of text and call the model."""
+    def _ask(
+        self,
+        *,
+        content: str,
+        schema: dict[str, Any] | None,
+        template: dict[str, Any] | None,
+        outcome: ExtractionOutcome,
+        doc_id: str,
+    ) -> dict[str, Any]:
+        """Return the entities in a piece of text. Ask once more when the reply is unusable.
+
+        The unusable reply is not sent back. It can be as long as the document text, and would exceed
+        the input limit.
+        """
         system_prompt, user_prompt = self._build_prompt(content=content, schema=schema)
-        return self._llm_call(system_prompt=system_prompt, user_prompt=user_prompt)
+        outcome.llm_calls += 1
+        reply = self._llm_call(system_prompt=system_prompt, user_prompt=user_prompt)
+        try:
+            return self._parse_object(reply=reply, template=template)
+        except Exception as exc:
+            logger.warning("Unusable reply of the model for document %s, asking once more: %s", doc_id, exc)
+
+        outcome.llm_calls += 1
+        reply = self._llm_call(system_prompt=system_prompt, user_prompt=user_prompt + RETRY_NOTE)
+        return self._parse_object(reply=reply, template=template)
+
+    def _parse_object(self, *, reply: str, template: dict[str, Any] | None) -> dict[str, Any]:
+        """Parse a reply that must be an object with at least one of the requested fields.
+
+        A field with a null value counts. A list with one object is accepted, because models return it
+        at times. Without a template, any object is accepted.
+        """
+        entities = self._parse_response(reply)
+        if isinstance(entities, list) and len(entities) == 1:
+            entities = entities[0]
+        if not isinstance(entities, dict):
+            raise TypeError(f"expected a JSON object, got {type(entities).__name__}")
+        if template and not entities:
+            raise _EmptyReplyError("the JSON object is empty")
+        if template and entities.keys().isdisjoint(template):
+            raise ValueError("the JSON object holds none of the requested fields")
+        return entities
 
 
 def has_value(value: Any) -> bool:
-    """Tell whether a value, or anything inside it, is not null and not empty."""
+    """Tell whether a value, or anything inside it, is not null and not blank."""
     if isinstance(value, dict):
         return any(has_value(item) for item in value.values())
     if isinstance(value, list):
         return any(has_value(item) for item in value)
-    return value is not None and value != ""
+    return value is not None and (not isinstance(value, str) or bool(value.strip()))
 
 
 def merge_entities(*, target: dict[str, Any], source: dict[str, Any]) -> None:
     """Merge the entities of a later part into those of the earlier parts, in place.
 
     The first non-empty scalar wins, lists are concatenated and nested objects are merged field by
-    field. List items without any value are dropped, because a model often returns the empty row of
+    field. A later true replaces a false, because false often only means that the part does not mention
+    the topic. List items without any value are dropped, because a model often returns the empty row of
     the template for a part that has no rows.
 
     Args:
@@ -232,7 +300,11 @@ def merge_entities(*, target: dict[str, Any], source: dict[str, Any]) -> None:
             merge_entities(target=current, source=value)
         elif isinstance(current, list) and isinstance(value, list):
             current.extend(_copy_without_empty_rows(value))
-        elif key not in target or (has_value(value) and not has_value(current)):
+        elif (
+            key not in target
+            or (has_value(value) and not has_value(current))
+            or (_is_boolean(value, expected=True) and _is_boolean(current, expected=False))
+        ):
             target[key] = _copy_without_empty_rows(value)
 
 
@@ -240,7 +312,7 @@ def is_complete(*, template: dict[str, Any] | None, entities: dict[str, Any]) ->
     """Tell whether later parts of the document can add nothing.
 
     That is the case when the template has only scalar fields and all of them have a value. A list
-    can always grow, so a template or a result with a list is never complete.
+    can always grow, and a later true replaces a false, so a result with either is never complete.
 
     Args:
         template: Expected shape of the result.
@@ -255,9 +327,16 @@ def is_complete(*, template: dict[str, Any] | None, entities: dict[str, Any]) ->
         if isinstance(expected, dict) and expected:
             if not isinstance(value, dict) or not is_complete(template=expected, entities=value):
                 return False
-        elif not has_value(value):
+        elif not has_value(value) or _is_boolean(value, expected=False):
             return False
     return True
+
+
+def _is_boolean(value: Any, *, expected: bool) -> bool:
+    """Tell whether a value is the expected boolean, as a JSON boolean or as text."""
+    if isinstance(value, str):
+        return value.strip().lower() == str(expected).lower()
+    return value is expected
 
 
 def _copy_without_empty_rows(value: Any) -> Any:

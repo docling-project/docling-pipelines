@@ -14,6 +14,7 @@ This guide describes how to upgrade from `docling-pipelines` **v2.2** to **v3.0*
 |---|------|--------------|------------|
 | 1 | `extract_operator`, LLM entity extraction | Long documents are processed in several LLM calls instead of being cut off | Check the number of LLM calls |
 | 2 | `extract_operator`, flow JSON | `entity_extraction.max_doc_chars` is deprecated | Use `entity_extraction.max_input_tokens` |
+| 3 | `extract_operator`, LLM entity extraction | A document without a usable reply from the model is recorded as failed | Check `failed_docs` after the upgrade |
 
 ---
 
@@ -26,7 +27,7 @@ merged.
 **What to expect:**
 
 - Documents that were cut off before can now have more entities, and use more LLM calls and time.
-- Documents that fit one call get the same prompt as before.
+- Documents that fit one call are still sent whole, in one call.
 - The default limit is now 4096 tokens for the whole prompt, where one token is estimated as four characters.
 - The node metadata has a new counter, `entities_partial_docs_count`, for documents where some calls failed.
 
@@ -64,6 +65,18 @@ thousand tokens are enough for these.
 
 `max_doc_chars` still works for at least two more minor releases, now as the limit for the document text of each
 call. It logs one deprecation warning per Extract node and run. When both are set, `max_input_tokens` is used.
+
+## Unusable replies fail the document
+
+**What changed:** when the model's reply was not valid JSON, or had none of the requested fields, the document was
+stored without entities and counted as successful. Now the request is sent once more. If the second reply is unusable
+too, the document is recorded in `failed_docs`.
+
+**What to expect:**
+
+- Some documents that looked successful are now reported as failed. Their entities were missing before, too.
+- A document whose reply has the requested fields, all with null, still succeeds.
+- A frequent cause is a `max_tokens` value that is too low, because it cuts the reply off.
 
 ---
 

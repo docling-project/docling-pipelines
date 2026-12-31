@@ -500,6 +500,7 @@ class LLMEntityAdapter(EntityExtractionPort):
                 content=content,
                 schema=schema,
                 template=self._build_json_template(schema=schema) if schema else None,
+                doc_id=doc_id,
             )
         except Exception as e:
             error_msg = f"Error extracting entities from document {doc_id}: {e}"
@@ -518,7 +519,7 @@ class LLMEntityAdapter(EntityExtractionPort):
                 "Entities of document %s are incomplete: %d of %d parts failed",
                 doc_id,
                 outcome.failed_chunks,
-                outcome.llm_calls,
+                outcome.chunks,
             )
         return {
             OperatorConstants.Extraction.SUCCESS: True,
@@ -579,7 +580,8 @@ class LLMEntityAdapter(EntityExtractionPort):
         Raises:
             DocpipeException: If the response is not valid JSON
         """
-        parsed = parse_llm_json_response(response, log_on_error=True, log_level="warning")
+        # Not logged: the reply holds values from the document.
+        parsed = parse_llm_json_response(response, log_on_error=False)
         return self._normalise_response(parsed)
 
     def _normalise_response(self, obj: Any) -> Any:
