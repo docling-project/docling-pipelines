@@ -1,9 +1,12 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Application service for persistent event-to-flow mappings."""
 
 import threading
 from typing import ClassVar
 
-from docpipe.core.event_streaming.models import EventMapping
+from docpipe.core.event_streaming.models import DLQ_UNPARSEABLE_ROUTING_KEY, EventMapping
 from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.storage.interfaces.key_value_storage_port import KeyValueStoragePort
@@ -26,8 +29,14 @@ class EventMappingService:
 
     def create_mapping(self, *, key: str, flow_id: str) -> EventMapping:
         """Create a mapping only when its normalized key is unused."""
-        mapping = EventMapping(key=key, flow_id=flow_id)
         storage_key = self._normalize_key(key=key)
+        if storage_key == DLQ_UNPARSEABLE_ROUTING_KEY:
+            raise DocpipeException(
+                f"Routing key '{key}' is reserved for dead-letter placeholders",
+                status_code=400,
+                error_code=ErrorCode.EVENT_MAPPING_INVALID_KEY,
+            )
+        mapping = EventMapping(key=key, flow_id=flow_id)
 
         with self._write_lock:
             if self._storage.record_exists(collection=EVENT_MAPPINGS_COLLECTION, key=storage_key):
@@ -47,6 +56,12 @@ class EventMappingService:
     def get_mapping(self, *, key: str) -> EventMapping:
         """Resolve a case-insensitive routing key or raise if it is not registered."""
         storage_key = self._normalize_key(key=key)
+        if storage_key == DLQ_UNPARSEABLE_ROUTING_KEY:
+            raise DocpipeException(
+                f"Event mapping for key '{key}' was not found",
+                status_code=404,
+                error_code=ErrorCode.EVENT_MAPPING_NOT_FOUND,
+            )
 
         record = self._storage.get_record(collection=EVENT_MAPPINGS_COLLECTION, key=storage_key)
         if record is None:
@@ -61,6 +76,12 @@ class EventMappingService:
     def update_mapping(self, *, key: str, flow_id: str) -> EventMapping:
         """Update the flow ID for an existing mapping, preserving its registered key spelling."""
         storage_key = self._normalize_key(key=key)
+        if storage_key == DLQ_UNPARSEABLE_ROUTING_KEY:
+            raise DocpipeException(
+                f"Routing key '{key}' is reserved for dead-letter placeholders",
+                status_code=400,
+                error_code=ErrorCode.EVENT_MAPPING_INVALID_KEY,
+            )
 
         with self._write_lock:
             existing_mapping = self.get_mapping(key=key)
@@ -75,6 +96,12 @@ class EventMappingService:
     def delete_mapping(self, *, key: str) -> None:
         """Delete a mapping by its case-insensitive key."""
         storage_key = self._normalize_key(key=key)
+        if storage_key == DLQ_UNPARSEABLE_ROUTING_KEY:
+            raise DocpipeException(
+                f"Event mapping for key '{key}' was not found",
+                status_code=404,
+                error_code=ErrorCode.EVENT_MAPPING_NOT_FOUND,
+            )
         with self._write_lock:
             self.get_mapping(key=key)
             self._storage.delete_record(collection=EVENT_MAPPINGS_COLLECTION, key=storage_key)

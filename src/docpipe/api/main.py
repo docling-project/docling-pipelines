@@ -15,7 +15,6 @@ import logging
 import os
 import shutil
 import subprocess  # nosec B404
-import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -48,6 +47,7 @@ from docpipe.api.auth.oauth2_routes import router as oauth2_router
 from docpipe.api.auth.ports import AuthenticatorPort
 from docpipe.api.auth.session_cookie import clear_session_cookie, set_session_cookie
 from docpipe.api.auth.startup_validation import validate_auth_startup
+from docpipe.api.dto.flow_dto import HealthCheckResponse
 from docpipe.api.middleware.api_logging_middleware import ApiLoggingMiddleware
 from docpipe.api.middleware.error_handler import (
     docpipe_exception_handler,
@@ -65,23 +65,17 @@ from docpipe.api.middleware.rate_limit import (
 from docpipe.api.middleware.security_headers import SecurityHeadersMiddleware
 from docpipe.api.middleware.transaction_middleware import TransactionMiddleware
 from docpipe.api.openapi import build_custom_openapi
-from docpipe.core.constants.constants import EnvironmentVariables
+from docpipe.core.bootstrap import (
+    configure_process_logging,
+    initialize_platform_services,
+    register_custom_operators_path,
+)
 from docpipe.core.event_streaming.factory import EventStreamingFactory
 from docpipe.core.job_management.adapters.config.job_management_factory import get_default_factory
 from docpipe.exceptions.docpipe_exceptions import DocpipeException, ExternalServiceError
 from docpipe.utils.infrastructure.audit import sanitize_for_log
-from docpipe.utils.infrastructure.logging import (
-    configure_third_party_loggers,
-    set_dpk_log_level_from_ds_log_level,
-    setup_logging,
-)
 
-set_dpk_log_level_from_ds_log_level()
-setup_logging()
-log_level_name = os.getenv(EnvironmentVariables.DS_LOG_LEVEL, "INFO").upper()
-log_level = logging.getLevelName(log_level_name)
-_handler = logging.StreamHandler(sys.stdout)
-configure_third_party_loggers(log_level=log_level, handler=_handler)
+configure_process_logging()
 
 logger = logging.getLogger(__name__)
 
@@ -178,21 +172,7 @@ def _start_bff() -> tuple[subprocess.Popen | None, str]:
 
 def _initialize_platform_services() -> None:
     """Initialize storage, secret providers and audit handlers, failing startup on a storage error."""
-    try:
-        get_default_factory().initialize_storage()
-    except Exception as exc:
-        msg = f"STARTUP ERROR — storage initialization failed: {exc}"
-        print(msg, file=sys.stderr, flush=True)
-        logger.error("Storage initialization failed during startup: %s", exc)
-        raise
-    # Register secret providers (no-op when secrets.vault.enabled=false in config)
-    from docpipe.integrations.secrets.vault_initializer import initialize_secret_providers
-
-    initialize_secret_providers()
-    # Build the audit handlers now so a bad audit.file shows up at start-up (fail-open: stdout stays active)
-    from docpipe.utils.infrastructure.audit import initialize_audit_logger
-
-    initialize_audit_logger()
+    initialize_platform_services(storage_factory_getter=get_default_factory)
 
 
 def _create_bff_client(*, started_bff_url: str) -> httpx.AsyncClient | None:
@@ -208,14 +188,7 @@ def _create_bff_client(*, started_bff_url: str) -> httpx.AsyncClient | None:
 
 def _register_custom_operators_path() -> None:
     """Add the custom operators catalog to ``DOCPIPE_CUSTOM_OPERATORS`` for runtime discovery."""
-    from docpipe.utils.infrastructure.filesystem import get_data_path
-
-    custom_operators_dir = get_data_path(sub_dir="/custom_operators")
-    existing_custom_ops = os.getenv(EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS, "")
-    custom_op_paths = [p for p in existing_custom_ops.split(",") if p.strip()]
-    if custom_operators_dir not in custom_op_paths:
-        custom_op_paths.append(custom_operators_dir)
-        os.environ[EnvironmentVariables.DOCPIPE_CUSTOM_OPERATORS] = ",".join(custom_op_paths)
+    register_custom_operators_path()
 
 
 def _terminate_bff(*, bff_process: subprocess.Popen) -> None:
@@ -244,11 +217,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         Control to the running application.
     """
     app.state.bff_client = None
+    app.state.event_listener = None
     async with AsyncExitStack() as cleanup:
         cleanup.callback(_reset_auth_on_shutdown)
         _initialize_auth_at_startup()
         _initialize_platform_services()
         event_listener = EventStreamingFactory.create_kafka_listener()
+        app.state.event_listener = event_listener
         bff_process, started_bff_url = _start_bff()
         if bff_process is not None:
             cleanup.callback(_terminate_bff, bff_process=bff_process)
@@ -420,9 +395,14 @@ async def root():
     operation_id="health_check",
     summary="Health check endpoint",
 )
-async def health_check():
+async def health_check(request: Request) -> HealthCheckResponse:
     """Health check endpoint returning service status."""
-    from docpipe.api.dto.flow_dto import HealthCheckResponse
+    listener = getattr(request.app.state, "event_listener", None)
+    if listener is not None and not listener.is_healthy():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Event streaming listener is unhealthy",
+        )
 
     return HealthCheckResponse(status="healthy")
 

@@ -21,13 +21,14 @@
     },
     "routing_key": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_-]+$"
+      "pattern": "^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*$"
     },
     "operation": {
       "type": "string",
       "enum": [
         "create",
-        "update"
+        "update",
+        "delete"
       ]
     },
     "file_reference": {

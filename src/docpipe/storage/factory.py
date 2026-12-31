@@ -10,6 +10,7 @@ from docpipe.storage.duck_db.duckdb_table_storage import DuckDBTableStorage
 from docpipe.storage.file_system.key_value_file_system_storage import KeyValueFileSystemStorage
 from docpipe.storage.interfaces.key_value_storage_port import KeyValueStoragePort
 from docpipe.storage.interfaces.table_storage_port import TableStoragePort
+from docpipe.storage.postgres.postgres_key_value_storage import PostgresKeyValueStorage
 from docpipe.storage.postgres.postgres_table_storage import PostgresTableStorage
 from docpipe.utils.infrastructure.logging import get_logger
 
@@ -24,7 +25,7 @@ class StorageFactory:
     """
 
     # Supported storage types
-    SUPPORTED_KEY_VALUE_TYPES: ClassVar[list[str]] = ["filesystem", "duckdb"]
+    SUPPORTED_KEY_VALUE_TYPES: ClassVar[list[str]] = ["filesystem", "duckdb", "postgres"]
     SUPPORTED_TABLE_TYPES: ClassVar[list[str]] = ["duckdb", "postgres"]
 
     # Settings each table storage backend takes. Callers pass one storage block with
@@ -39,7 +40,7 @@ class StorageFactory:
         """Create a key-value storage instance.
 
         Args:
-            storage_type: Type of storage ("filesystem", "duckdb")
+            storage_type: Type of storage ("filesystem", "duckdb", "postgres")
             **config: Storage-specific configuration
 
         Returns:
@@ -56,10 +57,13 @@ class StorageFactory:
         """
         logger.debug("Creating key-value storage: %s", storage_type)
 
-        if storage_type == "filesystem":
+        norm_type = storage_type.lower() if isinstance(storage_type, str) else storage_type
+        if norm_type == "filesystem":
             return KeyValueFileSystemStorage(**config)
-        if storage_type == "duckdb":
+        if norm_type == "duckdb":
             return DuckDBKeyValueStorage(**config)
+        if norm_type == "postgres":
+            return PostgresKeyValueStorage(**config)
         raise ValueError(
             f"Unsupported key-value storage type: '{storage_type}'. "
             f"Supported types: {', '.join(StorageFactory.SUPPORTED_KEY_VALUE_TYPES)}"

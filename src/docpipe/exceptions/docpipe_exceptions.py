@@ -111,6 +111,10 @@ class LockTimeoutError(FlowExecutionFailedException):
     """Raised when acquiring a shared or exclusive lock times out."""
 
 
+class FlowCancelledException(FlowExecutionFailedException):
+    """Raised when cooperative cancellation stops a streaming flow between nodes."""
+
+
 class FlowValidationException(DocpipeException):
     """Flowvalidationexception."""
 
