@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Schema-based processing for entity curation.
 
@@ -293,7 +296,7 @@ class SchemaProcessor:
         logger.debug(
             "Applying transformation '%s' with arguments: %s",
             transform_name,
-            ", ".join(f"{k}={v!r} (type={type(v).__name__})" for k, v in kwargs.items()),
+            ", ".join(f"{k} (type={type(v).__name__})" for k, v in kwargs.items()),
         )
 
         try:
@@ -302,8 +305,8 @@ class SchemaProcessor:
             logger.warning(
                 "Transformation %s failed: %s. Arguments were: %s",
                 transform_name,
-                e,
-                ", ".join(f"{k}={v!r}" for k, v in kwargs.items()),
+                type(e).__name__,
+                ", ".join(kwargs),
             )
             return None
 
@@ -343,7 +346,7 @@ class SchemaProcessor:
         logger.debug(
             "Applying transformation '%s' with arguments: %s",
             transform_name,
-            ", ".join(f"{k}={v!r} (type={type(v).__name__})" for k, v in kwargs.items()),
+            ", ".join(f"{k} (type={type(v).__name__})" for k, v in kwargs.items()),
         )
 
         try:
@@ -352,8 +355,8 @@ class SchemaProcessor:
             logger.warning(
                 "Transformation %s failed: %s. Arguments were: %s",
                 transform_name,
-                e,
-                ", ".join(f"{k}={v!r}" for k, v in kwargs.items()),
+                type(e).__name__,
+                ", ".join(kwargs),
             )
             return None
 

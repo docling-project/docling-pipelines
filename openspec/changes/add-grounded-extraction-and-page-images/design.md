@@ -140,8 +140,8 @@ The last five fields appear only on table cells. A plain field has the same stru
 | List of objects in a nested object | A table named by its dotted path: `table_name` `vendor.contacts`, label `vendor.contacts.email` |
 | List inside a table cell | Belongs to the cell's row. Label with an index: `line_items.codes[0]`, or `line_items.taxes[0].rate` for objects |
 | List that mixes objects and plain values | Not a table. One record per value: `<list>[<index>]` or `<list>[<index>].<field>` |
-| Null, empty (`""`) or missing table cell | Record with null value text, never `""`, and `status` `not_found` |
-| Null or empty field outside a table, or empty list | No record |
+| Null, empty (`""`), blank or missing table cell | Record with null value text, never `""`, and `status` `not_found` |
+| Null, empty or blank field outside a table, or empty list | No record |
 | Number or boolean | Text in JSON spelling: `"5"`, `"true"` |
 
 **Without layout.** When only markdown is available, the same record keeps its value and has no position:
@@ -164,7 +164,7 @@ The last five fields appear only on table cells. A plain field has the same stru
 | Formats without page positions, for example Markdown and plain text | No |
 | One table item with locations on several pages | Not for the cells of that table (12.1) |
 
-**Table columns** are all fields that occur in any row, in the order in which they first occur. `table_col_index` is the position in that order. The inverse function rebuilds the object from the labels and indexes. Field names that contain a dot or a bracket cannot be told apart from nesting, so they come back as nested objects.
+**Table columns** are all fields that occur in any row, in the order in which they first occur. `table_col_index` is the position in that order. A row whose list in a cell is shorter than in other rows has no record for the missing items. The inverse function rebuilds the object from the labels and indexes. Field names that contain a dot or a bracket cannot be told apart from nesting, so they come back as nested objects.
 
 Ids are numbered in document order, from 1, and are unique within a document.
 

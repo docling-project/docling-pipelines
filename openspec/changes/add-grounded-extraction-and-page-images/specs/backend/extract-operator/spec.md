@@ -305,11 +305,15 @@ The operator SHALL write `<output_column>` (default `entities`) as a JSON string
 - **THEN** the remaining two rows each hold their own records
 
 ### Requirement: Page results of the docling entity provider
-The `docling` entity provider returns one result per page. The operator SHALL merge them with the rules for chunks: the first non-empty scalar wins and lists are concatenated. Each record SHALL carry the number of the page its value came from, with a null box and status `not_found`. Page errors SHALL be logged. A document SHALL fail when no page gives data and at least one page has an error, and SHALL count in `entities_partial_docs_count` when some pages give data and others have an error.
+The `docling` entity provider returns one result per page. The operator SHALL merge them with the rules for chunks, also for booleans. Each record SHALL carry the number of the page its value came from, with a null box and status `not_found`. Page errors SHALL be logged. A document SHALL fail when no page gives data and at least one page has an error, and SHALL count in `entities_partial_docs_count` when some pages give data and others have an error.
 
 #### Scenario: Two pages
 - **WHEN** page 1 gives `invoice_number` and one line item, and page 2 gives one more line item
 - **THEN** `entities` has records for the invoice number with page number 1 and for two table rows, the second with page number 2
+
+#### Scenario: Boolean replaced by a later page
+- **WHEN** page 1 gives `paid: false` and page 2 gives `paid: true`
+- **THEN** the record holds `"true"` with page number 2
 
 #### Scenario: All pages have errors
 - **WHEN** every page returns text that is not valid JSON
@@ -361,7 +365,7 @@ Each record SHALL carry `key.semantic_label`, the value text, a `bbox` (`x`, `y`
 - **THEN** the records hold `"5"` and `"true"`
 
 ### Requirement: Null values in key-value records
-Null or empty scalars outside tables, and empty lists, SHALL have no record. In a table, a cell that is null, an empty string or missing SHALL have a record with null value text and status `not_found`, so that every row has the same columns.
+Null or empty scalars outside tables, and empty lists, SHALL have no record. Text of whitespace only SHALL be treated as empty. In a table, a cell that is null, empty or missing SHALL have a record with null value text and status `not_found`, so that every row has the same columns.
 
 #### Scenario: Missing table cell
 - **WHEN** the first line item has `description` and `amount` and the second has only `amount`
@@ -370,6 +374,10 @@ Null or empty scalars outside tables, and empty lists, SHALL have no record. In 
 #### Scenario: Empty table cell
 - **WHEN** the LLM returns `""` for the description of a line item
 - **THEN** its record has null value text, not an empty string, and status `not_found`
+
+#### Scenario: Blank text
+- **WHEN** the LLM returns `"   "` for a field outside a table and for a table cell
+- **THEN** the field has no record, and the record of the cell has null value text
 
 ### Requirement: Opt-in page images
 The operator SHALL accept `text_extraction.page_images` (boolean, default false) for `docling_library` and `docling_serve`. When true, it SHALL store one PNG per rendered page under `results/{job_run_id}/{doc_uuid}/page_images/{page_no}.png`, with Docling's 1-based page numbers. Outside a job run, a generated identifier SHALL replace `job_run_id`. When false, requests, output columns and storage SHALL be unaffected.

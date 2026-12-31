@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Operator metadata API response Data Transfer Objects (DTOs).
 
 This module defines Pydantic models for operator metadata API responses,
@@ -273,7 +276,7 @@ class OperatorMetadataItem(BaseModel):
                     "features": {
                         "entities": {
                             "type": "string",
-                            "description": "JSON string of extracted entities matching the provided schema.",
+                            "description": "JSON list of key-value records, one per extracted value.",
                             "required": None,
                             "default": None,
                             "available_for_filter": True,

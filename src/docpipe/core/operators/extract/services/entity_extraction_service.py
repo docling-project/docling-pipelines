@@ -21,6 +21,7 @@ from docpipe.core.constants.constants import ExecutionStatus, Metrics
 from docpipe.core.constants.operator_constants import OperatorConstants
 from docpipe.core.operators.abstract_operator import AbstractOperator
 from docpipe.core.operators.extract.ports.outbound.entity_extraction import EntityExtractionPort
+from docpipe.core.operators.extract.services.kvp_entity_builder import build_kvp_entities
 from docpipe.core.operators.functional.doc_id_hash import DocIdHashOperator
 from docpipe.utils.data.transform import TransformUtils
 from docpipe.utils.document_class_utils import DocumentClassUtils
@@ -143,6 +144,7 @@ class EntityExtractionService:
         document_types, schema_templates = self.prepare_schemas(table=table)
         doc_tasks = self._prepare_document_tasks(table, document_types, metadata)
         entities_list: list[dict[str, Any]] = [{} for _ in range(table.num_rows)]
+        grounding_list: list[dict[str, Any]] = [{} for _ in range(table.num_rows)]
 
         logger.info(
             "Processing %s documents in parallel with %s workers using %s",
@@ -152,10 +154,12 @@ class EntityExtractionService:
         )
 
         # Process documents in parallel and collect results
-        self._process_documents_parallel(doc_tasks, schema_templates, entities_list, metadata)
+        self._process_documents_parallel(doc_tasks, schema_templates, entities_list, metadata, grounding_list)
 
         # Add entities to table and finalize
-        table = self._finalize_table(table=table, entities_list=entities_list, metadata=metadata)
+        table = self._finalize_table(
+            table=table, entities_list=entities_list, metadata=metadata, grounding_list=grounding_list
+        )
         metadata = self._set_execution_status(metadata=metadata)
 
         return [table], metadata
@@ -254,6 +258,7 @@ class EntityExtractionService:
         schema_templates: dict[str, dict],
         entities_list: list[dict[str, Any]],
         metadata: dict[str, Any],
+        grounding_list: list[dict[str, Any]] | None = None,
     ) -> None:
         """Process documents in parallel using ThreadPoolExecutor.
 
@@ -262,6 +267,7 @@ class EntityExtractionService:
             schema_templates: Cache of loaded schemas by document type
             entities_list: List to populate with extracted entities
             metadata: Metadata dictionary for tracking results
+            grounding_list: List to populate with the locations of the entities
         """
         # Progress tracking variables
         completed_count = 0
@@ -293,7 +299,7 @@ class EntityExtractionService:
                     failed_count += 1
 
                 # Handle the extraction result
-                self._handle_extraction_result(future, task, entities_list, metadata)
+                self._handle_extraction_result(future, task, entities_list, metadata, grounding_list)
 
                 # Update progress periodically (every update_interval seconds)
                 current_time = time.time()
@@ -378,6 +384,7 @@ class EntityExtractionService:
         task: dict[str, Any],
         entities_list: list[dict[str, Any]],
         metadata: dict[str, Any],
+        grounding_list: list[dict[str, Any]] | None = None,
     ) -> None:
         """Handle the result of a single extraction task.
 
@@ -386,6 +393,7 @@ class EntityExtractionService:
             task: Task dictionary with document information
             entities_list: List to populate with extracted entities
             metadata: Metadata dictionary for tracking results
+            grounding_list: List to populate with the locations of the entities
         """
         idx = task["idx"]
 
@@ -393,9 +401,12 @@ class EntityExtractionService:
             result = future.result()
 
             if result[OperatorConstants.Extraction.SUCCESS]:
+                entities, grounding = self.read_result(result=result)
                 # All shared data structure updates need thread safety
                 with self._metadata_lock:
-                    entities_list[idx] = result[OperatorConstants.Misc.ENTITIES]
+                    entities_list[idx] = entities
+                    if grounding_list is not None:
+                        grounding_list[idx] = grounding
                     metadata[Metrics.External.PROCESSED_DOCS] += 1
                     self.count_partial_document(result=result, metadata=metadata)
                 logger.debug("Extracted entities for document %s:\n %s", task["doc_name"], entities_list[idx])
@@ -414,6 +425,7 @@ class EntityExtractionService:
         table: pa.Table,
         entities_list: list[dict[str, Any]],
         metadata: dict[str, Any],
+        grounding_list: list[dict[str, Any]] | None = None,
     ) -> pa.Table:
         """Add entities column and hash IDs to table.
 
@@ -421,6 +433,7 @@ class EntityExtractionService:
             table: PyArrow table to finalize
             entities_list: List of extracted entities
             metadata: Metadata dictionary containing processing stats
+            grounding_list: Locations of the entities of each document
 
         Returns:
             Finalized PyArrow table with entities and hash columns
@@ -433,9 +446,11 @@ class EntityExtractionService:
             if self.expand_extracted_data and entities_list:
                 table = self.expand_entities_columns(table=table, entities_list=entities_list)
 
-            # Add entities column - convert to JSON strings for PyArrow compatibility
-            entities_json_list: list[str] = [json.dumps(entity) if entity else "{}" for entity in entities_list]
-            table = TransformUtils.add_column(table=table, name=self.output_column, content=entities_json_list)
+            table = TransformUtils.add_column(
+                table=table,
+                name=self.output_column,
+                content=self.to_entities_column(entities_list=entities_list, grounding_list=grounding_list),
+            )
 
             # Ensure doc_id_hash column exists
             if self.doc_id_hash_column not in table.column_names:
@@ -582,6 +597,45 @@ class EntityExtractionService:
         except Exception as e:
             # Don't fail extraction if progress update fails
             logger.warning("Failed to update extraction progress: %s", e, extra=self.common_log_arguments)
+
+    @staticmethod
+    def read_result(*, result: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return the entities and their locations from a successful result.
+
+        Args:
+            result: Result of ``extract_entities_single``
+
+        Returns:
+            Tuple of (entities, grounding). Grounding is empty when the adapter does not locate values.
+
+        Raises:
+            TypeError: If the entities are not an object
+        """
+        entities = result.get(OperatorConstants.Misc.ENTITIES)
+        if entities is None:
+            entities = {}
+        if not isinstance(entities, dict):
+            raise TypeError(f"Entity adapter must return the entities as an object, got {type(entities).__name__}")
+        return entities, result.get(OperatorConstants.Extraction.GROUNDING) or {}
+
+    @staticmethod
+    def to_entities_column(
+        *, entities_list: list[dict[str, Any]], grounding_list: list[dict[str, Any]] | None = None
+    ) -> list[str]:
+        """Convert the entities of each document to a JSON list of key-value records.
+
+        Args:
+            entities_list: Extracted object of each document
+            grounding_list: Locations of the entities of each document
+
+        Returns:
+            JSON string of each document, ``[]`` when nothing was extracted
+        """
+        groundings = grounding_list if grounding_list is not None else [{}] * len(entities_list)
+        return [
+            json.dumps(build_kvp_entities(extracted=entities, grounding=grounding))
+            for entities, grounding in zip(entities_list, groundings, strict=True)
+        ]
 
     @staticmethod
     def count_partial_document(*, result: dict[str, Any], metadata: dict[str, Any]) -> None:

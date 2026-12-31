@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 import json
 import unittest
 from unittest.mock import MagicMock, patch
@@ -5,6 +8,7 @@ from unittest.mock import MagicMock, patch
 import pyarrow as pa
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.extract.services.kvp_entity_builder import build_kvp_entities
 from docpipe.core.operators.functional.entity_curation.entity_curation_operator import (
     EntityCurationOperator,
 )
@@ -41,8 +45,8 @@ class TestEntityCurationOperator(unittest.TestCase):
     def test_validate_success(self):
         """Test validation with valid configuration"""
         operator = EntityCurationOperator(config=self.config)
-        errors = []
-        warnings = []
+        errors: list[str] = []
+        warnings: list[str] = []
         available_features = ["entities", "document_type", "id", "name"]
 
         operator.validate(errors=errors, warnings=warnings, available_features=available_features)
@@ -53,8 +57,8 @@ class TestEntityCurationOperator(unittest.TestCase):
     def test_validate_missing_entities_column(self):
         """Test validation with missing entities column"""
         operator = EntityCurationOperator(config=self.config)
-        errors = []
-        warnings = []
+        errors: list[str] = []
+        warnings: list[str] = []
         available_features = ["document_type", "id", "name"]  # Missing entities
 
         operator.validate(errors=errors, warnings=warnings, available_features=available_features)
@@ -65,8 +69,8 @@ class TestEntityCurationOperator(unittest.TestCase):
     def test_validate_missing_document_type_column(self):
         """Test validation with missing document_type column"""
         operator = EntityCurationOperator(config=self.config)
-        errors = []
-        warnings = []
+        errors: list[str] = []
+        warnings: list[str] = []
         available_features = ["entities", "id", "name"]  # Missing document_type
 
         operator.validate(errors=errors, warnings=warnings, available_features=available_features)
@@ -100,7 +104,9 @@ class TestEntityCurationOperator(unittest.TestCase):
                 "id": ["doc1"],
                 "name": ["invoice.pdf"],
                 "document_type": ["invoice"],
-                "entities": [{"invoice_number": "INV-001", "total_amount": "$1,234.56"}],
+                "entities": [
+                    json.dumps(build_kvp_entities(extracted={"invoice_number": "INV-001", "total_amount": "$1,234.56"}))
+                ],
             }
         )
 
@@ -134,7 +140,7 @@ class TestEntityCurationOperator(unittest.TestCase):
                 "id": ["doc1"],
                 "name": ["document.pdf"],
                 "document_type": ["unknown_type"],
-                "entities": [{"field1": "value1", "field2": "value2"}],
+                "entities": [json.dumps(build_kvp_entities(extracted={"field1": "value1", "field2": "value2"}))],
             }
         )
 

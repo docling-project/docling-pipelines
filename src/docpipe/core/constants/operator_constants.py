@@ -828,6 +828,7 @@ class OperatorConstants:
         STATUS: Final[str] = "status"
         SUCCESS: Final[str] = "success"
         FAILED_CHUNKS: Final[str] = "failed_chunks"
+        GROUNDING: Final[str] = "grounding"
 
         # Extraction Configuration
         KEY: Final[str] = "key"

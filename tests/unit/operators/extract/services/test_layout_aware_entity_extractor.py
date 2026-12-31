@@ -265,6 +265,13 @@ def test_error_of_a_single_call_is_raised():
         _extractor(FakeModel(RuntimeError("timeout"))).extract(content="short")
 
 
+@pytest.mark.parametrize(
+    ("reply", "expected"), [('[{"a": 1}]', {"a": 1}), ('[{"a": 1}, {"a": 2}]', {}), ("[1]", {}), ('"text"', {})]
+)
+def test_single_call_result_is_always_an_object(reply, expected):
+    assert _extractor(FakeModel(reply)).extract(content="short").entities == expected
+
+
 def test_large_schema_leaves_the_minimum_and_warns():
     model = FakeModel()
     extractor = LayoutAwareEntityExtractor(
