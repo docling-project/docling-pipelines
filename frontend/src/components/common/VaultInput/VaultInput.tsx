@@ -122,7 +122,9 @@ export function VaultInput({
           disabled={disabled}
           invalid={invalid}
           invalidText={invalidText}
-          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => { onChange(e.target.value); }}
+          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+            onChange(e.target.value);
+          }}
           helperText={helperText}
         />
       );
@@ -138,7 +140,9 @@ export function VaultInput({
         disabled={disabled}
         invalid={invalid}
         invalidText={invalidText}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) => { onChange(e.target.value); }}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+          onChange(e.target.value);
+        }}
         helperText={helperText}
       />
     );
@@ -153,13 +157,17 @@ export function VaultInput({
         ? trimmed
         : '••••••••';
 
+    const headerContent = labelComponent ?? (!hideLabel ? <span className={styles.label}>{labelText}</span> : null);
+
     return (
       <div className={styles.container}>
-        <div className={styles.headerRow}>
-          <div className={styles.labelSection}>
-            {labelComponent ?? (!hideLabel ? <span className={styles.label}>{labelText}</span> : null)}
+        {headerContent && (
+          <div className={styles.headerRow}>
+            <div className={styles.labelSection}>
+              {headerContent}
+            </div>
           </div>
-        </div>
+        )}
         <div
           id={id}
           className={isEmpty ? styles.readOnlyEmpty : styles.readOnlyValue}

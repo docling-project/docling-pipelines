@@ -1660,7 +1660,7 @@ export function Canvas(): React.JSX.Element {
                 isPanelOpen && !isAboutPanelOpen ? styles.readOnlyBadgeShifted : ''
               }`}
             >
-              <Tooltip align="bottom" label={flowReadOnlyReason}>
+              <Tooltip align="bottom" label={flowReadOnlyReason ?? intl.formatMessage(messages.readOnlyBadge)}>
                 <button
                   type="button"
                   className={styles.readOnlyBadge}

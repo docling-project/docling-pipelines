@@ -13,6 +13,7 @@ import {
   TextInput,
 } from '@carbon/react';
 import { Add, SubtractAlt } from '@carbon/icons-react';
+import { maskSensitiveJsonValues, redactUrlCredentials } from '@/utils/json';
 import styles from './ListInput.module.scss';
 import { messages } from './ListInput.messages';
 
@@ -199,7 +200,9 @@ export function ListInput({
               {pageItems.map((item, idx) => {
                 const absoluteIndex = pageStart + idx;
                 const displayValue =
-                  typeof item === 'string' ? item : (JSON.stringify(item) ?? String(item));
+                  typeof item === 'string'
+                    ? redactUrlCredentials(item)
+                    : (JSON.stringify(maskSensitiveJsonValues(item)) ?? String(item));
                 return (
                   <TableRow key={`${absoluteIndex}-${displayValue}`}>
                     <TableCell className={styles.valueCell}>{displayValue}</TableCell>

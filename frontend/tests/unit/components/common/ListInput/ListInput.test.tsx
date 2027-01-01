@@ -237,4 +237,19 @@ describe('ListInput', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.getByText('-')).toBeDefined();
   });
+
+  it('readOnly redacts URL credentials and masks sensitive fields in object items', () => {
+    renderListInput({
+      items: [
+        'https://user:pass@storage.example.com/bucket', // pragma: allowlist secret
+        { endpoint: 'https://example.com', apiKey: 'raw-key-123' } as unknown as string, // pragma: allowlist secret
+      ],
+      readOnly: true,
+    });
+
+    expect(screen.getByText('https://••••••••@storage.example.com/bucket')).toBeDefined();
+    expect(screen.getByText('{"endpoint":"https://example.com","apiKey":"••••••••"}')).toBeDefined();
+    expect(document.body.textContent).not.toContain('user:pass');
+    expect(document.body.textContent).not.toContain('raw-key-123');
+  });
 });

@@ -42,4 +42,23 @@ describe('ReadOnlyFieldValue', () => {
     expect(el?.getAttribute('data-readonly-value')).toBe('code');
     expect(el?.textContent).toContain('"a": 1');
   });
+
+  it('redacts embedded URL credentials while preserving vault:// URIs and plain URLs', () => {
+    const { rerender } = render(
+      <ReadOnlyFieldValue id="ro-url" value="https://user:pass@host.example.com/path" /> // pragma: allowlist secret
+    );
+    expect(document.getElementById('ro-url')?.textContent).toBe(
+      'https://••••••••@host.example.com/path'
+    );
+
+    rerender(
+      <ReadOnlyFieldValue
+        id="ro-url"
+        value={['https://u1:p1@a.example.com', 'vault://hashicorp/team@org/path#key']} // pragma: allowlist secret
+      />
+    );
+    expect(document.getElementById('ro-url')?.textContent).toBe(
+      'https://••••••••@a.example.com, vault://hashicorp/team@org/path#key'
+    );
+  });
 });

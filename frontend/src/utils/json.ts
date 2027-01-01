@@ -1,31 +1,77 @@
 
 import { isVaultReference } from './vault';
 
-const MASKED_SECRET_VALUE = '••••••••';
-
-const SENSITIVE_JSON_KEY_PATTERN =
-  /(?:^|[-_])(?:api[-_]?key|password|passwd|passphrase|secret|private[-_]?key|access[-_]?key|client[-_]?secret|auth[-_]?token|access[-_]?token|refresh[-_]?token|bearer[-_]?token|id[-_]?token|session[-_]?token)(?:$|[-_])|^(?:token|credentials)$/i;
+export const MASKED_SECRET_VALUE = '••••••••';
 
 /**
- * Recursively clones a JSON-compatible value and masks non-empty, non-vault
- * string values for sensitive keys (e.g. `api_key`, `password`, `secret`, `token`)
- * as `••••••••`. Vault references (`vault://...`) are preserved in plain text.
+ * Deny-by-default pattern matching JSON keys that may hold credentials or secrets
+ * (including camelCase, snake_case, kebab-case, and bare names such as
+ * `Authorization` or `bearer`).
  */
-export const maskSensitiveJsonValues = (value: unknown): unknown => {
-  if (Array.isArray(value)) {
-    return value.map((item) => maskSensitiveJsonValues(item));
+const SENSITIVE_JSON_KEY_PATTERN =
+  /key|secret|token|password|passwd|passphrase|auth|credential|bearer/i;
+
+/**
+ * Explicit allow-list for known non-secret configuration keys whose names contain
+ * a sensitive substring (e.g. `max_tokens`, `token_limit`, `auth_type`).
+ */
+const NON_SENSITIVE_JSON_KEY_PATTERN =
+  /^(?:max(?:_(?:new|input))?_tokens|maxTokens|maxNewTokens|maxInputTokens|token_?(?:limit|count)|tokenLimit|tokenCount|tokenizer|docling_tokenizer|tokenization|auth_?(?:type|method)|authType|authMethod|key_?prefix|keyPrefix|s3_key_prefix|keywords?|keyword_?(?:count|counts|only))$/i;
+
+/**
+ * Matches URL authority userinfo (`scheme://userinfo@`) so embedded credentials
+ * can be redacted in read-only text displays without modifying `vault://` URIs
+ * or `@` symbols in URL paths, queries, or email addresses.
+ */
+const URL_USERINFO_PATTERN = /([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)([^/?#\s]+)@/g;
+
+const isSensitiveJsonKey = (key: string): boolean =>
+  SENSITIVE_JSON_KEY_PATTERN.test(key) && !NON_SENSITIVE_JSON_KEY_PATTERN.test(key);
+
+/**
+ * Redacts embedded credentials (`user:pass@` or `token@`) in any URL within the
+ * given string while preserving `vault://` URIs, plain URLs, and email addresses.
+ */
+export const redactUrlCredentials = (value: string): string =>
+  value.replace(URL_USERINFO_PATTERN, (match, scheme: string) => {
+    if (scheme.toLowerCase() === 'vault://') {
+      return match;
+    }
+    return `${scheme}${MASKED_SECRET_VALUE}@`;
+  });
+
+/**
+ * Recursively clones a JSON-compatible value for read-only display:
+ * - Masks non-empty, non-vault values under sensitive keys (strings, numbers,
+ *   booleans, and all leaf values beneath sensitive objects/arrays such as
+ *   `credentials: { value: "..." }`) as `••••••••`.
+ * - Preserves `vault://...` references in plain text.
+ * - Redacts URL userinfo credentials (`https://<user>:<pass>@host`) in string leaves.
+ */
+export const maskSensitiveJsonValues = (value: unknown, forceMask = false): unknown => {
+  if (value === null || value === undefined) {
+    return value;
   }
-  if (value !== null && typeof value === 'object') {
+  if (Array.isArray(value)) {
+    return value.map((item) => maskSensitiveJsonValues(item, forceMask));
+  }
+  if (typeof value === 'object') {
     const result: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (typeof entry === 'string' && SENSITIVE_JSON_KEY_PATTERN.test(key)) {
-        const trimmed = entry.trim();
-        result[key] = trimmed.length > 0 && !isVaultReference(trimmed) ? MASKED_SECRET_VALUE : entry;
-      } else {
-        result[key] = maskSensitiveJsonValues(entry);
-      }
+      const shouldMaskEntry = forceMask || isSensitiveJsonKey(key);
+      result[key] = maskSensitiveJsonValues(entry, shouldMaskEntry);
     }
     return result;
+  }
+  if (typeof value === 'string') {
+    if (forceMask) {
+      const trimmed = value.trim();
+      return trimmed.length > 0 && !isVaultReference(trimmed) ? MASKED_SECRET_VALUE : value;
+    }
+    return redactUrlCredentials(value);
+  }
+  if (forceMask) {
+    return MASKED_SECRET_VALUE;
   }
   return value;
 };

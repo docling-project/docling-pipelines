@@ -579,6 +579,34 @@ describe('Custom operator panels in read-only mode', () => {
     expect(
       screen.getByText(/Contact the flow owner or an administrator to update it/i)
     ).toBeInTheDocument();
+    // Confirm hideLabel={readOnly} renders exactly one label per VaultInput field in S3 mode
+    expect(screen.getAllByText('Access key')).toHaveLength(1);
+    expect(screen.getAllByText('Secret key')).toHaveLength(1);
+  });
+
+  it('ExtractPanelBody renders max_doc_chars in read-only mode (including legacy key fallback)', () => {
+    const controller = makeReadOnlyController({
+      text_extraction: { provider: 'docling_library' },
+      entity_extraction: {
+        provider: 'litellm',
+        max_doc_chars: 12000,
+      },
+    });
+    const { unmount } = renderWithProviders(<ExtractPanelBody controller={controller} />);
+    expect(document.getElementById('entity_max_doc_chars')?.textContent).toBe('12000');
+    expect(controller.updatePropertyValue).not.toHaveBeenCalled();
+    unmount();
+
+    const legacyController = makeReadOnlyController({
+      text_extraction: { provider: 'docling_library' },
+      entity_extraction: {
+        provider: 'litellm',
+        entity_max_doc_chars: 8000,
+      },
+    });
+    renderWithProviders(<ExtractPanelBody controller={legacyController} />);
+    expect(document.getElementById('entity_max_doc_chars')?.textContent).toBe('8000');
+    expect(legacyController.updatePropertyValue).not.toHaveBeenCalled();
   });
 
   it('EmbeddingsPanelBody skips getProviderModels request in read-only mode', () => {

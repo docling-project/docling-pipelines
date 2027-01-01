@@ -183,6 +183,17 @@ export function ProviderFieldsForm({
   readOnly = false,
 }: ProviderFieldsFormProps): JSX.Element {
   const intl = useIntl();
+  // In read-only mode, `useProviderConfigDefaults` skips seeding defaults into
+  // the controller so opening a panel never mutates state. Fall back to schema
+  // defaults for display when no provider_config values have been persisted yet.
+  const effectiveValues: Record<string, unknown> =
+    readOnly && Object.keys(values).length === 0
+      ? Object.fromEntries(
+          Object.entries(properties)
+            .filter(([, def]) => def.default !== undefined)
+            .map(([key, def]) => [key, def.default])
+        )
+      : values;
   const handleFieldChange = (fieldKey: string, value: unknown): void => {
     if (readOnly) {
       return;
@@ -217,7 +228,7 @@ export function ProviderFieldsForm({
                     {labelText}
                   </DefinitionTooltip>
                 }
-                value={asString(values[fieldKey])}
+                value={asString(effectiveValues[fieldKey])}
                 readOnly={readOnly}
                 onChange={(v: string) => { handleFieldChange(fieldKey, v); }}
               />
@@ -227,7 +238,7 @@ export function ProviderFieldsForm({
 
         const isNumeric = keyInfo.type === 'int64' || keyInfo.type === 'double';
         const isNullable = isNumeric && keyInfo.default === null;
-        const currentNum = asNumber(values[fieldKey]);
+        const currentNum = asNumber(effectiveValues[fieldKey]);
         const numOutOfRange = currentNum !== '' && isOutOfRange(currentNum, keyInfo.min_value, keyInfo.max_value);
         const numRangeText = buildRangeText(intl, keyInfo.min_value, keyInfo.max_value);
 
@@ -249,7 +260,7 @@ export function ProviderFieldsForm({
                 <ReadOnlyFieldValue
                   id={inputId}
                   value={
-                    asBoolean(values[fieldKey], keyInfo.default as boolean | undefined ?? false)
+                    asBoolean(effectiveValues[fieldKey], keyInfo.default as boolean | undefined ?? false)
                       ? intl.formatMessage(messages.on)
                       : intl.formatMessage(messages.off)
                   }
@@ -273,8 +284,8 @@ export function ProviderFieldsForm({
                 <ReadOnlyFieldValue
                   id={inputId}
                   value={
-                    values[fieldKey] !== null && values[fieldKey] !== undefined
-                      ? Number(values[fieldKey])
+                    effectiveValues[fieldKey] !== null && effectiveValues[fieldKey] !== undefined
+                      ? Number(effectiveValues[fieldKey])
                       : intl.formatMessage(messages.noLimit)
                   }
                 />
@@ -321,7 +332,7 @@ export function ProviderFieldsForm({
                 id={inputId}
                 labelText={label}
                 tableTitle={`Added ${label.toLowerCase()}`}
-                items={asStringArray(values[fieldKey])}
+                items={asStringArray(effectiveValues[fieldKey])}
                 placeholder={`Enter ${label.toLowerCase()}`}
                 helperText="Type a value and press Enter, comma, or click Add to add it."
                 readOnly={readOnly}
@@ -336,8 +347,8 @@ export function ProviderFieldsForm({
                 labelText={label}
                 rows={3}
                 readOnly={readOnly}
-                storedValue={typeof values[fieldKey] === 'object' && values[fieldKey] !== null
-                  ? values[fieldKey] as Record<string, unknown>
+                storedValue={typeof effectiveValues[fieldKey] === 'object' && effectiveValues[fieldKey] !== null
+                  ? effectiveValues[fieldKey] as Record<string, unknown>
                   : null}
                 onChange={(value) => { handleFieldChange(fieldKey, value ?? undefined); }}
               />
@@ -346,13 +357,13 @@ export function ProviderFieldsForm({
             {/* string non-sensitive → TextInput (or plain text in readOnly) */}
             {keyInfo.type === 'string' && keyInfo.sensitive !== true && (
               readOnly ? (
-                <ReadOnlyFieldValue id={inputId} value={asString(values[fieldKey])} />
+                <ReadOnlyFieldValue id={inputId} value={asString(effectiveValues[fieldKey])} />
               ) : (
                 <TextInput
                   id={inputId}
                   labelText={label}
                   hideLabel
-                  value={asString(values[fieldKey])}
+                  value={asString(effectiveValues[fieldKey])}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => {
                     handleFieldChange(fieldKey, e.target.value);
                   }}

@@ -394,4 +394,29 @@ describe('ProviderFieldsForm', () => {
     expect(document.getElementById('provider-field-extra')?.tagName).toBe('PRE');
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('displays schema defaults in readOnly mode when values is empty without mutating state', () => {
+    const onChange = vi.fn();
+    renderWithProviders(
+      <ProviderFieldsForm
+        readOnly
+        properties={{
+          base_url: { type: 'string', label: 'Base URL', description: 'URL', default: 'http://localhost:11434' } as any,
+          port: { type: 'int64', label: 'Port', description: 'Port', default: 8080 } as any,
+          enabled: { type: 'boolean', label: 'Enabled', description: 'Flag', default: true } as any,
+          paths: { type: 'list', label: 'Paths', description: 'List', default: ['/default'] } as any,
+          extra: { type: 'json', label: 'Extra', description: 'JSON', default: { timeout: 30 } } as any,
+        }}
+        values={{}}
+        onChange={onChange}
+      />
+    );
+
+    expect(document.getElementById('provider-field-base_url')?.textContent).toBe('http://localhost:11434');
+    expect(document.getElementById('provider-field-port')?.textContent).toBe('8080');
+    expect(document.getElementById('provider-field-enabled')?.textContent).toBe('On');
+    expect(screen.getByText('/default')).toBeDefined();
+    expect(document.getElementById('provider-field-extra')?.textContent).toContain('"timeout": 30');
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });

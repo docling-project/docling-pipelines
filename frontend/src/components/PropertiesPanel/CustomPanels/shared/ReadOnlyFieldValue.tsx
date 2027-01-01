@@ -5,6 +5,7 @@
  */
 
 import type { JSX } from 'react';
+import { redactUrlCredentials } from '@/utils/json';
 import styles from './ReadOnlyFieldValue.module.scss';
 
 export const EMPTY_READ_ONLY_VALUE = '-';
@@ -26,14 +27,14 @@ function formatReadOnlyValue(
   }
   if (Array.isArray(value)) {
     const items = value
-      .map((item) => String(item).trim())
+      .map((item) => redactUrlCredentials(String(item).trim()))
       .filter((item) => item.length > 0);
     return items.join(', ');
   }
   if (typeof value === 'number') {
     return Number.isFinite(value) ? String(value) : '';
   }
-  return String(value).trim();
+  return redactUrlCredentials(String(value).trim());
 }
 
 export function ReadOnlyFieldValue({
