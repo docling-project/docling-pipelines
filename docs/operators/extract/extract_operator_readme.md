@@ -1271,7 +1271,7 @@ curl http://localhost:5001/health
    - VLM extraction: Use 1 worker due to high memory requirements
 
 2. **Document Size:**
-   - For large documents with entity extraction, adjust `entity_max_doc_chars` to control LLM input size
+   - For large documents with entity extraction, adjust `max_doc_chars` to control LLM input size
    - Consider chunking very large documents before extraction
 
 3. **Parallel Processing:**
@@ -1344,9 +1344,17 @@ Complete sample flows are available in [`sample_flows/`](../../../sample_flows/)
 - Check Docling Serve service health: `curl http://localhost:5001/health`
 - Verify network connectivity to the Docling Serve endpoint
 
+**Issue: "Failed to fetch v2 artifact" with Docling Serve**
+
+When Docling Serve has artifact storage, it returns presigned locations, and docling-pipelines downloads the results from there.
+- The download sends no credentials, also not from a netrc file. The presigned location must be enough to read the result
+- Redirects are not followed. Configure the storage so that the location points to the final address
+- Link-local addresses such as `169.254.169.254` are rejected. Other private addresses are allowed
+- `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` and `REQUESTS_CA_BUNDLE` apply to the download
+
 **Issue: "Entity extraction returns empty results"**
 - Verify document content is not empty after text extraction
-- Check `entity_max_doc_chars` is not too restrictive
+- Check `max_doc_chars` is not too restrictive
 - For schema-based extraction, ensure the schema matches the document structure
 - Review LLM model capabilities for the extraction task
 

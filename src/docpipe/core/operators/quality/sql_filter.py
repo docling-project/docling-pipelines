@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import duckdb
 import pyarrow as pa
@@ -22,6 +22,9 @@ from docpipe.exceptions.docpipe_exceptions import DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.exceptions.error_messages import ValidationCodeMessages, ValidationMessage
 from docpipe.utils.infrastructure.logging import get_logger
+
+if TYPE_CHECKING:
+    from docpipe.core.orchestration.feature_propagation.models import FeaturePropagationResult
 
 logger = get_logger()
 
@@ -436,6 +439,26 @@ class SQLFilterOperator(AbstractOperator):
                 return True
             return list(invalid_columns)
         return False
+
+    @classmethod
+    def propagate_features(
+        cls,
+        *,
+        operator_config: dict[str, Any],
+        result: "FeaturePropagationResult",
+        node_id: str,
+        parent_results: "list[FeaturePropagationResult]",
+    ) -> None:
+        """Drop the features listed in ``features_to_drop`` from downstream propagation.
+
+        Raises:
+            FlowValidationException: If a listed feature is mandatory (``MANDATORY_FEATURES_DROPPED``).
+        """
+        result.drop_features(
+            node_id=node_id,
+            features=operator_config.get(OperatorConstants.Filtering.FILTER_FEATURES_TO_DROP_KEY, []),
+            operator_label="SQLFilter",
+        )
 
     @staticmethod
     def get_metadata() -> dict[str, Any]:

@@ -4,6 +4,7 @@
 """Unit tests for LocalAssetRepository (JSON files on the local filesystem)."""
 
 import json
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -196,6 +197,49 @@ class TestUpdate:
         assert loaded.description == "changed"
         assert loaded.modified_on is not None
         assert loaded.modified_on > datetime(2020, 1, 1, tzinfo=UTC)
+
+    def test_failed_write_leaves_the_stored_file_and_no_temporary_file(
+        self, repo: LocalAssetRepository[Flow], storage_path: Path, monkeypatch
+    ) -> None:
+        flow = repo.save(asset=_flow(name="Stable", asset_id="a1"))
+        before = (storage_path / "a1.json").read_text()
+
+        def _fail(self: Flow) -> dict:
+            raise RuntimeError("serialization failed")
+
+        monkeypatch.setattr(Flow, "to_dict", _fail)
+        with pytest.raises(RuntimeError):
+            repo.update(asset=flow)
+        monkeypatch.undo()
+
+        assert (storage_path / "a1.json").read_text() == before
+        assert sorted(path.name for path in storage_path.iterdir()) == ["a1.json"]
+
+    def test_readers_never_see_a_partial_file_while_updating(
+        self, repo: LocalAssetRepository[Flow], storage_path: Path
+    ) -> None:
+        flow = repo.save(asset=_flow(name="Busy", asset_id="b1"))
+        flow.description = "x" * 200_000
+        stop = threading.Event()
+        errors: list[BaseException] = []
+
+        def read() -> None:
+            while not stop.is_set():
+                try:
+                    assert repo.find_by_id(asset_id="b1") is not None
+                except BaseException as exc:
+                    errors.append(exc)
+                    return
+
+        reader = threading.Thread(target=read)
+        reader.start()
+        for _ in range(60):
+            repo.update(asset=flow)
+        stop.set()
+        reader.join(30)
+
+        assert errors == []
+        assert not reader.is_alive()
 
     def test_update_without_id_raises(self, repo: LocalAssetRepository[Flow]) -> None:
         flow = _flow(name="No id")

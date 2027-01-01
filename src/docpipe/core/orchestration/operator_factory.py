@@ -407,7 +407,7 @@ def main():  # pragma: no cover
     logger.info("Loaded %d operators", len(factory.operators))
 
     for key, value in factory.operators.items():
-        print(f" short_name: {key} ==> class_name: {value.__name__}")
+        logger.debug("short_name: %s ==> class_name: %s", key, value.__name__)
 
 
 # main entry point into the program; used for unit testing only

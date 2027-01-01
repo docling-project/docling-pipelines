@@ -1,6 +1,6 @@
 /*
- * Licensed Materials - Property of IBM
- * © Copyright IBM Corp. 2024, 2026.
+ * SPDX-FileCopyrightText: The Docling-pipeline Contributors
+ * SPDX-License-Identifier: MIT
  */
 
 import type { NavigateFunction, NavigateOptions, To } from 'react-router-dom';

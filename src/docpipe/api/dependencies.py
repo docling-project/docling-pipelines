@@ -20,6 +20,7 @@ from docpipe.core.assets.document_libraries.application.services.document_librar
     DocumentLibraryService,
 )
 from docpipe.core.assets.document_libraries.domain.models.document_library import DocumentLibrary
+from docpipe.core.assets.document_sets.application.services.data_card_service import DataCardService
 from docpipe.core.assets.document_sets.application.services.document_set_service import DocumentSetService
 from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
 from docpipe.core.assets.document_sets.domain.ports.data_store import DocumentSetStorage as DocumentSetDataStore
@@ -233,6 +234,20 @@ def get_document_set_service(
         data_store=data_store,
         attachment_repository=attachment_repository,
     )
+
+
+def get_data_card_service(
+    repository: AssetRepository[DocumentSet] = Depends(get_document_set_repository),  # noqa: B008
+) -> DataCardService:
+    """Dependency provider for the data card service.
+
+    Args:
+        repository: Injected document set repository (the same cached instance the document set service uses)
+
+    Returns:
+        DataCardService: Service instance bound to the document set repository
+    """
+    return DataCardService(repository=repository)
 
 
 @lru_cache(maxsize=1)

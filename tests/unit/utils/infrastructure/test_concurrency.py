@@ -1,5 +1,9 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for concurrency utilities."""
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock, patch
 
@@ -107,8 +111,9 @@ class TestProcessBatchesInParallel:
 
         assert sorted(results) == [1, 3]
 
-    def test_process_handles_worker_exceptions(self, capfd):
+    def test_process_handles_worker_exceptions(self, caplog, monkeypatch):
         """Test that worker exceptions are caught and logged."""
+        monkeypatch.setattr(logging.getLogger("docpipe"), "propagate", True)
 
         def worker_fn(batch):
             if batch == 2:
@@ -116,14 +121,15 @@ class TestProcessBatchesInParallel:
             return batch
 
         batches = [1, 2, 3]
-        results = process_batches_in_parallel(batches=batches, worker_fn=worker_fn)
+        with caplog.at_level(logging.ERROR, logger="docpipe"):
+            results = process_batches_in_parallel(batches=batches, worker_fn=worker_fn)
 
         # Should continue processing other batches
         assert sorted(results) == [1, 3]
 
-        # Check that error was printed
-        captured = capfd.readouterr()
-        assert "failed with" in captured.out.lower() or "Test error" in captured.out
+        # Check that error was logged with traceback
+        assert "Batch 2 failed" in caplog.text
+        assert "Test error" in caplog.text
 
     def test_process_with_complex_data(self):
         """Test processing with complex data structures."""

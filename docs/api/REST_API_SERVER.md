@@ -165,6 +165,62 @@ Manage collections of documents with ACL-based access control.
 | `PATCH` | `/api/v1/document-sets/{set_id}` | Update a document set |
 | `DELETE` | `/api/v1/document-sets/{set_id}` | Delete a document set |
 | `GET` | `/api/v1/document-sets/{set_id}/preview` | Preview document set data |
+| `GET` | `/api/v1/document-sets/{set_id}/data-card` | Get the provenance data card of a document set |
+| `PATCH` | `/api/v1/document-sets/{set_id}/data-card` | Update the descriptive fields of the data card (editor role) |
+
+The data card records which flows, jobs and runs wrote to a document set, and holds descriptive fields that a
+curator maintains. `GET` returns the whole card, with an empty `flows` list for a set no run has written to. `PATCH`
+changes only the keys it is sent: an omitted key is left unchanged and an explicit `null` clears `purpose`,
+`summary`, `curator`, `language` or `collection_criteria`. `flows` and unknown keys are rejected with `400`.
+`propagate_source_acls` accepts `true` or `false` only: `null` returns `400`, and lowering a stored `true` to `false`
+returns `409`. See the [Document Set Data Card guide](../guides/DOCUMENT_SET_DATA_CARD.md).
+
+```json
+{
+  "purpose": "Support knowledge base",
+  "summary": null,
+  "curator": {"id": "jane.doe", "type": "user"},
+  "language": "en",
+  "collection_criteria": null,
+  "propagate_source_acls": false,
+  "flows": [
+    {
+      "type": "docpipe_flow",
+      "details": {
+        "id": "5d0c1f4a-1c6e-4a54-9d0c-6f1f6f0f9a11",
+        "name": "support-ingest",
+        "jobs": [
+          {
+            "id": "job-1",
+            "name": null,
+            "documents": {"input_count": 120, "processed_count": 120, "input_size": null, "processed_size": null},
+            "runs": [
+              {
+                "id": "run-1",
+                "executed_at": "2026-04-01T11:00:00Z",
+                "duration": 42,
+                "operators": [
+                  {
+                    "type": "ingest_source",
+                    "node_id": "node_ingest",
+                    "name": "Ingest",
+                    "sources": [{"input": "s3", "name": "support-bucket", "paths": ["articles/"]}],
+                    "embeddings": [],
+                    "chunk_details": null,
+                    "derivative_store": null
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
+```
+
+A `PATCH` body is a subset of the descriptive fields, for example `{"purpose": "Support knowledge base"}`.
 
 ### Documents — `/api/v1/documents`
 

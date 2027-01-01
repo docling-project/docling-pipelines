@@ -5,6 +5,10 @@
 Unit tests for DoclingServeAdapter.
 """
 
+import http.server
+import socket
+import threading
+from collections.abc import Iterator
 from unittest.mock import MagicMock, patch
 
 import pyarrow as pa
@@ -1031,11 +1035,12 @@ class TestDoclingServeAdapterV2Response:
         """Return a requests.get side_effect that maps URL substrings to text."""
         import requests as _requests
 
-        def _side_effect(url, *, timeout=60, verify=True):
+        def _side_effect(url, **_kwargs):
             for key, text in url_to_text.items():
                 if key in url:
                     resp = MagicMock()
                     resp.text = text
+                    resp.status_code = 200
                     resp.raise_for_status = MagicMock()
                     return resp
             raise _requests.RequestException(f"No mock for URL: {url}")
@@ -1457,7 +1462,7 @@ class TestDoclingServeAdapterV2MissingPrimary:
                 "binary_content": [b"%PDF-1.4 a", b"%PDF-1.4 b"],
             }
         )
-        good_markdown = MagicMock(text="# Good")
+        good_markdown = MagicMock(text="# Good", status_code=200)
 
         with patch(self._CLIENT) as client_class, patch(self._GET, return_value=good_markdown):
             client_class.return_value.process_document.side_effect = lambda **kwargs: responses[kwargs["filename"]]
@@ -1503,13 +1508,14 @@ class TestDoclingServeAdapterConfigSchema:
             "verify_ssl",
             "do_ocr",
             "pdf_backend",
+            "additional_formats",
         ):
             assert name in fields, f"Expected field '{name}' missing from schema"
 
     def test_defaults_are_sensible(self):
         """DoclingServeConfig instantiates with documented defaults."""
         cfg = DoclingServeAdapter.get_config_schema()()
-        assert cfg.base_url == "http://0.0.0.0:5001"
+        assert cfg.base_url == "http://localhost:5001"
         assert cfg.timeout == 300
         assert cfg.poll_interval == 2
         assert cfg.max_retries == 3
@@ -1517,6 +1523,7 @@ class TestDoclingServeAdapterConfigSchema:
         assert cfg.do_ocr is True
         assert cfg.pdf_backend == "dlparse_v2"
         assert cfg.api_key is None
+        assert cfg.additional_formats == []
 
     def test_model_json_schema_is_non_empty_dict(self):
         """model_json_schema() returns a dict with at least one property."""
@@ -1855,3 +1862,132 @@ class TestDoclingServeAdapterVlmPipeline:
         )
         assert "text_extraction.provider_config.vlm_pipeline.api.api_key" in effective
         assert "text_extraction.provider_config.vlm_pipeline.api.url" in effective
+
+
+class _RecordingServer(http.server.ThreadingHTTPServer):
+    """Local server that keeps the path and the ``Authorization`` header of each request."""
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _RecordingHandler)
+        self.requests: list[tuple[str, str | None]] = []
+
+
+class _RecordingHandler(http.server.BaseHTTPRequestHandler):
+    """Record each request. ``/redirect`` answers with a redirect to ``/doc.md``."""
+
+    server: _RecordingServer
+
+    def do_GET(self) -> None:
+        self.server.requests.append((self.path, self.headers.get("Authorization")))
+        if self.path.endswith("/redirect"):
+            self.send_response(302)
+            self.send_header("Location", "/doc.md")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Length", "6")
+        self.end_headers()
+        self.wfile.write(b"# Text")
+
+    def log_message(self, *_args) -> None:
+        """Keep the test output clean."""
+
+
+@pytest.mark.unit
+class TestDoclingServeAdapterArtifactDownload:
+    """Downloads use no credentials, no redirects and no link-local hosts, but keep the proxy settings."""
+
+    _ADAPTER = "docpipe.core.operators.extract.adapters.outbound.text_extraction.docling_serve_adapter"
+
+    @pytest.fixture(autouse=True)
+    def environment(self, monkeypatch, tmp_path):
+        """Use a netrc file with credentials for the local servers, and no proxy."""
+        for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+            monkeypatch.delenv(name, raising=False)
+            monkeypatch.delenv(name.upper(), raising=False)
+        netrc = tmp_path / "netrc"
+        netrc.write_text("default login demo password demo\n")  # pragma: allowlist secret
+        netrc.chmod(0o600)
+        monkeypatch.setenv("NETRC", str(netrc))
+
+    @staticmethod
+    def _serve() -> _RecordingServer:
+        server = _RecordingServer()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+
+    @pytest.fixture
+    def storage(self) -> Iterator[_RecordingServer]:
+        server = self._serve()
+        yield server
+        server.shutdown()
+        server.server_close()
+
+    @pytest.fixture
+    def proxy(self) -> Iterator[_RecordingServer]:
+        server = self._serve()
+        yield server
+        server.shutdown()
+        server.server_close()
+
+    def test_no_netrc_credentials(self, storage):
+        text = DoclingServeAdapter._fetch_artifact(
+            uri=f"http://127.0.0.1:{storage.server_port}/doc.md", verify_ssl=True
+        )
+
+        assert text == "# Text"
+        assert storage.requests == [("/doc.md", None)]
+
+    def test_environment_proxy_is_used(self, storage, proxy, monkeypatch):
+        monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{proxy.server_port}")
+        uri = f"http://127.0.0.1:{storage.server_port}/doc.md"
+
+        DoclingServeAdapter._fetch_artifact(uri=uri, verify_ssl=True)
+
+        assert proxy.requests == [(uri, None)]
+        assert storage.requests == []
+
+    def test_redirect_is_not_followed(self, storage):
+        with pytest.raises(ValueError, match="HTTP 302") as exc_info:
+            DoclingServeAdapter._fetch_artifact(uri=f"http://127.0.0.1:{storage.server_port}/redirect", verify_ssl=True)
+
+        assert storage.requests == [("/redirect", None)]
+        assert "doc.md" not in str(exc_info.value)
+
+    @pytest.mark.parametrize(
+        "uri",
+        [
+            "http://169.254.169.254/latest",
+            "http://[fe80::1]/doc.md",
+            "http://[::ffff:169.254.169.254]/latest",
+            "http://[fd00:ec2::254]/latest",
+        ],
+    )
+    def test_link_local_address_is_rejected(self, uri):
+        with patch(f"{self._ADAPTER}.requests.get") as get, pytest.raises(ValueError, match="unsupported artifact"):
+            DoclingServeAdapter._fetch_artifact(uri=uri, verify_ssl=True)
+
+        get.assert_not_called()
+
+    @pytest.mark.parametrize(("address", "expected"), [("169.254.169.254", True), ("10.0.0.5", False)])
+    def test_resolved_address_decides(self, address, expected):
+        infos = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0))]
+        with patch(f"{self._ADAPTER}.socket.getaddrinfo", return_value=infos):
+            assert DoclingServeAdapter._is_link_local(host="storage.example") is expected
+
+    def test_unresolvable_host_is_left_to_the_proxy(self):
+        with patch(f"{self._ADAPTER}.socket.getaddrinfo", side_effect=socket.gaierror):
+            assert DoclingServeAdapter._is_link_local(host="storage.example") is False
+
+    def test_rejected_location_fails_the_document(self):
+        response = {
+            "documents": [{"artifacts": [{"artifact_type": "markdown", "uri": "http://169.254.169.254/latest"}]}],
+            "processing_time": 1.0,
+        }
+        adapter = DoclingServeAdapter(config={"docling_serve_config": {"base_url": "http://localhost:5001"}})
+        with patch(f"{self._ADAPTER}.DoclingServeClient") as client_class:
+            client_class.return_value.process_document.return_value = response
+            result = adapter.extract_single_document(file_path="/doc.pdf", binary_content=b"pdf")
+
+        assert result[OperatorConstants.Extraction.SUCCESS] is False
+        assert "unsupported artifact location" in result[OperatorConstants.Extraction.ERROR]

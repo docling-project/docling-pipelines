@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Concurrency utilities for parallel processing and context propagation."""
 
 from collections.abc import Callable
@@ -5,10 +8,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, TypeVar
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.utils.infrastructure.logging import get_logger
 
 # Define type variables for generic function typing
 T = TypeVar("T")  # input batch type
 R = TypeVar("R")  # worker_fn return type
+logger = get_logger()
 
 
 def _append_result(batch_result, result_extractor, results):
@@ -60,8 +65,8 @@ def process_batches_in_parallel[T, R](
                 batch_result = future.result()
                 _append_result(batch_result, result_extractor, results)
 
-            except Exception as e:
-                print(f"Batch {future_to_batch[future]} failed with {e}")
+            except Exception:
+                logger.exception("Batch %s failed", future_to_batch[future])
 
     return results
 

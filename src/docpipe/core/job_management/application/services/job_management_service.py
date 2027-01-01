@@ -464,6 +464,9 @@ class JobManagementService:
                 DocpipeConstants.JOB_RUN_ID: job_run_id,
                 **flow_config,
             }
+            if session_info.flow_id:
+                # The stored flow ID: the compiled definition holds a random one for authoring flows.
+                params[DocpipeConstants.FLOW_ID] = session_info.flow_id
             if (
                 DocpipeConstants.ENABLE_MICRO_BATCHING not in flow_global_config
                 and DocpipeConstants.ENABLE_MICRO_BATCHING not in flow_config
