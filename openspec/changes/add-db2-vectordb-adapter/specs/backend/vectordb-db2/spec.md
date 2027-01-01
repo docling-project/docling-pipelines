@@ -57,12 +57,16 @@ The `provider_config` SHALL require `host`, `database`, `username`, `password`, 
 - **THEN** validation fails with an error naming `ssl` and stating that an encrypted connection is required for remote hosts
 
 #### Scenario: Certificate path validated
-- **WHEN** `ssl_certificate_path` is set to a file that does not exist or cannot be read
+- **WHEN** `ssl_certificate_path` is set, with `ssl` true or false, to a file that does not exist or cannot be read
 - **THEN** validation fails with an error naming `ssl_certificate_path`
 
 #### Scenario: Secret reference resolution
-- **WHEN** `password` is configured with an environment variable reference (`$DB2_PASSWORD` or `${DB2_PASSWORD}`)
+- **WHEN** `username` or `password` is configured with an environment variable reference (`$DB2_PASSWORD` or `${DB2_PASSWORD}`)
 - **THEN** the reference is resolved at connection time and never logged or exposed in error messages
+
+#### Scenario: References in other fields are rejected
+- **WHEN** `host`, `database`, `table_name`, or `schema_name` is configured with an environment variable reference such as `${DB2_HOST}`
+- **THEN** validation fails with an error naming that field, because references are accepted only in `username` and `password`
 
 #### Scenario: Secret redaction in errors
 - **WHEN** a driver call fails with an exception whose text contains the resolved password
@@ -117,9 +121,17 @@ The operator SHALL verify table existence, create the table when absent, and val
 - **WHEN** the target table does not exist
 - **THEN** the adapter creates it with the primary key, a `NOT NULL` `VECTOR(<dimension>, FLOAT32)` column using the detected dimension, and one typed column per mapped scalar feature, with every identifier validated and quoted
 
+#### Scenario: Filter columns are not LOBs
+- **WHEN** a table is created with the `name`, `id`, and `doc_id_hash` features typed `string` or `text`
+- **THEN** their columns are created as `VARCHAR(512)` and not `CLOB`, so that `query_by_doc_names` can use them in an `IN` predicate without SQLSTATE 42907
+
 #### Scenario: Feature type mapping
-- **WHEN** a table is created for features of types `text`, `keyword`, `integer`, `long`, `float`, `boolean`, `date`, and `json`
-- **THEN** the columns are created as `CLOB`, `VARCHAR`, `INTEGER`, `BIGINT`, `DOUBLE`, `SMALLINT`, `VARCHAR` (ISO-8601 text), and `CLOB` (compact JSON) respectively, and an unknown type is created as `CLOB`
+- **WHEN** a table is created for features of types `text`, `keyword`, `integer`, `int32`, `long`, `int64`, `float`, `boolean`, `date`, and `json`
+- **THEN** the columns are created as `CLOB`, `VARCHAR`, `INTEGER`, `INTEGER`, `BIGINT`, `BIGINT`, `DOUBLE`, `SMALLINT`, `VARCHAR` (ISO-8601 text), and `CLOB` (compact JSON) respectively, and an unknown type is created as `CLOB`
+
+#### Scenario: 64-bit integer values
+- **WHEN** a feature of type `int64` or `long` holds a value above 2147483647
+- **THEN** the value is stored without an overflow error
 
 #### Scenario: Schema qualifier
 - **WHEN** `schema_name` is set
@@ -139,13 +151,29 @@ The operator SHALL verify table existence, create the table when absent, and val
 - **WHEN** the target table already exists
 - **THEN** the adapter issues no `ALTER TABLE`, `CREATE INDEX`, or `DROP` statement against it
 
-### Requirement: Db2 vector index with graceful degradation
-When `create_vector_index` is `true`, the server supports it, and this run created the table, the adapter SHALL build one vector index on the vector column after the first successful write, using the configured distance metric. A failure to build the index SHALL NOT fail the run.
+### Requirement: Db2 table creation under concurrent micro-batches
+Several micro-batches of one run SHALL be able to create the same table at once. An "already exists" failure from `CREATE TABLE` (SQLSTATE 42710) SHALL be treated as "the table exists", followed by schema validation, and SHALL NOT fail the batch.
 
-#### Scenario: Vector index built after the first write
-- **WHEN** the table was created by this run, the server is Db2 12.1.5 or later, `create_vector_index` is `true`, and the first batch was written successfully
+#### Scenario: Concurrent first-run table creation
+- **WHEN** several micro-batches of a first run find the table missing and issue `CREATE TABLE` at the same time, and all but one receive SQLSTATE 42710 (SQL0601N)
+- **THEN** each batch that received SQLSTATE 42710 runs schema validation against the table created by the other batch and continues with its writes, and no document fails because of the race
+
+#### Scenario: Concurrently created table does not match
+- **WHEN** a batch receives SQLSTATE 42710 and the existing table's vector column does not match the runtime dimension or coordinate type
+- **THEN** schema validation raises the same mismatch error as for any pre-existing table, and nothing is written by that batch
+
+### Requirement: Db2 vector index with graceful degradation
+When `create_vector_index` is `true`, the server supports it, this run created the table, and the run is not micro-batched, the adapter SHALL build one vector index on the vector column after the run's writes, using the configured distance metric. The adapter SHALL NOT build the index while other micro-batches of the same run can still write to the table, because the build holds a table-wide lock. A failure to build the index SHALL NOT fail the run.
+
+#### Scenario: Vector index built after the writes
+- **WHEN** the table was created by this run, the server is Db2 12.1.5 or later, `create_vector_index` is `true`, the run is not micro-batched, and the chunks were written successfully
 - **THEN** `refresh_index()` issues `CREATE VECTOR INDEX` on the vector column with `WITH DISTANCE <distance_metric>` and no other tuning clauses
 - **AND** the index name is derived from the table name and is at most 128 characters
+
+#### Scenario: Index not built under micro-batching
+- **WHEN** the table was created by this run, the server is Db2 12.1.5 or later, `create_vector_index` is `true`, and the run is micro-batched
+- **THEN** `refresh_index()` issues no `CREATE VECTOR INDEX` statement and logs one info message that gives the reason
+- **AND** no concurrent micro-batch waits on a table lock, no chunk fails because of the index, and the written data stays searchable with exact search
 
 #### Scenario: Index not attempted on pre-existing tables
 - **WHEN** the table existed before this run
@@ -203,7 +231,7 @@ The adapter SHALL write document chunks in batches of at most `batch_size`, usin
 - **THEN** that chunk is recorded in `failed_items` with a reason naming both dimensions, and its siblings are still written
 
 ### Requirement: Stale chunk cleanup and document deletion
-The adapter SHALL support retrieving existing chunk IDs for the processed file IDs (values of the mapped `id` feature, as passed by `VectorDBOperator`, not `doc_id_hash`) and deleting stale chunks or explicitly deleted documents from the table.
+The adapter SHALL support retrieving existing chunk IDs for the processed document identities, keyed by the identity that `VectorDBOperator` passes (the `id` value, or the document ID when `id` is absent or empty), and deleting stale chunks or explicitly deleted documents from the table.
 
 #### Scenario: Stale chunk deletion
 - **WHEN** a document with an existing file ID is re-indexed with new chunks
@@ -211,8 +239,12 @@ The adapter SHALL support retrieving existing chunk IDs for the processed file I
 
 #### Scenario: Stale chunk lookup by key prefix
 - **WHEN** `get_chunk_ids_for_documents` is called
-- **THEN** chunk IDs are found with a parameterized prefix match on the primary key for `{sha3_512(file_id)}_chunk_`, with `_` and `%` in the pattern escaped, and returned as `dict[file_id, set[chunk_pk]]`
+- **THEN** chunk IDs are found with a parameterized prefix match on the primary key for `{sha3_512(file_id)}_chunk_`, with `\`, `_` and `%` in the pattern escaped (`\` first, then `_` and `%`), and returned as `dict[file_id, set[chunk_pk]]`
 - **AND** file IDs with no stored chunks are omitted from the result
+
+#### Scenario: Document without an id
+- **WHEN** a document's `id` is null or empty, or the input has no `id` column, and the operator passes that document's document ID as its identity
+- **THEN** its chunk keys and its stale chunk lookup use that document ID, so its stale chunks are found and deleted like those of any other document
 
 #### Scenario: Lookup does not require an id column
 - **WHEN** the `id` feature is not mapped to a stored column

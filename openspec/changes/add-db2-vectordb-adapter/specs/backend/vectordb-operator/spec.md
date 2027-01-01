@@ -1,7 +1,7 @@
 # backend/vectordb-operator Specification Delta
 
 ## Purpose
-Extends the existing `backend/vectordb-operator` requirements so that `db2` is a supported vector database provider alongside the other registered providers. The change modifies the existing provider-agnostic requirements (provider selection, operator metadata introspection, and the unconfigured-provider enrichment scenario) instead of adding duplicates; Db2-specific behavior lives in `backend/vectordb-db2`.
+Extends the existing `backend/vectordb-operator` requirements so that `db2` is a supported vector database provider alongside the other registered providers. The change modifies the existing provider-agnostic requirements (provider selection, operator metadata introspection, the unconfigured-provider enrichment scenario, and sparse retrieval mode, which now lets a provider without sparse support reject `add_sparse_vector`) instead of adding duplicates; Db2-specific behavior lives in `backend/vectordb-db2`.
 
 ## MODIFIED Requirements
 
@@ -30,7 +30,7 @@ The operator SHALL expose its configurable parameters, defaults, and data types 
 - **AND** `provider_config.providers.db2` exposes the Pydantic JSON schema derived from `Db2Config`, with `password` marked sensitive
 
 ### Requirement: Vector store resource metadata and flow enrichment
-The vector database adapters SHALL provide live resource introspection for flow enrichment endpoints, retrieving available indices, collections, or tables, existing schema definitions (including dense, sparse, and binary vector dimensions and index information), supporting collections with `FLOAT_VECTOR` or `BINARY_VECTOR` fields, and resolving default feature mappings while preserving upstream dynamic feature descriptions.
+The vector database adapters SHALL provide live resource introspection for flow enrichment endpoints, retrieving available resources and schema definitions (dense, sparse, and binary vectors), supporting collections with `FLOAT_VECTOR` or `BINARY_VECTOR` fields and tables with `VECTOR` columns, and resolving default feature mappings. Enrichment SHALL tolerate absent, empty, null, or blank provider configuration without opening a connection.
 
 #### Scenario: Live resources discovered during enrichment
 - **WHEN** flow feature enrichment is requested for a vectordb node with valid connection configuration
@@ -53,6 +53,25 @@ The vector database adapters SHALL provide live resource introspection for flow 
 - **THEN** an empty fallback metadata structure is returned without raising an unhandled exception or breaking flow enrichment
 
 #### Scenario: Unconfigured provider values
-- **WHEN** an OpenSearch, Milvus, Weaviate, or Db2 node has an absent, empty-object, null, or blank-string `provider_config`
+- **WHEN** an OpenSearch, Milvus, Weaviate, SingleStore, or Db2 node has an absent, empty-object, null, or blank-string `provider_config`
 - **THEN** enrichment succeeds without opening a connection and omits live resource metadata from that node
 - **AND** provider-specific mappable features remain projected and normalized, while `input_features` retains the upstream feature set
+
+### Requirement: Sparse retrieval mode
+The operator SHALL read the top-level `add_sparse_vector` flag (default false) and pass it to the provider. When it is true, dense vector columns are optional: with none, the operator SHALL detect no dimensions and continue, and with some, it SHALL detect dimensions for them as usual. The `sparse_embeddings` feature MAY be mapped. Whether a provider stores sparse vectors or scores text on the server is defined by that provider's own capability. A provider whose own capability does not support sparse mode SHALL reject `add_sparse_vector: true` with a `DocpipeException` (`status_code=400`, `error_code=OPERATOR_CONFIGURATION_INVALID`) whose message names the provider, instead of ignoring the flag.
+
+#### Scenario: Sparse-only run
+- **WHEN** `add_sparse_vector` is true, the provider supports sparse mode, `available_features` declares no dense vector column, and the chunks are provided in memory
+- **THEN** the dimension mapping is empty, the run is not marked `FAILED` for lack of vectors, and each chunk is written with its text and no dense vector
+
+#### Scenario: Sparse and dense run
+- **WHEN** `add_sparse_vector` is true, the provider supports sparse mode, and `available_features` declares a dense vector column
+- **THEN** the dimensions of the dense columns are detected and each chunk is written with its dense vector as well
+
+#### Scenario: Provider that stores no sparse vector
+- **WHEN** `add_sparse_vector` is true, the mappings include `sparse_embeddings`, and the provider supports sparse mode by scoring text on the server
+- **THEN** the provider accepts the mapping and ignores it
+
+#### Scenario: Provider without sparse support
+- **WHEN** `add_sparse_vector` is true and the provider's own capability does not support sparse mode, as for Db2
+- **THEN** the operator reports an invalid-configuration error that names the provider, and nothing is written
