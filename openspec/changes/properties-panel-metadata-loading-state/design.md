@@ -66,6 +66,10 @@ The four branches will be mutually exclusive. The loading and error branches app
 operator whose panel depends on operator metadata. The Input and Output tabs will not change.
 `Canvas.tsx` is not part of this hierarchy.
 
+The branch is derived by `getConfigurationPanelState` in `panelState.ts`, which both
+`CommonPropertiesPanel` and `CommonPropertiesWrapper` call. `OPERATOR_PANEL_MAP` lives in
+`operatorPanelMap.ts`, so `panelState.ts` and the panel share one source of registered panels.
+
 No new SCSS modules are expected. The Carbon `InlineLoading` and `InlineNotification` components will
 supply spacing and color through tokens. Any wrapper spacing will use `$spacing-*` tokens,
 with no hex or px literals.
@@ -125,10 +129,10 @@ second source could show a form with empty options at the moment the slice flips
 
 `selectOperatorMetadata` is imported directly from `@/selectors`, removing the import alias from `Canvas.tsx`. The API action keeps its name.
 
-### Spec delta modifies three existing requirements
+### Spec delta modifies four existing requirements
 
 The delta uses `ADDED Requirements` for the loading and error state, which have no canonical
-equivalent. It also uses `MODIFIED Requirements` for three canonical requirements whose
+equivalent. It also uses `MODIFIED Requirements` for four canonical requirements whose
 current wording would contradict the new behavior once archived:
 
 - `Three-tab structure`: the "Configuration tab is default" scenario currently says the
@@ -141,6 +145,9 @@ current wording would contradict the new behavior once archived:
 - `General operator configuration lifecycle`: step 1 currently reads metadata from controller
   `appData`. It will read operator metadata from the Redux `operators` slice with a new
   scenario for it.
+- `Save button disabled when required params are missing`: currently says the panel calls
+  `setSaveButtonDisable`. The wrapper owns it, and Save is also disabled in the loading and
+  error states.
 
 ### Operators that do not depend on operator metadata
 
@@ -148,9 +155,8 @@ The loading and error checks apply only to operators whose panel depends on oper
 A panel does not depend on it when it never reads `operatorMetadata`. Currently the panels of
 `branching`, `merge`, `ededup`, and `doc_quality` do not read it.
 
-`CommonPropertiesPanel` will keep an explicit set of these operators next to
-`OPERATOR_PANEL_MAP`, with a comment that an operator whose panel reads operator metadata must
-not be added to it.
+`panelState.ts` keeps an explicit set of these operators (`METADATA_INDEPENDENT_OPERATORS`),
+with a comment that an operator whose panel reads operator metadata must not be added to it.
 
 ### State derivation
 
@@ -173,7 +179,8 @@ fallthrough and not a check of its own. The populated check runs first so that a
 never hide a form that already has its data.
 
 These checks run only for an operator that has a registered panel and depends on operator
-metadata. The panel first checks for a registered panel. An operator with no registered panel
+metadata. `getConfigurationPanelState` first checks for a registered panel
+(`hasRegisteredPanel`, which reads `OPERATOR_PANEL_MAP`). An operator with no registered panel
 shows the placeholder whatever the metadata is. An operator in the set of operators that do not
 depend on operator metadata shows its form whatever the metadata is.
 
@@ -193,15 +200,18 @@ mounted starts no new request, so a failed fetch must keep showing its error the
 
 ### Save gating
 
-The form will not be rendered in the loading and error states, so the panel's
-required-field evaluation will have nothing to read. The panel will call
-`controller.setSaveButtonDisable(true)` for those branches and re-evaluate required fields
-when the form appears. Modifying the state of the Save button is only applicable when the
-properties panel is editable; when the properties panel is in read-only state due to
-permission-based restrictions, the Save button remains disabled and is not re-enabled by
-metadata loading or form evaluation. This does not apply to operators that do not depend on
-operator metadata, because their form is always rendered (though their Save button and panel state still respect
-permission-based restrictions).
+`CommonPropertiesWrapper` is the only place that sets the Save button state, so two callers
+cannot override each other. It derives the panel state with `getConfigurationPanelState` and
+re-evaluates on `controllerHandler`, on `propertyListener`, and when the metadata or `loading`
+changes. In order:
+
+1. Read-only state due to permission-based restrictions: Save is disabled.
+2. Loading or error state: Save is disabled, because the form is not rendered and has nothing
+   to evaluate.
+3. Any other state: `shouldDisableSave` (required fields and value validators) decides.
+
+The placeholder state and operators that do not depend on operator metadata are not
+force-disabled by the metadata state. They keep their behavior from before this change.
 
 ### Error code and intl message
 
@@ -212,7 +222,12 @@ text out of the UI, and keeps user-facing text out of the store, so it is transl
 component. The raw error will continue to go to `logUtil.error`, as it currently does.
 
 The `error` field of the `operators` slice is a string, so a code needs no change to its type.
-The names and shape of the code will follow the centralised error handling mechanism that is added across the UI.
+The action defines the code `OPERATOR_METADATA_FETCH_FAILED`, and the panel maps it to its message with
+`errorMessagesByCode` and `getErrorMessageForCode` in `CommonPropertiesPanel.messages.ts`. The
+action does not read the BFF response body. The BFF returns an HTTP status and
+`{ "error": <fallback message> }` (see `frontend/bff-proxy`), and that text is never shown to the
+user. The code is expected to be aligned with the error handling mechanism being added across
+the UI.
 
 The error state can also be reached with `error` null, when the request succeeded but the
 metadata has no attributes for the node's operator. There is no code to read in that case, so

@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { IntlProvider } from 'react-intl';
 import CommonPropertiesPanelWrapper from '@/components/PropertiesPanel/CommonPropertiesPanelWrapper';
 import { store } from '@/store';
-import { setOperatorMetadata } from '@/slices/operatorsSlice';
+import { setOperatorMetadata, setLoading } from '@/slices/operatorsSlice';
 import { ingestOperatorFixture } from '../../../mocks/fixtures/operator.fixture';
 import type { ElyraController, OperatorMetadata } from '@/types';
 
@@ -88,12 +88,13 @@ describe('CommonPropertiesPanelWrapper', () => {
       );
 
       // CommonPropertiesPanel should successfully retrieve operator metadata from the application store
-      // via the Provider in CommonPropertiesPanelWrapper.renderPanel(), identifying the missing required parameter
-      expect(controller.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+      // via the Provider in CommonPropertiesPanelWrapper.renderPanel(), rendering the ingest form
+      expect(screen.getByText('Select provider')).toBeDefined();
     });
 
-    it('enables Save when required parameters are satisfied in the application Redux store under Elyra context', () => {
-      store.dispatch(setOperatorMetadata(ingestMetadata));
+    it('renders loading indicator when metadata is loading in the application Redux store under Elyra context', () => {
+      store.dispatch(setOperatorMetadata({}));
+      store.dispatch(setLoading(true));
 
       const elyraPropertiesStore = configureStore({
         reducer: (state = { elyraPropertiesInternal: true }) => state,
@@ -109,7 +110,7 @@ describe('CommonPropertiesPanelWrapper', () => {
           featuresLoading: false,
         })),
         getPropertyValue: vi.fn(() => undefined),
-        getPropertyValues: vi.fn(() => ({ provider: 'filesystem' })),
+        getPropertyValues: vi.fn(() => ({})),
         updatePropertyValue: vi.fn(),
         setSaveButtonDisable: vi.fn(),
       };
@@ -124,7 +125,7 @@ describe('CommonPropertiesPanelWrapper', () => {
         </Provider>
       );
 
-      expect(controller.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
+      expect(screen.getByText('Loading configuration parameters...')).toBeDefined();
     });
   });
 });

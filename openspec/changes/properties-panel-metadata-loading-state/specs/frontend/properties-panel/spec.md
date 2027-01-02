@@ -88,6 +88,25 @@ The Configuration tab SHALL render the operator-specific form registered for the
 - **WHEN** the selected node has no registered configuration panel, whether or not the operator metadata is available
 - **THEN** a placeholder message is shown in the Configuration tab
 
+#### Scenario: Unknown operator Save is not disabled by metadata state
+- **WHEN** the selected node has no registered configuration panel and the operator metadata is pending or failed
+- **THEN** the Save button is not disabled because of the metadata state; it is disabled only in read-only state due to permission-based restrictions, or by required-field validation as before
+
+### Requirement: Save button disabled when required params are missing
+The Save button, whose behavior is owned by Elyra's `CommonProperties` flyout, SHALL be disabled whenever any required operator parameter has no value, and while the Configuration tab shows the loading or error state. `CommonPropertiesWrapper` controls this by calling `controller.setSaveButtonDisable(true/false)`, evaluating the current property values against the operator's required attribute metadata.
+
+#### Scenario: Save disabled on missing required field
+- **WHEN** a required configuration field is empty
+- **THEN** the Save button is disabled
+
+#### Scenario: Save enabled when all required fields have values
+- **WHEN** all required configuration fields are filled
+- **THEN** the Save button is enabled
+
+#### Scenario: Save re-evaluated when the form replaces the loading state
+- **WHEN** the operator metadata arrives and the form replaces the loading state
+- **THEN** the Save button reflects the required fields of the rendered form
+
 ### Requirement: General operator configuration lifecycle
 The properties panel SHALL execute a unified 5-step lifecycle for all operator nodes: reading operator metadata from Redux `operators` slice and node data from `appData`, loading persisted property values via `getPropertyValue()`, rendering metadata-driven fields (preserving disabled or read-only control states when restricted), evaluating required fields to toggle save readiness via `setSaveButtonDisable()` (when editable), and writing modifications back via `updatePropertyValue()`.
 

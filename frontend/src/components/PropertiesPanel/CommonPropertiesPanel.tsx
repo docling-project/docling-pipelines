@@ -7,17 +7,14 @@
  * This panel only renders the inner content: header (icon, label, description) + tabs.
  *
  * To add a configuration panel for a new operator, create a component under
- * CustomPanels/<OperatorName>/ and add it to OPERATOR_PANEL_MAP below.
+ * CustomPanels/<OperatorName>/ and add it to OPERATOR_PANEL_MAP in operatorPanelMap.ts.
  */
 
 import {
   useState,
   useRef,
-  useEffect,
-  useCallback,
   useMemo,
   type ChangeEvent,
-  type ComponentType,
   type JSX,
 } from 'react';
 import {
@@ -28,76 +25,34 @@ import {
   TabPanel,
   TextInput,
   IconButton,
+  InlineLoading,
+  InlineNotification,
 } from '@carbon/react';
 import { Edit } from '@carbon/icons-react';
 import { useIntl } from 'react-intl';
 import { useAppSelector } from '@/hooks';
-import { selectOperatorMetadata } from '@/selectors';
-import { NodeOperator } from '@/constants/operators';
+import {
+  selectOperatorMetadata,
+  selectOperatorsLoading,
+  selectOperatorsError,
+} from '@/selectors';
 import { getOperatorLabel } from '@/constants/operatorLabels';
 import { getIconForOperator } from '@/utils/paletteEnhancer';
-import {
-  ACLPanelBody,
-  AnnotationFilterPanelBody,
-  BranchingPanelBody,
-  ChunkerPanelBody,
-  DocQualityPanelBody,
-  DocumentClassifierPanelBody,
-  DocumentSetPanelBody,
-  EdedupPanelBody,
-  EmbeddingsPanelBody,
-  EntityCurationPanelBody,
-  ExtractPanelBody,
-  IngestSourcePanelBody,
-  KeywordCountPanelBody,
-  LanguageDetectPanelBody,
-  MergingPanelBody,
-  MlEnrichmentPanelBody,
-  NoopPanelBody,
-  PiiAndHapPanelBody,
-  ReadabilityPanelBody,
-  RedactionPanelBody,
-  StorageOutputPanelBody,
-  VectorDBPanelBody,
-} from './CustomPanels';
+import { OPERATOR_PANEL_MAP } from './operatorPanelMap';
 import { InputFeaturesTab, OutputFeaturesTab } from './FeatureTabs';
 import type { NodeFeatureMap } from '@/utils/fetchNodeFeatures';
 import type { ElyraAppData, ElyraController, FeatureAttributes } from '@/types';
 import styles from './CommonPropertiesPanel.module.scss';
 import { PROPERTIES_PANEL_CONSTANTS } from '@/constants/propertiesPanelConstants';
-import { shouldDisableSave } from './saveValidation';
-import { messages } from './CommonPropertiesPanel.messages';
+import {
+  messages,
+  getErrorMessageForCode,
+} from './CommonPropertiesPanel.messages';
+import {
+  ConfigurationPanelState,
+  getConfigurationPanelState,
+} from './panelState';
 import type { OperatorFeature } from '@/types';
-
-// ---------------------------------------------------------------------------
-// Operator → ConfigureComponent map
-// Add new operator panels here as they are implemented.
-// TODO: Register additional operator panels here once their metadata is confirmed.
-// ---------------------------------------------------------------------------
-const OPERATOR_PANEL_MAP: Record<string, ComponentType<{ controller: ElyraController }>> = {
-  [NodeOperator.INGEST_SOURCE]: IngestSourcePanelBody,
-  [NodeOperator.EXTRACT]: ExtractPanelBody,
-  [NodeOperator.CHUNKER]: ChunkerPanelBody,
-  [NodeOperator.EMBEDDINGS]: EmbeddingsPanelBody,
-  [NodeOperator.DOCUMENT_CLASSIFIER]: DocumentClassifierPanelBody,
-  [NodeOperator.DOCUMENT_SET]: DocumentSetPanelBody,
-  [NodeOperator.ML_ENRICHMENT]: MlEnrichmentPanelBody,
-  [NodeOperator.LANG_DETECT]: LanguageDetectPanelBody,
-  [NodeOperator.DOC_QUALITY]: DocQualityPanelBody,
-  [NodeOperator.SQL_FILTER]: AnnotationFilterPanelBody,
-  [NodeOperator.DEDUPLICATION]: EdedupPanelBody,
-  [NodeOperator.REDACTION]: RedactionPanelBody,
-  [NodeOperator.READABILITY]: ReadabilityPanelBody,
-  [NodeOperator.ENTITY_CURATION]: EntityCurationPanelBody,
-  [NodeOperator.VECTORDB]: VectorDBPanelBody,
-  [NodeOperator.ACL_OPERATOR]: ACLPanelBody,
-  [NodeOperator.NOOP]: NoopPanelBody,
-  [NodeOperator.PII_AND_HAP_EXTRACT_REDACT]: PiiAndHapPanelBody,
-  [NodeOperator.BRANCHING]: BranchingPanelBody,
-  [NodeOperator.MERGING]: MergingPanelBody,
-  [NodeOperator.STORAGE_OUTPUT]: StorageOutputPanelBody,
-  [NodeOperator.KEYWORD_COUNT]: KeywordCountPanelBody,
-};
 
 interface CommonPropertiesPanelProps {
   // Elyra customPanel props
@@ -157,28 +112,31 @@ export function CommonPropertiesPanel({
   };
 
   const operatorMetadata = useAppSelector(selectOperatorMetadata);
+  const operatorsLoading = useAppSelector(selectOperatorsLoading);
+  const operatorsError = useAppSelector(selectOperatorsError);
 
   const nodeAttributes = useMemo(
     (): Record<string, OperatorFeature> => operatorMetadata[operatorName]?.attributes ?? {},
     [operatorMetadata, operatorName]
   );
 
-  // Disable the Save button whenever readOnly, a required attribute is missing a value,
-  // or an operator-specific value (e.g. chunker chunk_size) is out of range.
-  const updateSaveButton = useCallback((): void => {
-    const propertyValues = (controller?.getPropertyValues?.() ?? {}) as Record<string, unknown>;
-
-    const shouldDisable = isReadOnly || shouldDisableSave(operatorName, nodeAttributes, propertyValues);
-
-    controller?.setSaveButtonDisable(shouldDisable);
-  }, [controller, nodeAttributes, isReadOnly, operatorName]);
-
-  useEffect(() => {
-    updateSaveButton();
-  }, [updateSaveButton]);
+  const hasPopulatedAttributes = useMemo(
+    (): boolean => Object.keys(nodeAttributes).length > 0,
+    [nodeAttributes]
+  );
 
   // Look up the operator-specific configuration panel (falls back to null = placeholder)
   const ConfigureComponent = OPERATOR_PANEL_MAP[operatorName] ?? null;
+
+  const panelState = useMemo(
+    (): ConfigurationPanelState =>
+      getConfigurationPanelState({
+        operatorName,
+        hasPopulatedAttributes,
+        isLoading: operatorsLoading,
+      }),
+    [operatorName, hasPopulatedAttributes, operatorsLoading]
+  );
 
   const inputFeatures = currentNodeFeatures.input_features;
   const ownOutputFeatures = currentNodeFeatures.output_features;
@@ -244,18 +202,38 @@ export function CommonPropertiesPanel({
         <TabPanels>
           <TabPanel>
             <div className={styles.tabContent}>
-              {ConfigureComponent && controller ? (
-                <fieldset
-                  disabled={isReadOnly}
-                  style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
-                >
-                  <ConfigureComponent key={currentNodeId} controller={controller} />
-                </fieldset>
-              ) : (
+              {panelState === ConfigurationPanelState.LOADING && (
+                <InlineLoading
+                  status="active"
+                  description={intl.formatMessage(messages.loadingConfiguration)}
+                  aria-live="polite"
+                />
+              )}
+              {panelState === ConfigurationPanelState.ERROR && (
+                <InlineNotification
+                  kind="error"
+                  lowContrast
+                  hideCloseButton
+                  title={intl.formatMessage(getErrorMessageForCode(operatorsError))}
+                  role="alert"
+                />
+              )}
+              {panelState === ConfigurationPanelState.PLACEHOLDER && (
                 <p className={styles.configurationLabel}>
                   {intl.formatMessage(messages.configurationPlaceholder)}
                 </p>
               )}
+              {(panelState === ConfigurationPanelState.FORM ||
+                panelState === ConfigurationPanelState.METADATA_INDEPENDENT) &&
+                ConfigureComponent &&
+                controller && (
+                  <fieldset
+                    disabled={isReadOnly}
+                    style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
+                  >
+                    <ConfigureComponent key={currentNodeId} controller={controller} />
+                  </fieldset>
+                )}
             </div>
           </TabPanel>
           <TabPanel>

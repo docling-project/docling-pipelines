@@ -1,9 +1,10 @@
 /**
- * @file Save-button gating shared by the properties panel entry points.
+ * @file Save-button gating for the properties panel.
  *
  * Combines the generic required-parameter check with operator-specific value
- * validators so `CommonPropertiesWrapper` (fires on every property change) and
- * `CommonPropertiesPanel` (fires on mount) cannot diverge.
+ * validators. `CommonPropertiesWrapper` is the single caller: it evaluates this
+ * on controller init, on every property change, and when the operator metadata
+ * or loading state changes.
  */
 
 import { NodeOperator } from '@/constants/operators';
@@ -29,6 +30,8 @@ export function shouldDisableSave(
   nodeAttributes: Record<string, OperatorFeature>,
   propertyValues: Record<string, unknown>
 ): boolean {
-  if (hasAnyRequiredParamMissing(nodeAttributes, propertyValues)) { return true; }
+  if (hasAnyRequiredParamMissing(nodeAttributes, propertyValues)) {
+    return true;
+  }
   return OPERATOR_VALUE_VALIDATORS[operatorName]?.(propertyValues) ?? false;
 }

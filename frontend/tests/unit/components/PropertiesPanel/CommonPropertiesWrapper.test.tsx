@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { CommonProperties, CanvasController } from '@elyra/canvas';
 import { CommonPropertiesWrapper } from '@/components/PropertiesPanel';
 import { renderWithProviders } from '../../../utils/renderWithProviders';
+import { OPERATOR_ERROR_CODES } from '@/constants/operators';
+import { setOperatorMetadata } from '@/slices/operatorsSlice';
 import type { OperatorMetadata } from '@/types';
 
 /**
@@ -152,6 +154,8 @@ describe('CommonPropertiesWrapper', () => {
     };
 
     callbacks.controllerHandler(mockElyraPropsController);
+    mockElyraPropsController.setSaveButtonDisable.mockClear();
+
     callbacks.closePropertiesDialog();
     callbacks.propertyListener({});
 
@@ -212,5 +216,230 @@ describe('CommonPropertiesWrapper', () => {
     mockElyraPropsController.getPropertyValues.mockReturnValue({ chunk_size: 500 });
     callbacks.propertyListener({});
     expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenCalledWith(false);
+  });
+
+  it('disables Save when metadata is loading', () => {
+    renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="chunker"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: {},
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: true,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      }
+    );
+
+    const callbacks = getCallbacks();
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({ chunk_size: 500 })),
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    callbacks.controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+
+    callbacks.propertyListener({});
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+  });
+
+  it('keeps Save disabled when readOnly is true', () => {
+    renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="chunker"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+        readOnly
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: mockOperatorMetadata,
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: false,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      }
+    );
+
+    const callbacks = getCallbacks();
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({ chunk_size: 500 })),
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    callbacks.controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+
+    callbacks.propertyListener({});
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+  });
+
+  it('disables Save when the metadata request failed for an operator that depends on metadata', () => {
+    renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="chunker"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: {},
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: false,
+            featuresLoading: false,
+            error: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED,
+          },
+        },
+      }
+    );
+
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({ chunk_size: 500 })),
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    getCallbacks().controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+  });
+
+  it('does not disable Save because of the metadata state for a metadata-independent operator', () => {
+    renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="branching"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: {},
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: true,
+            featuresLoading: false,
+            error: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED,
+          },
+        },
+      }
+    );
+
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({})),
+      setSaveButtonDisable: vi.fn(),
+    };
+
+    getCallbacks().controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
+  });
+
+  it('re-evaluates Save when the metadata arrives and the form replaces the loading state', () => {
+    const { store } = renderWithProviders(
+      <CommonPropertiesWrapper
+        propertiesInfo={mockPropertiesInfo}
+        canvasController={mockCanvasController}
+        selectedOperator="chunker"
+        setIsDirty={mockSetIsDirty}
+        onClose={mockOnClose}
+      />,
+      {
+        preloadedState: {
+          operators: {
+            metadata: {},
+            featureOptions: {},
+            nodeFeatures: {},
+            loading: true,
+            featuresLoading: false,
+            error: null,
+          },
+        },
+      }
+    );
+
+    const mockElyraPropsController = {
+      getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({ chunk_size: 500 })),
+      setSaveButtonDisable: vi.fn(),
+    };
+    getCallbacks().controllerHandler(mockElyraPropsController);
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+
+    act(() => {
+      store.dispatch(setOperatorMetadata(mockOperatorMetadata));
+    });
+
+    expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
+  });
+
+  describe('operator with no registered panel (placeholder)', () => {
+    const renderUnregistered = (readOnly: boolean): void => {
+      renderWithProviders(
+        <CommonPropertiesWrapper
+          propertiesInfo={mockPropertiesInfo}
+          canvasController={mockCanvasController}
+          selectedOperator="unknown_operator"
+          setIsDirty={mockSetIsDirty}
+          onClose={mockOnClose}
+          readOnly={readOnly}
+        />,
+        {
+          preloadedState: {
+            operators: {
+              metadata: {},
+              featureOptions: {},
+              nodeFeatures: {},
+              loading: false,
+              featuresLoading: false,
+              error: OPERATOR_ERROR_CODES.OPERATOR_METADATA_FETCH_FAILED,
+            },
+          },
+        }
+      );
+    };
+
+    it('does not disable Save because of the metadata state when the panel is editable', () => {
+      renderUnregistered(false);
+
+      const mockElyraPropsController = {
+        getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({})),
+        setSaveButtonDisable: vi.fn(),
+      };
+
+      getCallbacks().controllerHandler(mockElyraPropsController);
+      expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(false);
+    });
+
+    it('keeps Save disabled when readOnly is true', () => {
+      renderUnregistered(true);
+
+      const mockElyraPropsController = {
+        getPropertyValues: vi.fn<() => Record<string, unknown>>(() => ({})),
+        setSaveButtonDisable: vi.fn(),
+      };
+
+      getCallbacks().controllerHandler(mockElyraPropsController);
+      expect(mockElyraPropsController.setSaveButtonDisable).toHaveBeenLastCalledWith(true);
+    });
   });
 });

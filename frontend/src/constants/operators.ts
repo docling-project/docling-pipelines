@@ -166,3 +166,14 @@ export const MERGING_INPORT_ID = 'merge_inPort';
 
 /** Maximum number of output branches from a single Branching node. */
 export const BRANCHING_MAX_OUTPUTS = 5;
+
+/**
+ * Error codes stored in the `operators` slice `error` field when the operator
+ * metadata request fails. The properties panel maps each code to an intl message.
+ *
+ * @constant
+ */
+export const OPERATOR_ERROR_CODES = {
+  /** The request for operator metadata failed */
+  OPERATOR_METADATA_FETCH_FAILED: 'OPERATOR_METADATA_FETCH_FAILED',
+} as const;

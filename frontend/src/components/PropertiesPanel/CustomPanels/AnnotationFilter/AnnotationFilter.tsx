@@ -102,7 +102,7 @@ interface AnnotationFilterPanelBodyProps {
  *
  * Rendered by `CommonPropertiesPanel` when the selected canvas node has
  * `op === "sql_filter"`. Registered in `OPERATOR_PANEL_MAP` inside
- * `CommonPropertiesPanel.tsx`.
+ * `operatorPanelMap.ts`.
  *
  * **Tearsheets mounted conditionally**
  * - {@link ConditionBuilderTearsheet} — opened by Add/Update Criteria button

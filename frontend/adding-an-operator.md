@@ -261,9 +261,9 @@ export function <OperatorName>PanelBody({ controller }: <OperatorName>PanelBodyP
 
 ---
 
-### 8. Register the panel in CommonPropertiesPanel
+### 8. Register the panel in operatorPanelMap
 
-**File:** `frontend/src/components/PropertiesPanel/CommonPropertiesPanel.tsx`
+**File:** `frontend/src/components/PropertiesPanel/operatorPanelMap.ts`
 
 **8a.** Add the import near the top (alphabetical order within the imports block):
 
@@ -274,14 +274,15 @@ import { DocumentClassifierPanelBody } from './CustomPanels/DocumentClassifier/D
 **8b.** Add the mapping to `OPERATOR_PANEL_MAP`:
 
 ```ts
-const OPERATOR_PANEL_MAP: Record<string, React.ComponentType<{ controller: any }>> = {
+export const OPERATOR_PANEL_MAP: Record<string, ComponentType<{ controller: ElyraController }>> = {
   [NodeOperator.INGEST]: IngestPanelBody,
   [NodeOperator.DOCUMENT_CLASSIFIER]: DocumentClassifierPanelBody,  // ← add here
 };
 ```
 
 `CommonPropertiesPanel` uses this map to look up which component to render for
-the currently-selected node's operator type.
+the currently-selected node's operator type. An operator with no entry in the map
+shows the placeholder message in the Configuration tab.
 
 ---
 
@@ -329,7 +330,7 @@ User clicks Save → Elyra calls applyPropertyChanges
 | 5 | `frontend/public/parameterDefs/<op>_paramDef.json` | **New file** — parameter declaration |
 | 6 | `frontend/src/components/PropertiesPanel/CustomPanels/<Op>/<Op>.module.scss` | **New file** — panel-scoped styles |
 | 7 | `frontend/src/components/PropertiesPanel/CustomPanels/<Op>/<Op>.tsx` | **New file** — panel React component |
-| 8 | `frontend/src/components/PropertiesPanel/CommonPropertiesPanel.tsx` | Import + `OPERATOR_PANEL_MAP` entry |
+| 8 | `frontend/src/components/PropertiesPanel/operatorPanelMap.ts` | Import + `OPERATOR_PANEL_MAP` entry |
 
 ---
 
