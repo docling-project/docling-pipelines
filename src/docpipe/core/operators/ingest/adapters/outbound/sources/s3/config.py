@@ -93,7 +93,9 @@ class S3SourceConfig(BaseModel):
     download_timeout_seconds: int = Field(120, description="Timeout for downloading a single file in seconds", ge=30)
 
     max_files: int | None = Field(
-        None, description="Maximum number of files to fetch. None means no limit. Helps optimize performance."
+        None,
+        description="Maximum number of files to fetch. None means no limit. Helps optimize performance.",
+        ge=1,
     )
 
     @field_validator("access_key", "secret_key", "bucket")
