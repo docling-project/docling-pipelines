@@ -63,6 +63,9 @@ distributed workloads.
 | `doc_column` | string | No | `"content"` | Input column containing text to chunk |
 | `retain_original_content` | boolean | No | `false` | Keep the original content column in the output table |
 | `docling_tokenizer` | string | No | `"sentence-transformers/all-MiniLM-L6-v2"` | HuggingFace tokenizer for `hybrid` chunking only |
+| `contextualize` | boolean | No | `false` with `docling_library`, `true` with `docling_serve` | `hybrid` only. Puts the section headings in front of each chunk, so that they are embedded and searchable |
+
+A heading that has no text below it, such as `Balance due` on the last line of an invoice, is joined to the next chunk, or to the last chunk at the end of the document. That chunk then also starts with its own section headings, even if `contextualize` is `false`. If the joined text would exceed `chunk_size`, the heading goes to the end of the previous chunk or, if it does not fit there either, becomes a chunk of its own. This applies to `hybrid` chunking with `docling_library`. The chunking API of docling-serve leaves such headings out.
 
 ### Semantic chunking parameters
 
@@ -207,6 +210,7 @@ Each item in `chunked_content`:
 | SSL verification errors | Self-signed certificate on docling-serve | Set `provider_config.verify_ssl: false` for testing; use a valid cert in production |
 | Semantic chunking hangs | Ollama not running | Start Ollama: `ollama serve && ollama pull <model>` |
 | Very large number of tiny chunks | `chunk_size` is too small | Increase `chunk_size`; recommend 512–1024 tokens for hybrid |
+| Search misses a document by a name that is only in a heading | Local `hybrid` chunks do not include their headings by default | Set `contextualize: true` and run the flow again with `force_ingest: true` |
 | Downstream embeddings fail | Input column name mismatch | Ensure the `doc_column` matches what `ExtractOperator` writes (default: `content`) |
 
 ---

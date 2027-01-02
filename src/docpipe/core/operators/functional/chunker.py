@@ -78,6 +78,7 @@ DOCLING_TOKENIZER_KEY: str = "docling_tokenizer"
 DOCLING_TOKENIZER_DEFAULT: str = "sentence-transformers/all-MiniLM-L6-v2"
 DOCLING_CHUNK_SIZE_MIN: int = 100  # Minimum chunk size in tokens for Docling
 DOCLING_CHUNK_SIZE_MAX: int = 2048  # Maximum chunk size in tokens for Docling
+CONTEXTUALIZE_KEY: str = "contextualize"
 
 # Summarization Constants
 ENABLE_SUMMARIZATION_DEFAULT: bool = False
@@ -164,6 +165,8 @@ class ChunkerOperator(AbstractOperator):
             chunk_size (int): Size of each chunk in tokens (100-2048)
             chunk_overlap (int): Overlap between consecutive chunks (0-512)
             docling_tokenizer (str): HuggingFace tokenizer model (default: "sentence-transformers/all-MiniLM-L6-v2")
+            contextualize (bool): Put the section headings in front of each chunk
+                (default: False for docling_library, True for docling_serve)
 
     Example Configurations:
         Simple chunking:
@@ -193,6 +196,7 @@ class ChunkerOperator(AbstractOperator):
         breakpoint_threshold_type (str): Method for detecting semantic boundaries
         breakpoint_threshold_amount (float): Threshold value for boundary detection
         docling_tokenizer (str): HuggingFace tokenizer for docling chunking
+        contextualize (bool): Whether docling chunks start with their section headings
         retain_original_content (bool): Whether to keep original content column
         summarization (dict): Summarization configuration
             - provider (str): LLM provider for summarization (litellm or watsonx)
@@ -219,6 +223,7 @@ class ChunkerOperator(AbstractOperator):
                 - breakpoint_threshold_type (str): Boundary detection method (default: "percentile")
                 - breakpoint_threshold_amount (float): Threshold value (default: None)
                 - docling_tokenizer (str): Tokenizer for docling chunking (default: "sentence-transformers/all-MiniLM-L6-v2")
+                - contextualize (bool): Put section headings in front of docling chunks
                 - retain_original_content (bool): Keep original content (default: False)
         """
         super().__init__(config)
@@ -308,6 +313,11 @@ class ChunkerOperator(AbstractOperator):
         # Provider-based configuration for remote chunking
         self.provider = config.get(OperatorConstants.Config.PROVIDER)
         self.provider_config = config.get(OperatorConstants.Config.PROVIDER_CONFIG, {})
+
+        # docling-serve has always returned headings, so leaving the option out must not remove them there.
+        self.contextualize: bool = config.get(
+            CONTEXTUALIZE_KEY, self.provider == OperatorConstants.Processing.PROVIDER_DOCLING_SERVE
+        )
 
         # HTTP client for remote chunking (lazy initialization)
         self._remote_chunking_client = None
@@ -454,6 +464,13 @@ class ChunkerOperator(AbstractOperator):
                     OperatorConstants.Config.DEFAULT: DOCLING_TOKENIZER_DEFAULT,
                     OperatorConstants.Misc.TYPE: AttributeDataTypes.STRING,
                 },
+                # No default here: it depends on the provider, and a saved default would override that.
+                CONTEXTUALIZE_KEY: {
+                    OperatorConstants.Misc.NAME: "Contextualize Chunks",
+                    OperatorConstants.Config.DESCRIPTION: "Put the section headings in front of each Docling chunk. If not set, 'docling_serve' adds them and 'docling_library' does not",
+                    OperatorConstants.Config.REQUIRED: False,
+                    OperatorConstants.Misc.TYPE: AttributeDataTypes.BOOLEAN,
+                },
                 RETAIN_ORIGINAL_CONTENT_KEY: {
                     OperatorConstants.Misc.NAME: "Retain Original Content",
                     OperatorConstants.Config.DESCRIPTION: "Whether to keep the original content column after chunking",
@@ -581,6 +598,15 @@ class ChunkerOperator(AbstractOperator):
                         message_code="CHUNKER_INVALID_RETAIN_ORIGINAL_CONTENT_TYPE",
                     )
                 )
+
+        # Not deferred like the check above: nothing validates again at run time, and the text "false" would mean true.
+        if not isinstance(self.contextualize, bool):
+            errors.append(
+                ValidationMessage.create(
+                    message=f"Invalid type for contextualize: expected bool, got {type(self.contextualize).__name__}",
+                    message_code="CHUNKER_INVALID_CONTEXTUALIZE_TYPE",
+                )
+            )
 
         # Validate simple chunker parameters (always validate these base parameters)
         ChunkerValidator.validate_simple_chunker(
@@ -766,7 +792,7 @@ class ChunkerOperator(AbstractOperator):
                     "max_tokens": self.chunk_size,
                     "merge_peers": True,
                     "use_markdown_tables": False,
-                    "include_raw_text": False,
+                    "include_raw_text": not self.contextualize,
                 },
             }
 
@@ -815,7 +841,10 @@ class ChunkerOperator(AbstractOperator):
             documents = []
             for idx, chunk in enumerate(chunks_data):
                 if isinstance(chunk, dict):
+                    # "text" already has the headings; "raw_text" is only sent when asked for.
                     chunk_text = chunk.get("text", "")
+                    if not self.contextualize:
+                        chunk_text = chunk.get("raw_text") or chunk_text
                 else:
                     chunk_text = str(chunk)
 
@@ -1140,6 +1169,81 @@ class ChunkerOperator(AbstractOperator):
             return OperatorUtils.doclang_to_markdown(content)
         return content
 
+    @staticmethod
+    def _find_headings_without_text(*, chunks: list[Any], docling_doc: Any) -> tuple[dict[int, list[str]], list[str]]:
+        """Find the headings that Docling leaves out, because no text stands below them.
+
+        Returns:
+            For the chunk after such headings, its position and all headings to print above it in document order,
+            and the headings after the last chunk.
+        """
+        from docling_core.types.doc import SectionHeaderItem, TextItem, TitleItem
+
+        chunk_of_item: dict[str, int] = {}
+        for position, chunk in enumerate(chunks):
+            for item in chunk.meta.doc_items:
+                chunk_of_item.setdefault(item.self_ref, position)
+
+        headings_before: dict[int, list[str]] = {}
+        open_headings: dict[int, str] = {}
+        parents: list[str] = []
+        new_headings: list[str] = []
+        for item, _ in docling_doc.iterate_items():
+            if isinstance(item, SectionHeaderItem | TitleItem):
+                level = item.level if isinstance(item, SectionHeaderItem) else 0
+                open_headings = {key: text for key, text in open_headings.items() if key < level}
+                if not new_headings:
+                    parents = list(open_headings.values())
+                # A heading with formatting keeps its text in child items.
+                text = item.text or " ".join(
+                    child.text.strip()
+                    for child, _ in docling_doc.iterate_items(root=item)
+                    if isinstance(child, TextItem) and child.text
+                )
+                open_headings[level] = text
+                new_headings.append(text)
+            elif item.self_ref in chunk_of_item:
+                headings = [*parents, *new_headings]
+                if new_headings and headings != list(open_headings.values()):
+                    # Docling merges sections of the same name, so one chunk can have several such places.
+                    headings_before.setdefault(chunk_of_item[item.self_ref], []).extend(headings)
+                new_headings = []
+        return headings_before, new_headings
+
+    def _docling_chunk_texts(self, *, chunker: Any, docling_doc: Any) -> list[str]:
+        """Return the chunk texts, and join headings without text to the chunk after them.
+
+        Such a chunk starts with its own headings too, so that its text is not read as part of the wrong section.
+        If that would exceed the chunk size, the headings go to the end of the chunk before, or into their own chunk.
+        """
+        chunks = list(chunker.chunk(dl_doc=docling_doc))
+        headings_before, last_headings = self._find_headings_without_text(chunks=chunks, docling_doc=docling_doc)
+
+        def fits(text: str) -> bool:
+            return chunker.tokenizer.count_tokens(text) <= self.chunk_size
+
+        def append_lines(lines: list[str]) -> None:
+            """Add each line to the last text, or start a new text if it would be too long."""
+            for line in lines:
+                if texts and fits(f"{texts[-1]}\n{line}"):
+                    texts[-1] = f"{texts[-1]}\n{line}"
+                else:
+                    texts.append(line)
+
+        texts: list[str] = []
+        for position, chunk in enumerate(chunks):
+            text = chunker.contextualize(chunk) if self.contextualize else chunk.text
+            if headings := headings_before.get(position):
+                joined = "\n".join([*headings, chunk.text])
+                if fits(joined):
+                    text = joined
+                else:
+                    # The last heading belongs to this chunk.
+                    append_lines(headings[:-1])
+            texts.append(text)
+        append_lines(last_headings)
+        return texts
+
     def _docling_split_text(self, *, content: str, doc_name: str | None = None) -> list[Document]:
         """
         Perform Docling-based chunking using HybridChunker.
@@ -1172,19 +1276,16 @@ class ChunkerOperator(AbstractOperator):
             else:
                 docling_doc = self._create_docling_document_from_markdown(markdown_content=content, doc_name=doc_name)
 
-            # Chunk the document
-            chunk_iter = chunker.chunk(dl_doc=docling_doc)
-
             # Convert chunks to LangChain Document format
             docs: list[Document] = []
-            for idx, chunk in enumerate(chunk_iter):
+            for idx, chunk_text in enumerate(self._docling_chunk_texts(chunker=chunker, docling_doc=docling_doc)):
                 doc = Document(
-                    page_content=chunk.text,
+                    page_content=chunk_text,
                     metadata={
-                        "start_index": getattr(chunk, "start_index", idx * self.chunk_size),
+                        "start_index": idx * self.chunk_size,
                         "chunk_id": idx,
                         "doc_name": doc_name,
-                        "token_count": len(chunk.text.split()),  # Approximate token count
+                        "token_count": len(chunk_text.split()),  # Approximate token count
                     },
                 )
                 docs.append(doc)

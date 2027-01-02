@@ -3,11 +3,14 @@
 
 import sys
 import unittest
+from collections.abc import Callable
 from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 import pyarrow as pa
 import pytest
+from docling_core.transforms.chunker.hybrid_chunker import HybridChunker
+from docling_core.transforms.chunker.tokenizer.base import BaseTokenizer
 
 # Mock langchain_experimental before any imports that might use it
 if "langchain_experimental" not in sys.modules:
@@ -2186,6 +2189,134 @@ class TestDoclingServeSplitText:
         docs = op._docling_serve_split_text(content="content")
         assert len(docs) == 1
         assert docs[0].page_content == "raw string chunk"
+
+
+class _WordTokenizer(BaseTokenizer):
+    """Counts words, so that the real HybridChunker runs without downloading a tokenizer."""
+
+    def count_tokens(self, text: str) -> int:
+        return len(text.split())
+
+    def get_max_tokens(self) -> int:
+        return 100
+
+    def get_tokenizer(self) -> object:
+        return self
+
+
+class TestContextualize:
+    """Section headings in the chunk text."""
+
+    _MARKDOWN = "# Acme Ltd\n\nInvoice number: 7\n\n## Totals\n\nTotal due: 5 EUR\n"
+    _RAW = ("Invoice number: 7", "Total due: 5 EUR")
+    _WITH_HEADINGS = ("Acme Ltd\nInvoice number: 7", "Acme Ltd\nTotals\nTotal due: 5 EUR")
+
+    @pytest.mark.parametrize(
+        ("option", "expected"),
+        [({}, _RAW), ({"contextualize": False}, _RAW), ({"contextualize": True}, _WITH_HEADINGS)],
+    )
+    def test_local_chunks(self, option: dict, expected: tuple[str, ...]) -> None:
+        op = ChunkerOperator({"chunk_type": "hybrid", "chunk_size": 100, **option})
+        op._docling_chunker = HybridChunker(tokenizer=_WordTokenizer())
+        table = pa.table({"id": ["1"], "name": ["invoice.md"], "content": [self._MARKDOWN]})
+
+        [result], _ = op.transform(table)
+
+        assert tuple(chunk["chunk"] for chunk in result["chunked_content"][0].as_py()) == expected
+
+    @pytest.fixture
+    def chunk_texts(self, monkeypatch: pytest.MonkeyPatch) -> Callable:
+        """Split Markdown with the chunker that the operator builds itself, but count words."""
+        monkeypatch.setattr("transformers.AutoTokenizer.from_pretrained", MagicMock())
+        monkeypatch.setattr(
+            "docling_core.transforms.chunker.tokenizer.huggingface.HuggingFaceTokenizer", lambda **_: _WordTokenizer()
+        )
+
+        def split(markdown: str, **config: object) -> list[str]:
+            op = ChunkerOperator({"chunk_type": "hybrid", "chunk_size": 100, **config})
+            return [chunk.page_content for chunk in op._docling_split_text(content=markdown, doc_name="invoice.md")]
+
+        return split
+
+    @pytest.mark.parametrize("contextualize", [False, True])
+    @pytest.mark.parametrize(
+        ("markdown", "expected"),
+        [
+            pytest.param(
+                "## INVOICE\n\n# Acme Ltd\n\nInvoice number: 7\n\n## Balance due\n",
+                ["INVOICE\nAcme Ltd\nInvoice number: 7\nBalance due"],
+                id="first and last line",
+            ),
+            pytest.param(
+                "## Schedule 1\n\n### Fees\n\n## Notices\n\nSend by post.\n",
+                ["Schedule 1\nFees\nNotices\nSend by post."],
+                id="next section has another parent",
+            ),
+            pytest.param(
+                "# Supply\n\n## Fees\n\n## Notices\n\n- by post\n", ["Supply\nFees\nNotices\n- by post"], id="siblings"
+            ),
+            pytest.param("## Fees\n\n## Fees\n\nPay in cash.\n", ["Fees\nFees\nPay in cash."], id="same name twice"),
+            pytest.param(
+                "## One\n\n## Fees\n\nIn cash.\n\n## Two\n\n## Fees\n\nBy card.\n",
+                ["One\nFees\nTwo\nFees\nIn cash.\nBy card."],
+                id="merged sections",
+            ),
+            pytest.param("## **Fees** and *costs*\n", ["Fees and costs"], id="formatted heading only"),
+            pytest.param("## " + "Fee " * 120, [("Fee " * 120).strip()], id="longer than the chunk size"),
+        ],
+    )
+    def test_headings_without_text_are_kept(
+        self, chunk_texts: Callable, markdown: str, expected: list[str], contextualize: bool
+    ) -> None:
+        assert chunk_texts(markdown, contextualize=contextualize) == expected
+
+    def test_headings_without_text_do_not_exceed_the_chunk_size(self, chunk_texts: Callable) -> None:
+        contents = "".join(f"## {'word ' * 40}\n\n" for _ in range(3))
+
+        chunks = chunk_texts(contents + "## Scope\n\n" + "text " * 70 + "\n\n## " + "end " * 40)
+
+        assert [len(chunk.split()) for chunk in chunks] == [80, 40, 70, 40]
+
+    def test_headings_do_not_move_the_start_index(self) -> None:
+        positions = []
+        for contextualize in (False, True):
+            op = ChunkerOperator({"chunk_type": "hybrid", "chunk_size": 100, "contextualize": contextualize})
+            op._docling_chunker = HybridChunker(tokenizer=_WordTokenizer())
+            chunks = op._docling_split_text(content=self._MARKDOWN, doc_name="invoice.md")
+            positions.append([chunk.metadata["start_index"] for chunk in chunks])
+
+        assert positions[0] == positions[1]
+
+    @pytest.mark.parametrize(
+        ("option", "expected"),
+        [({}, _WITH_HEADINGS), ({"contextualize": True}, _WITH_HEADINGS), ({"contextualize": False}, _RAW)],
+    )
+    def test_remote_chunks(self, option: dict, expected: tuple[str, ...]) -> None:
+        op = ChunkerOperator({"chunk_type": "hybrid", "provider": "docling_serve", "chunk_size": 512, **option})
+
+        def docling_serve(*, json_data: dict, **_: object) -> dict:
+            with_raw = json_data["chunking_options"]["include_raw_text"]
+            pairs = zip(self._WITH_HEADINGS, self._RAW, strict=True)
+            return {"chunks": [{"text": text, "raw_text": raw if with_raw else None} for text, raw in pairs]}
+
+        op._remote_chunking_client = MagicMock()
+        op._remote_chunking_client.call_rest_json.side_effect = docling_serve
+
+        chunks = op._docling_serve_split_text(content=self._MARKDOWN, doc_name="invoice.md")
+
+        assert tuple(chunk.page_content for chunk in chunks) == expected
+
+    @pytest.mark.parametrize("validating_flow", [False, True])
+    @pytest.mark.parametrize(("value", "is_valid"), [(True, True), (False, True), ("false", False), (1, False)])
+    def test_validation_accepts_only_booleans(self, value: object, is_valid: bool, validating_flow: bool) -> None:
+        op = ChunkerOperator(
+            {"chunk_type": "hybrid", "chunk_size": 512, "contextualize": value, "validating_flow": validating_flow}
+        )
+        errors: list = []
+
+        op.validate(errors, [], ["content"])
+
+        assert any("contextualize" in str(error) for error in errors) is not is_valid
 
 
 class TestSummarizationProviderSchemas:
