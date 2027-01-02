@@ -212,10 +212,9 @@ class DocumentSetOperator(AbstractOperator):
         # Factory calls are here rather than in __init__ because DuckDBKeyValueStorage and
         # DuckDBTableStorage are per-path singletons — repeated calls with the same
         # database_path return the cached instance at the cost of two dict lookups.
-        repo_type_str, repo_config = AssetRepositoryFactory.get_repository_config(
-            asset_type_name=DocumentSet.get_config_key()
-        )
-        attachment_repo_config = {**repo_config, OperatorConstants.DocumentSet.DATABASE_PATH: self.database_path}
+        # Repository type for logging only; the factories below re-read the
+        # same config via create_from_config().
+        repo_type_str, _ = AssetRepositoryFactory.get_repository_config(asset_type_name=DocumentSet.get_config_key())
 
         logger.info(
             "Using metadata storage type: %s, data storage type: %s",
@@ -239,15 +238,16 @@ class DocumentSetOperator(AbstractOperator):
             config_override={OperatorConstants.DocumentSet.DATABASE_PATH: self.database_path},
         )
 
-        data_store = DataStoreFactory.create(
+        data_store = DataStoreFactory.create_from_config(
             adapter_name=self.data_backend,
-            config={OperatorConstants.DocumentSet.DATABASE_PATH: self.database_path},
+            config_override={OperatorConstants.DocumentSet.DATABASE_PATH: self.database_path},
         )
 
-        # Create attachment repository using same config as metadata repo
-        attachment_repo = AttachmentRepositoryFactory.create(
-            adapter_name=repo_type_str.lower(),
-            config=attachment_repo_config,
+        # Create attachment repository using same config as metadata repo;
+        # the factory reads the repository type from the config file.
+        attachment_repo = AttachmentRepositoryFactory.create_from_config(
+            asset_type_name=DocumentSet.get_config_key(),
+            config_override={OperatorConstants.DocumentSet.DATABASE_PATH: self.database_path},
         )
 
         # Create service with port interfaces

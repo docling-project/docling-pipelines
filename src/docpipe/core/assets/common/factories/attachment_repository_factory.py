@@ -112,6 +112,55 @@ class AttachmentRepositoryFactory:
             ) from e
 
     @classmethod
+    def create_from_config(
+        cls,
+        *,
+        asset_type_name: str = "documentset",
+        adapter_name: str | None = None,
+        config_override: dict[str, Any] | None = None,
+    ) -> AttachmentRepository:
+        """Create an attachment repository by reading the repository type from config.
+
+        Reads ``assets_management.<asset_type_name>_repository`` via
+        ``AssetRepositoryFactory.get_repository_config``, so callers no longer
+        resolve the adapter name themselves. A ``postgres`` repository type
+        co-locates attachments in PostgreSQL with the full connection config;
+        any other type falls back to ``storage_adapter`` (default ``duckdb``)
+        with only ``database_path``.
+
+        Args:
+            asset_type_name: Config key prefix, e.g. ``DocumentSet.get_config_key()``.
+            adapter_name: Runtime override. Wins over the config file; the
+                config shape still follows the resolved adapter.
+            config_override: Values merged on top of the resolved config,
+                e.g. a ``database_path`` from operator config.
+
+        Returns:
+            Initialized adapter instance.
+        """
+        from docpipe.core.assets.common.factories.asset_repository_factory import (
+            AssetRepositoryFactory,
+            RepositoryType,
+        )
+        from docpipe.core.constants.constants import DocpipeConstants
+
+        repo_type, repo_config = AssetRepositoryFactory.get_repository_config(asset_type_name=asset_type_name)
+        database_path = repo_config.get("database_path", DocpipeConstants.DOCUMENT_SET_DEFAULT_DB_PATH)
+        resolved_adapter = adapter_name or (
+            RepositoryType.POSTGRES.value
+            if repo_type.lower() == RepositoryType.POSTGRES.value
+            else repo_config.get("storage_adapter", RepositoryType.DUCKDB.value)
+        )
+        if resolved_adapter.lower() == RepositoryType.POSTGRES.value:
+            config: dict[str, Any] = {**repo_config, "database_path": database_path}
+            resolved_adapter = RepositoryType.POSTGRES.value
+        else:
+            config = {"database_path": database_path}
+        if config_override:
+            config = {**config, **config_override}
+        return cls.create(adapter_name=resolved_adapter, config=config)
+
+    @classmethod
     def list_adapters(cls) -> list[dict[str, str]]:
         """List all registered adapter names with their metadata.
 

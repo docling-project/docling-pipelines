@@ -190,6 +190,47 @@ class TestDataStoreFactory:
         mock_from_config.assert_called_once_with(config={"database_path": "/tmp/test.duckdb"})
         assert result is mock_instance
 
+    def test_create_from_config_reads_repository_config(self):
+        """create_from_config() resolves adapter/path from assets_management config."""
+        mock_instance = MagicMock()
+        target = (
+            "docpipe.core.assets.common.factories.asset_repository_factory.AssetRepositoryFactory.get_repository_config"
+        )
+        with (
+            patch(
+                target,
+                return_value=("duckdb", {"storage_adapter": "duckdb", "database_path": "/custom/ds.duckdb"}),
+            ) as mock_cfg,
+            patch(
+                "docpipe.core.assets.document_sets.adapters.duckdb.data_store.DuckDBDocumentSetStorage.from_config",
+                return_value=mock_instance,
+            ) as mock_from_config,
+        ):
+            result = DataStoreFactory.create_from_config()
+
+        mock_cfg.assert_called_once_with(asset_type_name="documentset")
+        mock_from_config.assert_called_once_with(config={"database_path": "/custom/ds.duckdb"})
+        assert result is mock_instance
+
+    def test_create_from_config_overrides_win(self):
+        """Runtime adapter and database_path override the config file values."""
+        mock_instance = MagicMock()
+        target = (
+            "docpipe.core.assets.common.factories.asset_repository_factory.AssetRepositoryFactory.get_repository_config"
+        )
+        with (
+            patch(target, return_value=("duckdb", {"database_path": "/custom/ds.duckdb"})),
+            patch(
+                "docpipe.core.assets.document_sets.adapters.duckdb.data_store.DuckDBDocumentSetStorage.from_config",
+                return_value=mock_instance,
+            ) as mock_from_config,
+        ):
+            DataStoreFactory.create_from_config(
+                adapter_name="duckdb", config_override={"database_path": "/override.db"}
+            )
+
+        mock_from_config.assert_called_once_with(config={"database_path": "/override.db"})
+
 
 @pytest.fixture
 def isolated_data_store_registry(monkeypatch):

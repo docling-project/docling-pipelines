@@ -137,6 +137,47 @@ class DataStoreFactory:
             ) from e
 
     @classmethod
+    def create_from_config(
+        cls,
+        *,
+        adapter_name: str | None = None,
+        config_override: dict[str, Any] | None = None,
+    ) -> DocumentSetStorage:
+        """Create a data store by reading the repository type from the config file.
+
+        Reads ``assets_management.documentset_repository`` via
+        ``AssetRepositoryFactory.get_repository_config`` (the same source the
+        metadata repository uses), so callers no longer resolve the adapter
+        name and ``database_path`` themselves. ``storage_adapter`` in that
+        repository config selects the data-store adapter, falling back to
+        ``duckdb``.
+
+        Args:
+            adapter_name: Runtime override (e.g. ``global_config`` data
+                backend from a flow). Wins over the config file.
+            config_override: Values merged on top of the config-file values,
+                e.g. a ``database_path`` from operator config.
+
+        Returns:
+            Initialized adapter instance.
+        """
+        from docpipe.core.assets.common.factories.asset_repository_factory import (
+            AssetRepositoryFactory,
+            RepositoryType,
+        )
+        from docpipe.core.assets.document_sets.domain.models.document_set import DocumentSet
+        from docpipe.core.constants.constants import DocpipeConstants
+
+        _, repo_config = AssetRepositoryFactory.get_repository_config(asset_type_name=DocumentSet.get_config_key())
+        resolved_adapter = adapter_name or repo_config.get("storage_adapter", RepositoryType.DUCKDB.value)
+        config: dict[str, Any] = {
+            "database_path": repo_config.get("database_path", DocpipeConstants.DOCUMENT_SET_DEFAULT_DB_PATH)
+        }
+        if config_override:
+            config = {**config, **config_override}
+        return cls.create(adapter_name=resolved_adapter, config=cast(DataStoreConfig, config))
+
+    @classmethod
     def list_adapters(cls) -> list[dict[str, str]]:
         """List all registered adapter names with their metadata.
 
