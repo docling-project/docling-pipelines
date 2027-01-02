@@ -92,6 +92,7 @@ sequenceDiagram
 - **Tested**: stalls at the first, second and third request each failed after the timeout, with no client left in the SDK.
 - **Closing**: the SDK's `close()` leaves the HTTP sessions open **(tested)** and keeps one internal registry entry per client **(tested)**, also when connecting fails after the first request. `client.py` closes both sessions and removes the entries itself.
 - **Private names**: this uses `_server`, `_session`, `_admin_client`, `_validate_tenant_database` and the system registry. The exact version pin and a contract test on the real package guard them, and connecting fails if one is missing.
+- `index_manager.py` also reads `_model.dimension` and `_model.serialized_schema` of a collection, for the dimension check and D11. If one is missing, opening the collection or checking its dimension fails with status 400, so neither check is skipped silently.
 - *Alternative*: a deadline thread. Rejected: threads and sockets leak on every stalled attempt.
 
 ### D5. Settings isolation
@@ -170,6 +171,7 @@ flowchart TD
 | Persistent | 401, 403, 404 | Stop |
 | Other | 500 and anything unknown | Fail this batch and continue |
 
+- **Longest wait**: a request to a server that stops answering takes about `3 * timeout` plus at most 2.25 seconds of delays, so about 3 minutes with the default `timeout` of 60 and 15 minutes with the maximum of 300. A write then stops and sends no further batches. Time spent waiting for a slot comes on top (D6). During a delay the writer holds no slot, but it keeps its worker thread, its micro-batch in memory and its lease on the shared client.
 - Errors are classified by exception type and HTTP status in the exception chain, never by message text. A 413 arrives as a plain `Exception`, so its status is read from the HTTP error underneath.
 - One bad record rejects its whole batch **(tested)**. Splitting isolates one record in 200 with about 16 extra requests.
 - The default batch size is 500. Chroma recommends 50 to 250 records, but parallel writers with small batches were slower on a local 1.5.9 server, also with the bare client **(tested)**: for 50,000 chunks of 768 dimensions, 4 writers reached 230 chunks/s with 200 and 967 with 500; 10 writers reached 657 and 859. Size is estimated arithmetically: the UTF-8 length of text, ID and metadata values, plus `4 * dimension * 4/3` bytes for the base64 vector.
@@ -193,7 +195,7 @@ Default mappings leave out `content` for dense nodes. Vectors without text would
 A Chroma collection can carry the settings of an embedding function. docpipe supplies its own vectors and never needs it, so stored settings are treated as untrusted data.
 
 - Every collection handle is checked before it is used, from `configuration_json` and the serialized schema, which are plain JSON. Any stored function whose type is not `legacy` or `unknown` is rejected. Those two are what Chroma stores when there is none **(tested)**.
-- The adapter never reads `collection.configuration` or `collection.schema`. The metric and dimension also come from the raw settings.
+- The adapter never reads `collection.configuration` or `collection.schema`. The metric and dimension also come from the raw settings. A collection whose metric is missing there is rejected, because writing with the wrong metric gives wrong search results without an error. A 1.5.9 server reported it for every kind of collection tried, including those created with legacy metadata or a schema **(tested)**.
 - A contract test on the real package asserts that such a collection is rejected and nothing is built.
 
 ### D12. Checks that need no connection
@@ -210,9 +212,9 @@ Chroma's behaviour is in its own capability. The one shared requirement modified
 
 ## Risks / Trade-offs
 
-- **Private SDK names (D4)** → exact pin, a contract test on the real package, and a hard failure if one is missing. An upgrade needs a review of `client.py`.
-- **Contract tests need the package, which CI does not install** → they are opt-in, and their results are added to the pull requests.
-- **Pool shared by all flows (D6)** → one slow flow can hold slots that another needs. Each request is bounded by its timeout, which is at most 300 seconds.
+- **Private SDK names (D4)** → exact pin, a contract test on the real package, and a hard failure if one is missing. An upgrade needs a review of `client.py` and `index_manager.py`.
+- **Contract tests with a server do not run in CI** → they are opt-in, and their results are added to the pull requests. CI installs the package and runs the ones that need no server.
+- **Pool shared by all flows (D6)** → one slow flow can hold slots that another needs. Each attempt is bounded by its timeout, which is at most 300 seconds, and frees its slot before a retry (D8).
 - **`allowed_users` is dropped with a warning** → same as Weaviate. The docs say that Chroma does not filter by user.
 - **A chunk with empty text gets the text of its whole document** → existing operator behaviour for every provider. Fixed separately.
 - **Unmapped columns keep old values** → the docs say that removing them needs a new collection.
