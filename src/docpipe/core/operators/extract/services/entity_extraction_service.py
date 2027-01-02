@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Entity extraction service for orchestrating parallel document processing.
 
 This service contains the orchestration logic for entity extraction operations,
@@ -394,6 +397,7 @@ class EntityExtractionService:
                 with self._metadata_lock:
                     entities_list[idx] = result[OperatorConstants.Misc.ENTITIES]
                     metadata[Metrics.External.PROCESSED_DOCS] += 1
+                    self.count_partial_document(result=result, metadata=metadata)
                 logger.debug("Extracted entities for document %s:\n %s", task["doc_name"], entities_list[idx])
                 return
 
@@ -578,6 +582,18 @@ class EntityExtractionService:
         except Exception as e:
             # Don't fail extraction if progress update fails
             logger.warning("Failed to update extraction progress: %s", e, extra=self.common_log_arguments)
+
+    @staticmethod
+    def count_partial_document(*, result: dict[str, Any], metadata: dict[str, Any]) -> None:
+        """Count a document whose entities are incomplete because some of its parts failed.
+
+        Args:
+            result: Result of ``extract_entities_single``
+            metadata: Metadata dictionary to update
+        """
+        if result.get(OperatorConstants.Extraction.FAILED_CHUNKS):
+            key = OperatorConstants.Metadata.ENTITIES_PARTIAL_DOCS_COUNT
+            metadata[key] = metadata.get(key, 0) + 1
 
     def _record_extraction_failure(self, *, task: dict[str, Any], error: str, metadata: dict[str, Any]) -> None:
         """Record a failed extraction in metadata.

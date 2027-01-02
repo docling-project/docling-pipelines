@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for MetadataAggregator.aggregate_metadata: default field strategies,
 custom strategies and missing/None values.
@@ -136,3 +139,15 @@ class TestDefaultStrategies:
         inner = result["node_metadata"]
         assert inner["page_type_stats"] == {"digital": 3, "scanned": 3, "mixed": 1}
         assert inner["total_pages_converted"] == 7
+
+    def test_entities_partial_docs_count_is_summed(self):
+        """Documents with incomplete entities add up over all batches; batches without any are skipped."""
+        result = MetadataAggregator().aggregate_metadata(
+            metadata_list=[
+                _item({"entities_partial_docs_count": 2}),
+                _item({}),
+                _item({"entities_partial_docs_count": 1}),
+            ]
+        )
+
+        assert result["node_metadata"]["entities_partial_docs_count"] == 3

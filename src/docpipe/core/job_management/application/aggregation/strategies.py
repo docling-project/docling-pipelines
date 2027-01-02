@@ -106,6 +106,8 @@ DEFAULT_STRATEGIES = {
     # Extract operator - page statistics
     OperatorConstants.Metadata.TOTAL_PAGES_PROCESSED: AggregationStrategy.SUM,
     OperatorConstants.Metadata.PAGE_TYPE_STATS: AggregationStrategy.DEEP_MERGE,
+    # Extract operator - documents with incomplete entities
+    OperatorConstants.Metadata.ENTITIES_PARTIAL_DOCS_COUNT: AggregationStrategy.SUM,
     # Extract operator - nested stage progress tracking
     OperatorConstants.Metadata.EXTRACTION_STAGE_PROGRESS: AggregationStrategy.DEEP_MERGE,
 }

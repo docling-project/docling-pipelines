@@ -63,7 +63,7 @@
             "container_kind": "project",
             "timeout": 120
           },
-          "max_doc_chars": 8000
+          "max_input_tokens": 4096
         },
         "max_workers": 2
       },

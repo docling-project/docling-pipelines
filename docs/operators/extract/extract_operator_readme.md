@@ -854,6 +854,48 @@ Example (all recognised fields shown; only `repo_id` is required):
 
 > **Note:** Any key not listed in the table above is unrecognised and will be dropped. A `WARNING` log entry is emitted listing the ignored key names.
 
+### Long Documents
+
+These parameters are set directly under `entity_extraction` and apply to the LLM providers (`litellm`, `watsonx`).
+
+| Parameter          | Type    | Default | Description |
+| ------------------ | ------- | ------- | ----------- |
+| `max_input_tokens` | integer | `4096`  | Maximum input tokens of one LLM call. Covers the whole input: instructions, schema and document text. Must be at least 1 |
+| `max_doc_chars`    | integer | none    | **Deprecated**, use `max_input_tokens`. Maximum characters of document text per LLM call. Ignored when `max_input_tokens` is set |
+
+Document text is never cut off. A document that fits the limit is sent in one call. A longer one is split on line
+boundaries and processed in order, one call per part:
+
+- **Size estimate:** one token per four characters. Leave some room below the context window of the model, and
+  remember that the reply (`max_tokens`) also needs space in it.
+- **Minimum:** each call gets at least 256 tokens of document text, even if the schema alone exceeds the limit. A
+  warning in the log says so.
+- **Tables:** when a table is split, its header is repeated in the next part. No other text is sent twice.
+- **Merging:** for a single value, the first part that has one wins. The exception is `true`, which replaces a `false` of
+  an earlier part. A field described as "true if parking is listed, else false" is therefore true when any part lists
+  it. Rows of a list are collected from all parts.
+  Nested objects are merged field by field.
+- **Fewer calls:** processing stops early when every field of the schema has a value other than `false` and
+  none of them is a list.
+- **Unusable replies:** when a reply is not a JSON object, or has none of the fields of the schema, the request is sent
+  once more. If the second reply is no better, the part fails. A second empty object (`{}`) means that the part has none
+  of the values. A document that is sent in one call fails in both cases.
+- **Failures:** a part that fails is logged and skipped. The document fails when no part gives a usable reply. The node
+  metadata field `entities_partial_docs_count` counts documents with missing parts.
+
+```json
+{
+  "entity_extraction": {
+    "provider": "litellm",
+    "max_input_tokens": 16000,
+    "provider_config": {
+      "model_id": "openai/granite4:latest",
+      "api_base": "http://localhost:11434/v1"
+    }
+  }
+}
+```
+
 ### LiteLLM Entity Extraction Parameters
 
 All parameters are nested under `entity_extraction.provider_config`:
@@ -1271,8 +1313,8 @@ curl http://localhost:5001/health
    - VLM extraction: Use 1 worker due to high memory requirements
 
 2. **Document Size:**
-   - For large documents with entity extraction, adjust `max_doc_chars` to control LLM input size
-   - Consider chunking very large documents before extraction
+   - Set `max_input_tokens` to what your model and its context window can handle. Documents that do not fit are
+     processed in several LLM calls, so a higher limit means fewer calls. See [Long Documents](#long-documents)
 
 3. **Parallel Processing:**
    - Set top-level `use_processes: true` for CPU-intensive tasks
@@ -1354,7 +1396,8 @@ When Docling Serve has artifact storage, it returns presigned locations, and doc
 
 **Issue: "Entity extraction returns empty results"**
 - Verify document content is not empty after text extraction
-- Check `max_doc_chars` is not too restrictive
+- Check the logs for unusable replies. A `max_tokens` value that is too low cuts the reply off, so it is not valid JSON.
+  A document without a usable reply is counted as failed
 - For schema-based extraction, ensure the schema matches the document structure
 - Review LLM model capabilities for the extraction task
 

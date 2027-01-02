@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for EntityExtractionService.
 
 Covers:
@@ -326,6 +329,26 @@ def test_handle_extraction_result_success():
     assert entities_list[0] == {"title": "Hello"}
     assert metadata[Metrics.External.PROCESSED_DOCS] == 1
     assert metadata[Metrics.External.FAILED_DOCS_COUNT] == 0
+
+
+@pytest.mark.unit
+def test_handle_extraction_result_counts_partial_document():
+    """A document with failed parts is processed and counted as partial."""
+    service = _make_service()
+    metadata = _make_metadata(n=1)
+    future: Future = Future()
+    future.set_result(
+        {
+            OperatorConstants.Extraction.SUCCESS: True,
+            OperatorConstants.Misc.ENTITIES: {"title": "Hello"},
+            OperatorConstants.Extraction.FAILED_CHUNKS: 1,
+        }
+    )
+
+    service._handle_extraction_result(future, {"idx": 0, "doc_id": "d1", "doc_name": "d1.txt"}, [{}], metadata)
+
+    assert metadata[Metrics.External.PROCESSED_DOCS] == 1
+    assert metadata[OperatorConstants.Metadata.ENTITIES_PARTIAL_DOCS_COUNT] == 1
 
 
 @pytest.mark.unit
