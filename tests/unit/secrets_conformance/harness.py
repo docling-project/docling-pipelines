@@ -127,6 +127,10 @@ def library_exception(*, family: str, text: str) -> BaseException:
         from google.auth.exceptions import RefreshError
 
         return RefreshError(text)
+    if family == "azure":
+        from azure.core.exceptions import ClientAuthenticationError
+
+        return ClientAuthenticationError(text)
     if family == "milvus":
         from pymilvus.exceptions import MilvusException
 
@@ -272,6 +276,8 @@ CLIENT_TARGETS: tuple[tuple[str, str, str], ...] = (
         "ServiceAccountCredentials",
         "google",
     ),
+    ("docpipe.core.operators.ingest.adapters.outbound.sources.azure_blob.adapter", "BlobServiceClient", "azure"),
+    ("docpipe.core.operators.ingest.adapters.outbound.sources.gcs.adapter", "StorageClient", "google"),
     ("pymilvus", "MilvusClient", "milvus"),
     ("docpipe.core.operators.vectordb.adapters.outbound.milvus.client", "PyMilvusClient", "milvus"),
     ("docpipe.core.operators.vectordb.adapters.outbound.milvus.adapter", "MilvusClient", "milvus"),

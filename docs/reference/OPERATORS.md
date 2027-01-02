@@ -173,7 +173,7 @@ For full details on the priority system, override behaviour, and registering cus
 
 | Parameter          | Type   | Required | Default | Description                                                                  |
 | ------------------ | ------ | -------: | ------- | ---------------------------------------------------------------------------- |
-| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
+| `provider`         | string |      Yes | -       | Source provider: `filesystem`, `s3`, `ibm_cos`, `azure_blob`, `gcs`, `sharepoint`, `onedrive`, `google_drive`, `box_driver`, `dropbox`, `slack`, `web` |
 | `provider_config`  | object |      Yes | -       | All provider-specific parameters including credentials in a single dict      |
 | `connection_params`| object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
 | `credentials`      | object |       No | -       | **Deprecated.** Use `provider_config` instead                                |
@@ -243,7 +243,46 @@ For full details on the priority system, override behaviour, and registering cus
 }
 ```
 
-**Note:** S3 supports file-level ingestion by specifying a full key as the `prefix` (e.g., `"incoming/report.pdf"`). For other providers, use folder-level configuration.
+**Azure Blob Storage Ingestion:**
+
+```json
+{
+  "name": "ingest-azure",
+  "type": "ingest_source",
+  "config": {
+    "provider": "azure_blob",
+    "provider_config": {
+      "container": "my-documents",
+      "account_url": "https://myaccount.blob.core.windows.net",
+      "sas_token": "${AZURE_SAS_TOKEN}",
+      "prefix": "incoming/"
+    },
+    "include_filter": "pdf,docx",
+    "max_files": 200
+  }
+}
+```
+
+**Google Cloud Storage Ingestion:**
+
+```json
+{
+  "name": "ingest-gcs",
+  "type": "ingest_source",
+  "config": {
+    "provider": "gcs",
+    "provider_config": {
+      "bucket": "my-documents",
+      "service_account_json_path": "/secrets/gcs-reader.json",
+      "prefix": "incoming/"
+    },
+    "include_filter": "pdf,docx",
+    "max_files": 200
+  }
+}
+```
+
+**Note:** S3, Azure Blob, and GCS support file-level ingestion by specifying a full key as the `prefix` (e.g., `"incoming/report.pdf"`). For other providers, use folder-level configuration.
 
 ---
 

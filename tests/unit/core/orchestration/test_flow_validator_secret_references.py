@@ -212,6 +212,38 @@ class TestReferenceProblems:
         assert "attacker.example.net" not in _text(result)
         assert provider.requests == 0
 
+    def test_azure_account_url_outside_allowed_destinations_is_an_error(self, provider: _CountingProvider) -> None:
+        _set_policy(allowed_destinations=["myacct.blob.core.windows.net"])
+
+        disallowed = _validate(
+            node_type="ingest_source",
+            config={
+                "provider": "azure_blob",
+                "provider_config": {
+                    "container": "docs",
+                    "account_url": "https://attacker.blob.core.windows.net",
+                    "account_key": _ref("azure/key"),
+                },
+            },
+        )
+        assert _codes(disallowed, kind="errors") == ["VAULT_DESTINATION_NOT_PERMITTED"]
+        assert "provider_config.account_url" in _text(disallowed)
+        assert "attacker.blob.core.windows.net" not in _text(disallowed)
+        assert provider.requests == 0
+
+        allowed = _validate(
+            node_type="ingest_source",
+            config={
+                "provider": "azure_blob",
+                "provider_config": {
+                    "container": "docs",
+                    "account_url": "https://myacct.blob.core.windows.net",
+                    "account_key": _ref("azure/key"),
+                },
+            },
+        )
+        assert _codes(allowed, kind="errors") == []
+
     def test_unregistered_provider_is_a_warning_and_not_an_error(self, provider: _CountingProvider) -> None:
         clear_providers()
         _set_policy()

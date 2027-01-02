@@ -430,6 +430,8 @@ class LineageConstants:
     PROVIDER_LOCAL = "local"
     PROVIDER_FILE = "file"
     PROVIDER_S3 = "s3"
+    PROVIDER_AZURE_BLOB = "azure_blob"
+    PROVIDER_GCS = "gcs"
     PROVIDER_OPENSEARCH = "opensearch"
     PROVIDER_MILVUS = "milvus"
     PROVIDER_QDRANT = "qdrant"

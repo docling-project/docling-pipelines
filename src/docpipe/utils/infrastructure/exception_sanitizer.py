@@ -44,6 +44,7 @@ _DATABASE_MODULES: Final[frozenset[str]] = frozenset(
 )
 _CLIENT_MODULES: Final[frozenset[str]] = frozenset(
     {
+        "azure",
         "botocore",
         "boto3",
         "msal",
