@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Unit tests for IngestSourceOperator.
 Tests the operator with various providers and configurations using mocks.
@@ -229,6 +232,7 @@ class TestGetMetadata:
             "metadata",
             "source_id",
             "modified_time",
+            "size",
             "doc_id_hash",
         }
 
@@ -536,6 +540,38 @@ class TestTransform:
         assert metadata["processed_docs"] == 3
         assert metadata["documents_in_scope"] == 3
 
+    @pytest.mark.parametrize(
+        ("sizes", "expected"),
+        [([2270, 0, None], [2270, None, None]), ([0, None], [None, None])],
+    )
+    def test_transform_writes_known_sizes(self, empty_input_table, sizes, expected):
+        from docpipe.core.operators.ingest.domain.models import Document as DomainDocument
+        from docpipe.core.operators.ingest.ingest_source import IngestSourceOperator
+
+        async def documents():
+            for index, size in enumerate(sizes):
+                yield DomainDocument(
+                    id=f"{index}.pdf",
+                    name=f"{index}.pdf",
+                    content=b"",
+                    source_url=f"s3://bucket/{index}.pdf",
+                    size=size,
+                )
+
+        config = {
+            "provider": "s3",
+            "provider_config": {"bucket": "bucket", "access_key": "a", "secret_key": "b"},  # pragma: allowlist secret
+            "force_ingest": True,
+        }
+        with patch(
+            "docpipe.core.operators.ingest.adapters.outbound.sources.s3.adapter.S3SourceAdapter.fetch_documents",
+            return_value=documents(),
+        ):
+            result_tables, _ = IngestSourceOperator(config).transform(empty_input_table)
+
+        assert result_tables[0]["size"].to_pylist() == expected
+        assert result_tables[0].schema.field("size").type == pa.int64()
+
     @patch("docpipe.core.incremental_metadata.get_incremental_update_service")
     @patch("docpipe.core.operators.ingest.adapters.outbound.sources.s3.adapter.S3SourceAdapter.fetch_documents")
     def test_transform_empty_documents(
@@ -691,7 +727,7 @@ class TestTransform:
         schema = result_table.schema
 
         # Verify schema - NO binary_content column (lazy loading)
-        assert len(schema) == 7
+        assert len(schema) == 8
         assert schema.field("id").type == pa.string()
         assert schema.field("name").type == pa.string()
         assert schema.field("document_format").type == pa.string()
@@ -699,6 +735,7 @@ class TestTransform:
         assert schema.field("source_id").type == pa.string()
         assert schema.field("path").type == pa.string()
         assert schema.field("modified_time").type == pa.int64()
+        assert schema.field("size").type == pa.int64()
         # binary_content should NOT be in schema
         with pytest.raises(KeyError):
             schema.field("binary_content")
@@ -880,6 +917,7 @@ class TestTransform:
             "source_id": "doc123",
             "path": "https://drive.google.com/file/d/doc123",
             "modified_time": 0,
+            "size": None,
         }
 
         with (

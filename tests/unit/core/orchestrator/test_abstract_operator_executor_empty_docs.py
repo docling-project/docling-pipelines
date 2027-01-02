@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Unit tests for empty document handling in AbstractOperatorExecutor."""
 
 from unittest.mock import Mock, patch
@@ -107,6 +110,23 @@ class TestEmptyDocumentHandling:
             assert result.num_rows == 2
             assert result["id"].to_pylist() == ["doc1", "doc3"]
             mock_operator.record_skipped_document.assert_called_once()
+
+    def test_process_table_for_empty_docs_keeps_unknown_sizes(self, executor, mock_operator):
+        """Only an empty text or a size of 0 removes a document, and each removal is recorded."""
+        table = pa.table(
+            {
+                "id": ["unknown_size", "empty_text", "zero_bytes", "known_size"],
+                "name": ["a", "b", "c", "d"],
+                "content": ["text", "", "text", "text"],
+                "size": pa.array([None, None, 0, 5], pa.int64()),
+            }
+        )
+
+        with patch.object(executor, "_save_empty_docs_to_incremental_metadata"):
+            result = executor._process_table_for_empty_docs(table=table, doc_column="content", metadata={})
+
+        assert result["id"].to_pylist() == ["unknown_size", "known_size"]
+        assert mock_operator.record_skipped_document.call_count == 2
 
     def test_handle_empty_documents_single_table(self, executor, mock_operator):
         """Test _handle_empty_documents with a single table."""

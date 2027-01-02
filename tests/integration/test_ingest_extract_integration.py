@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """
 Integration tests for IngestSourceOperator (filesystem provider) + ExtractOperator sequence.
 Tests the complete flow from path-only file ingestion to extraction.
@@ -19,6 +22,7 @@ EXPECTED_INGEST_COLUMNS = {
     "metadata",
     "source_id",
     "modified_time",
+    "size",
 }
 
 
