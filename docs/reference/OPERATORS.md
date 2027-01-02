@@ -2189,7 +2189,7 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 
 1. **OpenSearch** (`provider: "opensearch"`)
    - Multiple KNN engines: NMSLIB, Faiss, Lucene
-   - Configurable space types: cosinesimil, l2, innerproduct
+   - Configurable space types: cosine, l2, inner_product
    - HTTP/HTTPS connections with optional authentication
 
 2. **Milvus** (`provider: "milvus"`)
@@ -2244,7 +2244,7 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
       "host": "localhost",
       "port": 9200,
       "engine": "nmslib",
-      "space_type": "cosinesimil",
+      "space_type": "cosine",
       "username": "<value>",
       "password": "<value>"
     }
@@ -2428,7 +2428,7 @@ The VectorDBOperator supports multiple embedding columns with different dimensio
 - `host`: OpenSearch server hostname
 - `port`: OpenSearch server port (default: 9200)
 - `engine`: KNN engine (nmslib, faiss, lucene)
-- `space_type`: Distance metric (cosinesimil, l2, innerproduct)
+- `space_type`: Distance metric (cosine, l2, inner_product)
 - `username`: Optional authentication username
 - **password**: Optional authentication password
 

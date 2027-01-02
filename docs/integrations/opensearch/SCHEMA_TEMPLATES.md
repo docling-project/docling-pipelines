@@ -177,6 +177,8 @@ Templates support the following placeholders that are replaced at runtime:
 }
 ```
 
+`__SPACE_TYPE__` takes the value of `space_type` in the flow and writes the name OpenSearch uses: `cosine` becomes `cosinesimil` and `inner_product` becomes `innerproduct`.
+
 ### Runtime Replacement
 
 When the template is loaded, placeholders are replaced with actual values from your configuration:
@@ -535,7 +537,7 @@ Templates are validated before use. The following rules apply:
 - `method` must include `name`, `space_type`, `engine`
 - Engine must be one of: `faiss`, `lucene`, `nmslib`, `jvector`
 - Algorithm must be one of: `hnsw`, `ivf`
-- Space type must be one of: `l2`, `cosine`, `inner_product`
+- Space type must be `__SPACE_TYPE__` or a name OpenSearch accepts: `l2`, `cosinesimil`, `innerproduct`
 
 ### Parameter Range Validation
 

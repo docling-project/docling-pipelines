@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 from opensearchpy import OpenSearch
 
 from docpipe.core.constants.operator_constants import OperatorConstants
+from docpipe.core.operators.vectordb.adapters.outbound.opensearch.constants import OPERATOR_TO_OPENSEARCH_SPACE_TYPE
 from docpipe.exceptions.docpipe_exceptions import TROUBLESHOOTING_DOCS_URL, DocpipeException
 from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.utils.infrastructure.logging import get_logger
@@ -159,6 +160,7 @@ class OpenSearchIndexManager:
         self.engine = engine
         self.algorithm = algorithm
         self.space_type = space_type
+        self._opensearch_space_type = OPERATOR_TO_OPENSEARCH_SPACE_TYPE.get(space_type, space_type)
         self.engine_parameters = engine_parameters or {}
         self.index_settings = index_settings
         self.available_features = available_features or {}
@@ -281,7 +283,7 @@ class OpenSearchIndexManager:
         Placeholders:
             __ENGINE__ -> self.engine
             __ALGORITHM__ -> self.algorithm
-            __SPACE_TYPE__ -> self.space_type
+            __SPACE_TYPE__ -> self._opensearch_space_type (self.space_type inside a longer string)
             __ENGINE_PARAMETERS__ -> self._get_engine_parameters()
 
         Args:
@@ -301,7 +303,7 @@ class OpenSearchIndexManager:
             if obj == "__ALGORITHM__":
                 return self.algorithm
             if obj == "__SPACE_TYPE__":
-                return self.space_type
+                return self._opensearch_space_type
             if obj == "__ENGINE_PARAMETERS__":
                 return self._get_engine_parameters()
 
@@ -823,7 +825,7 @@ class OpenSearchIndexManager:
                     "dimension": dimension,
                     "method": {
                         "name": self.algorithm,
-                        "space_type": self.space_type,
+                        "space_type": self._opensearch_space_type,
                         "engine": self.engine,
                         "parameters": self._get_engine_parameters(),
                     },

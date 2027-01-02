@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for schema template loading functionality in OpenSearchIndexManager."""
 
 import json
@@ -201,10 +204,37 @@ class TestSchemaTemplateLoading:
         embeddings = index_body["mappings"]["properties"]["embeddings"]
         assert embeddings["dimension"] == 512
         assert embeddings["method"]["name"] == "hnsw"
-        assert embeddings["method"]["space_type"] == "cosine"
+        assert embeddings["method"]["space_type"] == "cosinesimil"
+        assert index_body["mappings"]["_meta"]["space_type"] == "cosine"
         assert embeddings["method"]["engine"] == "lucene"
         assert embeddings["method"]["parameters"]["ef_construction"] == 256
         assert embeddings["method"]["parameters"]["m"] == 32
+
+    def test_opensearch_space_type_literal_is_preserved(self, *, mock_client, tmp_path):
+        """Explicit OpenSearch-native space types in templates remain untouched."""
+        schema_file = tmp_path / "native_space_type.json"
+        schema = {
+            "mappings": {
+                "properties": {
+                    "embeddings": {
+                        "type": "knn_vector",
+                        "dimension": 2,
+                        "method": {"name": "hnsw", "engine": "lucene", "space_type": "cosinesimil"},
+                    }
+                }
+            }
+        }
+        schema_file.write_text(json.dumps(schema))
+        manager = OpenSearchIndexManager(
+            client=mock_client,
+            index_name="test_index",
+            space_type="inner_product",
+            schema_template_path=str(schema_file),
+        )
+
+        index_body = manager.build_index_body(dimension_mapping={"embeddings": 2})
+
+        assert index_body["mappings"]["properties"]["embeddings"]["method"]["space_type"] == "cosinesimil"
 
     def test_engine_parameters_placeholder_replacement(self, *, mock_client, tmp_path):
         """Test that __ENGINE_PARAMETERS__ placeholder is replaced with dict."""
