@@ -11,6 +11,7 @@ registered directly.
 """
 
 import json
+from collections.abc import Collection
 from typing import Any
 
 import pyarrow as pa
@@ -21,11 +22,33 @@ from docpipe.core.constants import OperatorConstants
 from docpipe.core.operators.extract.ports.outbound.entity_extraction import EntityExtractionPort
 from docpipe.core.operators.extract.services.entity_extraction_service import EntityExtractionService
 from docpipe.core.ports.llm_inference_port import LLMInferencePort
+from docpipe.exceptions.docpipe_exceptions import DocpipeException
+from docpipe.exceptions.error_codes import ErrorCode
 from docpipe.utils.document_class_utils import DocumentClassUtils
 from docpipe.utils.infrastructure.logging import get_logger
 from docpipe.utils.llm import parse_llm_json_response
 
 logger = get_logger(__name__)
+
+_NUMBER = "number without unit, currency or thousands separator"
+_WHOLE_NUMBER = f"whole {_NUMBER}"
+_TRUE_OR_FALSE = "true or false"
+
+# Types without an entry here, such as string, are extracted as they appear in the document.
+_VALUE_FORMATS = {
+    "integer": _WHOLE_NUMBER,
+    "int": _WHOLE_NUMBER,
+    "long": _WHOLE_NUMBER,
+    "decimal": _NUMBER,
+    "double": _NUMBER,
+    "float": _NUMBER,
+    "number": _NUMBER,
+    "boolean": _TRUE_OR_FALSE,
+    "bool": _TRUE_OR_FALSE,
+    "date": "date as YYYY-MM-DD",
+}
+
+_NOT_AN_OBJECT = "Your reply is not the complete JSON object that was asked for. Reply with that JSON object only."
 
 
 class LLMEntityAdapter(EntityExtractionPort):
@@ -200,8 +223,6 @@ class LLMEntityAdapter(EntityExtractionPort):
         Raises:
             DocpipeException: If adapter validation fails
         """
-        from docpipe.exceptions.docpipe_exceptions import DocpipeException
-
         result = self.llm_adapter.validate()
 
         # Log warnings
@@ -274,7 +295,6 @@ class LLMEntityAdapter(EntityExtractionPort):
         schema_name = schema.get("document_type", "") or schema.get("table", "") or "document"
         json_template = self._build_json_template(schema=schema)
 
-        # Build per-field extraction hints from extraction_instructions (if present)
         hints = self._build_extraction_hints(schema=schema)
         hints_section = f"\nField extraction notes:\n{hints}\n" if hints else ""
 
@@ -291,9 +311,9 @@ class LLMEntityAdapter(EntityExtractionPort):
             f"  3. If a value is not present in the document, keep it as null.\n"
             f"  4. Match the template structure EXACTLY — do NOT add, rename, remove, or nest keys beyond what the template defines.\n"
             f"  5. Use key names EXACTLY as written in the template — do NOT copy key names from the document text.\n"
-            f"  6. The value type must match the template: if the template has null (a scalar), return a string or number — never an object or array.\n"
+            f"  6. The value type must match the template: if the template has null (a scalar), return a string, number or boolean — never an object or array.\n"
             f"  7. If the template has a list, return a list with one object per item found; use null for missing sub-fields within each object.\n"
-            f"  8. Preserve values exactly as they appear in the document (dates, amounts, names, identifiers).\n"
+            f"  8. Preserve values exactly as they appear in the document (dates, amounts, names, identifiers), unless the notes below give a format in brackets.\n"
             f"  9. Each field name describes its exact meaning — read the field name carefully and extract only the value that matches it.\n"
             f"{hints_section}\n"
             f"JSON TEMPLATE (fill in the nulls):\n"
@@ -301,29 +321,33 @@ class LLMEntityAdapter(EntityExtractionPort):
         )
 
     def _build_extraction_hints(self, *, schema: dict[str, Any]) -> str:
-        """Build per-field extraction hints from extraction_instructions in the schema.
+        """Build a note for each field with a format, a description or extraction instructions.
 
         Args:
             schema: Schema dictionary
         Returns:
-            Formatted hints string, empty string if no instructions exist
+            One line per field, empty string if no field has a note
         """
-        fields = schema.get("fields", [])
-        if not fields:
-            return ""
+        fields = schema.get("fields")
+        if fields is None:
+            fields = [{"name": name, "type": type_} for name, type_ in self._typed_columns(schema=schema).items()]
+        return "\n".join(self._field_notes(fields=fields))
 
-        lines: list[str] = []
+    @staticmethod
+    def _field_notes(*, fields: list[dict[str, Any]]) -> list[str]:
+        """Return the notes of the fields, each followed by those of its nested fields."""
+        notes: list[str] = []
         for field in fields:
-            instruction = field.get("extraction_instructions", "").strip()
-            if instruction:
-                lines.append(f"  - {field.get('name', '')}: {instruction}")
-            # Recurse into nested fields
-            for nested in field.get("fields", []):
-                nested_instruction = nested.get("extraction_instructions", "").strip()
-                if nested_instruction:
-                    lines.append(f"  - {nested.get('name', '')}: {nested_instruction}")
-
-        return "\n".join(lines)
+            # A type can have a size, such as decimal(10,2).
+            type_name = str(field.get("type") or "").split("(")[0].strip().lower()
+            value_format = _VALUE_FORMATS.get(type_name)
+            texts = [(field.get(key) or "").strip() for key in ("description", "extraction_instructions")]
+            note = " ".join(text for text in texts if text)
+            if value_format or note:
+                label = f"{field.get('name', '')} ({value_format})" if value_format else field.get("name", "")
+                notes.append(f"  - {label}: {note}" if note else f"  - {label}")
+            notes.extend(LLMEntityAdapter._field_notes(fields=field.get("fields") or []))
+        return notes
 
     def _build_json_template(self, *, schema: dict[str, Any]) -> dict[str, Any]:
         """Build JSON template from schema.
@@ -342,20 +366,20 @@ class LLMEntityAdapter(EntityExtractionPort):
         if "fields" in schema:
             return DocumentClassUtils.build_json_template_from_fields(schema["fields"])
 
+        return self._template_from_columns(self._typed_columns(schema=schema))
+
+    @staticmethod
+    def _typed_columns(*, schema: dict[str, Any]) -> dict[str, Any]:
+        """Return {column: type} of a schema in the 'columns' or the flat format."""
         # Format 2: explicit 'columns' dict
-        columns = schema.get("columns", {})
-        if columns:
-            return self._template_from_columns(columns)
+        if schema.get("columns"):
+            return schema["columns"]
 
         # Format 3: flat {field_name: type_str} — custom_schema from flow config
         # Detect by checking that all values are strings (type hints) and none are
         # reserved schema meta-keys.
         _meta_keys = {"document_type", "document_description", "table", "description"}
-        flat_fields = {k: v for k, v in schema.items() if k not in _meta_keys and isinstance(v, str)}
-        if flat_fields:
-            return self._template_from_columns(flat_fields)
-
-        return {}
+        return {k: v for k, v in schema.items() if k not in _meta_keys and isinstance(v, str)}
 
     def _template_from_columns(self, columns: dict[str, Any]) -> dict[str, Any]:
         """Build a null-placeholder template from a flat {col_name: type} dict.
@@ -437,10 +461,12 @@ class LLMEntityAdapter(EntityExtractionPort):
         if schema:
             system_prompt = OperatorConstants.ExtractionModes.ENTITY_EXTRACTION_SYSTEM_PROMPT
             user_prompt = self._build_schema_prompt(content=content, schema=schema)
+            fields: Collection[str] = self._build_json_template(schema=schema).keys()
         else:
             # Schema-free extraction
             system_prompt = OperatorConstants.ExtractionModes.ENTITY_EXTRACTION_SCHEMA_FREE_SYSTEM_PROMPT
             user_prompt = self._build_schema_free_prompt(content=content)
+            fields = ()
 
         # Call LLM using chat interface for better provider compatibility
         try:
@@ -449,14 +475,7 @@ class LLMEntityAdapter(EntityExtractionPort):
                 {"role": "user", "content": user_prompt},
             ]
 
-            response = self.llm_adapter.chat(
-                messages=messages,
-                temperature=self.temperature,
-                max_tokens=self.max_tokens,
-            )
-
-            # Parse JSON response
-            entities = self._parse_json_response(response)
+            entities = self._ask_for_entities(messages=messages, fields=fields)
             logger.debug("Extracted %d entities from document %s", len(entities), doc_id)
 
             return {
@@ -474,27 +493,60 @@ class LLMEntityAdapter(EntityExtractionPort):
                 OperatorConstants.Extraction.ERROR: error_msg,
             }
 
-    def _parse_json_response(self, response: str) -> dict[str, Any]:
-        """Parse JSON response from LLM, handling markdown fences and errors.
+    def _ask_for_entities(self, *, messages: list[dict[str, str]], fields: Collection[str]) -> dict[str, Any]:
+        """Return the entities in the model's reply, and ask once more when it holds no JSON object with ``fields``.
+
+        Raises:
+            DocpipeException: If the second reply does not hold one either
+        """
+        reply = self._chat(messages=messages)
+        try:
+            return self._parse_json_response(reply, fields=fields)
+        except DocpipeException:
+            logger.warning("The model did not reply with the JSON object it was asked for, asking once more")
+        # Some providers refuse an empty message.
+        if reply:
+            messages = [
+                *messages,
+                {"role": "assistant", "content": reply},
+                {"role": "user", "content": _NOT_AN_OBJECT},
+            ]
+        return self._parse_json_response(self._chat(messages=messages), fields=fields)
+
+    def _chat(self, *, messages: list[dict[str, str]]) -> str:
+        """Send the messages with the configured limits."""
+        return self.llm_adapter.chat(messages=messages, temperature=self.temperature, max_tokens=self.max_tokens)
+
+    def _parse_json_response(self, response: str, *, fields: Collection[str] = ()) -> dict[str, Any]:
+        """Parse JSON response from LLM, handling markdown fences.
 
         Args:
             response: Raw LLM response string
+            fields: Top-level names of the template, or nothing when the model chooses the names
 
         Returns:
-            Parsed JSON dictionary, or empty dict if parsing fails
-        """
-        from docpipe.exceptions.docpipe_exceptions import DocpipeException
+            Parsed JSON dictionary
 
-        try:
-            parsed = parse_llm_json_response(
-                response,
-                log_on_error=True,
-                log_level="warning",
+        Raises:
+            DocpipeException: If the response holds no JSON object, or one with none of ``fields``
+        """
+        # Not logged: the reply holds values from the document.
+        parsed = parse_llm_json_response(response, log_on_error=False)
+        if not isinstance(parsed, dict):
+            raise DocpipeException(
+                message=f"Expected a JSON object from the model, got {type(parsed).__name__}",
+                status_code=500,
+                error_code=ErrorCode.INVALID_RESPONSE,
             )
-            return self._normalise_response(parsed)
-        except DocpipeException:
-            # Return empty dict on parsing failure (maintains backward compatibility)
-            return {}
+        entities = self._normalise_response(parsed)
+        # A field without a value is null in the template. With no field at all, the document would look empty.
+        if fields and entities.keys().isdisjoint(fields):
+            raise DocpipeException(
+                message="The JSON object from the model holds none of the requested fields",
+                status_code=500,
+                error_code=ErrorCode.INVALID_RESPONSE,
+            )
+        return entities
 
     def _normalise_response(self, obj: Any) -> Any:
         """Recursively normalise a parsed LLM response.

@@ -677,6 +677,38 @@ IBM WatsonX.ai LLM-based entity extraction for enterprise deployments.
 | `entity_extraction.custom_schema` | object | `{}` | Schema dictionary for structured extraction (top-level entity_extraction parameter) |
 | `entity_extraction.expand_extracted_data` | boolean | `false` | Expand entity data JSON into individual columns (entity extraction only) |
 
+### Describing Fields for LLM Extraction
+
+With the `litellm` and `watsonx` providers, `custom_schema` can say more about a field than its name. Use the `fields` format for that:
+
+```json
+{
+  "custom_schema": {
+    "fields": [
+      {
+        "name": "star_rating",
+        "type": "integer",
+        "description": "Number of stars."
+      },
+      {
+        "name": "has_parking",
+        "type": "boolean",
+        "description": "True if parking is listed under facilities, else false."
+      }
+    ]
+  }
+}
+```
+
+| Key | Effect |
+|-----|--------|
+| `description`, `extraction_instructions` | Sent to the model as notes about the field. |
+| `type` | For number types (`integer`, `int`, `long`, `decimal`, `double`, `float`, `number`), `boolean` and `date`, the model is asked for a plain number, `true` or `false`, or `YYYY-MM-DD`. Other types are extracted as they appear in the document. |
+
+- The short form, such as `"total": "float"`, uses the type as well.
+- The model is asked for a format, but its answer is not checked or converted. With `expand_extracted_data`, all columns hold text, so cast them in SQL.
+- A value that the document does not hold is null. If a missing entry means "no", say so in the description, as for `has_parking` above.
+
 ### Docling Library Provider Parameters
 
 | Parameter             | Type    | Default             | Description                                                         |
@@ -1357,6 +1389,11 @@ When Docling Serve has artifact storage, it returns presigned locations, and doc
 - Check `max_doc_chars` is not too restrictive
 - For schema-based extraction, ensure the schema matches the document structure
 - Review LLM model capabilities for the extraction task
+
+**Issue: A document fails with "Failed to parse JSON from model" or "holds none of the requested fields"**
+- The LiteLLM and WatsonX providers ask once more when a reply is not a JSON object, or has none of the fields of the schema. The document is then counted as failed and its entities stay empty
+- Raise `max_tokens` if the document has many entities, because a reply that is cut off is not valid JSON
+- Try a model that follows instructions better
 
 **Issue: "Audio/video processing fails with codec errors"**
 - Ensure ffmpeg is installed: `ffmpeg -version`
