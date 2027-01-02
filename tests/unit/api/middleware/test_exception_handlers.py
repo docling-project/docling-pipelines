@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: The Docling-pipeline Contributors
+# SPDX-License-Identifier: MIT
+
 """Tests for exception handlers."""
 
 import errno
@@ -19,6 +22,7 @@ from docpipe.api.middleware.error_handler import (
     validation_exception_handler,
 )
 from docpipe.api.middleware.transaction_middleware import TransactionMiddleware
+from docpipe.core.constants.constants import DocpipeConstants
 from docpipe.exceptions.docpipe_exceptions import (
     DOCLING_PIPELINES_DOCS_URL,
     TROUBLESHOOTING_DOCS_URL,
@@ -30,7 +34,9 @@ from docpipe.exceptions.docpipe_exceptions import (
     FlowStorageException,
     FlowValidationException,
     RepositoryConfigurationException,
+    ValidationAlert,
 )
+from docpipe.exceptions.error_codes import ErrorCode
 
 
 @pytest.fixture
@@ -407,6 +413,14 @@ def handlers_client():
     async def directory():
         raise IsADirectoryError(errno.EISDIR, "Is a directory", "/srv/docpipe/flows")
 
+    @test_app.get("/search")
+    async def search(q: str):
+        return {"q": q}
+
+    @test_app.get("/things/{thing_id}")
+    async def read_thing(thing_id: int):
+        return {"thing_id": thing_id}
+
     # The Exception handler runs in ServerErrorMiddleware, which re-raises after responding.
     return TestClient(test_app, raise_server_exceptions=False)
 
@@ -442,3 +456,109 @@ def test_os_error_returns_sanitized_internal_error(handlers_client, path):
     assert data["trace"] == TRACE_ID
     assert data["errors"] == [{"code": "internal_error", "message": "An internal storage error occurred"}]
     assert "/srv/docpipe" not in response.text
+
+
+def test_missing_required_query_param_is_reported_with_parameter_target(handlers_client):
+    """A missing query parameter is a validation error targeting that parameter."""
+    response = handlers_client.get("/search", headers={"X-Global-Transaction-Id": TRACE_ID})
+
+    assert response.status_code == 400
+    data = response.json()
+    assert data["trace"] == TRACE_ID
+    assert data["errors"][0]["target"] == {"type": "parameter", "name": "query -> q"}
+    assert data["errors"][0]["message"].startswith("Error in Field: query -> q: ")
+
+
+def test_invalid_path_param_is_reported_with_parameter_target(handlers_client):
+    """A non-integer path parameter is a validation error targeting that parameter."""
+    response = handlers_client.get("/things/not-an-int", headers={"X-Global-Transaction-Id": TRACE_ID})
+
+    assert response.status_code == 400
+    data = response.json()
+    assert data["trace"] == TRACE_ID
+    assert data["errors"][0]["target"] == {"type": "parameter", "name": "path -> thing_id"}
+    assert data["errors"][0]["message"].startswith("Error in Field: path -> thing_id: ")
+
+
+# ---------------------------------------------------------------------------
+# DocpipeException target resolution and status-code mapping
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("attr", "value", "expected_target"),
+    [
+        pytest.param(
+            DocpipeConstants.FLOW_ID,
+            "flow-123",
+            {"type": "parameter", "name": "flow-123"},
+            id="flow_id_is_parameter",
+        ),
+        pytest.param(
+            DocpipeConstants.FIELD_NAME,
+            "threshold",
+            {"type": "field", "name": "threshold"},
+            id="field_name_is_field",
+        ),
+        pytest.param(
+            DocpipeConstants.FLOW_NAME,
+            "my-flow",
+            {"type": "field", "name": "my-flow"},
+            id="flow_name_is_field",
+        ),
+    ],
+)
+def test_docpipe_exception_target_resolved_from_well_known_attributes(mock_request, attr, value, expected_target):
+    """flow_id/field_name/flow_name attributes become the error response target."""
+    exc = DocpipeException("boom")
+    setattr(exc, attr, value)
+
+    response = docpipe_exception_handler(mock_request, exc)
+
+    content = json.loads(response.body)
+    assert content["errors"][0]["target"] == expected_target
+
+
+def test_docpipe_exception_flow_id_target_takes_precedence(mock_request):
+    """When several well-known attributes are set, flow_id wins (checked first)."""
+    exc = DocpipeException("boom")
+    setattr(exc, DocpipeConstants.FLOW_NAME, "my-flow")
+    setattr(exc, DocpipeConstants.FLOW_ID, "flow-123")
+
+    response = docpipe_exception_handler(mock_request, exc)
+
+    content = json.loads(response.body)
+    assert content["errors"][0]["target"] == {"type": "parameter", "name": "flow-123"}
+
+
+def test_docpipe_exception_425_maps_to_too_early_regardless_of_domain_code(mock_request):
+    """A 425 DocpipeException reports code 'too_early', overriding its domain error code."""
+    exc = DocpipeException("not ready", status_code=425, error_code=ErrorCode.FLOW_VALIDATION_FAILED)
+
+    response = docpipe_exception_handler(mock_request, exc)
+
+    assert response.status_code == 425
+    content = json.loads(response.body)
+    assert content["status_code"] == 425
+    assert content["errors"][0]["code"] == "too_early"
+
+
+def test_flow_validation_exception_errors_become_individual_error_details(mock_request):
+    """Each ValidationAlert on a FlowValidationException becomes its own error detail."""
+    exc = FlowValidationException(
+        errors=[
+            ValidationAlert(message="Unknown operator", message_code="E_UNKNOWN"),
+            ValidationAlert(message="Missing dependency"),
+        ]
+    )
+
+    response = docpipe_exception_handler(mock_request, exc)
+
+    assert response.status_code == 400
+    content = json.loads(response.body)
+    assert content["trace"] == "12345678-1234-4234-8234-123456789012"
+    assert [error["code"] for error in content["errors"]] == ["flow_validation_failed", "flow_validation_failed"]
+    assert [error["message"] for error in content["errors"]] == [
+        "E_UNKNOWN: Unknown operator",
+        "Missing dependency",
+    ]
